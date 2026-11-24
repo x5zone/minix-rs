@@ -1542,7 +1542,7 @@ def cmd_sync(doc: Path, state_path: Path, unfreeze: bool, only: str | None, prun
     if (unfreeze and data.get("t3", {}).get("passed")
             and total_modification_rounds(data) >= 3):
         print("[FAIL] 已 CONVERGED 且用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
-              "走 STOPPED（P0/P1=0）或 DECISIONS rewrite-exception；new-edition 不重置累计。", file=sys.stderr)
+              "走 STOPPED（除 G3/G8/G12 外全绿）或 DECISIONS rewrite-exception；new-edition 不重置累计。", file=sys.stderr)
         return 1
     current = parse_units(doc)
     cu = {u["id"]: u for u in current}
