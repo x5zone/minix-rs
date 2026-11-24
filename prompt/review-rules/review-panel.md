@@ -556,6 +556,8 @@ P3 与准入不全项**以 SUGG
 
 > 表 A 的切片模式用于 survey/panel；最终整篇六视角按 `review-chapter-contract.md` §五，
 > 默认全文读，只有 `chapter-bound SEAM-ONLY` 例外。
+> **修复轮不重开全角色**：只有新章、架构变更、高风险篇目才跑全六视角；修复轮只做
+> diff + 影响面 + 抽样，角色按风险触发，不再默认全量。
 
 **表 B：单元 review（V3.9，仅用于已建单元状态的篇目）**
 

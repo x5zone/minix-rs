@@ -342,7 +342,7 @@ def save_state(path: Path, data: dict) -> None:
     header = (
         "# 单元级 review 状态（V3.12）——规范源 prompt/review-rules/review-units.md\n"
         "# 由 tools/review-units.py 维护；冻结状态禁止手改。\n"
-        "# 每篇一个独立账户：round / edition / full_rounds / trajectory_reviews 不得跨篇复用。\n"
+        "# 每篇一个独立账户：round / edition / full_rounds / total_modification_rounds / trajectory_reviews 不得跨篇复用。\n"
     )
     path.write_text(
         header + yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120),
@@ -918,6 +918,7 @@ def cmd_init(doc: Path, state_path: Path, stage: str, edition: str, force: bool)
         "edition": edition,
         "round": 0,
         "full_rounds": [],
+        "total_modification_rounds": 0,
         "trajectory_reviews": [],
         "baseline_full_survey": False,
         "confirmation": {"active": False, "completed": False, "round": 0, "fixes": 0},
@@ -943,6 +944,7 @@ def cmd_new_edition(doc: Path, state_path: Path, edition: str, unfreeze_all: boo
         return 1
     archive = state_path.parent / "editions" / f"{old}.yaml"
     save_state(archive, data)
+    data["total_modification_rounds"] = total_modification_rounds(data)
     data["edition"] = edition
     data["round"] = 0
     data["full_rounds"] = []
@@ -967,6 +969,9 @@ def cmd_new_edition(doc: Path, state_path: Path, edition: str, unfreeze_all: boo
                 u["t2_state"] = "pending"
     save_state(state_path, data)
     print(f"new-edition: {old} → {edition}（归档 {archive}；{'全部解冻' if unfreeze_all else '保留冻结'}）")
+    if total_modification_rounds(data) >= 3:
+        print(f"[WARN] total_modification_rounds={total_modification_rounds(data)}；"
+              "new-edition 只换账户，不重置第 4 轮累计；后续 full 轮仍会被拒。")
     return 0
 
 
@@ -1212,7 +1217,21 @@ def trajectory_pass(data: dict, n: int) -> bool:
     return bool(rec and str(rec.get("verdict", "")).upper() == "PASS")
 
 
+def total_modification_rounds(data: dict) -> int:
+    """跨 edition 的修改轮累计；旧 state 无该字段时回填为 len(full_rounds)。"""
+    explicit = data.get("total_modification_rounds")
+    if explicit is None:
+        return len(data.get("full_rounds", []))
+    try:
+        return int(explicit)
+    except (TypeError, ValueError):
+        return len(data.get("full_rounds", []))
+
+
 def record_full_round(data: dict, evidence: Path, n: int | None = None) -> tuple[bool, str]:
+    if total_modification_rounds(data) >= 3:
+        return False, ("已用满 3 个修改轮（跨 edition）；第 4 个修改轮禁止。"
+                       "走 STOPPED（P0/P1=0）或 DECISIONS rewrite-exception")
     text = evidence_text(evidence)
     errors = full_round_coverage_errors(data, text, Path(data.get("doc", "")))
     if errors:
@@ -1233,6 +1252,7 @@ def record_full_round(data: dict, evidence: Path, n: int | None = None) -> tuple
         "commit": head_commit(),
     }
     data.setdefault("full_rounds", []).append(rec)
+    data["total_modification_rounds"] = total_modification_rounds(data) + 1
     data["baseline_full_survey"] = True
     data["round"] = max(int(data.get("round", 0)), n)
     return True, f"full-round R{n} 已记录（覆盖 {len(data['units'])} 个单元）"
@@ -1520,9 +1540,9 @@ def cmd_check(doc: Path, state_path: Path) -> int:
 def cmd_sync(doc: Path, state_path: Path, unfreeze: bool, only: str | None, prune: bool = False) -> int:
     data = load_state_for(state_path, doc)
     if (unfreeze and data.get("t3", {}).get("passed")
-            and len(data.get("full_rounds", [])) >= 3):
+            and total_modification_rounds(data) >= 3):
         print("[FAIL] 已 CONVERGED 且用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
-              "走作者批准的新 edition 或整节重写。", file=sys.stderr)
+              "走 STOPPED（P0/P1=0）或 DECISIONS rewrite-exception；new-edition 不重置累计。", file=sys.stderr)
         return 1
     current = parse_units(doc)
     cu = {u["id"]: u for u in current}
@@ -2266,6 +2286,13 @@ def _anchor_self_test(root: Path) -> None:
 
 
 def self_test() -> int:
+    # cross-edition modification-round accounting
+    assert total_modification_rounds({"full_rounds": [{"n": 1}, {"n": 2}]}) == 2
+    assert total_modification_rounds({"full_rounds": [{"n": 1}],
+                                       "total_modification_rounds": 3}) == 3
+    ok, msg = record_full_round({"units": [], "full_rounds": [],
+                                 "total_modification_rounds": 3}, Path("/nonexistent"))
+    assert not ok and "第 4 个修改轮" in msg, msg
     # chapter-freeze supersede: only a later doc-level superset hides old rows
     fr = [
         {"review_id": "CF-OLD", "review_type": "chapter-freeze", "doc_id": "d",
@@ -2506,6 +2533,7 @@ def self_test() -> int:
         assert cmd_new_edition(doc, sp, "V3.12", True) == 0
         data = load_state(sp)
         assert data["round"] == 0 and data["full_rounds"] == []
+        assert data["total_modification_rounds"] >= 2
         assert data["trajectory_reviews"] == []
         assert all(not u["review_rounds"] and not u["post_freeze_rounds"] for u in data["units"])
         assert all(not u.get("frozen") for u in data["units"])

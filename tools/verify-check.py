@@ -945,12 +945,23 @@ def main():
         action='store_true',
         help='重放模式自测（正例 + 三类反例）'
     )
+    parser.add_argument(
+        '--require-replay',
+        action='store_true',
+        help='--scan 模式下先重放 gate-evidence 块；L1 缺 command 即 FAIL'
+    )
     args = parser.parse_args()
 
     if args.self_test:
         return replay_self_test()
     if args.replay:
         return replay_evidence(Path(args.replay))
+    if args.require_replay:
+        if not args.scan:
+            parser.error('--require-replay 需要 --scan')
+        rc = replay_evidence(Path(args.scan).resolve())
+        if rc != 0:
+            return rc
     if args.preflight:
         if not args.stage or not args.doc_stem:
             parser.error("--preflight 需要 --stage 与 --doc-stem")

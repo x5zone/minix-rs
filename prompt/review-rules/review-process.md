@@ -111,11 +111,11 @@ A / D / E / G10 / G11 / G12 / G13 必须 L1；B / C / D-6 / G / H 默认 L2。
 L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能推断>`；
 其余门写 L3 直接 FAIL。没有 `level:` 行 = FAIL——空口“✅ 通过”不再算证据。
 
-**L1 必须可重放（V3.13）**：A/D/E/G10–G13 的 `gate-evidence-*` 块除关键词外，必须写
+**L1 必须可重放（V3.13 / T5）**：A/D/E/G10–G13 的 `gate-evidence-*` 块除关键词外，必须写
 `command:` 与 `exit:`（可选 `stdout-sha256:`），并跑
-`python3 tools/verify-check.py --replay <VERIFY-CHECK.md>` 通过。只有关键词/输出片段、
-没有可执行命令 = L3，按 FAIL 处理；`--replay` FAIL 即该门 FAIL。命令不过 shell，
-需要管道时写成脚本或 `python3 -c`。
+`python3 tools/verify-check.py --scan <scan.md> --require-replay` 通过。旧 VERIFY 文件
+可用 `--replay <file>` 单独重放。只有关键词/输出片段、没有可执行命令 = L3，按 FAIL 处理；
+`--require-replay` FAIL 即该门 FAIL。命令不过 shell，需要管道时写成脚本或 `python3 -c`。
 
 
 #### scan.md 的机械契约（由 `tools/verify-check.py` 强制，此前只写在脚本里，规范源未提）

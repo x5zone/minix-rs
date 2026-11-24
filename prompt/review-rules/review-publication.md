@@ -74,6 +74,8 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
 **检测器**：`python3 tools/code-publication-check.py <files…> --gate`（零基线；G11 只认这个模式）。
 `--baseline` 只能用于 burn-down 的 `--audit`，不得用于 CONVERGED。
 规则实现见 `tools/code-publication-check.py` 的 CP-1..CP-6 与 `--self-test`。
+改动篇目收口：`tools/publication-gate-changed.sh <base>` 对 `git diff` 里的正式篇目
+逐个跑 `--gate`；CI/本地可复用，零基线、不读 baseline。
 
 ---
 
@@ -93,10 +95,15 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
 4. `suggestions.md` 只允许收**用户明确拒绝**的项（对应 `WONTFIX` 判决行）；不存在
    「建议级」这个中间态。
 5. **设计项（⑥）必须在轮内实施**；实施不了的，就是本轮不收敛，而不是登记后关闭。
-6. **SUGG 必须在轮内清零。** 读者/设计的 P3 建议不阻断过程，但**阻断 CONVERGED**：
+6. **SUGG 必须在轮内清零。**
+ 读者/设计的 P3 建议不阻断过程，但**阻断 CONVERGED**：
    轮内能修的直接修；不能修的必须升级为正式 finding 并给出处置。不允许「本轮报收敛、
    SUG 留在 suggestions 无人问津」。**V3.7 起 SUGG 写入 TODO 账本**
    （`severity: P3`、`kind: design`），`suggestions.md` 只作历史归档。
+**STOPPED 例外（V3.13，me-agent 代裁）**：`STOPPED` 是交付态，不是 CONVERGED；
+P0/P1=0 且 G10/G11/G13 绿时，P2-improve/P3/SUGG 可入 `STOPPED-LIST` 并由作者/me-agent
+签字交付。不得把 STOPPED 写成 CONVERGED，也不得用它掩盖 P0/P1。
+
 7. **待裁项必须阻断。** 当前篇存在「即使有代裁授权、agent 也无法决断」的事项时，必须写进
    TODO 账本并标 `blocked: true` + `blocked_reason`；**有 blocked 项时任何轮不得 CONVERGED**，
    必须停下来问用户。不允许把待裁项写成「已批准待实施」或「随下一批」。

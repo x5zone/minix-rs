@@ -1216,7 +1216,7 @@ def check_metrics(
         if v33_start is not None and (round_num is None or round_num >= v33_start):
             result_key = re.search(
                 r"^-\s*轮结果\s*[:：]\s*(ROUND-CLOSED|CONVERGED|NOT CONVERGED"
-                r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|BLOCKED)\b",
+                r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|STOPPED|BLOCKED)\b",
                 body,
                 re.MULTILINE,
             )
@@ -1224,7 +1224,7 @@ def check_metrics(
                 report.fail(
                     "metrics",
                     "V3.3 metrics 缺少 `- 轮结果: ROUND-CLOSED|CONVERGED|NOT CONVERGED"
-                    "|NOT CONVERGING|FREEZE-WITH-BACKLOG|BLOCKED`（§6A 四态模型）",
+                    "|NOT CONVERGING|FREEZE-WITH-BACKLOG|STOPPED|BLOCKED`（§6A 四态+STOPPED）",
                 )
             elif result_key.group(1) not in ROUND_RESULT_V33:
                 report.fail(
@@ -1908,6 +1908,7 @@ ROUND_RESULT_V33 = {    "ROUND-CLOSED",
     "NOT CONVERGED",
     "NOT CONVERGING",
     "FREEZE-WITH-BACKLOG",
+    "STOPPED",
     "BLOCKED",
 }
 
@@ -2057,7 +2058,7 @@ def check_v33_lifecycle(
         _rt_early = re.search(r"^\s*-\s*轮型\s*[:：]\s*(\S+)", body, re.MULTILINE)
         _res_early = re.search(
             r"^\s*-\s*轮结果\s*[:：]\s*(ROUND-CLOSED|CONVERGED|NOT CONVERGED"
-            r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|BLOCKED)\b",
+            r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|STOPPED|BLOCKED)\b",
             body,
             re.MULTILINE,
         )
@@ -2096,7 +2097,7 @@ def check_v33_lifecycle(
         rtype = rt.group(1) if rt else None
         result = re.search(
             r"^-\s*轮结果\s*[:：]\s*(ROUND-CLOSED|CONVERGED|NOT CONVERGED"
-            r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|BLOCKED)\b",
+            r"|NOT CONVERGING|FREEZE-WITH-BACKLOG|STOPPED|BLOCKED)\b",
             body,
             re.MULTILINE,
         )
@@ -2644,7 +2645,7 @@ def check_run_dir(
         _title_lines = [
             ln for ln in _nonempty[:3] if re.match(r"^#\s+.*FREEZE", ln)
         ]
-        _TERMINAL = r"(?<![A-Za-z0-9_-])(CONVERGED|FREEZE-WITH-BACKLOG)\s*[）)]?\s*$"
+        _TERMINAL = r"(?<![A-Za-z0-9_-])(CONVERGED|FREEZE-WITH-BACKLOG|STOPPED)\s*[）)]?\s*$"
         # r14（P0-2）：词表补 不/非/无/曾/将/可能/勿/REOPEN——「非 CONVERGED」
         # 「CONVERGED 未达成」类单行不再解锁；r14（P0-3）：毒化扫描**全部含
         # FREEZE 的标题行**（H1/H2，不带终态的否定行同样毒化），不再只看带终态

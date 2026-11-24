@@ -516,3 +516,19 @@
 **追认状态**：Q4 为代裁，待作者追认；Q1/Q2/Q3 无代裁，等作者亲裁。Q4 的授权在追认前有效但可被推翻，推翻时按回退动作处理。本次判决不含 P0-code-bug / P0-test-missing，故不附 exit≠0/exit=0 判别命令；对应的文档侧证据是「新哈希 + 六视角报告同哈希」。
 
 **SUMMARY**：3 BLOCKED（Q1/Q2/Q3，全是教学/范围/方向）+ 1 允许且封口（Q4，卫生修单次）。Ch2 未冻结这一状态不变。
+
+
+## 2026-11-24 二轮评审 workflow TODO 代裁（me-agent）
+
+- 依据：`tmp/WORKFLOW-REVIEW-ANSWERS.md`、`tmp/WORKFLOW-TODO-me-agent.md`；三份二轮评审的共同项。
+- 决定：
+  - T1 `STOPPED` 交付态 + `P2-impact`/`P2-improve` 分档：**采纳**；`CONVERGED` 仍保持零欠账。
+  - T2 每 agent 成本账本 `tools/review-cost.py`：**采纳**；本批不设 token 上限 T，先装表。
+  - T3 `total_modification_rounds` 跨 edition 累计：**采纳**；K=3 改硬；`new-edition` 只换账户、不重置。
+  - T4 版本轴：**采纳**；`EXECUTE` 的 V3.9 清除，V3.12/V3.13/V3.7 按规范域分轴。
+  - T5 `verify-check --require-replay` + `publication-gate-changed.sh`：**采纳**；CI 全量零基线暂不接（存量债）。
+  - T6 Rule Discovery/面板降频：**采纳**；规则升版只在批次边界，修复轮不全角色。
+  - T7 CONVERGED 后增量确认：**本批不做**；状态机/事件链/freeze 证书联动风险高，合法路径先用 STOPPED / rewrite-exception。
+  - T8 卓越样章：候选 D01 Ch1 + D03 Ch3；**只提名，不代签**，待作者逐段批注。
+- 回退动作：T1/T3/T5 若作者推翻，回滚对应提交与规则节；T7 未产生代码；T8 未产生签字。
+- 追认：T1–T6 为代裁，待作者追认；T8 必须作者亲签。

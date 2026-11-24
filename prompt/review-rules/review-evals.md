@@ -159,7 +159,7 @@ V3 固定键：
 - 处置: ① <整数> / ② <整数> / ④ <整数> / ⑤ <整数> / ⑥ <整数> / FP <整数> / SUGG <整数>
 - 未闭环: <整数>
 - 轮型: full | structural | confirmation
-- 轮结果: ROUND-CLOSED | CONVERGED | NOT CONVERGED | NOT CONVERGING | FREEZE-WITH-BACKLOG | BLOCKED
+- 轮结果: ROUND-CLOSED | CONVERGED | NOT CONVERGED | NOT CONVERGING | FREEZE-WITH-BACKLOG | STOPPED | BLOCKED
 - 代裁决: <整数>（V3.3 治理仪表）
 - ARCH 提案: <整数>（V3.3 治理仪表；待用户裁决，不阻断）
 - 用户否决: <整数>（V3.3 治理仪表；否决派生常规工作项）
@@ -193,6 +193,16 @@ R25 收口时必须额外写 `- certify 新准入: 0`。
   **D2 显式声明「本轮无新增抽象提案」时 0 是合法零，不算缺陷**（V3.6-r4 修正：原口径把
   诚实零报告也记成流程缺陷，正好复刻 F1 惩罚诚实报告的错误）。连续两篇出现同一形态即按 §7.4 回退评估。
 - 成本不能只写“若干”；没有 token 读数时写“未采集”，不要编造。
+
+### 3.4b 成本明细（V3.13 / T2）
+
+- 每轮每个 agent 用 `python3 tools/review-cost.py add --ledger <run>/cost.jsonl
+  --round N --role <role> --model <model> --input N --output N --cache-read N
+  --cache-write N --files N --lines N --retries N --seconds N` 记一行。
+- `python3 tools/review-cost.py report --ledger <run>/cost.jsonl --check` 必须 PASS；
+  缺行/缺字段/负数 = 成本未采集，L5 不得声称 token 改善。
+- 历史轮可保留“未采集”；新轮不得新增“未采集”。本工具只装表，不设上限；
+  上限 T 是作者决策（见 `tmp/WORKFLOW-TODO-me-agent.md` T2）。
 
 ### 3.5 判决账（decision ledger，P-1）
 
@@ -687,8 +697,9 @@ L0 已经声明范围。每条发现再标一次：
 ```
 G1  in-scope P0 = 0
 G2  in-scope P1 = 0
-G3  in-scope P2 = 0；读者/设计 P3 与 SUGG **必须在轮内清零**（V3.7：不阻断过程，
-    但阻断 CONVERGED；不得留到下一轮或长期挂在 suggestions）
+G3  in-scope **P2-impact = 0**；P2 中纯“可以更好”的 P2-improve、读者/设计 P3 与 SUGG
+    必须在轮内清零或入 `STOPPED-LIST`（阻断 CONVERGED，不阻断 STOPPED；不得留到下一轮
+    或长期挂在 suggestions）
 G4  读者验收清单（§4.0e）项 = 0 待修；改动段冷读回执齐全
 G5  FP 有源码/测试/文档原文反证；⑤ = 0；② 相邻范围有用户批准与日期
     （V3.2：同篇待裁决项不得写 ②，见 §4.1a）
@@ -726,6 +737,10 @@ G19 审查事件链：`mark --pass`/`--confirm-review` 与 `gate --pass` 的前�
     `event verify` 无重复 report_sha、无跨篇/旧版冒充；事件字段由调度层产生，
     Agent 只能提交 review_id / report_path / report_sha / result
 ```
+
+> **P2 分档（V3.13，me-agent 代裁）**：`P2-impact` = 不修会破坏已批准的
+> 行为合同/设计原则/学习目标；`P2-improve` = 有更好的写法但当前正确。
+> `P2-impact` 计入 G3 阻断；`P2-improve` 可入 `STOPPED-LIST`，不阻断 STOPPED。
 
 **V3.12 可读性与事件链（2026-11-22 作者裁决）**：新增 G18（可读性冷读）与 G19（审查事件链）。
 每篇文档在学习范围表（`meta/review/scope/<stage>/<doc-stem>.yaml`）中声明本篇要求读者掌握的内容，
@@ -771,7 +786,8 @@ V3 不再要求“连续两轮零新增”，也不再把 meta 抽样一致性�
 | `ROUND-CLOSED` | 本轮准入根因全部处置，100% 复验与机械门通过（G1–G19 中与修改轮相关的部分） | 修改轮（full/structural）的 certify |
 | `CONVERGENCE-CANDIDATE` | 最近一个修改轮 ROUND-CLOSED，等待确认轮 | 修改轮关闭时自动进入，无动作 |
 | `CONVERGED` | 确认轮在最终工作树上 `certify 新准入 = 0`，G1–G19 全过（含全部单元 frozen、每单元 2 次 review、至少 2 个 full 轮、每轮 trajectory PASS），且 OPEN-DEBT 无未销账行 | **只由确认轮出口给出** |
-| `FREEZE-WITH-BACKLOG` | 预算用尽或决定停止，仍有未解决事项或证据缺口 | 用户裁决 |
+| `FREEZE-WITH-BACKLOG` | 预算用尽或决定停止，仍有未解决事项或证据缺口（历史态；新运行写 `STOPPED`） | 用户裁决 |
+| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；P0/P1=0、G10/G11/G13 绿；剩余 P2-improve/P3/SUGG 入 `STOPPED-LIST` | 用户或 me-agent 代裁（记 `deputy-log.md`） |
 
 - **修改轮没有收敛声明权**：full/structural 轮的 agent 不得宣告 CONVERGED，最多
   ROUND-CLOSED / CONVERGENCE-CANDIDATE（`eval-trace-check.py` 机械检查）。
@@ -808,7 +824,7 @@ r6–r8 三轮对抗审查每轮都在门层发现新 P0（轮序断链 → 自�
    - 门**不防蓄意伪造完整制品链**（全套假面板 + 假台账 + 假回执且哈希自洽）——
      这类只能靠 meta/回归审计与人工复核发现。不得再把「全伪造」列为待修 P0；
      它是声明的边界，不是缺陷。**V3.4-r15 追加**：FREEZE.md 的状态以**标题契约**
-     （`# … FREEZE …（CONVERGED|FREEZE-WITH-BACKLOG）`，无否定/未定标记）为准；
+     （`# … FREEZE …（CONVERGED|FREEZE-WITH-BACKLOG|STOPPED）`，无否定/未定标记）为准；
      正文叙述性否定（如历史段「NOT CONVERGED 保留为历史」）不毒化——伪造含肯定式
      标题的整个 FREEZE 文档属「伪造制品文件」，在本边界内。
 2. **门自身的收敛判据**：连续两轮独立对抗审查，新增 P0/P1 **均为 0**（威胁模型
@@ -891,7 +907,8 @@ bash tools/doc-symbol-drift.sh --self-test
 CONVERGENCE-CANDIDATE，由确认轮收口（§6A 四态模型），每个 CANDIDATE 最多 2 次。第 3 轮必须
 是**结构轮**：按 `EDITION-RETRO.md` 重写被反复报的段/小节，并在最终 HEAD 跑
 citation/anchor/symbol-drift 机械再对账；不得继续线级补丁。第 3 轮结束仍 `open>0`，
-或第 3 轮本身仍是线级补丁：
+或第 3 轮本身仍是线级补丁——合法出口是 `STOPPED`（P0/P1=0，见 §6A）或
+`NOT CONVERGING`，不是第 4 个修改轮：
 
 1. 写 `EDITION-RETRO.md`（唯一新增根因数、自引入数、重复率、修复批量、机械门命中、
    哪些规则从未命中），并按它整节重写被反复报的段/小节（不开第 4 个修改轮）；
@@ -907,6 +924,10 @@ citation/anchor/symbol-drift 机械再对账；不得继续线级补丁。第 3 
 不占修改预算，但缺一次就不得 `CONVERGED`。每篇另需至少 2 个 full 轮，full 轮覆盖全部
 单元，不能以“冻结了”为由跳过。
 
+**工具落地（V3.13 / T3）**：`review-units.py` state 写 `total_modification_rounds`；
+`baseline`/`full-round` 各加 1，`new-edition` 保留累计，第 4 个 full 轮在
+`record_full_round` 拒绝。K=3 的例外仍只允许 `DECISIONS.md` 的 `rewrite-exception`。
+
 **同篇 edition 上限（K=3，V3.3）**：同一篇文档最多经历 3 个 edition（软上限）。
 超出后继续迭代必须在 `DECISIONS.md` 判决账落一行（理由 + 范围 + 日期），把
 "无限换规则重试"从默认行为变成显式决定——它不是硬停（新盲区理应开新版本），
@@ -919,8 +940,9 @@ citation/anchor/symbol-drift 机械再对账；不得继续线级补丁。第 3 
 **代码冻结**：Review 期间关联代码冻结（见 `review-publication.md` §四.6）；重写期间落地的设计批必须在重写开始前完成，重写开始后的 `os/` 改动必须对应重写批，并重设基线、重跑受影响门。
 ### 7.6 中途变更
 
-规则变更不得发生在轮次中途。确需中途变更：当前轮标 `INVALIDATED`，在新 edition 下
-重开；旧轮结论不作数，不得静默继承。变更必须写入 `DECISIONS.md`（八字段）与
+规则变更不得发生在轮次中途。当前篇进入 `CONVERGENCE-CANDIDATE` 后至 FREEZE 前
+禁止任何规则升版；新发现的规则缺口记 `BLIND-SPOTS`，到下一篇/批次边界处理。
+确需中途变更：当前轮标 `INVALIDATED`，在新 edition 下重开；旧轮结论不作数，不得静默继承。变更必须写入 `DECISIONS.md`（八字段）与
 `WORKFLOW-VERSIONS.md`，并列出作废了哪些轮次。
 
 ### 7.7 强制减法

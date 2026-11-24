@@ -51,10 +51,13 @@
   同一份 evidence 不得复用于两个 full 轮。`SLICE-MODE` 轮仍须覆盖全部单元。
 - `gate --pass` 要求 `len(full_rounds) >= 2`；不足时最多 `ROUND-CLOSED`。
 - **CONVERGED 后正文变化**：`check` 只读报 stale，`gate --pass` 失败。合法出口只有
-  (a) 作者批准的新 edition 重置（旧账户归档，不改写历史），或 (b) 整节重写并重开该节。
+  (a) 作者/me-agent 签字的 `STOPPED`（P0/P1=0）或 `DECISIONS` 的 `rewrite-exception`
+  （`new-edition` 只换账户，不重置 `total_modification_rounds`），或 (b) 整节重写并重开该节。
   `sync --unfreeze` 只用于同一 edition 内尚未用满 3 轮的修改；**已用满 3 个修改轮时
   不得再用它绕过上限**，否则就是“第 4 轮”违规。
-  工具在 `sync --unfreeze` 时检查 `t3.passed` 与 `full_rounds >= 3`，命中即拒绝。
+  工具在 `sync --unfreeze` 时检查 `t3.passed` 与 `total_modification_rounds >= 3`，命中即拒绝。
+  `total_modification_rounds` 是跨 edition 累计：`baseline`/`full-round` 各加 1，
+  `new-edition` 保留不重置；第 4 个 full 轮由 `record_full_round` 拒绝。
 
 ### 3.2 每个单元至少 2 次 review
 

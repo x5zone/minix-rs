@@ -7,6 +7,18 @@
 > 引用的 `prompt/code-review-subagent.md`、`prompt/V35-TRAIL-DEFECTS.md` 已于 2026-11-21 删档；
 > 全文从 git 历史回捞，批次见 `prompt/WORKFLOW-ADVICE-ARCHIVE.md` §六。
 
+## 版本轴（V3.13 澄清）
+
+不同规范域不强行共用一个版本号；执行文档必须声明自己用哪些轴，而不是写“当前 Vx.y”统称：
+
+| 规范域 | 当前版本 | 负责 |
+|---|---|---|
+| Review Loop / 收敛 | V3.12 | 外层轮次、四态、STOPPED、成本与轨迹 |
+| Chapter Contract | V3.13 | 章切片、六视角、冻结证书、摘要门 |
+| Publication | V3.7 | DP/CP 出版标准与零欠账 |
+| Tutorial Rubric | V3.12 | TR-0..TR-6 与 G18 |
+| Review Units | V3.12 | 单元账户、事件链、确认轮 |
+
 ## 一、版本表
 
 | 版本 | 日期 | 变更 | 证据 | 替代物 | 同步门读数 | 状态 |
