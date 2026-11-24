@@ -2034,6 +2034,40 @@ def cmd_full_round(doc: Path, state_path: Path, evidence: str | None,
     return 0
 
 
+def cmd_rewrite_exception(doc: Path, state_path: Path, exc_id: str) -> int:
+    """记录作者批准的受控 rewrite-exception（不增加修改轮）。
+
+    `sync --unfreeze` 在 total_modification_rounds>=3 时只认这个字段；
+    它必须引用 `DECISIONS.md` 里含 `rewrite-exception` 的已批准行。
+    """
+    exc_id = (exc_id or "").strip()
+    if not exc_id:
+        print("[FAIL] --id 不能为空", file=sys.stderr)
+        return 2
+    decisions = ROOT / "rewrite-notes/meta/coordination/review-eval/DECISIONS.md"
+    if not decisions.is_file():
+        print(f"[FAIL] 缺 DECISIONS.md：{decisions}", file=sys.stderr)
+        return 1
+    text = decisions.read_text(encoding="utf-8", errors="replace")
+    if exc_id not in text:
+        print(f"[FAIL] DECISIONS.md 没有 {exc_id}", file=sys.stderr)
+        return 1
+    if "rewrite-exception" not in text:
+        print("[FAIL] DECISIONS.md 没有 rewrite-exception 批准语义", file=sys.stderr)
+        return 1
+    data = load_state_for(state_path, doc)
+    prior = total_modification_rounds(data)
+    data["rewrite_exception"] = {
+        "id": exc_id,
+        "at": datetime.now().isoformat(timespec="seconds"),
+        "scope": "controlled rewrite",
+        "total_before": prior,
+    }
+    save_state(state_path, data)
+    print(f"rewrite-exception: {exc_id}（total_modification_rounds={prior}）")
+    return 0
+
+
 def cmd_trajectory_review(doc: Path, state_path: Path, round_n: int,
                           evidence: str | None, verdict: str, reason: str = "") -> int:
     if not evidence or not Path(evidence).is_file():
@@ -2613,7 +2647,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd")
     for name in ("init", "check", "sync", "next", "mark", "sample", "gate", "stats",
                  "baseline", "full-round", "trajectory-review",
-                 "new-edition", "begin-confirmation", "end-confirmation", "audit", "fingerprint", "invalidate"):
+                 "new-edition", "begin-confirmation", "end-confirmation", "audit", "fingerprint", "invalidate", "rewrite-exception"):
         p = sub.add_parser(name)
         p.add_argument("doc", nargs="?")
         p.add_argument("--doc", dest="doc_opt", help="文档路径（与位置参数二选一）")
@@ -2630,6 +2664,7 @@ def main() -> int:
     tr.add_argument("--verdict", choices=("PASS", "FAIL", "pass", "fail"), default="PASS")
     tr.add_argument("--reason", default="", help="FAIL 改判 PASS 时必填")
     sub.choices["invalidate"].add_argument("--from", dest="from_rev", required=True)
+    sub.choices["rewrite-exception"].add_argument("--id", required=True)
     sub.choices["new-edition"].add_argument("--edition", required=True)
     sub.choices["new-edition"].add_argument("--unfreeze-all", action="store_true")
     sub.choices["audit"].add_argument("--ledger", default=None)
@@ -2749,6 +2784,8 @@ def main() -> int:
         return cmd_baseline(doc, sp, args.evidence, args.rewrite_exception)
     if args.cmd == "full-round":
         return cmd_full_round(doc, sp, args.evidence, args.rewrite_exception)
+    if args.cmd == "rewrite-exception":
+        return cmd_rewrite_exception(doc, sp, args.id)
     if args.cmd == "trajectory-review":
         return cmd_trajectory_review(doc, sp, args.trajectory_round, args.evidence,
                                      args.verdict, args.reason)

@@ -1049,6 +1049,8 @@ v1 发送：prepare_and_enter_kernel_image → enter_kernel_image_v1
 
 这是骨架，省略了 `resume_after_v1_decode` 等中间层；U-Boot 发送腿从 `prepare_boot` 进入同一组发送接口。
 
+计数对账：本节“四个容易混的入口”指 `arch_boot`、`arch_boot_resume_v1`、`prepare_and_enter_kernel_image`、`enter_kernel_image_v1`；第 4 章开头的“五个入口”再加上 U-Boot 发送入口 `prepare_boot`。“三条对外入口”是 `arch_boot`、`enter_kernel_image_v1`、`arch_boot_resume_v1`。三套计数不是互相否定，区别只在是否把发送侧辅助入口与 `prepare_boot` 算进来。
+
 C 里没有"交接"这个问题：内核是唯一的二进制，`pre_init` 返回的指针就是同一个地址空间里的地址，`head.S` 的 `call kmain` 是同一次调用。
 
 （下文反复用到 AArch64 的 TTBR0/TTBR1：它们是两张页表基址寄存器，分别承载低半与高半地址的翻译表；切换地址空间只换 TTBR0，TTBR1 在上下文切换中不被替换。）
@@ -1672,7 +1674,7 @@ I3 的真机证据按覆盖深度写成三条陈述（第二条限定第一条�
 | aarch64 UEFI | `test-shim-bootmarks-aarch64.sh` | 前两条固定标记 `kernel loaded (entry staged)`、`12 boot modules loaded` + 第三条变体：默认无 DTB 配置看 `memmap source` 行；`DTB_CFGTABLE=1` 的强制 DT 配置看 `DTB preflight failed`（存在但不可用）行。两者互斥，均须前两条固定标记同时出现 |
 | riscv64 U-Boot 直载测试链（测试链，不是生产腿） | `test-riscv64-uboot.sh` | `### TEST_RESULT: PASS hello-boot-riscv64 ###`；宿主 U-Boot 不兼容时 SKIP（exit 2） |
 | riscv64 U-Boot shim | `test-riscv64-uboot-shim.sh` | 6/6：`uboot leg enter`、`table built`、`kernel + 12 modules loaded`、`[raw] entering kernel image v1`、`resuming high-half … riscv64`、`entering scheduler` |
-| riscv64 直核 bootface | `test-kernel-image-riscv64-bootface.sh` | 表址行、`table holds 0x` + 十六进制条目数（脚本按 `table holds 0x<条目数> entries` 匹配）；归档示例的 0 entries 是空表负控，判据是随后 fail-closed 停机，不是成功启动；`module placement failed` 的行序是故意让模块定位失败以验错误路径 |
+| riscv64 直核 bootface | `test-kernel-image-riscv64-bootface.sh` | 一次运行只走一个分支：正常分支看表址行与 `table holds 0x<条目数> entries`（条目数 > 0 才算取件成功）；空表负控与模块定位失败负控是两次独立运行，分别以 fail-closed 停机、`module placement failed` 为预期，脚本以非零退出码或日志标记判 PASS。归档的 0 entries 属负控，不是正常启动读数 |
 
 aarch64 直核面不在上表：它由 `test-smp-aps-aarch64.sh` 用 `-kernel` 驱动，判据是 SMP 交付（`ap-arrived`/`ap-irq-ready`），不是启动路标门；`test-sysboot` 是 x86 用户态 IPC 交换测试，也不是本表的启动门。
 
@@ -1770,6 +1772,7 @@ unsafe {
 | `kernel: step4 DM coverage ok` | 直核建表完成 | **仅直核面**（`arch_boot_impl`）；aarch64 v1 接收腿另打 `kernel-image: step4 …` 那一行（x86_64/riscv64 接收腿传空串，不打印） | [os/kernel/src/lib.rs](os/kernel/src/lib.rs) 的 `boot_stage!` |
 | `kernel: step2c device window empty (skip)` | 设备窗口为空时的跳过标记 | 仅 aarch64（直核与 v1 发送侧）；x86/riscv 的 `device_window_regions()` 非空，不打印 | `lib.rs` 的 `boot_stage!` |
 | `kernel: step4 DM coverage (preflight + install)` | **直核路径**（`arch_boot_impl`）DM 覆盖的两段（preflight 与 install） | 仅直核面；aarch64 接收侧打印 `kernel-image: step4 DM coverage (additive on active root)`，x86_64/riscv64 接收侧不打印 | 同上 |
+| `entering scheduler` | kmain 进入调度器（启动链终点） | 走到 kmain 的腿（x86_64/aarch64 UEFI、riscv64 U-Boot shim、两个直核面） | [os/kernel/src/lib.rs:5238](os/kernel/src/lib.rs) 的 `boot_stage!` |
 | `  param_buf bytes=… first=…`（两个前导空格，无 `boot-shim:` 前缀） | 直核面参数源读数；`first` 是第一条记录 | 两个直核面 | 两个 bootface 的 `normalize_param_buf` 调用点 |
 
 **阶段标签对照**：`v0`–`v4` 是 `boot_validate_and_prepare` 内部的子步路标；`step0 validate ok` 是同一个阶段在直核面上的**完成**标记，不是另一个阶段。三条 v1 发送腿只打子步、不打 `step0`；v1 接收腿经 `resume_additive` 调同一个 helper，也只打子步。因此日志里看到 `v4` 不等于看到 `step0`，没看到 `step0` 也不等于没走校验——先确认这条腿是否属于"仅直核面"那一列。同理，`step1+2 mappings ok` 由 `build_bootstrap_root_and_enable` 在**跳转前**打印；如果它之后没有 `###` 或第二组 `v0`，说明跳转后接收端没出声，不能据此判断已经在独立镜像里。

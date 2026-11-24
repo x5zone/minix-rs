@@ -1,6 +1,6 @@
 # 单元级 review 状态（V3.12）——规范源 prompt/review-rules/review-units.md
 # 由 tools/review-units.py 维护；冻结状态禁止手改。
-# 每篇一个独立账户：round / edition / full_rounds / trajectory_reviews 不得跨篇复用。
+# 每篇一个独立账户：round / edition / full_rounds / total_modification_rounds / trajectory_reviews 不得跨篇复用。
 schema: review-units/v2
 doc: rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md
 stage: 01-stage-kernel
@@ -52,13 +52,13 @@ units:
   level: 2
   parent: null
   order: 1
-  text_sha: dee01a49d393ef427ac74777b66c3dca95ebf24b0ca4f27fc76577a1a12474e3
-  t1_state: passed
+  text_sha: 1e8ef472dc32dbaf3673e138293c02d7b88a7decee407ea5c2fabfb3a497537d
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -68,24 +68,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.md
 - id: '1.0'
   heading: 1.0 本章导读
   level: 3
   parent: '1'
   order: 2
-  text_sha: f088790af146bccecf8f1422e825588d0d21581f3dbd3f950c81a06652d3f17e
+  text_sha: 250b7c781f60531b2621eb3c8aa1ba29c95e0005f8dbd7a3b49fa792e5ea66bc
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -95,24 +92,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.0.md
 - id: '1.1'
   heading: 1.1 内核接手时拿到什么
   level: 3
   parent: '1'
   order: 3
-  text_sha: a1209c39a59c3d73c629bfe42b5f6b6ed2b9e5322f1208a9f62588837831267c
+  text_sha: ab0bcd7aa4f2d3ff81d14dd5b5f7171701462b3d4e3f37f56e13730f5bf9c278
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -122,24 +116,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.1.md
 - id: '1.2'
-  heading: 1.2 四条不变量 I1–I4
+  heading: 1.2 四条通用不变量
   level: 3
   parent: '1'
   order: 4
-  text_sha: 37f47bb26929d719111a2d0616c630b2aa81201761b463fff9ea2f0ca814d3e0
+  text_sha: a8a61e14c662465951c173c002e6193c5bf843e75606c1967e334f7ee9205d62
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -149,24 +140,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.2.md
 - id: '1.3'
-  heading: 1.3 与 Minix3 的对应
+  heading: 1.3 与后续篇章的接缝
   level: 3
   parent: '1'
   order: 5
-  text_sha: fec8e25c3a7abc601e851d340de8c4f7f16b673678ca9b2b8ed0f47312155eaa
+  text_sha: 48435433fc1d22ddc6da4004f5acc7b44a487cdd3fce676eb41380c3347ca05b
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -176,26 +164,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.3.md
 - id: '1.4'
-  heading: 1.4 范围、术语与接缝
+  heading: 1.4 范围与不写什么
   level: 3
   parent: '1'
   order: 6
-  text_sha: 3d6c357ffbd213922c7e61e759254d1338720372ae294b7e1c2d1b2f099a8955
+  text_sha: 80eea3eef894b1e6b4bc496788e353d7368e2bc62dd74c6a7a75d9ae81dd21ca
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -205,25 +188,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/1.4.md
 - id: '2'
   heading: 2. C 源码分析
   level: 2
   parent: null
   order: 7
-  text_sha: a5e88a4c630f6772b66cabf8dec4724d8a13c27cb6a48a4a126a30eac7bad313
-  t1_state: passed
+  text_sha: 5c84652403d81a8314b8e4ffdbbff39562b40f2c8f900ce459a4a89c11e9003b
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -233,24 +212,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.md
 - id: '2.0'
   heading: 2.0 本章导读
   level: 3
   parent: '2'
   order: 8
-  text_sha: 4694eb55faa9cf3753191f165c91b740d11466a8a3046db89a455321871f18db
+  text_sha: 4fcb3e84e3483ba6bd2b03075de3b0c69ce4db3d34016efd2c5eca622040c983
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -260,31 +236,26 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.0.md
 - id: '2.1'
   heading: 2.1 引导器契约与启动信息
   level: 3
   parent: '2'
   order: 9
-  text_sha: 7a8f21e8a8a9213b64584818955b9e58d0ae95ada89052b0914575c1c0d2c1a9
+  text_sha: dd26f9f19ffaaaa16257a4a2aba8d78dba43a7729979e2b0a4868788b1430672
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - minix3/sys/arch/i386/stand/lib/exec.c:exec_multiboot
   - minix3/minix/kernel/arch/i386/pre_init.c:get_parameters
@@ -297,24 +268,21 @@ units:
     minix3/sys/arch/i386/stand/boot/boot2.c:command_load_mods: e768b4bc97d492e224dc2034253127cbe152a6ebf10479fbe1bf1805a875da39
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.1.md
 - id: '2.2'
   heading: 2.2 `head.S` 入口：`multiboot_init` 与 `load_stack_start → pre_init`
   level: 3
   parent: '2'
   order: 10
-  text_sha: aac9611474580362a63842cadb3030028e44e22cccb3fd58dc135868467d228f
+  text_sha: 7dc237354eb30cef1375059f22b29456d4d9f7b734bdf9f434632f97c4774d46
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -324,29 +292,26 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.2.md
 - id: '2.3'
   heading: 2.3 `get_parameters`：把别人的数据变成自己的记录
   level: 3
   parent: '2'
   order: 11
-  text_sha: a1cff5959c25b0fe2abcfd8c6221e211562836c4d16d3a39683f7d3ae858725e
+  text_sha: 97955f65ec91d807f717451849696e30eb3921227b31fd796aa79610b6c87a4d
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - minix3/minix/kernel/arch/i386/pre_init.c:get_parameters
   - minix3/minix/include/minix/param.h:struct kinfo
@@ -361,18 +326,15 @@ units:
     minix3/minix/kernel/main.c:get_value: e0c0757751f97ae284315dc6b9127119d5f889040d3941990144be4617f25b7a
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.3.md
 - id: '2.4'
-  heading: 2.4 内存账：`add_memmap`/`cut_memmap` 与条目来源
+  heading: 2.4 内存账：条目来源、追加/切除与取址
   level: 3
   parent: '2'
   order: 12
-  text_sha: cc40f61d62dd0a21239b7343ece544bd67ac03c1cf6fab5378628826261bc926
+  text_sha: a86995b6b678d32ee3b42eef90c66304031fb4abf59c76b90853704e909d5e6a
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -416,7 +378,7 @@ units:
   level: 3
   parent: '2'
   order: 13
-  text_sha: 4fb014b45b2958e80e3b2e061b7930aefc0b4e488b37ab06e2a2c40a3b9c73fe
+  text_sha: c2b18b7057bc5c9f6c371d71a01a7245134d2f07e60b07b5c3495ca091d9a238
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -444,13 +406,13 @@ units:
   level: 3
   parent: '2'
   order: 14
-  text_sha: 76b2cec3d4be6df76a5b136499822f79e316fee2b5ec28ea19ea08303e18efcc
+  text_sha: 1d9ba1a90f0d342fb7d06b22014a640f1a88de94d2bfd0f0b2c70070c0abd030
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -460,31 +422,26 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.6.md
 - id: '2.7'
   heading: 2.7 ARM32 对照：自己造一份 multiboot
   level: 3
   parent: '2'
   order: 15
-  text_sha: 922c02a548a1196e0419e1f35c65059263b48570ea4e8e69d1ffc3bfc833a2b1
+  text_sha: 7ad8a80b7fc4506df273c1de4d726196e3e7269bbf7364e8f5d00e8e1893ae23
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - minix3/minix/kernel/arch/earm/pre_init.c:setup_mbi
   - minix3/minix/kernel/arch/earm/pre_init.c:get_parameters
@@ -497,24 +454,21 @@ units:
     minix3/minix/kernel/arch/earm/pre_init.c:overlaps: 236830d34f9a83055902edfd435dff62a11199e999659e5c3f2943a39cdf1f7d
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.7.md
 - id: '2.8'
   heading: 2.8 本章归纳：C 交付物的形状
   level: 3
   parent: '2'
   order: 16
-  text_sha: 4e08050df2ccd5d50c24df30be0d249f292590f6b1b5e335b9eea0494d9f6099
+  text_sha: 18c259766c0e05116f24ab632f933569c95e5d58ddd09fba9488e31a37335621
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -526,26 +480,21 @@ units:
     minix3/minix/kernel/arch/i386/pre_init.c:pre_init: d0c5e39fdc4fe171c1cdfea49772540b6fe8af832b505d2da5e6f5cf22591533
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/2.8.md
 - id: '3'
   heading: 3. Rust 设计决策
   level: 2
   parent: null
   order: 17
-  text_sha: 754e7ae75a0bae93c203f2be4f7dc56990e6b30cbb5346a7cb58a7219747f1b6
-  t1_state: passed
+  text_sha: 989481f29a255476dd6f99d97f52b316b708cd54672608a5d133ae85afe6c3ca
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -555,24 +504,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/3.md
 - id: '3.0'
   heading: 3.0 本章导读
   level: 3
   parent: '3'
   order: 18
-  text_sha: a23d340e0c28f7646338665bc6fbe41b362494dcc3b2c7c3ff9058353d779bf3
+  text_sha: 6e6b138dade6e598b463db79481a80768eec49eda6bdbaacd46e99b5ff0625c0
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -582,20 +528,15 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/3.0.md
 - id: '3.1'
   heading: 3.1 协议换代：固件接口替换 Multiboot
   level: 3
   parent: '3'
   order: 19
-  text_sha: d628f8e18a5fa04efd8be62561a1b5da839d7c97dafe875e26833964812fa21e
+  text_sha: ba83ff37e2ea1aa6dfab5d86ede1dd93720e93cc8ed25ea65ae4eb4d2ff52879
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -623,7 +564,7 @@ units:
   level: 3
   parent: '3'
   order: 20
-  text_sha: ac12cef7f1432b7f5dfedda9a198a062469f77b92d35546ae014d760be8393d7
+  text_sha: ddd8a52c0cfe98c6bdff58e9bc17fc28682f90e37bc33c29dde53919c59c521f
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -667,13 +608,13 @@ units:
   level: 3
   parent: '3'
   order: 21
-  text_sha: faabc51327c7a601e554b54893fdb815c4276aaa4254c4433042a4ca77eb36bc
+  text_sha: fcd8044698a7a89bfb4b3c88ec778e051ca1de8c67e8c2b973a7e7d57a8c1a34
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -683,29 +624,26 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/3.3.md
 - id: '3.4'
   heading: 3.4 bootstrap 区间、分配器换手与页目录槽位
   level: 3
   parent: '3'
   order: 22
-  text_sha: 2c41870fb0aceb9c2279a8d193e347e0652f2e16eeb31eba5cddf41ac53b6dda
+  text_sha: 7e32688584595e1ab2260e8caf5b06f951cb9803704e2d63683535eac514a44c
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/arch/src/arch/pt_alloc.rs:fn register
   - os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page
@@ -728,18 +666,15 @@ units:
     os/arch/src/riscv64/paging.rs:fn inherit_supervisor_half: e51075e45f0664d552c4c2a466c559921da92f5d533104c31e086bd421386912
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/3.4.md
 - id: '3.5'
   heading: 3.5 取件抽象与 crate 依赖方向
   level: 3
   parent: '3'
   order: 23
-  text_sha: 8dfad1f5c7eba54e52875d41ad08bbd46d4a5986f504952a331af56dc8a68174
+  text_sha: 1332fbb833a76cb77dd4bc326705433bf295c651fefa45145bb9d0c213c7add7
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -773,7 +708,7 @@ units:
   level: 3
   parent: '3'
   order: 24
-  text_sha: 871c014f520e869c41a793371e615ef3a487c175d1578385fb0c91e33cffda03
+  text_sha: d7a54bdef1f564188ab0533081b4c27ef84ad70dea10de2cdd7651b00b0a55f0
   t1_state: n/a
   t1_rounds: 0
   t2_state: pending
@@ -809,13 +744,13 @@ units:
   level: 3
   parent: '3'
   order: 25
-  text_sha: ada1526c46548a9ba011f7de4ab1dcf24c401a717f618030fd00eaa4af369361
+  text_sha: bfc7eb4c3322575f45af2d2766f5a42d33c5bfd7b5af218af54879c0ab4456d2
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -825,24 +760,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/3.7.md
 - id: '4'
   heading: 4. 实现详解
   level: 2
   parent: null
   order: 26
-  text_sha: ba2b35e82fd25ba742070d2a6bf161fe3bbb4f198ecc8d378c91a38be6b4ce2f
-  t1_state: passed
+  text_sha: d56aaebce458674e5a76b8caa478c63928fe6123269f84d85ca8a25fb441bd26
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -852,24 +784,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.md
 - id: '4.0'
   heading: 4.0 本章导读
   level: 3
   parent: '4'
   order: 27
-  text_sha: 364556a540005deb0c61f1ddddb7302372cec170d90a1054021363434429b567
+  text_sha: 1ca3bb045f5356302edcc68b0fadc3b265ef1866bbee4751539aeb89673e6c67
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -879,29 +808,26 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.0.md
 - id: '4.1'
   heading: 4.1 入口与调用链
   level: 3
   parent: '4'
   order: 28
-  text_sha: 94aaaee6fe21fc66dd19ecf062abfa6295f9c428e8cbf993d2049a1987862d46
+  text_sha: c8a2d2ae474cf5a87e99e773e84454360cd915227fc8376bc177a8f79ff6e345
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/boot-shim/src/main.rs:fn main
   - os/kernel/src/vm_handoff.rs:fn build_vm_handoff
@@ -910,29 +836,26 @@ units:
     os/kernel/src/vm_handoff.rs:fn build_vm_handoff: 3d2d07bfb8ac8edcf8b0cc4c0d731b7a8724886dba69dc25fb8ecab24866a069
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.1.md
 - id: '4.2'
   heading: 4.2 UEFI 路径：九个动作与产出归属
   level: 3
   parent: '4'
   order: 29
-  text_sha: 19819f436843510fca5aabe64b911ffb25d24aa839d54a96c698386d3d3b74e9
+  text_sha: 7859c87a32f820637f1fdb82bf74cb302217ee33e255e30744e604ed517a0c7d
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image
   - os/boot-shim/src/ebs_map.rs:fn classify
@@ -945,29 +868,26 @@ units:
     os/boot-shim/src/uefi_helpers.rs:fn build_memmaps: f93b620ed2b49c4689bb6edeefde7ce6293b3bca07dfa31e887e61c777104f6d
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.2.md
 - id: '4.3'
   heading: 4.3 两种文件来源共用的取件函数
   level: 3
   parent: '4'
   order: 30
-  text_sha: c5916f0814ad0767f465bdec95407026a76397b29d816a0e6062c2f0d8091ef6
+  text_sha: e4cfec9b44d521f38b435d85b2322307abfb4f36b472458152f18fe5ffae79c5
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/boot-shim/src/loader.rs:fn load_boot_modules_into
   - os/boot-shim/src/opensbi_helpers.rs:fn entry_path_eq
@@ -976,29 +896,26 @@ units:
     os/boot-shim/src/opensbi_helpers.rs:fn entry_path_eq: 2376da75a309e9a9fc7fb9a145c8dea7fd8571800400c26a12a9c7a8f0129545
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.3.md
 - id: '4.4'
   heading: 4.4 五条腿的 `BootReport<'_>` 发送视图与接收侧 `KernelInfo` 构造
   level: 3
   parent: '4'
   order: 31
-  text_sha: d98cdc33d5e4ede95440dbc72cfbea47ba03fbc126c21169f3ff9b13ec16a5b3
+  text_sha: 2ebd9f42018546fec860985cb97b33321991a5c3ee22323a9ddd4d405652796e
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/kernel/src/lib.rs:fn arch_boot_finish
   - os/libs/minix-boot/src/kernel_info.rs:trait KernelInfoView
@@ -1011,88 +928,78 @@ units:
     os/kernel/src/lib.rs:fn boot_validate_and_prepare: 24c965ee66be4daedeb3e89011dd072768d1f16c397f95a4d5f9c3acf23400d2
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.4.md
 - id: '4.5'
   heading: 4.5 `store_boot_report`/`store_kernel_info` 的六个落地区
   level: 3
   parent: '4'
   order: 32
-  text_sha: f9f80e78555a5a3e0a3bf4417a5d404905115859fd1e433fb7ab665887c360d5
+  text_sha: e4b9642071bcb8908504a81ae1e0bc1bfec7d2c5e33fc0e474fd45aea6958681
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/kernel/src/lib.rs:fn land_and_store
   anchor_hashes:
     os/kernel/src/lib.rs:fn land_and_store: 414097de261ad0e836ff8506acdc484dd1dc5c4e89308da0b5a8868e181d4937
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.5.md
 - id: '4.6'
   heading: 4.6 arena 与分配器换手的落地
   level: 3
   parent: '4'
   order: 33
-  text_sha: 5369b25d2720540c89e0657bc486486b81a0a3800a146753ec91aa3cf44cec61
+  text_sha: ce0b8d7aa28af524f07604c0dad8a42d5da59e341e53e3cfb498d0eb881e4ce3
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/kernel/src/lib.rs:fn resume_additive
   anchor_hashes:
     os/kernel/src/lib.rs:fn resume_additive: d5aebcdbe0e0cef7de6471f4d16e98d5cea903f13784ce717980ff1df22ab3a2
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.6.md
 - id: '4.7'
   heading: 4.7 与 Minix3 C 的函数落点对照
   level: 3
   parent: '4'
   order: 34
-  text_sha: 5c4310c4c8b28e2adadca236acf2afb651f8403a8b324a5ebe49ab4209c841e0
+  text_sha: a2bc705eca408e5f3fc655c3f54c64756183e4f3696b44f9b5559773a86df729
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs:
   - os/boot-shim/src/main.rs:fn main
   - os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf
@@ -1115,52 +1022,45 @@ units:
     os/arch/src/x86_64/paging.rs:fn map: a4c79e6f98cc9d3f3208d72ac816ce45d974f5cbb239cec5892db04ca885a37f
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.7.md
 - id: '4.8'
   heading: 4.8 交接后的 Direct Map（概念入口）
   level: 3
   parent: '4'
   order: 35
-  text_sha: 43d010e2b8cd7d2919cc138ba47f428f9a7f6a15f7d585103c9f78e2b45f39b2
+  text_sha: d11891d9d8d1c03f29ae496bf9c3ccb37536d9334606757c27be958ef124a3b9
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
-  reopened: false
-  stale: false
+  reopened: true
+  stale: true
   anchor_refs: []
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/4.8.md
 - id: '5'
   heading: 5. 测试：四条不变量各自的证据
   level: 2
   parent: null
   order: 36
-  text_sha: 6a671dbbcc138b3b8cdc080020e504c267df910756fee8d84f0a82abe9d0e08b
-  t1_state: passed
+  text_sha: ccf9faa350d76f4c7b454d93135bcbaf9bdb6148876e06b8aa1ebae3bb1180a0
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1170,24 +1070,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.md
 - id: '5.0'
   heading: 5.0 本章导读
   level: 3
   parent: '5'
   order: 37
-  text_sha: 69f286fb10624127b446442dbb9679a1dae574352c392a40987a261752eeb7e7
+  text_sha: ce025c434e99d518e7c0871b807829ec9bd98d2d75009794ee453acd2497cf79
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1197,25 +1094,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.0.md
 - id: '5.1'
   heading: 5.1 四条不变量的证据矩阵
   level: 3
   parent: '5'
   order: 38
-  text_sha: 711cd48b63e85a1f590c505f44f6cf9ac38966f279894e31a8b7765d4b929298
+  text_sha: 7bf3507ffb3fc82dd8bfaca9d57fd8aa240cbc21aaa962f30b964039aebc0c88
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1225,24 +1118,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.1.md
 - id: '5.2'
-  heading: 5.2 宿主测试的边界
+  heading: 5.2 宿主测试与真机门的边界
   level: 3
   parent: '5'
   order: 39
-  text_sha: 762c9bbadd053b9a88ef579009a547af4d611d82ef4d0e701225e0c3a38dd3e1
+  text_sha: 872525401df358fe42e2cf53ffb44e56f4e2715c9fa56283799f7352d83f99ec
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1252,25 +1142,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.2.md
 - id: '5.3'
   heading: 5.3 机制 → 需要证明什么
   level: 3
   parent: '5'
   order: 40
-  text_sha: ab7cb79eeab44f3e89741d022369871093180af0e1b58135abcbfd142ec327ea
+  text_sha: 51db89059a67452eb0067cc4e06715eee81f8ae9ce141386533817638465373b
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1280,26 +1166,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.3.md
 - id: '5.4'
   heading: 5.4 真机门链
   level: 3
   parent: '5'
   order: 41
-  text_sha: 95d14d4f7463bd949896147f8749cb1583cf76257ddd4f44df73df9f0c5112ba
+  text_sha: 96d6e1b8e0acabf20ba35ac3bbd8241dcdadb89f3b2717db9eab0430734bc4ae
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1309,26 +1190,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.4.md
 - id: '5.5'
   heading: 5.5 测试缺口与关闭记录
   level: 3
   parent: '5'
   order: 42
-  text_sha: 83cbe3caf22a6a3801d0660eb3f79a88fe2b788039e93741f471f6429b0ba124
+  text_sha: f4c6b9c7e97a9513e3ff6491b9b2250f247803a5713c988b6bd783e7b58f851c
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1338,24 +1214,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/5.5.md
 - id: '6'
   heading: 6. 诊断
   level: 2
   parent: null
   order: 43
-  text_sha: ee57696bb805a27a19b299015c4b7bbe18e46cde510a9cbafb8155b24ba720f7
-  t1_state: passed
+  text_sha: 561400cbccb6bda3a4ebb17ee8fae76c5816d642920cf633b94aceed204f58ce
+  t1_state: pending
   t1_rounds: 0
   t2_state: n/a
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1365,25 +1238,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.md
 - id: '6.0'
   heading: 6.0 本章导读
   level: 3
   parent: '6'
   order: 44
-  text_sha: 12753aeb1a1032cfff8d4fe6514c0d2620df319148b1e9210ba17af77b50944b
+  text_sha: e3c0cdb6607a0ca9e1aec5673e14445a4f0110be20f1094c557d9c1b02ffb8c9
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1393,26 +1262,21 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.0.md
 - id: '6.1'
   heading: 6.1 EBS 分界、两种裸串口写法与里程碑清单
   level: 3
   parent: '6'
   order: 45
-  text_sha: 6f7dbd0e60e004fd3d615c46f2d94be4a9b5280b91a0e1a42cdce8b7d502310f
+  text_sha: f0495126d9a03b06697d838ffe91f4c7aaff7104275b8c802e19347acd97bb2f
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1428,25 +1292,21 @@ units:
     os/kernel/src/lib.rs:fn arch_boot_resume_high_half: 2ead54cc9fd1b978b9d8a87bb73204eba61ae9db1107a8dce1754d82312e3791
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.1.md
 - id: '6.2'
   heading: 6.2 panic 路径：从静默到可读
   level: 3
   parent: '6'
   order: 46
-  text_sha: 24f08b5225a052b7b522530cddaa17c85a46a2e39b86221f93716aea1a1745f6
+  text_sha: a34135bdd7e3c083d0343ddfbc6b45b7d60732e0cccf8e12a2c664506bba425a
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1458,26 +1318,21 @@ units:
     os/boot-shim/src/main.rs:fn panic: 136abe98f4d883b9a83e019aea82e738854b3102e89ab7ff7576485415f3e921
   anchor_status: direct
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.2.md
 - id: '6.3'
   heading: 6.3 典型失败模式与诊断信号
   level: 3
   parent: '6'
   order: 47
-  text_sha: 8f18d1125252c008ace7c57e13bc3061e22fb76078b26755ad70febd04b04aa1
+  text_sha: db4f6803bf659a140813fcabef1dcf889c27f783d0e3e1e4e68d34473d14042f
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1491,25 +1346,21 @@ units:
     minix3/minix/kernel/arch/i386/pre_init.c:pre_init: d0c5e39fdc4fe171c1cdfea49772540b6fe8af832b505d2da5e6f5cf22591533
   anchor_status: fallback
   note: R2 final
-  review_rounds:
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.3.md
 - id: '6.4'
   heading: 6.4 可复制命令
   level: 3
   parent: '6'
   order: 48
-  text_sha: 00205b5e5bafc26e6e8cea56ccc0af56a4c0798497849e2b1a39519ce0b5f36c
+  text_sha: a9bc16f68de2be058636c3541f4c3b4311df27758a74743f8a9a879af2901280
   t1_state: n/a
   t1_rounds: 0
-  t2_state: frozen
+  t2_state: pending
   t2_rounds: 0
-  frozen: true
-  frozen_at: ea18db20ec2998a3d9ebd7c4493e4f97157d1cc1
+  frozen: false
+  frozen_at: null
   rewritten: false
   user_approved: false
   deps: []
@@ -1519,14 +1370,331 @@ units:
   anchor_hashes: {}
   anchor_status: none
   note: R2 final
-  review_rounds:
-  - 1
-  - 2
-  - 3
-  - 4
-  post_freeze_rounds:
-  - 4
+  review_rounds: []
+  post_freeze_rounds: []
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r3/unit-evidence/6.4.md
+- id: '1.5'
+  heading: 1.5 最小示例：四问走两遍
+  level: 3
+  parent: '1'
+  order: 7
+  text_sha: 3cb7946bb4a4af4544a13c2d0530c8bac18d6d16d8e409bc24bd3930bba9d6bb
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '1.6'
+  heading: 1.6 本章回顾
+  level: 3
+  parent: '1'
+  order: 8
+  text_sha: e8c17671edb64fc9c32d2ea735ea07b2e8fe1a99729d96630460662e29d8be7a
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '4.9'
+  heading: 4.9 失败对照
+  level: 3
+  parent: '4'
+  order: 38
+  text_sha: 73156334750fcbb1fb4fdc9b4436d69892fecb80f4425d051c73f1d55e13b12c
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '4.10'
+  heading: 4.10 最小示例
+  level: 3
+  parent: '4'
+  order: 39
+  text_sha: a99b76941c10dcb5650503c54838674c0a79f5174b101dba6f062b7956de6d4e
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '4.11'
+  heading: 4.11 小结
+  level: 3
+  parent: '4'
+  order: 40
+  text_sha: 612885756212d44bb3c49bb29ee00276d8986973fd2ba05f8786d646dd74f1a4
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '4.12'
+  heading: 4.12 术语
+  level: 3
+  parent: '4'
+  order: 41
+  text_sha: 1ebdb9ab4d72d07cf1f47f1940f2da28ed0ef4414e2c2af5366005a3d89b9721
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '5.6'
+  heading: 5.6 失败对照
+  level: 3
+  parent: '5'
+  order: 49
+  text_sha: 5d71050f34c5f176f7cfa75afbd5ff82db539707469aeafd957edd3336970ccc
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '5.7'
+  heading: 5.7 最小示例
+  level: 3
+  parent: '5'
+  order: 50
+  text_sha: 2dee32bdf691c443ecac35468578f0ac33b48aa603d12660a8632657f654e6b8
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '5.8'
+  heading: 5.8 小结
+  level: 3
+  parent: '5'
+  order: 51
+  text_sha: aed749f41d545cc7884f64de9e64b8443e3a8cc68a33a7694acbc989e7fb51da
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '5.9'
+  heading: 5.9 术语
+  level: 3
+  parent: '5'
+  order: 52
+  text_sha: 4d5a48cf733506f10e482b06d814b8d8ac45272957687215aaab91f8f257d64d
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '6.5'
+  heading: 6.5 失败对照
+  level: 3
+  parent: '6'
+  order: 59
+  text_sha: 073fd886fc344add9ca76126bcfead12db602e7494f61c79d33a3b38c9a75d53
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '6.6'
+  heading: 6.6 最小示例
+  level: 3
+  parent: '6'
+  order: 60
+  text_sha: 5ddd27160ef4fe428d7599b7a947dffb8bfec86a7cbaaa276dcf4154a210f96e
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '6.7'
+  heading: 6.7 小结
+  level: 3
+  parent: '6'
+  order: 61
+  text_sha: 8cb3f9a708f58126588f9aa2ca847431ce0d052e06c13350eb5ee80fb1147b51
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
+- id: '6.8'
+  heading: 6.8 术语
+  level: 3
+  parent: '6'
+  order: 62
+  text_sha: 10212fa6901aff2a73b2168fb26e9ff44a73f843996b764def450d06ea68c68f
+  t1_state: n/a
+  t1_rounds: 0
+  t2_state: pending
+  t2_rounds: 0
+  frozen: false
+  frozen_at: null
+  rewritten: false
+  user_approved: false
+  deps: []
+  reopened: false
+  stale: false
+  anchor_refs: []
+  anchor_hashes: {}
+  anchor_status: none
+  note: ''
+  review_rounds: []
+  post_freeze_rounds: []
 t3:
   passed: true
   evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r4/gates-final.md
@@ -1534,3 +1702,8 @@ t3:
 baseline_evidence: rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r1-post-design02/r1-v312/full-r1.md
 structure_sha: 5fdf6712b2c5e58ae90ae15b97e07d411c4c0c21deb850807a0dfd210ddcf509
 code_sha: ''
+rewrite_exception:
+  id: D-122
+  at: '2026-11-25T00:25:34'
+  scope: controlled rewrite
+  total_before: 3
