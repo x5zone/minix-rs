@@ -455,7 +455,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 三条动作的对象各不相同：切占用处的是模块字节连同内核镜像自己那一块；还 VM 镜像处的是 VM 模块的字节；还引导段处的是 unpaged 段（边界由 `_kern_unpaged_start/end` 给出）。先后上，切占用最早，还 VM 镜像发生在内核装载启动进程时，还引导段在 `kmain` 后段。
 
-`add_memmap` 的第三参数是**长度**（`mod->mod_end - mod->mod_start`），与 `cut_memmap` 的结束地址不同名不同义——两个被调函数同在 `pg_utils.c`，调用点分布在 `pre_init.c`（主调用）、`protect.c` 与 `pg_utils.c`，只能逐个核对签名。
+`add_memmap` 的第三参数是**长度**（`mod->mod_end - mod->mod_start`），与 `cut_memmap` 的结束地址不同名不同义——两个被调函数同在 `pg_utils.c`，调用点分布在 `pre_init.c`（主调用）、`main.c`（`kmain` 后段还引导段）、`protect.c` 与 `pg_utils.c`，只能逐个核对签名。
 
 - “还 VM 镜像”的加回发生在字节复制进目标地址空间之后；置零在两个字段上一起做，此后遍历 `module_list[]` 的代码会看到一条“空模块”，这是“已回收”在数据结构里的表示，而不是另设一个布尔位。`kinfo.vm_allocated_bytes` 紧跟着记录 VM 的用量。
 - 其余模块在 C 的内存账上不归还：12 个引导模块里，只有 VM 的字节被加回内存账（`NR_BOOT_MODULES = INIT_PROC_NR + 1 = 12`，[`minix/com.h`](minix3/minix/include/minix/com.h)；[minix3/minix/kernel/main.c:kmain](minix3/minix/kernel/main.c) 里有 `if (NR_BOOT_MODULES != kinfo.mbi.mi_mods_count) panic(...)` 的计数核对），另外 11 个的字节区间被 `cut_memmap` 切走后没有 `add_memmap` 加回。
@@ -527,7 +527,7 @@ x86-32 主链一句话：`boot.cfg` → boot2 → `head.S` 的 `multiboot_init` 
 
 这三类载荷在交付面落成 `kinfo` 里的五组记录（最后一组含建表结果 `freepde_start`，它不是交接数据）：
 
-- `kinfo.mbi`：引导器结构体的副本；其中的指针只在 `get_parameters` 内用于拷贝模块表与命令行，拷贝完成后不再解引用。
+- `kinfo.mbi`：引导器结构体的副本；其中的指针只在 `get_parameters` 内用于拷贝命令行、模块表与内存图，拷贝完成后不再解引用。
 - `kinfo.param_buf`：命令行与固定键（`arch`/`board`）的落地表，NUL 分隔。
 - `kinfo.memmap[]`/`mmap_size`/`mem_high_phys`：可用物理内存清单与它的上界。
 - `kinfo.module_list[]`/`mods_with_kernel`/`kern_mod`：模块表与“内核当模块”的那一项。
@@ -906,7 +906,7 @@ Rust 侧没有这样一段，这里要分清两件事：**链接布局**上生�
 这张表也解释了那次险情的机制：把"上界地址"当"区间长度"，`add_memmap(0, kern_phys_base)` 会把上表所列的全部固件结构扫进"可回收"———早期直核构造点（riscv64 链）曾有一条注释（字段删除时随参数一起删除），原文（源码里分两行，这里合并）把自己的旧取值记为险情来源：`the previous \`PhysBytes(0) + len = kern_phys_base.0\` was a dangerous over-reclaim that swept up OpenSBI firmware, DTB, U-Boot image, and the boot-shim itself`（x86_64 链上同一个误设的区间是 `[0, 0x200000)`，即 [`x86_64.ld`](os/kernel-image/x86_64.ld) 的 `KERNEL_PHYS_BASE`）；现仓在 `opensbi_helpers.rs` 的测试模块保留一句"结构上不可能"的回归说明；当前 `kmain` 的早期校验段已不再要求 `bootstrap_len == 0`（该字段已不存在），早期实现的取证注释仍提到该字段。那次险情靠人工改值解决；字段删除之后，"提供一个可误设的回收区间"这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收的语义，2.4 已见），本篇不再为它携带任何 Rust 侧对应物。
 #### 3.4.2 引导期页表页分配器的换手
 
-§3.6 的五条生产腿与交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[`alloc_pagetable`](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable)）；`pg_alloc_page` 从可用内存记录的最高条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.4.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
+§3.6 的五条生产腿与交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[`alloc_pagetable`](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable)）；`pg_alloc_page` 从可用内存记录的最高下标条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.4.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
 
 **把 C 的静态页表池原样搬到 64 位会怎样**（保留"6 页，用完 panic"）。`PG_PAGETABLES = 6` 是两级页表的预算：32 位下 `pg_map` 的一个 4 MB 目录项只需要一个页表页，6 页对常见的小范围映射够用；跨 4 MB 边界或分散映射会多占页，这一点在下面的 64 位推演里放大。4 级页表下一次 4KB 映射要穿过 PML4（x86-64 四级页表的顶层，§3.4.3 详述）→ PDPT → PD → PT 四级，其中下面三级都可能需要新建页表页；实际需要的页数随地址分布变化（映射分散时每个 PML4 槽都要一条新链）。固定 6 页按每个 PML4 槽最多 3 页算只够两个槽，第三个槽（第二次跨 PML4 边界）就会耗尽，表现为 `panic("no more pagetables")` 落在启动中途——而"6 页"这个数字在 64 位下没有任何依据。
 
