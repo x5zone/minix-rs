@@ -84,7 +84,7 @@ VERDICT: PASS
 
 ## 3. 仍存 SOFT（非阻断，均非本次编辑引入）
 
-1. **第 24、115 行「C 的内核记录只保留可用项」**。C x86 的 mmap 细档在 `pre_init.c:181` 过滤保留项；`:186-187` 的粗档回退用 `mi_mem_lower`/`mi_mem_upper` 直接建区间，可能含保留区，Ch2 §2.4 与 §2.8 也写「粗档可能含保留区」。建议限定为「C 的 mmap 细档只保留可用项」。前次 SOFT-1 原样保留。
+1. **第 24、115 行「C 的内核记录只保留可用项」**。C x86 的 mmap 细档在 `pre_init.c:181` 过滤保留项；`:186-187` 的粗档回退用 `mi_mem_lower`/`mi_mem_upper` 直接建区间，可能含保留区，Ch2 §2.4 的粗档讨论与 §2.8 的「粗档可能含保留区」都支持这一点。建议限定为「C 的 mmap 细档只保留可用项」。前次 SOFT-1 原样保留。
 2. **第 25 行「Rust 另查镜像落在可用区间内」**。实际检查是 `kernel_info.rs:573` 的 `memmap` 或 `reserved_regions`；UEFI 腿的镜像在 `reserved_regions`。建议改成「Rust 另查镜像跨度被可用区间或保留表覆盖」。前次 SOFT-4 原样保留。
 3. **第 28 行「Rust 由引导层构造交接记录并发布」**。两个 direct-core face 不调用 envelope writer（`handoff_v1_write.rs:141-143`）；第 18 行已把 Rust 限定为「UEFI/DTB 路径」，第 28 行按全称读会过强。建议改成「Rust 的 UEFI/DTB 路径由引导层构造交接记录并发布」。前次 SOFT-2 原样保留。
 4. **第 45 行「C ARM 的内核自造记录……没有转交者」**。记录的命令行字段来自 `bootargs`（`earm/pre_init.c:207`、`:253`），内存图字段由内核自己声明。建议限定为「C ARM 的内存图记录」。前次已记的措辞 SOFT。
