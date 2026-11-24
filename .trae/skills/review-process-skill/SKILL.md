@@ -990,9 +990,9 @@ ls {tree}/meta/design/{stage}/{NN}-design-final.v*.md # 可选
 
 详见 [review-rules/review-process.md §一.附录 A](../../../prompt/review-rules/review-process.md)。
 
-#### 收敛判定：统一 G1–G14
+#### 收敛判定：统一 G1–G19
 
-出口判据只有一套：P0 六类全部修完 + Blocker Gates（按注册表）全 PASS；卓越性缺口按 G2 的 P1/P2 入 Issue List 并当轮处置。G1–G14 的定义与四态模型只在 `review-evals.md` §6A 维护，本 skill 不复制门列表。
+出口判据只有一套：P0 六类全部修完 + Blocker Gates（按注册表）全 PASS；卓越性缺口按 G2 的 P1/P2 入 Issue List 并当轮处置。G1–G19 的定义与四态模型只在 `review-evals.md` §6A 维护，本 skill 不复制门列表。
 
 详见 [review-rules/review-process.md §三 状态管理与收敛判断](../../../prompt/review-rules/review-process.md)。
 
@@ -1124,7 +1124,7 @@ P0 必须有代码修改项。P1 涉及设计改进→Ch3 加 TODO 段落。
 - [ ] **Gate H**: H.2–H.5 语义项已给出矩阵/证据（无 design 文档时用 C 源码矩阵或 N/A + 理由）
 - [ ] Step 5 维度覆盖自检表格已输出
 - [ ] Step 5 最弱项自检 8 个问题已确认（含 Blocker Gates + Design 对齐检查，v6）
-- [ ] **收敛判定已按 G1–G14 输出**
+- [ ] **收敛判定已按 G1–G19 输出**
 - [ ] Step 5 时间预算评估已输出
 - [ ] **Skill Invocation Log** 已输出
 - [ ] Step 5.5 STATE.md 和 scan.md 已写入（NOT 10 个维度文件）

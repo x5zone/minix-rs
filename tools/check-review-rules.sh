@@ -149,7 +149,7 @@ rg -q '\{tree\}/meta/design/\{stage\}/' prompt/review-rules/review-process.md \
   || fail "source process rules do not use meta/design"
 
 # 门列表单一来源：Blocker 门表只在 review-process.md，命令门表只在 review-cmds.md，
-# G1–G14 只在 review-evals.md。其他文件写门时只能给指针，不能抄门清单/门表。
+# G1–G19 只在 review-evals.md。其他文件写门时只能给指针，不能抄门清单/门表。
 GATE_LIST_OUT=$(python3 - <<'PYGATE'
 import re, subprocess
 allowed = {

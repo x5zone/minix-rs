@@ -1482,7 +1482,7 @@ ls {tree}/meta/design/{stage}/{NN}-design-final.v*.md   # bagging（可选输入
 5. scan.md / STATE.md 中所有 P0 已被修复并验证通过
 6. SYMBOLS.md 覆盖率穷举完成
 7. **Blocker Gates 0/A/B/C/D/D-6/D-Impl/E/G/H 全部通过且有 gate-evidence 附件**（2026-08-15 修复 C-P0-2：明确 Gate H 属于 Blocker Gates 之一，所有 review 模式必检）
-8. **出版与零欠账门**：`review-publication.md` §五 的 G10–G14 与零欠账全部通过（V3.7；任何命令不得裁剪）
+8. **出版与零欠账门**：`review-publication.md` §五 的 G10–G19 与零欠账全部通过（V3.7；任何命令不得裁剪）
 
 ### Gate H: design 门控
 
@@ -1605,11 +1605,11 @@ grep -lE "IN_DESIGN.*30 天" .review/*/IN_DESIGN.md
 - ❌ 同一模块的 IN_DESIGN > 7 天 → P0-design-evading（逃避 design）
 - ⚠️ 同一 review 周期内 IN_DESIGN > 3 次 → P1-process-violation（流程违反）
 
-### 收敛判定（统一 G1–G14）
+### 收敛判定（统一 G1–G19）
 
 Step 5.5 的出口判据只有一套：P0 六类全部修完 +
 Blocker Gates 0/A/B/C/D/D-6/D-Impl/E/G/H 全 PASS；卓越性缺口按 G2 的 P1/P2
-入 Issue List 并当轮处置。G1–G14 的定义与四态模型只在 `review-evals.md` §6A
+入 Issue List 并当轮处置。G1–G19 的定义与四态模型只在 `review-evals.md` §6A
 维护，本文件不复制门列表。
 
 ### Step 5.6: Review Verification Protocol（独立验证，强制）
@@ -1753,7 +1753,7 @@ P1 问题如果涉及设计改进，必须在文档 Ch3 添加 TODO 段落描述
 - [ ] **Gate H**: H.2–H.5 语义项已给出矩阵/证据（无 design 文档时用 C 源码矩阵或 N/A + 理由）
 - [ ] Step 5 维度覆盖自检表格已输出
 - [ ] Step 5 最弱项自检 **5** 个问题已确认
-- [ ] **收敛判定已按 G1–G14 输出**
+- [ ] **收敛判定已按 G1–G19 输出**
 - [ ] Step 5 时间预算评估已输出（或已说明省略）
 - [ ] Skill Invocation Log 已输出（真实 tool 调用记录）
 - [ ] Step 5.5 scan.md 单文件已写入 + STATE.md 已更新 + Open P0/P1/P2 已同步

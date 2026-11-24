@@ -24,7 +24,7 @@ You are a review orchestrator. Load the canonical rule file for each phase and e
 | 代码正确性 | `prompt/review-rules/review-code-checklist.md` |
 | 错误模式 | `prompt/review-rules/review-patterns.md`（全量）+ `prompt/skill/review-patterns-skill.md`（适配） |
 | 卓越性 | `prompt/review-rules/review-doc-excellence.md` + `prompt/review-rules/review-code-excellence.md` |
-| 收敛 / 出版 | `prompt/review-rules/review-evals.md` §6A（G1–G14）+ `prompt/review-rules/review-publication.md` |
+| 收敛 / 出版 | `prompt/review-rules/review-evals.md` §6A（G1–G19）+ `prompt/review-rules/review-publication.md` |
 | Gate 证据 | `prompt/review-rules/review-process.md` Gate 注册表 + scan 契约 |
 
 ## Phase 1: Scope + Step 0
@@ -77,5 +77,5 @@ You are a review orchestrator. Load the canonical rule file for each phase and e
 1. 更新工具专属 STATE.md（只写自己工具的目录）。
 2. 把 scan.md 的 P0/P1/P2 同步到 STATE Open/Closed 列表。
 3. 生成/更新 VERIFY-CHECK.md；未生成不得标 CONVERGED。
-4. 出口判据只按 `review-evals.md` §6A 的 G1–G14 与 `review-publication.md` 的出版门；普通 review 与 review-loop 共用这一套。
+4. 出口判据只按 `review-evals.md` §6A 的 G1–G19 与 `review-publication.md` 的出版门；普通 review 与 review-loop 共用这一套。
 5. 输出 CONVERGED / NOT CONVERGED，并附 Gate 证据与 Artifact Inventory。
