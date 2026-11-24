@@ -5868,10 +5868,12 @@ def check_units_state(path: Path, run_dir: Path, report: Report) -> None:
         mm = re.search(rf"{key}=(\d+)", out)
         if mm and int(mm.group(1)) > 0:
             report.fail("G14", f"{key}={mm.group(1)}；G14 要求 reopened=0 / stale=0")
-    if "t3=PASS" in out:
-        mm = re.search(r"frozen=(\d+)/(\d+)", out)
-        if mm and mm.group(1) != mm.group(2):
-            report.fail("G14", f"T3 已 PASS 但仍有未冻结单元：frozen={mm.group(1)}/{mm.group(2)}")
+    if "t3=PASS" not in out:
+        report.fail("G14", "T3 未通过；G14 要求 t3=PASS（STOPPED 也不例外）")
+        return
+    mm = re.search(r"frozen=(\d+)/(\d+)", out)
+    if mm and mm.group(1) != mm.group(2):
+        report.fail("G14", f"T3 已 PASS 但仍有未冻结单元：frozen={mm.group(1)}/{mm.group(2)}")
 
 
 def main() -> int:

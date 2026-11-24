@@ -1228,10 +1228,13 @@ def total_modification_rounds(data: dict) -> int:
         return len(data.get("full_rounds", []))
 
 
-def record_full_round(data: dict, evidence: Path, n: int | None = None) -> tuple[bool, str]:
-    if total_modification_rounds(data) >= 3:
-        return False, ("已用满 3 个修改轮（跨 edition）；第 4 个修改轮禁止。"
-                       "走 STOPPED（P0/P1=0）或 DECISIONS rewrite-exception")
+def record_full_round(data: dict, evidence: Path, n: int | None = None,
+                       exception: str | None = None) -> tuple[bool, str]:
+    prior = total_modification_rounds(data)
+    if prior >= 3:
+        if not exception:
+            return False, ("已用满 3 个修改轮（跨 edition）；第 4 个修改轮禁止。"
+                           "走 STOPPED（除 G3/G8/G12 外全绿）或 --rewrite-exception <D-id>")
     text = evidence_text(evidence)
     errors = full_round_coverage_errors(data, text, Path(data.get("doc", "")))
     if errors:
@@ -1252,7 +1255,11 @@ def record_full_round(data: dict, evidence: Path, n: int | None = None) -> tuple
         "commit": head_commit(),
     }
     data.setdefault("full_rounds", []).append(rec)
-    data["total_modification_rounds"] = total_modification_rounds(data) + 1
+    data["total_modification_rounds"] = prior + 1
+    if exception:
+        data["rewrite_exception"] = {"id": exception.strip(),
+                                      "at": datetime.now().isoformat(timespec="seconds"),
+                                      "full_round": n or prior + 1}
     data["baseline_full_survey"] = True
     data["round"] = max(int(data.get("round", 0)), n)
     return True, f"full-round R{n} 已记录（覆盖 {len(data['units'])} 个单元）"
@@ -1539,10 +1546,10 @@ def cmd_check(doc: Path, state_path: Path) -> int:
 
 def cmd_sync(doc: Path, state_path: Path, unfreeze: bool, only: str | None, prune: bool = False) -> int:
     data = load_state_for(state_path, doc)
-    if (unfreeze and data.get("t3", {}).get("passed")
-            and total_modification_rounds(data) >= 3):
-        print("[FAIL] 已 CONVERGED 且用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
-              "走 STOPPED（除 G3/G8/G12 外全绿）或 DECISIONS rewrite-exception；new-edition 不重置累计。", file=sys.stderr)
+    if (unfreeze and total_modification_rounds(data) >= 3
+            and not data.get("rewrite_exception")):
+        print("[FAIL] 已用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
+              "走 STOPPED（除 G3/G8/G12 外全绿）或 --rewrite-exception <D-id>；new-edition 不重置累计。", file=sys.stderr)
         return 1
     current = parse_units(doc)
     cu = {u["id"]: u for u in current}
@@ -1983,7 +1990,8 @@ def cmd_invalidate(doc: Path, state_path: Path, rev: str) -> int:
     return 0
 
 
-def cmd_baseline(doc: Path, state_path: Path, evidence: str | None) -> int:
+def cmd_baseline(doc: Path, state_path: Path, evidence: str | None,
+                   exception: str | None = None) -> int:
     if not evidence or not Path(evidence).is_file():
         print("baseline 必须带 --evidence（第 1 个 full 轮的整篇 survey 产物）", file=sys.stderr)
         return 1
@@ -1991,7 +1999,7 @@ def cmd_baseline(doc: Path, state_path: Path, evidence: str | None) -> int:
     if data.get("full_rounds"):
         print("[FAIL] 已有 full 轮；后续 full 轮用 `full-round`，不要重复 baseline", file=sys.stderr)
         return 1
-    ok, msg = record_full_round(data, Path(evidence), n=1)
+    ok, msg = record_full_round(data, Path(evidence), n=1, exception=exception)
     if not ok:
         print(f"[FAIL] {msg}", file=sys.stderr)
         return 1
@@ -2001,7 +2009,8 @@ def cmd_baseline(doc: Path, state_path: Path, evidence: str | None) -> int:
     return 0
 
 
-def cmd_full_round(doc: Path, state_path: Path, evidence: str | None) -> int:
+def cmd_full_round(doc: Path, state_path: Path, evidence: str | None,
+                      exception: str | None = None) -> int:
     if not evidence or not Path(evidence).is_file():
         print("full-round 必须带 --evidence（整篇 survey 的独立产物）", file=sys.stderr)
         return 1
@@ -2016,7 +2025,7 @@ def cmd_full_round(doc: Path, state_path: Path, evidence: str | None) -> int:
     if not trajectory_pass(data, last):
         print(f"[FAIL] full 轮 R{last} 尚无 PASS 的 trajectory review；先复核轨迹再开下一轮", file=sys.stderr)
         return 1
-    ok, msg = record_full_round(data, Path(evidence), n=len(data["full_rounds"]) + 1)
+    ok, msg = record_full_round(data, Path(evidence), n=len(data["full_rounds"]) + 1, exception=exception)
     if not ok:
         print(f"[FAIL] {msg}", file=sys.stderr)
         return 1
@@ -2409,6 +2418,7 @@ def self_test() -> int:
         assert cmd_baseline(doc, sp, str(full_ev(1))) == 0
         data = load_state(sp)
         assert data["round"] == 1 and len(data["full_rounds"]) == 1
+        assert data["total_modification_rounds"] == 1
 
         # 第 2 个 full 轮前必须有 R1 的 trajectory review
         assert cmd_full_round(doc, sp, str(full_ev(2))) == 1
@@ -2418,6 +2428,7 @@ def self_test() -> int:
         assert cmd_full_round(doc, sp, str(full_ev(2))) == 1  # 同一份证据不得复用
         data = load_state(sp)
         assert data["round"] == 2 and len(data["full_rounds"]) == 2
+        assert data["total_modification_rounds"] == 2
         assert full_round_coverage_errors(data, "FULL-ROUND R3\n")
 
         # 单元证据必须点名 UNIT；通用证据不得冻结
@@ -2610,7 +2621,9 @@ def main() -> int:
     sub.choices["init"].add_argument("--edition", default=DEFAULT_EDITION)
     sub.choices["init"].add_argument("--force", action="store_true")
     sub.choices["baseline"].add_argument("--evidence", default=None)
+    sub.choices["baseline"].add_argument("--rewrite-exception", default=None)
     sub.choices["full-round"].add_argument("--evidence", default=None)
+    sub.choices["full-round"].add_argument("--rewrite-exception", default=None)
     tr = sub.choices["trajectory-review"]
     tr.add_argument("--round", dest="trajectory_round", type=int, required=True)
     tr.add_argument("--evidence", required=True)
@@ -2733,9 +2746,9 @@ def main() -> int:
     if args.cmd == "gate":
         return cmd_gate(doc, sp, args.ok, args.evidence, args.ledger)
     if args.cmd == "baseline":
-        return cmd_baseline(doc, sp, args.evidence)
+        return cmd_baseline(doc, sp, args.evidence, args.rewrite_exception)
     if args.cmd == "full-round":
-        return cmd_full_round(doc, sp, args.evidence)
+        return cmd_full_round(doc, sp, args.evidence, args.rewrite_exception)
     if args.cmd == "trajectory-review":
         return cmd_trajectory_review(doc, sp, args.trajectory_round, args.evidence,
                                      args.verdict, args.reason)

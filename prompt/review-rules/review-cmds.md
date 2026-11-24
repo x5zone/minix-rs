@@ -28,6 +28,9 @@
 > 范围才跑 full 轮、单元账户与整篇冷读。`review-loop` 的章切片只是输入优化，不改变其
 > L6.9 的篇账户门。这条是 V3.13 的双轨边界。
 
+> **`doc-converge` 是什么**：它不是 `full-review` 的 scope 值，而是 `review-loop` 的篇级轨道
+> （full 轮 + 单元账户 + G14–G19）；只有显式走这条轨道才需要篇级 CONVERGED/STOPPED。
+
 > **为什么默认 chapter**：review 的信噪比随上下文增大而衰减。章节级范围让每个检查项（grep 验证、
 > 逐行对照、锚点抽查）都有足够的注意力预算。整文档 review 是"多轮章节 review 的汇总"，不是一轮。
 

@@ -10,7 +10,9 @@ if ! git rev-parse --verify "$base" >/dev/null 2>&1; then
   exit 2
 fi
 mapfile -t docs < <(
-  git diff --name-only "$base"...HEAD -- 'rewrite-notes/*-stage-*/*.md' \
+  { git diff --name-only "$base"...HEAD -- 'rewrite-notes/*-stage-*/*.md'; \
+    git diff --name-only "$base" -- 'rewrite-notes/*-stage-*/*.md'; } \
+    | sort -u \
     | grep -E '^rewrite-notes/[^/]+-stage-[^/]+/[0-9]{2}-[^/]+\.md$' \
     | grep -Ev '/([0-9]{2})-(design|review|forensics|adjudication|evidence|request|backlog|history|learn)' \
     || true

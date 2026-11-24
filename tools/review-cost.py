@@ -106,6 +106,13 @@ def cmd_report(args: argparse.Namespace) -> int:
     if not rows:
         print("review-cost: 账本为空（新轮不得声称成本已采集）", file=sys.stderr)
         return 1
+    required = [x.strip() for x in (getattr(args, "require_roles", "") or "").split(",") if x.strip()]
+    present = {str(r.get("role", "")) for r in rows}
+    missing = [r for r in required if r not in present]
+    if missing:
+        print(f"[FAIL] 缺少角色成本行：{', '.join(missing)}（--require-roles）", file=sys.stderr)
+        print("review-cost: FAIL")
+        return 1
     print(f"{'R':>3} {'role':<22} {'in':>10} {'out':>10} {'cache_r':>10} "
           f"{'cache_w':>10} {'files':>6} {'lines':>8} {'retry':>6} {'sec':>7}")
     for r in sorted(rows, key=lambda x: (int(x.get("round", 0)), str(x.get("role", "")))):
@@ -132,7 +139,10 @@ def self_test() -> int:
             "ledger": str(ledger), "round": 1, "role": "READER-A", "model": "m",
             "input": 200, "output": 30, "cache_read": 0, "cache_write": 10,
             "files": 3, "lines": 500, "retries": 1, "seconds": 20})) == 0
-        assert cmd_report(argparse.Namespace(ledger=str(ledger), check=True)) == 0
+        assert cmd_report(argparse.Namespace(ledger=str(ledger), check=True,
+                                             require_roles="P-FACT,READER-A")) == 0
+        assert cmd_report(argparse.Namespace(ledger=str(ledger), check=True,
+                                             require_roles="P-FACT,READER-C")) == 1
         # invalid: negative input must be rejected at add time
         try:
             rc = cmd_add(argparse.Namespace(**{
@@ -163,6 +173,8 @@ def main() -> int:
     rep = sub.add_parser("report")
     rep.add_argument("--ledger", required=True)
     rep.add_argument("--check", action="store_true")
+    rep.add_argument("--require-roles", default="",
+                     help="逗号分隔；本轮应出现的角色，缺一个即 FAIL")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:

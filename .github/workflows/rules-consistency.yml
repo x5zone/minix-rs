@@ -140,6 +140,7 @@ jobs:
           run_self python3 tools/eval-trace-check.py --self-test
           run_self python3 tools/review-units.py --self-test
           run_self python3 tools/review-cost.py --self-test
+          run_self python3 tools/stopped-list-check.py --self-test
           run_self python3 tools/verify-check.py --self-test
           run_self python3 tools/v312-closure-check.py --self-test
           run_self python3 tools/notes_layout.py

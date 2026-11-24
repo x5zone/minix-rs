@@ -102,7 +102,9 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
    （`severity: P3`、`kind: design`），`suggestions.md` 只作历史归档。
 **STOPPED 例外（V3.13，me-agent 代裁）**：`STOPPED` 是交付态，不是 CONVERGED；
 G1–G19 中除 G3/G8/G12 外全绿时，G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG
-入 `STOPPED-LIST`，并由作者/me-agent 签字交付。不得把 STOPPED 写成 CONVERGED，也不得用它掩盖 P0/P1。
+入 `STOPPED-LIST`，并由作者/me-agent 签字交付。`STOPPED-LIST` 固定为 `runs/<stage>/<doc>/STOPPED-LIST.md`，字段与校验见
+`tools/stopped-list-check.py`（DOC/SIGNOFF/ID/severity/class/why/evidence；P2-impact 不得入列）。
+不得把 STOPPED 写成 CONVERGED，也不得用它掩盖 P0/P1。
 
 7. **待裁项必须阻断。** 当前篇存在「即使有代裁授权、agent 也无法决断」的事项时，必须写进
    TODO 账本并标 `blocked: true` + `blocked_reason`；**有 blocked 项时任何轮不得 CONVERGED**，

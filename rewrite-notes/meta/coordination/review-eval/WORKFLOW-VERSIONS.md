@@ -13,11 +13,11 @@
 
 | 规范域 | 当前版本 | 负责 |
 |---|---|---|
-| Review Loop / 收敛 | V3.12 | 外层轮次、四态、STOPPED、成本与轨迹 |
+| Review Loop / 收敛 | V3.13 | 外层轮次、四态、STOPPED、成本与轨迹 |
 | Chapter Contract | V3.13 | 章切片、六视角、冻结证书、摘要门 |
 | Publication | V3.7 | DP/CP 出版标准与零欠账 |
 | Tutorial Rubric | V3.12 | TR-0..TR-6 与 G18 |
-| Review Units | V3.12 | 单元账户、事件链、确认轮 |
+| Review Units | V3.13 | 单元账户、事件链、确认轮 |
 
 ## 一、版本表
 
@@ -35,6 +35,7 @@
 | **V3.10** | **2026-11-22** | **门可验证性收紧 + 锚点失效**：C1 红绿四列（V3.10+ 台账缺列即 FAIL）、Gate 证据 `level:` 首行与 L1 命令/输出分离、Skill 日志表体、Resume 指针行号、单元冻结存符号体哈希与 `invalidate --from`、条件 10%/20% 抽样、G14 `reopened=0/stale=0`；门表三处单一来源，review-scan 收敛为薄 SKILL | 2026-11-22 用户批准执行批；Cycle 3 对抗审计 A01–A10/C01–C10 | 见 V3.10 减法账本 | `eval-trace-check --self-test` / `review-units --self-test` / 四门 | 生效（新开 edition 标 `schema: V3.10`） |
 | **V3.11** | **2026-11-22** | **严格账户模型**：每篇独立 `edition`/`round`/`full_rounds`/`trajectory_reviews`；每篇至少 2 个 full 轮，full 轮覆盖全部单元；每个单元至少 2 次 review（冻结前 + 冻结后确认）；单元证据必须只点名 `UNIT <id>`；每轮结束必须 `trajectory-review`；新增 G15/G16/G17。作废 D02–D05 的 R39 借用与 D-114 越界引用 | D02–D05 把 D01 的 R39/D-114 当 stage 级通行证，且在无当前 edition full survey 时宣告 CONVERGED；用户 2026-11-22 裁决“每篇独立账户、至少两轮 full、每单元两轮 review、彻底重置” | 见 V3.11 减法账本 | `review-units.py --self-test` + 四门 + 3 轮 workflow 复核 | 生效（所有篇从 R0 重开） |
 | **V3.12** | **2026-11-22** | **可读性门 + 审查事件链（作者裁决）**：G18 整篇冷读（学习范围表 + 硬劝退 = 0）、G19 review-events（`meta/review/events.csv`，调度层绑定 doc/round/commit/doc_sha）、`mark`/`gate` 消费事件；TR-0 问题入口，TR-1/TR-2 改为作者约束而非章首小节；me-agent 常驻裁决层接口 | 用户人工审阅 D01 后判定“我根本读不进去”，三篇 CONVERGED 全部撤销（D-116）；me-agent 提案 v3 | 见 V3.12 减法账本 | `review-units.py --self-test` + `tutorial-rubric-check.py --self-test` + 四门 + 3 轮复核（R1 一致 / R2 对抗 11/11 / R3 端到端 PASS） | 生效（新 edition 标 `schema: V3.12`） |
+| **V3.13** | **2026-11-24** | **收敛出口 + 成本里程表 + 轮次硬账（me-agent 代裁）**：`STOPPED` 交付态（G1–G19 除 G3/G8/G12 外全绿；剩余 P2-improve/P3/SUGG 入 `STOPPED-LIST`）、P2-impact/P2-improve 分档、`total_modification_rounds` 跨 edition 累计、`review-cost.py` 每 agent 成本账本、`verify-check --require-replay`、版本轴 | 三份二轮评审（D02 48 OPEN = P1 8/P2 33/P3 7；D01 4.2M 量级；40 亿不可归因） | 见 V3.13 减法账本 | `review-units.py --self-test` + `review-cost.py --self-test` + `verify-check.py --self-test` + 四门 | 生效 |
 
 ### V2 执行状态（D04 复核）
 
@@ -912,6 +913,21 @@ D 号唯一性与引用存在性门（p5）、style-lint 对 runs/DECISIONS 日�
 **首次实测（2026-11-22）**：D03 用新 TR-0 检查，6 章中 5 章被命中“章首没有问题入口段落”，
 与用户“读不进去”的人工判断同向；`review-units.py --self-test` 覆盖事件重复报告、错误 DOC、
 未知单元、G18 硬劝退 > 0 与冷读缺失。
+
+### V3.13 减法账本
+
+| 版本 | 装置 | 替代 / 合并 | 减法 |
+|---|---|---|---|
+| V3.13 | STOPPED 交付态 | 替代“只有达标才能停”；FREEZE-WITH-BACKLOG 降为历史态 | 删除“为等 P2 清零而无限开轮”的出口 |
+| V3.13 | P2-impact/P2-improve 分档 | 替代“P2 一律阻断” | 删除“纯表达偏好伪装成必修 P2”的出口 |
+| V3.13 | total_modification_rounds | 替代“new-edition 重置跨 edition 计数” | 删除“第 4 轮靠换 edition 隐性开局” |
+| V3.13 | review-cost.py | 替代“token 未统计” | 删除“成本不可归因却声称省 token” |
+| V3.13 | --require-replay | 替代“关键词即 L1” | 删除“只贴输出片段冒充工具证据” |
+| V3.13 | 版本轴 | 替代“所有子域共用一个版本号” | 删除“V3.9/V3.12/V3.13 互相当作当前” |
+
+**首次实测（2026-11-24）**：`review-units.py --self-test` 覆盖 4 轮拒绝/累计保留；
+`review-cost.py --self-test` 覆盖缺角色；`verify-check.py --self-test` 覆盖 L1 缺 command；
+四门全绿。
 
 ### V3.8-r2 正式文档禁 TODO（2026-11-21，用户质询）
 

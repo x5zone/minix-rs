@@ -21,7 +21,7 @@ prompt/
 │   └── review-*-skill.md        — 9 个领域 Skill + review-loop
 ├── WORKFLOW-OPEN-ITEMS.md       — 裁决与开放项存档（含被规则引用的 F-A/F-B/F-C 格式定义）
 ├── WORKFLOW-ADVICE-ARCHIVE.md   — 历史删档承接与出处（非规则）
-├── EXECUTE-D01-D06-CONVERGENCE.md — V3.9 执行入口指针（非规则；V3.5 手册已归档）
+├── EXECUTE-D01-D06-CONVERGENCE.md — 执行入口指针（版本以 WORKFLOW-VERSIONS 末行为准）（非规则；V3.5 手册已归档）
 ```
 
 `tmp/` 是会话产物与取证目录，整域不入库；`rewrite-notes/` 是文档与协作账本树。

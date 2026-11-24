@@ -199,8 +199,8 @@ R25 收口时必须额外写 `- certify 新准入: 0`。
 - 每轮每个 agent 用 `python3 tools/review-cost.py add --ledger <run>/cost.jsonl
   --round N --role <role> --model <model> --input N --output N --cache-read N
   --cache-write N --files N --lines N --retries N --seconds N` 记一行。
-- `python3 tools/review-cost.py report --ledger <run>/cost.jsonl --check` 必须 PASS；
-  缺行/缺字段/负数 = 成本未采集，L5 不得声称 token 改善。
+- `python3 tools/review-cost.py report --ledger <run>/cost.jsonl --check --require-roles <本轮角色列表>` 必须 PASS；
+  缺角色/缺字段/负数 = 成本未采集，L5 不得声称 token 改善。
 - 历史轮可保留“未采集”；新轮不得新增“未采集”。本工具只装表，不设上限；
   上限 T 是作者决策（见 `tmp/WORKFLOW-TODO-me-agent.md` T2）。
 
@@ -787,7 +787,7 @@ V3 不再要求“连续两轮零新增”，也不再把 meta 抽样一致性�
 | `CONVERGENCE-CANDIDATE` | 最近一个修改轮 ROUND-CLOSED，等待确认轮 | 修改轮关闭时自动进入，无动作 |
 | `CONVERGED` | 确认轮在最终工作树上 `certify 新准入 = 0`，G1–G19 全过（含全部单元 frozen、每单元 2 次 review、至少 2 个 full 轮、每轮 trajectory PASS），且 OPEN-DEBT 无未销账行 | **只由确认轮出口给出** |
 | `FREEZE-WITH-BACKLOG` | 预算用尽或决定停止，仍有未解决事项或证据缺口（历史态；新运行写 `STOPPED`） | 用户裁决 |
-| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；G1–G19 中**除 G3/G8/G12 外全绿**；G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG 入 `STOPPED-LIST` | 用户或 me-agent 代裁（记 `deputy-log.md`） |
+| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；G1–G19 中**除 G3/G8/G12 外全绿**；G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG 入 `STOPPED-LIST`（`runs/<stage>/<doc>/STOPPED-LIST.md`，`tools/stopped-list-check.py` 校验；P2-impact 不得入列） | 用户或 me-agent 代裁（记 `deputy-log.md`） |
 
 > `STOPPED` 是交付态，**不是四态之一**；四态仍指前四行（ROUND-CLOSED / CANDIDATE / CONVERGED / FREEZE-WITH-BACKLOG）。
 
