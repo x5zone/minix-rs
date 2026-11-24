@@ -107,6 +107,9 @@ def cmd_report(args: argparse.Namespace) -> int:
         print("review-cost: 账本为空（新轮不得声称成本已采集）", file=sys.stderr)
         return 1
     required = [x.strip() for x in (getattr(args, "require_roles", "") or "").split(",") if x.strip()]
+    if getattr(args, "check", False) and not required:
+        print("review-cost: --check 必须带 --require-roles（否则无法判断缺行）", file=sys.stderr)
+        return 1
     present = {str(r.get("role", "")) for r in rows}
     missing = [r for r in required if r not in present]
     if missing:
