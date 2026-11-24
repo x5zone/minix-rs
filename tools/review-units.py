@@ -1234,7 +1234,7 @@ def record_full_round(data: dict, evidence: Path, n: int | None = None,
     if prior >= 3:
         if not exception:
             return False, ("已用满 3 个修改轮（跨 edition）；第 4 个修改轮禁止。"
-                           "走 STOPPED（除 G3/G8/G12 外全绿）或 --rewrite-exception <D-id>")
+                           "走 STOPPED（G1–G19 全绿、零欠账）或 --rewrite-exception <D-id>")
     text = evidence_text(evidence)
     errors = full_round_coverage_errors(data, text, Path(data.get("doc", "")))
     if errors:
@@ -1549,7 +1549,7 @@ def cmd_sync(doc: Path, state_path: Path, unfreeze: bool, only: str | None, prun
     if (unfreeze and total_modification_rounds(data) >= 3
             and not data.get("rewrite_exception")):
         print("[FAIL] 已用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
-              "走 STOPPED（除 G3/G8/G12 外全绿）或 --rewrite-exception <D-id>；new-edition 不重置累计。", file=sys.stderr)
+              "走 STOPPED（G1–G19 全绿、零欠账）或 --rewrite-exception <D-id>；new-edition 不重置累计。", file=sys.stderr)
         return 1
     current = parse_units(doc)
     cu = {u["id"]: u for u in current}

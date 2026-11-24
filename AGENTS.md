@@ -29,6 +29,10 @@ Minix3 kernel modules rewritten in Rust (x86-64 / ARM64 / RISC-V, no_std). Not a
 | 5.9 | `prompt/review-rules/review-chapter-contract.md` | **章契约与章级六视角（V3.13）**：Ch1–Ch6 边界、Ch1 抽象级不变量、outline 合同、章切片、CHAPTER-FREEZE |
 | 6 | `prompt/README.md` | 三端同步机制：改了源必须同步哪些文件、跑哪些校验 |
 
+> **加载模式（2026-11-25 裁决）**：保持 Full 必读；Lite/按需加载**未启用**。
+> `Skill Invocation Log` 只能做形状检查（无法证明真实 Skill 调用），在补上可验证性之前，
+> 不得以节省 token 为由跳过本表。
+
 运行时副本 `.claude/rules/review-core.md`、`.claude/rules/review-process.md`、`.claude/rules/fix-guard.md`
 由上面三个源手工同步，内容同源。
 
@@ -77,7 +81,7 @@ tmp/                 — 会话产物与取证，整域不入库（evidence/ log
 - **⛔ 可读性冷读（V3.12）**：确认轮必须新起独立 READER-C 做整篇冷读，学习范围表由作者确认，报告 `HARD-REJECTIONS: 0`（G18）；机械门全绿不能替代人工读得进去
 - **⛔ 审查事件（V3.12）**：单元 review 先 `review-units.py event plan/complete`，`mark`/`gate` 消费 `meta/review/events.csv`；旧版报告、跨篇报告、同一报告重复背书一律拒绝（G19）
 - **⛔ 轮次硬上限（V3.8）**：同一篇最多 3 个修改轮（跨 edition 累计）；未收敛即强制整节重写，不开第 4 轮；重写后只允许 1 次确认轮
-- **⛔ 零欠账（V3.7）**：不允许 defer。`②/⑥/SUGG/OPEN-DEBT/非阻断 backlog` 不再作为延期出口；唯一例外是 `DECISIONS.md`（全路径 `rewrite-notes/meta/coordination/review-eval/DECISIONS.md`）的 `defer-approved` 判决行（日期 + 具体条目 + 到期条件 + 不做后果）。顺序迭代：当前篇及其之后的文档/代码可改（迭代 D01 = 全仓可改）；已批准的前序篇是冻结区，改动需用户人工批准；当前篇 CONVERGED 前不得开下一篇。TODO 单一账本 = `rewrite-notes/meta/coordination/todo-ledger/<stage>.yaml`（`tools/todo-ledger.py`）；01/02 旧 todo markdown 已迁移删除，其余 stage 迁移后同样删除
+- **⛔ 零欠账（V3.7）**：不允许 defer。`②/⑥/SUGG/OPEN-DEBT/非阻断 backlog` 不再作为延期出口；唯一例外是 `DECISIONS.md`（全路径 `rewrite-notes/meta/coordination/review-eval/DECISIONS.md`）的 `defer-approved` 判决行（日期 + 具体条目 + 到期条件 + 不做后果）。**STOPPED 不是欠账出口**：`STOPPED` 仅当 G1–G19 全绿（G3/G8/G12 也不例外）；`STOPPED-LIST` 只能记录作者签字的 `wontfix/out-of-scope` 且 `status=CLOSED`，不得记录 open/improve/suggestion，不得结转，再启用须重新立 finding。顺序迭代：当前篇及其之后的文档/代码可改（迭代 D01 = 全仓可改）；已批准的前序篇是冻结区，改动需用户人工批准；当前篇 CONVERGED 前不得开下一篇。TODO 单一账本 = `rewrite-notes/meta/coordination/todo-ledger/<stage>.yaml`（`tools/todo-ledger.py`）；01/02 旧 todo markdown 已迁移删除，其余 stage 迁移后同样删除
 - **P0 六类**：P0-fact / P0-code-bug / P0-design-deviation / P0-design-missing / P0-design-wrong / P0-test-missing
 - **⛔ 显式调用技能**：必须通过 Skill 工具真正调用技能，scan.md 的 Skill Invocation Log 只记实际调用；"规则已加载"不算调用
 - **⛔ Gate 证据强度分级**：L1 工具输出（A/D/E 门必需）、L2 手工 grep（B/C 可接受）、L3 推断（视为 FAIL，除非写明 `MANUAL_FALLBACK` 理由）。**没有附命令与输出的「✅ 通过」一律作废**；A/D/E/G10–G13 还要 `tools/verify-check.py --scan <scan.md> --require-replay --doc <doc>` 重跑 `command:` 并比对 exit/stdout-sha256，只有关键词不算 L1
@@ -92,7 +96,7 @@ tmp/                 — 会话产物与取证，整域不入库（evidence/ log
 3. **Blocker Gates**（0 / A / B / C / D / D-6 / D-Impl / E / G / H）：每门必须附实际命令与输出证据；任一门失败 → scan.md 标 DRAFT，STATE.md 不更新
 4. **产出**：scan.md（单文件汇总：Skill Invocation Log / Blocker Gates 状态 / Step 0 预检结果 / Issue List / structure 摘要）+ structure.md（文档 review 的 12 节骨架分析）+ SYMBOLS.md（覆盖率穷举）+ VERIFY-CHECK.md（独立验证，consistency ≥ 90% 才可 CONVERGED）
 5. **修复原则**：P0 全修完才可 CONVERGED；文档与代码保持同步；严格遵守 `prompt/review-rules/fix-guard.md`
-6. **收敛停止**（Step 7.1）：同篇修改轮达 3 轮即停止修改并整节重写（V3.8 硬上限，跨 edition 累计）；第 3 轮后仍 `open>0` 的合法出口是 `STOPPED`（除 G3/G8/G12 外 G1–G19 全绿，剩余仅 P2-improve/P3/SUGG）或 `NOT CONVERGING`，不得开第 4 轮 / 连续两轮新增 P1 ≤ 1 停止寻找新问题（状态仍按出版标准判定） / 本轮成本 > 上一轮 80% 而新发现 < 20% 停止 / 首轮零发现触漏检自检（随机抽 3 项重跑，仍零发现才交付）。**本条只适用于普通 review 命令；review-loop 轨道的收敛判定以 `review-evals.md` §6A 四态模型为准**（V3.4-r8 消歧，不得混用两套收敛定义）
+6. **收敛停止**（Step 7.1）：同篇修改轮达 3 轮即停止修改并整节重写（V3.8 硬上限，跨 edition 累计）；第 3 轮后仍 `open>0` 时只能 `NOT CONVERGING`；`STOPPED` 仅当 G1–G19 全绿、零欠账（G3/G8/G12 也不例外）。不得开第 4 轮 / 连续两轮新增 P1 ≤ 1 停止寻找新问题（状态仍按出版标准判定） / 本轮成本 > 上一轮 80% 而新发现 < 20% 停止 / 首轮零发现触漏检自检（随机抽 3 项重跑，仍零发现才交付）。**本条只适用于普通 review 命令；review-loop 轨道的收敛判定以 `review-evals.md` §6A 四态模型为准**（V3.4-r8 消歧，不得混用两套收敛定义）
 7. **每次 review 记录 Step 5.7 Rule Discovery 候选**，但规则升版只在批次边界评估（每两篇/一个明确批次）；不在当前篇中途加门；新增规则必须说明替代或合并了哪条旧规则，否则只记录不晋升
 
 ## 任务命令与技能

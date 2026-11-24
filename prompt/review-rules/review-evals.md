@@ -698,8 +698,8 @@ L0 已经声明范围。每条发现再标一次：
 G1  in-scope P0 = 0
 G2  in-scope P1 = 0
 G3  in-scope **P2-impact = 0**；P2 中纯“可以更好”的 P2-improve、读者/设计 P3 与 SUGG
-    必须在轮内清零或入 `STOPPED-LIST`（阻断 CONVERGED，不阻断 STOPPED；不得留到下一轮
-    或长期挂在 suggestions）
+    也必须在轮内清零；作者签字 WONTFIX/OUT-OF-SCOPE 必须 `status=CLOSED` 并写理由；
+    不得留到下一轮或长期挂在 suggestions
 G4  读者验收清单（§4.0e）项 = 0 待修；改动段冷读回执齐全
 G5  FP 有源码/测试/文档原文反证；⑤ = 0；② 相邻范围有用户批准与日期
     （V3.2：同篇待裁决项不得写 ②，见 §4.1a）
@@ -740,7 +740,7 @@ G19 审查事件链：`mark --pass`/`--confirm-review` 与 `gate --pass` 的前�
 
 > **P2 分档（V3.13，me-agent 代裁）**：`P2-impact` = 不修会破坏已批准的
 > 行为合同/设计原则/学习目标；`P2-improve` = 有更好的写法但当前正确。
-> `P2-impact` 计入 G3 阻断；`P2-improve` 可入 `STOPPED-LIST`，不阻断 STOPPED。
+> `P2-impact` 计入 G3 阻断；`P2-improve` 也必须在轮内清零或作者签字 WONTFIX/CLOSED，不得作为 STOPPED 的 open 项。
 
 **V3.12 可读性与事件链（2026-11-22 作者裁决）**：新增 G18（可读性冷读）与 G19（审查事件链）。
 每篇文档在学习范围表（`meta/review/scope/<stage>/<doc-stem>.yaml`）中声明本篇要求读者掌握的内容，
@@ -787,7 +787,7 @@ V3 不再要求“连续两轮零新增”，也不再把 meta 抽样一致性�
 | `CONVERGENCE-CANDIDATE` | 最近一个修改轮 ROUND-CLOSED，等待确认轮 | 修改轮关闭时自动进入，无动作 |
 | `CONVERGED` | 确认轮在最终工作树上 `certify 新准入 = 0`，G1–G19 全过（含全部单元 frozen、每单元 2 次 review、至少 2 个 full 轮、每轮 trajectory PASS），且 OPEN-DEBT 无未销账行 | **只由确认轮出口给出** |
 | `FREEZE-WITH-BACKLOG` | 预算用尽或决定停止，仍有未解决事项或证据缺口（历史态；新运行写 `STOPPED`） | 用户裁决 |
-| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；G1–G19 中**除 G3/G8/G12 外全绿**；G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG 入 `STOPPED-LIST`（`runs/<stage>/<doc>/STOPPED-LIST.md`，`tools/stopped-list-check.py` 校验；P2-impact 不得入列） | 用户或 me-agent 代裁（记 `deputy-log.md`） |
+| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；**G1–G19 全绿（G3/G8/G12 也不例外）、零欠账**；如仍有作者签字不修的项，只能以 `status=CLOSED` 的 `wontfix/out-of-scope` 记入 `STOPPED-LIST`（`runs/<stage>/<doc>/STOPPED-LIST.md`，`tools/stopped-list-check.py` 校验）；不得记录 open/improve/suggestion，不得结转，再启用须重新立 finding | 用户或 me-agent 代裁（记 `deputy-log.md`） |
 
 > `STOPPED` 是交付态，**不是四态之一**；四态仍指前四行（ROUND-CLOSED / CANDIDATE / CONVERGED / FREEZE-WITH-BACKLOG）。
 
@@ -909,8 +909,8 @@ bash tools/doc-symbol-drift.sh --self-test
 CONVERGENCE-CANDIDATE，由确认轮收口（§6A 四态模型），每个 CANDIDATE 最多 2 次。第 3 轮必须
 是**结构轮**：按 `EDITION-RETRO.md` 重写被反复报的段/小节，并在最终 HEAD 跑
 citation/anchor/symbol-drift 机械再对账；不得继续线级补丁。第 3 轮结束仍 `open>0`，
-或第 3 轮本身仍是线级补丁——合法出口是 `STOPPED`（除 G3/G8/G12 外 G1–G19 全绿，见 §6A）或
-`NOT CONVERGING`，不是第 4 个修改轮：
+或第 3 轮本身仍是线级补丁——只能 `NOT CONVERGING`；`STOPPED` 仅当 G1–G19 全绿、零欠账（G3/G8/G12 也不例外，见 §6A），
+不是第 4 个修改轮：
 
 1. 写 `EDITION-RETRO.md`（唯一新增根因数、自引入数、重复率、修复批量、机械门命中、
    哪些规则从未命中），并按它整节重写被反复报的段/小节（不开第 4 个修改轮）；

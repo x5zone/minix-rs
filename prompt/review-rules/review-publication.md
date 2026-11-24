@@ -100,10 +100,12 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
    轮内能修的直接修；不能修的必须升级为正式 finding 并给出处置。不允许「本轮报收敛、
    SUG 留在 suggestions 无人问津」。**V3.7 起 SUGG 写入 TODO 账本**
    （`severity: P3`、`kind: design`），`suggestions.md` 只作历史归档。
-**STOPPED 例外（V3.13，me-agent 代裁）**：`STOPPED` 是交付态，不是 CONVERGED；
-G1–G19 中除 G3/G8/G12 外全绿时，G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG
-入 `STOPPED-LIST`，并由作者/me-agent 签字交付。`STOPPED-LIST` 固定为 `runs/<stage>/<doc>/STOPPED-LIST.md`，字段与校验见
-`tools/stopped-list-check.py`（DOC/SIGNOFF/ID/severity/class/why/evidence；P2-impact 不得入列）。
+**STOPPED（V3.13.1 零欠账修订）**：`STOPPED` 是交付态，不是 CONVERGED；
+只有 G1–G19 全绿（G3/G8/G12 也不例外）、没有任何 open 的 P0/P1/P2-impact/P2-improve/P3/SUGG
+时才允许。仍有作者签字不修的项，只能以 `status=CLOSED` 的 `wontfix/out-of-scope`
+记入 `runs/<stage>/<doc>/STOPPED-LIST.md`，字段与校验见 `tools/stopped-list-check.py`
+（DOC/SIGNOFF/ID/severity/class/why/evidence/status）；不得记录 open/improve/suggestion，
+不得结转下一篇，再启用必须重新立 finding。
 不得把 STOPPED 写成 CONVERGED，也不得用它掩盖 P0/P1。
 
 7. **待裁项必须阻断。** 当前篇存在「即使有代裁授权、agent 也无法决断」的事项时，必须写进

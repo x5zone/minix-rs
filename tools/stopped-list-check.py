@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
-"""stopped-list-check.py — STOPPED-LIST 校验（V3.13 / T1）
+"""stopped-list-check.py — STOPPED 关闭项校验（V3.13.1）
 
-STOPPED 交付必须带 `runs/<stage>/<doc>/STOPPED-LIST.md`：
+STOPPED 是**零欠账**交付态：G1–G19 全绿（G3/G8/G12 也不例外），不得有 open
+P0/P1/P2-impact/P2-improve/P3/SUGG。若还有作者签字确认不修的项，只能作为
+**已关闭**记录写入 `runs/<stage>/<doc>/STOPPED-LIST.md`：
+
   DOC: <文档名>
   SIGNOFF: <name> <YYYY-MM-DD>
-  | ID | severity | class | why | evidence |
-  |---|---|---|---|---|
-  | S1 | P2 | improve | 不修不影响已批准行为/学习目标 | ... |
+  | ID | severity | class | why | evidence | status |
+  |---|---|---|---|---|---|
+  | S1 | P2 | wontfix | 不影响已批准行为/学习目标 | runs/x/panel/a.md | CLOSED |
 
 规则：
-- severity 只能是 P2 / P3；
-- class 只能是 improve / suggestion（P2-impact 不得出现在 STOPPED-LIST）；
+- severity 只能是 P2 / P3（P0/P1 必须修，不能 WONTFIX）；
+- class 只能是 wontfix / out-of-scope；
+- status 必须是 CLOSED；
 - why / evidence 不能为空；
-- SIGNOFF 必须有名字与日期。
+- SIGNOFF 必须有名字与日期；
+- 本表不是 backlog：不得记录 open/improve/suggestion；不得结转下一篇；
+  再启用必须重新立 finding，不得复用本表行。
+
 用法：python3 tools/stopped-list-check.py <STOPPED-LIST.md> [--self-test]
 """
 from __future__ import annotations
@@ -25,7 +32,9 @@ from pathlib import Path
 
 SIGNOFF_RE = re.compile(r"(?mi)^\s*SIGNOFF\s*[:：]\s*(\S.*?)\s+(20\d{2}-\d{2}-\d{2})\s*$")
 DOC_RE = re.compile(r"(?mi)^\s*DOC\s*[:：]\s*(\S.*?)\s*$")
-ROW_RE = re.compile(r"^\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$")
+ROW_RE = re.compile(
+    r"^\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|"
+    r"\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$")
 
 
 def check(path: Path) -> list[str]:
@@ -50,11 +59,15 @@ def check(path: Path) -> list[str]:
         rows.append(cells)
     if not rows:
         errs.append("没有 STOPPED-LIST 数据行")
-    for i, (rid, sev, cls, why, ev) in enumerate(rows, 1):
+    for i, (rid, sev, cls, why, ev, status) in enumerate(rows, 1):
         if sev not in ("P2", "P3"):
-            errs.append(f"第 {i} 行 severity={sev!r}，只能是 P2/P3")
-        if cls not in ("improve", "suggestion"):
-            errs.append(f"第 {i} 行 class={cls!r}，只能是 improve/suggestion（P2-impact 不得入 STOPPED-LIST）")
+            errs.append(f"第 {i} 行 severity={sev!r}，只能是 P2/P3（P0/P1 必须修）")
+        if cls not in ("wontfix", "out-of-scope"):
+            errs.append(
+                f"第 {i} 行 class={cls!r}，只能是 wontfix/out-of-scope；"
+                "improve/suggestion 是 open 项，不得入 STOPPED-LIST")
+        if status.upper() != "CLOSED":
+            errs.append(f"第 {i} 行 status={status!r}，必须是 CLOSED")
         if not why or why in ("—", "-"):
             errs.append(f"第 {i} 行 why 为空")
         if not ev or ev in ("—", "-"):
@@ -67,30 +80,38 @@ def self_test() -> int:
         p = Path(td) / "STOPPED-LIST.md"
         p.write_text(
             "DOC: 01-demo.md\nSIGNOFF: me-agent 2026-11-24\n\n"
-            "| ID | severity | class | why | evidence |\n|---|---|---|---|---|\n"
-            "| S1 | P2 | improve | 不修不影响已批准行为/学习目标 | runs/x/panel/a.md |\n",
+            "| ID | severity | class | why | evidence | status |\n|---|---|---|---|---|---|\n"
+            "| S1 | P2 | wontfix | 不影响已批准行为/学习目标 | runs/x/panel/a.md | CLOSED |\n",
             encoding="utf-8")
         if check(p):
-            print("self-test FAIL: 合法 STOPPED-LIST 被判红", file=sys.stderr)
+            print("self-test FAIL: 合法关闭项被判红", file=sys.stderr)
             return 1
         p.write_text(
             "DOC: 01-demo.md\nSIGNOFF: me-agent 2026-11-24\n\n"
-            "| ID | severity | class | why | evidence |\n|---|---|---|---|---|\n"
-            "| S1 | P2 | impact | 会破坏行为合同 | runs/x/panel/a.md |\n",
+            "| ID | severity | class | why | evidence | status |\n|---|---|---|---|---|---|\n"
+            "| S1 | P2 | improve | 以后可以更好 | runs/x/panel/a.md | CLOSED |\n",
             encoding="utf-8")
-        if not any("P2-impact" in e for e in check(p)):
-            print("self-test FAIL: P2-impact 未被拦截", file=sys.stderr)
+        if not any("open 项" in e for e in check(p)):
+            print("self-test FAIL: improve 未被拦截", file=sys.stderr)
+            return 1
+        p.write_text(
+            "DOC: 01-demo.md\nSIGNOFF: me-agent 2026-11-24\n\n"
+            "| ID | severity | class | why | evidence | status |\n|---|---|---|---|---|---|\n"
+            "| S1 | P2 | wontfix | 不修 | runs/x/panel/a.md | OPEN |\n",
+            encoding="utf-8")
+        if not any("必须是 CLOSED" in e for e in check(p)):
+            print("self-test FAIL: OPEN 未被拦截", file=sys.stderr)
             return 1
         p.write_text("DOC: 01-demo.md\n\n", encoding="utf-8")
         if not any("SIGNOFF" in e for e in check(p)):
             print("self-test FAIL: 缺 SIGNOFF 未被拦截", file=sys.stderr)
             return 1
-    print("self-test PASS: 合法表/SIGNOFF/P2-impact/空表均按预期")
+    print("self-test PASS: 合法关闭项 / improve / OPEN / 缺 SIGNOFF 均按预期")
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="STOPPED-LIST 校验（V3.13 / T1）")
+    ap = argparse.ArgumentParser(description="STOPPED 关闭项校验（V3.13.1）")
     ap.add_argument("path", nargs="?")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()

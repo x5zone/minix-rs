@@ -112,11 +112,13 @@ L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能�
 其余门写 L3 直接 FAIL。没有 `level:` 行 = FAIL——空口“✅ 通过”不再算证据。
 
 **L1 必须可重放（V3.13 / T5）**：A/D/E/G10–G13 的 `gate-evidence-*` 块除关键词外，必须写
-`command:` 与 `exit:`（可选 `stdout-sha256:`），并跑
+`command:` 与 `exit:`（可选 `stdout-sha256:`；可选 `cwd:` 指定执行目录，默认仓库根），并跑
 `python3 tools/verify-check.py --scan <scan.md> --require-replay --doc <doc>` 通过。旧 VERIFY 文件
 可用 `--replay <file>` 单独重放（旧证据兼容，不带 `--doc`）；新轮必须带 `--doc`。
 只有关键词/输出片段、没有可执行命令 = L3，按 FAIL 处理；
 `--require-replay` FAIL 即该门 FAIL。命令不过 shell，需要管道时写成脚本或 `python3 -c`。
+`stdout-sha256` 可选：未写时只比 exit，证据强度记 `L1-exit`，不能单独支撑“输出内容正确”
+一类结论；涉及输出内容的主张必须写 `stdout-sha256`。
 
 **判决窗口（V3.13）**：每轮 gate 开跑前，在 `VERIFY-CHECK.md` 顶部写
 `DOC-SHA256: <64hex>`，并跑

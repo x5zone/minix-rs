@@ -740,6 +740,7 @@ GATE_BLOCK_RE = re.compile(r"```gate-evidence-([A-Za-z0-9-]+)\s*\n(.*?)```", re.
 REPLAY_LEVEL_RE = re.compile(r"(?mi)^\s*level\s*[:：]\s*(L[123])\s*$")
 REPLAY_CMD_RE = re.compile(r"(?mi)^\s*(?:command|命令)\s*[:：]\s*`?(.+?)`?\s*$")
 REPLAY_EXIT_RE = re.compile(r"(?mi)^\s*(?:exit|退出码)\s*[:：]\s*(-?\d+)\s*$")
+REPLAY_CWD_RE = re.compile(r"(?mi)^\s*cwd\s*[:：]\s*(.+?)\s*$")
 REPLAY_SHA_RE = re.compile(r"(?mi)^\s*(?:stdout-sha256|输出\s*sha-?256)\s*[:：]\s*([0-9a-f]{64})\s*$")
 REPLAY_DOC_SHA_RE = re.compile(r"(?mi)^\s*DOC-SHA256\s*[:：]\s*([0-9a-f]{64})\s*$")
 
@@ -814,8 +815,19 @@ def replay_evidence(path: Path, doc: Path | None = None) -> int:
             errs += 1
             continue
         want_exit = int(want_exit_m.group(1))
+        cwd = ROOT
+        cwd_m = REPLAY_CWD_RE.search(body)
+        if cwd_m:
+            raw_cwd = cwd_m.group(1).strip().strip("`")
+            cwd = Path(raw_cwd)
+            if not cwd.is_absolute():
+                cwd = ROOT / cwd
+            if not cwd.is_dir():
+                print(f"[FAIL] gate-evidence-{gate}: cwd 不存在：{raw_cwd}", file=sys.stderr)
+                errs += 1
+                continue
         try:
-            cp = subprocess.run(argv, cwd=ROOT, capture_output=True, timeout=300)
+            cp = subprocess.run(argv, cwd=cwd, capture_output=True, timeout=300)
         except Exception as exc:
             print(f"[FAIL] gate-evidence-{gate}: 执行失败：{exc}", file=sys.stderr)
             errs += 1
