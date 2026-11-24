@@ -30,6 +30,8 @@ evidence / backlog / history / learn / brief / note 等辅助件）。
 | **DP-5** | **不出现迭代历史**：旧版/旧形态/旧实现/原实现/前版/原先/最初/曾经/后来/过去/当年/当初/删除前/已删除/已被删除/不再使用/改成/替代/替换为/升级为/废弃/放弃/回退到/修复前/已修复 | 命中即 FAIL |
 | **DP-6** | **不出现待办与临时疑问**：`TODO` / `FIXME` / `XXX` / 待办 / 待定 / 待确认 / 待核实 / 待补充 / 疑问 / 存疑 | 命中即 FAIL。**agent 不得在正式文档里记录 TODO**：待做事项进 `meta/coordination/todo-ledger/<stage>.yaml`；有教学价值的替代方案写成设计决策对比段（「如果采用它会怎样，所以不采用」），不是 TODO |
 
+**DP-6 与不确定性**：如果某项事实的来源不可用，写成事实陈述——“现有来源只到 X，本文未给出 Y 的数值”——这不算待办，也不强迫作者伪造确定语气。**不得**用 `[待验证]`、`待确认`、`待核实` 等标记代替证据；可验证的疑问进 `meta/coordination/todo-ledger/<stage>.yaml`，不要在正式正文留可见标记。
+
 **DP-5 的唯一豁免形态：反事实设计讨论。** 历史若真有教学价值，必须改写成：
 
 ```markdown
@@ -46,7 +48,8 @@ HTML 注释块内（`<!-- user-note: … -->`）——渲染后读者看不见�
 写这类注释**；可见的 TODO/疑问一律视为 agent 产物，命中即 FAIL。若笔记需要长期保留，放
 `tmp/` 或对应的 `-notes.md`（辅助件），不要放正式篇目。
 
-**检测器**：`python3 tools/doc-publication-check.py <doc>`（零容忍；不带基线）。
+**检测器**：`python3 tools/doc-publication-check.py <doc> --gate`（零基线；G10 只认这个模式）。
+`--baseline` 只能用于 burn-down 的 `--audit`，**不得**用于 CONVERGED；基线内命中不是“通过”。
 规则实现见 `tools/doc-publication-check.py` 的 DP-1..DP-6 与 `--self-test`。
 
 ---
@@ -68,7 +71,8 @@ HTML 注释块内（`<!-- user-note: … -->`）——渲染后读者看不见�
 It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他现在的契约。契约应写成
 「该值由 `kern_virt_base + kern_size` 派生」，而不是「以前是 wire 字段」。
 
-**检测器**：`python3 tools/code-publication-check.py <files…>`（零容忍；不带基线）。
+**检测器**：`python3 tools/code-publication-check.py <files…> --gate`（零基线；G11 只认这个模式）。
+`--baseline` 只能用于 burn-down 的 `--audit`，不得用于 CONVERGED。
 规则实现见 `tools/code-publication-check.py` 的 CP-1..CP-6 与 `--self-test`。
 
 ---

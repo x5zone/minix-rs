@@ -773,8 +773,9 @@ def cmd_event_complete(doc: Path, state_path: Path, review_id: str,
     if rt == "summary-faithful" and "VERDICT: FAITHFUL" not in text:
         print("[FAIL] summary-faithful 报告必须含 VERDICT: FAITHFUL", file=sys.stderr)
         return 1
-    if rt == "chapter-freeze" and "VERDICT: FROZEN" not in text:
-        print("[FAIL] chapter-freeze 报告必须含 VERDICT: FROZEN", file=sys.stderr)
+    if rt == "chapter-freeze" and ("STATUS: FROZEN" not in text and "VERDICT: FROZEN" not in text):
+        print("[FAIL] chapter-freeze 报告必须含 STATUS: FROZEN（旧格式 VERDICT: FROZEN 兼容）",
+              file=sys.stderr)
         return 1
     report_sha = hashlib.sha256(rp.read_bytes()).hexdigest()
     for other in effective_events():
@@ -1434,48 +1435,33 @@ def validate(data: dict, current: list[dict]) -> tuple[list[str], list[str]]:
 
 
 def cmd_check(doc: Path, state_path: Path) -> int:
+    """Read-only validation.
+
+    V3.13 fix: `check` must never rewrite the account it is checking. Frozen
+    units whose text/anchors changed are reported as FAIL; accepting the change
+    is an explicit `sync --unfreeze` (or `--confirm-fix`) operation. A gate that
+    mutates its own evidence cannot be used by a read-only audit.
+    """
     data = load_state_for(state_path, doc)
     current = parse_units(doc)
-    reopened = 0
-    for u in data.get("units", []):
-        if u.get("frozen") and "anchor_hashes" not in u:
-            u["frozen"] = False
-            u["frozen_at"] = None
-            u["reopened"] = True
-            u["stale"] = True
-            invalidate_unit_reviews(u)
-            if u["level"] == 3:
-                u["t2_state"] = "pending"
-            else:
-                u["t1_state"] = "pending"
-            reopened += 1
-    if reopened:
-        save_state(state_path, data)
-        print(f"[WARN] {reopened} 个旧冻结单元无锚点凭据，已强制重开")
-    stale = 0
     cur = {u["id"]: u for u in current}
+    anchor_errors: list[str] = []
     for u in data.get("units", []):
-        if not u.get("frozen") or "anchor_hashes" not in u:
+        if not u.get("frozen"):
+            continue
+        if "anchor_hashes" not in u:
+            anchor_errors.append(
+                f"{u['id']}: 旧冻结状态无锚点凭据；跑 sync --unfreeze 重开")
             continue
         c = cur.get(u["id"])
         if c is None:
             continue
         _, hashes, status, _ = analyze_anchors(c.get("_text", ""))
         if status in ("missing", "impl") or hashes != (u.get("anchor_hashes") or {}):
-            u["frozen"] = False
-            u["frozen_at"] = None
-            u["reopened"] = True
-            u["stale"] = True
-            invalidate_unit_reviews(u)
-            if u["level"] == 3:
-                u["t2_state"] = "pending"
-            else:
-                u["t1_state"] = "pending"
-            stale += 1
-    if stale:
-        save_state(state_path, data)
-        print(f"[WARN] {stale} 个冻结单元锚点正文已变，已强制重开")
+            anchor_errors.append(
+                f"{u['id']}: 冻结单元锚点变化（{status}）；跑 sync --unfreeze 重开")
     errors, warnings = validate(data, current)
+    errors = anchor_errors + errors
     for w in warnings:
         print(f"[WARN] {w}")
     for e in errors:
@@ -1483,7 +1469,7 @@ def cmd_check(doc: Path, state_path: Path) -> int:
     frozen = sum(1 for u in data["units"] if u.get("frozen"))
     print(f"units={len(data['units'])} frozen={frozen} chapters={sum(1 for u in data['units'] if u['level']==2)}")
     if errors:
-        print("review-units check: FAIL")
+        print("review-units check: FAIL（只读；接受变化请显式 sync --unfreeze）")
         return 1
     print("review-units check: OK")
     return 0

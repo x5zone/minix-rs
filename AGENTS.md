@@ -77,10 +77,10 @@ tmp/                 — 会话产物与取证，整域不入库（evidence/ log
 - **⛔ 可读性冷读（V3.12）**：确认轮必须新起独立 READER-C 做整篇冷读，学习范围表由作者确认，报告 `HARD-REJECTIONS: 0`（G18）；机械门全绿不能替代人工读得进去
 - **⛔ 审查事件（V3.12）**：单元 review 先 `review-units.py event plan/complete`，`mark`/`gate` 消费 `meta/review/events.csv`；旧版报告、跨篇报告、同一报告重复背书一律拒绝（G19）
 - **⛔ 轮次硬上限（V3.8）**：同一篇最多 3 个修改轮（跨 edition 累计）；未收敛即强制整节重写，不开第 4 轮；重写后只允许 1 次确认轮
-- **⛔ 零欠账（V3.7）**：不允许 defer。`②/⑥/SUGG/OPEN-DEBT/非阻断 backlog` 不再作为延期出口；唯一例外是 `DECISIONS.md` 的 `defer-approved` 判决行（日期 + 具体条目 + 到期条件 + 不做后果）。顺序迭代：当前篇及其之后的文档/代码可改（迭代 D01 = 全仓可改）；已批准的前序篇是冻结区，改动需用户人工批准；当前篇 CONVERGED 前不得开下一篇。TODO 单一账本 = `rewrite-notes/meta/coordination/todo-ledger/<stage>.yaml`（`tools/todo-ledger.py`）；01/02 旧 todo markdown 已迁移删除，其余 stage 迁移后同样删除
+- **⛔ 零欠账（V3.7）**：不允许 defer。`②/⑥/SUGG/OPEN-DEBT/非阻断 backlog` 不再作为延期出口；唯一例外是 `DECISIONS.md`（全路径 `rewrite-notes/meta/coordination/review-eval/DECISIONS.md`）的 `defer-approved` 判决行（日期 + 具体条目 + 到期条件 + 不做后果）。顺序迭代：当前篇及其之后的文档/代码可改（迭代 D01 = 全仓可改）；已批准的前序篇是冻结区，改动需用户人工批准；当前篇 CONVERGED 前不得开下一篇。TODO 单一账本 = `rewrite-notes/meta/coordination/todo-ledger/<stage>.yaml`（`tools/todo-ledger.py`）；01/02 旧 todo markdown 已迁移删除，其余 stage 迁移后同样删除
 - **P0 六类**：P0-fact / P0-code-bug / P0-design-deviation / P0-design-missing / P0-design-wrong / P0-test-missing
 - **⛔ 显式调用技能**：必须通过 Skill 工具真正调用技能，scan.md 的 Skill Invocation Log 只记实际调用；"规则已加载"不算调用
-- **⛔ Gate 证据强度分级**：L1 工具输出（A/D/E 门必需）、L2 手工 grep（B/C 可接受）、L3 推断（视为 FAIL，除非写明 `MANUAL_FALLBACK` 理由）。**没有附命令与输出的「✅ 通过」一律作废**
+- **⛔ Gate 证据强度分级**：L1 工具输出（A/D/E 门必需）、L2 手工 grep（B/C 可接受）、L3 推断（视为 FAIL，除非写明 `MANUAL_FALLBACK` 理由）。**没有附命令与输出的「✅ 通过」一律作废**；A/D/E/G10–G13 还要 `tools/verify-check.py --replay` 重跑 `command:` 并比对 exit/stdout-sha256，只有关键词不算 L1
 - **文档与代码同步**：任何文档 review 必跑 Doc Code Sync 七项（`prompt/review-rules/review-doc-checklist.md` §4）
 - **VERIFY-CHECK 的同 agent 局限**：单 session 里验证者与被验证者是同一个模型，必须显式标注"同 agent 验证 + 已重放 grep 命令"；consistency < 90% 就写 NOT PASS，不给模糊结论；有条件时优先跨工具只读复核
 
@@ -103,4 +103,4 @@ tmp/                 — 会话产物与取证，整域不入库（evidence/ log
 
 **Review workflow 试点循环（2026-11-07 新增）**：`review-loop` 是文档加关联代码的固定循环与流程评测入口，源在 `prompt/skill/review-loop.md`，规范源为 `prompt/review-rules/review-panel.md` 与 `prompt/review-rules/review-evals.md`，数据在 `rewrite-notes/meta/coordination/review-eval/`。它不是第七个任务命令，复用上面六个命令；普通 review 不走它。试点批次：`01-stage-kernel` 的 01–10 篇，之后 `02-stage-vm` 与 `03-stage-rs` 的 01–10 篇。
 
-> **一致性约定**：`.trae/skills/`、`.codex/skills/` 与 `.claude/skills/review-scan/` 全部由 `prompt/skill/` 经 `tools/generate-derived-skills.sh` 生成（编排器源在 `prompt/skill/review-scan/`，运行时差异用 `<!-- @if:claude -->` / `<!-- @if:codex -->` 条件块表达，Claude 专有的 `allowed-tools` 字段只进 Claude 份）；只有 `.claude/rules/*` 三份运行时副本属手工同步。改完源必须跑：`tools/generate-derived-skills.sh` → `tools/check-review-rules.sh` → `tools/lint-review-rules.sh`，三条全绿才算改完。这三道门已由 `.github/workflows/rules-consistency.yml` 在 CI 常驻执行（连同门自身的 `--self-test` 与各工具自测：文风/锚点/承载门/引用对账/迁移/unsafe/模式/断链），不依赖任何人记得跑。
+> **一致性约定**：`.trae/skills/`、`.codex/skills/` 与 `.claude/skills/review-scan/` 全部由 `prompt/skill/` 经 `tools/generate-derived-skills.sh` 生成（编排器源在 `prompt/skill/review-scan/`，运行时差异用 `<!-- @if:claude -->` / `<!-- @if:codex -->` 条件块表达，Claude 专有的 `allowed-tools` 字段只进 Claude 份）；只有 `.claude/rules/*` 三份运行时副本属手工同步。改完源必须跑：`tools/generate-derived-skills.sh` → `tools/check-review-rules.sh` → `tools/lint-review-rules.sh`，三条全绿才算改完（历史文本里的“四道门”= 这三道 + 各工具 `--self-test`，不是第四种漂移检查）。这三道门已由 `.github/workflows/rules-consistency.yml` 在 CI 常驻执行（连同门自身的 `--self-test` 与各工具自测：文风/锚点/承载门/引用对账/迁移/unsafe/模式/断链），不依赖任何人记得跑。

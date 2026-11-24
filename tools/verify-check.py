@@ -33,7 +33,10 @@ import re
 import sys
 import random
 import argparse
+import hashlib
+import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from datetime import datetime
 
@@ -725,6 +728,120 @@ def cmd_finalize(path: Path) -> int:
     return 0 if pct >= 90.0 else 1
 
 
+# ===== 可重放证据（V3.13）=====
+# Gate 证据块是围栏块 `gate-evidence-{X}`，块内可写：
+#   level: L1
+#   command: python3 tools/foo.py --check
+#   exit: 0
+#   stdout-sha256: <64hex>        # 可选；有则比对
+# `--replay` 用 shlex.split 直接执行（不过 shell），比对 exit 与输出 hash。
+# L1 块缺 command = FAIL；只有关键词/输出片段没有命令 = L3，不是 L1。
+GATE_BLOCK_RE = re.compile(r"```gate-evidence-([A-Za-z0-9-]+)\s*\n(.*?)```", re.S)
+REPLAY_LEVEL_RE = re.compile(r"(?mi)^\s*level\s*[:：]\s*(L[123])\s*$")
+REPLAY_CMD_RE = re.compile(r"(?mi)^\s*(?:command|命令)\s*[:：]\s*`?(.+?)`?\s*$")
+REPLAY_EXIT_RE = re.compile(r"(?mi)^\s*(?:exit|退出码)\s*[:：]\s*(-?\d+)\s*$")
+REPLAY_SHA_RE = re.compile(r"(?mi)^\s*(?:stdout-sha256|输出\s*sha-?256)\s*[:：]\s*([0-9a-f]{64})\s*$")
+
+
+def replay_evidence(path: Path) -> int:
+    if not path.is_file():
+        print(f"replay: 文件不存在：{path}", file=sys.stderr)
+        return 2
+    text = path.read_text(encoding="utf-8", errors="replace")
+    blocks = GATE_BLOCK_RE.findall(text)
+    if not blocks:
+        print("replay: 没有 gate-evidence-* 围栏块", file=sys.stderr)
+        return 1
+    checked = 0
+    errs = 0
+    for gate, body in blocks:
+        level_m = REPLAY_LEVEL_RE.search(body)
+        level = level_m.group(1) if level_m else ""
+        cmd_m = REPLAY_CMD_RE.search(body)
+        if not cmd_m:
+            if level == "L1":
+                print(f"[FAIL] gate-evidence-{gate}: L1 块缺 command:", file=sys.stderr)
+                errs += 1
+            else:
+                print(f"[SKIP] gate-evidence-{gate}: 无 command（level={level or '?'}）")
+            continue
+        raw = cmd_m.group(1).strip().strip("`")
+        try:
+            argv = shlex.split(raw)
+        except ValueError as exc:
+            print(f"[FAIL] gate-evidence-{gate}: 命令无法解析：{exc}", file=sys.stderr)
+            errs += 1
+            continue
+        if not argv:
+            print(f"[FAIL] gate-evidence-{gate}: command 为空", file=sys.stderr)
+            errs += 1
+            continue
+        want_exit_m = REPLAY_EXIT_RE.search(body)
+        if not want_exit_m:
+            print(f"[FAIL] gate-evidence-{gate}: 缺 exit:（无法判定成败）", file=sys.stderr)
+            errs += 1
+            continue
+        want_exit = int(want_exit_m.group(1))
+        try:
+            cp = subprocess.run(argv, cwd=ROOT, capture_output=True, timeout=300)
+        except Exception as exc:
+            print(f"[FAIL] gate-evidence-{gate}: 执行失败：{exc}", file=sys.stderr)
+            errs += 1
+            continue
+        if cp.returncode != want_exit:
+            print(f"[FAIL] gate-evidence-{gate}: exit={cp.returncode}，期望 {want_exit}"
+                  f"（命令：{raw}）", file=sys.stderr)
+            errs += 1
+            continue
+        sha_m = REPLAY_SHA_RE.search(body)
+        if sha_m:
+            got = hashlib.sha256(cp.stdout).hexdigest()
+            if got != sha_m.group(1):
+                print(f"[FAIL] gate-evidence-{gate}: stdout sha256={got[:12]}…，"
+                      f"期望 {sha_m.group(1)[:12]}…", file=sys.stderr)
+                errs += 1
+                continue
+        checked += 1
+        print(f"[OK] gate-evidence-{gate}: exit={cp.returncode}")
+    print(f"replay: {checked} 块重放通过，{errs} 块失败")
+    return 0 if errs == 0 and checked > 0 else 1
+
+
+def replay_self_test() -> int:
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "verify.md"
+        good_cmd = 'python3 -c "print(42)"'
+        cp = subprocess.run(shlex.split(good_cmd), cwd=ROOT, capture_output=True)
+        good_sha = hashlib.sha256(cp.stdout).hexdigest()
+        p.write_text(
+            "```gate-evidence-A\nlevel: L1\n"
+            f"command: {good_cmd}\nexit: 0\nstdout-sha256: {good_sha}\n```\n",
+            encoding="utf-8")
+        if replay_evidence(p) != 0:
+            print("self-test FAIL: 合法证据块未通过", file=sys.stderr)
+            return 1
+        p.write_text(
+            "```gate-evidence-A\nlevel: L1\n"
+            'command: python3 -c "import sys; sys.exit(3)"\nexit: 0\n```\n',
+            encoding="utf-8")
+        if replay_evidence(p) == 0:
+            print("self-test FAIL: exit 不符未被拦截", file=sys.stderr)
+            return 1
+        p.write_text("```gate-evidence-A\nlevel: L1\nexit: 0\n```\n", encoding="utf-8")
+        if replay_evidence(p) == 0:
+            print("self-test FAIL: L1 缺 command 未被拦截", file=sys.stderr)
+            return 1
+        p.write_text(
+            "```gate-evidence-A\nlevel: L1\n"
+            f"command: {good_cmd}\nexit: 0\nstdout-sha256: {'0' * 64}\n```\n",
+            encoding="utf-8")
+        if replay_evidence(p) == 0:
+            print("self-test FAIL: stdout sha 不符未被拦截", file=sys.stderr)
+            return 1
+    print("self-test PASS: command/exit/stdout-sha256 重放与三类反例均按预期")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Minix-RS Review 独立验证（Gate G）辅助脚本'
@@ -780,8 +897,22 @@ def main():
         metavar='VERIFY_CHECK_MD',
         help='从已填的 §2.1 表计算一致性并写回 §4.1'
     )
+    parser.add_argument(
+        '--replay',
+        metavar='VERIFY_CHECK_MD',
+        help='重放 gate-evidence-* 块里的 command，并比对 exit/stdout-sha256'
+    )
+    parser.add_argument(
+        '--self-test',
+        action='store_true',
+        help='重放模式自测（正例 + 三类反例）'
+    )
     args = parser.parse_args()
 
+    if args.self_test:
+        return replay_self_test()
+    if args.replay:
+        return replay_evidence(Path(args.replay))
     if args.preflight:
         if not args.stage or not args.doc_stem:
             parser.error("--preflight 需要 --stage 与 --doc-stem")

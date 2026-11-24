@@ -705,8 +705,8 @@ G7  台账/metrics 恒等：根因 ID 唯一、origin 完整（自引入记引�
 G8  本轮关闭（ROUND-CLOSED）：open = 0 且 certify 新准入 = 0
     （重复、FP 不计；suggestions 的 SUGG 行仍按 §三.6 计入 CONVERGED 清零）
 G9  ⑥ DESIGN 项全部实施（**V3.7：必须在轮内实施；「转下一设计批」出口关闭**；本轮台账内的修复在 L3/L3.5 实施后重设基线，设计批级改动按 `review-publication.md` §四.6 中止本轮、在 Manuscript 实施后重开）
-G10 文档出版：当前篇 `tools/doc-publication-check.py` 零命中（DP-1..DP-6）
-G11 代码出版：当前篇关联代码 `tools/code-publication-check.py` 零命中（CP-1..CP-6）
+G10 文档出版：当前篇 `tools/doc-publication-check.py --gate` 零命中（DP-1..DP-6）
+G11 代码出版：当前篇关联代码 `tools/code-publication-check.py --gate` 零命中（CP-1..CP-6）
 G12 TODO 账本：`tools/todo-ledger.py check --doc <当前篇> --fail-on-open` 通过
     （open = 0 且 blocked = 0；blocked 待裁项存在时禁止收敛）
 G13 教程 rubric：`tools/tutorial-rubric-check.py <当前篇>` 零缺项（TR-0、TR-3..TR-6；
@@ -730,7 +730,11 @@ G19 审查事件链：`mark --pass`/`--confirm-review` 与 `gate --pass` 的前�
 **V3.12 可读性与事件链（2026-11-22 作者裁决）**：新增 G18（可读性冷读）与 G19（审查事件链）。
 每篇文档在学习范围表（`meta/review/scope/<stage>/<doc-stem>.yaml`）中声明本篇要求读者掌握的内容，
 表只能由作者确认。确认轮其他验证完成后，必须新起一个独立 READER-C 做整篇冷读，
-按硬劝退定义报告；`HARD-REJECTIONS > 0` 不得 CONVERGED。审查事件写入
+按硬劝退定义报告；`HARD-REJECTIONS > 0` 不得 CONVERGED。**G18 报告头必须写
+`REVIEWER-MODEL:` 与 `ISOLATION: fresh-context|same-context|manual-fallback`**；
+`same-context`/`MANUAL_FALLBACK` 只能作弱证据，不能单独支撑 `HARD-REJECTIONS: 0`——
+必须有另一个独立视角、异模型实例或作者签字，否则按 `same-context (weaker)` 记录并在
+`loop.md` 声明。审查事件写入
 `meta/review/events.csv`：调度层预登记 `review_id`/`doc_id`/`edition`/`round`/`review_type`/
 `target_commit`/`doc_sha`/`unit_ids`，`event complete` 计算被审单元的 `unit_sha`；Agent
 只提交报告与结果。新鲜度按 `unit_sha` 判，改无关单元不会作废其余单元的报告；`mark` 与

@@ -44,9 +44,11 @@ description: "文档+关联代码的固定 review 循环与工作流评测：L0 
    design/outline 是可选输入，缺失不补、不影响 L0 启动。
 4. 关联代码清单：`tools/doc-code-map.sh <doc> --check`；有缺失先登记，不进入 L1。
 5. 初始化 review 状态：`tools/review-init.sh zcode <doc>`。
-5b. 单元状态：`python3 tools/review-units.py check <doc>`；首次先 `init`。上轮有冻结时先跑
+5b. 单元状态：`python3 tools/review-units.py check <doc>`；首次先 `init`。`check` 只读、不自动重开；
+   接受漂移用 `sync --unfreeze`。上轮有冻结时先跑
    `review-units.py invalidate <doc> --from <上次冻结 commit>`，锚点文件变过的冻结单元会重开。
-   `next` 的输出是本轮 L1 的派发范围（`review-units.md` §五）。首 edition 的 full survey 仍读整篇。
+   `next` 的输出是本轮 L1 的派发范围（`review-units.md` §五）。首 edition 的 full survey 仍读整篇；
+   已有章切片时按 `review-chapter-contract.md` §三 只读当前章切片（切片必须绑定当前正文 sha）。
 6. 写 `runs/<stage>/<doc-stem>/loop.md §0`：commit、sha256、行数、范围、关联代码、语料条目 ID。
 7. 02/03 阶段先读 `review-eval/doc-set/` 的对账简报；没有简报就先做对账，不进入 L1。
 8. **读 follow-ups（V3 只核对已批准项）**：V3 的上一轮必须已关闭，理论上没有“未修”项。读 `runs/<stage>/<doc-stem>/follow-ups.md` 中用户批准的 ②（带日期）与上一轮 `suggestions.md`，确认目的地是否已落地；不得把未批准 ② 或 ⑤ 带入新轮。V2.5 过渡轮仍按旧口径分“顺手修/核销清单”，但同样不得把未批准项带进下一轮。首轮没有前轮 follow-ups 时跳过此步。**上一 V1/V2 轮未关闭、遗留大量未批准旧 ② 时**（05 篇的 72 条旧 ② 在 R1 台账与 follow-ups 两处）：在 §0 列出存量清单并请用户裁决去留（补批准日期 / 转 ⑤ 取证 / 明确丢弃）；不得静默带入新轮，也不得静默丢弃。补日期仅限确有当时批准记录的项，不得事后追认。

@@ -43,9 +43,17 @@
 - 第 1 个 full 轮用 `baseline --evidence`；第 2 个及以后用 `full-round --evidence`。
 - full 轮必须覆盖**全部单元**，包括已冻结单元；证据文件必须含 `FULL-ROUND` 标记、
   `DOC <当前篇>` 账户绑定，并为每个单元写 `UNIT <id>`。缺一个单元或缺 DOC 即 FAIL。
-- full 轮不得用确认轮抽样、冻结单元豁免或“上轮已读”替代；每个 full 轮都是独立产物，
-  同一份 evidence 不得复用于两个 full 轮。
+- **章切片模式（V3.13，省 token 的正规形态）**：冻结章可以用“当前章切片 + FAITHFUL 摘要”
+  覆盖，不必重读整篇；evidence 必须写 `SLICE-MODE` 和每个切片的 sha，切片必须由
+  `tools/extract-chapter-slice.py` 从**当前正文**重新切出。未冻结章仍读正文。
+  切片覆盖不是“冻结单元豁免”：它是同一正文的章级表示，切片 sha 与正文不符即本轮作废。
+- full 轮不得用确认轮抽样或“上轮已读”替代；每个 full 轮都是独立产物，
+  同一份 evidence 不得复用于两个 full 轮。`SLICE-MODE` 轮仍须覆盖全部单元。
 - `gate --pass` 要求 `len(full_rounds) >= 2`；不足时最多 `ROUND-CLOSED`。
+- **CONVERGED 后正文变化**：`check` 只读报 stale，`gate --pass` 失败。合法出口只有
+  (a) 作者批准的新 edition 重置（旧账户归档，不改写历史），或 (b) 整节重写并重开该节。
+  `sync --unfreeze` 只用于同一 edition 内尚未用满 3 轮的修改；**已用满 3 个修改轮时
+  不得再用它绕过上限**，否则就是“第 4 轮”违规。
 
 ### 3.2 每个单元至少 2 次 review
 
@@ -170,10 +178,10 @@ pending → (T1 通过) → passed → (全部子节 frozen) → frozen
 
 ## 七、与既有规则的关系
 
-- **G1–G14 不变**；新增：
-  - **G15**：`review-units.py check --doc <当前篇>` 与 `audit --doc <当前篇>` 退出 0，全部单元
-    `frozen`、`reopened=0`、`stale=0`、T3 通过，且每个单元 `review_rounds >= 2`、
-    `post_freeze_rounds` 非空。
+- **G1–G13 不变；G14–G19 的权威定义只在 `review-evals.md` §6A**，本节只引用，不另立编号：
+  - **G14**：`review-units.py check --doc <当前篇>` 与 `audit --doc <当前篇>` 退出 0，全部单元
+    `frozen`、`reopened=0`、`stale=0`、T3 通过。
+  - **G15**：每个单元 `review_rounds >= 2`，且 `post_freeze_rounds` 非空。
   - **G16**：本篇 `full_rounds >= 2`；每个 full 轮的 evidence 覆盖全部单元；同一 evidence
     不得跨轮复用。
   - **G17**：本篇每个 full 轮与确认轮都有 `PASS` 的 `trajectory_reviews`；缺一个不得 CONVERGED。

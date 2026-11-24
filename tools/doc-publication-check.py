@@ -21,11 +21,13 @@
        或显式标记 `<!-- publication-ok: counterfactual -->`。
 
 基线机制（与 pattern-gate.sh 同构）：存量违规不阻断并发工作；新增即红。
-  --baseline <file>  默认 tools/publication-baseline/doc.txt
+  --baseline <file>  默认 tools/publication-baseline/doc.txt；只用于 --audit（burn-down）
+  --gate             零基线门：任何命中都 FAIL；G10/G11 收敛只认这个模式
   --self-test        正反例判别矩阵
 
 用法：
-  python3 tools/doc-publication-check.py                     # 默认范围：正式文档
+  python3 tools/doc-publication-check.py                     # 默认范围：正式文档（audit）
+  python3 tools/doc-publication-check.py --gate              # 零基线收敛门
   python3 tools/doc-publication-check.py FILE [FILE...]
   python3 tools/doc-publication-check.py --self-test
 """
@@ -152,8 +154,10 @@ def load_baseline(path: Path) -> set[str]:
     return {ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()}
 
 
-def run(docs: list[Path], baseline: Path) -> int:
-    known = load_baseline(baseline)
+def run(docs: list[Path], baseline: Path, gate: bool = False) -> int:
+    known = set() if gate else load_baseline(baseline)
+    if gate:
+        print("[门] gate 模式：零基线；任何 DP 命中都阻断")
     new_hits: list[tuple[Path, dict]] = []
     known_count = 0
     per_doc: dict[Path, dict[str, int]] = {}
@@ -182,9 +186,15 @@ def run(docs: list[Path], baseline: Path) -> int:
             print(f"[FAIL] {rel}:{hit['line']} {hit['kind']} `{hit['token']}` — {hit['text'][:100]}")
         if len(new_hits) > 80:
             print(f"... 另有 {len(new_hits) - 80} 处新增")
-        print(f"doc-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
+        if gate:
+            print(f"doc-publication-check: {len(new_hits)} 处违规（gate 零基线）")
+        else:
+            print(f"doc-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
         return 1
-    print("doc-publication-check: 无新增违规")
+    if gate:
+        print("doc-publication-check: gate PASS（零命中）")
+    else:
+        print("doc-publication-check: 无新增违规")
     return 0
 
 
@@ -243,7 +253,24 @@ def self_test() -> int:
         if scan_doc(fenced):
             print("self-test FAIL: 代码块未豁免")
             return 1
-    print("self-test PASS: 过程编号/中间引用/图例/迭代叙事/待办全检；反事实句/代码块/用户批注豁免")
+        # baseline 只能用于 audit；--gate 必须零基线
+        import contextlib
+        import io
+
+        baseline = root / "baseline.txt"
+        baseline.write_text(
+            "\n".join(key_for(bad, h) for h in bad_hits) + "\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            audit_rc = run([bad], baseline, gate=False)
+            gate_rc = run([bad], baseline, gate=True)
+        if audit_rc != 0:
+            print("self-test FAIL: 全量基线内的 audit 仍判红")
+            return 1
+        if gate_rc != 1:
+            print("self-test FAIL: --gate 没有把基线内命中判红（出版门可被 baseline 洗绿）")
+            return 1
+    print("self-test PASS: 过程编号/中间引用/图例/迭代叙事/待办全检；"
+          "反事实句/代码块/用户批注豁免；audit 与 --gate 分离")
     return 0
 
 
@@ -251,12 +278,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="正式文档出版标准门（V3.7 DP-1..DP-6）")
     ap.add_argument("files", nargs="*")
     ap.add_argument("--baseline", default=str(DEFAULT_BASELINE))
+    ap.add_argument("--gate", action="store_true",
+                    help="零基线门：任何命中都 FAIL；G10/G11 只认此模式")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
-    return run(docs, Path(args.baseline))
+    return run(docs, Path(args.baseline), gate=args.gate)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ Every review session must produce these visible artifacts. Do NOT "check in your
 - Gate E: `rg "fn {name}"` for each test function.
 - Gate G: VERIFY-CHECK.md path + sampling consistency percentage.
 
-**Evidence strength**: L1 required for A/D/E/G10–G13；B/C/D-6/G/H 最低 L2；L3 只允许 B/C/D-6/H 且附 `MANUAL_FALLBACK`。以 `prompt/review-rules/review-process.md` 的 Gate 注册表为准。
+**Evidence strength**: L1 required for A/D/E/G10–G13；B/C/D-6/G/H 最低 L2；L3 只允许 B/C/D-6/H 且附 `MANUAL_FALLBACK`。A/D/E/G10–G13 的 `gate-evidence-*` 块必须写 `command:` + `exit:`，并跑 `tools/verify-check.py --replay` 通过；只有关键词 = L3/FAIL。以 `prompt/review-rules/review-process.md` 的 Gate 注册表为准。
 
 **深度模式 rounds 动态化**（新增，2026-07-16）：根据文档行数决定分阶段轮次，避免小文档过度分阶段、大文档一轮过载。
 
@@ -39,9 +39,9 @@ Every review session must produce these visible artifacts. Do NOT "check in your
 |---------|----------|--------------|------|
 | < 500 行 | 1 round（全量） | Step 0-7 一轮完成 | 小文档单轮可完成，无需分阶段 |
 | 500-1500 行 | 2 rounds | R1: 正确性（Step 0-4 + Blocker Gates，按注册表）<br>R2: 卓越性（Step 5 + Gate G + patterns/excellence） | 中等文档分两轮：先保正确性，再求卓越 |
-| > 1500 行 | 4 rounds | R1: 正确性（Step 0-4）<br>R2: 卓越性（Step 5 + excellence）<br>R3: patterns 对照<br>R4: 跨文档 + Gate G 收敛 | 大文档需 4 轮，避免单轮 context 过载 |
+| > 1500 行 | 3 修改轮 + 1 确认轮 | R1: 正确性（Step 0-4）<br>R2: 卓越性（Step 5 + excellence）<br>R3: patterns 对照 + 跨文档<br>R4: 确认轮（Gate G 收敛，不占修改预算） | 分阶段但不突破 V3.8 的 3 轮修改硬上限；R4 只做确认 |
 
-**判定规则**：默认按行数查表；用户明确要求"深度全面 full-review"时按 2 rounds 起步（不强制 4 rounds），避免过度分阶段。
+**判定规则**：默认按行数查表；用户明确要求"深度全面 full-review"时按 2 rounds 起步（不强制 3 修改 + 1 确认），避免过度分阶段。**行数只决定每轮范围与角色，不增加修改轮数。**
 
 ## Skill Invocation Log (mandatory in scan.md)
 ```

@@ -16,10 +16,12 @@
   CP-6 被禁测试：`#[ignore]` 且无同行理由注释
 
 基线机制：存量不阻断（当前树未达出版标准），新增即红；每篇迭代时把本篇关联代码的
-基线清到 0 才算 CONVERGED。
+基线清到 0 才算 CONVERGED。`--gate` 是零基线收敛门：任何命中都 FAIL，G11 只认这个模式；
+`--baseline` 只能用于 `--audit`/burn-down。
 
 用法：
-  python3 tools/code-publication-check.py                  # 默认：os/ 下全部跟踪的 .rs
+  python3 tools/code-publication-check.py                  # 默认：os/ 下全部跟踪的 .rs（audit）
+  python3 tools/code-publication-check.py --gate           # 零基线收敛门
   python3 tools/code-publication-check.py FILE [FILE...]
   python3 tools/code-publication-check.py --self-test
 """
@@ -192,8 +194,10 @@ def load_baseline(path: Path) -> set[str]:
     return {ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()}
 
 
-def run(files: list[Path], baseline: Path) -> int:
-    known = load_baseline(baseline)
+def run(files: list[Path], baseline: Path, gate: bool = False) -> int:
+    known = set() if gate else load_baseline(baseline)
+    if gate:
+        print("[门] gate 模式：零基线；任何 CP 命中都阻断")
     new_hits: list[tuple[Path, dict]] = []
     known_count = 0
     per_kind: dict[str, int] = {}
@@ -215,9 +219,15 @@ def run(files: list[Path], baseline: Path) -> int:
             print(f"[FAIL] {rel}:{hit['line']} {hit['kind']} `{hit['token']}` — {hit['text'][:100]}")
         if len(new_hits) > 60:
             print(f"... 另有 {len(new_hits) - 60} 处新增")
-        print(f"code-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
+        if gate:
+            print(f"code-publication-check: {len(new_hits)} 处违规（gate 零基线）")
+        else:
+            print(f"code-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
         return 1
-    print("code-publication-check: 无新增违规")
+    if gate:
+        print("code-publication-check: gate PASS（零命中）")
+    else:
+        print("code-publication-check: 无新增违规")
     return 0
 
 
@@ -307,7 +317,25 @@ def self_test() -> int:
         if "c9f4e544c" not in hex_tokens:
             print("self-test FAIL: 真实十六进制提交号未被检出")
             return 1
-    print("self-test PASS: 占位/抑制/过程编号/迭代叙事/TODO 全检；测试区与理由注释豁免")
+        # baseline 只能用于 audit；--gate 必须零基线
+        import contextlib
+        import io
+
+        bad_hits = scan_file(bad)
+        baseline = root / "baseline.txt"
+        baseline.write_text(
+            "\n".join(key_for(bad, h) for h in bad_hits) + "\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            audit_rc = run([bad], baseline, gate=False)
+            gate_rc = run([bad], baseline, gate=True)
+        if audit_rc != 0:
+            print("self-test FAIL: 全量基线内的 audit 仍判红")
+            return 1
+        if gate_rc != 1:
+            print("self-test FAIL: --gate 没有把基线内命中判红（出版门可被 baseline 洗绿）")
+            return 1
+    print("self-test PASS: 占位/抑制/过程编号/迭代叙事/TODO 全检；"
+          "测试区与理由注释豁免；audit 与 --gate 分离")
     return 0
 
 
@@ -315,12 +343,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="生产代码出版标准门（V3.7 CP-1..CP-6）")
     ap.add_argument("files", nargs="*")
     ap.add_argument("--baseline", default=str(DEFAULT_BASELINE))
+    ap.add_argument("--gate", action="store_true",
+                    help="零基线门：任何命中都 FAIL；G11 只认此模式")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
     files = [Path(f) for f in args.files] if args.files else tracked_rs()
-    return run(files, Path(args.baseline))
+    return run(files, Path(args.baseline), gate=args.gate)
 
 
 if __name__ == "__main__":

@@ -111,6 +111,12 @@ A / D / E / G10 / G11 / G12 / G13 必须 L1；B / C / D-6 / G / H 默认 L2。
 L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能推断>`；
 其余门写 L3 直接 FAIL。没有 `level:` 行 = FAIL——空口“✅ 通过”不再算证据。
 
+**L1 必须可重放（V3.13）**：A/D/E/G10–G13 的 `gate-evidence-*` 块除关键词外，必须写
+`command:` 与 `exit:`（可选 `stdout-sha256:`），并跑
+`python3 tools/verify-check.py --replay <VERIFY-CHECK.md>` 通过。只有关键词/输出片段、
+没有可执行命令 = L3，按 FAIL 处理；`--replay` FAIL 即该门 FAIL。命令不过 shell，
+需要管道时写成脚本或 `python3 -c`。
+
 
 #### scan.md 的机械契约（由 `tools/verify-check.py` 强制，此前只写在脚本里，规范源未提）
 
@@ -178,7 +184,7 @@ L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能�
 
 > **2026-08-15 修复 A-P1-4（明确 Profile 关系）**：
 > - **Profile C** = 单次深度（**单 session**）：500-1500 行文档分 2 rounds 内部裁剪（R1 正确性 + R2 卓越性），session 内完成
-> - **Profile H/I/J/K** = 分阶段深度（**多 session**）：> 1500 行文档分 4 rounds 跨多 session 续审，每 session 仅做 1-2 步
+> - **Profile H/I/J/K** = 分阶段深度（**多 session**）：> 1500 行文档分 **3 个修改轮 + 1 个确认轮** 跨多 session 续审，每 session 仅做 1-2 步；确认轮不占 V3.8 的 3 轮修改预算
 > - **Profile O / P** = 深度变体：O = 正确性已过追求卓越性；P = 覆盖率验收
 > - **互斥关系**：同一文档同一时刻只能选 1 个 Profile；C 与 H/I/J/K 互斥，O 与 P 互斥
 | **设计优先模式（Design-First）** | design 错误（design-wrong，存在但抓错本质） | Step 0 + 修 design + Step 1.6 + 2 | 30~60 分钟 | R |
@@ -189,9 +195,9 @@ L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能�
 |---------|----------|--------------|------|
 | < 500 行 | 1 round（全量） | Step 0-7 一轮完成 | 小文档单轮可完成，无需分阶段 |
 | 500-1500 行 | 2 rounds | R1: 正确性（Step 0-4 + Gate 0/A/B/C/D/D-6/E/H）<br>R2: 卓越性（Step 5 + Gate G + patterns/excellence） | 中等文档分两轮：先保正确性，再求卓越 |
-| > 1500 行 | 4 rounds | R1: 正确性（Step 0-4）<br>R2: 卓越性（Step 5 + excellence）<br>R3: patterns 对照<br>R4: 跨文档 + Gate G 收敛 | 大文档需 4 轮，避免单轮 context 过载 |
+| > 1500 行 | 3 修改轮 + 1 确认轮 | R1: 正确性（Step 0-4）<br>R2: 卓越性（Step 5 + excellence）<br>R3: patterns 对照 + 跨文档<br>R4: 确认轮（Gate G 收敛，不占修改预算） | 大文档需分阶段，但修改轮不得超过 V3.8 的 3 轮硬上限；R4 只做确认 |
 
-**判定规则**：默认按行数查表；用户明确要求"深度全面 full-review"时按 2 rounds 起步（不强制 4 rounds），避免过度分阶段。
+**判定规则**：默认按行数查表；用户明确要求"深度全面 full-review"时按 2 rounds 起步（不强制 3 修改 + 1 确认），避免过度分阶段。**行数只决定每轮范围与角色，不增加修改轮数**；任何"4 轮修改"的读法作废。
 
 **工具协助**（NEW 2026-07-16）：用 `tools/review-init.sh {tool} {doc-path} {agent} --size-adaptive` 自动统计文档行数 + 输出推荐 rounds。每个 session 启动时建议默认加 `--size-adaptive`。产物齐全性用
 `python3 tools/verify-check.py --preflight --tool {tool} --stage {stage} --doc-stem {doc-stem} --agent {agent}`

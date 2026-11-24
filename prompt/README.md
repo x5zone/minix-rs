@@ -106,6 +106,9 @@ bash tools/lint-review-rules.sh           # 字符预算、frontmatter、软链�
 
 只想检查漂移、不写文件：`tools/generate-derived-skills.sh --check`（退出码 0 = 无漂移）。
 
+> **“四道门”的口径**：历史 Open Items 里的“四道派生门”= 上述三道门 + 各工具的
+> `--self-test`；它不是第四种生成/漂移检查。现行权威口径只以本节三道门为准。
+
 CI 的 `rules-consistency.yml` 在 `prompt/`、`.claude/`、`.codex/`、`.trae/`、`.agents/`、
 `tools/`、`AGENTS.md`、`README.md`、`.gitignore`、`.github/workflows/**` 变更时自动跑上述门，并跑各工具的 `--self-test` 与
 `lint-review-rules.sh --self-test`，不依赖人工记得执行。
