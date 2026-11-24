@@ -92,7 +92,7 @@ tmp/                 — 会话产物与取证，整域不入库（evidence/ log
 3. **Blocker Gates**（0 / A / B / C / D / D-6 / D-Impl / E / G / H）：每门必须附实际命令与输出证据；任一门失败 → scan.md 标 DRAFT，STATE.md 不更新
 4. **产出**：scan.md（单文件汇总：Skill Invocation Log / Blocker Gates 状态 / Step 0 预检结果 / Issue List / structure 摘要）+ structure.md（文档 review 的 12 节骨架分析）+ SYMBOLS.md（覆盖率穷举）+ VERIFY-CHECK.md（独立验证，consistency ≥ 90% 才可 CONVERGED）
 5. **修复原则**：P0 全修完才可 CONVERGED；文档与代码保持同步；严格遵守 `prompt/review-rules/fix-guard.md`
-6. **收敛停止**（Step 7.1）：同篇修改轮达 3 轮即停止修改并整节重写（V3.8 硬上限，跨 edition 累计）；第 3 轮后仍 `open>0` 的合法出口是 `STOPPED`（P0/P1=0 + 出版门绿 + G14–G19 绿）或 `NOT CONVERGING`，不得开第 4 轮 / 连续两轮新增 P1 ≤ 1 停止寻找新问题（状态仍按出版标准判定） / 本轮成本 > 上一轮 80% 而新发现 < 20% 停止 / 首轮零发现触漏检自检（随机抽 3 项重跑，仍零发现才交付）。**本条只适用于普通 review 命令；review-loop 轨道的收敛判定以 `review-evals.md` §6A 四态模型为准**（V3.4-r8 消歧，不得混用两套收敛定义）
+6. **收敛停止**（Step 7.1）：同篇修改轮达 3 轮即停止修改并整节重写（V3.8 硬上限，跨 edition 累计）；第 3 轮后仍 `open>0` 的合法出口是 `STOPPED`（除 G3/G8/G12 外 G1–G19 全绿，剩余仅 P2-improve/P3/SUGG）或 `NOT CONVERGING`，不得开第 4 轮 / 连续两轮新增 P1 ≤ 1 停止寻找新问题（状态仍按出版标准判定） / 本轮成本 > 上一轮 80% 而新发现 < 20% 停止 / 首轮零发现触漏检自检（随机抽 3 项重跑，仍零发现才交付）。**本条只适用于普通 review 命令；review-loop 轨道的收敛判定以 `review-evals.md` §6A 四态模型为准**（V3.4-r8 消歧，不得混用两套收敛定义）
 7. **每次 review 记录 Step 5.7 Rule Discovery 候选**，但规则升版只在批次边界评估（每两篇/一个明确批次）；不在当前篇中途加门；新增规则必须说明替代或合并了哪条旧规则，否则只记录不晋升
 
 ## 任务命令与技能

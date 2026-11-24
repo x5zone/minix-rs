@@ -101,7 +101,7 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
    SUG 留在 suggestions 无人问津」。**V3.7 起 SUGG 写入 TODO 账本**
    （`severity: P3`、`kind: design`），`suggestions.md` 只作历史归档。
 **STOPPED 例外（V3.13，me-agent 代裁）**：`STOPPED` 是交付态，不是 CONVERGED；
-P0/P1=0 且 G1/G2/G6/G10/G11/G13/G14–G19 绿时，G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG
+G1–G19 中除 G3/G8/G12 外全绿时，G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG
 入 `STOPPED-LIST`，并由作者/me-agent 签字交付。不得把 STOPPED 写成 CONVERGED，也不得用它掩盖 P0/P1。
 
 7. **待裁项必须阻断。** 当前篇存在「即使有代裁授权、agent 也无法决断」的事项时，必须写进

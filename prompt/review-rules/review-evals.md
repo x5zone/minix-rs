@@ -787,7 +787,7 @@ V3 不再要求“连续两轮零新增”，也不再把 meta 抽样一致性�
 | `CONVERGENCE-CANDIDATE` | 最近一个修改轮 ROUND-CLOSED，等待确认轮 | 修改轮关闭时自动进入，无动作 |
 | `CONVERGED` | 确认轮在最终工作树上 `certify 新准入 = 0`，G1–G19 全过（含全部单元 frozen、每单元 2 次 review、至少 2 个 full 轮、每轮 trajectory PASS），且 OPEN-DEBT 无未销账行 | **只由确认轮出口给出** |
 | `FREEZE-WITH-BACKLOG` | 预算用尽或决定停止，仍有未解决事项或证据缺口（历史态；新运行写 `STOPPED`） | 用户裁决 |
-| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；P0/P1=0，G1/G2/G6/G10/G11/G13/G14–G19 绿；G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG 入 `STOPPED-LIST` | 用户或 me-agent 代裁（记 `deputy-log.md`） |
+| `STOPPED` | 预算耗尽或作者/me-agent 签字停止继续搜索；G1–G19 中**除 G3/G8/G12 外全绿**；G3/G8/G12 的剩余仅限 P2-improve/P3/SUGG 入 `STOPPED-LIST` | 用户或 me-agent 代裁（记 `deputy-log.md`） |
 
 > `STOPPED` 是交付态，**不是四态之一**；四态仍指前四行（ROUND-CLOSED / CANDIDATE / CONVERGED / FREEZE-WITH-BACKLOG）。
 
@@ -909,7 +909,7 @@ bash tools/doc-symbol-drift.sh --self-test
 CONVERGENCE-CANDIDATE，由确认轮收口（§6A 四态模型），每个 CANDIDATE 最多 2 次。第 3 轮必须
 是**结构轮**：按 `EDITION-RETRO.md` 重写被反复报的段/小节，并在最终 HEAD 跑
 citation/anchor/symbol-drift 机械再对账；不得继续线级补丁。第 3 轮结束仍 `open>0`，
-或第 3 轮本身仍是线级补丁——合法出口是 `STOPPED`（P0/P1=0 且 G14–G19 绿，见 §6A）或
+或第 3 轮本身仍是线级补丁——合法出口是 `STOPPED`（除 G3/G8/G12 外 G1–G19 全绿，见 §6A）或
 `NOT CONVERGING`，不是第 4 个修改轮：
 
 1. 写 `EDITION-RETRO.md`（唯一新增根因数、自引入数、重复率、修复批量、机械门命中、
