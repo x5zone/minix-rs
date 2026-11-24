@@ -105,7 +105,7 @@ def doc_id_candidates(doc: Path) -> set[str]:
     """events.csv 的 doc_id 形如 `01-stage-kernel/01-boot-shim-bootstrap`；
     兼容裸 stem / 带 .md 的写法，避免跨文档事件被选中。"""
     p = doc.resolve()
-    ids = {p.stem, p.name}
+    ids = {p.name}
     for base in (ROOT / "rewrite-notes", ROOT):
         try:
             ids.add(str(p.relative_to(base).with_suffix("")))

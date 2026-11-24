@@ -381,6 +381,36 @@ def _round_of(row: dict) -> int:
         return -1
 
 
+def _seq_of(row: dict) -> int:
+    try:
+        return int(str(row.get("seq") or "").strip())
+    except ValueError:
+        return -1
+
+
+def _superseded_freeze(row: dict, rows: list[dict]) -> bool:
+    """旧 per-chapter chapter-freeze 行被同 doc、更高 seq、unit_ids 超集的
+    doc-level 事件取代时，不再参与 report_sha 去重与新鲜度判定。"""
+    if (row.get("review_type") != "chapter-freeze"
+            or not row.get("status", "").startswith("completed")):
+        return False
+    units = set(_unit_ids_of(row))
+    if not units:
+        return False
+    for other in rows:
+        if other is row or other.get("review_type") != "chapter-freeze":
+            continue
+        if other.get("doc_id") != row.get("doc_id"):
+            continue
+        if not other.get("status", "").startswith("completed"):
+            continue
+        if _seq_of(other) <= _seq_of(row):
+            continue
+        if units.issubset(set(_unit_ids_of(other))):
+            return True
+    return False
+
+
 def load_event_rows() -> list[dict]:
     """读原始事件行（追加写历史，不合并）。"""
     if not EVENTS_PATH.is_file():
@@ -533,7 +563,10 @@ def event_integrity_errors(doc: Path, fresh_only: bool = False, round_n: int | N
             pass
         seen_rid.add(rid)
     global_seen: dict[str, str] = {}
-    for row in effective_events():
+    eff = effective_events()
+    for row in eff:
+        if _superseded_freeze(row, eff):
+            continue
         if row["status"].startswith("completed") and row["report_sha"]:
             prev = global_seen.get(row["report_sha"])
             if prev:
@@ -541,11 +574,13 @@ def event_integrity_errors(doc: Path, fresh_only: bool = False, round_n: int | N
             global_seen[row["report_sha"]] = row["review_id"]
     fresh_units: set[str] = set()
     if fresh_only:
-        for r in effective_events():
+        for r in eff:
             if (r["doc_id"] == _doc_id(doc) and r["status"].startswith("completed")
                     and event_fresh(r, doc)):
                 fresh_units.update(_unit_ids_of(r))
-    for row in effective_events():
+    for row in eff:
+        if _superseded_freeze(row, eff):
+            continue
         if row["doc_id"] != _doc_id(doc) or not row["status"].startswith("completed"):
             continue
         if round_n is not None and _round_of(row) != round_n:
@@ -2231,6 +2266,17 @@ def _anchor_self_test(root: Path) -> None:
 
 
 def self_test() -> int:
+    # chapter-freeze supersede: only a later doc-level superset hides old rows
+    fr = [
+        {"review_id": "CF-OLD", "review_type": "chapter-freeze", "doc_id": "d",
+         "unit_ids": "4", "status": "completed-pass", "seq": "1"},
+        {"review_id": "CF-NEW", "review_type": "chapter-freeze", "doc_id": "d",
+         "unit_ids": "1;2;3;4;5;6", "status": "completed-pass", "seq": "9"},
+    ]
+    assert _superseded_freeze(fr[0], fr)
+    assert not _superseded_freeze(fr[1], fr)
+    assert not _superseded_freeze(fr[0], [dict(fr[0]), dict(fr[1], seq="0")])
+    assert not _superseded_freeze(fr[0], [dict(fr[0]), dict(fr[1], doc_id="other")])
     with tempfile.TemporaryDirectory() as td:
         _anchor_self_test(Path(td) / "anchor-root")
     with tempfile.TemporaryDirectory() as td:
@@ -2497,6 +2543,28 @@ def self_test() -> int:
         no_token = root / "no-token.md"
         no_token.write_text("UNIT 1\nunit evidence\n", encoding="utf-8")
         assert not evidence_replay_ok(no_token)
+        # doc-level freeze event supersedes legacy per-chapter rows in event verify
+        with tempfile.TemporaryDirectory() as td2:
+            root2 = Path(td2)
+            saved2 = _set_review_meta_for_test(root2 / "meta")
+            doc3 = root2 / "01-stage-kernel" / "01-demo.md"
+            doc3.parent.mkdir(parents=True)
+            doc3.write_text("# demo\n\n## 1. 章\n\n### 1.1 节\n\n内容\n", encoding="utf-8")
+            cert = root2 / "cert.md"
+            cert.write_text("STATUS: FROZEN\n", encoding="utf-8")
+            h = hashlib.sha256(cert.read_bytes()).hexdigest()
+            base = {"doc_id": _doc_id(doc3), "edition": "V3.12", "round": "4",
+                    "review_type": "chapter-freeze", "reviewer": "self-test",
+                    "target_commit": "x", "doc_sha": _doc_sha(doc3),
+                    "report_path": str(cert), "report_sha": h,
+                    "status": "completed-pass", "unit_sha": "u"}
+            for i, uid in enumerate(["1", "2", "3", "4", "5", "6"], 1):
+                append_event(dict(base, review_id=f"CF-OLD-{uid}", unit_ids=uid, seq=str(i)))
+            append_event(dict(base, review_id="CF-NEW",
+                              unit_ids=";".join(["1", "2", "3", "4", "5", "6"]), seq="9"))
+            errs = event_integrity_errors(doc3)
+            assert not any("重复" in e for e in errs), errs
+            _restore_review_meta(saved2)
     print("self-test PASS: V3.12 full-round/unit-review/confirmation/trajectory/events/unit-freshness/G18/account-reset + 8 anchor-invalidation cases")
     return 0
 
