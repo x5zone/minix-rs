@@ -1,0 +1,4 @@
+DOC: 01-boot-shim-bootstrap.md
+CHAPTER: 4
+UNIT 4: PASS — Chapter boundary and section ladder hold: 4.0–4.12, with 4.8 explicitly concept-only and 4.7 C-mapping-only. Counts reconcile (9 actions / 10 beats, 5 legs = 2 UEFI + 1 U-Boot shim + 2 direct cores, 12 modules, 8-page arena, 6 landing areas, 6 numbering schemes, A–D defenses, 5 steps + 2 inline gates). Per-leg orders and landing areas agree across 4.4.1 / 4.5 / 4.6 / 4.8 / 4.11. Observation: 4.0 promises a failure landing for each of the nine actions, but the chapter gives chain-level landings and per-action detail for only some (actions 3/4/5/7 lack an explicit per-action failure site). `[ch4-5dabf222.md:7]`
+grep -n '^UNIT 4:' rewrite-notes/meta/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/v312/r4/unit-audit/ch4-final.md
