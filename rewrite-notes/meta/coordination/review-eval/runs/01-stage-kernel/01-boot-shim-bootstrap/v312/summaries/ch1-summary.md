@@ -2,7 +2,7 @@
 
 - 文档：`rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md`
 - 章：1. 概述
-- 章切片：`ch1-236f3539.md`，sha256 `236f35393092c5e50ac33238af9393e72efc12c49a52cb86a4dc949ac5fbab1a`
+- 章切片：`ch1-3e454470.md`，sha256 `3e45447080ec1d51ea501aae4d27855d5acbe530a3719722c6ac67de7b960748`
 - 用途：Ch2/Ch3 作者与章级 reviewer 的上一章输入；不要求读 Ch1 全文。
 
 ## 问题模型
