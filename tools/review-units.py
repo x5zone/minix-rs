@@ -781,6 +781,13 @@ def cmd_event_complete(doc: Path, state_path: Path, review_id: str,
     for other in effective_events():
         if (other["review_id"] != review_id and other["status"].startswith("completed")
                 and other["report_sha"] == report_sha):
+            # 迁移例外：新的 doc-level chapter-freeze 事件可以取代同一份
+            # CHAPTER-FREEZE.md 上的旧 per-chapter 事件；旧事件的 unit_ids 必须是
+            # 新事件的子集。其他类型仍然全局禁止重复 report_sha。
+            if (other.get("review_type") == rt == "chapter-freeze"
+                    and other.get("doc_id") == row.get("doc_id")
+                    and set(_unit_ids_of(other)).issubset(set(_unit_ids_of(row)))):
+                continue
             print(f"[FAIL] 同一份报告已用于 {other['review_id']}；report_sha 不得重复", file=sys.stderr)
             return 1
     row = dict(row)
@@ -1391,7 +1398,7 @@ def validate(data: dict, current: list[dict]) -> tuple[list[str], list[str]]:
                 warnings.append(f"{uid}: 锚点正文已变，尚未复核（stale）")
         if s.get("frozen"):
             if "anchor_hashes" not in s:
-                errors.append(f"{uid}: 冻结单元缺锚点凭据（旧状态），先跑 check/sync 重开")
+                errors.append(f"{uid}: 冻结单元缺锚点凭据（旧状态），先跑 sync --unfreeze 重开")
             if s.get("anchor_status") in ("missing", "impl"):
                 errors.append(f"{uid}: 冻结单元的锚点不可解析（{s.get('anchor_status')}）")
         for track in ("t1", "t2"):
@@ -1477,6 +1484,11 @@ def cmd_check(doc: Path, state_path: Path) -> int:
 
 def cmd_sync(doc: Path, state_path: Path, unfreeze: bool, only: str | None, prune: bool = False) -> int:
     data = load_state_for(state_path, doc)
+    if (unfreeze and data.get("t3", {}).get("passed")
+            and len(data.get("full_rounds", [])) >= 3):
+        print("[FAIL] 已 CONVERGED 且用满 3 个修改轮；sync --unfreeze 不得再开第 4 轮。"
+              "走作者批准的新 edition 或整节重写。", file=sys.stderr)
+        return 1
     current = parse_units(doc)
     cu = {u["id"]: u for u in current}
     changed = 0
@@ -1604,7 +1616,7 @@ def cmd_next(doc: Path, state_path: Path, track: str | None) -> int:
     if errors:
         for e in errors:
             print(f"[FAIL] {e}")
-        print("先跑 check/sync，再取 next")
+        print("先跑 sync --unfreeze（接受漂移）或 check（只读核对），再取 next")
         return 1
     units = data["units"]
     lines = []
@@ -2183,12 +2195,13 @@ def _anchor_self_test(root: Path) -> None:
         d = load_state(sp)
         u = next(x for x in d["units"] if x["id"] == "3.1")
         assert u["reopened"] and u["stale"] and not u["frozen"], u
-        # 7 old frozen without credential is force-reopened by check
+        # 7 old frozen without credential: check is read-only (FAIL); sync --unfreeze reopens
         u["frozen"] = True
         u["t2_state"] = "frozen"
         u.pop("anchor_hashes", None)
         save_state(sp, d)
-        assert cmd_check(doc, sp) == 0
+        assert cmd_check(doc, sp) == 1
+        assert cmd_sync(doc, sp, True, None) == 0
         d = load_state(sp)
         assert next(x for x in d["units"] if x["id"] == "3.1")["reopened"]
         # 8 invalidate --from reopens anchors changed in git

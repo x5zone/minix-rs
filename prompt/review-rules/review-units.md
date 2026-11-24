@@ -54,6 +54,7 @@
   (a) 作者批准的新 edition 重置（旧账户归档，不改写历史），或 (b) 整节重写并重开该节。
   `sync --unfreeze` 只用于同一 edition 内尚未用满 3 轮的修改；**已用满 3 个修改轮时
   不得再用它绕过上限**，否则就是“第 4 轮”违规。
+  工具在 `sync --unfreeze` 时检查 `t3.passed` 与 `full_rounds >= 3`，命中即拒绝。
 
 ### 3.2 每个单元至少 2 次 review
 
@@ -178,7 +179,7 @@ pending → (T1 通过) → passed → (全部子节 frozen) → frozen
 
 ## 七、与既有规则的关系
 
-- **G1–G13 不变；G14–G19 的权威定义只在 `review-evals.md` §6A**，本节只引用，不另立编号：
+- **G1–G13 不变；G14–G19 的权威定义只在 `review-evals.md` §6A**。下面只列与单元账户直接相关的判定摘要，不重新定义：
   - **G14**：`review-units.py check --doc <当前篇>` 与 `audit --doc <当前篇>` 退出 0，全部单元
     `frozen`、`reopened=0`、`stale=0`、T3 通过。
   - **G15**：每个单元 `review_rounds >= 2`，且 `post_freeze_rounds` 非空。

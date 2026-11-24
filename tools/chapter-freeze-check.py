@@ -38,6 +38,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+
 CH_RE = re.compile(r"^##\s+Ch(\d+)\b", re.MULTILINE)
 MANIFEST_RE = re.compile(r"^\s*-\s+(\S+\.md)\s+([0-9a-f]{64})\s*$", re.MULTILINE)
 DOC_SHA_RE = re.compile(r"(?mi)^\s*DOC-SHA256\s*[:：]\s*([0-9a-f]{64})\s*$")
@@ -99,11 +101,31 @@ def _seq(row: dict) -> int:
         return -1
 
 
-def latest_event(rows: list[dict], n: int | None, typ: str) -> dict | None:
-    """最新一条事件（含 planned）；n=None 表示 doc-level 事件。"""
+def doc_id_candidates(doc: Path) -> set[str]:
+    """events.csv 的 doc_id 形如 `01-stage-kernel/01-boot-shim-bootstrap`；
+    兼容裸 stem / 带 .md 的写法，避免跨文档事件被选中。"""
+    p = doc.resolve()
+    ids = {p.stem, p.name}
+    for base in (ROOT / "rewrite-notes", ROOT):
+        try:
+            ids.add(str(p.relative_to(base).with_suffix("")))
+        except ValueError:
+            pass
+    return ids
+
+
+def latest_event(rows: list[dict], n: int | None, typ: str,
+                 doc_ids: set[str] | None = None) -> dict | None:
+    """最新一条事件（含 planned）；n=None 表示 doc-level 事件。
+
+    V3.13 修补：必须按 doc_ids 限定文档。events.csv 是全局账本，不筛 doc_id
+    时另一篇的更高 seq 事件会被误选。
+    """
     hits = []
     for i, r in enumerate(rows):
         if r.get("review_type") != typ:
+            continue
+        if doc_ids is not None and r.get("doc_id") not in doc_ids:
             continue
         if n is not None and not unit_has(r, n):
             continue
@@ -136,11 +158,8 @@ def current_slice_bytes(doc: Path, n: int) -> tuple[bytes | None, str | None]:
     return cp.stdout, None
 
 
-def verdict_token(text: str) -> str | None:
-    m = VERDICT_RE.search(text)
-    if not m:
-        return None
-    v = m.group(1).strip().upper()
+def _verdict_one(v: str) -> str:
+    v = v.strip().upper()
     if v.startswith("NOT"):
         return "FAIL"
     if v.startswith("READABLE"):
@@ -152,12 +171,30 @@ def verdict_token(text: str) -> str | None:
     return "FAIL"
 
 
+def verdict_token(text: str) -> str | None:
+    """解析报告里**所有** VERDICT 行；任何一行 FAIL 即 FAIL。
+
+    只取第一条会被“先引模板 PASS、后写真实 NOT-READABLE”绕过。
+    """
+    vals = [_verdict_one(v) for v in VERDICT_RE.findall(text)]
+    if not vals:
+        return None
+    if "FAIL" in vals:
+        return "FAIL"
+    for token in ("PASS", "READABLE", "READY"):
+        if token in vals:
+            return token
+    return "FAIL"
+
+
 def hard_count(text: str) -> int | None:
-    m = HARD_RE.search(text)
-    return int(m.group(1)) if m else None
+    """取所有 HARD-REJECTIONS 的最大值；任何一条 >0 都不能算 0。"""
+    vals = [int(v) for v in HARD_RE.findall(text)]
+    return max(vals) if vals else None
 
 
-def check_event_report(row: dict, run_dir: Path, label: str, errs: list[str]) -> Path | None:
+def check_event_report(row: dict, run_dir: Path, label: str, errs: list[str],
+                       doc_sha: str | None = None) -> Path | None:
     raw = row.get("report_path", "")
     rp = resolve_path(raw, run_dir)
     if not rp.is_file():
@@ -171,6 +208,14 @@ def check_event_report(row: dict, run_dir: Path, label: str, errs: list[str]) ->
         errs.append(f"{label} 事件缺 report_sha")
     elif sha(rp) != want:
         errs.append(f"{label} 事件 report_sha 与当前文件不符：{raw}")
+    if doc_sha is not None:
+        got = str(row.get("doc_sha") or "").strip()
+        if not got:
+            errs.append(f"{label} 事件缺 doc_sha")
+        elif got != doc_sha:
+            errs.append(
+                f"{label} 事件 doc_sha={got[:8]} 与当前正文 {doc_sha[:8]} 不符；"
+                "正文已变，必须重跑该事件")
     return rp
 
 
@@ -235,19 +280,19 @@ def check(doc: Path, run_dir: Path, events: Path, only: int | None) -> list[str]
     text = freeze.read_text(encoding="utf-8", errors="replace")
 
     # 1) doc binding + status
+    cur_doc = sha(doc)
     dm = DOC_SHA_RE.search(text)
     if not dm:
         errs.append("CHAPTER-FREEZE.md 缺 DOC-SHA256：冻结未绑定当前正文")
-    else:
-        cur_doc = sha(doc)
-        if dm.group(1) != cur_doc:
-            errs.append(f"DOC-SHA256 失配：freeze {dm.group(1)} vs 当前 {cur_doc}")
+    elif dm.group(1) != cur_doc:
+        errs.append(f"DOC-SHA256 失配：freeze {dm.group(1)} vs 当前 {cur_doc}")
     if "REPAIR-STALE" in text:
         errs.append("CHAPTER-FREEZE.md 标 REPAIR-STALE：只作历史证据，不得当冻结凭证")
-    sm = STATUS_RE.search(text)
-    if sm:
-        if sm.group(1) != "FROZEN":
-            errs.append(f"STATUS={sm.group(1)}：冻结已失效")
+    statuses = [s.upper() for s in STATUS_RE.findall(text)]
+    if statuses:
+        bad = sorted({s for s in statuses if s != "FROZEN"})
+        if bad:
+            errs.append(f"STATUS 含 {bad}：冻结已失效（FROZEN 与 STALE 互斥）")
     elif "VERDICT: FROZEN" not in text:
         errs.append("CHAPTER-FREEZE.md 缺 STATUS: FROZEN")
 
@@ -255,20 +300,22 @@ def check(doc: Path, run_dir: Path, events: Path, only: int | None) -> list[str]
     rows = event_rows(events)
     if not rows:
         errs.append(f"events.csv 为空或不存在：{events}")
-    chapters = [only] if only else sorted(secs)
+    all_chapters = sorted(secs)
+    chapters = [only] if only else all_chapters
+    doc_ids = doc_id_candidates(doc)
 
     # 2) one doc-level chapter-freeze event covering all chapters
-    freeze_ev = latest_event(rows, None, "chapter-freeze")
+    freeze_ev = latest_event(rows, None, "chapter-freeze", doc_ids)
     if not freeze_ev:
         errs.append("缺 chapter-freeze 事件")
     else:
         covered = unit_ids(freeze_ev)
-        missing = [str(n) for n in chapters if str(n) not in covered]
+        missing = [str(n) for n in all_chapters if str(n) not in covered]
         if missing:
             errs.append(
                 "chapter-freeze 事件未覆盖全部章：缺 " + ",".join(missing)
                 + "（V3.13 要求一条 doc-level 事件，unit_ids=1,2,...；不再按章拆六条）")
-        rp = check_event_report(freeze_ev, run_dir, "chapter-freeze", errs)
+        rp = check_event_report(freeze_ev, run_dir, "chapter-freeze", errs, doc_sha=cur_doc)
         if rp and rp.resolve() != freeze.resolve():
             errs.append("chapter-freeze 事件未指向 CHAPTER-FREEZE.md")
         if rp and "STATUS: FROZEN" not in rp.read_text(encoding="utf-8", errors="replace") \
@@ -315,18 +362,18 @@ def check(doc: Path, run_dir: Path, events: Path, only: int | None) -> list[str]
         man = run_dir / "chapters" / f"ch{n}-manifest.md"
         check_manifest(man, n, errs)
         # events per chapter
-        cr = latest_event(rows, n, "chapter-review")
+        cr = latest_event(rows, n, "chapter-review", doc_ids)
         if not cr:
             errs.append(f"Ch{n} 缺 chapter-review 事件")
         else:
-            rp = check_event_report(cr, run_dir, f"Ch{n} chapter-review", errs)
+            rp = check_event_report(cr, run_dir, f"Ch{n} chapter-review", errs, doc_sha=cur_doc)
             if rp and man.is_file() and rp.resolve() != man.resolve():
                 errs.append(f"Ch{n} chapter-review 事件未指向 manifest：{cr.get('report_path')}")
-        sf = latest_event(rows, n, "summary-faithful")
+        sf = latest_event(rows, n, "summary-faithful", doc_ids)
         if not sf:
             errs.append(f"Ch{n} 缺 summary-faithful 事件")
         else:
-            rp = check_event_report(sf, run_dir, f"Ch{n} summary-faithful", errs)
+            rp = check_event_report(sf, run_dir, f"Ch{n} summary-faithful", errs, doc_sha=cur_doc)
             if rp and "VERDICT: FAITHFUL" not in rp.read_text(encoding="utf-8", errors="replace"):
                 errs.append(f"Ch{n} summary-faithful 报告缺 VERDICT: FAITHFUL")
     return errs
@@ -376,13 +423,13 @@ def _fixture(root: Path) -> tuple[Path, Path, Path, Path]:
     _write_events(ev, [
         {"review_id": "CR-1", "doc_id": "doc.md", "review_type": "chapter-review",
          "unit_ids": "1", "report_path": str(man), "report_sha": sha(man),
-         "status": "completed-pass", "seq": "1"},
+         "doc_sha": sha(doc), "status": "completed-pass", "seq": "1"},
         {"review_id": "SF-1", "doc_id": "doc.md", "review_type": "summary-faithful",
          "unit_ids": "1", "report_path": str(summ), "report_sha": sha(summ),
-         "status": "completed-pass", "seq": "2"},
+         "doc_sha": sha(doc), "status": "completed-pass", "seq": "2"},
         {"review_id": "CF-1", "doc_id": "doc.md", "review_type": "chapter-freeze",
          "unit_ids": "1", "report_path": str(freeze), "report_sha": sha(freeze),
-         "status": "completed-pass", "seq": "3"},
+         "doc_sha": sha(doc), "status": "completed-pass", "seq": "3"},
     ])
     return doc, run, ev, freeze
 
@@ -442,9 +489,60 @@ def self_test() -> int:
         # STATUS: STALE + REPAIR-STALE
         freeze.write_text(good_freeze.replace("STATUS: FROZEN", "STATUS: STALE")
                           + "\n> REPAIR-STALE\n", encoding="utf-8")
-        if not any("STATUS=STALE" in e for e in check(doc, run, ev, 1)):
+        if not any("STATUS 含" in e for e in check(doc, run, ev, 1)):
             print("self-test FAIL: STALE 未拦", file=sys.stderr); return 1
         freeze.write_text(good_freeze, encoding="utf-8")
+        # co-occurrence: FROZEN then STALE must fail (first-match parsing regression)
+        freeze.write_text(good_freeze + "\nSTATUS: STALE\n", encoding="utf-8")
+        if not any("STATUS 含" in e for e in check(doc, run, ev, 1)):
+            print("self-test FAIL: FROZEN 后接 STALE 未拦", file=sys.stderr); return 1
+        freeze.write_text(good_freeze, encoding="utf-8")
+        # co-occurrence: example PASS then real NOT-READABLE / HARD 0 then 2
+        ed.write_text("DOC: doc.md\nVERDICT: PASS\nVERDICT: NOT-READABLE\nHARD-REJECTIONS: 0\n",
+                      encoding="utf-8")
+        man.write_text(man.read_text(encoding="utf-8").replace(
+            [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
+             if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
+        if not any("VERDICT=FAIL" in e for e in check(doc, run, ev, 1)):
+            print("self-test FAIL: 先 PASS 后 NOT-READABLE 未拦", file=sys.stderr); return 1
+        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\nHARD-REJECTIONS: 2\n",
+                      encoding="utf-8")
+        man.write_text(man.read_text(encoding="utf-8").replace(
+            [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
+             if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
+        if not any("HARD-REJECTIONS=2" in e for e in check(doc, run, ev, 1)):
+            print("self-test FAIL: 先 0 后 2 未拦", file=sys.stderr); return 1
+        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
+                      encoding="utf-8")
+        man.write_text(man.read_text(encoding="utf-8").replace(
+            [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
+             if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
+        # event doc_sha must match the current doc
+        rows = event_rows(ev)
+        for r in rows:
+            if r["review_id"] == "CR-1":
+                r["doc_sha"] = "0" * 64
+        _write_events(ev, rows)
+        if not any("doc_sha" in e for e in check(doc, run, ev, 1)):
+            print("self-test FAIL: 事件 doc_sha 失配未拦", file=sys.stderr); return 1
+        rows = event_rows(ev)
+        for r in rows:
+            if r["review_id"] == "CR-1":
+                r["doc_sha"] = sha(doc)
+        _write_events(ev, rows)
+        # a later event from another document must not be selected
+        rows = event_rows(ev)
+        rows.append({"review_id": "CR-X", "doc_id": "other/doc",
+                     "review_type": "chapter-review", "unit_ids": "1",
+                     "report_path": str(man), "report_sha": sha(man),
+                     "doc_sha": sha(doc), "status": "planned", "seq": "999"})
+        _write_events(ev, rows)
+        if check(doc, run, ev, 1):
+            print("self-test FAIL: 跨文档事件被误选：" + "; ".join(check(doc, run, ev, 1)[:2]),
+                  file=sys.stderr)
+            return 1
+        rows = [r for r in rows if r["review_id"] != "CR-X"]
+        _write_events(ev, rows)
         # doc-level freeze event must cover the chapter
         rows = event_rows(ev)
         for r in rows:

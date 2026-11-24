@@ -752,18 +752,36 @@ def replay_evidence(path: Path) -> int:
     if not blocks:
         print("replay: 没有 gate-evidence-* 围栏块", file=sys.stderr)
         return 1
+
+    # 每个 gate 只重放“最像真实证据块”的那一块：有 level > 有 command > 最长。
+    # 这样散文里引用的短示例块不会被执行；无 level 的块由下面的 fail-closed 拦住。
+    def score(body: str) -> tuple[bool, bool, int]:
+        return (bool(REPLAY_LEVEL_RE.search(body)),
+                bool(REPLAY_CMD_RE.search(body)),
+                len(body))
+
+    by_gate: dict[str, str] = {}
+    for gate, body in blocks:
+        if gate not in by_gate or score(body) > score(by_gate[gate]):
+            by_gate[gate] = body
+
     checked = 0
     errs = 0
-    for gate, body in blocks:
+    for gate, body in by_gate.items():
         level_m = REPLAY_LEVEL_RE.search(body)
-        level = level_m.group(1) if level_m else ""
+        if not level_m:
+            print(f"[FAIL] gate-evidence-{gate}: 缺 level:（旧规则：没有 level 行 = FAIL）",
+                  file=sys.stderr)
+            errs += 1
+            continue
+        level = level_m.group(1)
         cmd_m = REPLAY_CMD_RE.search(body)
         if not cmd_m:
             if level == "L1":
                 print(f"[FAIL] gate-evidence-{gate}: L1 块缺 command:", file=sys.stderr)
                 errs += 1
             else:
-                print(f"[SKIP] gate-evidence-{gate}: 无 command（level={level or '?'}）")
+                print(f"[SKIP] gate-evidence-{gate}: 无 command（level={level}）")
             continue
         raw = cmd_m.group(1).strip().strip("`")
         try:
@@ -838,7 +856,27 @@ def replay_self_test() -> int:
         if replay_evidence(p) == 0:
             print("self-test FAIL: stdout sha 不符未被拦截", file=sys.stderr)
             return 1
-    print("self-test PASS: command/exit/stdout-sha256 重放与三类反例均按预期")
+        # 无 level 的块必须 FAIL（旧规则：没有 level 行 = FAIL）
+        p.write_text(
+            "```gate-evidence-A\n"
+            f"command: {good_cmd}\nexit: 0\n```\n",
+            encoding="utf-8")
+        if replay_evidence(p) == 0:
+            print("self-test FAIL: 缺 level 的块未被拦截", file=sys.stderr)
+            return 1
+        # 散文里的短示例块不得被执行；同 gate 取最像真实证据块的那一块
+        p.write_text(
+            "```gate-evidence-A\nlevel: L1\n"
+            'command: python3 -c "import sys; sys.exit(1)"\nexit: 0\n```\n'
+            "\n正文引用示例如上。\n\n"
+            "```gate-evidence-A\nlevel: L1\n"
+            f"command: {good_cmd}\nexit: 0\nstdout-sha256: {good_sha}\n```\n",
+            encoding="utf-8")
+        if replay_evidence(p) != 0:
+            print("self-test FAIL: 同 gate 的短示例块被误执行", file=sys.stderr)
+            return 1
+    print("self-test PASS: command/exit/stdout-sha256 重放；exit/sha/缺 command/"
+          "缺 level/示例块五类反例均按预期")
     return 0
 
 

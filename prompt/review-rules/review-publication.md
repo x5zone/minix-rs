@@ -176,8 +176,8 @@ It was a wire field` 这样的注释只告诉他仓库的历史，不告诉他�
   全部单元 frozen、`reopened=0`、`stale=0`、T3 通过（evidence 含可重放 token）；旧 FREEZE 篇目（`runs/*/FREEZE.md`）不追溯；
 - **G15–G17 单元账户**：每单元至少 2 次 review、每篇至少 2 个 full 轮、每轮 trajectory PASS；
   详见 `review-units.md`；
-- **G10 文档出版**：当前篇 `doc-publication-check.py` 零命中；
-- **G11 代码出版**：当前篇关联代码 `code-publication-check.py` 零命中；
+- **G10 文档出版**：当前篇 `doc-publication-check.py --gate` 零命中；
+- **G11 代码出版**：当前篇关联代码 `code-publication-check.py --gate` 零命中；
 - **G12 TODO 账本**：`todo-ledger.py check --doc <当前篇> --fail-on-open` 通过
   （open = 0 且 blocked = 0——待裁项存在时禁止收敛）；
 - **零欠账**：`OPEN-DEBT` 无 `[OPEN]`，且无任何未获 `defer-approved` 的 ②/⑥/SUGG。

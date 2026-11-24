@@ -82,8 +82,8 @@ description: 文档+关联代码的固定 review 循环与工作流评测：L0 �
 开轮前必须对**当前篇**与**其关联代码**跑出版门，零命中才允许进入 L1：
 
 ```bash
-python3 tools/doc-publication-check.py <当前篇文档>
-python3 tools/code-publication-check.py $(cat runs/<stage>/<doc>/related-code.txt | tr '\n' ' ')
+python3 tools/doc-publication-check.py <当前篇文档> --gate
+python3 tools/code-publication-check.py --gate $(cat runs/<stage>/<doc>/related-code.txt | tr '\n' ' ')
 python3 tools/todo-ledger.py check --doc <当前篇> --fail-on-open
 python3 tools/tutorial-rubric-check.py <当前篇>
 ```
