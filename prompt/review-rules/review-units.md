@@ -59,7 +59,10 @@
   不得再用它绕过上限**，否则就是“第 4 轮”违规。
   工具在 `sync --unfreeze` 时检查 `t3.passed` 与 `total_modification_rounds >= 3`，命中即拒绝。
   `total_modification_rounds` 是跨 edition 累计：`baseline`/`full-round` 各加 1，
-  `new-edition` 保留不重置；第 4 个 full 轮由 `record_full_round` 拒绝。
+  `new-edition` 保留不重置；无 exception 时第 4 个 full 轮由 `record_full_round` 拒绝。
+  作者批准的 `rewrite-exception` 只允许重写后一轮 full + 一轮确认；该 full 轮可以把
+  已完成的确认轮复位，并作废该 full 轮编号及之后的旧 trajectory 与 `t3`——旧周期的
+  结论不再有资格为新正文背书。
 
 ### 3.2 每个单元至少 2 次 review
 

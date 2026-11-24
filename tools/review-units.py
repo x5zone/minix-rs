@@ -1228,6 +1228,40 @@ def total_modification_rounds(data: dict) -> int:
         return len(data.get("full_rounds", []))
 
 
+def start_exception_cycle(data: dict, exception: str | None) -> tuple[bool, str]:
+    """Reopen a completed account for one author-approved rewrite-exception cycle.
+
+    A rewrite-exception is the only sanctioned way to run one more full round
+    after a confirmation round has already completed.  The previous cycle's
+    trajectory verdicts at or after the new full round belong to the pre-rewrite
+    text and must not be reused; the gate verdict is invalidated for the same
+    reason.  Returns (ok, message).
+    """
+    exc = data.get("rewrite_exception") or {}
+    if not exception:
+        return False, "确认轮已完成后不得再补 full 轮；需要作者批准的 rewrite-exception"
+    if exc.get("id") and exc["id"] != exception:
+        return False, f"当前 rewrite-exception 是 {exc['id']}，不是 {exception}"
+    conf = data.get("confirmation", {})
+    if conf.get("active"):
+        return False, "确认轮正在 active；先结束或放弃当前确认轮，不能直接开 exception full 轮"
+    if not conf.get("completed"):
+        return False, "确认轮尚未完成；普通 full 轮不需要 exception 重置"
+    n = len(data.get("full_rounds", [])) + 1
+    data["confirmation"] = {
+        "active": False,
+        "completed": False,
+        "round": int(data.get("round", 0)),
+        "fixes": 0,
+    }
+    data["trajectory_reviews"] = [
+        r for r in data.get("trajectory_reviews", [])
+        if int(r.get("round", -1)) < n
+    ]
+    data["t3"] = {"passed": False, "evidence": "", "at_commit": ""}
+    return True, str(n)
+
+
 def record_full_round(data: dict, evidence: Path, n: int | None = None,
                        exception: str | None = None) -> tuple[bool, str]:
     prior = total_modification_rounds(data)
@@ -1257,9 +1291,12 @@ def record_full_round(data: dict, evidence: Path, n: int | None = None,
     data.setdefault("full_rounds", []).append(rec)
     data["total_modification_rounds"] = prior + 1
     if exception:
-        data["rewrite_exception"] = {"id": exception.strip(),
-                                      "at": datetime.now().isoformat(timespec="seconds"),
-                                      "full_round": n or prior + 1}
+        prev = data.get("rewrite_exception") or {}
+        rec = dict(prev) if prev.get("id") == exception.strip() else {}
+        rec.update({"id": exception.strip(),
+                    "at": datetime.now().isoformat(timespec="seconds"),
+                    "full_round": n or prior + 1})
+        data["rewrite_exception"] = rec
     data["baseline_full_survey"] = True
     data["round"] = max(int(data.get("round", 0)), n)
     return True, f"full-round R{n} 已记录（覆盖 {len(data['units'])} 个单元）"
@@ -2018,9 +2055,16 @@ def cmd_full_round(doc: Path, state_path: Path, evidence: str | None,
     if not data.get("full_rounds"):
         print("[FAIL] 第 1 个 full 轮用 baseline", file=sys.stderr)
         return 1
-    if data.get("confirmation", {}).get("active") or data.get("confirmation", {}).get("completed"):
-        print("[FAIL] 确认轮开始后不得再补 full 轮；回 edition 边界处理", file=sys.stderr)
+    if data.get("confirmation", {}).get("active"):
+        print("[FAIL] 确认轮 active 期间不得补 full 轮；先结束当前确认轮", file=sys.stderr)
         return 1
+    if data.get("confirmation", {}).get("completed"):
+        ok, msg = start_exception_cycle(data, exception)
+        if not ok:
+            print(f"[FAIL] {msg}", file=sys.stderr)
+            return 1
+        save_state(state_path, data)
+        print(f"rewrite-exception cycle: 旧确认轮已复位，previous R{msg} 的 trajectory 已作废")
     last = max(int(r["n"]) for r in data["full_rounds"])
     if not trajectory_pass(data, last):
         print(f"[FAIL] full 轮 R{last} 尚无 PASS 的 trajectory review；先复核轨迹再开下一轮", file=sys.stderr)
@@ -2613,6 +2657,30 @@ def self_test() -> int:
         empty_ev = root / "empty.md"
         empty_ev.write_text("   \n", encoding="utf-8")
         assert cmd_gate(doc, sp, True, str(empty_ev), str(ledger)) == 1
+
+        # 受控 rewrite-exception：确认轮完成后只允许按已批准 exception 开一轮，
+        # 旧的 R4 trajectory 与 gate 结论必须作废，不能带进新周期。
+        exc_data = {
+            "full_rounds": [{"n": 1}, {"n": 2}, {"n": 3}],
+            "total_modification_rounds": 3,
+            "round": 4,
+            "confirmation": {"active": False, "completed": True, "round": 4, "fixes": 0},
+            "trajectory_reviews": [{"round": 1}, {"round": 4}],
+            "rewrite_exception": {"id": "D-122", "total_before": 3},
+            "t3": {"passed": True, "evidence": "old", "at_commit": "deadbeef"},
+        }
+        ok, msg = start_exception_cycle(exc_data, "D-122")
+        assert ok and msg == "4"
+        assert exc_data["confirmation"]["completed"] is False
+        assert [r["round"] for r in exc_data["trajectory_reviews"]] == [1]
+        assert exc_data["t3"]["passed"] is False
+        assert exc_data["rewrite_exception"]["total_before"] == 3
+        ok, _ = start_exception_cycle(exc_data, "D-999")
+        assert not ok
+        active = dict(exc_data)
+        active["confirmation"] = {"active": True, "completed": False, "round": 5, "fixes": 0}
+        ok, _ = start_exception_cycle(active, "D-122")
+        assert not ok
         no_token = root / "no-token.md"
         no_token.write_text("UNIT 1\nunit evidence\n", encoding="utf-8")
         assert not evidence_replay_ok(no_token)
