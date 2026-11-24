@@ -18,7 +18,8 @@ D-123 的 Ch3 结构重写与 D-124 的 Ch1 定向事实修正都已完成，原
 
 ## 仍未建立的部分
 
-- Ch1 的 `g18` 与 `editor` 报告在 ad3790cd 切片上仍给 `HARD-REJECTIONS: 1` 与 `4`；Ch3 的 `editor` 报告给 `HARD-REJECTIONS: 5`。其中 Ch1 的抽象级越界、Ch3 的链接格式/列指针/计数/`land_and_store`/`kind`/3.2.1 结构已在 cade58c7 上做了机械修复，但**没有在最终切片上重新跑完六视角**，因此不能声称 6/6。
+- Ch1 的六份报告已在最终切片 c94a8db8 上全部 `HARD-REJECTIONS: 0`。
+- Ch3 的 beginner/g18/editor/navigator/reference 五份报告在 d238e94e 切片上 `HARD-REJECTIONS: 0`；instructional 仍为 `HARD-REJECTIONS: 1`，即六个关键名字留在 §3.0（N.0 放置）。该块已移到 §3.1，`chapter-contract-check`/`tutorial-rubric-check` 仍 PASS，但**没有在移动后的最终切片 4911fffa 上重跑 instructional 与单元复审**，因此不能声称 6/6。
 - 当前 `review-units.py stats`：`frozen=50/63`、`t1_pending=0`、`t2_pending=11`、`t3=FAIL`。Ch1/Ch3 的 13 个受影响单元已按正文变化解冻，等待新的单元级复核。
 - `CHAPTER-FREEZE.md` 没有更新为当前正文的冻结凭证。
 - 没有 `chapter-review`、`summary-faithful`、`chapter-freeze` 事件覆盖当前正文。
