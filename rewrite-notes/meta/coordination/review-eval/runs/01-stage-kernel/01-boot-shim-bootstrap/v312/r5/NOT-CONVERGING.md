@@ -1,7 +1,7 @@
 # D01 未收敛报告（D-123/D-124 定向修复后）
 
 DOC: 01-boot-shim-bootstrap.md
-DOC-SHA256: cade58c708741a88d08f3106847664004328b27dab9161508bc9a89158a62628
+DOC-SHA256: 15b2187f3bc31d7398d1b52b85a9e471b3c250c6751a4c09bfc24b4b69ae8183
 STATUS: NOT CONVERGING
 DATE: 2026-11-25
 
@@ -13,6 +13,7 @@ D-123 的 Ch3 结构重写与 D-124 的 Ch1 定向事实修正都已完成，原
 
 - Ch3：重写 §3.0 入口，只保留“五条生产腿 = 三跨 + 两直核”一个计数；在章首先定义 `BootReport`、`BootStorage`、wire、arena、`KernelInfo`、`land_and_store`；补“五行主线”；重写失败对照与最小示例；把 3.2.1 拆成五个 `#####` 子节；修正 `land_and_store` 与 `kind` 的口径；把 Ch3 的源码链接统一为 `[full/path:symbol](full/path)`；修正列指针、三个“5”的对账、manifest 行数与“三个基址/两条基址”。
 - Ch1：按 D-124 定向修 1.1/1.2/1.5/1.6：I1 改为“发送侧地址可作临时定位符、复制完成后不得再解引用，物理/虚拟失败面不同”；角色按 C x86 / C ARM / Rust 路径分记；镜像位置分 C 侧链接布局与 Rust 跨镜像记录字段；删掉 Ch1 的 `BootReport`、`wire`、`kern_*`、`reserved_regions`、`setup_mbi`、`E820`、`cut_memmap` 等实现标识符，恢复 Ch1 抽象级契约；统一“发布/交接时序”定义。
+- 最后一项：把 Ch3 的六个关键名字从 §3.0 移到 §3.1，N.0 只剩问题入口与前置概念，`tutorial-rubric-check` 与 `chapter-contract-check` 仍 PASS；但这次移动后的最终切片没有再次跑六视角。
 - 机械门：`chapter-contract-check` 对 Ch1/Ch3 均 PASS；`doc-publication-check`、`tutorial-rubric-check`、`doc-ref-check`、`doc-structure-check`、`anchor-resolve` 全绿。
 
 ## 仍未建立的部分
@@ -31,7 +32,7 @@ D-123 的 Ch3 结构重写与 D-124 的 Ch1 定向事实修正都已完成，原
 
 ## 当前状态
 
-- 正文 sha256：`cade58c708741a88d08f3106847664004328b27dab9161508bc9a89158a62628`，2051 行。
+- 正文 sha256：`15b2187f3bc31d7398d1b52b85a9e471b3c250c6751a4c09bfc24b4b69ae8183`，2051 行。
 - 单元账户：50/63 冻结，13 个 Ch1/Ch3 单元待复核。
 - 章级：未冻结，未确认，未 gate。
 - 机械门全绿，但机械门不等于章级 6/6。

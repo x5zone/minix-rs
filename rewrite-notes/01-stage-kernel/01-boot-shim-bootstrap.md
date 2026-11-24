@@ -602,6 +602,10 @@ $ grep -n 'MULTIBOOT_MAX_MODS' minix3/sys/arch/i386/include/multiboot.h
 
 本章把一条完整接线的启动路径称为“一条腿”。当前生产腿有五条：两条 UEFI 链（x86_64、aarch64）、一条 riscv64 U-Boot shim、两个直核面（riscv64 `bootface`、aarch64 `bootface_a64`）。其中三条跨镜像（v1），两条同镜像（直核）。第一次读只需要记住这一个计数：“五条生产腿 = 三跨 + 两直核”。其他切面（按来源分组、按形态分类、按门链有无）的换算统一放在 §3.6，不在章首展开。本篇的“02 篇”指镜像篇（高半内核，`02-higher-half-kernel.md`），不是本文件的第 2 章。
 
+### 3.1 协议换代：固件接口替换 Multiboot
+
+本章只给设计契约与取舍；关键行与实现走读见第 4 章。
+
 本章反复使用六个名字，先各给一句定义，后文不再重复解释：
 
 - `BootReport<'_>`：发送侧统一的借用视图，含六个切片字段与三个镜像跨度字段；它不拥有载荷，`authority` 由调用点另行传入。
@@ -611,9 +615,6 @@ $ grep -n 'MULTIBOOT_MAX_MODS' minix3/sys/arch/i386/include/multiboot.h
 - `KernelInfo`：接收侧最终唯一的进程内结构；它的切片字段指向内核 `.bss` 里的落地区。
 - `land_and_store`：接收侧把视图切片深拷进 `.bss` 的共用函数；`store_boot_report` 与 `store_kernel_info` 都经它。
 
-### 3.1 协议换代：固件接口替换 Multiboot
-
-本章只给设计契约与取舍；关键行与实现走读见第 4 章。
 
 > `[ARCH: ...]` 是本项目的架构演进标注，表示该处不是逐字重写，而是有意的架构变化；三档术语（Rewrite / Refactor / Architectural Evolution）见 `AGENTS.md`。
 
