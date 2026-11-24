@@ -38,6 +38,14 @@ VERDICT: PASS
 - Rust 侧核对：`os/libs/minix-boot/src/handoff_v1.rs:289-302` 的 `BootHandoffV1` 有 `version`、`kern_virt_base`、`kern_phys_base`、`kern_size` 四个字段，`:330-332` 有对应偏移常量；`os/boot-shim/src/loader.rs:272-283` 从 ELF PT_LOAD 段计算 `min(paddr)`、`min(vaddr)`、`max(paddr+memsz)-min(paddr)`；`os/boot-shim/src/uefi_helpers.rs:1134`、`:1239` 与 `os/boot-shim/src/opensbi_helpers.rs:426` 以 `storage.report(kern.kern_virt_base, kern.kern_phys_base, kern.kern_size)` 写入；`os/libs/minix-boot/src/kernel_info.rs:309` 校验 `kern_size > 0`，`:573` 校验内核跨度落在 `memmap` 或 `reserved_regions` 内。Rust 侧「三个链接派生值作为记录字段交付、接收侧按值校验」成立。
 - 结论：前次 HARD-3 仍为 FIXED。去标识化把三个字段名换成「三个链接派生值」/「虚拟基址」，但字段数量、交付位置与校验面未变。
 
+### 同批去标识化的 editor/g18 硬项
+
+- `python3 tools/chapter-contract-check.py <切片>` 输出 `PASS`、exit 0，说明 editor/g18 指出的禁用项目标识符（`BootReport`、`wire`、`reserved_regions`、`kern_virt_base`/`kern_phys_base`/`kern_size`、`boot-shim`、`setup_mbi`、`E820` 等）已不在切片中。
+- 「跨镜像」已收入术语表（第 133 行），不再是无定义的核心名词；「腿」已全部替换为「路径」。
+- 第 43 行「I3 不能从记录内容判定；它只能从交接时序核对」已消掉前次「不能判定/可以核对」的紧邻自相矛盾。
+- 第 41、121、122、123 行的「发布」「交接时序」「所有者」三条定义已统一：发布含「之后不再修改」，交接时序含「发布、接收方复制与第一次消费的先后关系」，所有者是「负责发布完整数据的一方」。
+- 这些是编辑/可读性硬项，不计入本报告的事实 HARD 计数；列出是为了说明同批修复没有把事实断言改坏。
+
 ## 2. 新事实矛盾复检 — 无新增 HARD
 
 ### 2.1 去标识化 diff 的断言保真
@@ -60,7 +68,7 @@ VERDICT: PASS
 3. **第 24 行「C 的内核记录只保留可用项」**。细档确实在 `pre_init.c:181` 以 `mm_type != MULTIBOOT_MEMORY_AVAILABLE` 过滤；但 `:186-187` 的粗档回退用 `mi_mem_lower`/`mi_mem_upper` 直接建区间，可能含保留区。这是前次已记的 SOFT-1，不是本次编辑引入，也不满足 HARD 判据（细档这一真实交接满足该断言）。
 4. **第 25 行「Rust 另查镜像落在可用区间内」**。实际检查是 `kernel_info.rs:573` 的「内核跨度落在 `memmap` 或 `reserved_regions` 内」；UEFI 腿的镜像在 `reserved_regions`，不在「可用（空闲）内存」表里。这是前次已记的 SOFT-4，属于范围限定不完整，不是「与实际交接相反」：该断言是实际检查的必要条件，不是充分条件。
 5. **第 28 行「Rust 由引导层构造交接记录并发布」**。UEFI 与 U-Boot/DTB 腿成立；`handoff_v1_write.rs:141-143` 注释说明两个 direct-core face 不调用 envelope writer。第 18 行已把 Rust 限定为「UEFI/DTB 路径」，第 28 行可读作同一范围的简写。这是前次已记的 SOFT-2。
-6. **第 45 行「C ARM 的内核自造记录……没有转交者」**。内存图常量由内核自己声明、记录由内核写入并拥有，没有第三方转交这条内存图记录；`bootargs` 只进命令行字段，且在 `earm/pre_init.c:253` 复制，不构成该内存图记录的转交者。这是前次已记的 SOFT，措辞偏紧但不与 C 源相反。
+6. **第 45 行「C ARM 的内核自造记录……没有转交者」**。内存图常量由内核自己声明、记录由内核写入并拥有，没有第三方转交这条内存图记录；`bootargs` 只进命令行字段，且在 `earm/pre_init.c:253` 复制，不构成该内存图记录的转交者。去标识化把 `setup_mbi` 换成「内核自造记录」，范围略有放宽，但内存图部分仍成立；这是前次已记的措辞 SOFT。
 7. **第 45 行「C 的内存记录只抄数值，没有版本字段，C 的切除动作也不拒绝界外镜像」**。`pg_utils.c:86` 的 `add_memmap` 只写 `mm_base_addr`/`mm_length`/`mm_type`，不记来源与版本；`multiboot.h` 没有 `version` 字段（`rg -n "version"` 零命中）；`pg_utils.c:32` 的 `cut_memmap` 把切除范围夹到每条可用区间，`substart >= subend` 时直接 `continue`，没有 `panic`/返回错误。三项均与 C 源一致。
 8. **第 75 行「C 的 Multiboot 记录没有版本字段」**。`minix3/sys/arch/i386/include/multiboot.h:105-132` 只有 `mi_flags`、`mi_mem_lower`、`mi_mem_upper`、`mi_cmdline`、`mi_mods_count`、`mi_mods_addr`、`mi_mmap_length`、`mi_mmap_addr` 等字段，没有版本字段。正确。
 9. **第 89-91 行示例**。I2 的「固件声明、依据是固件内存图的表项、引导器只转交」对应 x86 的 `exec.c` 构造 `multiboot_info` 与 `pre_init.c:177-182` 的区间读取；I3 的「引导器是唯一所有者」是示例设定的时序，不是对 C 代码的断言；I4 的算术与对齐见 §2.3。没有新矛盾。
@@ -87,7 +95,7 @@ VERDICT: PASS
 1. **第 24、115 行「C 的内核记录只保留可用项」**。C x86 的 mmap 细档在 `pre_init.c:181` 过滤保留项；`:186-187` 的粗档回退用 `mi_mem_lower`/`mi_mem_upper` 直接建区间，可能含保留区，Ch2 §2.4 的粗档讨论与 §2.8 的「粗档可能含保留区」都支持这一点。建议限定为「C 的 mmap 细档只保留可用项」。前次 SOFT-1 原样保留。
 2. **第 25 行「Rust 另查镜像落在可用区间内」**。实际检查是 `kernel_info.rs:573` 的 `memmap` 或 `reserved_regions`；UEFI 腿的镜像在 `reserved_regions`。建议改成「Rust 另查镜像跨度被可用区间或保留表覆盖」。前次 SOFT-4 原样保留。
 3. **第 28 行「Rust 由引导层构造交接记录并发布」**。两个 direct-core face 不调用 envelope writer（`handoff_v1_write.rs:141-143`）；第 18 行已把 Rust 限定为「UEFI/DTB 路径」，第 28 行按全称读会过强。建议改成「Rust 的 UEFI/DTB 路径由引导层构造交接记录并发布」。前次 SOFT-2 原样保留。
-4. **第 45 行「C ARM 的内核自造记录……没有转交者」**。记录的命令行字段来自 `bootargs`（`earm/pre_init.c:207`、`:253`），内存图字段由内核自己声明。建议限定为「C ARM 的内存图记录」。前次已记的措辞 SOFT。
+4. **第 45 行「C ARM 的内核自造记录……没有转交者」**。记录的命令行字段来自 `bootargs`（`earm/pre_init.c:207`、`:253`），内存图字段由内核自己声明。去标识化把 `setup_mbi` 换成「内核自造记录」，范围比原句略宽。建议限定为「C ARM 的内存图记录」。前次已记的措辞 SOFT。
 5. **第 18 行「内核始终是接收方」**。C ARM 的内核同时是发送侧与接收方；「始终」若读成「只是接收方」会过强。建议改成「内核在所有路径上都是接收方（C ARM 同时是发送侧）」。前次 SOFT-5 原样保留。
 6. **第 94 行「镜像位置在 C 侧按来源与物理区间检查通过」**。C 没有来源记录，也没有独立的镜像覆盖检查；第 25、45 行已明确「C 侧只查模块/内核重叠」「C 的切除动作不拒绝界外镜像」。建议改成「按链接布局来源与模块/内核重叠检查通过」。前次 SOFT-3 原样保留。
 

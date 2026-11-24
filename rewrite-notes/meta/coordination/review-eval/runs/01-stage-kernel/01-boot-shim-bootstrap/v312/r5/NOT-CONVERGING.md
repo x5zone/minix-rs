@@ -1,7 +1,7 @@
 # D01 未收敛报告（D-123/D-124 定向修复后）
 
 DOC: 01-boot-shim-bootstrap.md
-DOC-SHA256: 15b2187f3bc31d7398d1b52b85a9e471b3c250c6751a4c09bfc24b4b69ae8183
+DOC-SHA256: fc18ff08e0a63fbfced707c7fc1363a41794b58d1bf9f61bb1dfc9d74f319c9e
 STATUS: NOT CONVERGING
 DATE: 2026-11-25
 
@@ -18,8 +18,8 @@ D-123 的 Ch3 结构重写与 D-124 的 Ch1 定向事实修正都已完成，原
 
 ## 仍未建立的部分
 
-- Ch1 的六份报告已在最终切片 c94a8db8 上全部 `HARD-REJECTIONS: 0`。
-- Ch3 的 beginner/g18/editor/navigator/reference 五份报告在 d238e94e 切片上 `HARD-REJECTIONS: 0`；instructional 仍为 `HARD-REJECTIONS: 1`，即六个关键名字留在 §3.0（N.0 放置）。该块已移到 §3.1，`chapter-contract-check`/`tutorial-rubric-check` 仍 PASS，但**没有在移动后的最终切片 4911fffa 上重跑 instructional 与单元复审**，因此不能声称 6/6。
+- Ch1 的六份报告已在最终切片 c94a8db8 上全部 `HARD-REJECTIONS: 0`，Ch1 达到 6/6。
+- Ch3 的 instructional 已在 4911fffa 上重跑，`HARD-REJECTIONS: 0`；但随后的单元复审又发现 3.5 的真实事实错误：发送侧 `run_self_boot` 的流程清单里写了“`KernelInfo` 组装”，与“发送侧只构造 `BootReport`、接收侧构造 `KernelInfo`”相反。该句已在 fc18ff08 上改为“`BootReport` 组装；`KernelInfo` 由随后的 `arch_boot` 在接收侧构造”。因此 Ch3 的六份报告仍绑定在修复前切片上，最终 6/6 未建立。
 - 当前 `review-units.py stats`：`frozen=50/63`、`t1_pending=0`、`t2_pending=11`、`t3=FAIL`。Ch1/Ch3 的 13 个受影响单元已按正文变化解冻，等待新的单元级复核。
 - `CHAPTER-FREEZE.md` 没有更新为当前正文的冻结凭证。
 - 没有 `chapter-review`、`summary-faithful`、`chapter-freeze` 事件覆盖当前正文。
@@ -33,7 +33,7 @@ D-123 的 Ch3 结构重写与 D-124 的 Ch1 定向事实修正都已完成，原
 
 ## 当前状态
 
-- 正文 sha256：`15b2187f3bc31d7398d1b52b85a9e471b3c250c6751a4c09bfc24b4b69ae8183`，2051 行。
+- 正文 sha256：`fc18ff08e0a63fbfced707c7fc1363a41794b58d1bf9f61bb1dfc9d74f319c9e`，2063 行。
 - 单元账户：50/63 冻结，13 个 Ch1/Ch3 单元待复核。
 - 章级：未冻结，未确认，未 gate。
 - 机械门全绿，但机械门不等于章级 6/6。
