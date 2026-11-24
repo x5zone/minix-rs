@@ -3,6 +3,8 @@
 固定输出头：
 DOC: <文档名>
 CHAPTER: <章号与标题>
+INPUT-SHA256: <本章切片 sha256>
+HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
 
 任务：随机打开本章任意小节，能否在合理跳转内查到答案；记录必须回读前文的节与缺失的速查项。不判断事实。

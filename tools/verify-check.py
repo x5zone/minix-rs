@@ -741,13 +741,27 @@ REPLAY_LEVEL_RE = re.compile(r"(?mi)^\s*level\s*[:：]\s*(L[123])\s*$")
 REPLAY_CMD_RE = re.compile(r"(?mi)^\s*(?:command|命令)\s*[:：]\s*`?(.+?)`?\s*$")
 REPLAY_EXIT_RE = re.compile(r"(?mi)^\s*(?:exit|退出码)\s*[:：]\s*(-?\d+)\s*$")
 REPLAY_SHA_RE = re.compile(r"(?mi)^\s*(?:stdout-sha256|输出\s*sha-?256)\s*[:：]\s*([0-9a-f]{64})\s*$")
+REPLAY_DOC_SHA_RE = re.compile(r"(?mi)^\s*DOC-SHA256\s*[:：]\s*([0-9a-f]{64})\s*$")
 
 
-def replay_evidence(path: Path) -> int:
+def replay_evidence(path: Path, doc: Path | None = None) -> int:
     if not path.is_file():
         print(f"replay: 文件不存在：{path}", file=sys.stderr)
         return 2
     text = path.read_text(encoding="utf-8", errors="replace")
+    if doc is not None:
+        if not doc.is_file():
+            print(f"replay: 文档不存在：{doc}", file=sys.stderr)
+            return 2
+        want = hashlib.sha256(doc.read_bytes()).hexdigest()
+        m = REPLAY_DOC_SHA_RE.search(_outside_fences(text))
+        if not m:
+            print("replay: 缺 DOC-SHA256（判决窗口未绑定当前正文）", file=sys.stderr)
+            return 1
+        if m.group(1) != want:
+            print(f"replay: DOC-SHA256={m.group(1)[:12]}…，当前正文={want[:12]}…；"
+                  "正文已变，本轮证据作废", file=sys.stderr)
+            return 1
     blocks = GATE_BLOCK_RE.findall(text)
     if not blocks:
         print("replay: 没有 gate-evidence-* 围栏块", file=sys.stderr)
@@ -831,6 +845,23 @@ def replay_self_test() -> int:
         good_cmd = 'python3 -c "print(42)"'
         cp = subprocess.run(shlex.split(good_cmd), cwd=ROOT, capture_output=True)
         good_sha = hashlib.sha256(cp.stdout).hexdigest()
+        # 判决窗口：--doc 必须绑定当前正文 sha
+        doc = Path(td) / "doc.md"
+        doc.write_text("body\n", encoding="utf-8")
+        doc_sha = hashlib.sha256(doc.read_bytes()).hexdigest()
+        p.write_text(
+            f"DOC-SHA256: {doc_sha}\n"
+            "```gate-evidence-A\nlevel: L1\n"
+            f"command: {good_cmd}\nexit: 0\nstdout-sha256: {good_sha}\n```\n",
+            encoding="utf-8")
+        if replay_evidence(p, doc) != 0:
+            print("self-test FAIL: 合法 DOC-SHA256 未通过", file=sys.stderr)
+            return 1
+        doc.write_text("body changed\n", encoding="utf-8")
+        if replay_evidence(p, doc) == 0:
+            print("self-test FAIL: 正文变化后 DOC-SHA256 失配未拦", file=sys.stderr)
+            return 1
+        doc.write_text("body\n", encoding="utf-8")
         p.write_text(
             "```gate-evidence-A\nlevel: L1\n"
             f"command: {good_cmd}\nexit: 0\nstdout-sha256: {good_sha}\n```\n",
@@ -941,6 +972,11 @@ def main():
         help='重放 gate-evidence-* 块里的 command，并比对 exit/stdout-sha256'
     )
     parser.add_argument(
+        '--doc',
+        metavar='DOC',
+        help='--replay/--require-replay 时绑定判决窗口：校验 DOC-SHA256 等于当前正文'
+    )
+    parser.add_argument(
         '--self-test',
         action='store_true',
         help='重放模式自测（正例 + 三类反例）'
@@ -948,18 +984,21 @@ def main():
     parser.add_argument(
         '--require-replay',
         action='store_true',
-        help='--scan 模式下先重放 gate-evidence 块；L1 缺 command 即 FAIL'
+        help='--scan 模式下先重放 gate-evidence 块；必须同时带 --doc；L1 缺 command 即 FAIL'
     )
     args = parser.parse_args()
 
     if args.self_test:
         return replay_self_test()
     if args.replay:
-        return replay_evidence(Path(args.replay))
+        return replay_evidence(Path(args.replay), Path(args.doc) if args.doc else None)
     if args.require_replay:
         if not args.scan:
             parser.error('--require-replay 需要 --scan')
-        rc = replay_evidence(Path(args.scan).resolve())
+        if not args.doc:
+            parser.error('--require-replay 需要 --doc：判决窗口必须绑定当前正文')
+        rc = replay_evidence(Path(args.scan).resolve(),
+                             Path(args.doc) if args.doc else None)
         if rc != 0:
             return rc
     if args.preflight:

@@ -3,6 +3,7 @@
 固定输出头（缺一即无效）：
 DOC: <文档名>
 CHAPTER: <章号与标题>
+INPUT-SHA256: <本章切片 sha256>
 VERDICT: FAITHFUL|DEFICIENT
 
 任务：查两件事，只判摘要，不改正文。

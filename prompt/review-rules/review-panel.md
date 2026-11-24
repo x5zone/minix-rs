@@ -559,6 +559,9 @@ P3 与准入不全项**以 SUGG
 
 > 表 A 的切片模式用于 survey/panel；最终整篇六视角按 `review-chapter-contract.md` §五，
 > 默认全文读，只有 `chapter-bound SEAM-ONLY` 例外。
+> `HARD-REJECTIONS` 是六视角唯一的阻断计数；`MAJOR` 只是问题分级，任何未解决 MAJOR
+> 必须计入 HARD-REJECTIONS，或降级为 MINOR 并写理由。章级报告必须写 `INPUT-SHA256`，
+> 整篇报告必须写 `DOC-SHA256`；两者都必须等于实际输入，否则报告作废。
 > **修复轮不重开全角色**：只有新章、架构变更、高风险篇目才跑全六视角；修复轮
 > （= L3 修复批，只处理本轮台账）只读 diff + 受影响章切片 + 抽样，角色按风险触发，
 > 不再默认全量。

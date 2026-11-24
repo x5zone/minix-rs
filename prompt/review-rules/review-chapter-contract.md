@@ -55,7 +55,16 @@ Outline review 只批准边界与节序，不评审正文。`tools/outline-contr
   最终整篇六视角是唯一的全文读。章切片必须由 `tools/extract-chapter-slice.py` 从**当前正文**
   重新切出；切片 sha 与正文不符时，章级报告作废，不得用历史快照冻结。
 - 章级六视角：G18 章级变体只覆盖本章单元，固定输出头
-  `DOC`、`CHAPTER`、`HARD-REJECTIONS`、`VERDICT`，不冒充全篇 G18。
+  `DOC`、`CHAPTER`、`INPUT-SHA256`、`HARD-REJECTIONS`、`VERDICT`，不冒充全篇 G18。
+  `INPUT-SHA256` 必须等于本章切片 sha；缺这一行或与当前切片不符，报告作废。
+  manifest 登记的所有附加报告（reader-b、过渡/事实复核等）也必须写同一 `INPUT-SHA256`。
+- **六视角通过的单一定义（V3.13）**：每份报告 `VERDICT` ∈ {PASS, READABLE, READY}、
+  `HARD-REJECTIONS: 0`、`INPUT-SHA256` 等于当前切片 sha；`MAJOR` 只是问题分级，
+  任何未解决 MAJOR 必须计入 HARD-REJECTIONS，或明确降级为 MINOR 并写理由。
+  六份报告同时满足才叫 6/6；章级与整篇不再各用一套“全过”。
+- **判决窗口**：六视角/冻结门开跑前记录当前切片 sha；从开跑到六份报告与 manifest
+  落盘之前，正文与切片不得修改。任何修改都使已产出的六份报告作废，必须重切、重跑，
+  不能只改 manifest 或 freeze 状态字。
 - **冻结条件**：本章六视角 6/6；Ch1 另加理论事实核对，Ch2 另加 fact 门。
   任何一票不过 → 修根因，不冻结、不进入下一章。
 - 冻结后写 `CHAPTER-FREEZE.md`（章 sha、`章切片：` 路径、`摘要：` 路径、六报告路径、允许下游引用/禁止修改范围）；
@@ -67,7 +76,8 @@ Outline review 只批准边界与节序，不评审正文。`tools/outline-contr
   - 每章 `sha256` 必须是**从当前正文重新切出**的切片 sha；`chapter-freeze-check.py`
     每次重切并比对，历史快照不能代替当前正文。
   - `chapters/chN-manifest.md` 的 `VERDICT: PASS` 不是手写结论：六份报告的 `VERDICT`
-    必须为 PASS/READABLE/READY，且 `HARD-REJECTIONS: 0`；任何一份不过即与 PASS 冲突。
+    必须为 PASS/READABLE/READY，`HARD-REJECTIONS: 0`，且 `INPUT-SHA256` 等于当前切片 sha；
+    任何一份不过即与 PASS 冲突。
   - `chapter-freeze` 事件只写**一条 doc-level 事件**：`unit_ids=1,2,...` 覆盖全部章，
     `report_path=CHAPTER-FREEZE.md`。按章拆六条会使同一 `report_sha` 被 events.csv 判重。
   - 任何 `REPAIR-STALE` 或 `STATUS: STALE` 只作历史证据；要恢复冻结必须重跑六视角、
@@ -88,8 +98,16 @@ Outline review 只批准边界与节序，不评审正文。`tools/outline-contr
 
 冻结章视为只读；整篇报告只聚焦跨章重复定义、术语漂移、章间过渡、指针落空、
 摘要↔原文不一致，不逐行重审冻结章。整篇 6/6 才算读者验收收敛。
-整篇六视角默认读全文；唯一例外是六章报告全部绑定当前 `DOC-SHA256` 的
-`SEAM-ONLY (chapter-bound)`。没有 chapter-bound 证据的 seam-only 报告作废，不能替代全文读。
+整篇六视角固定头 `DOC`、`DOC-SHA256`、`HARD-REJECTIONS`、`VERDICT`；
+`DOC-SHA256` 必须等于当前正文 sha。整篇 6/6 与章级 6/6 使用同一单一定义：
+六份报告 `VERDICT` ∈ {PASS, READABLE, READY}、`HARD-REJECTIONS: 0`、
+`DOC-SHA256` 相同且等于当前正文，且没有未解决 MAJOR/P0/P1（MAJOR 必须计入
+HARD-REJECTIONS 或明确降级并写理由）。整篇六视角默认读全文；唯一例外是六章报告
+全部绑定当前 `DOC-SHA256` 的 `SEAM-ONLY (chapter-bound)`。没有 chapter-bound
+证据的 seam-only 报告作废，不能替代全文读。判决窗口同样适用：从第一份整篇报告
+开跑到六份报告落盘前，正文不得修改；任何修改使六份报告全部作废。
+`tools/final-view-check.py <doc> --reports <dir>` 机械校验六份报告的 `DOC-SHA256`、
+`VERDICT` 与 `HARD-REJECTIONS`；它不替代人工阅读。
 
 
 ### 五·一 合并切片过渡六视角（可选，推荐）

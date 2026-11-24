@@ -113,9 +113,17 @@ L3 只允许 B / C / D-6 / H，且必须写 `MANUAL_FALLBACK: <为什么只能�
 
 **L1 必须可重放（V3.13 / T5）**：A/D/E/G10–G13 的 `gate-evidence-*` 块除关键词外，必须写
 `command:` 与 `exit:`（可选 `stdout-sha256:`），并跑
-`python3 tools/verify-check.py --scan <scan.md> --require-replay` 通过。旧 VERIFY 文件
-可用 `--replay <file>` 单独重放。只有关键词/输出片段、没有可执行命令 = L3，按 FAIL 处理；
+`python3 tools/verify-check.py --scan <scan.md> --require-replay --doc <doc>` 通过。旧 VERIFY 文件
+可用 `--replay <file>` 单独重放（旧证据兼容，不带 `--doc`）；新轮必须带 `--doc`。
+只有关键词/输出片段、没有可执行命令 = L3，按 FAIL 处理；
 `--require-replay` FAIL 即该门 FAIL。命令不过 shell，需要管道时写成脚本或 `python3 -c`。
+
+**判决窗口（V3.13）**：每轮 gate 开跑前，在 `VERIFY-CHECK.md` 顶部写
+`DOC-SHA256: <64hex>`，并跑
+`python3 tools/verify-check.py --replay <VERIFY-CHECK.md> --doc <doc>`；正文 sha 与
+`DOC-SHA256` 不符即整轮证据作废、该门 FAIL。从 gate 开跑到证据落盘之前，正文与章切片
+不得修改；任何修改都使本轮 gate 作废，必须从 Step 0 重跑，不能“改一下再验”。
+`--doc` 是 A/D/E/G10–G13 的必带参数；不带 `--doc` 的 replay 只能作旧证据兼容，不能作为新轮 L1。
 
 
 #### scan.md 的机械契约（由 `tools/verify-check.py` 强制，此前只写在脚本里，规范源未提）

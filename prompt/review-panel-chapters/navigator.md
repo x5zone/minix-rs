@@ -3,6 +3,8 @@
 固定输出头：
 DOC: <文档名>
 CHAPTER: <章号与标题>
+INPUT-SHA256: <本章切片 sha256>
+HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
 
 任务：能否从标题与首段建立本章地图；节序是否可跳读；有没有孤儿概念；章末结论是否清楚。只判断导航，不判断事实。

@@ -3,6 +3,7 @@
 固定输出头（缺一即无效）：
 DOC: <文档名>
 CHAPTER: <ChN+ChN+1>
+INPUT-SHA256: <chN sha256>+<chN+1 sha256>
 SCOPE: SEAM-ONLY
 VERDICT: PASS|FAIL
 

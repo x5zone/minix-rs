@@ -3,6 +3,7 @@
 固定输出头（缺一即报告无效）：
 DOC: <文档名>
 CHAPTER: <章号与标题>
+INPUT-SHA256: <本章切片 sha256>
 HARD-REJECTIONS: <n>
 VERDICT: READY|NOT-READY
 

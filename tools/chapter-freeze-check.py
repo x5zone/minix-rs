@@ -12,6 +12,8 @@ V3.13 修补（D01 诊断后）：
   `VERDICT` 与 `HARD-REJECTIONS`，任何一份不过或 HARD>0 都与 PASS 冲突。
 - `STATUS: FROZEN` 与 `REPAIR-STALE`/`STATUS: STALE` 互斥；带 stale 标记的
   文件只能作历史证据。
+- 每个章级六视角报告必须写 `INPUT-SHA256: <64hex>`，且等于**当前章切片**的
+  sha；缺这一行或与当前切片不符，报告作废（面板输入 sha 断言）。
 - `chapter-freeze` 事件改为**一条 doc-level 事件**（`unit_ids` 覆盖全部章），
   避免六章共用一份报告时被 events.csv 的全局 report_sha 去重判成重复。
 - 事件取“最新一条”（含 planned），最新一条不是 completed-pass 即失败；
@@ -45,6 +47,7 @@ MANIFEST_RE = re.compile(r"^\s*-\s+(\S+\.md)\s+([0-9a-f]{64})\s*$", re.MULTILINE
 DOC_SHA_RE = re.compile(r"(?mi)^\s*DOC-SHA256\s*[:：]\s*([0-9a-f]{64})\s*$")
 STATUS_RE = re.compile(r"(?mi)^\s*STATUS\s*[:：]\s*(FROZEN|STALE)\s*$")
 SLICE_SHA_RE = re.compile(r"(?mi)^\s*-\s*sha256\s*[:：]\s*`?([0-9a-f]{64})`?\s*$")
+INPUT_SHA_RE = re.compile(r"(?mi)^\s*INPUT-SHA256\s*[:：]\s*([0-9a-f]{64})\s*$")
 VERDICT_RE = re.compile(r"(?mi)^\s*VERDICT\s*[:：]\s*([^\n]+)$")
 HARD_RE = re.compile(r"(?mi)^\s*HARD-REJECTIONS?\s*[:：]\s*(\d+)\b")
 
@@ -220,14 +223,18 @@ def check_event_report(row: dict, run_dir: Path, label: str, errs: list[str],
 
 
 def check_manifest(
-    man: Path, n: int, errs: list[str]
+    man: Path, n: int, doc: Path, errs: list[str]
 ) -> tuple[list[tuple[str, str]], dict[str, Path]]:
-    """解析 manifest，并逐份验证报告 verdict。返回 (listed, paths)。"""
+    """解析 manifest，并逐份验证报告 verdict/输入 sha。返回 (listed, paths)。"""
     listed: list[tuple[str, str]] = []
     paths: dict[str, Path] = {}
     if not man.is_file():
         errs.append(f"Ch{n} 缺六视角 manifest：{man}")
         return listed, paths
+    data, err = current_slice_bytes(doc, n)
+    cur_slice_sha = hashlib.sha256(data or b"").hexdigest() if not err else None
+    if err:
+        errs.append(err)
     mt = man.read_text(encoding="utf-8", errors="replace")
     if "VERDICT: PASS" not in mt or "REPORTS:" not in mt:
         errs.append(f"Ch{n} manifest 缺 VERDICT: PASS 或 REPORTS:")
@@ -248,6 +255,13 @@ def check_manifest(
             errs.append(f"Ch{n} manifest 报告 sha 不符：{name}")
             continue
         txt = rp.read_text(encoding="utf-8", errors="replace")
+        inm = INPUT_SHA_RE.search(txt)
+        if not inm:
+            errs.append(f"Ch{n} {name} 缺 INPUT-SHA256：面板未声明实际读的切片")
+        elif cur_slice_sha and inm.group(1) != cur_slice_sha:
+            errs.append(
+                f"Ch{n} {name} INPUT-SHA256={inm.group(1)[:8]} 与当前切片 "
+                f"{cur_slice_sha[:8]} 不符；报告读的是旧切片")
         v = verdict_token(txt)
         if v is None:
             errs.append(f"Ch{n} {name} 缺 VERDICT 头")
@@ -360,7 +374,7 @@ def check(doc: Path, run_dir: Path, events: Path, only: int | None) -> list[str]
                 errs.append(f"Ch{n} 摘要文件不存在：{sm.group(1)}")
         # manifest + per-report verdicts
         man = run_dir / "chapters" / f"ch{n}-manifest.md"
-        check_manifest(man, n, errs)
+        check_manifest(man, n, doc, errs)
         # events per chapter
         cr = latest_event(rows, n, "chapter-review", doc_ids)
         if not cr:
@@ -407,7 +421,9 @@ def _fixture(root: Path) -> tuple[Path, Path, Path, Path]:
     reports = []
     for name in names:
         p = run / "chapters" / "ch1" / name
-        p.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n", encoding="utf-8")
+        p.write_text(
+            f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
+            encoding="utf-8")
         reports.append(f"- {name} {sha(p)}")
     man = run / "chapters" / "ch1-manifest.md"
     man.write_text("DOC: doc.md\nVERDICT: PASS\nREPORTS:\n" + "\n".join(reports) + "\n",
@@ -438,12 +454,28 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         doc, run, ev, freeze = _fixture(root)
+        h = sha(run / "chapter-slices" / "ch1-abc.md")
         if check(doc, run, ev, 1):
             print("self-test FAIL: 合法冻结被判红：" + "; ".join(check(doc, run, ev, 1)[:2]),
                   file=sys.stderr)
             return 1
         good_freeze = freeze.read_text(encoding="utf-8")
         good_doc = doc.read_text(encoding="utf-8")
+        # report input sha must match the current chapter slice
+        ed = run / "chapters" / "ch1" / "editor.md"
+        good_editor = ed.read_text(encoding="utf-8")
+        ed.write_text(good_editor.replace(f"INPUT-SHA256: {h}", "INPUT-SHA256: " + "0" * 64),
+                      encoding="utf-8")
+        man = run / "chapters" / "ch1-manifest.md"
+        man.write_text(man.read_text(encoding="utf-8").replace(
+            [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
+             if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
+        if not any("INPUT-SHA256=" in e for e in check(doc, run, ev, 1)):
+            print("self-test FAIL: 旧切片 INPUT-SHA256 未拦", file=sys.stderr); return 1
+        ed.write_text(good_editor, encoding="utf-8")
+        man.write_text(man.read_text(encoding="utf-8").replace(
+            [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
+             if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
         # doc changed -> DOC-SHA256 mismatch
         doc.write_text(good_doc + "\n新增一行\n", encoding="utf-8")
         if not any("DOC-SHA256 失配" in e for e in check(doc, run, ev, 1)):
@@ -456,7 +488,7 @@ def self_test() -> int:
         doc.write_text(good_doc, encoding="utf-8")
         # report verdict NOT-READABLE while manifest says PASS
         ed = run / "chapters" / "ch1" / "editor.md"
-        ed.write_text("DOC: doc.md\nVERDICT: NOT-READABLE\nHARD-REJECTIONS: 0\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: NOT-READABLE\nHARD-REJECTIONS: 0\n",
                       encoding="utf-8")
         man = run / "chapters" / "ch1-manifest.md"
         man.write_text(man.read_text(encoding="utf-8").replace(
@@ -464,14 +496,14 @@ def self_test() -> int:
              if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
         if not any("VERDICT=FAIL" in e for e in check(doc, run, ev, 1)):
             print("self-test FAIL: NOT-READABLE 未拦", file=sys.stderr); return 1
-        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 1\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: READABLE\nHARD-REJECTIONS: 1\n",
                       encoding="utf-8")
         man.write_text(man.read_text(encoding="utf-8").replace(
             [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
              if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
         if not any("HARD-REJECTIONS=1" in e for e in check(doc, run, ev, 1)):
             print("self-test FAIL: HARD>0 未拦", file=sys.stderr); return 1
-        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
                       encoding="utf-8")
         man.write_text(man.read_text(encoding="utf-8").replace(
             [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
@@ -498,21 +530,21 @@ def self_test() -> int:
             print("self-test FAIL: FROZEN 后接 STALE 未拦", file=sys.stderr); return 1
         freeze.write_text(good_freeze, encoding="utf-8")
         # co-occurrence: example PASS then real NOT-READABLE / HARD 0 then 2
-        ed.write_text("DOC: doc.md\nVERDICT: PASS\nVERDICT: NOT-READABLE\nHARD-REJECTIONS: 0\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: PASS\nVERDICT: NOT-READABLE\nHARD-REJECTIONS: 0\n",
                       encoding="utf-8")
         man.write_text(man.read_text(encoding="utf-8").replace(
             [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
              if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
         if not any("VERDICT=FAIL" in e for e in check(doc, run, ev, 1)):
             print("self-test FAIL: 先 PASS 后 NOT-READABLE 未拦", file=sys.stderr); return 1
-        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\nHARD-REJECTIONS: 2\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: READABLE\nHARD-REJECTIONS: 0\nHARD-REJECTIONS: 2\n",
                       encoding="utf-8")
         man.write_text(man.read_text(encoding="utf-8").replace(
             [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
              if x[0] == "editor.md"][0][1], sha(ed)), encoding="utf-8")
         if not any("HARD-REJECTIONS=2" in e for e in check(doc, run, ev, 1)):
             print("self-test FAIL: 先 0 后 2 未拦", file=sys.stderr); return 1
-        ed.write_text("DOC: doc.md\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
+        ed.write_text(f"DOC: doc.md\nINPUT-SHA256: {h}\nVERDICT: READABLE\nHARD-REJECTIONS: 0\n",
                       encoding="utf-8")
         man.write_text(man.read_text(encoding="utf-8").replace(
             [x for x in MANIFEST_RE.findall(man.read_text(encoding="utf-8"))
