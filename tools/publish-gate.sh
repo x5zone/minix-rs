@@ -40,13 +40,24 @@ done
 
 if [ "${#DOCS[@]}" -eq 0 ] && [ "${#CODE[@]}" -eq 0 ]; then usage; fi
 if [ "${#DOCS[@]}" -eq 0 ]; then echo "⛔ 至少给一篇正式文档（.md）；--code 只接 .rs" >&2; exit 2; fi
-case "$NOTE" in /*) ;; *) NOTE="$CALLER_PWD/$NOTE" ;; esac
-if [ -z "$NOTE" ] || [ ! -s "$NOTE" ]; then
+if [ -z "$NOTE" ]; then
   echo "⛔ 出版需要非空 --note（作者阅读记录）" >&2
+  exit 2
+fi
+case "$NOTE" in /*) ;; *) NOTE="$CALLER_PWD/$NOTE" ;; esac
+if [ ! -f "$NOTE" ] || [ ! -s "$NOTE" ]; then
+  echo "⛔ 出版 --note 必须是非空的读者记录文件：$NOTE" >&2
   exit 2
 fi
 if [ -z "$AUTHOR" ]; then
   echo "⛔ 出版需要 --author-sign（或 git config user.name）" >&2
+  exit 2
+fi
+GIT_AUTHOR="$(git config user.name 2>/dev/null || true)"
+GIT_EMAIL="$(git config user.email 2>/dev/null || true)"
+if [ -n "$GIT_AUTHOR" ] && [ "$AUTHOR" != "$GIT_AUTHOR" ] \
+   && [ "$AUTHOR" != "$GIT_EMAIL" ] && [ "$AUTHOR" != "${GIT_EMAIL%%@*}" ]; then
+  echo "⛔ --author-sign 必须匹配 git 作者：$AUTHOR" >&2
   exit 2
 fi
 if [ ! -f "$DB/review_event.csv" ]; then

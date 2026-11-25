@@ -22,7 +22,8 @@
 
 基线机制（与 pattern-gate.sh 同构）：存量违规不阻断并发工作；新增即红。
   --baseline <file>  默认 tools/publication-baseline/doc.txt；只用于 --audit（burn-down）
-  --gate             零基线门：任何命中都 FAIL；G10/G11 收敛只认这个模式
+  --gate             零基线门：任何命中都 FAIL；G10/G11 收敛只认这个模式；
+                     默认同时要求同 doc_sha 的 author-read PASS
   --self-test        正反例判别矩阵
 
 用法：
@@ -34,13 +35,16 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "tools/publication-baseline/doc.txt"
+DEFAULT_DB = ROOT / "rewrite-notes" / "meta" / "db"
 
 # 正式文档 = rewrite-notes/<stage>/NN-<name>.md，排除评审/待办/设计/取证等辅助件。
 # 正式篇目只在 stage 树里；00-master-plan 是规划稿，不属出版范围。
@@ -56,6 +60,8 @@ AUX_PREFIX = (
 GUID_RE = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
+# 技术名词（T1 对偶、R32 寄存器等）不是过程编号；同行出现这些语境时 DP-1 豁免。
+TECH_CONTEXT_RE = re.compile(r"对偶|寄存器|RISC|ARM|x86|CPU|trap|中断|异常|页表|PTE")
 
 PROCESS_PATTERNS = (
     ("DP-1", re.compile(r"\bD-\d{3}\b")),
@@ -123,6 +129,8 @@ def scan_doc(path: Path) -> list[dict]:
         # UEFI GUID 的十六进制段不是提交指纹。
         scan_line = GUID_RE.sub("<guid>", line)
         for kind, pat in PROCESS_PATTERNS:
+            if kind == "DP-1" and TECH_CONTEXT_RE.search(line):
+                continue
             for m in pat.finditer(scan_line):
                 hits.append({"kind": kind, "line": i, "text": line.strip(), "token": m.group(0)})
         for m in INTERMEDIATE_RE.finditer(line):
@@ -154,7 +162,33 @@ def load_baseline(path: Path) -> set[str]:
     return {ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()}
 
 
-def run(docs: list[Path], baseline: Path, gate: bool = False) -> int:
+def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
+    """出版前置：review_event 里必须有同一 doc_sha、作者署名的 author-read PASS。"""
+    p = db / "review_event.csv"
+    if not p.is_file():
+        return False
+    sha = hashlib.sha256(doc.read_bytes()).hexdigest()
+    author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
+                            capture_output=True, text=True).stdout.strip()
+    with p.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            if not (row.get("review_type") == "author-read"
+                    and row.get("status") == "PASS"
+                    and row.get("doc_sha") == sha):
+                continue
+            if author and row.get("reviewer", "") != f"author:{author}":
+                continue
+            rp, rs = row.get("report_path", ""), row.get("report_sha", "")
+            if not rp or not rs:
+                continue
+            p = Path(rp) if Path(rp).is_absolute() else ROOT / rp
+            if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == rs:
+                return True
+    return False
+
+
+def run(docs: list[Path], baseline: Path, gate: bool = False,
+        require_author_read: bool = False, db: Path = DEFAULT_DB) -> int:
     known = set() if gate else load_baseline(baseline)
     if gate:
         print("[门] gate 模式：零基线；任何 DP 命中都阻断")
@@ -191,6 +225,15 @@ def run(docs: list[Path], baseline: Path, gate: bool = False) -> int:
         else:
             print(f"doc-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
         return 1
+    if require_author_read:
+        missing = [d for d in docs if not author_read_pass(d, db)]
+        if missing:
+            for d in missing:
+                rel = d.relative_to(ROOT) if d.is_relative_to(ROOT) else d
+                print(f"[FAIL] {rel}: 缺同 doc_sha 的 author-read PASS")
+            print("doc-publication-check: 作者未读，不得出版")
+            return 1
+        print("doc-publication-check: author-read PASS 已消费")
     if gate:
         print("doc-publication-check: gate PASS（零命中）")
     else:
@@ -269,8 +312,32 @@ def self_test() -> int:
         if gate_rc != 1:
             print("self-test FAIL: --gate 没有把基线内命中判红（出版门可被 baseline 洗绿）")
             return 1
+        # author-read：同 doc_sha 的 PASS + 非空 note 才放行
+        db = root / "db"
+        db.mkdir()
+        sha = hashlib.sha256(good.read_bytes()).hexdigest()
+        note = root / "author-note.md"
+        note.write_text("读完了；第 2 节的过渡还需要再看。\n", encoding="utf-8")
+        nsha = hashlib.sha256(note.read_bytes()).hexdigest()
+        git_author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
+                                    capture_output=True, text=True).stdout.strip() or "author"
+        (db / "review_event.csv").write_text(
+            "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
+            f"author-read,PASS,author:subagent,{'0' * 64},{note},{nsha}\n"
+            f"author-read,PASS,author:{git_author},{sha},{note},{nsha}\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            if run([good], baseline, gate=True, require_author_read=True, db=db) != 0:
+                print("self-test FAIL: author-read PASS 未被出版门消费")
+                return 1
+        (db / "review_event.csv").write_text(
+            "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
+            f"author-read,PASS,author:{git_author},{'0' * 64},{note},{nsha}\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            if run([good], baseline, gate=True, require_author_read=True, db=db) == 0:
+                print("self-test FAIL: 无 author-read PASS 仍可出版")
+                return 1
     print("self-test PASS: 过程编号/中间引用/图例/迭代叙事/待办全检；"
-          "反事实句/代码块/用户批注豁免；audit 与 --gate 分离")
+          "反事实句/代码块/用户批注豁免；audit 与 --gate 分离；author-read PASS 前置")
     return 0
 
 
@@ -280,12 +347,33 @@ def main() -> int:
     ap.add_argument("--baseline", default=str(DEFAULT_BASELINE))
     ap.add_argument("--gate", action="store_true",
                     help="零基线门：任何命中都 FAIL；G10/G11 只认此模式")
+    ap.add_argument("--require-author-read", action="store_true",
+                    help="出版前置：要求 review_event 有同 doc_sha 的 author-read PASS")
+    ap.add_argument("--allow-no-author-read", action="store_true",
+                    help="仅内部排查：允许 --gate 在没有 author-read PASS 时通过（须配 --author-sign）")
+    ap.add_argument("--author-sign", default="",
+                    help="与 git 作者匹配的署名；--allow-no-author-read 时必填")
+    ap.add_argument("--db", type=Path, default=DEFAULT_DB)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
+    if args.allow_no_author_read:
+        git_author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
+                                    capture_output=True, text=True).stdout.strip()
+        git_email = subprocess.run(["git", "config", "user.email"], cwd=ROOT,
+                                   capture_output=True, text=True).stdout.strip()
+        ok = args.author_sign and git_author and args.author_sign in (
+            git_author, git_email, git_email.split("@")[0])
+        if not ok:
+            print("[FAIL] --allow-no-author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
+            return 2
+        print(f"[WARN] 内部排查豁免：作者 {args.author_sign} 允许无 author-read PASS 出版",
+              file=sys.stderr)
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
-    return run(docs, Path(args.baseline), gate=args.gate)
+    require_read = args.require_author_read or (args.gate and not args.allow_no_author_read)
+    return run(docs, Path(args.baseline), gate=args.gate,
+               require_author_read=require_read, db=args.db)
 
 
 if __name__ == "__main__":
