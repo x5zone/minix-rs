@@ -39,8 +39,47 @@ def load_freeze(path: Path) -> list[dict[str, str]]:
     return out
 
 
+def strip_rust_comments(text: str) -> str:
+    """去掉 // 与 /* */ 注释（保留字符串字面量），避免把讲解文字当成接口泄漏。"""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            # 字符串字面量（诊断消息等）也不算接口硬件泄漏；原文仍供 CE-01 使用。
+            out.append(' '); i += 1
+            while i < n:
+                out.append(' ')
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if text.startswith("/*", i):
+            depth = 1; i += 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth += 1; i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1; i += 2
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            continue
+        out.append(c); i += 1
+    return "".join(out)
+
+
 def check_file(path: Path) -> dict[str, str]:
     text = path.read_text(encoding="utf-8", errors="replace")
+    code = strip_rust_comments(text)
     non_test = text.split("#[cfg(test)]", 1)[0]
     res: dict[str, str] = {}
     # CE-01: no_std 边界
@@ -55,7 +94,7 @@ def check_file(path: Path) -> dict[str, str]:
     errno_hits = sorted(set(re.findall(r"\bE[A-Z0-9_]+\b|\bErrno\b|\berrno\b", text)))
     res["CE-02"] = ("REPORT 候选：" + ",".join(errno_hits[:8])) if errno_hits else "REPORT 无 errno 锚点"
     # CE-03: 通用层无硬件名
-    hits = sorted(set(HARDWARE.findall(text)))
+    hits = sorted(set(HARDWARE.findall(code)))
     allowed = any(s in str(path) for s in HW_ALLOWED)
     if hits and not allowed:
         res["CE-03"] = "FAIL 硬件名出现在非 arch/plat/boot 文件：" + ",".join(hits)
@@ -143,6 +182,17 @@ def self_test() -> int:
             "aggregate_sha": "z"}), encoding="utf-8")
         if check(good_freeze, set(), True)["failures"]:
             print("SELF-TEST FAIL: good 被判红")
+            return 1
+        comment_hw = root / "comment-hw.rs"
+        comment_hw.write_text("//! CR3/TSS/IDT/GIC 在讲解中出现\n#![no_std]\n"
+                              "pub fn f() { let s = \"IOAPIC base\"; }\n", encoding="utf-8")
+        cfreeze = root / "comment-freeze.json"
+        cfreeze.write_text(json.dumps({"doc_id": "fixture", "files": [
+            {"path": str(comment_hw),
+             "sha": hashlib.sha256(comment_hw.read_bytes()).hexdigest()}],
+            "aggregate_sha": "z"}), encoding="utf-8")
+        if check(cfreeze, set(), True)["failures"]:
+            print("SELF-TEST FAIL: 注释/字符串中的硬件名被误判为接口泄漏")
             return 1
         stale = root / "stale-freeze.json"
         stale.write_text(json.dumps({"doc_id": "fixture", "files": [
