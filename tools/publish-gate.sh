@@ -89,15 +89,19 @@ print(json.dumps({
 }, ensure_ascii=False))
 PY
 )
-  python3 tools/workflow-ledger.py --db "$DB" append --table review_event --row "$row" >/dev/null
+  if ! python3 tools/workflow-ledger.py --db "$DB" append --table review_event --row "$row" >/dev/null; then
+    echo "⛔ 出版审计事件写入失败：拒绝放行（$doc_id）" >&2
+    return 1
+  fi
+  return 0
 }
 
 if [ "${#CODE[@]}" -gt 0 ]; then
   echo "=== publish code: ${CODE[*]}"
   if python3 tools/code-publication-check.py --gate "${CODE[@]}"; then
-    append_event "code:${CODE[0]}" "" "PASS" "code"
+    append_event "code:${CODE[0]}" "" "PASS" "code" || rc=1
   else
-    append_event "code:${CODE[0]}" "" "FAIL" "code"
+    append_event "code:${CODE[0]}" "" "FAIL" "code" || rc=1
     rc=1
   fi
 fi
@@ -106,9 +110,9 @@ for d in "${DOCS[@]}"; do
   echo "=== publish doc: $d"
   doc_sha="$(sha256sum "$d" | awk '{print $1}')"
   if python3 tools/doc-publication-check.py "$d" --gate --db "$DB"; then
-    append_event "$d" "$doc_sha" "PASS" "doc"
+    append_event "$d" "$doc_sha" "PASS" "doc" || rc=1
   else
-    append_event "$d" "$doc_sha" "FAIL" "doc"
+    append_event "$d" "$doc_sha" "FAIL" "doc" || rc=1
     rc=1
   fi
 done

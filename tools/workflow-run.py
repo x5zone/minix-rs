@@ -511,7 +511,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
             errs.append(f"{role}.md VERDICT 不合格")
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
             errs.append(f"{role}.md 缺 SCOPE: SEAM-ONLY（整篇只查衔接）")
-        if step == 14 and "INPUT-SHA256" in text:
+        if step == 14 and re.search(r"(?i)INPUT-SHA256", text):
             errs.append(f"{role}.md 第 14 步不得出现章级 INPUT-SHA256（须用 DOC-SHA256/SCOPE）")
         if role == "g18":
             for token in ("REVIEWER-MODEL", "ISOLATION"):

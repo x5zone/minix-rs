@@ -40,16 +40,47 @@ def load_freeze(path: Path) -> list[dict[str, str]]:
 
 
 def strip_rust_comments(text: str) -> str:
-    """去掉 // 与 /* */ 注释（保留字符串字面量），避免把讲解文字当成接口泄漏。"""
+    """去掉 //、/* */ 注释与字符串/字符/原始字符串字面量，避免把讲解或诊断文字当成接口泄漏。"""
     out: list[str] = []
     i, n = 0, len(text)
     while i < n:
         c = text[i]
+        if c == "'":
+            # 字符字面量：先处理，否则 '"' 会被误当成字符串起点。
+            out.append(' '); i += 1
+            while i < n:
+                out.append(' ')
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
+        if c == 'r' and i + 1 < n and text[i + 1] == '"':
+            out.append(' '); i += 2
+            while i < n and text[i] != '"':
+                out.append('\n' if text[i] == '\n' else ' '); i += 1
+            i += 1
+            continue
+        if c == 'r' and i + 2 < n and text[i + 1] == '#':
+            j = i + 1
+            while j < n and text[j] == '#':
+                j += 1
+            if j < n and text[j] == '"':
+                hashes = text[i + 1:j]
+                out.append(' ' * (j - i + 1)); i = j + 1
+                term = '"' + hashes
+                while i < n and not text.startswith(term, i):
+                    out.append('\n' if text[i] == '\n' else ' '); i += 1
+                i += len(term)
+                continue
         if c == '"':
             # 字符串字面量（诊断消息等）也不算接口硬件泄漏；原文仍供 CE-01 使用。
             out.append(' '); i += 1
             while i < n:
-                out.append(' ')
+                out.append('\n' if text[i] == '\n' else ' ')
                 if text[i] == "\\":
                     i += 2
                     continue
@@ -185,14 +216,27 @@ def self_test() -> int:
             return 1
         comment_hw = root / "comment-hw.rs"
         comment_hw.write_text("//! CR3/TSS/IDT/GIC 在讲解中出现\n#![no_std]\n"
-                              "pub fn f() { let s = \"IOAPIC base\"; }\n", encoding="utf-8")
+                              "pub fn f() -> char { '\"' }\n"
+                              "pub fn g() { let s = r##\"say \"CR3\" here\"##; }\n",
+                              encoding="utf-8")
         cfreeze = root / "comment-freeze.json"
         cfreeze.write_text(json.dumps({"doc_id": "fixture", "files": [
             {"path": str(comment_hw),
              "sha": hashlib.sha256(comment_hw.read_bytes()).hexdigest()}],
             "aggregate_sha": "z"}), encoding="utf-8")
         if check(cfreeze, set(), True)["failures"]:
-            print("SELF-TEST FAIL: 注释/字符串中的硬件名被误判为接口泄漏")
+            print("SELF-TEST FAIL: 注释/字符串/字符字面量中的硬件名被误判为接口泄漏")
+            return 1
+        real_leak = root / "real-leak.rs"
+        real_leak.write_text("#![no_std]\npub fn q() -> char { '\"' }\n"
+                             "pub fn leak(x: CR3) {}\n", encoding="utf-8")
+        lfreeze = root / "leak-freeze.json"
+        lfreeze.write_text(json.dumps({"doc_id": "fixture", "files": [
+            {"path": str(real_leak),
+             "sha": hashlib.sha256(real_leak.read_bytes()).hexdigest()}],
+            "aggregate_sha": "z"}), encoding="utf-8")
+        if "CE-03" not in check(lfreeze, set(), True)["failures"]:
+            print("SELF-TEST FAIL: 字符字面量后的真实 CR3 接口泄漏被吞掉")
             return 1
         stale = root / "stale-freeze.json"
         stale.write_text(json.dumps({"doc_id": "fixture", "files": [

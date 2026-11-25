@@ -336,6 +336,10 @@ def self_test() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             if run([good], baseline, gate=True, require_author_read=True, db=db) != 0:
                 print("self-test FAIL: author-read PASS 未被出版门消费")
+                if old_cfg is None:
+                    os.environ.pop("GIT_CONFIG_GLOBAL", None)
+                else:
+                    os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
                 return 1
         (db / "review_event.csv").write_text(
             "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
@@ -343,6 +347,10 @@ def self_test() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             if run([good], baseline, gate=True, require_author_read=True, db=db) == 0:
                 print("self-test FAIL: 无 author-read PASS 仍可出版")
+                if old_cfg is None:
+                    os.environ.pop("GIT_CONFIG_GLOBAL", None)
+                else:
+                    os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
                 return 1
     if old_cfg is None:
         os.environ.pop("GIT_CONFIG_GLOBAL", None)
