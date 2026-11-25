@@ -1,0 +1,1678 @@
+#!/usr/bin/env python3
+"""workflow-run.py — Workflow v4 14 步编排器（R-1/R-2/R-3/R-4/R-7/R-22）
+
+职责：
+  start       检查上游冻结、一篇一篇顺序、代码冻结；注入 L0/L1/briefs；写 doc_step
+  complete    检查 per-doc checklist、无未批准 defer、新信息代理、产物与报告；冻结
+  status/next 查看 14 步状态
+  invalidate  代码/文档变更 → 只 stale 受影响步骤；assertion 不变则视为纯润色
+  freeze-code 冻结代码文件指纹（step 6 用）；link-code 登记 doc_code_ref
+  dispatch    校验 subagent 输入包四项必填，输出派发模板
+  inject      转发 rule-inject.py
+  --self-test 临时库 + 夹具走完 14 步，含顺序/延期/失效/重开负例
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB = ROOT / "rewrite-notes" / "meta" / "db"
+DEFAULT_CHECKLISTS = ROOT / "prompt" / "review-rules" / "checklists"
+DEFAULT_RUNS = ROOT / "tmp" / "workflow-refactor" / "runs"
+LEDGER = ROOT / "tools" / "workflow-ledger.py"
+INJECT = ROOT / "tools" / "rule-inject.py"
+CITATION = ROOT / "tools" / "rule-citation-check.py"
+ASSERTION = ROOT / "tools" / "assertion-set.py"
+SCOPE = ROOT / "tools" / "scope-check.py"
+ANCHORZERO = ROOT / "tools" / "anchor-zero-check.py"
+OUTLINE = ROOT / "tools" / "outline-contract-check.py"
+TESTCLAIM = ROOT / "tools" / "test-claim-check.py"
+CH6 = ROOT / "tools" / "ch6-repro-check.py"
+FINALVIEW = ROOT / "tools" / "final-view-check.py"
+TUTORIAL = ROOT / "tools" / "tutorial-rubric-check.py"
+DOCSTYLE = ROOT / "tools" / "doc-style-lint.sh"
+DENSITY = ROOT / "tools" / "doc-code-density-check.sh"
+DOCCITE = ROOT / "tools" / "doc-citation-check.py"
+
+STEP_NAMES = {
+    1: "划定知识范围", 2: "C 源码事实（fact）", 3: "Ch1&&Ch2 大纲", 4: "Ch1&&Ch2 正文",
+    5: "Rust 代码撰写", 6: "Rust 代码+测试收敛", 7: "Ch3&&Ch4 大纲", 8: "Ch3&&Ch4 正文",
+    9: "Ch5 大纲", 10: "Ch5 正文", 11: "Ch6 大纲", 12: "Ch6 正文", 13: "Ch7 参见",
+    14: "全篇 review",
+}
+# R-23 的「文本数据库行」：step 3/4 同属 ch12 一行；7/8 同属 ch34；9/10 ch5；11/12 ch6。
+STEP_TO_UNIT = {
+    1: "scope", 2: "fact", 3: "ch12", 4: "ch12", 5: "code", 6: "code",
+    7: "ch34", 8: "ch34", 9: "ch5", 10: "ch5", 11: "ch6", 12: "ch6",
+    13: "ch7", 14: "full",
+}
+TASK_FOR_STEP = {
+    1: "process", 2: "process", 3: "outline-review", 4: "doc-review",
+    5: "code-review", 6: "code-review", 7: "outline-review", 8: "doc-review",
+    9: "outline-review", 10: "doc-review", 11: "outline-review", 12: "doc-review",
+    13: "doc-review", 14: "process",
+}
+OUTLINE_STEPS = {3, 7, 9, 11}
+REPORT_STEPS = {3, 4, 6, 7, 8, 9, 10, 11, 12, 14}
+CODE_STEPS = {5, 6}
+ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
+ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
+EXTRA_TASKS = {6: ("code-excellence", "test-audit")}
+BRIEFS_FOR_STEP = {6: ("design-review",), 14: ("seam-review",)}
+CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
+MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
+
+# checklist 的「证据」不能拿任意一条白名单命令顶替：每步至少命中这些 Gate 命令。
+REQUIRED_EVIDENCE = {
+    1: (("scope-check.py",),),
+    2: (("anchor-zero-check.py",),),
+    3: (("outline-contract-check.py",),),
+    4: (("tutorial-rubric-check.py",), ("doc-style-lint.sh",),
+        ("doc-code-density-check.sh",), ("doc-citation-check.py",)),
+    5: (("cargo", "test"), ("cargo", "clippy")),
+    6: (("code-excellence-check.py",), ("pattern-gate.sh",),
+        ("check-clippy-ratchet.sh",), ("cargo", "test"), ("cargo", "clippy")),
+    7: (("outline-contract-check.py",),),
+    8: (("tutorial-rubric-check.py",), ("doc-style-lint.sh",),
+        ("doc-code-density-check.sh",), ("doc-citation-check.py",)),
+    9: (("outline-contract-check.py",),),
+    10: (("test-claim-check.py",), ("tutorial-rubric-check.py",),
+         ("doc-style-lint.sh",), ("doc-code-density-check.sh",),
+         ("doc-citation-check.py",)),
+    11: (("outline-contract-check.py",),),
+    12: (("ch6-repro-check.py",), ("tutorial-rubric-check.py",),
+         ("doc-style-lint.sh",), ("doc-code-density-check.sh",),
+         ("doc-citation-check.py",)),
+    13: (("doc-code-map.sh",), ("anchor-resolve.sh",), ("notes-link-check.py",)),
+    14: (("final-view-check.py",),),
+}
+EVIDENCE_RE = re.compile(
+    r"(?m)^.*(?:[\w./-]+\.(?:rs|c|h|md):(?:\d+|[A-Za-z_]).*"
+    r"|(?:Ch\d+\.\d+|§\d+\.\d+).{6,})$"
+)
+CE_IDS = tuple(f"CE-0{i}" for i in range(1, 9))
+CE_LINE_RE = re.compile(
+    r"(?m)^\s*(CE-0[1-8]):\s*(PASS|FAIL)\s*\|\s*evidence:\s*(\S.{3,})$")
+CE_PATH_RE = re.compile(r"([\w./-]+\.(?:rs|c|h)):([A-Za-z_][A-Za-z0-9_]*)")
+CE_CMD_PREFIXES = ("python3 ", "bash ", "cargo ", "rg ", "git ", "./")
+CE_CMD_RE = re.compile(
+    r"(code-excellence-check\.py|cargo\s+(?:test|clippy))")
+SEAM_CATS = ("跨章重复定义", "术语漂移", "章间过渡", "指针落空", "摘要↔原文不一致")
+SEAM_FINDING_RE = re.compile(
+    r"(?m)^\s*(?:" + "|".join(SEAM_CATS) + r")\s*\|\s*"
+    r"(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(\S.{5,})$")
+SEAM_JUST_RE = re.compile(r"(?m)^\s*SEAM-JUSTIFICATION\s*[:：]\s*(.+)$")
+SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
+SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
+SEAM_ANCHOR_RE = re.compile(
+    r"[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
+
+
+def author_sign_ok(sign: str) -> bool:
+    """作者署名至少匹配 git 作者；自测用 WORKFLOW_SELF_TEST 显式豁免。"""
+    if os.environ.get("WORKFLOW_SELF_TEST") == "1":
+        return bool(sign.strip())
+    if not sign.strip():
+        return False
+    for key in ("user.name", "user.email"):
+        got = subprocess.run(["git", "config", key], cwd=ROOT,
+                             capture_output=True, text=True).stdout.strip()
+        if got and sign.strip() in (got, got.split("@")[0]):
+            return True
+    return False
+
+
+def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int) -> bool:
+    """证据必须命中本轮台账/代码引用，而不是任意构造的 ID 或自建文件。"""
+    if proxy == "path_symbol":
+        refs = {r.get("code_path", "") for r in table_rows(db, "doc_code_ref")
+                if r.get("doc_id") == doc_id and r.get("step") == str(step)}
+        for m in CE_PATH_RE.finditer(blob):
+            raw = m.group(1)
+            if raw in refs:
+                return True
+            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+            if str(p) in refs or str(p.resolve()) in refs:
+                return True
+        return False
+    if proxy == "root_cause":
+        ids = set(re.findall(
+            r"(?:FINDING|ROOT-CAUSE|根因)\s*[:：]\s*([A-Z][A-Z0-9-]{2,})", blob))
+        known = {r.get("finding_id", "") for r in table_rows(db, "finding")
+                 if r.get("doc_id") == doc_id and r.get("status") != "historical"}
+        return bool(ids & known)
+    if proxy == "overturned_decision":
+        ids = set(re.findall(r"\bD-\d{3,}\b", blob))
+        known = {r.get("decision_id", "") for r in table_rows(db, "decision")}
+        return bool(ids & known)
+    return False
+
+
+def ledger_counts(db: Path, doc_id: str) -> tuple[int, int, int]:
+    nf = sum(1 for r in table_rows(db, "finding") if r.get("doc_id") == doc_id)
+    nr = sum(1 for r in table_rows(db, "doc_code_ref") if r.get("doc_id") == doc_id)
+    nd = len(table_rows(db, "decision"))
+    return nf, nr, nd
+
+
+def q(path: Path | str) -> str:
+    return str(path).replace("'", "''")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def sha_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def table_rows(db: Path, table: str) -> list[dict[str, str]]:
+    p = db / f"{table}.csv"
+    if not p.is_file():
+        return []
+    con = duckdb.connect()
+    cur = con.execute(f"SELECT * FROM read_csv('{q(p)}', all_varchar=true, header=true)")
+    cols = [d[0] for d in cur.description]
+    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    con.close()
+    return rows
+
+
+def ledger_update(db: Path, table: str, where: dict, sets: dict) -> int:
+    cmd = [sys.executable, str(LEDGER), "--db", str(db), "update", "--table", table,
+           "--where", json.dumps(where, ensure_ascii=False),
+           "--set", json.dumps(sets, ensure_ascii=False)]
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode
+
+
+def ledger_append(db: Path, table: str, row: dict) -> int:
+    cmd = [sys.executable, str(LEDGER), "--db", str(db), "append", "--table", table,
+           "--row", json.dumps(row, ensure_ascii=False)]
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode
+
+
+def ledger_check(db: Path) -> int:
+    res = subprocess.run([sys.executable, str(LEDGER), "--db", str(db), "check"],
+                         cwd=ROOT, capture_output=True, text=True)
+    if res.returncode != 0 and res.stderr.strip():
+        print(res.stderr.strip(), file=sys.stderr)
+    return res.returncode
+
+
+def affected(db: Path, code_path: str | None, doc: str | None, step: int | None) -> dict:
+    cmd = [sys.executable, str(LEDGER), "--db", str(db), "affected"]
+    if code_path:
+        cmd += ["--code-path", code_path]
+    else:
+        cmd += ["--doc", str(doc), "--step", str(step)]
+    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"workflow-run: affected 失败：{out.stderr.strip()}")
+    return json.loads(out.stdout)
+
+
+def safe_int(v, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def doc_identity(args, db: Path | None = None) -> tuple[str, str, str]:
+    p = Path(args.doc)
+    stage = args.stage or (p.parent.name if p.parent.name not in ("", ".") else "")
+    doc = args.doc_name or p.stem
+    doc_id = f"{stage}/{doc}" if stage else doc
+    if db is not None and not stage:
+        cand = {r["doc_id"] for r in table_rows(db, "doc_step") if r.get("doc") == doc}
+        if len(cand) == 1:
+            doc_id = cand.pop()
+            stage = doc_id.split("/", 1)[0] if "/" in doc_id else ""
+    return stage, doc, doc_id
+
+
+def row_for(rows: list[dict], doc_id: str, step: int) -> dict | None:
+    for r in rows:
+        if r.get("doc_id") == doc_id and safe_int(r.get("step")) == step:
+            return r
+    return None
+
+
+def upstream_steps(db: Path, doc_id: str, step: int) -> set[int]:
+    out: set[int] = set()
+    for r in table_rows(db, "step_dep"):
+        if r.get("doc_id") in (doc_id, "*") and safe_int(r.get("downstream_step")) == step:
+            out.add(safe_int(r["upstream_step"]))
+    return out
+
+
+def run_dir(args, doc_id: str, step: int) -> Path:
+    return Path(args.runs) / doc_id.replace("/", "__") / f"step-{step:02d}"
+
+
+def checklist_path(args, doc_id: str, step: int) -> Path:
+    return run_dir(args, doc_id, step) / "checklist.md"
+
+
+def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
+                 report_path: str = "", report_sha: str = "", doc_sha: str = "") -> None:
+    ts = now()
+    row = {
+        "review_id": f"STEP-{doc_id}-{step:02d}-{kind}-{ts}".replace("/", "_"),
+        "doc_id": doc_id, "edition": "workflow-v4", "round": str(step),
+        "review_type": f"step-{kind}", "unit_ids": "", "reviewer": "workflow-run",
+        "target_commit": "", "doc_sha": doc_sha, "report_path": report_path,
+        "report_sha": report_sha, "status": status, "seq": str(step), "unit_sha": "",
+    }
+    ledger_append(db, "review_event", row)
+
+
+def validate_checklist(path: Path) -> tuple[list[str], list[str]]:
+    if not path.is_file():
+        return [f"缺 checklist：{path}"], []
+    items = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
+             if ln.strip().startswith("- [")]
+    if not items:
+        return [f"{path} 没有 checklist 项"], []
+    errs: list[str] = []
+    evidences: list[str] = []
+    for line in items:
+        parts = [x.strip() for x in line.split("|")]
+        fields: dict[str, str] = {}
+        for part in parts[1:]:
+            for name in ("结论", "证据", "位置"):
+                if part.startswith(name + "：") or part.startswith(name + ":"):
+                    sep = "：" if "：" in part else ":"
+                    fields[name] = part.split(sep, 1)[1].strip()
+        missing = [n for n in ("结论", "证据", "位置") if not fields.get(n)]
+        if missing:
+            errs.append(f"{line[:24]}… 缺 {'/'.join(missing)}")
+        elif fields["证据"]:
+            evidences.append(fields["证据"])
+    return errs, evidences
+
+
+def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120) -> list[str]:
+    errs: list[str] = []
+    cmds = [e for e in evidences if e.startswith(("python3 ", "bash ", "cargo ", "rg ", "git ", "./"))]
+    if not cmds:
+        return ["--replay 要求至少一条以 python3/bash/cargo/rg/git/./ 开头的证据命令"]
+    for c in cmds:
+        if "#" in c or "--self-test" in c:
+            errs.append(f"证据命令含注释或 --self-test，拒绝重放：{c[:80]}")
+            continue
+        run_cwd = cwd / "os" if c.startswith("cargo ") and (cwd / "os").is_dir() else cwd
+        res = subprocess.run(["bash", "-c", c], cwd=run_cwd, capture_output=True, text=True,
+                             timeout=timeout)
+        if res.returncode != 0:
+            errs.append(f"证据命令 exit={res.returncode}：{c[:80]}")
+    return errs
+
+
+def check_required_evidence(step: int, evidences: list[str],
+                            artifact: Path | None = None) -> list[str]:
+    """checklist 证据必须覆盖本步 Gate 命令，且命令指向当前产物。"""
+    errs: list[str] = []
+    bad = [e for e in evidences if "#" in e or "--self-test" in e]
+    if bad:
+        errs.append("证据命令不得含 `#` 注释或 `--self-test`：" + "；".join(bad[:3]))
+    toks: list[list[str]] = []
+    for e in evidences:
+        try:
+            parts = shlex.split(e)
+        except ValueError:
+            continue
+        toks.append(parts)
+    for spec in REQUIRED_EVIDENCE.get(step, ()):
+        if not any(all(any(p == t or p.endswith("/" + t) for p in parts) for t in spec)
+                   for parts in toks):
+            errs.append("checklist 证据缺本步 Gate 命令：" + " ".join(spec))
+    if artifact is not None and step != 5:
+        if not any(str(artifact) in e or artifact.name in e for e in evidences):
+            errs.append(f"证据命令未指向当前产物：{artifact}")
+    return errs
+
+
+def must_report_checks(scope: str) -> list[tuple[str, str]]:
+    """读取 must-items.tsv 的 report 类 check（正则是唯一真源）。"""
+    if not MUST_ITEMS.is_file():
+        return []
+    lines = MUST_ITEMS.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return []
+    header = lines[0].split("\t")
+    out: list[tuple[str, str]] = []
+    for line in lines[1:]:
+        vals = line.split("\t")
+        row = dict(zip(header, vals))
+        if row.get("check_kind") == "report" and row.get("scope") == scope:
+            out.append((row.get("item_id", ""), row.get("check", "")))
+    return out
+
+
+def must_rows() -> list[dict[str, str]]:
+    if not MUST_ITEMS.is_file():
+        return []
+    lines = MUST_ITEMS.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return []
+    header = lines[0].split("\t")
+    return [dict(zip(header, ln.split("\t"))) for ln in lines[1:] if ln.strip()]
+
+
+def run_must_cmd_checks(step: int, artifact: Path | None) -> list[str]:
+    """执行 must-items.tsv 中本步的 cmd 行（{artifact} 用当前产物替换）。"""
+    errs: list[str] = []
+    for row in must_rows():
+        if row.get("check_kind") != "cmd":
+            continue
+        scope = row.get("scope", "")
+        if scope not in ("all", f"step{step}"):
+            continue
+        cmd = row.get("check", "")
+        if "{artifact}" in cmd:
+            if artifact is None:
+                errs.append(f"{row.get('item_id')}: 缺 artifact")
+                continue
+            cmd = cmd.replace("{artifact}", shlex.quote(str(artifact)))
+        res = subprocess.run(["bash", "-c", cmd], cwd=ROOT,
+                             capture_output=True, text=True)
+        if res.returncode != 0:
+            errs.append(f"{row.get('item_id')}: exit={res.returncode} cmd={cmd[:100]}")
+    return errs
+
+
+def evidence_ok(text: str, allowed: set[str] | None = None) -> bool:
+    """证据必须是冻结清单内的 path:symbol，或可被 replay 的 Gate 命令。"""
+    ev = text.strip().strip("`")
+    m = CE_PATH_RE.search(ev)
+    if m:
+        raw, sym = m.group(1), m.group(2)
+        p = Path(raw)
+        if not p.is_absolute():
+            p = ROOT / p
+        if p.is_file() and re.search(rf"\b{re.escape(sym)}\b",
+                                     p.read_text(encoding="utf-8", errors="replace")):
+            if allowed is None or raw in allowed or str(p.resolve()) in allowed:
+                return True
+    if (ev.startswith(CE_CMD_PREFIXES) and "#" not in ev
+            and "--self-test" not in ev and CE_CMD_RE.search(ev)):
+        return True
+    return False
+
+
+def ce_evidence_commands(text: str) -> list[str]:
+    out: list[str] = []
+    for m in CE_LINE_RE.finditer(text):
+        ev = m.group(3).strip().strip("`")
+        if (ev.startswith(CE_CMD_PREFIXES) and "#" not in ev
+                and "--self-test" not in ev and CE_CMD_RE.search(ev)):
+            out.append(ev)
+    return out
+
+
+def header_count(text: str, key: str) -> int:
+    return len(re.findall(rf"(?mi)^\s*{key}\s*[:：]", text))
+
+
+def check_reports(step: int, reports: Path, artifact: Path | None = None) -> list[str]:
+    """校验本步报告集合、头、HARD=0、最小内容与 sha 绑定（防橡皮图章）。"""
+    if not reports.is_dir():
+        return [f"报告目录不存在：{reports}"]
+    if step in OUTLINE_STEPS:
+        roles = ROLE_OUTLINE
+        sha_key = "INPUT-SHA256"
+    elif step == 6:
+        roles = ("design-review",)
+        sha_key = "CODE-SHA256"
+    elif step == 10:
+        roles = ROLE6 + ("ch5-test-claims",)
+        sha_key = "INPUT-SHA256"
+    elif step == 14:
+        roles = ROLE6
+        sha_key = "DOC-SHA256"
+    else:
+        roles = ROLE6
+        sha_key = "INPUT-SHA256"
+    want_sha = ""
+    if step == 14 and artifact is not None and artifact.is_file():
+        want_sha = sha_file(artifact)
+    elif step == 6 and artifact is not None and artifact.is_file():
+        try:
+            want_sha = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
+        except json.JSONDecodeError:
+            want_sha = ""
+    elif step in OUTLINE_STEPS and artifact is not None and artifact.is_file():
+        want_sha = sha_file(artifact)
+    elif step in REPORT_STEPS and artifact is not None and artifact.is_file():
+        want_sha = sha_file(artifact)
+    errs: list[str] = []
+    allowed: set[str] | None = None
+    if step == 6 and artifact is not None and artifact.is_file():
+        try:
+            data = json.loads(artifact.read_text(encoding="utf-8"))
+            allowed = set()
+            for f in data.get("files", []):
+                raw = str(f.get("path", ""))
+                if raw:
+                    allowed.add(raw)
+                    allowed.add(str((ROOT / raw).resolve()) if not Path(raw).is_absolute()
+                                else str(Path(raw).resolve()))
+        except (json.JSONDecodeError, OSError):
+            allowed = None
+    for role in roles:
+        p = reports / f"{role}.md"
+        if not p.is_file():
+            errs.append(f"缺报告：{role}.md")
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        uniq = ["HARD-REJECTIONS", "VERDICT", "REVIEWER-MODEL", "ISOLATION", sha_key]
+        if step == 14:
+            uniq.append("SCOPE")
+        if step == 6:
+            uniq += ["DESIGN-VERDICT", "MUST-ITEMS"]
+        for key in uniq:
+            if header_count(text, key) > 1:
+                errs.append(f"{role}.md 头字段 {key} 重复（不接受覆盖）")
+        if sha_key not in text:
+            errs.append(f"{role}.md 缺 {sha_key}")
+        elif want_sha and not re.search(rf"{sha_key}\s*[:：]\s*{re.escape(want_sha)}", text):
+            errs.append(f"{role}.md {sha_key} 与当前正文 sha 不符")
+        if not re.search(r"HARD-REJECTIONS?\s*[:：]\s*0\b", text):
+            errs.append(f"{role}.md 缺 HARD-REJECTIONS: 0")
+        if role == "reader-b":
+            if not re.search(r"VERDICT\s*[:：]\s*PASS", text):
+                errs.append("reader-b.md VERDICT 不是 PASS")
+        elif role in ("instructional-outline", "editor-outline"):
+            if not re.search(r"STRUCTURE-VERDICT\s*[:：]\s*SOUND", text):
+                errs.append(f"{role}.md STRUCTURE-VERDICT 不是 SOUND")
+        elif role == "design-review":
+            if not re.search(r"DESIGN-VERDICT\s*[:：]\s*SOUND", text):
+                errs.append("design-review.md DESIGN-VERDICT 不是 SOUND")
+            if not re.search(r"MUST-ITEMS\s*[:：]\s*8/8", text):
+                errs.append("design-review.md MUST-ITEMS 不是 8/8")
+        elif not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|READY|SOUND)", text):
+            errs.append(f"{role}.md VERDICT 不合格")
+        if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
+            errs.append(f"{role}.md 缺 SCOPE: SEAM-ONLY（整篇只查衔接）")
+        if step == 14 and re.search(r"(?m)^INPUT-SHA256\s*[:：]", text):
+            errs.append(f"{role}.md 第 14 步不得用章级 INPUT-SHA256 头（须用 DOC-SHA256）")
+        if role == "g18":
+            for token in ("REVIEWER-MODEL", "ISOLATION"):
+                if token not in text:
+                    errs.append(f"g18.md 缺 {token}（防同模型盖章）")
+        else:
+            for token in ("REVIEWER-MODEL", "ISOLATION"):
+                if token not in text:
+                    errs.append(f"{role}.md 缺 {token}（独立性字段）")
+        if (re.search(r"ISOLATION\s*[:：]\s*(same-context|manual-fallback)", text)
+                and not re.search(r"AUTHOR-SIGN\s*[:：]", text)
+                and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+            errs.append(f"{role}.md same-context/manual-fallback 且 HARD=0 无 AUTHOR-SIGN")
+        am = re.search(r"AUTHOR-SIGN\s*[:：]\s*(\S+)", text)
+        if am and not author_sign_ok(am.group(1)):
+            errs.append(f"{role}.md AUTHOR-SIGN 与 git 作者不符")
+        if len(text) < 300 or not re.search(r"(?m)^##\s+|NO-FINDINGS\s*[:：]", text):
+            errs.append(f"{role}.md 内容过短或无 `##`/NO-FINDINGS（疑似只写头）")
+        if not EVIDENCE_RE.search(text):
+            errs.append(f"{role}.md 缺带位置的证据（ChN.M/§N.M/path:line/CE-xx）")
+        if step == 6:
+            matches = list(CE_LINE_RE.finditer(text))
+            found = {m.group(1): (m.group(2), m.group(3)) for m in matches}
+            if len(matches) != len(found):
+                errs.append("design-review.md 有重复 CE 行（同一 CE 只能出现一次）")
+            any_fail = any(m.group(2) == "FAIL" for m in matches)
+            for cid in CE_IDS:
+                if cid not in found:
+                    errs.append(f"design-review.md 缺 {cid}: PASS|FAIL | evidence: ... 行")
+                elif not evidence_ok(found[cid][1], allowed):
+                    errs.append(f"{cid} 的证据不可复核（须冻结清单内的 path:symbol 或 Gate 命令）")
+            if any_fail:
+                if re.search(r"HARD-REJECTIONS?\s*[:：]\s*0\b", text):
+                    errs.append("design-review.md 有 CE FAIL 却写 HARD-REJECTIONS: 0")
+                if re.search(r"DESIGN-VERDICT\s*[:：]\s*SOUND", text):
+                    errs.append("design-review.md 有 CE FAIL 却写 DESIGN-VERDICT: SOUND")
+                if re.search(r"MUST-ITEMS\s*[:：]\s*8/8", text):
+                    errs.append("design-review.md 有 CE FAIL 却写 MUST-ITEMS: 8/8")
+            for item, rx in must_report_checks("step6"):
+                if not re.search(rx, text):
+                    errs.append(f"design-review.md 缺 {item} 行（须 `{item}: PASS|FAIL | evidence: ...`）")
+        if step == 14:
+            no_find = re.search(r"(?m)^\s*SEAM-FINDINGS\s*[:：]\s*0\b", text)
+            if no_find:
+                j = SEAM_JUST_RE.search(text)
+                if not j:
+                    errs.append(f"{role}.md 写 SEAM-FINDINGS: 0 但缺 SEAM-JUSTIFICATION")
+                else:
+                    jt = j.group(1)
+                    ch = set(re.findall(r"(Ch\d+\.\d+|§\d+\.\d+)", jt))
+                    residual = re.sub(r"(Ch\d+\.\d+|§\d+\.\d+|[^\w\u4e00-\u9fff]+)", "", jt)
+                    if len(ch) < 2 or len(residual) < 6:
+                        errs.append(f"{role}.md SEAM-JUSTIFICATION 缺两章坐标或实质理由")
+                    elif SEAM_TEMPLATE_RE.search(jt) or not SEAM_DETAIL_RE.search(jt):
+                        errs.append(f"{role}.md SEAM-JUSTIFICATION 是模板句，未指出具体衔接点")
+                    elif not SEAM_ANCHOR_RE.search(jt):
+                        errs.append(f"{role}.md SEAM-JUSTIFICATION 缺具体锚点或术语引用")
+            else:
+                for m in SEAM_FINDING_RE.finditer(text):
+                    if not evidence_ok(m.group(1)):
+                        errs.append(f"{role}.md 接缝发现证据不可复核：{m.group(1)[:40]}")
+                if not SEAM_FINDING_RE.search(text):
+                    errs.append(f"{role}.md 缺五类接缝发现行（类别 | ChN.M | ChM.K | 证据）")
+    return errs
+
+
+def cmd_start(args) -> int:
+    db = Path(args.db)
+    stage, doc, doc_id = doc_identity(args, db)
+    step = args.step
+    rows = table_rows(db, "doc_step")
+    cur = row_for(rows, doc_id, step)
+    if cur and cur.get("status") == "frozen" and not args.reopen:
+        print(f"⛔ {doc_id} step {step} 已 frozen；确要重开用 --reopen --reason", file=sys.stderr)
+        return 2
+    if args.reopen and not args.reason.strip():
+        print("⛔ --reopen 必须带 --reason（留痕）", file=sys.stderr)
+        return 2
+    if args.skip_gates and not args.reason.strip():
+        print("⛔ --skip-gates 必须带 --reason（审计）", file=sys.stderr)
+        return 2
+    if args.skip_gates and not getattr(args, "author_sign", "").strip():
+        print("⛔ --skip-gates 必须带 --author-sign（作者署名，不得匿名关闸）",
+              file=sys.stderr)
+        return 2
+    if args.skip_gates and not author_sign_ok(args.author_sign):
+        print("⛔ --author-sign 与 git 作者不符；不得代签关闸", file=sys.stderr)
+        return 2
+    if args.d00:
+        if not args.reason.strip():
+            print("⛔ --d00 必须带 --reason（作者显式声明）", file=sys.stderr)
+            return 2
+        if not doc.startswith("00"):
+            print("⛔ --d00 只用于 00- 概览篇", file=sys.stderr)
+            return 2
+    # R-4：14 步线性顺序；step N 的 N-1 必须已冻结
+    if step > 1:
+        prev = row_for(rows, doc_id, step - 1)
+        if not prev or prev.get("status") != "frozen":
+            print(f"⛔ 上一步未冻结：step {step - 1}（{doc_id}）；14 步不允许跳步",
+                  file=sys.stderr)
+            return 2
+    # R-4：另一篇没有 14/14 frozen 时不得开新篇
+    if not getattr(args, "allow_parallel", False) and not args.d00:
+        others = {r["doc_id"] for r in rows if r.get("doc_id") != doc_id}
+        for od in sorted(others):
+            frozen = {safe_int(r["step"]) for r in rows
+                      if r.get("doc_id") == od and r.get("status") == "frozen"}
+            if len(frozen) < 14:
+                print(f"⛔ 另一篇未完成：{od}（frozen {len(frozen)}/14）；"
+                      f"一篇未完成不开下一篇", file=sys.stderr)
+                return 2
+    for up in sorted(upstream_steps(db, doc_id, step)):
+        r = row_for(rows, doc_id, up)
+        if not r or r.get("status") != "frozen":
+            print(f"⛔ 上游未冻结：step {up}（{doc_id}）", file=sys.stderr)
+            return 2
+    # R-22：step 7 起代码必须已冻结且指纹未变
+    if step >= 7 and not args.skip_gates:
+        refs = {r["code_path"] for r in table_rows(db, "doc_code_ref") if r.get("doc_id") == doc_id}
+        code_rows = [r for r in table_rows(db, "code_file")
+                     if r.get("doc_id") == doc_id or r.get("path") in refs]
+        if not code_rows:
+            print(f"⛔ 代码未冻结：先跑 freeze-code（step 6）", file=sys.stderr)
+            return 2
+        for r in code_rows:
+            p = Path(r["path"]) if Path(r["path"]).is_absolute() else ROOT / r["path"]
+            if not p.is_file():
+                print(f"⛔ 冻结代码文件不存在：{r['path']}", file=sys.stderr)
+                return 2
+            if r.get("sha") and r["sha"] != sha_file(p):
+                print(f"⛔ 代码在冻结后改变：{r['path']}；先 invalidate 再重新 freeze-code",
+                      file=sys.stderr)
+                return 2
+    if not str(args.expected_new_info).strip():
+        print("⛔ start 需要 --expected-new-info（事前声明）", file=sys.stderr)
+        return 2
+    proxies = [p for p in (args.new_info_proxy or []) if p]
+    if not proxies:
+        print("⛔ start 需要至少一条 --new-info-proxy（root_cause/path_symbol/overturned_decision）",
+              file=sys.stderr)
+        return 2
+    rd = run_dir(args, doc_id, step)
+    rd.mkdir(parents=True, exist_ok=True)
+    template = Path(args.checklists) / f"step-{step:02d}.md"
+    cp = rd / "checklist.md"
+    if not template.is_file():
+        print(f"⛔ 缺 checklist 模板：{template}", file=sys.stderr)
+        return 2
+    if not cp.exists() or args.reopen:
+        cp.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    # 重开：下游 stale
+    if args.reopen:
+        inv = affected(db, None, doc_id, step)
+        for s in inv.get("affected_steps", []):
+            if row_for(rows, doc_id, s):
+                ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(s)},
+                              {"status": "stale", "notes": f"reopened step {step}: {args.reason}"})
+    round_no = safe_int(cur.get("round") if cur else 0) + 1 if (cur or args.reopen) else 1
+    unit = STEP_TO_UNIT.get(step, "")
+    bf, br, bd = ledger_counts(db, doc_id)
+    fields = {
+        "unit": unit, "status": "in-progress", "frozen_at": "", "sha": "",
+        "artifact_path": "", "assertion_set_sha": "",
+        "expected_new_info": args.expected_new_info,
+        "new_info_proxy": ";".join(proxies), "new_info_hit": "",
+        "round": str(round_no),
+        "notes": (f"started {now()}; baseline_findings={bf}; "
+                  f"baseline_refs={br}; baseline_decisions={bd}"
+                  + (f"; reopen: {args.reason}" if args.reopen else "")),
+    }
+    if cur:
+        if ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)}, fields) != 0:
+            return 2
+    else:
+        row = {"doc_id": doc_id, "stage": stage, "doc": doc, "step": str(step), **fields}
+        if ledger_append(db, "doc_step", row) != 0:
+            return 2
+    task = TASK_FOR_STEP.get(step) or args.task
+    extras = EXTRA_TASKS.get(step, ())
+    briefs = BRIEFS_FOR_STEP.get(step, ())
+    cmd = [sys.executable, str(INJECT), "--layer", "all", "--manifest", "--out",
+           str(rd / "injection.json")]
+    if task:
+        cmd += ["--task", task]
+    for e in extras:
+        cmd += ["--extra", e]
+    for b in briefs:
+        cmd += ["--brief", b]
+    for t in args.trigger:
+        cmd += ["--trigger", t]
+    res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"⛔ 规则注入失败：{res.stderr.strip()}", file=sys.stderr)
+        return 2
+    emit = [sys.executable, str(INJECT), "--layer", args.layer]
+    if task:
+        emit += ["--task", task]
+    for e in extras:
+        emit += ["--extra", e]
+    for b in briefs:
+        emit += ["--brief", b]
+    for t in args.trigger:
+        emit += ["--trigger", t]
+    eres = subprocess.run(emit, cwd=ROOT, capture_output=True, text=True)
+    if eres.returncode != 0:
+        print(f"⛔ 规则正文注入失败：{eres.stderr.strip()}", file=sys.stderr)
+        return 2
+    (rd / "injection.md").write_text(eres.stdout, encoding="utf-8")
+    review_event(db, doc_id, step, "start", "in-progress",
+                 str(rd / "injection.json"), sha_file(rd / "injection.json"))
+    if args.skip_gates:
+        review_event(db, doc_id, step, "skip-gates",
+                     f"author={args.author_sign}", args.reason)
+    print(f"START {doc_id} step {step} — {STEP_NAMES.get(step, '')}（unit={unit}, round={round_no}）")
+    print(f"  checklist: {cp}")
+    print(f"  manifest:  {rd / 'injection.json'}")
+    print(f"  expected:  {args.expected_new_info}")
+    print(f"  proxies:   {';'.join(proxies)}")
+    return 0
+
+
+def _artifact(args) -> Path | None:
+    if not args.artifact:
+        return None
+    p = Path(args.artifact)
+    return p if p.is_absolute() else ROOT / p
+
+
+def cmd_complete(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    step = args.step
+    if args.skip_gates and not args.reason.strip():
+        print("⛔ --skip-gates 必须带 --reason（审计）", file=sys.stderr)
+        return 1
+    if args.skip_gates and not getattr(args, "author_sign", "").strip():
+        print("⛔ --skip-gates 必须带 --author-sign（作者署名，不得匿名关闸）",
+              file=sys.stderr)
+        return 1
+    if args.skip_gates and not author_sign_ok(args.author_sign):
+        print("⛔ --author-sign 与 git 作者不符；不得代签关闸", file=sys.stderr)
+        return 1
+    rows = table_rows(db, "doc_step")
+    cur = row_for(rows, doc_id, step)
+    if not cur or cur.get("status") != "in-progress":
+        print(f"⛔ {doc_id} step {step} 不是 in-progress", file=sys.stderr)
+        return 2
+    cp = checklist_path(args, doc_id, step)
+    errs, evidences = validate_checklist(cp)
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        return 1
+    if args.skip_gates:
+        review_event(db, doc_id, step, "skip-gates",
+                     f"author={args.author_sign}", args.reason)
+    artifact = _artifact(args)
+    if not args.skip_gates:
+        errs = check_required_evidence(step, evidences, artifact)
+        if errs:
+            for e in errs:
+                print(f"[FAIL] {e}", file=sys.stderr)
+            return 1
+    if args.replay or not args.skip_gates:
+        errs = replay_evidence(evidences, ROOT)
+        if errs:
+            for e in errs:
+                print(f"[FAIL] {e}", file=sys.stderr)
+            return 1
+    if not args.skip_gates:
+        if artifact is None:
+            print("⛔ complete 需要 --artifact（产物路径）", file=sys.stderr)
+            return 1
+        if step in REPORT_STEPS and not args.reports:
+            print(f"⛔ step {step} 需要 --reports（本步审查报告目录）", file=sys.stderr)
+            return 1
+        if not artifact.is_file():
+            print(f"⛔ 产物不存在：{artifact}", file=sys.stderr)
+            return 1
+        if step == 6 and artifact.name != "code-freeze.json":
+            print("⛔ step 6 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
+                  file=sys.stderr)
+            return 1
+        cerrs = run_must_cmd_checks(step, artifact)
+        if cerrs:
+            for e in cerrs:
+                print(f"[FAIL] must-items cmd: {e}", file=sys.stderr)
+            return 1
+    for f in table_rows(db, "finding"):
+        if (f.get("doc_id") == doc_id and safe_int(f.get("step")) == step
+                and f.get("status") == "deferred-unapproved"):
+            print(f"⛔ 未批准延期：{f.get('finding_id')}；不得冻结", file=sys.stderr)
+            return 1
+        if (f.get("doc_id") == doc_id and f.get("status") == "open"
+                and f.get("severity") == "P0"):
+            print(f"⛔ 仍有 open P0：{f.get('finding_id')}；不得冻结", file=sys.stderr)
+            return 1
+    if args.new_info_hit == "yes" and not str(cur.get("new_info_proxy", "")).strip():
+        print("⛔ new_info_hit=yes 必须事前登记至少一条 new_info_proxy", file=sys.stderr)
+        return 1
+    evidence_paths: list[Path] = []
+    if args.new_info_hit in ("yes", "partial") and not args.skip_gates:
+        m = re.search(r"baseline_findings=(\d+); baseline_refs=(\d+); "
+                      r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
+        if m:
+            bf, br, bd = (int(x) for x in m.groups())
+            cf, cr, cd = ledger_counts(db, doc_id)
+            if cf <= bf and cr <= br and cd <= bd:
+                print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
+                      "hit=yes/partial 不成立", file=sys.stderr)
+                return 1
+        for raw in (args.new_info_evidence or []):
+            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+            if not p.is_file() or not p.read_text(encoding="utf-8", errors="replace").strip():
+                print(f"⛔ new-info-evidence 不存在或为空：{raw}", file=sys.stderr)
+                return 1
+            evidence_paths.append(p)
+        if not evidence_paths:
+            print("⛔ new_info_hit=yes/partial 需要 --new-info-evidence（可复核产物）",
+                  file=sys.stderr)
+            return 1
+        blob = "\n".join(p.read_text(encoding="utf-8", errors="replace")
+                         for p in evidence_paths)
+        proxies = [x for x in str(cur.get("new_info_proxy", "")).split(";") if x]
+        if not any(proxy_ok(px, blob, db, doc_id, step) for px in proxies):
+            print("⛔ new-info-evidence 未命中已登记台账（finding/decision/path:symbol）",
+                  file=sys.stderr)
+            return 1
+    if args.new_info_hit == "no":
+        print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
+              file=sys.stderr)
+    if ledger_check(db) != 0:
+        print("⛔ 账本 check 未过，拒绝冻结", file=sys.stderr)
+        return 1
+    if artifact is not None:
+        if step in OUTLINE_STEPS and not args.skip_gates:
+            if subprocess.run([sys.executable, str(OUTLINE), str(artifact)],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ outline-contract-check 未过", file=sys.stderr)
+                return 1
+        if step == 10 and not args.skip_gates:
+            if subprocess.run([sys.executable, str(TESTCLAIM), "--doc", str(artifact),
+                               "--root", str(ROOT)], cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ test-claim-check 未过（Ch5 机械层）", file=sys.stderr)
+                return 1
+        if step == 12 and not args.skip_gates:
+            if subprocess.run([sys.executable, str(CH6), str(artifact), "--strict"],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ ch6-repro-check --strict 未过", file=sys.stderr)
+                return 1
+        if step == 6 and not args.skip_gates:
+            if subprocess.run([sys.executable, str(CODE_EXCELLENCE), "--freeze", str(artifact),
+                               "--strict"], cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ code-excellence-check --strict 未过（CE-01/03/04/07）",
+                      file=sys.stderr)
+                return 1
+            for cmd in (["bash", "tools/pattern-gate.sh"],
+                        ["bash", "tools/check-clippy-ratchet.sh"]):
+                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                    print(f"⛔ step 6 门未过：{cmd[1]}", file=sys.stderr)
+                    return 1
+        if step == 13 and not args.skip_gates:
+            for cmd in ([ "bash", "tools/doc-code-map.sh", "--check", str(artifact)],
+                        ["bash", "tools/anchor-resolve.sh", "--check", str(artifact)],
+                        [sys.executable, "tools/notes-link-check.py", str(artifact)]):
+                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                    print(f"⛔ step 13 门未过：{cmd[1]}", file=sys.stderr)
+                    return 1
+        if step in (4, 8, 10, 12) and not args.skip_gates:
+            gates = [
+                [sys.executable, str(TUTORIAL), str(artifact)],
+                ["bash", str(DOCSTYLE), "--diff-file", str(artifact)],
+                ["bash", str(DENSITY), "--components", str(artifact)],
+                [sys.executable, str(DOCCITE), str(artifact), "--root", str(ROOT)],
+            ]
+            for cmd in gates:
+                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                    print(f"⛔ step {step} 文档门未过：{cmd[1] if len(cmd) > 1 else cmd[0]}",
+                          file=sys.stderr)
+                    return 1
+        if step == 1 and not args.skip_gates:
+            if subprocess.run([sys.executable, str(SCOPE), str(artifact)],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ scope-check 未过", file=sys.stderr)
+                return 1
+        if step == 2 and not args.skip_gates:
+            if subprocess.run([sys.executable, str(ANCHORZERO), str(artifact)],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ anchor-zero-check 未过（fact 无锚点）", file=sys.stderr)
+                return 1
+    if args.reports:
+        manifest = Path(args.manifest) if args.manifest else (
+            run_dir(args, doc_id, step) / "injection.json")
+        if not manifest.is_file():
+            print(f"⛔ 缺注入 manifest：{manifest}", file=sys.stderr)
+            return 1
+        if subprocess.run([sys.executable, str(CITATION), "--report", args.reports,
+                           "--manifest", str(manifest)], cwd=ROOT).returncode != 0:
+            print("⛔ 引用作废扫描未过，拒绝冻结", file=sys.stderr)
+            return 1
+        if not args.skip_gates:
+            rerrs = check_reports(step, Path(args.reports), artifact)
+            if rerrs:
+                for e in rerrs:
+                    print(f"[FAIL] {e}", file=sys.stderr)
+                return 1
+            if step == 6:
+                dr = Path(args.reports) / "design-review.md"
+                if dr.is_file():
+                    cmds = ce_evidence_commands(
+                        dr.read_text(encoding="utf-8", errors="replace"))
+                    if cmds:
+                        eerrs = replay_evidence(cmds, ROOT, timeout=600)
+                        if eerrs:
+                            for e in eerrs:
+                                print(f"[FAIL] CE evidence: {e}", file=sys.stderr)
+                            return 1
+        if step == 14 and artifact is not None:
+            if subprocess.run([sys.executable, str(FINALVIEW), str(artifact),
+                               "--reports", args.reports], cwd=ROOT).returncode != 0:
+                print("⛔ final-view-check 未过（六份整篇报告）", file=sys.stderr)
+                return 1
+    sha = sha_file(artifact) if artifact and artifact.is_file() else ""
+    asha = ""
+    if artifact and artifact.is_file():
+        res = subprocess.run([sys.executable, str(ASSERTION), "--sha", str(artifact)],
+                             cwd=ROOT, capture_output=True, text=True)
+        if res.returncode == 0:
+            asha = res.stdout.strip()
+    final_status = "stopped" if args.new_info_hit == "no" else "frozen"
+    sets = {"status": final_status, "frozen_at": now(), "sha": sha,
+            "artifact_path": str(artifact) if artifact else "",
+            "assertion_set_sha": asha, "new_info_hit": args.new_info_hit,
+            "notes": f"{final_status} {now()}" + (
+                "; evidence=" + ",".join(str(p.relative_to(ROOT)) if p.is_absolute()
+                                         and ROOT in p.parents else str(p)
+                                         for p in evidence_paths)
+                if evidence_paths else "")}
+    if ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)}, sets) != 0:
+        return 1
+    review_event(db, doc_id, step, "complete", final_status,
+                 str(cp), sha_file(cp), sha)
+    label = "STOPPED" if final_status == "stopped" else "FROZEN"
+    print(f"{label} {doc_id} step {step} — {STEP_NAMES.get(step, '')} "
+          f"(unit={cur.get('unit','')}, hit={args.new_info_hit}, sha={sha[:12] or '-'})")
+    return 0
+
+
+def cmd_status(args) -> int:
+    db = Path(args.db)
+    rows = table_rows(db, "doc_step")
+    if args.doc:
+        _, _, doc_id = doc_identity(args, db)
+        rows = [r for r in rows if r.get("doc_id") == doc_id]
+    print(f"{'doc_id':<42} {'step':>4} {'unit':<6} {'status':<12} {'hit':<8} {'round':>5} frozen_at")
+    for r in sorted(rows, key=lambda x: (x.get("doc_id", ""), safe_int(x.get("step")))):
+        print(f"{(r.get('doc_id') or ''):<42} {(r.get('step') or ''):>4} "
+              f"{(r.get('unit') or ''):<6} {(r.get('status') or ''):<12} "
+              f"{(r.get('new_info_hit') or ''):<8} {(r.get('round') or ''):>5} "
+              f"{(r.get('frozen_at') or '')}")
+    if args.doc:
+        _, _, doc_id = doc_identity(args, db)
+        ev = [r for r in table_rows(db, "review_event")
+              if r.get("doc_id") == doc_id and r.get("review_type") == "author-read"]
+        if ev:
+            print(f"AUTHOR-READ: {ev[-1].get('status','')}（{ev[-1].get('report_path','')}）")
+        else:
+            print("AUTHOR-READ: -")
+    return 0
+
+
+def cmd_next(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    rows = [r for r in table_rows(db, "doc_step") if r.get("doc_id") == doc_id]
+    frozen = {safe_int(r["step"]) for r in rows if r.get("status") == "frozen"}
+    for step in range(1, 15):
+        if step not in frozen:
+            print(step)
+            return 0
+    print("DONE")
+    return 0
+
+
+def cmd_invalidate(args) -> int:
+    db = Path(args.db)
+    if args.code_path:
+        result = affected(db, args.code_path, None, None)
+        pairs = [(x["doc_id"], safe_int(x["step"])) for x in result["affected"]]
+    else:
+        if not args.doc or args.step is None:
+            print("⛔ invalidate 需要 --code-path 或 --doc + --step", file=sys.stderr)
+            return 2
+        _, _, doc_id = doc_identity(args, db)
+        row = row_for(table_rows(db, "doc_step"), doc_id, args.step)
+        if row and row.get("artifact_path") and row.get("assertion_set_sha"):
+            p = Path(row["artifact_path"])
+            if p.is_file():
+                cur = subprocess.run([sys.executable, str(ASSERTION), "--sha", str(p)],
+                                     cwd=ROOT, capture_output=True, text=True)
+                if cur.returncode == 0 and cur.stdout.strip() == row["assertion_set_sha"]:
+                    print(f"POLISH-ONLY {doc_id} step {args.step}: 断言集合未变，不失效")
+                    return 0
+        result = affected(db, None, doc_id, args.step)
+        pairs = [(doc_id, args.step)]
+        pairs += [(doc_id, s) for s in result["affected_steps"]]
+    ts = now()
+    for doc_id, step in sorted(set(pairs)):
+        row = row_for(table_rows(db, "doc_step"), doc_id, step)
+        if row and row.get("status") in ("frozen", "in-progress"):
+            ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)},
+                          {"status": "stale", "notes": f"invalidated {ts}"})
+    if args.code_path:
+        for r in table_rows(db, "code_file"):
+            if r.get("path") == args.code_path:
+                ledger_update(db, "code_file", {"path": args.code_path},
+                              {"sha": "", "frozen_at": ""})
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_freeze_code(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    paths: list[str] = list(args.code_file)
+    if args.related_code:
+        rf = Path(args.related_code)
+        if not rf.is_absolute():
+            rf = ROOT / rf
+        if not rf.is_file():
+            print(f"⛔ 缺 related-code 清单：{rf}", file=sys.stderr)
+            return 2
+        for line in rf.read_text(encoding="utf-8").splitlines():
+            s = line.split("#", 1)[0].strip()
+            if s:
+                paths.append(s)
+    if not paths:
+        print("⛔ freeze-code 需要 --code-file 或 --related-code", file=sys.stderr)
+        return 2
+    ts = now()
+    existing = {r["path"]: r for r in table_rows(db, "code_file")}
+    n = 0
+    frozen_files: list[dict[str, str]] = []
+    for raw in paths:
+        p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+        if not p.is_file():
+            print(f"⛔ 代码文件不存在：{raw}", file=sys.stderr)
+            return 2
+        sha = sha_file(p)
+        frozen_files.append({"path": raw, "sha": sha})
+        if raw in existing:
+            ledger_update(db, "code_file", {"path": raw},
+                          {"sha": sha, "frozen_at": ts, "test_frozen_at": ts})
+        else:
+            ledger_append(db, "code_file", {
+                "path": raw, "sha": sha, "frozen_at": ts, "test_frozen_at": ts,
+                "doc_id": doc_id, "step": "6"})
+        n += 1
+    frozen_files.sort(key=lambda x: x["path"])
+    agg = hashlib.sha256(
+        "\n".join(f"{x['path']}\t{x['sha']}" for x in frozen_files).encode("utf-8")
+    ).hexdigest()
+    rd = run_dir(args, doc_id, 6)
+    rd.mkdir(parents=True, exist_ok=True)
+    (rd / "code-freeze.json").write_text(json.dumps({
+        "doc_id": doc_id, "files": frozen_files, "aggregate_sha": agg,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"FREEZE-CODE {doc_id}: {n} files → {rd / 'code-freeze.json'}")
+    return 0
+
+
+def cmd_link_code(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    if not args.code_path:
+        print("⛔ link-code 需要 --code-path", file=sys.stderr)
+        return 2
+    p = Path(args.code_path) if Path(args.code_path).is_absolute() else ROOT / args.code_path
+    if not p.is_file():
+        print(f"⛔ 代码文件不存在：{args.code_path}", file=sys.stderr)
+        return 2
+    ledger_append(db, "doc_code_ref", {
+        "doc_id": doc_id, "step": str(args.step), "code_path": args.code_path,
+        "symbol": args.symbol or "", "relation": args.relation or "reads"})
+    print(f"LINK {doc_id} step {args.step} -> {args.code_path}:{args.symbol}")
+    return 0
+
+
+def cmd_finding(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    if not args.id:
+        print("⛔ finding 需要 --id", file=sys.stderr)
+        return 2
+    existing = [r for r in table_rows(db, "finding") if r.get("finding_id") == args.id]
+    row = {
+        "finding_id": args.id, "doc_id": doc_id, "step": str(args.step or ""),
+        "severity": args.severity, "rule": args.rule, "location": args.location,
+        "evidence": args.evidence, "status": args.status,
+        "decision_id": args.decision_id, "defer_until": args.defer_until,
+        "defer_consequence": args.defer_consequence,
+    }
+    if existing:
+        if ledger_update(db, "finding", {"finding_id": args.id}, row) != 0:
+            return 1
+    else:
+        if ledger_append(db, "finding", row) != 0:
+            return 1
+    print(f"FINDING {args.id} {args.status} {doc_id} step {args.step}")
+    return 0
+
+
+def cmd_author_read(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    if not author_sign_ok(getattr(args, "author_sign", "")):
+        print("⛔ author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
+        return 2
+    if args.result in ("pass", "veto") and not str(args.note).strip():
+        print("⛔ author-read pass/veto 必须带非空 --note（读者记录）", file=sys.stderr)
+        return 2
+    doc_path = ROOT / "rewrite-notes" / f"{doc_id}.md"
+    doc_sha = sha_file(doc_path) if doc_path.is_file() else ""
+    note = Path(args.note) if args.note else None
+    if note and not note.is_absolute():
+        note = ROOT / note
+    if note and not note.is_file():
+        print(f"⛔ note 不存在：{note}", file=sys.stderr)
+        return 2
+    if note and not note.read_text(encoding="utf-8", errors="replace").strip():
+        print(f"⛔ note 为空：{note}", file=sys.stderr)
+        return 2
+    note_sha = sha_file(note) if note else ""
+    ts = now()
+    ledger_append(db, "review_event", {
+        "review_id": f"AUTHOR-READ-{doc_id}-{ts}".replace("/", "_"),
+        "doc_id": doc_id, "edition": "workflow-v4", "round": "", "review_type": "author-read",
+        "unit_ids": "", "reviewer": f"author:{args.author_sign}", "target_commit": "",
+        "doc_sha": doc_sha,
+        "report_path": str(note or ""), "report_sha": note_sha,
+        "status": args.result.upper(), "seq": "post-14", "unit_sha": "",
+    })
+    if args.result == "veto":
+        ledger_append(db, "finding", {
+            "finding_id": f"AUTHOR-VETO-{doc_id}-{ts}".replace("/", "_"),
+            "doc_id": doc_id, "step": "", "severity": "P0", "rule": "author-read",
+            "location": "", "evidence": str(note or "author veto"), "status": "open",
+            "decision_id": "", "defer_until": "", "defer_consequence": "",
+        })
+    print(f"AUTHOR-READ {doc_id}: {args.result.upper()}"
+          + ("（已登记 open P0，不得出版）" if args.result == "veto" else ""))
+    return 0
+
+
+def cmd_dispatch(args) -> int:
+    p = Path(args.package)
+    if not p.is_file():
+        print(f"⛔ 缺输入包：{p}", file=sys.stderr)
+        return 2
+    try:
+        pkg = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        print(f"⛔ 输入包不是合法 JSON：{e}", file=sys.stderr)
+        return 2
+    required = ("position", "previous", "glossary", "decisions")
+    missing = [k for k in required if k not in pkg]
+    if missing:
+        print(f"⛔ 输入包缺四项必填：{', '.join(missing)}（无效派发）", file=sys.stderr)
+        return 2
+    print(f"# 派发：step {args.step} / role {args.role}")
+    print(f"本任务在全篇中的位置：{pkg['position']}")
+    print(f"前一单元结论：{pkg['previous']}")
+    print(f"相关术语表：{json.dumps(pkg['glossary'], ensure_ascii=False)}")
+    print(f"已裁决事项：{json.dumps(pkg['decisions'], ensure_ascii=False)}")
+    print("\n回报格式：id / location / severity / rule / evidence / one_line_fix；每条 ≤100 字。")
+    return 0
+
+
+def cmd_inject(args) -> int:
+    cmd = [sys.executable, str(INJECT), "--layer", args.layer]
+    if args.task:
+        cmd += ["--task", args.task]
+    for t in args.trigger:
+        cmd += ["--trigger", t]
+    for e in (args.extra or []):
+        cmd += ["--extra", e]
+    for b in (args.brief or []):
+        cmd += ["--brief", b]
+    if args.manifest:
+        cmd += ["--manifest", "--out", args.manifest]
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+
+def _ns(**kw):
+    base = dict(db=str(DEFAULT_DB), checklists=str(DEFAULT_CHECKLISTS), runs=str(DEFAULT_RUNS),
+                doc="", stage="", doc_name="", step=1, expected_new_info="x",
+                new_info_proxy=["root_cause"], reopen=False, reason="self-test",
+                allow_parallel=False, d00=False, layer="all", task="", trigger=[],
+                new_info_hit="yes", artifact="", reports="", manifest="",
+                new_info_evidence=[], author_sign="SELF-TEST",
+                code_path="", role="", package="", replay=False, skip_gates=False,
+                code_file=[], related_code="", symbol="", relation="reads", force=False)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def self_test() -> int:
+    os.environ["WORKFLOW_SELF_TEST"] = "1"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        db = root / "db"
+        ck = root / "checklists"
+        runs = root / "runs"
+        ck.mkdir(parents=True)
+        (root / "artifact.md").write_text("fixture artifact\n", encoding="utf-8")
+        (root / "code.rs").write_text("pub fn boot() {}\n", encoding="utf-8")
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(db), "init", "--force"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        for step in range(1, 15):
+            (ck / f"step-{step:02d}.md").write_text(
+                f"- [x] S{step:02d}-1 | 结论：ok | 证据：cmd | 位置：§{step}\n",
+                encoding="utf-8")
+        for step in range(1, 15):
+            args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-01",
+                       stage="tmp", step=step, expected_new_info="x", skip_gates=True)
+            if cmd_start(args) != 0:
+                print(f"SELF-TEST FAIL: start step {step}")
+                return 1
+            if step == 6:
+                if cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp",
+                                       code_file=[str(root / "code.rs")])) != 0:
+                    print("SELF-TEST FAIL: freeze-code")
+                    return 1
+            args.new_info_hit = "yes"
+            args.artifact = str(root / "artifact.md") if step != 3 else str(root / "artifact.md")
+            if cmd_complete(args) != 0:
+                print(f"SELF-TEST FAIL: complete step {step}")
+                return 1
+        rows = [r for r in table_rows(db, "doc_step") if r["doc_id"] == "tmp/fixture-01"]
+        if len(rows) != 14 or any(r["status"] != "frozen" for r in rows):
+            print("SELF-TEST FAIL: 14 步未全部 frozen")
+            return 1
+        inj14 = json.loads((runs / "tmp__fixture-01" / "step-14" / "injection.json")
+                           .read_text(encoding="utf-8"))
+        paths14 = [f["path"] for f in inj14.get("files", [])]
+        if any("/briefs/" in p and not p.endswith("seam-review.md") for p in paths14):
+            print(f"SELF-TEST FAIL: step14 仍注入章级 brief：{paths14}")
+            return 1
+        inj6 = json.loads((runs / "tmp__fixture-01" / "step-06" / "injection.json")
+                          .read_text(encoding="utf-8"))
+        paths6 = [f["path"] for f in inj6.get("files", [])]
+        for need in ("code-excellence.md", "test-audit.md", "design-review.md"):
+            if not any(p.endswith(need) for p in paths6):
+                print(f"SELF-TEST FAIL: step6 注入缺 {need}")
+                return 1
+        # status 不再崩
+        if cmd_status(_ns(db=str(db), doc="fixture-01", stage="tmp")) != 0:
+            print("SELF-TEST FAIL: status")
+            return 1
+        # 越序：fixture-02 step 2 无 step 1 不得 start
+        if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-02",
+                         stage="tmp", step=2, expected_new_info="x",
+                         new_info_proxy=["root_cause"], skip_gates=True)) == 0:
+            print("SELF-TEST FAIL: 越序 start 未拦截")
+            return 1
+        # 未批准延期：fixture-03 step 1 complete 拒绝
+        if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-03",
+                         stage="tmp", step=1, expected_new_info="x",
+                         new_info_proxy=["root_cause"], skip_gates=True)) != 0:
+            print("SELF-TEST FAIL: fixture-03 start")
+            return 1
+        ledger_append(db, "finding", {
+            "finding_id": "F-DEFER", "doc_id": "tmp/fixture-03", "step": "1",
+            "severity": "P1", "rule": "r", "location": "l", "evidence": "e",
+            "status": "deferred-unapproved", "decision_id": "",
+            "defer_until": "", "defer_consequence": "",
+        })
+        args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-03",
+                   stage="tmp", step=1, new_info_hit="yes",
+                   artifact=str(root / "artifact.md"), skip_gates=True)
+        if cmd_complete(args) == 0:
+            print("SELF-TEST FAIL: deferred-unapproved 仍被冻结")
+            return 1
+        # 失效传播：step 8 引用代码文件，改它只 stale 8/13/14
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(db), "append",
+                        "--table", "doc_code_ref",
+                        "--row", json.dumps({"doc_id": "tmp/fixture-01", "step": "8",
+                                             "code_path": str(root / "code.rs"),
+                                             "symbol": "boot", "relation": "reads"},
+                                            ensure_ascii=False)],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        if cmd_invalidate(_ns(db=str(db), code_path=str(root / "code.rs"))) != 0:
+            print("SELF-TEST FAIL: invalidate 失败")
+            return 1
+        rows = {safe_int(r["step"]): r["status"] for r in table_rows(db, "doc_step")
+                if r["doc_id"] == "tmp/fixture-01"}
+        if any(rows.get(s) != "stale" for s in (8, 13, 14)) or rows.get(7) != "frozen":
+            print(f"SELF-TEST FAIL: 失效传播越界/不足：{rows}")
+            return 1
+        # 纯润色：恢复 step 1，改 artifact 但不改断言集合 -> invalidate 不 stale
+        ledger_update(db, "doc_step", {"doc_id": "tmp/fixture-01", "step": "1"},
+                      {"status": "frozen"})
+        if cmd_invalidate(_ns(db=str(db), doc="fixture-01", stage="tmp", step=1)) != 0:
+            print("SELF-TEST FAIL: polish invalidate")
+            return 1
+        st = row_for(table_rows(db, "doc_step"), "tmp/fixture-01", 1)["status"]
+        if st != "frozen":
+            print(f"SELF-TEST FAIL: 纯润色被误判 stale（{st}）")
+            return 1
+        # 重开：step 4 重开 -> 下游 stale
+        if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-01",
+                         stage="tmp", step=4, expected_new_info="x",
+                         new_info_proxy=["root_cause"], skip_gates=True,
+                         allow_parallel=True, reopen=True, reason="test reopen")) != 0:
+            print("SELF-TEST FAIL: reopen")
+            return 1
+        if row_for(table_rows(db, "doc_step"), "tmp/fixture-01", 8)["status"] != "stale":
+            print("SELF-TEST FAIL: reopen 未 stale 下游")
+            return 1
+        # hit=no 写 STOPPED，且下一步不得 start
+        if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
+                         stage="tmp", step=1, expected_new_info="x",
+                         new_info_proxy=["root_cause"], skip_gates=True,
+                         allow_parallel=True)) != 0:
+            print("SELF-TEST FAIL: fixture-05 start")
+            return 1
+        if cmd_complete(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
+                            stage="tmp", step=1, new_info_hit="no",
+                            artifact=str(root / "artifact.md"), skip_gates=True)) != 0:
+            print("SELF-TEST FAIL: hit=no complete")
+            return 1
+        if row_for(table_rows(db, "doc_step"), "tmp/fixture-05", 1)["status"] != "stopped":
+            print("SELF-TEST FAIL: hit=no 未写 STOPPED")
+            return 1
+        if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
+                         stage="tmp", step=2, expected_new_info="x",
+                         new_info_proxy=["root_cause"], skip_gates=True,
+                         allow_parallel=True)) == 0:
+            print("SELF-TEST FAIL: STOPPED 后仍可 start 下一步")
+            return 1
+        # 非 skip 的 complete 端到端：真实 scope 产物 + 真实 Gate + 证据
+        ck_real = root / "ck-real"
+        ck_real.mkdir()
+        scope_ok = root / "scope-ok.md"
+        scope_ok.write_text(
+            "# scope\n\n"
+            "- **本篇主线**：从引导器交接到内核初始化。\n"
+            "- **rerank 来源**：`rewrite-notes/12-stage-input/doc_rerank_HY4.md`\n"
+            "- **纳入范围**：Ch1 与 Ch2。\n"
+            "- **排除范围**：不写调度与 IPC。\n"
+            "- **越界检查**：不把 Ch3 设计取舍拉进来。\n",
+            encoding="utf-8")
+        (ck_real / "step-01.md").write_text(
+            f"- [ ] S01-1 | 结论：ok | 证据：python3 tools/scope-check.py {scope_ok} | 位置：§1\n",
+            encoding="utf-8")
+        if cmd_start(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
+                         doc="fixture-06", stage="tmp", step=1,
+                         expected_new_info="x", new_info_proxy=["root_cause"],
+                         skip_gates=True, allow_parallel=True)) != 0:
+            print("SELF-TEST FAIL: fixture-06 start")
+            return 1
+        if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
+                            doc="fixture-06", stage="tmp", step=1, new_info_hit="no",
+                            artifact=str(scope_ok), skip_gates=False)) != 0:
+            print("SELF-TEST FAIL: 非 skip complete 端到端")
+            return 1
+        ev = root / "new-info.txt"
+        ev.write_text("FINDING: F-NOPE\n", encoding="utf-8")
+        if cmd_start(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
+                         doc="fixture-07", stage="tmp", step=1,
+                         expected_new_info="x", new_info_proxy=["root_cause"],
+                         skip_gates=True, allow_parallel=True)) != 0:
+            print("SELF-TEST FAIL: fixture-07 start")
+            return 1
+        if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
+                            doc="fixture-07", stage="tmp", step=1, new_info_hit="yes",
+                            artifact=str(scope_ok), new_info_evidence=[str(ev)],
+                            skip_gates=False)) == 0:
+            print("SELF-TEST FAIL: 本轮零新增台账仍接受 hit=yes")
+            return 1
+        # check_reports：合法六视角通过；HARD>0、缺位置证据、sha 不符被拦
+        doc14 = root / "doc14.md"
+        doc14.write_text("# doc14\n", encoding="utf-8")
+        rep14 = root / "rep14"
+        rep14.mkdir()
+        dsha = sha_file(doc14)
+        body14 = (f"DOC: doc14.md\nDOC-SHA256: {dsha}\nSCOPE: SEAM-ONLY\n"
+                  f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                  f"HARD-REJECTIONS: 0\nVERDICT: PASS\n## 衔接\n"
+                  f"SEAM-FINDINGS: 0\nSEAM-JUSTIFICATION: Ch1.1 → Ch2.1 的术语 `boot` 与指针已逐条对表。\n"
+                  + "证据段落。\n" * 80)
+        for role in ROLE6:
+            (rep14 / f"{role}.md").write_text(body14, encoding="utf-8")
+        if check_reports(14, rep14, doc14):
+            print("SELF-TEST FAIL: 合法整篇报告被判红")
+            return 1
+        (rep14 / "g18.md").write_text(
+            body14.replace("HARD-REJECTIONS: 0", "HARD-REJECTIONS: 1"), encoding="utf-8")
+        if not any("HARD-REJECTIONS" in e for e in check_reports(14, rep14, doc14)):
+            print("SELF-TEST FAIL: HARD>0 未被拦截")
+            return 1
+        (rep14 / "g18.md").write_text(
+            body14.replace("SEAM-JUSTIFICATION: Ch1.1 → Ch2.1 的术语 `boot` 与指针已逐条对表。",
+                           "SEAM-JUSTIFICATION: 未给位置。"), encoding="utf-8")
+        if not any("SEAM-JUSTIFICATION" in e for e in check_reports(14, rep14, doc14)):
+            print("SELF-TEST FAIL: 缺两章坐标/实质理由未被拦截")
+            return 1
+        # step6 design-review 头与 CODE-SHA
+        freeze = root / "freeze.json"
+        freeze.write_text(json.dumps({"aggregate_sha": "a" * 64, "files": [
+            {"path": "os/kernel/src/lib.rs", "sha": ""}]}), encoding="utf-8")
+        rep6 = root / "rep6"
+        rep6.mkdir()
+        body6 = (f"DOC: fixture\nCHAPTER: 6\nCODE-SHA256: {'a' * 64}\n"
+                 f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                 f"MUST-ITEMS: 8/8\nHARD-REJECTIONS: 0\n"
+                 f"DESIGN-VERDICT: SOUND\nVERDICT: PASS\n## CE\n"
+                 + "".join(f"CE-0{i}: PASS | evidence: os/kernel/src/lib.rs:boot\n"
+                           for i in range(1, 9))
+                 + "证据段落。\n" * 80)
+        (rep6 / "design-review.md").write_text(body6, encoding="utf-8")
+        if check_reports(6, rep6, freeze):
+            print("SELF-TEST FAIL: 合法 design-review 被判红")
+            return 1
+        stamp6 = body6.split("## CE")[0] + "## CE\nCE-01..08 均 PASS。\n" + "空话。\n" * 80
+        (rep6 / "design-review.md").write_text(stamp6, encoding="utf-8")
+        if not any("CE-01" in e and "缺" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: 无逐条 CE 的盖章报告未被拦截")
+            return 1
+        fake6 = body6.replace("os/kernel/src/lib.rs:boot", "rc=0")
+        (rep6 / "design-review.md").write_text(fake6, encoding="utf-8")
+        if not any("不可复核" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: rc=0 假证据未被拦截")
+            return 1
+        fail6 = body6.replace("CE-08: PASS", "CE-08: FAIL")
+        (rep6 / "design-review.md").write_text(fail6, encoding="utf-8")
+        if not any("CE FAIL" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: FAIL 与 HARD=0/SOUND 矛盾未被拦截")
+            return 1
+        fake_sym = body6.replace(":boot", ":totally_fake_zzz")
+        (rep6 / "design-review.md").write_text(fake_sym, encoding="utf-8")
+        if not any("不可复核" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: 伪造符号未被拦截")
+            return 1
+        dup6 = body6 + "\nCE-01: FAIL | evidence: os/kernel/src/lib.rs:boot\n"
+        (rep6 / "design-review.md").write_text(dup6, encoding="utf-8")
+        if not any("重复 CE" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: 重复 CE 行未被拦截")
+            return 1
+        dup_head = body6 + "\nHARD-REJECTIONS: 1\n"
+        (rep6 / "design-review.md").write_text(dup_head, encoding="utf-8")
+        if not any("重复" in e for e in check_reports(6, rep6, freeze)):
+            print("SELF-TEST FAIL: 重复头字段未被拦截")
+            return 1
+        (rep6 / "design-review.md").write_text(body6, encoding="utf-8")
+        if EVIDENCE_RE.search("CE-01\n") or EVIDENCE_RE.search("§1.1\n"):
+            print("SELF-TEST FAIL: 裸 CE/§ 被当作位置证据")
+            return 1
+        # step 14：只有 §1.1 空话的六份报告必须被拦
+        stamp14 = (f"DOC: doc14.md\nDOC-SHA256: {dsha}\nSCOPE: SEAM-ONLY\n"
+                   f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                   f"HARD-REJECTIONS: 0\nVERDICT: PASS\n## 总体\n§1.1 结构合理。\n"
+                   + "空话。\n" * 80)
+        for role in ROLE6:
+            (rep14 / f"{role}.md").write_text(stamp14, encoding="utf-8")
+        if not any("缺五类接缝发现行" in e for e in check_reports(14, rep14, doc14)):
+            print("SELF-TEST FAIL: 空话接缝报告未被拦截")
+            return 1
+        just14 = (f"DOC: doc14.md\nDOC-SHA256: {dsha}\nSCOPE: SEAM-ONLY\n"
+                  f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                  f"HARD-REJECTIONS: 0\nVERDICT: PASS\n## 衔接\n"
+                  f"SEAM-FINDINGS: 0\nSEAM-JUSTIFICATION: Ch1.1 / Ch2.1 无需改动，衔接自然。\n"
+                  + "空话。\n" * 80)
+        for role in ROLE6:
+            (rep14 / f"{role}.md").write_text(just14, encoding="utf-8")
+        if not any("模板句" in e for e in check_reports(14, rep14, doc14)):
+            print("SELF-TEST FAIL: 模板 SEAM-JUSTIFICATION 未被拦截")
+            return 1
+        badfind = (f"DOC: doc14.md\nDOC-SHA256: {dsha}\nSCOPE: SEAM-ONLY\n"
+                   f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                   f"HARD-REJECTIONS: 1\nVERDICT: FAIL\n## 衔接\n"
+                   f"SEAM-FINDINGS: 1\n"
+                   f"术语漂移 | Ch1.1 | Ch2.1 | 见正文中的相关讨论段落\n"
+                   + "空话。\n" * 80)
+        for role in ROLE6:
+            (rep14 / f"{role}.md").write_text(badfind, encoding="utf-8")
+        if not any("不可复核" in e for e in check_reports(14, rep14, doc14)):
+            print("SELF-TEST FAIL: 接缝假证据未被拦截")
+            return 1
+        for role in ROLE6:
+            (rep14 / f"{role}.md").write_text(body14, encoding="utf-8")
+        # 证据绑定：任意 cargo test 不能顶替 final-view-check
+        if not check_required_evidence(14, ["cargo test"]):
+            print("SELF-TEST FAIL: 任意命令顶替 Gate 未被拦")
+            return 1
+        if check_required_evidence(
+                14, [f"python3 tools/final-view-check.py {doc14} --reports {rep14}"], doc14):
+            print("SELF-TEST FAIL: 正确 Gate 证据被判红")
+            return 1
+        if not check_required_evidence(
+                1, ["rg --version # scope-check.py"], root / "artifact.md"):
+            print("SELF-TEST FAIL: 注释绕过证据未被拦")
+            return 1
+        if not check_required_evidence(
+                1, ["python3 tools/scope-check.py --self-test"], root / "artifact.md"):
+            print("SELF-TEST FAIL: --self-test 冒充证据未被拦")
+            return 1
+        if replay_evidence(["cargo --version"], ROOT):
+            print("SELF-TEST FAIL: cargo 证据未在 os/ 下执行")
+            return 1
+        # 真实 CLI 驱动：start/complete 不得依赖 _ns 的默认字段
+        cli_db = root / "cli-db"
+        cli_runs = root / "cli-runs"
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(cli_db),
+                        "init", "--force"], check=True, stdout=subprocess.DEVNULL)
+        env = os.environ.copy()
+        env["WORKFLOW_SELF_TEST"] = "1"
+        base = [sys.executable, str(ROOT / "tools/workflow-run.py"),
+                "--db", str(cli_db)]
+        common = ["--doc", "cli-fixture", "--stage", "tmp", "--skip-gates",
+                  "--reason", "self-test", "--author-sign", "SELF-TEST",
+                  "--checklists", str(ck), "--runs", str(cli_runs)]
+        r = subprocess.run(base + ["start", "--step", "1",
+                                   "--expected-new-info", "x",
+                                   "--new-info-proxy", "root_cause"] + common,
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"SELF-TEST FAIL: CLI start rc={r.returncode}: {r.stderr[-300:]}")
+            return 1
+        if not (cli_runs / "tmp__cli-fixture" / "step-01" / "injection.md").is_file():
+            print("SELF-TEST FAIL: CLI start 未落盘 injection.md")
+            return 1
+        r = subprocess.run(base + ["complete", "--step", "1",
+                                   "--new-info-hit", "yes",
+                                   "--artifact", str(root / "artifact.md")] + common,
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"SELF-TEST FAIL: CLI complete rc={r.returncode}: {r.stderr[-300:]}")
+            return 1
+    print("SELF-TEST OK workflow-run")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Workflow v4 14 步编排器")
+    ap.add_argument("--db", default=str(DEFAULT_DB))
+    ap.add_argument("--self-test", action="store_true")
+    sub = ap.add_subparsers(dest="cmd")
+
+    def doc_args(p):
+        for k in ("doc", "stage", "doc-name"):
+            p.add_argument(f"--{k}", default="")
+
+    p = sub.add_parser("start"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--expected-new-info", required=True)
+    p.add_argument("--new-info-proxy", action="append", default=[],
+                   choices=["root_cause", "path_symbol", "overturned_decision"])
+    p.add_argument("--task", default="")
+    p.add_argument("--trigger", action="append", default=[])
+    p.add_argument("--layer", default="all", choices=["L0", "L1", "L2", "all"])
+    p.add_argument("--checklists", default=str(DEFAULT_CHECKLISTS))
+    p.add_argument("--runs", default=str(DEFAULT_RUNS))
+    p.add_argument("--d00", action="store_true")
+    p.add_argument("--reopen", action="store_true")
+    p.add_argument("--reason", default="")
+    p.add_argument("--author-sign", default="")
+    p.add_argument("--skip-gates", action="store_true")
+
+    p = sub.add_parser("complete"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--new-info-hit", required=True, choices=["yes", "no", "partial"])
+    p.add_argument("--new-info-evidence", action="append", default=[],
+                   help="本轮新增结论的可复核产物（yes/partial 必填）")
+    p.add_argument("--artifact", default="")
+    p.add_argument("--reports", default="")
+    p.add_argument("--manifest", default="")
+    p.add_argument("--checklists", default=str(DEFAULT_CHECKLISTS))
+    p.add_argument("--runs", default=str(DEFAULT_RUNS))
+    p.add_argument("--replay", action="store_true")
+    p.add_argument("--skip-gates", action="store_true")
+    p.add_argument("--author-sign", default="")
+    p.add_argument("--reason", default="")
+
+    p = sub.add_parser("status"); doc_args(p)
+    p = sub.add_parser("next"); doc_args(p)
+
+    p = sub.add_parser("invalidate"); doc_args(p)
+    p.add_argument("--step", type=int)
+    p.add_argument("--code-path", default="")
+    p.add_argument("--force", action="store_true")
+
+    p = sub.add_parser("freeze-code"); doc_args(p)
+    p.add_argument("--code-file", action="append", default=[])
+    p.add_argument("--related-code", default="")
+    p.add_argument("--runs", default=str(DEFAULT_RUNS))
+
+    p = sub.add_parser("author-read"); doc_args(p)
+    p.add_argument("--result", required=True, choices=["pass", "veto", "not-read"])
+    p.add_argument("--note", default="")
+    p.add_argument("--author-sign", required=True)
+
+    p = sub.add_parser("link-code"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--code-path", required=True)
+    p.add_argument("--symbol", default="")
+    p.add_argument("--relation", default="reads")
+
+    p = sub.add_parser("finding"); doc_args(p)
+    p.add_argument("--step", type=int)
+    p.add_argument("--id", required=True)
+    p.add_argument("--severity", default="P2")
+    p.add_argument("--rule", default="")
+    p.add_argument("--location", default="")
+    p.add_argument("--evidence", default="")
+    p.add_argument("--status", default="open",
+                   choices=["open", "closed", "rejected", "deferred-approved",
+                            "deferred-unapproved", "historical"])
+    p.add_argument("--decision-id", default="")
+    p.add_argument("--defer-until", default="")
+    p.add_argument("--defer-consequence", default="")
+
+    p = sub.add_parser("dispatch")
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--role", required=True)
+    p.add_argument("--package", required=True)
+
+    p = sub.add_parser("inject")
+    p.add_argument("--layer", default="L0", choices=["L0", "L1", "L2", "all"])
+    p.add_argument("--task", default="")
+    p.add_argument("--trigger", action="append", default=[])
+    p.add_argument("--extra", action="append", default=[])
+    p.add_argument("--brief", action="append", default=[])
+    p.add_argument("--manifest", default="")
+
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if args.cmd == "start":
+        return cmd_start(args)
+    if args.cmd == "complete":
+        return cmd_complete(args)
+    if args.cmd == "status":
+        return cmd_status(args)
+    if args.cmd == "next":
+        return cmd_next(args)
+    if args.cmd == "invalidate":
+        return cmd_invalidate(args)
+    if args.cmd == "freeze-code":
+        return cmd_freeze_code(args)
+    if args.cmd == "author-read":
+        return cmd_author_read(args)
+    if args.cmd == "link-code":
+        return cmd_link_code(args)
+    if args.cmd == "finding":
+        return cmd_finding(args)
+    if args.cmd == "dispatch":
+        return cmd_dispatch(args)
+    if args.cmd == "inject":
+        return cmd_inject(args)
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
