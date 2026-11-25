@@ -55,6 +55,10 @@ if [ -z "$AUTHOR" ]; then
 fi
 GIT_AUTHOR="$(git config user.name 2>/dev/null || true)"
 GIT_EMAIL="$(git config user.email 2>/dev/null || true)"
+if [ -z "$GIT_AUTHOR" ] && [ -z "$GIT_EMAIL" ]; then
+  echo "⛔ 无法读取 git 作者身份，不能确认出版署名" >&2
+  exit 2
+fi
 if [ -n "$GIT_AUTHOR" ] && [ "$AUTHOR" != "$GIT_AUTHOR" ] \
    && [ "$AUTHOR" != "$GIT_EMAIL" ] && [ "$AUTHOR" != "${GIT_EMAIL%%@*}" ]; then
   echo "⛔ --author-sign 必须匹配 git 作者：$AUTHOR" >&2

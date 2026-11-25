@@ -170,6 +170,8 @@ def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
     sha = hashlib.sha256(doc.read_bytes()).hexdigest()
     author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
                             capture_output=True, text=True).stdout.strip()
+    if not author:
+        return False
     with p.open(encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             if not (row.get("review_type") == "author-read"
@@ -323,7 +325,7 @@ def self_test() -> int:
                                     capture_output=True, text=True).stdout.strip() or "author"
         (db / "review_event.csv").write_text(
             "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
-            f"author-read,PASS,author:subagent,{'0' * 64},{note},{nsha}\n"
+            f"author-read,PASS,author:subagent,{sha},{note},{nsha}\n"
             f"author-read,PASS,author:{git_author},{sha},{note},{nsha}\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             if run([good], baseline, gate=True, require_author_read=True, db=db) != 0:
@@ -370,6 +372,21 @@ def main() -> int:
             return 2
         print(f"[WARN] 内部排查豁免：作者 {args.author_sign} 允许无 author-read PASS 出版",
               file=sys.stderr)
+        import json
+        from datetime import datetime, timezone
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        row = {
+            "review_id": f"PUBLISH-EXEMPT-{ts}".replace(":", "-"),
+            "doc_id": "publication-exempt", "edition": "workflow-v4", "round": "",
+            "review_type": "publication-exempt", "unit_ids": "",
+            "reviewer": f"author:{args.author_sign}", "target_commit": "", "doc_sha": "",
+            "report_path": "", "report_sha": "", "status": "EXEMPT", "seq": "post-14",
+            "unit_sha": "",
+        }
+        subprocess.run(["python3", str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(args.db), "append", "--table", "review_event",
+                        "--row", json.dumps(row, ensure_ascii=False)],
+                       cwd=ROOT, capture_output=True)
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
     require_read = args.require_author_read or (args.gate and not args.allow_no_author_read)
     return run(docs, Path(args.baseline), gate=args.gate,

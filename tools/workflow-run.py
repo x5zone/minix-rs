@@ -151,7 +151,8 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int) -> bool:
         ids = set(re.findall(
             r"(?:FINDING|ROOT-CAUSE|根因)\s*[:：]\s*([A-Z][A-Z0-9-]{2,})", blob))
         known = {r.get("finding_id", "") for r in table_rows(db, "finding")
-                 if r.get("doc_id") == doc_id and r.get("status") != "historical"}
+                 if r.get("doc_id") == doc_id and r.get("step") == str(step)
+                 and r.get("status") != "historical"}
         return bool(ids & known)
     if proxy == "overturned_decision":
         ids = set(re.findall(r"\bD-\d{3,}\b", blob))
@@ -509,7 +510,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
             errs.append(f"{role}.md 缺 SCOPE: SEAM-ONLY（整篇只查衔接）")
         if step == 14 and re.search(
-                r"(?im)^\s*(?:[-*]\s*)?\*{0,2}\s*INPUT-SHA256\s*\*{0,2}\s*[:：]", text):
+                r"(?im)^\s*[>#*_\-\d.+|]*\s*INPUT-SHA256\s*[*_#]*\s*[:：]", text):
             errs.append(f"{role}.md 第 14 步不得用章级 INPUT-SHA256 头（须用 DOC-SHA256）")
         if role == "g18":
             for token in ("REVIEWER-MODEL", "ISOLATION"):
@@ -901,6 +902,15 @@ def cmd_complete(args) -> int:
                               cwd=ROOT, capture_output=True).returncode != 0:
                 print("⛔ anchor-zero-check 未过（fact 无锚点）", file=sys.stderr)
                 return 1
+            scope_rows = [r for r in rows if safe_int(r.get("step")) == 1
+                          and r.get("status") == "frozen"]
+            if scope_rows and scope_rows[0].get("artifact_path"):
+                sc = Path(scope_rows[0]["artifact_path"])
+                if subprocess.run([sys.executable, str(SCOPE), str(sc), "--root", str(ROOT),
+                                   "--fact", str(artifact)],
+                                  cwd=ROOT, capture_output=True).returncode != 0:
+                    print("⛔ scope↔fact 主线对账未过（step1 主线未被 fact 覆盖）", file=sys.stderr)
+                    return 1
     if args.reports:
         manifest = Path(args.manifest) if args.manifest else (
             run_dir(args, doc_id, step) / "injection.json")
