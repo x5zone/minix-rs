@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -321,8 +322,13 @@ def self_test() -> int:
         note = root / "author-note.md"
         note.write_text("读完了；第 2 节的过渡还需要再看。\n", encoding="utf-8")
         nsha = hashlib.sha256(note.read_bytes()).hexdigest()
+        cfg = root / "gitconfig"
+        cfg.write_text("[user]\n\tname = self-test\n\temail = self-test@example.invalid\n",
+                       encoding="utf-8")
+        old_cfg = os.environ.get("GIT_CONFIG_GLOBAL")
+        os.environ["GIT_CONFIG_GLOBAL"] = str(cfg)
         git_author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
-                                    capture_output=True, text=True).stdout.strip() or "author"
+                                    capture_output=True, text=True).stdout.strip() or "self-test"
         (db / "review_event.csv").write_text(
             "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
             f"author-read,PASS,author:subagent,{sha},{note},{nsha}\n"
@@ -338,6 +344,10 @@ def self_test() -> int:
             if run([good], baseline, gate=True, require_author_read=True, db=db) == 0:
                 print("self-test FAIL: 无 author-read PASS 仍可出版")
                 return 1
+    if old_cfg is None:
+        os.environ.pop("GIT_CONFIG_GLOBAL", None)
+    else:
+        os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
     print("self-test PASS: 过程编号/中间引用/图例/迭代叙事/待办全检；"
           "反事实句/代码块/用户批注豁免；audit 与 --gate 分离；author-read PASS 前置")
     return 0
@@ -383,10 +393,14 @@ def main() -> int:
             "report_path": "", "report_sha": "", "status": "EXEMPT", "seq": "post-14",
             "unit_sha": "",
         }
-        subprocess.run(["python3", str(ROOT / "tools/workflow-ledger.py"),
-                        "--db", str(args.db), "append", "--table", "review_event",
-                        "--row", json.dumps(row, ensure_ascii=False)],
-                       cwd=ROOT, capture_output=True)
+        res = subprocess.run(["python3", str(ROOT / "tools/workflow-ledger.py"),
+                              "--db", str(args.db), "append", "--table", "review_event",
+                              "--row", json.dumps(row, ensure_ascii=False)],
+                             cwd=ROOT, capture_output=True, text=True)
+        if res.returncode != 0:
+            print("[FAIL] 出版豁免无法写入审计事件，拒绝放行："
+                  + res.stderr.strip()[:120], file=sys.stderr)
+            return 2
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
     require_read = args.require_author_read or (args.gate and not args.allow_no_author_read)
     return run(docs, Path(args.baseline), gate=args.gate,

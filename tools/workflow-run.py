@@ -161,10 +161,12 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int) -> bool:
     return False
 
 
-def ledger_counts(db: Path, doc_id: str) -> tuple[int, int, int]:
-    nf = sum(1 for r in table_rows(db, "finding") if r.get("doc_id") == doc_id)
-    nr = sum(1 for r in table_rows(db, "doc_code_ref") if r.get("doc_id") == doc_id)
-    nd = len(table_rows(db, "decision"))
+def ledger_counts(db: Path, doc_id: str, step: int) -> tuple[int, int, int]:
+    nf = sum(1 for r in table_rows(db, "finding")
+             if r.get("doc_id") == doc_id and safe_int(r.get("step")) == step)
+    nr = sum(1 for r in table_rows(db, "doc_code_ref")
+             if r.get("doc_id") == doc_id and safe_int(r.get("step")) == step)
+    nd = sum(1 for r in table_rows(db, "decision") if doc_id in str(r.get("scope", "")))
     return nf, nr, nd
 
 
@@ -509,9 +511,8 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
             errs.append(f"{role}.md VERDICT 不合格")
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
             errs.append(f"{role}.md 缺 SCOPE: SEAM-ONLY（整篇只查衔接）")
-        if step == 14 and re.search(
-                r"(?im)^\s*[>#*_\-\d.+|]*\s*INPUT-SHA256\s*[*_#]*\s*[:：]", text):
-            errs.append(f"{role}.md 第 14 步不得用章级 INPUT-SHA256 头（须用 DOC-SHA256）")
+        if step == 14 and "INPUT-SHA256" in text:
+            errs.append(f"{role}.md 第 14 步不得出现章级 INPUT-SHA256（须用 DOC-SHA256/SCOPE）")
         if role == "g18":
             for token in ("REVIEWER-MODEL", "ISOLATION"):
                 if token not in text:
@@ -583,8 +584,9 @@ def cmd_start(args) -> int:
     step = args.step
     rows = table_rows(db, "doc_step")
     cur = row_for(rows, doc_id, step)
-    if cur and cur.get("status") == "frozen" and not args.reopen:
-        print(f"⛔ {doc_id} step {step} 已 frozen；确要重开用 --reopen --reason", file=sys.stderr)
+    if cur and cur.get("status") in ("frozen", "stopped") and not args.reopen:
+        print(f"⛔ {doc_id} step {step} 状态 {cur.get('status')}；确要继续用 --reopen --reason",
+              file=sys.stderr)
         return 2
     if args.reopen and not args.reason.strip():
         print("⛔ --reopen 必须带 --reason（留痕）", file=sys.stderr)
@@ -660,7 +662,10 @@ def cmd_start(args) -> int:
     if not template.is_file():
         print(f"⛔ 缺 checklist 模板：{template}", file=sys.stderr)
         return 2
-    if not cp.exists() or args.reopen:
+    if not cp.exists():
+        cp.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    elif args.reopen and cp.read_text(encoding="utf-8") == template.read_text(encoding="utf-8"):
+        # 只有仍是空白模板时才重写；已填的「结论/证据/位置」在重开时保留。
         cp.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
     # 重开：下游 stale
     if args.reopen:
@@ -671,7 +676,7 @@ def cmd_start(args) -> int:
                               {"status": "stale", "notes": f"reopened step {step}: {args.reason}"})
     round_no = safe_int(cur.get("round") if cur else 0) + 1 if (cur or args.reopen) else 1
     unit = STEP_TO_UNIT.get(step, "")
-    bf, br, bd = ledger_counts(db, doc_id)
+    bf, br, bd = ledger_counts(db, doc_id, step)
     fields = {
         "unit": unit, "status": "in-progress", "frozen_at": "", "sha": "",
         "artifact_path": "", "assertion_set_sha": "",
@@ -730,6 +735,7 @@ def cmd_start(args) -> int:
     print(f"  manifest:  {rd / 'injection.json'}")
     print(f"  expected:  {args.expected_new_info}")
     print(f"  proxies:   {';'.join(proxies)}")
+    print(f"  baseline:  findings={bf} refs={br} decisions={bd}（本步须新增至少一项）")
     return 0
 
 
@@ -818,7 +824,7 @@ def cmd_complete(args) -> int:
                       r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
         if m:
             bf, br, bd = (int(x) for x in m.groups())
-            cf, cr, cd = ledger_counts(db, doc_id)
+            cf, cr, cd = ledger_counts(db, doc_id, step)
             if cf <= bf and cr <= br and cd <= bd:
                 print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
                       "hit=yes/partial 不成立", file=sys.stderr)
@@ -903,14 +909,17 @@ def cmd_complete(args) -> int:
                 print("⛔ anchor-zero-check 未过（fact 无锚点）", file=sys.stderr)
                 return 1
             scope_rows = [r for r in rows if safe_int(r.get("step")) == 1
-                          and r.get("status") == "frozen"]
-            if scope_rows and scope_rows[0].get("artifact_path"):
-                sc = Path(scope_rows[0]["artifact_path"])
-                if subprocess.run([sys.executable, str(SCOPE), str(sc), "--root", str(ROOT),
-                                   "--fact", str(artifact)],
-                                  cwd=ROOT, capture_output=True).returncode != 0:
-                    print("⛔ scope↔fact 主线对账未过（step1 主线未被 fact 覆盖）", file=sys.stderr)
-                    return 1
+                          and r.get("doc_id") == doc_id and r.get("status") == "frozen"]
+            if not scope_rows or not scope_rows[0].get("artifact_path"):
+                print("⛔ 缺本步文档已冻结的 step1 scope 产物；scope↔fact 对账不可跳过",
+                      file=sys.stderr)
+                return 1
+            sc = Path(scope_rows[0]["artifact_path"])
+            if subprocess.run([sys.executable, str(SCOPE), str(sc), "--root", str(ROOT),
+                               "--fact", str(artifact)],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                print("⛔ scope↔fact 主线对账未过（step1 主线未被 fact 覆盖）", file=sys.stderr)
+                return 1
     if args.reports:
         manifest = Path(args.manifest) if args.manifest else (
             run_dir(args, doc_id, step) / "injection.json")
@@ -951,14 +960,21 @@ def cmd_complete(args) -> int:
         if res.returncode == 0:
             asha = res.stdout.strip()
     final_status = "stopped" if args.new_info_hit == "no" else "frozen"
-    sets = {"status": final_status, "frozen_at": now(), "sha": sha,
+    stamp = now()
+    notes = cur.get("notes", "") if cur else ""
+    notes = (notes + " | " if notes else "") + f"{final_status} {stamp}" + (
+        "; evidence=" + ",".join(str(p.relative_to(ROOT)) if p.is_absolute()
+                                 and ROOT in p.parents else str(p)
+                                 for p in evidence_paths)
+        if evidence_paths else "")
+    sets = {"status": final_status, "sha": sha,
             "artifact_path": str(artifact) if artifact else "",
             "assertion_set_sha": asha, "new_info_hit": args.new_info_hit,
-            "notes": f"{final_status} {now()}" + (
-                "; evidence=" + ",".join(str(p.relative_to(ROOT)) if p.is_absolute()
-                                         and ROOT in p.parents else str(p)
-                                         for p in evidence_paths)
-                if evidence_paths else "")}
+            "notes": notes}
+    if final_status == "frozen":
+        sets["frozen_at"] = stamp
+    else:
+        sets["frozen_at"] = ""   # stopped 不写冻结时间（与 process.md 一致）
     if ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)}, sets) != 0:
         return 1
     review_event(db, doc_id, step, "complete", final_status,

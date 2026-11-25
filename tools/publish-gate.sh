@@ -59,8 +59,9 @@ if [ -z "$GIT_AUTHOR" ] && [ -z "$GIT_EMAIL" ]; then
   echo "⛔ 无法读取 git 作者身份，不能确认出版署名" >&2
   exit 2
 fi
-if [ -n "$GIT_AUTHOR" ] && [ "$AUTHOR" != "$GIT_AUTHOR" ] \
-   && [ "$AUTHOR" != "$GIT_EMAIL" ] && [ "$AUTHOR" != "${GIT_EMAIL%%@*}" ]; then
+if [ "$AUTHOR" != "$GIT_AUTHOR" ] \
+   && { [ -z "$GIT_EMAIL" ] || { [ "$AUTHOR" != "$GIT_EMAIL" ] \
+        && [ "$AUTHOR" != "${GIT_EMAIL%%@*}" ]; }; }; then
   echo "⛔ --author-sign 必须匹配 git 作者：$AUTHOR" >&2
   exit 2
 fi
