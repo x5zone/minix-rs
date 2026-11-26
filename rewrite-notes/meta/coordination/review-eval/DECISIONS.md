@@ -229,3 +229,9 @@
   旧哈希不存在。实质诉求已由现行门承接：D01 锚点 95/95（zero/multi 均 0）、`unpaged` 在正文 `:179`
   就地定义、`doc-style-lint` error 级 0、「判例盒」0 命中，术语收录由 D-128 三判据管。
   若仍有具体一处指针或术语缺陷，按 V4 当场修，不追认旧程序；不得恢复已删的 meta-review 时点。
+- **二轮 workflow TODO T1「STOPPED 交付态 + P2-impact/improve 分档」（2026-11-24 provisional，`deputy-log.md:526`）**：判历史过期，**不追认**。
+  V4 现行 `AGENTS.md` / `prompt/review-rules/` / `prompt/skill/` 中 STOPPED、P2-impact、P2-improve 零命中（仅存于过程文档
+  `prompt/WORKFLOW-REFACTOR-PLAN.md:416-419`）。停止语义已改为 `new_info_hit=no` → STOP，冻结条件由 D-131 收紧为
+  「零新增 + 全严重级 open=0 + 门绿 + DESIGN-VERDICT SOUND」，不存在 P2 挂账的交付档位。恢复 STOPPED 会重新打开
+  P2 欠账出口，与 D-131 冲突。若确有「改不动但不算缺陷」的 P2，应作为 D-131 的边界问题另裁（如作者签字 wontfix），
+  不复活已被 V3.13.1 删除的 STOPPED-LIST。
