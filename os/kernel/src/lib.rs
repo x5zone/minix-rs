@@ -1045,7 +1045,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: boot 最小恒等窗口；跨镜像腿不再铺低 4 GiB]
+    // [ARCH: boot 最小恒等窗口；跨镜像腿只铺高半，不铺低 4 GiB]
     build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
@@ -1836,7 +1836,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     let kernel_info: &KernelInfo = stored;
     boot_stage!("kernel: kmain Phase A enter\n");
     // Phase A: Entry
-    // Final strict gate (DESIGN-02, D-121): every production form already
+    // Final strict gate (DESIGN-02): every production form already
     // passed the leg-level strict gate, but `KernelInfo.authority` can only
     // be re-audited after the receiver stored it. `kmain` is the single
     // common end point of all five boot forms.
