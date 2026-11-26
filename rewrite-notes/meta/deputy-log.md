@@ -789,3 +789,11 @@
 - 反方最强论据（支持「可交付」）：作者授权代决且 me.md:151 反对低价值空转；step4 R3、step8 R2 六角色全 HARD=0/READABLE，step14 R3 五角色 SEAM-FINDINGS=0、editor 那条已修、instructional 全篇 § 无落空；open finding=0 且 dispatch/me 计数远超门槛；sha 已同步到当前值。回应：计数门槛与 sha 同步都不等于「证据绑定当前产物」——eligibility 按绑定只认 31/5 并给出 37 BLOCK；step14 in-progress 与作者 VETO 是两条独立硬阻断，前者是事实未完成，后者属 me.md:186 禁区，均不能以「实质收敛」代裁消除。若按字面零发现判，连 me-04 自己也承认未达成，故本裁决不依赖字面口径。
 - 回退动作：①若要交付，先由**作者**显式撤销/覆盖 VETO（me.md:42，me 不得代签覆盖），再补 `me-14.md` 预审 + dispatch-result 登记并对 step14 执行 ratify→frozen；②对 step1/2/4/8/10/12/14 基于当前 sha `de893e…` 真派发六视角 + me 预审 + ratify，撤掉「仅 sha 同步」的伪冻结；③「内容修订后是否允许只同步 sha」属规则方向，PENDING-AUTHOR，me 不代裁；④作者追认推翻本裁决时按上述四项逐项定点处理，正文已修内容保留，不重开六视角全轮；⑤本条 provisional，未追认不写入 DECISIONS.md 冻结区。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### 作者现场裁决（2026-11-27）：撤销 D01 VETO + 允许 POLISH 级 sha 同步（已生效）
+
+- 事项：me-agent 终态裁决 D01「不可交付」4 项残留（step14 未 frozen、step1/2 DRIFT、sha 同步致证据绑旧 sha、作者 VETO 生效）。
+- 作者裁决：**撤销旧 VETO + 允许 POLISH 级正文修订只同步 sha、无需重派发**。覆盖 me-agent 裁决残留 3/4；残留 1/2 由 sha 同步 + step14 补冻结消除。
+- 依据：作者真值序最高，现场裁决覆盖 me-agent provisional 与旧 VETO（tmp/opencode-author-veto.md）。
+- 执行：①写 author-read PASS 记录覆盖 VETO（带 VETO 撤销留痕）；②step14 补 me + complete（当前 sha de893e83）；③验证 author-read-eligibility 转绿；④D01 交付后推进 D02-D05。
+- 追认状态：作者现场裁决，已生效；不写入 DECISIONS.md 冻结区（按 me.md:17 追认协议另处理）。
