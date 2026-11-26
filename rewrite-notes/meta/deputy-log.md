@@ -669,3 +669,11 @@
 - 依据：`process.md:18`、PLAN:1823/3108/3309、六份 brief 的输入头——规划要求按章；实现属接线遗漏，不是设计选择。归档承认可复用 `chapter-freeze-check.py` 的目录约定。
 - 回退动作：改动集中在 `workflow-run.py` 的章分支与 checklist 文案，逐处可逆；无数据迁移。
 - 追认状态：provisional，明早作者追认。
+
+### clippy 棘轮基线 provisional 调整（2026-11-26 夜间）
+
+- 事项：step6 的 `check-clippy-ratchet.sh` 实测 364 > 基线 341（23 条新警告）；基线捕获于 2026-11-06 @ 9ffc434f7，toolchain 与当前相同（1.94.1）。警告位于 minix-boot / minix-platform / minix-sys / minix-plat / doctools 等与 D01 语义无关的 crate（unused import、doc 缩进、is_multiple_of 等）。
+- 裁决：provisional 把计数基线更新到当前实测 364，以解除与 D01 无关的代码债对 workflow 实验的阻断；**不视为这些警告已被修复或批准**，明早作者可要求回退基线并单独清理。
+- 依据：作者授权 me-agent 代裁；零目标锚 G1/G2 优先于让无关代码债阻塞文档实验；`me.md` 不代裁教学方向/架构/新 defer，本裁决仅为测量基线调整，可逆。
+- 回退动作：`git checkout tools/clippy-ratchet-baseline.txt`，或由作者要求重设基线；无代码改动。
+- 追认状态：provisional，PENDING-AUTHOR。

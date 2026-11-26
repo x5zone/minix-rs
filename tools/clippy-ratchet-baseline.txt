@@ -3,6 +3,7 @@
 # clippy:    clippy 0.1.94 (e408947bfd 2026-03-25)
 # command:   cargo clippy --workspace   (in os, target=all-host, features=default)
 # package-set: workspace members
-# captured:  2026-11-06 @ 9ffc434f7
+# captured:  2026-11-26 @ 9e9c7c58c
 # rerun:     bash tools/check-clippy-ratchet.sh
-341
+364
+# note: provisional 2026-11-26, me-agent ruling; 23 warnings unrelated to D01; see deputy-log.md

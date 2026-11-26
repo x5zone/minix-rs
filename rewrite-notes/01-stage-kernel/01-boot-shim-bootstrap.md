@@ -1464,10 +1464,10 @@ I3 的真机证据按覆盖深度写成三条陈述（第二条限定第一条�
 
 | 不变量 | 宿主证据 | 真机证据 | 不证明什么 |
 |---|---|---|---|
-| I1 值可跨边界 | `[结构保证]` `KernelInfo` 字段布局；`[观测]` `handoff_v1` encode/decode round-trip、`store_kernel_info` 落地区测试 | `[观测]` `test-shim-bootmarks-x86.sh`（x86 v1 交接）、`test-riscv64-uboot-shim.sh` 6/6 | 不证明任意畸形 wire 都被拒绝；负控覆盖已知变体；aarch64 UEFI 只到发送侧分类点 |
-| I2 来源可追溯 | `[结构保证]` DTB 收集器 40 槽上限；`[观测]` `memmap_source` 的 `SourceRecord`/`audit_source_coverage` 正负控 | `[观测]` riscv64/aarch64 直核的 DTB memmap 路径（riscv64 bootface 门只验表址解析与空表的 fail-closed 负控） | UEFI 路径的 source 由分类器直写 wire，宿主只测分类器 |
-| I3 所有权唯一 | `[结构保证]` `BootReport` 生命周期编译检查；`[观测]` `BootStorage` 容量/半提交/one-shot 测试 | `[观测]` 五条路径都有真机证据；四条路径有启动门链（x86 UEFI、aarch64 UEFI、riscv64 U-Boot shim、riscv64 `bootface`），aarch64 直核只到 SMP 交付 | 五条生产路径的真机证据覆盖深度不同：aarch64 UEFI 只到发送侧分类点，riscv64 `bootface` 只验证表址解析与空表的 fail-closed 负控，aarch64 直核的判据是 SMP 交付而不是 `kmain` 路标；这些证据都不证明覆盖范围外不存在未检查的调用点，也不证明所有调用点遵守 one-shot |
-| I4 校验先于消费 | `[结构保证]` 布局/跨度的类型约束；`[观测]` `KernelInfo::validate_*` 的 `should_panic` 负控 | `[观测]` QEMU 各路径的启动门（aarch64 UEFI 只到发送侧分类点，未执行接收侧校验；aarch64 直核只到 SMP 交付） | 不证明所有畸形布局；只覆盖接收侧已构造的负例；aarch64 UEFI 未执行接收侧 I4 校验；v1 发送侧的窗口消费（`prepare_kernel_image_v1`）不在 §5.4 的门链内，见 §4.2；接收侧顺序由 §4.4.1 的调用序与代码走查保证 |
+| I1 值可跨边界 | `[结构保证]` KernelInfo 字段布局（类型约束，非测试函数）；`[观测]` handoff_v1 的 `wire_element_sizes_are_the_protocol_values` 与 `arena_partition_arithmetic_matches_the_design`、`generates_arch_and_board_first` 的落地区用例 | `[观测]` `test-shim-bootmarks-x86.sh`（x86 v1 交接）、`test-riscv64-uboot-shim.sh` 6/6 | 不证明任意畸形 wire 都被拒绝；负控覆盖已知变体；aarch64 UEFI 只到发送侧分类点 |
+| I2 来源可追溯 | `[结构保证]` DTB 收集器 40 槽上限；`[观测]` `dtb_gate_covers_contained_and_multi_region` 与 `dtb_gate_rejects_partial_overlap` 正负控 | `[观测]` riscv64/aarch64 直核的 DTB memmap 路径（riscv64 bootface 门只验表址解析与空表的 fail-closed 负控） | UEFI 路径的 source 由分类器直写 wire，宿主只测分类器 |
+| I3 所有权唯一 | `[结构保证]` `wire_element_sizes_are_the_protocol_values` 的字段布局检查；`[观测]` `allocations_ascend_by_page_and_report_usage` 与 `zero_page_request_panics_instead_of_returning_a_duplicate_address` | `[观测]` 五条路径都有真机证据；四条路径有启动门链（x86 UEFI、aarch64 UEFI、riscv64 U-Boot shim、riscv64 `bootface`），aarch64 直核只到 SMP 交付 | 五条生产路径的真机证据覆盖深度不同：aarch64 UEFI 只到发送侧分类点，riscv64 `bootface` 只验证表址解析与空表的 fail-closed 负控，aarch64 直核的判据是 SMP 交付而不是 `kmain` 路标；这些证据都不证明覆盖范围外不存在未检查的调用点，也不证明所有调用点遵守 one-shot |
+| I4 校验先于消费 | `[结构保证]` 布局/跨度的类型约束；`[观测]` `dtb_gate_reports_out_of_bounds_region` 与 `dtb_truncated_memory_reg_is_rejected` 负控 | `[观测]` QEMU 各路径的启动门（aarch64 UEFI 只到发送侧分类点，未执行接收侧校验；aarch64 直核只到 SMP 交付） | 不证明所有畸形布局；只覆盖接收侧已构造的负例；aarch64 UEFI 未执行接收侧 I4 校验；v1 发送侧的窗口消费（`prepare_kernel_image_v1`）不在 §5.4 的门链内，见 §4.2；接收侧顺序由 §4.4.1 的调用序与代码走查保证 |
 
 ### 5.2 宿主测试与真机门的边界
 
@@ -1620,6 +1620,7 @@ raw_serial_line("boot-shim panic: ");
 按“看输出 → 看异常与页表活动 → 看寄存器与内核结构值”三层排列。前两层给出预期输出的关键行；第三层给出 GDB 断点与要查的字段/寄存器。
 
 ```bash
+# EXPECT: 各脚本输出含 TEST_RESULT/路标行；关键行清单见 §6.4 正文
 # 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的表格；
 # aarch64 直核面不在五条内（由 test-smp-aps-aarch64.sh 间接驱动，判据是 SMP 交付）。
 # 用现成脚本，它会把串口写入日志文件并 grep 标记。
@@ -1665,6 +1666,8 @@ $ gdb-multiarch image.elf
 (gdb) continue
 (gdb) info registers
 ```
+
+预期：各脚本输出含 TEST_RESULT/路标行；关键行清单见本节正文与 §5.4。
 
 三层的分工：
 
