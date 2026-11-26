@@ -1425,29 +1425,32 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
             errs.append(f"未批准延期：{f.get('finding_id')}")
     events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
     for n in sorted(REPORT_STEPS):
-        verdict = _me_verdict(db, doc_id, str(n))
+        step_sha = str(by_step.get(n, {}).get("sha", ""))
+        verdict = _me_verdict(db, doc_id, str(n), step_sha)
         if not verdict:
-            errs.append(f"step {n} 缺 me 预审 verdict")
+            errs.append(f"step {n} 缺绑定当前产物的 me 预审 verdict")
         elif verdict in ("BLOCK", "ESCALATE"):
             errs.append(f"step {n} me verdict={verdict}")
         roles = roles_for_step(n)
         for role in roles:
-            # dispatch-result 事件：reviewer=角色、seq=步号、unit_sha=报告 sha、report_path=报告路径。
+            # 派发回报必须绑定当前 step sha、报告文件仍在且 sha 未变（防旧证据复活）。
             ok = any(e.get("review_type") == "dispatch-result"
                      and str(e.get("seq")) == str(n)
                      and e.get("reviewer") == role
                      and e.get("status") == "completed-pass"
-                     and str(e.get("unit_sha", "")).strip()
-                     and str(e.get("report_path", "")).strip()
+                     and _fresh_report_event(e, step_sha)
                      for e in events)
             if not ok:
-                errs.append(f"step {n} 角色 {role} 缺真实派发回报（dispatch-result completed-pass + 报告 sha）")
+                errs.append(f"step {n} 角色 {role} 缺绑定当前产物的真实派发回报")
     return errs
 
 
 def cmd_author_read_eligibility(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
+    if not author_sign_ok(getattr(args, "author_sign", "")):
+        print("⛔ author-read-eligibility 的 --author-sign 与 git 作者不符", file=sys.stderr)
+        return 2
     errs = author_read_blockers(db, doc_id)
     if errs:
         print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
@@ -1759,11 +1762,29 @@ def cmd_me_result(args) -> int:
     return 0
 
 
-def _me_verdict(db: Path, doc_id: str, step: str) -> str:
-    """该步最新 me-agent 预审 verdict（PROCEED|BLOCK|ESCALATE）；无记录返回空串。"""
+def _fresh_report_event(e: dict, want_sha: str) -> bool:
+    """派发/预审事件必须绑定当前产物 sha，且报告文件仍在、sha 未变。"""
+    if want_sha and str(e.get("doc_sha", "")) != want_sha:
+        return False
+    raw = str(e.get("report_path", "")).strip()
+    if not raw:
+        return False
+    p = Path(raw)
+    if not p.is_absolute():
+        p = ROOT / p
+    if not p.is_file():
+        return False
+    return bool(str(e.get("unit_sha", "")).strip()) and sha_file(p) == str(e.get("unit_sha", ""))
+
+
+def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
+    """该步 me-agent 预审 verdict（PROCEED|BLOCK|ESCALATE）；默认取最新，
+    传 want_sha 时只认绑定当前产物且报告文件仍存在的记录（终态门用）。"""
     rows = [r for r in table_rows(db, "review_event")
             if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
             and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)]
+    if want_sha:
+        rows = [r for r in rows if _fresh_report_event(r, want_sha)]
     if not rows:
         return ""
     m = re.search(r"verdict=(\w+)", rows[-1].get("notes", ""))
@@ -2357,6 +2378,52 @@ def self_test() -> int:
               and f.get("status") == "open"]
         if not p0:
             print("SELF-TEST FAIL: me override 未留 open P0")
+            return 1
+    # ---- D-136：author-pass 终态门 ----
+        adb = root / "author-db"
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(adb), "init", "--force"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        adoc = "tmp/author-read"
+        asha = sha_file(root / "artifact.md")
+        for n in range(1, 15):
+            ledger_append(adb, "doc_step", {
+                "doc_id": adoc, "stage": "tmp", "doc": "author-read", "step": str(n),
+                "unit": "u", "status": "frozen", "sha": asha, "artifact_path": str(root / "artifact.md")})
+        anote = root / "author-note.md"
+        anote.write_text("终态读者记录\n", encoding="utf-8")
+        aarg = _ns(db=str(adb), doc="author-read", stage="tmp", result="pass",
+                   author_sign="SELF-TEST", note=str(anote))
+        before = (len(table_rows(adb, "review_event")), len(table_rows(adb, "finding")))
+        if not author_read_blockers(adb, adoc):
+            print("SELF-TEST FAIL: 无派发证据却判作者阅读可达")
+            return 1
+        if cmd_author_read(aarg) != 2:
+            print("SELF-TEST FAIL: 中途 author-read 未被拒")
+            return 1
+        if (len(table_rows(adb, "review_event")), len(table_rows(adb, "finding"))) != before:
+            print("SELF-TEST FAIL: 被拒的 author-read 仍写了账")
+            return 1
+        # 旧证据（doc_sha 不符 + 报告不存在）不得放行。
+        _v4_event(adb, adoc, 4, "dispatch-result", "completed-pass", "beginner-me",
+                  "p" * 64, asha, "0" * 64, str(root / "no-such-report.md"), "evidence=stale")
+        if not author_read_blockers(adb, adoc):
+            print("SELF-TEST FAIL: 旧 sha/不存在报告的派发证据被接受")
+            return 1
+        # 齐备且绑定当前 sha 的证据 → 可达。
+        for n in sorted(REPORT_STEPS):
+            for role in roles_for_step(n):
+                rp = root / f"report-{n}-{role}.md"
+                rp.write_text(f"# {role}\n绑定当前产物的真实报告。\n", encoding="utf-8")
+                rs = sha_file(rp)
+                _v4_event(adb, adoc, n, "dispatch-result", "completed-pass", role,
+                          "p" * 64, rs, asha, str(rp), "evidence=test")
+            rp = root / f"me-{n}.md"
+            rp.write_text(f"# me {n}\n", encoding="utf-8")
+            _v4_event(adb, adoc, n, "dispatch-result", "completed-pass", "me-agent",
+                      "p" * 64, sha_file(rp), asha, str(rp), "verdict=PROCEED")
+        errs = author_read_blockers(adb, adoc)
+        if errs:
+            print("SELF-TEST FAIL: 齐备终态证据仍被拦", errs[:3])
             return 1
     print("SELF-TEST OK workflow-run")
     return 0
