@@ -77,6 +77,8 @@ BRIEFS_FOR_STEP = {6: ("design-review",), 14: ("seam-review",)}
 CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
 MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
 PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
+# step14 接缝审查：只查衔接、不逐行重审冻结章，套章级探针/节号发现会违反 SEAM-ONLY。
+SEAM_ONLY_STEPS = {14}
 
 
 def roles_for_step(step: int) -> tuple[str, ...]:
@@ -1642,14 +1644,25 @@ def cmd_dispatch_result(args) -> int:
         errs.append(f"报告缺 DISPATCH-ID: {plan_sha[:12]}...")
     if not re.search(rf"PROMPT-SHA\s*[:：]\s*{re.escape(psha)}", text):
         errs.append("报告缺 PROMPT-SHA（与 plan 不符）")
-    probe = PROBE_FIELDS.get(role)
-    if probe and not re.search(rf"{probe}\s*[:：]\s*\S", text):
-        errs.append(f"报告缺角色探针「{probe}:」或值为空")
-    chars, findings = _report_body_chars(text)
-    if chars < 600:
-        errs.append(f"报告正文 {chars} 字符 < 600")
-    if findings < 3:
-        errs.append(f"报告带节号发现 {findings} 条 < 3")
+    # W-R3 对抗复验：step14 接缝审查套章级探针/信息量会让合法 seam 报告拿不到
+    # dispatch-result 事件（provenance 分流白做）。按 step 分流，复用 provenance 的 seam_ok。
+    step = int(plan["step"])
+    if step in SEAM_ONLY_STEPS:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_prov", PROVENANCE)
+        prov = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prov)
+        if not prov.seam_ok(text):
+            errs.append("step14 接缝判据不满足（须接缝发现行或 SEAM-FINDINGS:0 + 实质理由）")
+    else:
+        probe = PROBE_FIELDS.get(role)
+        if probe and not re.search(rf"{probe}\s*[:：]\s*\S", text):
+            errs.append(f"报告缺角色探针「{probe}:」或值为空")
+        chars, findings = _report_body_chars(text)
+        if chars < 600:
+            errs.append(f"报告正文 {chars} 字符 < 600")
+        if findings < 3:
+            errs.append(f"报告带节号发现 {findings} 条 < 3")
     if errs:
         for e in errs:
             print(f"⛔ {e}", file=sys.stderr)

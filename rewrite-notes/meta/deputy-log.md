@@ -697,3 +697,13 @@
 - 反方最强论据：末条 verdict 更「新」似合理，但「新」正是 append 伪造向量，且与 ratify 矛盾，作者裁定 3 优先。
 - 回退：①判别命令先红后绿；改 `os/`、push、新 defer 均不做；③移交作者；本裁决 provisional，未追认不写 DECISIONS 冻结区。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### W-R3 缺陷选择裁决（2026-11-26 夜，provisional）
+
+- 事项：W-R3 step14 provenance 生产路径不可达 + 一致性漂移集。
+- 决策：必修发现1——`report-provenance-check.py` 按 step 分流：step14 保留 DISPATCH-ID 必填，seam-review brief 头补 DISPATCH-ID/PROMPT-SHA；取消 ROLE_PROBES/≥600字符/≥3条节号发现三项章级判据，替换为 seam 判据（≥1条「类别|ChN.M|ChM.K|证据」或 SEAM-FINDINGS:0+两章坐标/理由/锚点，复用 workflow-run.py:720-741）。记录发现2/3/4（措辞漂移、publish-gate 有 --gate 兜底、D-ANCHOR0 实测无害）；PENDING-AUTHOR——publish-gate sticky/doc_sha 终态门语义属核心流程方向（me.md:183-190 超出代裁）。猎手五类攻击未攻破。
+- 依据：PLAN:3118/2033、EXECUTION:344-345/356-357/372-374 定 step14=六份接缝报告、只查衔接不重审冻结章；me.md:129 最小约束、:152、:180-181 局部可逆可裁、:19 从快裁决。
+- evidence：`report-provenance-check.py:39-46/53-54/131-171` 一律套章级探针；`seam-review.md:4-12` 无头；`workflow-run.py:720-741` 已分流（W-R1 单一根因）。
+- 反方最强论据：改 brief 加探针可保单一判据；回应——独立性由 DISPATCH-ID+账本+发现句去重保证，探针与节号发现会逼写章内发现、违反只查衔接并触碰冻结章。
+- 回退：作者推翻则恢复 provenance 现状、改走 brief 加探针，须撤回「只查衔接」约束；P2 记 known-drift 不阻断。
+- 追认状态：provisional，PENDING-AUTHOR。

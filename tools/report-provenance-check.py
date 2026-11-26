@@ -53,6 +53,32 @@ PUNCT_RE = re.compile(r"[\s，。！？；：、,.!?;:()（）\[\]《》`*_#]+")
 MIN_BODY_CHARS = 600
 MIN_SECTION_FINDINGS = 3
 
+# W-R3：step14 是接缝审查（六角色只查衔接、不逐行重审冻结章），不能套章级探针/节号发现。
+SEAM_ONLY_STEPS = {14}
+# 与 workflow-run.py SEAM_CATS / SEAM_FINDING_RE 同口径：五类限定 + 证据≥6字。
+SEAM_CATS = ("跨章重复定义", "术语漂移", "章间过渡", "指针落空", "摘要↔原文不一致")
+SEAM_FINDING_RE = re.compile(
+    r"(?m)^\s*(?:" + "|".join(SEAM_CATS) + r")\s*\|\s*"
+    r"(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(\S.{5,})")
+SEAM_CH_COORD_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
+# 与 workflow-run.py SEAM_TEMPLATE_RE 同口径：模板句不算实质理由。
+SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
+
+
+def seam_ok(text: str) -> bool:
+    """step14 接缝判据：至少一条「类别|ChN.M|ChM.K|证据」，或
+    SEAM-FINDINGS:0 + 两章坐标 + 实质理由（非模板句）+ 具体锚点（复用 workflow-run.py:720-741）。"""
+    fm = SEAM_FINDING_RE.search(text)
+    if fm and not SEAM_TEMPLATE_RE.search(fm.group(0)):
+        return True
+    if re.search(r"(?mi)^\s*SEAM-FINDINGS\s*[:：]\s*0\b", text):
+        m = re.search(r"(?mi)^\s*SEAM-JUSTIFICATION\s*[:：]\s*(.+)", text)
+        if m and len(SEAM_CH_COORD_RE.findall(m.group(1))) >= 2 \
+                and len(re.sub(r"[\s\W]+", "", m.group(1))) >= 6 \
+                and not SEAM_TEMPLATE_RE.search(m.group(1)):
+            return True
+    return False
+
 
 def body_lines(text: str) -> list[str]:
     """去掉 KEY: value 头、markdown 标题与空行后的正文行。"""
@@ -151,24 +177,37 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
         if not re.search(rf"DISPATCH-ID\s*[:：]\s*{re.escape(plan_sha)}", text):
             errs.append(f"[FAIL] {role}.md 缺 DISPATCH-ID: {plan_sha[:12]}...")
 
-        # (3) 正文信息量下限（只量正文，不量头——修 workflow-run.py:674 的失效点）。
-        lines = body_lines(text)
-        body_chars = len(re.sub(r"\s+", "", "".join(lines)))
-        sec_findings = [ln for ln in lines if SECTION_RE.search(ln)]
-        if body_chars < MIN_BODY_CHARS:
-            errs.append(f"[FAIL] {role}.md 正文 {body_chars} 字符 < {MIN_BODY_CHARS}（疑似只写头）")
-        if len(sec_findings) < MIN_SECTION_FINDINGS:
-            errs.append(f"[FAIL] {role}.md 带节号发现 {len(sec_findings)} 条 < {MIN_SECTION_FINDINGS}")
-        all_findings[role] = {finding_key(ln) for ln in sec_findings}
+        # W-R3：step14 接缝审查只查衔接、不逐行重审冻结章，套章级探针/节号发现会违反
+        # 「SEAM-ONLY」并触碰冻结章（me-agent 裁决）。按 step 分流判据。
+        if step in SEAM_ONLY_STEPS:
+            if not seam_ok(text):
+                errs.append(f"[FAIL] {role}.md step14 接缝判据不满足（须 SEAM-FINDINGS 行或"
+                            " SEAM-FINDINGS:0 + 两章坐标/实质理由/锚点）")
+            # W-R3 对抗复验：接缝发现句也参与跨报告去重——六角色逐字复制同一段接缝
+            # 理由仍须被拦（防「顺手写六份」）。取接缝发现行 + SEAM-JUSTIFICATION 句。
+            seam_lines = [ln.strip() for ln in text.splitlines()
+                          if SEAM_FINDING_RE.search(ln)
+                          or re.match(r"^\s*SEAM-JUSTIFICATION\s*[:：]", ln)]
+            all_findings[role] = {finding_key(ln) for ln in seam_lines if len(finding_key(ln)) >= 6}
+        else:
+            # (3) 正文信息量下限（只量正文，不量头——修 workflow-run.py:674 的失效点）。
+            lines = body_lines(text)
+            body_chars = len(re.sub(r"\s+", "", "".join(lines)))
+            sec_findings = [ln for ln in lines if SECTION_RE.search(ln)]
+            if body_chars < MIN_BODY_CHARS:
+                errs.append(f"[FAIL] {role}.md 正文 {body_chars} 字符 < {MIN_BODY_CHARS}（疑似只写头）")
+            if len(sec_findings) < MIN_SECTION_FINDINGS:
+                errs.append(f"[FAIL] {role}.md 带节号发现 {len(sec_findings)} 条 < {MIN_SECTION_FINDINGS}")
+            all_findings[role] = {finding_key(ln) for ln in sec_findings}
 
-        # (4) 角色专有探针（答案类型互斥，值非空）。
-        probe = ROLE_PROBES.get(role)
-        if probe:
-            m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
-            if not m or not m.group(1).strip():
-                errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
-            elif probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1)):
-                errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
+            # (4) 角色专有探针（答案类型互斥，值非空）。
+            probe = ROLE_PROBES.get(role)
+            if probe:
+                m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
+                if not m or not m.group(1).strip():
+                    errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
+                elif probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1)):
+                    errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
         # (5) 时间序：plan < 报告 < result recorded_at。
         if plan_mtime and report.stat().st_mtime < plan_mtime - 1:
@@ -304,6 +343,56 @@ def self_test() -> int:
         g.write_text(g.read_text(encoding="utf-8") + "\n" + dup + "\n", encoding="utf-8")
         if not any("重复" in e for e in check("d", 4, reports, db, list(DEFAULT_ROLES))):
             print("SELF-TEST FAIL: 发现句重复未被拦")
+            return 1
+
+        # W-R3：step14 seam 分流——按 seam-review brief 写（无探针/无节号发现）应过。
+        reports14 = root / "reports14"
+        reports14.mkdir(exist_ok=True)
+        plan14 = root / "plan14.json"
+        psha14 = "b" * 64
+        plan14.write_text(json.dumps({"plan_sha": psha14}), encoding="utf-8")
+        # step14 的 plan/result 事件 seq=14
+        with (db / "review_event.csv").open("a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(_load_events(db)[0]))
+            w.writerow({"review_id": "p14", "doc_id": "d", "edition": "workflow-v4", "round": "14",
+                        "review_type": "dispatch-plan", "unit_ids": psha14, "reviewer": "workflow-run",
+                        "target_commit": "", "doc_sha": "", "report_path": str(plan14),
+                        "report_sha": "", "status": "planned", "seq": "14", "unit_sha": "",
+                        "notes": ""})
+        seam_topics = {"beginner-me": "术语定义", "g18": "困惑点", "editor": "冗余句",
+                       "navigator": "跳读路径", "reference": "缺数值", "instructional": "前置概念"}
+        for i, role in enumerate(DEFAULT_ROLES):
+            seam_body = ("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 + "\nSCOPE: SEAM-ONLY\n"
+                         "DISPATCH-ID: " + psha14 + "\nHARD-REJECTIONS: 0\nVERDICT: PASS\n## 接缝\n"
+                         "SEAM-FINDINGS: 0\n"
+                         f"SEAM-JUSTIFICATION: Ch1.1 → Ch2.1 的{seam_topics[role]}已逐条核对，§3.2 对应一致。\n")
+            p = reports14 / f"{role}.md"
+            p.write_text(seam_body, encoding="utf-8")
+            with (db / "review_event.csv").open("a", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=list(_load_events(db)[0]))
+                w.writerow({"review_id": f"r14-{role}", "doc_id": "d", "edition": "workflow-v4",
+                            "round": "14", "review_type": "dispatch-result", "unit_ids": psha14,
+                            "reviewer": role, "target_commit": "", "doc_sha": "",
+                            "report_path": str(p), "report_sha": "", "status": "completed-pass",
+                            "seq": "14", "unit_sha": __import__("hashlib").sha256(p.read_bytes()).hexdigest(),
+                            "notes": "recorded_at=2030-01-01T00:00:00+00:00"})
+        with (db / "review_event.csv").open("a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(_load_events(db)[0]))
+            w.writerow({"review_id": "m14", "doc_id": "d", "edition": "workflow-v4", "round": "14",
+                        "review_type": "dispatch-result", "unit_ids": psha14, "reviewer": "me-agent",
+                        "target_commit": "", "doc_sha": "", "report_path": "", "report_sha": "",
+                        "status": "completed-pass", "seq": "14", "unit_sha": "",
+                        "notes": "verdict=PROCEED"})
+        if check("d", 14, reports14, db, list(DEFAULT_ROLES)):
+            print("SELF-TEST FAIL: step14 seam 报告被章级判据判红")
+            return 1
+        # 负例：step14 报告无 seam 内容（只有头）应红
+        bad14 = reports14 / "editor.md"
+        bad14.write_text("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 +
+                         "\nSCOPE: SEAM-ONLY\nDISPATCH-ID: " + psha14 + "\nVERDICT: PASS\n", encoding="utf-8")
+        if not any("接缝" in e or "seam" in e
+                   for e in check("d", 14, reports14, db, list(DEFAULT_ROLES))):
+            print("SELF-TEST FAIL: step14 无接缝内容未被拦")
             return 1
 
     print("SELF-TEST OK report-provenance-check")
