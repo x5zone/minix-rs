@@ -94,6 +94,11 @@ def resolvable(anchor: str, root: Path) -> bool:
         body = p.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
+    # 限定符号 Type::method：要求 impl Type 块内确有 method 定义。
+    if "::" in name:
+        typ, method = name.split("::", 1)
+        return bool(re.search(r"(?m)^\s*impl\b[^\n{]*\b" + re.escape(typ) + r"\b", body)
+                    and re.search(r"\bfn\s+" + re.escape(method) + r"\b", body))
     # 必须是定义形态，不能是注释或调用点里出现的同名字符串（D-ANCHOR0 依赖此判据）。
     if re.search(r"\b(?:fn|struct|enum|trait|const|static|type|mod|macro_rules!|#define)\s+"
                  + re.escape(name) + r"\b", body):

@@ -274,10 +274,10 @@ def analyze_anchors(text: str) -> tuple[list[str], dict[str, str], str, list[str
         kind = "impl" if "::" in name else None
         if kind is None and fp.is_file():
             body = fp.read_text(encoding="utf-8", errors="replace")
-            defs = []
+            defs: list[str] = []
             for k in ("fn", "struct", "enum", "trait", "const", "static", "type"):
-                if re.search(r"(?m)^\s*(?:pub\s+)?" + k + r"\s+" + re.escape(name) + r"\b", body):
-                    defs.append(k)
+                hits = re.findall(r"(?m)^\s*(?:pub\s+)?" + k + r"\s+" + re.escape(name) + r"\b", body)
+                defs.extend([k] * len(hits))
             if len(defs) == 1:
                 kind = defs[0]
             elif len(defs) > 1:

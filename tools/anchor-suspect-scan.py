@@ -28,7 +28,7 @@ ANCHOR = re.compile(
 KEYWORDS = ('fn', 'struct', 'enum', 'trait', 'const', 'static', 'type', 'impl')
 # 正典 [symbol](path) 与旧形态统一成 (path, token) 二元组。
 ANCHOR_LINK = re.compile(
-    r'\[([A-Za-z_][A-Za-z0-9_]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h|S|asm|ld))\)')
+    r'\[([A-Za-z_][A-Za-z0-9_:]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h|S|asm|ld))\)')
 
 # R9-D3：另一类坐标形态——正文里的「`sem.c` 第 697 行」式引用。三个锚点工具都不解析它，
 # 于是整族文档 vacuous green。此处只做**可见化**（列为卫生项待迁移为符号锚点），不做校验。

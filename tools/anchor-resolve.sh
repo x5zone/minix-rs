@@ -181,11 +181,13 @@ extract_anchors() {
       # 新正典形态：[symbol](path) —— 可见文本是符号名，路径只在链接目标。
       # 统一转成内部 `path:auto symbol`，由下方 auto 分支按文件类型解析。
       s = line
-      while (match(s, /\[[A-Za-z_][A-Za-z0-9_]*\]\([A-Za-z0-9_.//-]+\.[A-Za-z0-9]+\)/)) {
+      while (match(s, /\[[A-Za-z_][A-Za-z0-9_:]*\]\([A-Za-z0-9_.//-]+\.[A-Za-z0-9]+\)/)) {
         a = substr(s, RSTART, RLENGTH)
         sym = substr(a, 2, index(a, "]") - 2)
         p = substr(a, index(a, "(") + 1, RLENGTH - index(a, "(") - 1)
-        print doc "\t" NR "\t" p ":auto " sym
+        # 带 :: 的限定名映射成 impl 锚点，与旧形态 path:impl Type::method 等价。
+        if (index(sym, "::") > 0) print doc "\t" NR "\t" p ":impl " sym
+        else print doc "\t" NR "\t" p ":auto " sym
         s = substr(s, RSTART + RLENGTH)
       }
       # C 裸名形态：path.c:NAME / path.h:NAME / path.S:NAME
