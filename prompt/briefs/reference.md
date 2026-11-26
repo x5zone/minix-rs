@@ -13,6 +13,11 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：随机打开本章任意小节，能否在合理跳转内查到答案；记录必须回读前文的节与
 缺失的速查项。不判断事实。
+
+派发证据（subagent P0）：本角色报告必须给出 `缺数字: <常量/数值 + 应去哪查>`，值非空；
+该字段答案类型与其它五角色互斥，缺此行报告无效（provenance 门校验）。

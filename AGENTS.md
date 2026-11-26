@@ -92,6 +92,13 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 ## 审查与证据
 
 - 机械门：`tools/` 下的自测与增量门；没有命令与输出的「已完成」一律作废。
+- **派发出处（subagent P0 修复）**：语义步的六视角（/大纲三视角）必须经
+  `workflow-run.py dispatch-plan` → 主 agent 用 harness Task 真派发 → `dispatch-result`
+  登记；`report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
+  报告自报的 `REVIEWER-MODEL/ISOLATION` 不再是独立性证据。me-agent 每语义步
+  `me-case`/`me-result` 预审（PREJUDGE 不作门），完成落 `provisional-frozen`，
+  作者按 unit `ratify` 后才 `frozen`。细则见 `prompt/skill/workflow/SKILL.md` 与
+  `prompt/me.md`；迁移裁定见 `rewrite-notes/meta/coordination/workflow-refactor/P0-MIGRATION-RULING.md`。
 - 结构门：章级六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
   大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。
   reader-b 是附加报告，不计入正文 6/6。报告必须写 `INPUT-SHA256`，不符即作废。

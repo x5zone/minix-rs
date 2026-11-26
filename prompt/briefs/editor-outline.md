@@ -8,6 +8,8 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 STRUCTURE-VERDICT: SOUND|UNSOUND
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：判结构，不判句子与取证腔（大纲阶段没有正文）。
 - **构件声明的文风**：章首第一句须是 ≤2 句散文、不得是目录枚举或同义反复；小结声明须给可核对的理由而非「看情况」；术语候选须是可读的词+理由，不是把名词堆进列表。命中模板句即 HARD。
@@ -20,3 +22,6 @@ STRUCTURE-VERDICT: SOUND|UNSOUND
 没有节号的总体评价视为空话，整份报告无效。判 SOUND 也必须给一条最强结构风险 +
 为什么仍成立，至少带一个节号。HARD 是使大纲不可冻结的结构缺陷；
 「可以更好」不算 HARD。
+
+派发证据（subagent P0）：报告必须回引上面两个字段（取自 plan.json），
+缺此二行报告无效（provenance 门校验）。

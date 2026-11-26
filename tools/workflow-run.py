@@ -76,6 +76,18 @@ EXTRA_TASKS = {6: ("code-excellence", "test-audit")}
 BRIEFS_FOR_STEP = {6: ("design-review",), 14: ("seam-review",)}
 CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
 MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
+PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
+
+
+def roles_for_step(step: int) -> tuple[str, ...]:
+    """本步必需的独立审查角色（派发计划与报告门共用同一集合）。"""
+    if step in OUTLINE_STEPS:
+        return ROLE_OUTLINE
+    if step == 6:
+        return ("design-review",)
+    if step == 10:
+        return ROLE6 + ("ch5-test-claims",)
+    return ROLE6  # 3/4/7/8/9/11/12/14
 
 # checklist 的「证据」不能拿任意一条白名单命令顶替：每步至少命中这些 Gate 命令。
 REQUIRED_EVIDENCE = {
@@ -569,24 +581,25 @@ def header_count(text: str, key: str) -> int:
     return len(re.findall(rf"(?mi)^\s*{key}\s*[:：]", text))
 
 
-def check_reports(step: int, reports: Path, artifact: Path | None = None) -> list[str]:
-    """校验本步报告集合、头、HARD=0、最小内容与 sha 绑定（防橡皮图章）。"""
+def check_reports(step: int, reports: Path, artifact: Path | None = None,
+                  db: Path | None = None, doc_id: str = "",
+                  require_dispatch: bool = False) -> list[str]:
+    """校验本步报告集合、头、HARD=0、最小内容与 sha 绑定（防橡皮图章）。
+
+    require_dispatch=True 时追加出处证据门：每角色须有匹配 dispatch-result 事件
+    （plan_sha + report_sha 双绑定）、正文信息量下限、角色专有探针、发现句不重复。
+    这吸收了旧的 REVIEWER-MODEL/ISOLATION 自报字段检查（不再是独立性依据）。
+    """
     if not reports.is_dir():
         return [f"报告目录不存在：{reports}"]
+    roles = roles_for_step(step)
     if step in OUTLINE_STEPS:
-        roles = ROLE_OUTLINE
         sha_key = "INPUT-SHA256"
     elif step == 6:
-        roles = ("design-review",)
         sha_key = "CODE-SHA256"
-    elif step == 10:
-        roles = ROLE6 + ("ch5-test-claims",)
-        sha_key = "INPUT-SHA256"
     elif step == 14:
-        roles = ROLE6
         sha_key = "DOC-SHA256"
     else:
-        roles = ROLE6
         sha_key = "INPUT-SHA256"
     want_sha = ""
     if step == 14 and artifact is not None and artifact.is_file():
@@ -656,23 +669,27 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
             errs.append(f"{role}.md 缺 SCOPE: SEAM-ONLY（整篇只查衔接）")
         if step == 14 and re.search(r"(?i)INPUT-SHA256", text):
             errs.append(f"{role}.md 第 14 步不得出现章级 INPUT-SHA256（须用 DOC-SHA256/SCOPE）")
-        if role == "g18":
+        # 独立性自报字段：仅在 legacy 模式（未启用派发出处门）下检查。
+        # require_dispatch=True 时由 report-provenance-check.py 的账本证据取代，
+        # 门数不增、且不再把「报告里写的 ISOLATION: fresh-context」当成证据。
+        if not require_dispatch:
             for token in ("REVIEWER-MODEL", "ISOLATION"):
                 if token not in text:
-                    errs.append(f"g18.md 缺 {token}（防同模型盖章）")
-        else:
-            for token in ("REVIEWER-MODEL", "ISOLATION"):
-                if token not in text:
-                    errs.append(f"{role}.md 缺 {token}（独立性字段）")
-        if (re.search(r"ISOLATION\s*[:：]\s*(same-context|manual-fallback)", text)
-                and not re.search(r"AUTHOR-SIGN\s*[:：]", text)
-                and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
-            errs.append(f"{role}.md same-context/manual-fallback 且 HARD=0 无 AUTHOR-SIGN")
+                    errs.append(f"{role}.md 缺 {token}（legacy 独立性字段）")
+            if (re.search(r"ISOLATION\s*[:：]\s*(same-context|manual-fallback)", text)
+                    and not re.search(r"AUTHOR-SIGN\s*[:：]", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append(f"{role}.md same-context/manual-fallback 且 HARD=0 无 AUTHOR-SIGN")
         am = re.search(r"AUTHOR-SIGN\s*[:：]\s*(\S+)", text)
         if am and not author_sign_ok(am.group(1)):
             errs.append(f"{role}.md AUTHOR-SIGN 与 git 作者不符")
-        if len(text) < 300 or not re.search(r"(?m)^##\s+|NO-FINDINGS\s*[:：]", text):
-            errs.append(f"{role}.md 内容过短或无 `##`/NO-FINDINGS（疑似只写头）")
+        # 只量正文：旧门量整份文件（含 8 行头），正文仅 2 行也能过——DS 抓到的失效点。
+        body_chars = len(re.sub(r"\s+", "", "".join(
+            ln.strip() for ln in text.splitlines()
+            if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
+            and not ln.lstrip().startswith("#"))))
+        if body_chars < 300 or not re.search(r"(?m)^##\s+|NO-FINDINGS\s*[:：]", text):
+            errs.append(f"{role}.md 正文 {body_chars} 字符 < 300 或无 `##`/NO-FINDINGS（疑似只写头）")
         if not EVIDENCE_RE.search(text):
             errs.append(f"{role}.md 缺带位置的证据（ChN.M/§N.M/path:line/CE-xx）")
         if step == 6:
@@ -718,6 +735,18 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
                         errs.append(f"{role}.md 接缝发现证据不可复核：{m.group(1)[:40]}")
                 if not SEAM_FINDING_RE.search(text):
                     errs.append(f"{role}.md 缺五类接缝发现行（类别 | ChN.M | ChM.K | 证据）")
+
+    # 出处证据门：独立性从「报告自报字符串」改为「只有真派发才产生的账本记录」。
+    if require_dispatch and db is not None and doc_id:
+        cmd = [sys.executable, str(PROVENANCE), "--db", str(db), "--doc", doc_id,
+               "--step", str(step), "--reports", str(reports),
+               "--roles", ",".join(roles)]
+        if artifact is not None:
+            cmd += ["--artifact", str(artifact)]
+        res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if res.returncode != 0:
+            lines = [ln for ln in res.stdout.splitlines() if ln.startswith("[FAIL]")]
+            errs.extend(lines or [f"出处证据门失败（rc={res.returncode}）：{res.stderr.strip()}"])
     return errs
 
 
@@ -727,8 +756,9 @@ def cmd_start(args) -> int:
     step = args.step
     rows = table_rows(db, "doc_step")
     cur = row_for(rows, doc_id, step)
-    if cur and cur.get("status") in ("frozen", "stopped") and not args.reopen:
-        print(f"⛔ {doc_id} step {step} 状态 {cur.get('status')}；确要继续用 --reopen --reason",
+    if cur and cur.get("status") in ("frozen", "provisional-frozen", "stopped") and not args.reopen:
+        print(f"⛔ {doc_id} step {step} 状态 {cur.get('status')}；确要继续用 --reopen --reason"
+              + ("（provisional-frozen 需先 ratify）" if cur.get("status") == "provisional-frozen" else ""),
               file=sys.stderr)
         return 2
     if args.reopen and not args.reason.strip():
@@ -898,6 +928,8 @@ def cmd_complete(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     step = args.step
+    # 语义步必须带派发出处证据；skip-gates 是作者显式兜底（须署名+理由）。
+    require_dispatch = bool(step in REPORT_STEPS and not args.skip_gates)
     if args.skip_gates and not args.reason.strip():
         print("⛔ --skip-gates 必须带 --reason（审计）", file=sys.stderr)
         return 1
@@ -1147,7 +1179,8 @@ def cmd_complete(args) -> int:
             print("⛔ 引用作废扫描未过，拒绝冻结", file=sys.stderr)
             return 1
         if not args.skip_gates:
-            rerrs = check_reports(step, Path(args.reports), artifact)
+            rerrs = check_reports(step, Path(args.reports), artifact,
+                                  db=db, doc_id=doc_id, require_dispatch=require_dispatch)
             if rerrs:
                 for e in rerrs:
                     print(f"[FAIL] {e}", file=sys.stderr)
@@ -1175,7 +1208,10 @@ def cmd_complete(args) -> int:
                              cwd=ROOT, capture_output=True, text=True)
         if res.returncode == 0:
             asha = res.stdout.strip()
-    final_status = "stopped" if args.new_info_hit == "no" else "frozen"
+    # 启用派发出处门的语义步先落 provisional-frozen：机械门+me 预审已过，
+    # 但 me.md:17 要求作者追认后才算冻结；未追认不得进入下游（下游只认 frozen）。
+    final_status = ("stopped" if args.new_info_hit == "no"
+                    else ("provisional-frozen" if require_dispatch else "frozen"))
     stamp = now()
     notes = cur.get("notes", "") if cur else ""
     notes = (notes + " | " if notes else "") + f"{final_status} {stamp}" + (
@@ -1195,7 +1231,8 @@ def cmd_complete(args) -> int:
         return 1
     review_event(db, doc_id, step, "complete", final_status,
                  str(cp), sha_file(cp), sha)
-    label = "STOPPED" if final_status == "stopped" else "FROZEN"
+    label = {"stopped": "STOPPED", "provisional-frozen": "PROVISIONAL-FROZEN"}.get(
+        final_status, "FROZEN")
     print(f"{label} {doc_id} step {step} — {STEP_NAMES.get(step, '')} "
           f"(unit={cur.get('unit','')}, hit={args.new_info_hit}, sha={sha[:12] or '-'})")
     return 0
@@ -1404,6 +1441,284 @@ def cmd_author_read(args) -> int:
         })
     print(f"AUTHOR-READ {doc_id}: {args.result.upper()}"
           + ("（已登记 open P0，不得出版）" if args.result == "veto" else ""))
+    return 0
+
+
+def _step_artifact(args, doc_id: str, step: int) -> Path | None:
+    raw = getattr(args, "artifact", "") or ""
+    if raw:
+        return Path(raw)
+    rows = table_rows(Path(args.db), "doc_step")
+    r = row_for(rows, doc_id, step)
+    if r and r.get("artifact_path"):
+        return Path(r["artifact_path"])
+    return None
+
+
+PROBE_FIELDS = {
+    "beginner-me": "未读懂处", "editor": "可删句", "navigator": "跳读点",
+    "reference": "缺数字", "instructional": "未落地前置", "g18": "会困惑",
+}
+
+
+def _report_body_chars(text: str) -> tuple[int, int]:
+    lines = [ln.strip() for ln in text.splitlines()
+             if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
+             and not ln.lstrip().startswith("#")]
+    chars = len(re.sub(r"\s+", "", "".join(lines)))
+    findings = sum(1 for ln in lines if re.search(r"(?:Ch\d+\.\d+|§\d+\.\d+)", ln))
+    return chars, findings
+
+
+def _v4_event(db: Path, doc_id: str, step: int, review_type: str, status: str,
+              reviewer: str, unit_ids: str, unit_sha: str, doc_sha: str,
+              report_path: str, notes: str = "") -> bool:
+    ts = now().replace(":", "-")
+    rc = ledger_append(db, "review_event", {
+        "review_id": f"V4-{review_type}-{doc_id}-{step}-{ts}".replace("/", "_"),
+        "doc_id": doc_id, "edition": "workflow-v4", "round": str(step),
+        "review_type": review_type, "unit_ids": unit_ids, "reviewer": reviewer,
+        "target_commit": "", "doc_sha": doc_sha, "report_path": report_path,
+        "report_sha": "", "status": status, "seq": str(step), "unit_sha": unit_sha,
+        "notes": notes,
+    })
+    if rc != 0:
+        print(f"⛔ v4 事件写入失败（{review_type}）：{db}", file=sys.stderr)
+    return rc == 0
+
+
+def cmd_dispatch_plan(args) -> int:
+    """生成派发计划（含 nonce / 每角色 prompt_sha），写 dispatch-plan 事件。"""
+    import secrets
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    step = args.step
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "reports").mkdir(exist_ok=True)
+    artifact = _step_artifact(args, doc_id, step)
+    artifact_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
+    roles = roles_for_step(step)
+    nonce = secrets.token_hex(16)  # 只写入 plan.json，不打印到主对话
+
+    slices: dict[str, dict] = {}
+    if step in STEP_CHAPTERS and artifact and artifact.is_file():
+        for ch in STEP_CHAPTERS[step]:
+            res = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                                  "--chapter", str(ch), "--stdout"],
+                                 cwd=ROOT, capture_output=True)
+            if res.returncode == 0:
+                slices[f"ch{ch}"] = {"sha": hashlib.sha256(res.stdout).hexdigest(),
+                                     "bytes": len(res.stdout)}
+
+    role_entries: dict[str, dict] = {}
+    for role in roles:
+        basis = "|".join([doc_id, str(step), role, nonce, artifact_sha,
+                          json.dumps(slices, sort_keys=True, ensure_ascii=False)])
+        psha = hashlib.sha256(basis.encode("utf-8")).hexdigest()
+        role_entries[role] = {
+            "prompt_sha": psha,
+            "out_path": str(out / "reports" / f"{role}.md"),
+            "role_probe": PROBE_FIELDS.get(role, ""),
+        }
+    plan: dict = {"doc_id": doc_id, "step": step, "nonce": nonce,
+                  "artifact": str(artifact) if artifact else "",
+                  "artifact_sha": artifact_sha, "slices": slices, "roles": role_entries}
+    plan_sha = hashlib.sha256(
+        json.dumps(plan, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan["plan_sha"] = plan_sha
+    plan_path = out / "plan.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if not _v4_event(db, doc_id, step, "dispatch-plan", "planned", "workflow-run",
+                     plan_sha, "", artifact_sha, str(plan_path), f"roles={','.join(roles)}"):
+        return 1
+    print(f"DISPATCH-PLAN {doc_id} step {step}: plan_sha={plan_sha[:12]}...")
+    print(f"plan: {plan_path}")
+    print("请由主 agent 用 harness Task 逐 role 真派发；子 agent 读 plan.json 取 nonce，"
+          "把 DISPATCH-ID/PROMPT-SHA/角色探针写进报告头与正文。")
+    return 0
+
+
+def cmd_dispatch_result(args) -> int:
+    """登记一份独立审查结果（plan_sha + report_sha 双绑定）。"""
+    db = Path(args.db)
+    plan_path = Path(args.plan)
+    if not plan_path.is_file():
+        print(f"⛔ 缺 plan.json：{plan_path}", file=sys.stderr)
+        return 2
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        print(f"⛔ plan.json 非法：{e}", file=sys.stderr)
+        return 2
+    role = args.role
+    if role not in plan.get("roles", {}):
+        print(f"⛔ role {role} 不在 plan 中：{list(plan.get('roles', {}))}", file=sys.stderr)
+        return 2
+    report = Path(args.report)
+    if not report.is_file():
+        print(f"⛔ 缺报告：{report}", file=sys.stderr)
+        return 2
+    text = report.read_text(encoding="utf-8", errors="replace")
+    plan_sha = plan["plan_sha"]
+    psha = plan["roles"][role]["prompt_sha"]
+    errs: list[str] = []
+    if not re.search(rf"DISPATCH-ID\s*[:：]\s*{re.escape(plan_sha)}", text):
+        errs.append(f"报告缺 DISPATCH-ID: {plan_sha[:12]}...")
+    if not re.search(rf"PROMPT-SHA\s*[:：]\s*{re.escape(psha)}", text):
+        errs.append("报告缺 PROMPT-SHA（与 plan 不符）")
+    probe = PROBE_FIELDS.get(role)
+    if probe and not re.search(rf"{probe}\s*[:：]\s*\S", text):
+        errs.append(f"报告缺角色探针「{probe}:」或值为空")
+    chars, findings = _report_body_chars(text)
+    if chars < 600:
+        errs.append(f"报告正文 {chars} 字符 < 600")
+    if findings < 3:
+        errs.append(f"报告带节号发现 {findings} 条 < 3")
+    if errs:
+        for e in errs:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 1
+
+    strength = "weak"
+    transcript = getattr(args, "transcript", "") or ""
+    tpath = Path(transcript)
+    if transcript and tpath.is_file():
+        if plan_path.stat().st_mtime <= tpath.stat().st_mtime <= report.stat().st_mtime + 60:
+            strength = "strong"
+    notes = (f"recorded_at={now()};evidence={strength};task_id={args.task_id};"
+             f"tokens={args.tokens_in}/{args.tokens_out}")
+    if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
+                     "completed-pass", role, plan_sha, sha_file(report),
+                     plan.get("artifact_sha", ""), str(report), notes):
+        return 1
+    print(f"DISPATCH-RESULT {role}: plan_sha={plan_sha[:12]} "
+          f"report_sha={sha_file(report)[:12]} evidence={strength}")
+    return 0
+
+
+def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) -> str:
+    rows = table_rows(db, "doc_step")
+    r = row_for(rows, doc_id, step) or {}
+    lines = [f"# me-agent 案件卷：{doc_id} step {step}", ""]
+    lines += [f"unit: {r.get('unit', '')}", f"status: {r.get('status', '')}",
+              f"expected_new_info: {r.get('expected_new_info', '')}",
+              f"new_info_hit: {r.get('new_info_hit', '')}", ""]
+    art = _step_artifact(args, doc_id, step)
+    if art and art.is_file():
+        lines += [f"artifact: {art}", f"artifact_sha256: {sha_file(art)}", ""]
+    opens = [f for f in table_rows(db, "finding")
+             if f.get("doc_id") == doc_id and f.get("status") in ("open", "deferred-unapproved")]
+    lines += [f"## 未决 findings（{len(opens)}）"]
+    for f in opens[:20]:
+        lines.append(f"- [{f.get('severity')}] {f.get('rule')} @ {f.get('location')}: {f.get('evidence', '')[:120]}")
+    lines += ["", "## 六视角摘要（每角色取前 3 条带节号发现）"]
+    if reports and reports.is_dir():
+        for role in roles_for_step(step):
+            p = reports / f"{role}.md"
+            if not p.is_file():
+                continue
+            txt = p.read_text(encoding="utf-8", errors="replace")
+            _, _n = _report_body_chars(txt)
+            picks = [ln.strip() for ln in txt.splitlines()
+                     if re.search(r"(?:Ch\d+\.\d+|§\d+\.\d+)", ln)][:3]
+            lines.append(f"- {role}: " + (" / ".join(picks) if picks else "<无节号发现>"))
+    else:
+        lines.append("- <未提供 --reports，仅有机械门输出>")
+    lines += ["", "## 裁决边界（me.md）",
+              "可裁：技术事实、等价取舍、局部可逆；必须 ESCALATE：[ARCH]、教学叙事、范围、新 defer。",
+              "输出：PREJUDGE: PROCEED|BLOCK|ESCALATE + 每项 {决策,依据条款,evidence,反方最强论据,回退动作}。",
+              "PROCEED 只表示未发现阻断项，不构成已追认的 PASS。"]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_me_case(args) -> int:
+    """生成 me-agent 案件卷 + me-plan（让 me-agent 进入同一派发证据链）。"""
+    import secrets
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    step = args.step
+    out = Path(args.out) if getattr(args, "out", "") else run_dir(args, doc_id, step)
+    out.mkdir(parents=True, exist_ok=True)
+    reports = Path(args.reports) if getattr(args, "reports", "") else None
+    dossier = _case_dossier(args, db, doc_id, step, reports)
+    case_path = out / f"case-{step:02d}.md"
+    case_path.write_text(dossier, encoding="utf-8")
+
+    nonce = secrets.token_hex(16)
+    plan = {"doc_id": doc_id, "step": step, "role": "me-agent", "nonce": nonce,
+            "case_path": str(case_path)}
+    plan_sha = hashlib.sha256(
+        json.dumps(plan, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    plan["plan_sha"] = plan_sha
+    plan_path = out / f"me-plan-{step:02d}.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not _v4_event(db, doc_id, step, "dispatch-plan", "planned", "me-agent",
+                     plan_sha, "", "", str(plan_path), "me-agent case dossier"):
+        return 1
+    print(f"ME-CASE {doc_id} step {step}: {case_path}")
+    print(f"me-plan: {plan_path}")
+    print("请用 harness Task 冷启动 me-agent（输入仅 me.md + 案件卷），不要给主对话上下文。")
+    return 0
+
+
+def cmd_me_result(args) -> int:
+    """登记 me-agent 的 PREJUDGE 预审结论（不是已追认的 PASS）。"""
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    step = args.step
+    out = Path(args.out) if getattr(args, "out", "") else run_dir(args, doc_id, step)
+    plan_path = out / f"me-plan-{step:02d}.json"
+    if not plan_path.is_file():
+        print(f"⛔ 缺 me-plan：{plan_path}（先跑 me-case）", file=sys.stderr)
+        return 2
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    verdict = args.verdict.upper()
+    if verdict not in ("PROCEED", "BLOCK", "ESCALATE"):
+        print("⛔ --verdict 必须是 PROCEED|BLOCK|ESCALATE", file=sys.stderr)
+        return 2
+    report = Path(args.report) if getattr(args, "report", "") else out / f"me-{step:02d}.md"
+    if not report.is_file():
+        print(f"⛔ 缺 me 预审报告：{report}", file=sys.stderr)
+        return 2
+    text = report.read_text(encoding="utf-8", errors="replace")
+    if not re.search(rf"PREJUDGE\s*[:：]\s*{verdict}", text):
+        print(f"⛔ 报告缺 PREJUDGE: {verdict}", file=sys.stderr)
+        return 1
+    status = "completed-pass" if verdict == "PROCEED" else "completed-fail"
+    notes = (f"recorded_at={now()};verdict={verdict};"
+             f"ratification=provisional;task_id={args.task_id}")
+    if not _v4_event(db, doc_id, step, "dispatch-result", status, "me-agent",
+                     plan["plan_sha"], sha_file(report), "", str(report), notes):
+        return 1
+    print(f"ME-RESULT {doc_id} step {step}: PREJUDGE={verdict}（provisional，待作者按 unit 追认）")
+    return 0
+
+
+def cmd_ratify(args) -> int:
+    """作者按 unit 批量追认：provisional-frozen → frozen。"""
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    unit = args.unit
+    if not author_sign_ok(args.author_sign):
+        print("⛔ --author-sign 与 git 作者不符；不得代签追认", file=sys.stderr)
+        return 2
+    rows = table_rows(db, "doc_step")
+    hits = [r for r in rows if r.get("doc_id") == doc_id and r.get("unit") == unit
+            and r.get("status") == "provisional-frozen"]
+    if not hits:
+        print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen 步骤", file=sys.stderr)
+        return 2
+    for r in hits:
+        notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
+                f"ratified by {args.author_sign} {now()}"
+        ledger_update(db, "doc_step", {"doc_id": doc_id, "step": r["step"]},
+                      {"status": "frozen", "notes": notes})
+    if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", f"author:{args.author_sign}",
+                     unit, "", "", args.note or "", f"steps={','.join(r['step'] for r in hits)}"):
+        return 1
+    print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits) + " → frozen")
     return 0
 
 
@@ -1850,6 +2165,52 @@ def self_test() -> int:
         if check_reports(4, repdir, two_ch):
             print("SELF-TEST FAIL: 章切片 sha 的报告被判红")
             return 1
+        # ---- subagent P0：派发出处门的三负例（integration） ----
+        pdir = root / "dispatch-fixture"
+        pdir.mkdir(exist_ok=True)
+        parg = _ns(db=str(db), doc="fixture-01", stage="tmp", step=4,
+                   out=str(pdir), artifact=str(root / "artifact.md"))
+        if cmd_dispatch_plan(parg) != 0:
+            print("SELF-TEST FAIL: dispatch-plan")
+            return 1
+        plan = json.loads((pdir / "plan.json").read_text(encoding="utf-8"))
+        psha = plan["plan_sha"]
+        # 用夹具报告：头 + 正文够长 + 3 条节号发现 + 角色探针 + DISPATCH-ID/PROMPT-SHA。
+        for role, psha_role in plan["roles"].items():
+            probe = PROBE_FIELDS.get(role, "未读懂处")
+            txt = (f"DISPATCH-ID: {psha}\nPROMPT-SHA: {psha_role['prompt_sha']}\n"
+                   f"INPUT-SHA256: {sha_file(root / 'artifact.md')}\n"
+                   f"HARD-REJECTIONS: 0\nVERDICT: PASS\n## 发现\n"
+                   f"{probe}: Ch1.1 具体探针。\n"
+                   + "\n".join(f"§1.{i + 1} {role} 第{i}条实质发现。".ljust(40, "。")
+                               for i in range(3))
+                   + "\n" + "说明段落。" * 130 + "\n")
+            (pdir / "reports" / f"{role}.md").write_text(txt, encoding="utf-8")
+            rarg = _ns(db=str(db), plan=str(pdir / "plan.json"), role=role,
+                       report=str(pdir / "reports" / f"{role}.md"),
+                       task_id=f"fixture-{role}", transcript="", tokens_in="100",
+                       tokens_out="20")
+            if cmd_dispatch_result(rarg) != 0:
+                print(f"SELF-TEST FAIL: dispatch-result {role}")
+                return 1
+        # me-agent 预审记录（verdict 不作门，只要求存在）
+        _v4_event(db, "tmp/fixture-01", 4, "dispatch-result", "completed-pass",
+                  "me-agent", psha, "", "", str(pdir / "me-04.md"),
+                  "verdict=PROCEED;ratification=provisional")
+        _diag = check_reports(4, pdir / "reports", root / "artifact.md", db=db,
+                              doc_id="tmp/fixture-01", require_dispatch=True)
+        if _diag:
+            print("SELF-TEST FAIL: 合法 provenance 被判红", _diag)
+            return 1
+        # 负例 1：删一条 dispatch-result → 缺结果事件必红。
+        ev = (db / "review_event.csv").read_text(encoding="utf-8").splitlines()
+        keep = [ln for ln in ev if not ("dispatch-result" in ln and ",g18," in ln)]
+        (db / "review_event.csv").write_text("\n".join(keep) + "\n", encoding="utf-8")
+        errs = check_reports(4, pdir / "reports", root / "artifact.md", db=db,
+                             doc_id="tmp/fixture-01", require_dispatch=True)
+        if not any("dispatch-result" in e for e in errs):
+            print("SELF-TEST FAIL: 缺 dispatch-result 未被拦")
+            return 1
     print("SELF-TEST OK workflow-run")
     return 0
 
@@ -1939,6 +2300,38 @@ def main() -> int:
     p.add_argument("--role", required=True)
     p.add_argument("--package", required=True)
 
+    # subagent P0 修复：派发计划 / 派发结果 / me-agent / 作者追认
+    p = sub.add_parser("dispatch-plan"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--artifact", default="")
+
+    p = sub.add_parser("dispatch-result")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--role", required=True)
+    p.add_argument("--report", required=True)
+    p.add_argument("--task-id", required=True)
+    p.add_argument("--transcript", default="")
+    p.add_argument("--tokens-in", default="0")
+    p.add_argument("--tokens-out", default="0")
+
+    p = sub.add_parser("me-case"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--out", default="")
+    p.add_argument("--reports", default="")
+
+    p = sub.add_parser("me-result"); doc_args(p)
+    p.add_argument("--step", type=int, required=True)
+    p.add_argument("--verdict", required=True)
+    p.add_argument("--report", default="")
+    p.add_argument("--out", default="")
+    p.add_argument("--task-id", default="")
+
+    p = sub.add_parser("ratify"); doc_args(p)
+    p.add_argument("--unit", required=True)
+    p.add_argument("--author-sign", default="")
+    p.add_argument("--note", default="")
+
     p = sub.add_parser("inject")
     p.add_argument("--layer", default="L0", choices=["L0", "L1", "L2", "all"])
     p.add_argument("--task", default="")
@@ -1970,6 +2363,16 @@ def main() -> int:
         return cmd_finding(args)
     if args.cmd == "dispatch":
         return cmd_dispatch(args)
+    if args.cmd == "dispatch-plan":
+        return cmd_dispatch_plan(args)
+    if args.cmd == "dispatch-result":
+        return cmd_dispatch_result(args)
+    if args.cmd == "me-case":
+        return cmd_me_case(args)
+    if args.cmd == "me-result":
+        return cmd_me_result(args)
+    if args.cmd == "ratify":
+        return cmd_ratify(args)
     if args.cmd == "inject":
         return cmd_inject(args)
     ap.print_help()

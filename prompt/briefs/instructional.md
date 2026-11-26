@@ -12,7 +12,12 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：列本章新概念与依赖图；检查引入顺序、章末掌握物、工作记忆负荷、悬空/幽灵概念；
 给本章节序建议。**另判一项：每个三架构对照段是否有一句点明「实现各异、语义同一」**；
 只并列三种机制而不说共同语义，判「堆细节」，计入 HARD。不判断代码/事实。
+
+派发证据（subagent P0）：本角色报告必须给出 `未落地前置: <术语 + 哪一节该给>`，值非空；
+该字段答案类型与其它五角色互斥，缺此行报告无效（provenance 门校验）。

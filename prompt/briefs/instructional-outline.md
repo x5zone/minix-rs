@@ -8,6 +8,8 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 STRUCTURE-VERDICT: SOUND|UNSOUND
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：先判**教学深度**——每个核心概念是否有可检查问法、具体例子、失败形态与边界；Ch2 是否通过真实代码节选讲清 C 行为而非只列结论。简略提纲判 HARD。再判结构，不判文风/事实。
 - **先判全篇级「构件声明」四项**：章首第一句是否真写本章在链条中的角色（不是「本章讲述本章」式同义反复）；小结声明的理由是否指名「读者必须带走、下一章不重述」的结论；术语候选是否每条都说出为何需要；失败对照位置是否与 Ch3 设计章一致。四项中任一项为模板句/空话即 HARD（机械门只查形式，语义由你判）。
@@ -22,3 +24,6 @@ STRUCTURE-VERDICT: SOUND|UNSOUND
 判 SOUND 也必须给一条「检查过的最强结构风险 + 为什么仍成立」，
 至少带一个节号或一条依赖边。HARD 是使大纲不可冻结的结构缺陷；
 「可以更好」「标题可以更漂亮」不算 HARD。
+
+派发证据（subagent P0）：报告必须回引上面两个字段（取自 plan.json），
+缺此二行报告无效（provenance 门校验）。

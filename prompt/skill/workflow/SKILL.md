@@ -1,0 +1,59 @@
+---
+name: workflow
+description: Workflow v4 的 14 步编排入口。用于开始/完成/查看单篇的步骤，检查上游冻结、顺序、失效传播与 checklist 空项；也用于派发输入包校验与规则注入。用户说「推进 workflow」「跑 14 步」「开始某篇的某一步」时使用。
+---
+# Workflow v4 编排
+
+## 先加载
+
+1. `python3 tools/rule-inject.py --layer L0`（常驻五条）。
+2. 按任务加载 L1：`--task doc-review|code-review|test-audit|outline-review`。
+3. 命中条件时加载 L2：`--trigger p0-patterns|chapter-contract|publication|unsafe|fix`。
+4. 大纲与章级 brief 在 `prompt/briefs/`；大纲模板在 `prompt/review-rules/outline-template.md`。
+
+## 命令
+
+```bash
+python3 tools/workflow-run.py start --doc <rewrite-notes/.../NN-*.md> \
+    --stage <stage> --step N --expected-new-info "本轮想拿到什么" \
+    --new-info-proxy root_cause
+python3 tools/workflow-run.py complete --doc ... --step N \
+    --new-info-hit yes|partial|no --new-info-evidence <本轮新结论产物> \
+    --artifact <产物> --reports <报告目录>
+python3 tools/workflow-run.py status --doc ...
+python3 tools/workflow-run.py next --doc ...
+python3 tools/workflow-run.py invalidate --code-path <path>
+python3 tools/workflow-run.py dispatch-plan --doc ... --step N --out <dir> [--artifact <path>]
+python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <role> \
+    --report <dir>/reports/<role>.md --task-id <harness-task-id> [--transcript <path>]
+python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>]
+python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE
+python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao
+python3 tools/workflow-run.py author-read --doc ... --result pass|veto|not-read --author-sign xzhao
+```
+
+## 纪律
+
+- 14 步顺序不可跳；上游未冻结不得 start；一篇未完成不开下一篇（D00 用 `--d00`）。
+- `complete` 要求 checklist 每项「结论/证据/位置」齐全，证据必须覆盖本步 Gate 命令；
+  未批准 defer 拒绝冻结；`new_info_hit=yes/partial` 必须带可复核的
+  `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，
+  阻断下一步，只能 `--reopen --reason` 继续。
+- 第 6 步另注入 `code-excellence`，`--reports` 只收 `design-review`（`MUST-ITEMS: 8/8`、
+  `DESIGN-VERDICT: SOUND`），产物是 `freeze-code` 生成的 `code-freeze.json`。
+- 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。
+- `--skip-gates` 只用于作者显式豁免：必须同时给 `--author-sign` 与 `--reason`，
+  并写 `review_event`；不得匿名关闸。
+- 作者阅读是出版前置，不是 14 步冻结前置；`author-read --result veto` 追加 open P0。
+- 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
+- 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
+- **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/6/7/8/
+  9/10/11/12/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
+  子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，再逐个
+  `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
+  校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
+  自报字段不再是独立性证据。
+- me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`，PREJUDGE 不作门）；
+  完成落 `provisional-frozen`，作者按 unit `ratify` 后才转 `frozen`，下游才放行。
+- 出版门 `--require-me-pass` 要求最终 unit 已追认且 me PREJUDGE=PROCEED。
+- 没有命令与输出的「已完成」作废。

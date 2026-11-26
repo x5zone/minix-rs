@@ -14,6 +14,8 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 VERDICT: PASS|FAIL
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 大纲阶段先判全篇级「构件声明」四项：章首第一句是否给读者明确的章角色、小结声明的理由是否可核对、术语候选是否每条都必要、失败对照位置是否只在 Ch3。任一项是模板句或与本章不符即 HARD；机械门只查形式，语义由你判。
 
@@ -34,3 +36,6 @@ VERDICT: PASS|FAIL
 
 ## 本章越界 / 大纲越界
 本章/本大纲写了契约禁止的内容，或漏了契约要求的内容；逐条给节号。
+
+派发证据（subagent P0）：报告必须回引上面两个字段（取自 plan.json），
+缺此二行报告无效（provenance 门校验）。

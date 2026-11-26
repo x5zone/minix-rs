@@ -50,7 +50,7 @@ SCHEMAS: dict[str, list[str]] = {
     "doc_code_ref": ["doc_id", "step", "code_path", "symbol", "relation"],
     "review_event": ["review_id", "doc_id", "edition", "round", "review_type", "unit_ids",
                      "reviewer", "target_commit", "doc_sha", "report_path", "report_sha",
-                     "status", "seq", "unit_sha"],
+                     "status", "seq", "unit_sha", "notes"],
     "finding": ["finding_id", "doc_id", "step", "severity", "rule", "location", "evidence",
                 "status", "decision_id", "defer_until", "defer_consequence"],
     "step_dep": ["doc_id", "upstream_step", "downstream_step"],
@@ -76,9 +76,20 @@ STEP_DEPS: list[tuple[str, str, str]] = [
     ("*", "13", "14"),
 ]
 
-STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stopped"}
+STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stopped",
+                   "provisional-frozen", "legacy-frozen"}
 STATUS_FINDING = {"open", "closed", "rejected", "deferred-approved",
                   "deferred-unapproved", "historical"}
+# v4 事件枚举（与 review-units.py 的 V3.12 封闭集合隔离，各管各的账）。
+EVENT_TYPES_V4 = {
+    "dispatch-plan", "dispatch-result", "me-agent", "unit-ratify", "step-start",
+    "step-complete", "author-read", "publication-gate", "author-read-surrogate",
+    # V3.12 事件迁入 v4 账本后的兼容类型
+    "T1-chapter", "T2-section", "full", "confirmation", "student-cold-read",
+    "chinese-edit", "chapter-review", "summary-faithful", "chapter-freeze",
+}
+# 只覆盖 v4 新事件实际写入的三种状态；旧账的 FAIL/PASS/VETO 等仍在原账自管。
+EVENT_STATUS_V4 = {"planned", "completed-pass", "completed-fail"}
 
 NEW_DECISIONS = [
     ("WORKFLOW-v4-SL-12", "2026-11-25", "workflow",
@@ -316,6 +327,15 @@ def cmd_check(db: Path) -> int:
     for status in [r[0] for r in con.execute("SELECT DISTINCT status FROM finding").fetchall()]:
         if status and status not in STATUS_FINDING:
             errs.append(f"finding 非法 status={status}")
+
+    # v4 新事件（dispatch-plan/dispatch-result/me-agent）单独校验枚举；
+    # 旧账事件（step-*/T1-*/author-read 等）与 skip-gates 的自定义 status 保持原样，
+    # 避免把 V3.12 语义塞进新类型（两轮 bagging 的 DS 反驳已采纳）。
+    v4_types = EVENT_TYPES_V4 & {"dispatch-plan", "dispatch-result", "me-agent", "unit-ratify"}
+    for rt, st in con.execute(
+            "SELECT DISTINCT review_type, status FROM review_event").fetchall():
+        if rt in v4_types and st and st not in EVENT_STATUS_V4:
+            errs.append(f"review_event 非法 v4 status={st}（{rt}）")
 
     bad_steps = con.execute(
         "SELECT doc_id, upstream_step, downstream_step FROM step_dep "

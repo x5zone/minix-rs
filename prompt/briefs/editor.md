@@ -12,6 +12,8 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：先判**是否讲透**——按 `doc-review.md` 的「结构判据（按章，不按全篇统一）」表，**以本章角色**判：
 Ch1 看本质建模、Ch2 看是否用必要 C 代码讲清理论、Ch3 看设计取舍、Ch4 看必要 Rust 代码讲实现、
@@ -27,3 +29,6 @@ Ch5 看测试证据边界、Ch6 看可复制诊断命令、Ch7 看参见映射�
    读完后说不出「为什么需要这些机制」——任一命中判 HARD（R-6/R-20）。
 
 只给本章内的修复。
+
+派发证据（subagent P0）：本角色报告必须给出 `可删句: <ChN.M + 原句 + 为何可删>`，值非空；
+该字段答案类型与其它五角色互斥，缺此行报告无效（provenance 门校验）。

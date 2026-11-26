@@ -11,6 +11,8 @@ MUST-ITEMS: <判定数>/8
 HARD-REJECTIONS: <n>
 DESIGN-VERDICT: SOUND|UNSOUND
 VERDICT: SOUND|UNSOUND
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：逐条判 `code-excellence` 的 CE-01..CE-08。
 报告正文必须出现 8 行，格式固定（缺一行即无效）：
@@ -27,3 +29,6 @@ CE-08: PASS | evidence: <test 表或 [symbol](path)>
   CE-05/06/08 由你读代码与设计契约判，必须给具体 `[symbol](path)`。
 - FAIL 计入 `HARD-REJECTIONS`；8 条全 PASS 且 HARD=0 才 `DESIGN-VERDICT: SOUND`。
 - 不判文档可读性、不判 Ch5 测试主张；那由 step 10/Ch5 brief 负责。
+
+派发证据（subagent P0）：报告必须回引上面两个字段（取自 plan.json），
+缺此二行报告无效（provenance 门校验）。

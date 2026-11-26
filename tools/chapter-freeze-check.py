@@ -601,7 +601,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="章冻结对账（V3.13 修补）")
     ap.add_argument("doc", nargs="?")
     ap.add_argument("--run-dir", type=Path)
-    ap.add_argument("--events", type=Path, default=Path("rewrite-notes/meta/review/events.csv"))
+    # v4 唯一事件源：meta/db/review_event.csv；meta/review/events.csv 为 V3.12 legacy。
+    ap.add_argument("--events", type=Path, default=Path("rewrite-notes/meta/db/review_event.csv"))
     ap.add_argument("--chapter", type=int)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()

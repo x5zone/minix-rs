@@ -13,6 +13,11 @@ REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
 VERDICT: READABLE|NOT-READABLE
+DISPATCH-ID: <plan.json 的 plan_sha>
+PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 任务：能否从标题与首段建立本章地图；节序是否可跳读；有没有孤儿概念；
 章末结论是否清楚。只判断导航，不判断事实。
+
+派发证据（subagent P0）：本角色报告必须给出 `跳读点: <ChN.M + 跳读路径>`，值非空；
+该字段答案类型与其它五角色互斥，缺此行报告无效（provenance 门校验）。
