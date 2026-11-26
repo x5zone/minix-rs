@@ -134,6 +134,29 @@ def author_sign_ok(sign: str) -> bool:
     return False
 
 
+def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
+    """从本步产物中找第一个真实存在的 path:symbol（仓库内、符号在正文中）。"""
+    if artifact is None or not artifact.is_file():
+        return None
+    ap = artifact.resolve()
+    if (ROOT not in ap.parents and ap != ROOT
+            and os.environ.get("WORKFLOW_SELF_TEST") != "1"):
+        return None
+    ablob = artifact.read_text(encoding="utf-8", errors="replace")
+    for m in CE_PATH_RE.finditer(ablob):
+        raw = m.group(1)
+        p = (Path(raw) if Path(raw).is_absolute() else ROOT / raw).resolve()
+        if ROOT not in p.parents or not p.is_file():
+            continue
+        body = p.read_text(encoding="utf-8", errors="replace")
+        body = re.sub(r"```.*?```", "", body, flags=re.S)
+        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        body = re.sub(r"//[^\n]*", "", body)
+        if re.search(rf"\b{re.escape(m.group(2))}\b", body):
+            return raw, m.group(2)
+    return None
+
+
 def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
              artifact: Path | None = None) -> bool:
     """证据必须命中本轮台账/代码引用，而不是任意构造的 ID 或自建文件。"""
@@ -141,13 +164,9 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         refs = {r.get("code_path", "") for r in table_rows(db, "doc_code_ref")
                 if r.get("doc_id") == doc_id and r.get("step") == str(step)}
         # 本步产物里真实出现的 path:symbol 也算新信息（无需先手动 link-code）。
-        if artifact is not None and artifact.is_file():
-            ablob = artifact.read_text(encoding="utf-8", errors="replace")
-            for m in CE_PATH_RE.finditer(ablob):
-                raw = m.group(1)
-                p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
-                if p.is_file():
-                    return True
+        # 约束：产物必须在仓库内；路径在仓库内；符号真在文件正文里。
+        if artifact_symbol(artifact) is not None:
+            return True
         for m in CE_PATH_RE.finditer(blob):
             raw = m.group(1)
             if raw in refs:
@@ -847,16 +866,24 @@ def cmd_complete(args) -> int:
             print("⛔ new-info-evidence 未命中（台账 ID/冻结引用/产物内真实 path:symbol）",
                   file=sys.stderr)
             return 1
-        if not proxy_ok("path_symbol", "", db, doc_id, step, artifact):
-            m = re.search(r"baseline_findings=(\d+); baseline_refs=(\d+); "
-                          r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
-            if m:
-                bf, br, bd = (int(x) for x in m.groups())
-                cf, cr, cd = ledger_counts(db, doc_id, step)
-                if cf <= bf and cr <= br and cd <= bd:
-                    print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
-                          "hit=yes/partial 不成立", file=sys.stderr)
-                    return 1
+        # 产物里的真实 path:symbol 自动登记为一条新的 doc_code_ref，
+        # 使「本轮必须新增台账行」对章节步骤也可达，而不是架空计数守卫。
+        sym = artifact_symbol(artifact)
+        if sym and not any(r.get("code_path") == sym[0] and r.get("symbol") == sym[1]
+                           for r in table_rows(db, "doc_code_ref")
+                           if r.get("doc_id") == doc_id and r.get("step") == str(step)):
+            ledger_append(db, "doc_code_ref", {
+                "doc_id": doc_id, "step": str(step), "code_path": sym[0],
+                "symbol": sym[1], "relation": "artifact"})
+        m = re.search(r"baseline_findings=(\d+); baseline_refs=(\d+); "
+                      r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
+        if m:
+            bf, br, bd = (int(x) for x in m.groups())
+            cf, cr, cd = ledger_counts(db, doc_id, step)
+            if cf <= bf and cr <= br and cd <= bd:
+                print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
+                      "hit=yes/partial 不成立", file=sys.stderr)
+                return 1
     if args.new_info_hit == "no":
         print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
               file=sys.stderr)
@@ -1590,14 +1617,23 @@ def self_test() -> int:
         # path_symbol 代理：本步产物里的真实 path:symbol 无需先 link-code
         art = root / "artifact-with-symbol.md"
         art.write_text("事实见 `minix3/minix/kernel/main.c:cstart`。\n", encoding="utf-8")
+        if artifact_symbol(art) != ("minix3/minix/kernel/main.c", "cstart"):
+            print("SELF-TEST FAIL: artifact_symbol 未提取真实 path:symbol")
+            return 1
         if not proxy_ok("path_symbol", "无台账证据", db, "tmp/any", 9, art):
             print("SELF-TEST FAIL: 产物内真实 path:symbol 未满足 path_symbol 代理")
             return 1
         fake = root / "artifact-fake.md"
         fake.write_text("事实见 `minix3/minix/kernel/no_such_file_zzz:cstart`。\n",
                         encoding="utf-8")
-        if proxy_ok("path_symbol", "无台账证据", db, "tmp/any", 9, fake):
+        if artifact_symbol(fake) is not None or proxy_ok(
+                "path_symbol", "无台账证据", db, "tmp/any", 9, fake):
             print("SELF-TEST FAIL: 不存在文件的假符号满足了 path_symbol 代理")
+            return 1
+        outside = root / "outside.md"
+        outside.write_text("`../../etc/passwd:root`\n", encoding="utf-8")
+        if artifact_symbol(outside) is not None:
+            print("SELF-TEST FAIL: 仓库外路径满足了 path_symbol 代理")
             return 1
     print("SELF-TEST OK workflow-run")
     return 0
