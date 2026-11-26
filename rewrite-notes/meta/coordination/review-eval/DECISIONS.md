@@ -283,3 +283,8 @@
   `tools/chapter-brief-check.py` 机械校验（`REQUIRED_ROLES`、`OUTLINE_ROLES`、reader-b 三节与输入限定），
   reader-b 为附加报告只计大纲 gate 3/3（D-126）。「两遍读/线性通读」在 V4 briefs/AGENTS 零命中，且与
   D-129「大纲收敛、下游不兜底」相反。仍要加章级读法须新裁并写明改哪份 brief/哪个机械门，不复活 Q2 旧三问。
+- **D01-Ch2 案件卷 Q3「A 的伴生篇授权」（2026-11-24 BLOCKED 待裁，`deputy-log.md:490-494`）**：判**历史过期 / 非裁决，不授权也不否决**。
+  V4 无「伴生篇/mainline 伴生篇」概念（`AGENTS.md`、`review-rules`、`skill` 零命中）；14 步产物清单（`AGENTS.md:44-60`）
+  已固定 scope/fact/outline/Ch1–Ch7 正文/`os/`/衔接报告，新增正式文档走新一轮 14 步，不是 Q3 的「伴生篇授权」。
+  旧裁决「不先创建 mainline 伴生篇」随 V3.12 案卷归档；D01 现有 56 份 stage 正式文档，Q3 的「须同时指定锚点/单元/摘要
+  重做范围与六视角覆盖方式」在 V4 由对应步骤的 checklist 与 gate 承接。若确需新文档，属新裁决，按 14 步立项，不复活 Q3。
