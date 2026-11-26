@@ -1264,6 +1264,28 @@ def cmd_status(args) -> int:
             print(f"AUTHOR-READ: {ev[-1].get('status','')}（{ev[-1].get('report_path','')}）")
         else:
             print("AUTHOR-READ: -")
+        # D-R1 ①：漂移可见性并入 status——冻结 sha 与当前文件 sha 不符即告警，
+        # 不再只在终态门暴露。这是「当前文档 sha vs 14 步 sha」的最小总览。
+        drift = []
+        for r in rows:
+            art = r.get("artifact_path", "")
+            want = r.get("sha", "")
+            ap = Path(art)
+            if not ap.is_absolute():
+                ap = ROOT / ap  # 与 _fresh_report_event 同口径：按 ROOT 解析，不依赖 cwd。
+            if art and want and ap.is_file() and sha_file(ap) != want:
+                drift.append(f"step {r.get('step')}")
+        if drift:
+            print(f"[DRIFT] 冻结 sha 与当前文件不符：{', '.join(drift)}"
+                  "（内容已变须 re-open 重冻并重派发，否则终态门不可达）")
+        # 终态证据计数摘要（让 status 的「全 frozen」不再给人完成假象）。
+        n_open = sum(1 for f in table_rows(db, "finding")
+                     if f.get("doc_id") == doc_id and f.get("status") == "open")
+        d_ev = [e for e in table_rows(db, "review_event") if e.get("doc_id") == doc_id]
+        n_disp = sum(1 for e in d_ev if e.get("review_type") == "dispatch-result")
+        n_me = sum(1 for e in d_ev if e.get("reviewer") == "me-agent")
+        print(f"终态证据：open finding={n_open} dispatch-result={n_disp} me-agent={n_me}"
+              "（author-read 须 14 步 frozen + open=0 + 派发/me 齐备）")
     return 0
 
 
@@ -1464,11 +1486,33 @@ def cmd_author_read_eligibility(args) -> int:
     errs = author_read_blockers(db, doc_id)
     if errs:
         print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
-        for e in errs[:40]:
-            print(f"[BLOCK] {e}")
+        # D-R1 ②：删 errs[:40] 截断——分类计数完整，明细设上限防 O(n) 输出爆炸。
+        _print_blockers(errs)
         return 1
     print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全 frozen、全严重级 open=0、派发与预审齐备")
     return 0
+
+
+def _print_blockers(errs: list[str], stream=None, detail_limit: int = 60) -> None:
+    """D-R1 对抗复验：统一分类计数 + 明细上限（防 O(n) 输出爆炸），两消费方共用。"""
+    out = stream or sys.stdout
+    cats = {"finding": 0, "派发": 0, "me": 0, "状态": 0, "其他": 0}
+    for e in errs:
+        if e.startswith("open finding") or e.startswith("未批准延期"):
+            cats["finding"] += 1
+        elif "真实派发回报" in e:
+            cats["派发"] += 1
+        elif "me" in e:
+            cats["me"] += 1
+        elif e.startswith("step ") and "状态" in e:
+            cats["状态"] += 1
+        else:
+            cats["其他"] += 1
+    print("分类：" + " ".join(f"{k}={v}" for k, v in cats.items()), file=out)
+    for e in errs[:detail_limit]:
+        print(f"[BLOCK] {e}", file=out)
+    if len(errs) > detail_limit:
+        print(f"... 另有 {len(errs) - detail_limit} 项（已按分类计数汇总）", file=out)
 
 
 def cmd_author_read(args) -> int:
@@ -1478,8 +1522,7 @@ def cmd_author_read(args) -> int:
     if blockers:
         print(f"⛔ 拒绝登记 author-read：{doc_id} 未达终态（{len(blockers)} 项）；"
               "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
-        for e in blockers[:20]:
-            print(f"[BLOCK] {e}", file=sys.stderr)
+        _print_blockers(blockers, sys.stderr)
         return 2
     if not author_sign_ok(getattr(args, "author_sign", "")):
         print("⛔ author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
@@ -2503,6 +2546,23 @@ def self_test() -> int:
         errs = author_read_blockers(adb, adoc)
         if errs:
             print("SELF-TEST FAIL: 齐备终态证据仍被拦", errs[:3])
+            return 1
+        # D-R1 对抗复验：status DRIFT 告警（cwd 无关）+ 分类计数 helper 的机械门。
+        ledger_update(adb, "doc_step", {"doc_id": adoc, "step": "4"}, {"sha": "0" * 64})
+        import io as _io
+        import contextlib as _ctx
+        buf = _io.StringIO()
+        with _ctx.redirect_stdout(buf):
+            cmd_status(_ns(db=str(adb), doc="author-read", stage="tmp"))
+        if "DRIFT" not in buf.getvalue() or "step 4" not in buf.getvalue():
+            print("SELF-TEST FAIL: status 未报 sha 漂移")
+            return 1
+        cbuf = _io.StringIO()
+        _print_blockers(["open finding P2: X", "step 3 角色 beginner-me 缺绑定当前产物的真实派发回报",
+                         "step 4 缺绑定当前产物的 me 预审 verdict"], cbuf)
+        if "finding=1" not in cbuf.getvalue() or "派发=1" not in cbuf.getvalue() \
+                or "me=1" not in cbuf.getvalue():
+            print("SELF-TEST FAIL: blocker 分类计数错误", cbuf.getvalue())
             return 1
     print("SELF-TEST OK workflow-run")
     return 0

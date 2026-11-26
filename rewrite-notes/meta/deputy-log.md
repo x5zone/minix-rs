@@ -707,3 +707,24 @@
 - 反方最强论据：改 brief 加探针可保单一判据；回应——独立性由 DISPATCH-ID+账本+发现句去重保证，探针与节号发现会逼写章内发现、违反只查衔接并触碰冻结章。
 - 回退：作者推翻则恢复 provenance 现状、改走 brief 加探针，须撤回「只查衔接」约束；P2 记 known-drift 不阻断。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### D-R1 缺陷选择裁决（阶段 B，2026-11-27，provisional）
+
+- 事项：D01 真实使用提取 8 条 workflow 缺陷，选修复集（≤5）。
+- 决策：① 必修——漂移可见性并入既有 status/next（冻结 sha≠当前文件 sha 告警 + open finding/派发/me 计数），删 `errs[:40]` 截断；拒绝新建独立 drift-check 命令（最小约束）。② 必修——`start` 对文档 artifact 同查 sha，与代码冻结对称。③ PENDING-AUTHOR——发现6（frozen 步能否不 reopen 补派发/me）属核心语义变更（me.md:189/190/202），不代裁。④⑤ 记录——reopen 手工链长、无批量重跑（方向决策，作者已声明重派发）。
+- 依据：me.md:129 最小约束、:176-181 可代裁、:93 最好的代码不写、:101 不预建扩展点、:189-190/202 禁区/拿不准跳过。
+- evidence：status 14/14 frozen 却 eligibility 76 BLOCK（22 finding/44 派发/10 me/0 状态）；step4/8/10 sha 脱节；errs[:40] 截断藏 36 项；cmd_start:855-869 仅代码查 sha。
+- 反方最强论据：①独立命令更可脚本化——但增命令层且不能替代 status 早期暴露；②文档 sha 不参与构建——但冻结语义须对称。
+- 回退：①若显示够仅留 status 告警；②撤销文档 sha 校验；③维持 frozen 仅可 reopen。本判决 provisional 未追认不写 DECISIONS 冻结区。
+- 追认状态：provisional，PENDING-AUTHOR。
+
+#### D-R1 裁决②实施收窄（主对话实测，provisional）
+
+- 裁决②原意「start 对文档 artifact 查 sha 与代码对称」。实测收窄为**不另加 start 检查**，理由：
+  D01 step4 与 step8 的 artifact_path 指向同一全文文档，正文逐章追加是正常流程；若在 start
+  对上游文档漂移做阻断，会把正常推进误报为「冻结后改变」（与代码冻结不同，代码 step6 后不该变）。
+- ②的本意（漂移可见性）已由①的 status `[DRIFT]` 告警 + eligibility 分类计数达成（实测 status
+  报 step4/8/10、证据计数 22/0/0；eligibility 分类 finding=22 派发=44 me=10、76 条全打印）。
+- 依据：me.md:93 最好的代码是没写的代码、:125-129 最小约束、:202 拿不准跳过。
+- 回退：若作者坚持 start 阻断，需先定义「文档冻结后允许逐章追加」的例外，否则误报。
+- 追认状态：provisional。
