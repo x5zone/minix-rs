@@ -241,3 +241,8 @@
   不在 V4 `AGENTS.md` / `review-rules` / `workflow/SKILL.md`。K=3 硬上限在 V4 零命中；
   `AGENTS.md:67` 明写第 5–6 步不设数值上限，D-131 又明确否决 ds 的 5 轮硬上限。恢复 K=3 会与两者正面冲突，
   等于撤回「循环成本可接受、看产出」。零新增即 STOP + 全严重级 open 阻断 + DESIGN-VERDICT SOUND 已是停止条件。
+- **二轮 workflow TODO T4「版本轴分域」（2026-11-24 provisional，`deputy-log.md:528`）**：判历史过期，**不追认**。
+  V4 以 `prompt/VERSION=4.0` 单版本为准；`AGENTS.md`「版本与归档」明写旧规则/旧 skill/过程文档/三端副本
+  全部在 `prompt/_archive-v3/`，只作素材、不参与现行判定。T4 要清的 `EXECUTE-D01-D06-CONVERGENCE.md` 现仅在
+  `prompt/_archive-v3/`；V3.9 与「V3.12/V3.13/V3.7 分域」仅存于 `WORKFLOW-VERSIONS.md` 的历史版本账
+  （`:10-21,34,872-878,927`），属存证非规则。追认分轴会把已归档的 V3.x 多版本制度重新认成现行，与 4.0 冲突。
