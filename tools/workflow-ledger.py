@@ -440,7 +440,7 @@ def cmd_check(db: Path) -> int:
         if p and not (ROOT / p).exists():
             errs.append(f"doc_code_ref 代码路径不存在：{p}")
 
-    for table, key in [("doc_step", "doc_id, step"), ("code_file", "path"),
+    for table, key in [("doc_step", "doc_id, step"), ("code_file", "path, doc_id"),
                        ("step_dep", "doc_id, upstream_step, downstream_step"),
                        ("decision", "decision_id")]:
         dups = con.execute(

@@ -1398,7 +1398,8 @@ def cmd_freeze_code(args) -> int:
         print("⛔ freeze-code 需要 --code-file 或 --related-code", file=sys.stderr)
         return 2
     ts = now()
-    existing = {r["path"]: r for r in table_rows(db, "code_file")}
+    # 修复：code_file 唯一键为 (path, doc_id)，多篇可共用同一代码文件而各自冻结。
+    existing = {(r["path"], r.get("doc_id", "")): r for r in table_rows(db, "code_file")}
     n = 0
     frozen_files: list[dict[str, str]] = []
     for raw in paths:
@@ -1408,8 +1409,8 @@ def cmd_freeze_code(args) -> int:
             return 2
         sha = sha_file(p)
         frozen_files.append({"path": raw, "sha": sha})
-        if raw in existing:
-            ledger_update(db, "code_file", {"path": raw},
+        if (raw, doc_id) in existing:
+            ledger_update(db, "code_file", {"path": raw, "doc_id": doc_id},
                           {"sha": sha, "frozen_at": ts, "test_frozen_at": ts})
         else:
             ledger_append(db, "code_file", {
