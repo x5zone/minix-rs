@@ -756,3 +756,13 @@
 - 反方最强论据：承认 dispatch 即新增会削弱 D-131 反空转门；回应——窄化条件要求真实 report_sha + closed 处置留痕，纯空转仍红，若可套利立即回退。
 - 回退：①临时db RED（现 HEAD exit=1）→GREEN（改后 FROZEN，open P2 仍阻断）；RED→GREEN 不成立或追认推翻则撤销，改记已知缺陷继续用 skip-gates；②provisional未追认不写DECISIONS冻结区；③方案B须作者明示推翻D-138。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### step4 两条 ESCALATE 重裁（2026-11-27，作者授权代决后，provisional）
+
+- 事项：me-04.md 原判 2 条 ESCALATE（决策5 内核角色矛盾证据不足、决策6 前置概念教学范围），作者新指令「若需代决由 me-agent 代裁」覆盖 me.md:184/186。
+- 重裁（ses_de701d702ffelmGnJ6Qm96xdlj）：两条均改判 PROCEED。
+  - 决策5：自核源码 pre_init.c:192-194 确认 ARM 内核自造记录（声明者/所有者），§1.2 已 dual-role 分记；§1.1「内核始终是接收方」限定到「交接链接收端、最终消费侧」维度即可消矛盾，不删真值。
+  - 决策6：就地一句话定义（恒等映射/unpaged/高半/实模式）+ 完整机制留 02 篇，是当前 artifact 已落地的最小方案；拒绝扩成独立小节（抬高概念密度）。
+- 证据：`tmp/opencode-d01-rerun-step4/me/me-04-reruling.md`（含源码行号、两方案竞争、最强反方、回退）。
+- 机械提示：原同 sha 的 ESCALATE 曾 sticky BLOCK；重裁 PROCEED 供 ratify，若仍 BLOCK 则作者授权即 override 理由（留 open P0）。
+- 追认状态：provisional，PENDING-AUTHOR。
