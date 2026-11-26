@@ -1430,11 +1430,15 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
     events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
     for n in sorted(REPORT_STEPS):
         step_sha = str(by_step.get(n, {}).get("sha", ""))
-        verdict = _me_verdict(db, doc_id, str(n), step_sha)
-        if not verdict:
+        # W-R2 ①：与 cmd_ratify 同口径 sticky BLOCK——任一 fresh BLOCK/ESCALATE 即拦，
+        # 后写 PROCEED 不能覆盖（旧实现用 _me_verdict 末条，可被 append 伪造骗过）。
+        verdicts = _me_verdicts(db, doc_id, str(n), step_sha)
+        if not verdicts:
             errs.append(f"step {n} 缺绑定当前产物的 me 预审 verdict")
-        elif verdict in ("BLOCK", "ESCALATE"):
-            errs.append(f"step {n} me verdict={verdict}")
+        else:
+            sticky = next((v for v in reversed(verdicts) if v in ("BLOCK", "ESCALATE")), "")
+            if sticky:
+                errs.append(f"step {n} me verdict={sticky}")
         roles = roles_for_step(n)
         for role in roles:
             # 派发回报必须绑定当前 step sha、报告文件仍在且 sha 未变（防旧证据复活）。

@@ -687,3 +687,13 @@
 - 反方最强论据：②③与 #4 同为 append 伪造，若 Python 不可解为何修？答：②③修的是「门未用自己已掌握的权威状态复核」（step sha / blockers / 事件顺序），#4 要证明「谁写的」超出信任边界。
 - 回退：作者推翻则撤销 5 处 hunk；①②成对回退；未追认不写 DECISIONS 冻结区；#4 翻为修复须 ESCALATE。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### W-R2 缺陷选择裁决（2026-11-26 夜，provisional）
+
+- 事项：W-R2 七项发现选修复集（≤5）。
+- 决策：① 必修 P0 回潮——`author_read_blockers` 改 sticky BLOCK（与 ratify :1853 同口径）：同 sha 任一 fresh BLOCK/ESCALATE 即拦，后写 PROCEED 不覆盖；② 必修文档漂移——me.md:36-38「读最新 verdict」改为 sticky BLOCK + override；③ PENDING-AUTHOR——D01 22 条 open clippy（改 os/ 违红线7、批 defer 属 me.md:186 禁区）；④ 记录项——D01 step4 冻结 sha e5b2d166 vs 当前 684d409f 脱节，阶段 B re-open 重冻重绑（fail-closed 正确行为，非门 bug）；⑤ 记录项——署名 GIT_CONFIG 伪造（超职责）、must bash -c（非特有提权）、REPORT_STEP 端到端 CLI 未测（门已装，覆盖缺口）。
+- 依据：me.md:36-39 收紧口径、:80 撤回错误前提、:177/180 可代裁、:186/167/170 禁区、:169/196 先红后绿、:19 拿不准跳过。
+- evidence：`tmp/w4-r2-p0-probe.py`（① RED exit=1，append PROCEED 后 blockers 丢 BLOCK）；`/tmp/opencode/attack_w4r1b.py`；`workflow-run.py:1433/1816-1819/1849-1855`；`me.md:36-38`。
+- 反方最强论据：末条 verdict 更「新」似合理，但「新」正是 append 伪造向量，且与 ratify 矛盾，作者裁定 3 优先。
+- 回退：①判别命令先红后绿；改 `os/`、push、新 defer 均不做；③移交作者；本裁决 provisional，未追认不写 DECISIONS 冻结区。
+- 追认状态：provisional，PENDING-AUTHOR。
