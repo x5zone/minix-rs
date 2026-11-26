@@ -247,3 +247,9 @@
   `prompt/_archive-v3/`；V3.9 与「V3.12/V3.13/V3.7 分域」仅存于 `WORKFLOW-VERSIONS.md` 的历史版本账
   （`:10-21,34,872-878,927`），属存证非规则。追认分轴会把已归档的 V3.x 多版本制度重新认成现行，与 4.0 冲突。
 | D-135（2026-11-26，作者追认：T5 replay/出版门（限缩口径）） | 2026-11-24 二轮 workflow TODO T5：`verify-check --require-replay` + `publication-gate-changed.sh`，CI 全量零基线暂不接（存量债） | 作者 2026-11-26 按 me-agent 建议追认，**限缩到 V4 实况** | 追认「两工具保留可用、CI 全量零基线仍不接、出版门在显式出版时跑」；不追认「--require-replay 已成为 V4 强制门」——`review-rules`/`workflow/SKILL.md` 零命中，`AGENTS.md:108` 明写 CI 只跑一致性与自测。工具实证：`verify-check.py:989,997,1007-1011` 的 --require-replay 绑定 --scan/--doc 与 DOC-SHA256；`publication-gate-changed.sh:1-3` 自述 T5；CI `rules-consistency.yml:166,212` 仅自测 | workflow（可选工具） | 已追认（工具在、无新增门） | `tools/verify-check.py`；`tools/publication-gate-changed.sh`；`.github/workflows/rules-consistency.yml:166,212`；`AGENTS.md:108`；`deputy-log.md:529` | 若要把 --require-replay 接成 V4 强制门或接 CI 全量零基线 → 新裁决（与 D-131 减法取向冲突需说明） |
+- **二轮 workflow TODO T6「Rule Discovery / 面板降频」（2026-11-24 provisional，`deputy-log.md:530`）**：判历史过期，**不追认**。
+  Rule Discovery、面板降频、规则升版只在批次边界、修复轮不全角色在 V4 `AGENTS.md` / `review-rules` / `skill` 全部零命中。
+  V4 的审查装置是 L0 常驻 + L1 任务包 + L2 条件包经 `tools/rule-inject.py` 按任务注入（`AGENTS.md:6-10,31-35`），
+  没有 V3.x 四角色面板/每轮 Rule Discovery/修复轮结构；版本纪律也换成 `prompt/VERSION=4.0` 单轴（`AGENTS.md:90`），
+  旧的 edition 边界升版随 review-loop 归档进 `_archive-v3/`。若六视角全跑成本仍高，应作为 V4 派发范围问题另裁
+  （并发线程已补 `dispatch-plan`/`dispatch-result` 真实性门，`AGENTS.md:94-99`），不恢复 V3 面板降频。
