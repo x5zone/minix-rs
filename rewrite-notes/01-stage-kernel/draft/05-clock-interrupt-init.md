@@ -9,6 +9,9 @@
 
 ## 1. 概述
 
+时钟与中断初始化回答三个根本问题：操作系统怎样获得时间粒度、设备怎样异步通知 CPU，以及哪些架构特定状态必须在此阶段就绪。
+
+
 ### 1.0 中断模型：同步 vs 异步，以及为什么内核必须"启用"中断
 
 本章聚焦**时钟与中断控制器的初始化**，并连带讨论同一启动阶段出现的**早期控制台输出**问题：解释 cstart() 后半段三个子系统——**时钟子系统**（由 `init_clock()` 建立）、**中断控制器子系统**（由 `intr_init(0)` 建立）、**架构通用子系统**（由 `arch_init()` 建立）——所回答的三个根本问题：操作系统如何获得可量化的时间粒度、如何让设备异步通知 CPU、以及还有哪些架构特定的硬件必须在此阶段就绪。后续章节再说明 Rust 版如何把这些职责拆分为独立的抽象。具体中断/异常 handler、调度与时钟的耦合、SMP/AP 启动、设备驱动的 IRQ 路由等主题留到后续文档。
@@ -98,6 +101,9 @@ Minix3 的 `cstart()` 调用顺序与依赖关系详见 §1.1。Rust 版会在�
 ---
 
 ## 2. C 源码分析
+
+Minix3 的 C 实现把这三件事拆在 cstart 的后半段；读源码时只沿一条主线走，不逐行翻译环境串和条件编译。
+
 
 ### 2.1 init_clock()：时钟变量初始化
 
@@ -320,6 +326,11 @@ strlcpy(kinfo.version, OS_VERSION, sizeof(kinfo.version));
 ---
 
 ## 3. Rust 设计决策
+
+Rust 侧不照搬 C 的调用顺序，而是按职责把时钟、中断控制器与架构初始化拆成独立抽象，先讲清为什么这样拆。
+
+**失败对照**：如果把软件时钟状态与硬件定时器配置留在同一个函数里，换架构时就必须复制整段初始化逻辑；一旦某个分支漏改 tick 频率，硬件分频与软件计数会悄悄不一致，而且这种错误很难靠单测发现。
+
 
 ### 3.1 决策：ClockArch trait 分离硬件和软件
 
@@ -622,6 +633,10 @@ Linux 对照：clockevent 子系统同样把定时器编程（`clockevents_confi
 - **x86_64**：当前实现是文档化 no-op（`[ARCH: gate-semantics]`，见解决记录第 4 条），无硬件前置；未来 LAPIC LVT 门恢复时须在 `init_lapic` 之后（IA32_APIC_BASE bit 11）。
 - **aarch64**：`AArch64InterruptController::init` 完成 GIC distributor 全局 enable（GICD_CTLR.EnableGrp1NS）、redistributor wake（GICR_WAKER）与 CPU interface enable（ICC_SRE_EL1 / ICC_PMR_EL1 / ICC_IGRPEN1_EL1），timer PPI 的 GIC delivery path 在 `enable_timer_irq` 之前已成立。
 - **riscv64**：无前置要求（sie.STIE 是纯 supervisor CSR 写）。
+
+### 3.9 失败对照：如果软硬件两层合并
+
+如果把软件时钟状态与硬件定时器配置留在同一个函数里，换架构时就必须复制整段初始化逻辑；一旦某个分支漏改 tick 频率，硬件分频与软件计数会悄悄不一致，而且这种错误很难靠单测发现。这正是 ClockArch trait 分离要消除的失败形态。
 
 ### 3.8 架构差异对照
 

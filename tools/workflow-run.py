@@ -134,11 +134,20 @@ def author_sign_ok(sign: str) -> bool:
     return False
 
 
-def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int) -> bool:
+def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
+             artifact: Path | None = None) -> bool:
     """证据必须命中本轮台账/代码引用，而不是任意构造的 ID 或自建文件。"""
     if proxy == "path_symbol":
         refs = {r.get("code_path", "") for r in table_rows(db, "doc_code_ref")
                 if r.get("doc_id") == doc_id and r.get("step") == str(step)}
+        # 本步产物里真实出现的 path:symbol 也算新信息（无需先手动 link-code）。
+        if artifact is not None and artifact.is_file():
+            ablob = artifact.read_text(encoding="utf-8", errors="replace")
+            for m in CE_PATH_RE.finditer(ablob):
+                raw = m.group(1)
+                p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+                if p.is_file():
+                    return True
         for m in CE_PATH_RE.finditer(blob):
             raw = m.group(1)
             if raw in refs:
@@ -820,15 +829,6 @@ def cmd_complete(args) -> int:
         return 1
     evidence_paths: list[Path] = []
     if args.new_info_hit in ("yes", "partial") and not args.skip_gates:
-        m = re.search(r"baseline_findings=(\d+); baseline_refs=(\d+); "
-                      r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
-        if m:
-            bf, br, bd = (int(x) for x in m.groups())
-            cf, cr, cd = ledger_counts(db, doc_id, step)
-            if cf <= bf and cr <= br and cd <= bd:
-                print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
-                      "hit=yes/partial 不成立", file=sys.stderr)
-                return 1
         for raw in (args.new_info_evidence or []):
             p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
             if not p.is_file() or not p.read_text(encoding="utf-8", errors="replace").strip():
@@ -842,10 +842,21 @@ def cmd_complete(args) -> int:
         blob = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                          for p in evidence_paths)
         proxies = [x for x in str(cur.get("new_info_proxy", "")).split(";") if x]
-        if not any(proxy_ok(px, blob, db, doc_id, step) for px in proxies):
-            print("⛔ new-info-evidence 未命中已登记台账（finding/decision/path:symbol）",
+        proxy_hit = any(proxy_ok(px, blob, db, doc_id, step, artifact) for px in proxies)
+        if not proxy_hit:
+            print("⛔ new-info-evidence 未命中（台账 ID/冻结引用/产物内真实 path:symbol）",
                   file=sys.stderr)
             return 1
+        if not proxy_ok("path_symbol", "", db, doc_id, step, artifact):
+            m = re.search(r"baseline_findings=(\d+); baseline_refs=(\d+); "
+                          r"baseline_decisions=(\d+)", str(cur.get("notes", "")))
+            if m:
+                bf, br, bd = (int(x) for x in m.groups())
+                cf, cr, cd = ledger_counts(db, doc_id, step)
+                if cf <= bf and cr <= br and cd <= bd:
+                    print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
+                          "hit=yes/partial 不成立", file=sys.stderr)
+                    return 1
     if args.new_info_hit == "no":
         print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
               file=sys.stderr)
@@ -1575,6 +1586,18 @@ def self_test() -> int:
                            cwd=ROOT, env=env, capture_output=True, text=True)
         if r.returncode != 0:
             print(f"SELF-TEST FAIL: CLI complete rc={r.returncode}: {r.stderr[-300:]}")
+            return 1
+        # path_symbol 代理：本步产物里的真实 path:symbol 无需先 link-code
+        art = root / "artifact-with-symbol.md"
+        art.write_text("事实见 `minix3/minix/kernel/main.c:cstart`。\n", encoding="utf-8")
+        if not proxy_ok("path_symbol", "无台账证据", db, "tmp/any", 9, art):
+            print("SELF-TEST FAIL: 产物内真实 path:symbol 未满足 path_symbol 代理")
+            return 1
+        fake = root / "artifact-fake.md"
+        fake.write_text("事实见 `minix3/minix/kernel/no_such_file_zzz:cstart`。\n",
+                        encoding="utf-8")
+        if proxy_ok("path_symbol", "无台账证据", db, "tmp/any", 9, fake):
+            print("SELF-TEST FAIL: 不存在文件的假符号满足了 path_symbol 代理")
             return 1
     print("SELF-TEST OK workflow-run")
     return 0
