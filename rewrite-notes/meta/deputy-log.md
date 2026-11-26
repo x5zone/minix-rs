@@ -660,3 +660,12 @@
 - 依据：真值序 dialog（作者本轮指令）> 现行规则 > 归档；`me.md` 允许局部可逆的技术取舍，不触教学方向新增。
 - 回退动作：规则/brief 改动与文档锚点替换均可逆；文档旧稿在 git 历史可查。
 - 追认状态：provisional，明早作者追认。
+
+### 章切片作用域修复裁决（2026-11-26，provisional）
+
+- 事项：另一 agent 指出 step4/8/10/12 的门对全文扫描、且 `INPUT-SHA256` 比全文 sha 与 brief 的章切片 sha 相反。
+- 实测确认：`workflow-run.py`  step4 门用 `artifact`（全文）；`check_reports` 用 `sha_file(artifact)`；`workflow-run.py` 对 `extract-chapter-slice.py` 零引用；Ch1 切片独立过 tutorial-rubric/density。
+- 裁决：采纳修复——`STEP_CHAPTERS`（4→1,2；8→3,4；10→5；12→6；13→7）；四个门跑合并章切片；`INPUT-SHA256` 接受各章切片 sha 或合并 sha；生成 chN.sha 供下游按章失效；checklist Gate 行注明按章切片。
+- 依据：`process.md:18`、PLAN:1823/3108/3309、六份 brief 的输入头——规划要求按章；实现属接线遗漏，不是设计选择。归档承认可复用 `chapter-freeze-check.py` 的目录约定。
+- 回退动作：改动集中在 `workflow-run.py` 的章分支与 checklist 文案，逐处可逆；无数据迁移。
+- 追认状态：provisional，明早作者追认。

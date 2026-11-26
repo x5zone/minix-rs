@@ -65,6 +65,9 @@ TASK_FOR_STEP = {
     13: "doc-review", 14: "process",
 }
 OUTLINE_STEPS = {3, 7, 9, 11}
+# step 4/8/10/12/13 只审对应章；14 才审全文。
+STEP_CHAPTERS = {4: (1, 2), 8: (3, 4), 10: (5,), 12: (6,), 13: (7,)}
+SLICE_TOOL = ROOT / "tools/extract-chapter-slice.py"
 REPORT_STEPS = {3, 4, 6, 7, 8, 9, 10, 11, 12, 14}
 CODE_STEPS = {5, 6}
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
@@ -208,6 +211,25 @@ def now() -> str:
 
 def sha_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def chapter_slice_shas(artifact: Path | None, step: int) -> set[str]:
+    """章级步骤的可接受 INPUT-SHA256：各章切片 sha + 合并切片 sha。"""
+    if artifact is None or not artifact.is_file() or step not in STEP_CHAPTERS:
+        return set()
+    out: set[str] = set()
+    combined = b""
+    for ch in STEP_CHAPTERS[step]:
+        res = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                              "--chapter", str(ch), "--stdout"],
+                             cwd=ROOT, capture_output=True)
+        if res.returncode != 0:
+            continue
+        out.add(hashlib.sha256(res.stdout).hexdigest())
+        combined += res.stdout
+    if combined:
+        out.add(hashlib.sha256(combined).hexdigest())
+    return out
 
 
 def table_rows(db: Path, table: str) -> list[dict[str, str]]:
@@ -490,6 +512,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
         want_sha = sha_file(artifact)
     elif step in REPORT_STEPS and artifact is not None and artifact.is_file():
         want_sha = sha_file(artifact)
+    slice_shas = chapter_slice_shas(artifact, step) if step in STEP_CHAPTERS else set()
     errs: list[str] = []
     allowed: set[str] | None = None
     if step == 6 and artifact is not None and artifact.is_file():
@@ -521,7 +544,11 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None) -> lis
         if sha_key not in text:
             errs.append(f"{role}.md 缺 {sha_key}")
         elif want_sha and not re.search(rf"{sha_key}\s*[:：]\s*{re.escape(want_sha)}", text):
-            errs.append(f"{role}.md {sha_key} 与当前正文 sha 不符")
+            # 章级步骤：brief 要求章切片 sha，故同时接受任一章切片/合并切片 sha。
+            if not (slice_shas and any(
+                    re.search(rf"{sha_key}\s*[:：]\s*{re.escape(s)}", text)
+                    for s in slice_shas)):
+                errs.append(f"{role}.md {sha_key} 与当前正文/章切片 sha 不符")
         if not re.search(r"HARD-REJECTIONS?\s*[:：]\s*0\b", text):
             errs.append(f"{role}.md 缺 HARD-REJECTIONS: 0")
         if role == "reader-b":
@@ -925,17 +952,40 @@ def cmd_complete(args) -> int:
                     print(f"⛔ step 13 门未过：{cmd[1]}", file=sys.stderr)
                     return 1
         if step in (4, 8, 10, 12) and not args.skip_gates:
+            # 只审本章范围：用 extract-chapter-slice.py 生成合并切片，四个门跑切片。
+            rd = run_dir(args, doc_id, step)
+            rd.mkdir(parents=True, exist_ok=True)
+            slice_file = rd / "chapter-slice.md"
+            parts = []
+            for ch in STEP_CHAPTERS[step]:
+                r = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                                    "--chapter", str(ch), "--stdout"],
+                                   cwd=ROOT, capture_output=True)
+                if r.returncode != 0:
+                    print(f"⛔ step {step} 取 Ch{ch} 切片失败：{r.stderr.decode(errors='replace')[:120]}",
+                          file=sys.stderr)
+                    return 1
+                parts.append(r.stdout.decode(errors="replace"))
+            slice_file.write_text("".join(parts), encoding="utf-8")
             gates = [
-                [sys.executable, str(TUTORIAL), str(artifact)],
-                ["bash", str(DOCSTYLE), "--diff-file", str(artifact)],
-                ["bash", str(DENSITY), "--components", str(artifact)],
-                [sys.executable, str(DOCCITE), str(artifact), "--root", str(ROOT)],
+                [sys.executable, str(TUTORIAL), str(slice_file)],
+                ["bash", str(DOCSTYLE), "--diff-file", str(slice_file)],
+                ["bash", str(DENSITY), "--components", str(slice_file)],
+                [sys.executable, str(DOCCITE), str(slice_file), "--root", str(ROOT)],
             ]
             for cmd in gates:
                 if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
-                    print(f"⛔ step {step} 文档门未过：{cmd[1] if len(cmd) > 1 else cmd[0]}",
+                    print(f"⛔ step {step}（章切片）文档门未过：{cmd[1] if len(cmd) > 1 else cmd[0]}",
                           file=sys.stderr)
                     return 1
+            # 记录各章切片 sha，便于下游按章失效传播。
+            for ch in STEP_CHAPTERS[step]:
+                r = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                                    "--chapter", str(ch), "--stdout"],
+                                   cwd=ROOT, capture_output=True)
+                if r.returncode == 0:
+                    (rd / f"ch{ch}.sha").write_text(
+                        hashlib.sha256(r.stdout).hexdigest() + "\n", encoding="utf-8")
         if step == 1 and not args.skip_gates:
             if subprocess.run([sys.executable, str(SCOPE), str(artifact)],
                               cwd=ROOT, capture_output=True).returncode != 0:
@@ -1634,6 +1684,43 @@ def self_test() -> int:
         outside.write_text("`../../etc/passwd:root`\n", encoding="utf-8")
         if artifact_symbol(outside) is not None:
             print("SELF-TEST FAIL: 仓库外路径满足了 path_symbol 代理")
+            return 1
+        # 章切片 sha：brief 要求的切片 sha 与全文 sha 都应被接受
+        two_ch = root / "two-chapters.md"
+        two_ch.write_text("""# doc
+
+## 1. 概述
+
+本章讲的是一件事，足够长的散文开头，确保 TR-0 通过。
+
+### 1.1 细节
+
+内容。
+
+## 2. 实现
+
+本章讲另一件事，足够长的散文开头，确保 TR-0 通过。
+
+### 2.1 细节
+
+内容。
+""", encoding="utf-8")
+        shas = chapter_slice_shas(two_ch, 4)
+        full = sha_file(two_ch)
+        if len(shas) < 3:
+            print("SELF-TEST FAIL: chapter_slice_shas 未给出各章切片与合并切片 sha")
+            return 1
+        slice_sha = next(iter(shas))
+        repdir = root / "slice-reports"
+        repdir.mkdir(exist_ok=True)
+        for role in ROLE6:
+            (repdir / f"{role}.md").write_text(
+                "DOC: doc\nCHAPTER: 1\nINPUT-SHA256: " + slice_sha +
+                "\nREVIEWER-MODEL: x\nISOLATION: fresh-context\nHARD-REJECTIONS: 0\n"
+                "VERDICT: READABLE\n## 发现\n§1.1 已核对，内容充分。\n" + "说明。\n" * 130,
+                encoding="utf-8")
+        if check_reports(4, repdir, two_ch):
+            print("SELF-TEST FAIL: 章切片 sha 的报告被判红")
             return 1
     print("SELF-TEST OK workflow-run")
     return 0

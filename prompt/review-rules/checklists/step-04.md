@@ -1,6 +1,6 @@
 # Step 04 — Ch1&&Ch2 正文
 
-> Gate（complete 自动执行）：`tutorial-rubric-check.py`；`doc-style-lint.sh --diff-file <doc>`；
+> Gate（complete 自动执行；只对 Ch1&&Ch2 章切片，INPUT-SHA256 用章切片 sha）：`tutorial-rubric-check.py`；`doc-style-lint.sh --diff-file <doc>`；
 > `doc-code-density-check.sh --components`；`doc-citation-check.py`；六视角 6/6。
 > 完成时逐项填「结论：/证据：/位置：」；空项不得 PASS。证据填实际命令与输出摘要；
 > `complete --replay` 会重跑以 python3/bash/cargo/rg/git/./ 开头的证据命令。
