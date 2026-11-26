@@ -499,7 +499,7 @@ Rust 侧把这份共享状态改为一段**显式交接**，分两个维度说�
 4. 深拷完成后构造唯一 `KernelInfo`；它的切片字段都是 `&'static [T]`，指向 `.bss` 落地区，不指向发送侧内存。
 5. 两张内存表（`memmap`、`reserved_regions`）加 `SourceRecord` 记录来源；`authority` 说明这份内存图来自 DTB 还是 UEFI 快照。
 
-下面的字段台账、wire 偏移表、GET_KINFO 收窄与字段退场史都是这条主线的审计材料；第一次读可以先记住这五行，再回读细节。
+下面的字段台账、wire 偏移表、GET_KINFO 收窄与字段退场史都是这条主线的审计材料，第二遍再查。
 
 本节的交付形状与另外三节分工如下：C 侧"清单被截到 16 条"在 §2.4.3；扣减记录与 bump 整段保留在 §4.6；接收方的六个落地区加一个名字池在 §4.5；换手给 VM 的时序在 §4.6。本节只讲"交接的是什么形状"。
 
@@ -513,7 +513,7 @@ Rust 侧把这份共享状态改为一段**显式交接**，分两个维度说�
 
 现役 `KernelInfo` 只有 10 个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。第一次读需要记住的就是这十个名字；下面的关系表与 `16 → 13 → 14 → 10` 变迁账是审计材料，第二遍再读。
 
-> [参考] 现役字段速查在 §3.2.1；下面这段 `16 → 13 → 14 → 10` 是设计变迁账，只用于解释字段数。
+> [参考] 现役字段速查在 §3.2.1.2；下面这段 `16 → 13 → 14 → 10` 是设计变迁账，明细在 §3.2.2.1，只用于解释字段数。
 
 ##### 3.2.1.1 现役字段与变迁账
 
@@ -533,7 +533,7 @@ Rust 侧把这份共享状态改为一段**显式交接**，分两个维度说�
 | 新增 | `reserved_regions`<br>`source_records`<br>`platform_sources`<br>`authority` | 各自来源见下；`source_records` 是 v1 source 记录，供启动期 `validate_requiring_sources`（strict 门）审计，`KernelInfo::validate`（非 strict）在 `source_records` 非空时也查“来源记录覆盖投影内存图”；v10 起 strict 门改为检查内核物理跨度落在某条 `memmap` 或 `reserved_regions` 区间内（原来靠 `startup_objects` 的一条记录）。`authority` 是这份内存图的输入权威，见下表后的绑定说明 |
 
 
-`memmap` 的容量口径：Rust 落地区 128 槽（`MEMMAP_REGION_STORE_LEN`），VM 交接消费上限 64 条（`VM_BOOT_HANDOFF_MAX_REGIONS`），`VmBootHandoff.deducted` 另有 47 条；C 的 `MIN(MAXMEMMAP, NR_MEMS)=16` 条静默截断不再继承。完整数字与溢出行为见 §4.5 的“落地区与交接容量”表。
+`memmap` 的容量口径：Rust 落地区 128 槽（`MEMMAP_REGION_STORE_LEN`），VM 交接消费上限 64 条（`VM_BOOT_HANDOFF_MAX_REGIONS`），`VmBootHandoff.deducted` 另有 47 条；C 的 `MIN(MAXMEMMAP, NR_MEMS)=16` 条静默截断不再继承（`NR_MEMS=16` 见 [minix/const.h](minix3/minix/include/minix/const.h)，§2.4 已述）。完整数字与溢出行为见 §4.5 的“落地区与交接容量”表。
 > **v10 删掉的四个成员（设计裁决）**：`user_sp`（每路径都填 `USER_STACK_TOP`，接收侧改为直接读该常量）、`kern_stack_top`（每路径都填 `kern_virt_base + kern_size`，改为 `KernelInfo::kern_stack_top()` 访问器在消费点派生）、`syscall_entry`（发送侧填 `kern_virt_base`、仓内零读者，真值来自 `syscall_entry_va()`），以及 `startup_objects` 分区（唯一读者是 strict 门的一条覆盖断言，现由内存图两表回答）。wire 信封 160 → 128 字节（四个成员在信封里各占 8 B：`startup_objects` 只占 `startup_byte_len` 一个槽，加上 `user_sp`/`kern_stack_top`/`syscall_entry` 三个 u64，共 32 B），报文末尾的 startup 分区（20 × 72 = 1440 B）退场，`WIRE_STARTUP_END`（30624）随之消失，八页 arena 的设计余量从 2144 B 变成 3584 B。`BOOT_HANDOFF_V1_VERSION` 9 → 10，收发两侧精确比较，v9 与 v10 互相拒收。
 
 **权威与内存图绑定**。`authority` 记录这份内存图是从哪个输入对象投影出来的：`RamAuthority::DTB`（设备树）或 `RamAuthority::UEFI`（`GetMemoryMap` 快照）；`RamAuthority` 内部包一个 `InputObjectId`；`InputObjectId` 现在只有 `DtbBootInput` 与 `UefiMemoryMap` 两个变体（分别对应 `RamAuthority::DTB`/`UEFI`），`StartupObjects` 与 `startup_record()` 已随 v10 删除，wire 标签 2（输入对象）、6（kind）与 5（origin）只作保留位（这些编号是 wire 分区内的标签位，不是同名的枚举值）。
@@ -621,7 +621,7 @@ C 的两个专用键在 Rust 侧的处置：`cttyline`/`cttybaud` 不再有专�
 
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个 used 字段 + 两个 C 布局占位；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 48 字节的 `KinfoStruct`（布局：`freepde_start`/`user_sp`/`vir_kern_start` 三个 `i64` = 24 B，`nr_procs`/`nr_tasks` 两个 `i32` = 8 B，`release`/`version` 两个 `[u8; 6]` = 12 B，再加 4 B 对齐 padding，合计 48 B）（[kinfo.rs](os/libs/minix-types/src/types/kinfo.rs)），只含七个字段（五个有读者 + 两个 C 布局位；外加 4 字节 `_padding` 把结构补齐到 48 字节）——其中**五个有 Rust userland 读者的语义字段**：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读 `KinfoStruct.user_sp`（offset 8，`os/servers/rs/src/trap_api.rs:223-230`、`:430`）。
 
-`KernelInfo.user_sp` 与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；v10 删除的是前者。另两个是保留的 C 布局位：`freepde_start` 恒填 0（Rust VM 不借槽，见 §3.4）、`vir_kern_start` 有取值来源但仓内零读者（复核：`rg -n 'mem_high_phys' os/` 零命中；`rg -n 'vir_kern_start' os/servers os/kernel` 只在 `os/kernel/src/misc.rs` 的 `KinfoStruct` 构造处出现，没有读取该字段的消费者）。
+`KernelInfo.user_sp` 与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；v10 删除的是前者。另两个是保留的 C 布局位：`freepde_start` 恒填 0（Rust VM 不借槽，见 §3.4）、`vir_kern_start` 有取值来源但仓内零读者——只在 `os/kernel/src/misc.rs` 的 `KinfoStruct` 构造处出现，没有读取该字段的消费者（复核命令见本节末脚注）。
 
 C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c` 读 `nr_procs`/`nr_tasks`，`pci.c` 的 `complete_bars()` 读 `mem_high_phys`，VM 的 `main.c`/`pagetable.c`/`utility.c`/`region.c` 合计读 ≥11 个字段（`memmap`/`mmap_size`、`module_list`/`mods_with_kernel`/`kern_mod`、`boot_procs`、`user_sp`、`vir_kern_start`、`freepde_start`、三个 `_bytes` 等）。Rust 收窄的是**这条系统调用的载荷**，不是"C 只有这些读者"：Rust 收窄后，这些内容改由 `GET_IMAGE`/`GET_MONPARAMS` 与新增的 `GET_KMESSAGES`/`VmBootHandoff` 承载（新增通道标 `[ARCH]`），`mem_high_phys` 在 Rust 侧已不存在。
 
@@ -771,7 +771,7 @@ Rust 侧没有这样一段，这里要分清两件事：**链接布局**上生�
 这张表也解释了那次险情的机制：把"上界地址"当"区间长度"，`add_memmap(0, kern_phys_base)` 会把上表所列的全部固件结构扫进"可回收"———早期直核构造点（riscv64 链）曾有一条注释（字段删除时随参数一起删除），原文（源码里分两行，这里合并）把自己的旧取值记为险情来源：`the previous \`PhysBytes(0) + len = kern_phys_base.0\` was a dangerous over-reclaim that swept up OpenSBI firmware, DTB, U-Boot image, and the boot-shim itself`（x86_64 链上同一个误设的区间是 `[0, 0x200000)`，即 [x86_64.ld](os/kernel-image/x86_64.ld) 的 `KERNEL_PHYS_BASE`）；现仓在 `opensbi_helpers.rs` 的测试模块保留一句"结构上不可能"的回归说明；当前 `kmain` 的早期校验段已不再要求 `bootstrap_len == 0`（该字段已不存在），早期实现的取证注释仍提到该字段。那次险情靠人工改值解决；字段删除之后，"提供一个可误设的回收区间"这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收的语义，2.4 已见），本篇不再为它携带任何 Rust 侧对应物。
 #### 3.4.2 引导期页表页分配器的换手
 
-§3.0 已定义的五条生产路径与 §3.6 的三种交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c)）；`pg_alloc_page` 从可用内存记录的最高下标条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.4.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
+§3.6 已定义的五条生产路径与三种交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c)）；`pg_alloc_page` 从可用内存记录的最高下标条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.4.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
 
 **把 C 的静态页表池原样搬到 64 位会怎样**（保留"6 页，用完 panic"）。`PG_PAGETABLES = 6` 是两级页表的预算：32 位下 `pg_map` 的一个 4 MB 目录项只需要一个页表页，6 页对常见的小范围映射够用；跨 4 MB 边界或分散映射会多占页，这一点在下面的 64 位推演里放大。4 级页表下一次 4KB 映射要穿过 PML4（x86-64 四级页表的顶层，§3.4.3 详述）→ PDPT → PD → PT 四级，其中下面三级都可能需要新建页表页；实际需要的页数随地址分布变化（映射分散时每个 PML4 槽都要一条新链）。固定 6 页按每个 PML4 槽最多 3 页算只够两个槽，第三个槽（第二次跨 PML4 边界）就会耗尽，表现为 `panic("no more pagetables")` 落在启动中途——而"6 页"这个数字在 64 位下没有任何依据。
 
@@ -825,7 +825,7 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 
 #### 3.5.1 取件抽象：一条普通函数，差异收在 `FileLoader`
 
-路径、链、形态、交接路径的计数口径见 §3.0 与 §3.6（一条路径 = 一个完整启动路径：一个引导面 + 它交付的内核镜像）。
+路径、链、形态、交接路径的计数口径见 §3.6（一条路径 = 一个完整启动路径：一个引导面 + 它交付的内核镜像）。
 
 C 里"同一串函数名、两套实现"的机制见 §2.7：两种架构各自写 `head.S` 与 `pre_init.c`，靠命名与语义约定保持一致，编译期不会检查它们是否真的对应。
 
@@ -883,7 +883,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 依赖关系如下：`kernel-image` 在 riscv64/aarch64 target 下依赖 `boot-shim`；`kernel-image` 与 `minix-kernel` 依赖 `minix-boot`。这两条是 crate 依赖。调用面另算：`boot-shim` 调内核的 `enter_kernel_image_v1` 与 `boot_alloc::init_boot_pt_alloc`；`arch_boot` 是 `kernel-image` 两个直核面的入口，不由 boot-shim 调用。两个名字看起来相近，但指的不是同一个东西：**boot-shim** 是可执行体 crate，**minix-boot** 是共享库 crate——本节论点里"内核不依赖 boot-shim"说的是不依赖前者这个可执行体；`minix-kernel → minix-boot` 是对库的依赖，二者不矛盾。
 
-依据是四份依赖表（boot-shim / kernel / minix-boot / kernel-image 四个 manifest；命令：`sed -n '/^\[dependencies\]/,/^\[/p' os/kernel/Cargo.toml`（输出中无 `boot-shim` 也无 `uefi`，即证否定；全仓四个 manifest 的依赖表见下方前四行（第五行是设计结论，不是 manifest）（`os/kernel` 的 `bitflags` 从略））。文中另提到的 `minix-elf` 是 boot-shim 的普通依赖，不单列成表）：
+依据是四份依赖表（boot-shim / kernel / minix-boot / kernel-image 四个 manifest；`os/kernel` 的依赖表里没有 `boot-shim` 也没有 `uefi`，即证否定；四个 manifest 的依赖表见下方前四行，第五行是设计结论，`os/kernel` 的 `bitflags` 从略；复核命令见本节末脚注）。文中另提到的 `minix-elf` 是 boot-shim 的普通依赖，不单列成表）：
 
 - `os/boot-shim/Cargo.toml` 的 `[dependencies]` 里有 `minix-types`、`minix-boot`、`minix-arch`、`minix-kernel`、`minix-plat`；`minix-elf`（共享的 ELF 解析器）；非可选的 `fdt`（U-Boot 路径解 DTB）；`uefi = "0.33"` 与 `uefi-raw = "0.9"` 挂在可选的 `dep:uefi`/`dep:uefi-raw` 上，由 `uefi` feature 一并打开。
 - `os/kernel/Cargo.toml` 的依赖是 `minix-arch`、`minix-plat`、`minix-platform`、`minix-types`、`minix-boot`——**没有 boot-shim，也没有 uefi**。两个名字相近的 crate 分工不同：`minix-plat` 是板级/机器相关的实现层（早期控制台、中断控制器一类与具体硬件打交道的代码，[early_console.rs](os/plat/src/early_console.rs)），`minix-platform` 是平台描述符的解析与分发层（`os/libs/minix-platform/`，面向 ACPI/DTB 这类固件描述）。
@@ -1369,7 +1369,7 @@ land_slice(src, store, "reserved_regions");
 | `BOOT_MODULE_NAME_STORE` | `BOOT_MODULE_NAME_LEN` | 16（每槽） | 截断，不 panic；两条路径的截断点不同 |
 | `KernelInfo.memmap` | 无独立容量 | 长度 = `MEMMAP_REGION_STORE` 已提交条数 | 不适用（切片） |
 | `VmBootHandoff.free_regions` | `VM_BOOT_HANDOFF_MAX_REGIONS` | 64 | 交接前容量断言 panic（fail-closed） |
-| `VmBootHandoff.deducted` | `VM_BOOT_HANDOFF_MAX_DEDUCTED` | 47（3 条固定扣除 + `MAX_BOOT_REGIONS` 32 + `NR_BOOT_MODULES` 12；编译期断言） | 交接前容量断言 panic（fail-closed） |
+| `VmBootHandoff.deducted` | `VM_BOOT_HANDOFF_MAX_DEDUCTED` | 47（3 条固定扣除＝kernel＋root＋bump，加 `MAX_BOOT_REGIONS` 32 与 `NR_BOOT_MODULES` 12；编译期断言见 [vm_handoff.rs](os/kernel/src/vm_handoff.rs)） | 交接前容量断言 panic（fail-closed） |
 
 名字池是唯一允许截断的存储区（`param_buf` 的超长在规范化阶段已按整条记录丢弃，不会超容量落到这里）：直核路径 `store_boot_report` 路径取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`（16 减 1，保留一个字节给 NUL 语义上的余量），截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect` 按握手协议要求 ASCII（不合法即 panic）。`store_kernel_info` 对同址的 v1 切片跳过拷贝，不重写名字。
 
