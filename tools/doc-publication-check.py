@@ -256,7 +256,7 @@ def self_test() -> int:
             "`b1b621d5-f19c-41a5-830b-d9152c69aae0`、`1193182`、`0b010000` 都不是提交号。\n"
             "如果把四个位置实参直接传下去会怎样：交换两个同类型参数仍能编译，"
             "所以这里用一个命名结构体。\n"
-            "参见 [`bootface`](<os/kernel-image/src/bootface.rs:fn bootface>)。\n"
+            "参见 [bootface](os/kernel-image/src/bootface.rs)。\n"
             "\n```rust\n// D-061 在代码块内不影响出版标准\nvoid f(void);\n```\n",
             encoding="utf-8",
         )

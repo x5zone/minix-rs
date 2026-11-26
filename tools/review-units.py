@@ -200,6 +200,8 @@ ANCHOR_RE = re.compile(
     r"(?:(fn|struct|enum|trait|const|static|type|impl)\s+)?"
     r"([A-Za-z_]\w*(?:::[A-Za-z_]\w*)?)`?"
 )
+ANCHOR_LINK_RE = re.compile(
+    r"\[([A-Za-z_][A-Za-z0-9_]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h))\)")
 
 
 def _brace_hash(text: str, start: int) -> str:
@@ -264,12 +266,25 @@ def analyze_anchors(text: str) -> tuple[list[str], dict[str, str], str, list[str
     errors: list[str] = []
     fallback = False
     impl = False
-    for m in ANCHOR_RE.finditer(text):
-        path, kind, name = m.group(1), m.group(2), m.group(3)
+    refs: list[tuple[str, str | None, str]] = [
+        (m.group(1), m.group(2), m.group(3)) for m in ANCHOR_RE.finditer(text)]
+    for m in ANCHOR_LINK_RE.finditer(text):
+        path, name = m.group(2), m.group(1)
+        fp = ROOT / path
+        kind = None
+        if fp.is_file():
+            body = fp.read_text(encoding="utf-8", errors="replace")
+            for k in ("fn", "struct", "enum", "trait", "const", "static", "type"):
+                if re.search(r"\b" + k + r"\s+" + re.escape(name) + r"\b", body):
+                    kind = k
+                    break
+        refs.append((path, kind, name))
+    seen: set[str] = set()
+    for path, kind, name in refs:
         ref = f"{path}:{kind + ' ' if kind else ''}{name}"
-        if ref in refs:
+        if ref in seen:
             continue
-        refs.append(ref)
+        seen.add(ref)
         if kind == "impl":
             impl = True
         fp = ROOT / path
@@ -282,13 +297,14 @@ def analyze_anchors(text: str) -> tuple[list[str], dict[str, str], str, list[str
             continue
         hashes[ref] = body
         fallback = fallback or fb
-    if not refs:
-        return refs, hashes, "none", errors
+    out = sorted(seen)
+    if not out:
+        return out, hashes, "none", errors
     if impl:
-        return refs, hashes, "impl", errors
+        return out, hashes, "impl", errors
     if errors:
-        return refs, hashes, "missing", errors
-    return refs, hashes, "fallback" if fallback else "direct", errors
+        return out, hashes, "missing", errors
+    return out, hashes, "fallback" if fallback else "direct", errors
 
 
 def new_unit(u: dict) -> dict:

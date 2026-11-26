@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # anchor-resolve.sh — 解析/校验文档中的符号锚点（todo_plan.md D5 改写落地）
 #
-# 锚点约定（2026-09-18，取代行号锚点；规则源 prompt/review-rules/review-process.md §Step 1.0）：
-#   Rust : path:fn NAME | path:struct Name | path:enum Name | path:trait Name
+# 锚点约定（正典 `[symbol](path)`；旧反引号形态保留兼容，规则源 AGENTS.md / L0.md / D-002 / D-132）：
+#   新正典: [symbol](path) —— 可见文本只写符号名（无冒号），路径只在链接目标；
+#           工具内部转成 path:auto NAME，按文件类型逐 kind 解析。
+#   兼容  : path:fn NAME | path:struct Name | path:enum Name | path:trait Name
 #          | path:const NAME | path:static NAME | path:type Alias
 #          同名方法歧义加 impl 限定：path:impl Type::method（迁移产物也接受 path:fn Type::method）
 #          impl 块锚点：path:impl <签名子串>
@@ -174,6 +176,16 @@ extract_anchors() {
         a = substr(s, RSTART, RLENGTH)
         sub(/[[:space:]]+$/, "", a)
         print doc "\t" NR "\t" a
+        s = substr(s, RSTART + RLENGTH)
+      }
+      # 新正典形态：[symbol](path) —— 可见文本是符号名，路径只在链接目标。
+      # 统一转成内部 `path:auto symbol`，由下方 auto 分支按文件类型解析。
+      s = line
+      while (match(s, /\[[A-Za-z_][A-Za-z0-9_]*\]\([A-Za-z0-9_.//-]+\.[A-Za-z0-9]+\)/)) {
+        a = substr(s, RSTART, RLENGTH)
+        sym = substr(a, 2, index(a, "]") - 2)
+        p = substr(a, index(a, "(") + 1, RLENGTH - index(a, "(") - 1)
+        print doc "\t" NR "\t" p ":auto " sym
         s = substr(s, RSTART + RLENGTH)
       }
       # C 裸名形态：path.c:NAME / path.h:NAME / path.S:NAME
@@ -426,6 +438,22 @@ while IFS=$'\t' read -r doc dline anchor; do
 
   result=""; label=""
   case "$rest" in
+    auto\ *)
+      # [symbol](path) 的形态：不写 kind，按文件类型逐个 kind 尝试，恰好命中才通过。
+      name="${rest#auto }"
+      if [[ "$file" == *.rs ]]; then
+        result=""
+        for k in fn struct enum trait const static type; do
+          h="$(resolve_rust_item "$file" "$k" "$name" 2>/dev/null || true)"
+          case "$h" in OK:*|MULTI:*) result="$h"; break ;; esac
+        done
+        [ -z "$result" ] && result="ZERO"
+        label="auto $name"
+      else
+        result="$(verdict "$(resolve_c "$file" "$name")")"
+        label="$name (C)"
+      fi
+      ;;
     impl\ *)
       sig="${rest#impl }"
       if [[ "$sig" == *"::"* ]]; then

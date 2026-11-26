@@ -26,6 +26,9 @@ ANCHOR = re.compile(
     r'|[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)?)'
 )
 KEYWORDS = ('fn', 'struct', 'enum', 'trait', 'const', 'static', 'type', 'impl')
+# 正典 [symbol](path) 与旧形态统一成 (path, token) 二元组。
+ANCHOR_LINK = re.compile(
+    r'\[([A-Za-z_][A-Za-z0-9_]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h|S|asm|ld))\)')
 
 # R9-D3：另一类坐标形态——正文里的「`sem.c` 第 697 行」式引用。三个锚点工具都不解析它，
 # 于是整族文档 vacuous green。此处只做**可见化**（列为卫生项待迁移为符号锚点），不做校验。
@@ -56,12 +59,15 @@ def scan_doc(path: str, side: str):
                 continue
             if in_fence:
                 continue
-            for m in ANCHOR.finditer(line):
-                fpath, token = m.group(1), m.group(2)
+            refs = [(m.group(1), m.group(2), m.start(), m.end())
+                    for m in ANCHOR.finditer(line)]
+            refs += [(m.group(2), m.group(1), m.start(), m.end())
+                     for m in ANCHOR_LINK.finditer(line)]
+            for fpath, token, st, en in refs:
                 if side != 'all' and side_of(fpath) != side:
                     continue
                 sym = symbol_of(token)
-                rest = line[:m.start()] + line[m.end():]
+                rest = line[:st] + line[en:]
                 if not re.search(r'(?<![A-Za-z0-9_])' + re.escape(sym) + r'(?![A-Za-z0-9_])', rest):
                     hits.append((lineno, f"{fpath}:{token}", sym))
             for pm in PROSE_LINE.finditer(line):

@@ -35,11 +35,12 @@ DECL_FIELDS = {
 FIELDS = {
     "讲什么": ("讲什么", "讲的内容"),
     "学会什么": ("学会什么", "学习目标", "读者学会"),
-    "代码锚点": ("代码锚点", "path:symbol", "代码位置"),
+    "代码锚点": ("代码锚点", "path:symbol", "[symbol](path)", "代码位置"),
     "教学要点": ("教学要点", "怎么讲", "教学提示"),
 }
 ANCHOR_RE = re.compile(
-    r"[A-Za-z0-9_./-]+\.(?:rs|c|h|S|md|toml|yaml|yml):"
+    r"\[[A-Za-z_][A-Za-z0-9_]*\]\([A-Za-z0-9_./-]+\.(?:rs|c|h|S|md|toml|yaml|yml)\)"
+    r"|[A-Za-z0-9_./-]+\.(?:rs|c|h|S|md|toml|yaml|yml):"
     r"(?:(?:fn|struct|enum|trait|type|const|static|mod|macro_rules!)\s+)?"
     r"[A-Za-z_][A-Za-z0-9_]*"
 )
@@ -119,7 +120,7 @@ def check_section(title: str, body: str, parent: str) -> list[str]:
                 missing.append(f"{title}: Ch2 起「代码锚点」不能写「无」")
                 continue
             if not ANCHOR_RE.search(content):
-                missing.append(f"{title}: 「代码锚点」不是 path:symbol（{content[:40]}）")
+                missing.append(f"{title}: 「代码锚点」不是 [symbol](path) 或兼容形态（{content[:40]}）")
         elif len(re.sub(r"\s", "", content)) < 2:
             missing.append(f"{title}: 「{name}」内容过短")
     return missing

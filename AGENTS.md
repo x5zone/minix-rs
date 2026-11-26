@@ -83,7 +83,7 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
   Architectural Evolution（三处一致标 `[ARCH: ...]`：文档 + 设计 + 代码）。
 - **P0 六类**：P0-fact / P0-code-bug / P0-design-deviation / P0-design-missing /
   P0-design-wrong / P0-test-missing。
-- **锚点纪律**：事实断言带 `path:symbol` 锚点；行号只允许工具派生，不手写。
+- **锚点纪律**：事实断言带 `[symbol](path)` 锚点（可见文本只写符号名、路径在链接目标；旧 `path:symbol` 保留兼容）；行号只允许工具派生，不手写。
 - **中文惯用法**：禁用直译/生造词（腿、接缝、射程、关在低地址）；
   词表 `prompt/review-rules/forbidden-words.tsv`，SL-12 error；词表外的新词由 editor brief 兜底。
 - `minix3/` 是 C 源真值，禁止修改。重构期间不顺手改 `os/`。

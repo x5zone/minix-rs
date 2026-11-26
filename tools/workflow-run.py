@@ -109,6 +109,15 @@ CE_IDS = tuple(f"CE-0{i}" for i in range(1, 9))
 CE_LINE_RE = re.compile(
     r"(?m)^\s*(CE-0[1-8]):\s*(PASS|FAIL)\s*\|\s*evidence:\s*(\S.{3,})$")
 CE_PATH_RE = re.compile(r"([\w./-]+\.(?:rs|c|h)):([A-Za-z_][A-Za-z0-9_]*)")
+# 正典 `[symbol](path)`：可见文本是符号名，链接目标是路径；与旧形态统一成 (path, symbol)。
+CE_LINK_RE = re.compile(r"\[([A-Za-z_][A-Za-z0-9_]*)\]\(([\w./-]+\.(?:rs|c|h))\)")
+
+
+def ce_path_refs(text: str):
+    for m in CE_PATH_RE.finditer(text):
+        yield m.group(1), m.group(2)
+    for m in CE_LINK_RE.finditer(text):
+        yield m.group(2), m.group(1)
 CE_CMD_PREFIXES = ("python3 ", "bash ", "cargo ", "rg ", "git ", "./")
 CE_CMD_RE = re.compile(
     r"(code-excellence-check\.py|cargo\s+(?:test|clippy))")
@@ -120,7 +129,8 @@ SEAM_JUST_RE = re.compile(r"(?m)^\s*SEAM-JUSTIFICATION\s*[:：]\s*(.+)$")
 SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
-    r"[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
+    r"\[[A-Za-z_][A-Za-z0-9_]*\]\([\w./-]+\.(?:rs|c|h)\)"
+    r"|[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
 
 
 def author_sign_ok(sign: str) -> bool:
@@ -146,8 +156,7 @@ def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
             and os.environ.get("WORKFLOW_SELF_TEST") != "1"):
         return None
     ablob = artifact.read_text(encoding="utf-8", errors="replace")
-    for m in CE_PATH_RE.finditer(ablob):
-        raw = m.group(1)
+    for raw, _sym in ce_path_refs(ablob):
         p = (Path(raw) if Path(raw).is_absolute() else ROOT / raw).resolve()
         if ROOT not in p.parents or not p.is_file():
             continue
@@ -155,8 +164,8 @@ def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
         body = re.sub(r"```.*?```", "", body, flags=re.S)
         body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
         body = re.sub(r"//[^\n]*", "", body)
-        if re.search(rf"\b{re.escape(m.group(2))}\b", body):
-            return raw, m.group(2)
+        if re.search(rf"\b{re.escape(_sym)}\b", body):
+            return raw, _sym
     return None
 
 
@@ -172,8 +181,7 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         # 约束：产物必须在仓库内；路径在仓库内；符号真在文件正文里。
         if artifact_symbol(artifact) is not None:
             return True
-        for m in CE_PATH_RE.finditer(blob):
-            raw = m.group(1)
+        for raw, _sym in ce_path_refs(blob):
             if raw in refs:
                 return True
             p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
@@ -215,8 +223,8 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
 
     def cited_files() -> list[Path]:
         out: list[Path] = []
-        for m in CE_PATH_RE.finditer(blob):
-            rp = repo_file(m.group(1))
+        for raw, _sym in ce_path_refs(blob):
+            rp = repo_file(raw)
             if rp is not None and rp in scoped:
                 out.append(rp)
         return out
@@ -531,9 +539,9 @@ def run_must_cmd_checks(step: int, artifact: Path | None) -> list[str]:
 def evidence_ok(text: str, allowed: set[str] | None = None) -> bool:
     """证据必须是冻结清单内的 path:symbol，或可被 replay 的 Gate 命令。"""
     ev = text.strip().strip("`")
-    m = CE_PATH_RE.search(ev)
-    if m:
-        raw, sym = m.group(1), m.group(2)
+    refs = list(ce_path_refs(ev))
+    if refs:
+        raw, sym = refs[0]
         p = Path(raw)
         if not p.is_absolute():
             p = ROOT / p

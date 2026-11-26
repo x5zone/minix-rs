@@ -312,9 +312,8 @@ migrate_doc() {
         }
         split(cached, dparts, "\t")
         kind = dparts[1]; name = dparts[2]; defline = dparts[3] + 0
-        if (kind == "impl")      newanchor = rpath ":impl " name
-        else if (kind == "c")    newanchor = rpath ":" name
-        else                     newanchor = rpath ":" kind " " name
+        # 正典 [symbol](path)：可见文本只写符号名，路径只在链接目标（D-002 / D-132）。
+        newanchor = "[" name "](" rpath ")"
         if (defline != hi + 0)   newanchor = newanchor "（L" hi "，工具生成）"
         converted[tok] = newanchor
         if (write == 0 && stats_only == 0) {

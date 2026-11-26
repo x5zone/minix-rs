@@ -7,7 +7,7 @@
 
 ## 8 条 Approval Bar
 
-每条判据给出 `verdict: PASS|FAIL` + 证据（命令输出或 `path:symbol`）。只写「不够优雅」
+每条判据给出 `verdict: PASS|FAIL` + 证据（命令输出或 `[symbol](path)`）。只写「不够优雅」
 无效；FAIL 必须给一句修法或具体反例。
 
 | id | 判据 | 机械 / AI | 证据形态 |
@@ -16,7 +16,7 @@
 | CE-02 <!-- must: CE-02 --> | **错误映射 Minix errno**：对外错误/错误码只用 `minix3/include/errno.h` 的集合；不自造错误码；新增映射有 C 源锚点。 | 机械 + AI | 表 `Error \| errno \| C anchor` + rg |
 | CE-03 <!-- must: CE-03 --> | **通用层无硬件机制**：非 `os/arch/**`、非启动契约的接口不出现 `CR3/CR4/TSS/PTE/MSR/GIC/CSR/EFER/IDT/IOAPIC` 等硬件名或编码；arch trait 自身与启动契约豁免。 | 机械 + AI 边界 | rg 命中 + 允许目录 diff + 边界说明 |
 | CE-04 <!-- must: CE-04 --> | **执行模型**：内核无 `Rc`/`RefCell` 跨 CPU；BKL 临界区无 `sleep/schedule/IPC`；用户态单线程假设不推广为全系统规则；共享数据用 `Arc/Mutex/Atomic`。 | 机械（Rc/RefCell）+ AI（BKL） | `rg 'Rc<|RefCell<' os/kernel` + BKL 区间表 |
-| CE-05 <!-- must: CE-05 --> | **设计决策可追溯**：每个非平凡设计选择/与 C 的偏离，有「保留 / 重设计 / `[ARCH]` 改进」三档之一 + C 源锚点 + 理由 + 备选与否决理由（或说明只有一个可行方案）；并写「与上轮 delta」——本轮改变了什么、为什么更好，而不只是 PASS/FAIL 状态。 | AI/report | 表 `path:symbol \| C anchor \| 三档 \| reason \| alternative \| verdict \| delta` |
+| CE-05 <!-- must: CE-05 --> | **设计决策可追溯**：每个非平凡设计选择/与 C 的偏离，有「保留 / 重设计 / `[ARCH]` 改进」三档之一 + C 源锚点 + 理由 + 备选与否决理由（或说明只有一个可行方案）；并写「与上轮 delta」——本轮改变了什么、为什么更好，而不只是 PASS/FAIL 状态。 | AI/report | 表 `[symbol](path) \| C anchor \| 三档 \| reason \| alternative \| verdict \| delta` |
 | CE-06 <!-- must: CE-06 --> | **抽象必要性/深模块/死代码**：新增 `pub` trait 有 ≥2 个行为不同的实现或测试替身 + 真实调用点；单实现 + 单导入者的 trait 判内联；新增 newtype/状态类型封住可命名非法态；新增间接层/配置证明减少总复杂度；无过渡实现/注释掉的代码/无主 TODO；新增抽象记教学概念账。`## SUBTRACTION-TABLE` 数据行数 = 新增抽象数，占位行 FAIL。 | AI/report + 机械计数 | 表 `新增项 \| 实现/调用点 \| 封住的非法态/消除的重复 \| 教学概念账 \| verdict` + `SUBTRACTION-TABLE` |
 | CE-07 <!-- must: CE-07 --> | **代码即文档 + 五元组契约**：模块级 `//!` 首句说清「替读者解决什么问题」，不是机制清单；新增 `pub` 项/机制带 `@semantic` / `@c-anchor` / `@owner` / `@failure` / `@test` 五标签（errno 映射与 C 锚点可解析）；`unsafe` 的 SAFETY 须写「不变量由谁建立」，禁用「caller ensures / pointer is valid」空话；注释解释「为什么」。 | 机械（标签/空话）+ AI（质量） | 五标签覆盖 + 3 条 `path:line` + 金样本引用一段 |
 | CE-08 <!-- must: CE-08 --> | **测试真断言与同期收敛**：第 5/6 步同轮收敛；每条不变量/错误路径有具名测试；测试真断言且期望值由被测代码之外的推导得出；写明「哪个生产改动会让它红」（变异），禁镜像断言与 mock-only 断言；`TEST-DELTA: +N` 计入正向代理量；测试名与后续 §5 可对账。 | 机械（cargo test + delta 行）+ AI（变异/镜像） | `cargo test` + 表 `test \| mechanism \| assertion \| mutation \| verdict` |
