@@ -677,3 +677,13 @@
 - 依据：作者授权 me-agent 代裁；零目标锚 G1/G2 优先于让无关代码债阻塞文档实验；`me.md` 不代裁教学方向/架构/新 defer，本裁决仅为测量基线调整，可逆。
 - 回退动作：`git checkout tools/clippy-ratchet-baseline.txt`，或由作者要求重设基线；无代码改动。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### W-R1 缺陷选择裁决（2026-11-26 夜，provisional）
+
+- 事项：W-R1 六项发现选本轮修复集（≤5）。
+- 决策：修 5 条——① me-plan 写 artifact_sha（P0）；② ratify 的 `_me_verdict` 传 step sha + sticky BLOCK/PROCEED（P0，与①成对、①先②后）；③ 出版门 `author_read_pass` 重跑 blockers + 取最后一条 author-read（P0）；⑤a check_reports uniq 加 DISPATCH-ID/PROMPT-SHA（P2）；⑤b SKILL.md 补全用法（P2）。#4 provenance append 伪造记为记录项（Python 无签名/身份边界，工具自述已承认，属安全剧场，不修）。
+- 依据：me.md:175-180 可代裁（局部可逆、源码契约）；:125-129 最小约束；:92/:127 反装饰；:193-196 P0 先红后绿；:15-17 provisional 待追认。
+- evidence：`tmp/w4-r1-p0-probe.py`（①红 exit=1）；`/tmp/opencode/atkg1|atkg1b|atkg3`（②③ PoC）；`workflow-run.py:637,1702-1724,1795-1836`；`doc-publication-check.py:166-190`；`SKILL.md:29-33`。
+- 反方最强论据：②③与 #4 同为 append 伪造，若 Python 不可解为何修？答：②③修的是「门未用自己已掌握的权威状态复核」（step sha / blockers / 事件顺序），#4 要证明「谁写的」超出信任边界。
+- 回退：作者推翻则撤销 5 处 hunk；①②成对回退；未追认不写 DECISIONS 冻结区；#4 翻为修复须 ESCALATE。
+- 追认状态：provisional，PENDING-AUTHOR。

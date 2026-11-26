@@ -578,7 +578,9 @@ def ce_evidence_commands(text: str) -> list[str]:
 
 
 def header_count(text: str, key: str) -> int:
-    return len(re.findall(rf"(?mi)^\s*{key}\s*[:：]", text))
+    # W-R1 对抗复验：列表符 "- DISPATCH-ID:" / bold 包裹也算一次，防一真一假两条头绕过。
+    return len(re.findall(
+        rf"(?mi)^\s*(?:[-*+]\s+)?\**\s*{re.escape(key)}\s*\**\s*[:：]", text))
 
 
 def check_reports(step: int, reports: Path, artifact: Path | None = None,
@@ -634,7 +636,9 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             errs.append(f"缺报告：{role}.md")
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
-        uniq = ["HARD-REJECTIONS", "VERDICT", "REVIEWER-MODEL", "ISOLATION", sha_key]
+        # W-R1 #5a：身份字段重复（一真一假两条 DISPATCH-ID 曾可绕过 provenance 的 re.search）。
+        uniq = ["HARD-REJECTIONS", "VERDICT", "REVIEWER-MODEL", "ISOLATION", sha_key,
+                "DISPATCH-ID", "PROMPT-SHA"]
         if step == 14:
             uniq.append("SCOPE")
         if step == 6:
@@ -1713,8 +1717,12 @@ def cmd_me_case(args) -> int:
     case_path.write_text(dossier, encoding="utf-8")
 
     nonce = secrets.token_hex(16)
+    # W-R1 P0：me 预审事件必须绑定当前产物 sha，否则终态门 author_read_blockers
+    # 用 step_sha 做新鲜度校验时永远匹配不上 → 作者阅读终态生产路径不可达。
+    artifact = _step_artifact(args, doc_id, step)
+    artifact_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
     plan = {"doc_id": doc_id, "step": step, "role": "me-agent", "nonce": nonce,
-            "case_path": str(case_path)}
+            "case_path": str(case_path), "artifact_sha": artifact_sha}
     plan_sha = hashlib.sha256(
         json.dumps(plan, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     plan["plan_sha"] = plan_sha
@@ -1778,18 +1786,37 @@ def _fresh_report_event(e: dict, want_sha: str) -> bool:
     return bool(str(e.get("unit_sha", "")).strip()) and sha_file(p) == str(e.get("unit_sha", ""))
 
 
-def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
-    """该步 me-agent 预审 verdict（PROCEED|BLOCK|ESCALATE）；默认取最新，
-    传 want_sha 时只认绑定当前产物且报告文件仍存在的记录（终态门用）。"""
+def _me_verdicts(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[str]:
+    """该步所有 me-agent 预审 verdict（PROCEED|BLOCK|ESCALATE）。
+
+    W-R1 对抗复验修正：
+    - want_sha 为空 → fail closed 返回 []（堵「空 sha 旁路」，别让空绑定事件成活 verdict）。
+    - want_sha 非空 → BLOCK/ESCALATE 只按 doc_sha==step_sha 绑定判定（不依赖报告文件 sha，
+      防「重写报告文件让旧 BLOCK 的 unit_sha 失配、被新鲜度过滤丢弃、后写 PROCEED 覆盖」）；
+      PROCEED 仍需 _fresh_report_event 完整新鲜度（报告文件仍在且 sha 未变）。
+    """
+    if not want_sha:
+        return []
     rows = [r for r in table_rows(db, "review_event")
             if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
-            and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)]
-    if want_sha:
-        rows = [r for r in rows if _fresh_report_event(r, want_sha)]
-    if not rows:
-        return ""
-    m = re.search(r"verdict=(\w+)", rows[-1].get("notes", ""))
-    return m.group(1) if m else ""
+            and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)
+            and str(r.get("doc_sha", "") or "") == want_sha]
+    out: list[str] = []
+    for r in rows:
+        m = re.search(r"verdict=(\w+)", r.get("notes", ""))
+        if not m or m.group(1) not in ("PROCEED", "BLOCK", "ESCALATE"):
+            continue
+        v = m.group(1)
+        # 阻断类只认 doc_sha 绑定；放行类还要报告文件仍在且 sha 未变。
+        if v in ("BLOCK", "ESCALATE") or _fresh_report_event(r, want_sha):
+            out.append(v)
+    return out
+
+
+def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
+    """兼容 wrapper：最新一条 verdict（终态门用，sticky 判定请用 _me_verdicts）。"""
+    vs = _me_verdicts(db, doc_id, step, want_sha)
+    return vs[-1] if vs else ""
 
 
 def cmd_ratify(args) -> int:
@@ -1815,11 +1842,17 @@ def cmd_ratify(args) -> int:
     missing: list[str] = []
     blocking: list[tuple[str, str]] = []
     for r in hits:
-        v = _me_verdict(db, doc_id, r["step"])
-        if not v:
+        # W-R1 #2：用当前 step sha 做新鲜度绑定，只认绑定产物的 me 预审；
+        # sticky BLOCK——同 sha 下任何一条 fresh BLOCK/ESCALATE 都拦截，
+        # 后写 PROCEED 不能覆盖（堵 append 伪造 PROCEED 绕过 override）。
+        step_sha = str(r.get("sha", "") or "")
+        vs = _me_verdicts(db, doc_id, r["step"], step_sha)
+        if not vs:
             missing.append(r["step"])
-        elif v in ("BLOCK", "ESCALATE"):
-            blocking.append((r["step"], v))
+        else:
+            sticky = next((v for v in reversed(vs) if v in ("BLOCK", "ESCALATE")), "")
+            if sticky:
+                blocking.append((r["step"], sticky))
     if missing:
         print(f"⛔ 缺 me 预审记录：unit {unit} 的 step {','.join(missing)}；先跑 me-case/me-result",
               file=sys.stderr)
@@ -2366,12 +2399,23 @@ def self_test() -> int:
             "doc_id": rdoc, "stage": "tmp", "doc": "fixture-ratify", "step": "4",
             "unit": "ch12", "status": "provisional-frozen",
             "artifact_path": str(root / "artifact.md"), "sha": sha_file(root / "artifact.md")})
+        # 绑定当前 step sha + 真实报告文件，使新鲜度过滤保留 BLOCK（W-R1 #2）。
+        (root / "me-04.md").write_text("PREJUDGE: BLOCK\n", encoding="utf-8")
         _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-fail", "me-agent",
-                  "m" * 64, "", "", str(root / "me-04.md"), "verdict=BLOCK;ratification=provisional")
+                  "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
+                  str(root / "me-04.md"), "verdict=BLOCK;ratification=provisional")
         rarg = _ns(db=str(rdb), doc="fixture-ratify", stage="tmp", unit="ch12",
                    author_sign="SELF-TEST", reason="", note="", override_block=False)
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: me BLOCK 未被 ratify 拒绝")
+            return 1
+        # 对抗复验攻击 2：后写 PROCEED + 重写报告文件（令旧 BLOCK unit_sha 失配）仍不得覆盖 sticky BLOCK。
+        (root / "me-04.md").write_text("PREJUDGE: PROCEED\n", encoding="utf-8")
+        _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-pass", "me-agent",
+                  "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
+                  str(root / "me-04.md"), "verdict=PROCEED;ratification=provisional")
+        if cmd_ratify(rarg) != 2:
+            print("SELF-TEST FAIL: 重写报告+PROCEED 覆盖了 sticky BLOCK")
             return 1
         rarg.override_block = True
         if cmd_ratify(rarg) != 2:
@@ -2553,6 +2597,7 @@ def main() -> int:
     p.add_argument("--step", type=int, required=True)
     p.add_argument("--out", default="")
     p.add_argument("--reports", default="")
+    p.add_argument("--artifact", default="")
 
     p = sub.add_parser("me-result"); doc_args(p)
     p.add_argument("--step", type=int, required=True)

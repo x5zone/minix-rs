@@ -26,11 +26,15 @@ python3 tools/workflow-run.py invalidate --code-path <path>
 python3 tools/workflow-run.py dispatch-plan --doc ... --step N --out <dir> [--artifact <path>]
 python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <role> \
     --report <dir>/reports/<role>.md --task-id <harness-task-id> [--transcript <path>]
-python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>]
-python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE
+# 先写 <dir>/me-NN.md（含 PREJUDGE: PROCEED|BLOCK|ESCALATE + 逐项决策），再登记：
+python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>] [--artifact <path>]
+python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
+    --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id>
 python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao \
     [--override-block --reason <理由>]
-python3 tools/workflow-run.py author-read --doc ... --result pass|veto|not-read --author-sign xzhao
+# author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
+python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
+    --result pass|veto|not-read --author-sign xzhao --note <读者记录文件>
 ```
 
 ## 纪律

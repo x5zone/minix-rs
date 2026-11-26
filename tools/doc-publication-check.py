@@ -164,7 +164,13 @@ def load_baseline(path: Path) -> set[str]:
 
 
 def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
-    """出版前置：review_event 里必须有同一 doc_sha、作者署名的 author-read PASS。"""
+    """出版前置：最后一条 author-read 必须是 PASS 且作者署名，并重跑终态 blockers。
+
+    W-R1 #3：旧实现 any(PASS) 使「先 PASS 后 VETO」仍放行，且只信事件字段——
+    通用 ledger append 可手写 PASS 骗过出版门。修法：①按 seq/时间的最后一条判；
+    ②惰性导入 workflow-run 的 author_read_blockers，消费端重算 14 步全 frozen /
+    全 open=0 / 派发与 me 预审齐备，不无条件信任手写事件。
+    """
     p = db / "review_event.csv"
     if not p.is_file():
         return False
@@ -173,21 +179,48 @@ def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
                             capture_output=True, text=True).stdout.strip()
     if not author:
         return False
+
+    # 找同 doc_sha 的最后一条 author-read 事件（PASS→VETO 后以 VETO 为准）。
+    last: dict[str, str] | None = None
+    last_key = (-1, -1)
     with p.open(encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            if not (row.get("review_type") == "author-read"
-                    and row.get("status") == "PASS"
-                    and row.get("doc_sha") == sha):
+        for i, row in enumerate(csv.DictReader(f)):
+            if row.get("review_type") != "author-read" or row.get("doc_sha") != sha:
                 continue
-            if author and row.get("reviewer", "") != f"author:{author}":
-                continue
-            rp, rs = row.get("report_path", ""), row.get("report_sha", "")
-            if not rp or not rs:
-                continue
-            p = Path(rp) if Path(rp).is_absolute() else ROOT / rp
-            if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == rs:
-                return True
-    return False
+            # W-R1 对抗复验：行号必须是 int（字符串 "100" < "99" 会让 VETO 选不中）。
+            key = (_safe_seq(row.get("seq", "")), i)
+            if key >= last_key:
+                last_key, last = key, row
+    if last is None or last.get("status") != "PASS":
+        return False
+    if last.get("reviewer", "") != f"author:{author}":
+        return False
+    rp, rs = last.get("report_path", ""), last.get("report_sha", "")
+    if not rp or not rs:
+        return False
+    note = Path(rp) if Path(rp).is_absolute() else ROOT / rp
+    if not (note.is_file() and hashlib.sha256(note.read_bytes()).hexdigest() == rs):
+        return False
+
+    # 消费端重跑终态门（唯一真源：workflow-run.author_read_blockers）。
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_wr_gate", ROOT / "tools" / "workflow-run.py")
+        wr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wr)
+        doc_id = f"{doc.parent.name}/{doc.stem}" if doc.parent.name not in ("", ".", "rewrite-notes") else doc.stem
+        if wr.author_read_blockers(db, doc_id):
+            return False
+    except Exception:
+        return False
+    return True
+
+
+def _safe_seq(v: str) -> int:
+    try:
+        return int(str(v).strip())
+    except (ValueError, TypeError):
+        return -1
 
 
 def run(docs: list[Path], baseline: Path, gate: bool = False,
@@ -246,6 +279,7 @@ def run(docs: list[Path], baseline: Path, gate: bool = False,
 
 def self_test() -> int:
     import tempfile
+    import json as _json
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -329,10 +363,71 @@ def self_test() -> int:
         os.environ["GIT_CONFIG_GLOBAL"] = str(cfg)
         git_author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
                                     capture_output=True, text=True).stdout.strip() or "self-test"
-        (db / "review_event.csv").write_text(
-            "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
-            f"author-read,PASS,author:subagent,{sha},{note},{nsha}\n"
-            f"author-read,PASS,author:{git_author},{sha},{note},{nsha}\n", encoding="utf-8")
+
+        def write_terminal_ledger(author_read_status: str = "PASS") -> None:
+            """构造完整终态：14 步 frozen + 各语义步真实派发 + me 预审（W-R1 #3 门需重算 blockers）。"""
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("_wr_fixture", ROOT / "tools" / "workflow-run.py")
+            wr = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(wr)
+            doc_id = f"{good.parent.name}/{good.stem}"
+            step_sha = sha
+            # doc_step 全 frozen
+            import json as _json
+            for n in range(1, 15):
+                subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                                "--db", str(db), "append", "--table", "doc_step",
+                                "--row", _json.dumps({"doc_id": doc_id, "stage": good.parent.name,
+                                    "doc": good.stem, "step": str(n), "unit": "u",
+                                    "status": "frozen", "sha": step_sha,
+                                    "artifact_path": str(good)})],
+                               cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+            # 每条语义步：各角色 dispatch-result + me 预审，均绑定 step_sha 与真实报告文件。
+            report_file = note
+            report_sha = nsha
+            for n in sorted(wr.REPORT_STEPS):
+                for role in wr.roles_for_step(n):
+                    subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                                    "--db", str(db), "append", "--table", "review_event",
+                                    "--row", _json.dumps({
+                                        "review_id": f"FIX-{doc_id}-{n}-{role}", "doc_id": doc_id,
+                                        "edition": "workflow-v4", "round": str(n),
+                                        "review_type": "dispatch-result", "unit_ids": "p" * 64,
+                                        "reviewer": role, "target_commit": "", "doc_sha": step_sha,
+                                        "report_path": str(report_file), "report_sha": report_sha,
+                                        "status": "completed-pass", "seq": str(n),
+                                        "unit_sha": report_sha,
+                                        "notes": "evidence=fresh"})],
+                                   cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                # me-agent 独立预审事件（verdict 在此，非角色报告）
+                subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                                "--db", str(db), "append", "--table", "review_event",
+                                "--row", _json.dumps({
+                                    "review_id": f"FIX-{doc_id}-{n}-me", "doc_id": doc_id,
+                                    "edition": "workflow-v4", "round": str(n),
+                                    "review_type": "dispatch-result", "unit_ids": "m" * 64,
+                                    "reviewer": "me-agent", "target_commit": "", "doc_sha": step_sha,
+                                    "report_path": str(report_file), "report_sha": report_sha,
+                                    "status": "completed-pass", "seq": str(n),
+                                    "unit_sha": report_sha,
+                                    "notes": "verdict=PROCEED;ratification=provisional"})],
+                               cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+            # 最后写 author-read（在同文件追加，保证「最后一条」判定正确）
+            subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                            "--db", str(db), "append", "--table", "review_event",
+                            "--row", _json.dumps({
+                                "review_id": "FIX-AUTHOR", "doc_id": doc_id,
+                                "edition": "workflow-v4", "round": "", "review_type": "author-read",
+                                "unit_ids": "", "reviewer": f"author:{git_author}",
+                                "target_commit": "", "doc_sha": sha, "report_path": str(note),
+                                "report_sha": nsha, "status": author_read_status,
+                                "seq": "post-14", "unit_sha": "", "notes": ""})],
+                           cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+
+        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(db), "init", "--force"],
+                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        write_terminal_ledger("PASS")
         with contextlib.redirect_stdout(io.StringIO()):
             if run([good], baseline, gate=True, require_author_read=True, db=db) != 0:
                 print("self-test FAIL: author-read PASS 未被出版门消费")
@@ -341,17 +436,64 @@ def self_test() -> int:
                 else:
                     os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
                 return 1
-        (db / "review_event.csv").write_text(
-            "review_type,status,reviewer,doc_sha,report_path,report_sha\n"
-            f"author-read,PASS,author:{git_author},{'0' * 64},{note},{nsha}\n", encoding="utf-8")
+        # 重建终态，但 author-read 的 doc_sha 错误 → 出版门应拒绝。
+        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(db), "init", "--force"],
+                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        write_terminal_ledger("PASS")
+        # 追加一条 doc_sha 不匹配的更晚 author-read（不匹配当前 doc → 不影响；但旧夹具想测"无 PASS"）。
+        # 直接改最后一条 author-read 的 doc_sha 为错误值：
+        _ev = db / "review_event.csv"
+        _rows = list(csv.DictReader(_ev.open(encoding="utf-8", newline="")))
+        for _r in _rows:
+            if _r.get("review_type") == "author-read":
+                _r["doc_sha"] = "0" * 64
+        with _ev.open("w", encoding="utf-8", newline="") as _f:
+            _w = csv.DictWriter(_f, fieldnames=list(_rows[0]))
+            _w.writeheader(); _w.writerows(_rows)
         with contextlib.redirect_stdout(io.StringIO()):
             if run([good], baseline, gate=True, require_author_read=True, db=db) == 0:
                 print("self-test FAIL: 无 author-read PASS 仍可出版")
-                if old_cfg is None:
-                    os.environ.pop("GIT_CONFIG_GLOBAL", None)
-                else:
-                    os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
-                return 1
+
+        # W-R1 #3：append 手写 PASS（缺 14 步终态）不得放行；先 PASS 后 VETO 以 VETO 为准。
+        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(db), "init", "--force"],
+                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        _gid = f"{good.parent.name}/{good.stem}"
+        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(db), "append", "--table", "review_event",
+                        "--row", _json.dumps({
+                            "review_id": "FORGED-PASS", "doc_id": _gid, "edition": "workflow-v4",
+                            "round": "", "review_type": "author-read", "unit_ids": "",
+                            "reviewer": f"author:{git_author}", "target_commit": "",
+                            "doc_sha": sha, "report_path": str(note), "report_sha": nsha,
+                            "status": "PASS", "seq": "post-14", "unit_sha": "", "notes": ""})],
+                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        if author_read_pass(good, db):
+            print("self-test FAIL: 手写 append PASS（无终态）未被拒")
+            if old_cfg is None:
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            else:
+                os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
+            return 1
+        write_terminal_ledger("PASS")
+        # 再追加一条更晚的 VETO（seq 更大）
+        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
+                        "--db", str(db), "append", "--table", "review_event",
+                        "--row", _json.dumps({
+                            "review_id": "VETO-AFTER", "doc_id": _gid, "edition": "workflow-v4",
+                            "round": "", "review_type": "author-read", "unit_ids": "",
+                            "reviewer": f"author:{git_author}", "target_commit": "",
+                            "doc_sha": sha, "report_path": str(note), "report_sha": nsha,
+                            "status": "VETO", "seq": "99", "unit_sha": "", "notes": ""})],
+                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        if author_read_pass(good, db):
+            print("self-test FAIL: 先 PASS 后 VETO 仍被当作 PASS")
+            if old_cfg is None:
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            else:
+                os.environ["GIT_CONFIG_GLOBAL"] = old_cfg
+            return 1
     if old_cfg is None:
         os.environ.pop("GIT_CONFIG_GLOBAL", None)
     else:
