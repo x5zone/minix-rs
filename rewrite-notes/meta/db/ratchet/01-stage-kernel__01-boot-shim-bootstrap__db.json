@@ -10,8 +10,8 @@
   "metrics": {
     "pub_items": 127,
     "traits": 1,
-    "unsafe_blocks": 126,
-    "safety_missing": 48,
+    "unsafe_blocks": 122,
+    "safety_missing": 50,
     "safety_placeholder": 1,
     "long_fn_100": 5,
     "long_fn_60": 14,
