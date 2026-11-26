@@ -28,7 +28,7 @@ ANCHOR_RE = re.compile(
 )
 # 正典 `[symbol](path)`：统一成 `path:symbol` 交给既有 resolvable 校验。
 LINK_ANCHOR_RE = re.compile(
-    r"\[([A-Za-z_][A-Za-z0-9_]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h|S|toml|yaml|yml))\)")
+    r"\[([A-Za-z_][A-Za-z0-9_:]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h|S|toml|yaml|yml))\)")
 PATH_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:rs|c|h|S|toml|yaml|yml)")
 IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -91,9 +91,14 @@ def resolvable(anchor: str, root: Path) -> bool:
     if not name:
         return False
     try:
-        return name in p.read_text(encoding="utf-8", errors="replace")
+        body = p.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
+    # 必须是定义形态，不能是注释或调用点里出现的同名字符串（D-ANCHOR0 依赖此判据）。
+    if re.search(r"\b(?:fn|struct|enum|trait|const|static|type|mod|macro_rules!|#define)\s+"
+                 + re.escape(name) + r"\b", body):
+        return True
+    return bool(re.search(r"\b" + re.escape(name) + r"\s*\(", body)) and not p.suffix == ".rs"
 
 
 def check(doc: Path, root: Path) -> dict:

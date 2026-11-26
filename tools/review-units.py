@@ -201,7 +201,7 @@ ANCHOR_RE = re.compile(
     r"([A-Za-z_]\w*(?:::[A-Za-z_]\w*)?)`?"
 )
 ANCHOR_LINK_RE = re.compile(
-    r"\[([A-Za-z_][A-Za-z0-9_]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h))\)")
+    r"\[([A-Za-z_][A-Za-z0-9_:]*)\]\(([A-Za-z0-9_./-]+\.(?:rs|c|h))\)")
 
 
 def _brace_hash(text: str, start: int) -> str:
@@ -271,13 +271,19 @@ def analyze_anchors(text: str) -> tuple[list[str], dict[str, str], str, list[str
     for m in ANCHOR_LINK_RE.finditer(text):
         path, name = m.group(2), m.group(1)
         fp = ROOT / path
-        kind = None
-        if fp.is_file():
+        kind = "impl" if "::" in name else None
+        if kind is None and fp.is_file():
             body = fp.read_text(encoding="utf-8", errors="replace")
+            defs = []
             for k in ("fn", "struct", "enum", "trait", "const", "static", "type"):
-                if re.search(r"\b" + k + r"\s+" + re.escape(name) + r"\b", body):
-                    kind = k
-                    break
+                if re.search(r"(?m)^\s*(?:pub\s+)?" + k + r"\s+" + re.escape(name) + r"\b", body):
+                    defs.append(k)
+            if len(defs) == 1:
+                kind = defs[0]
+            elif len(defs) > 1:
+                kind = "impl"  # 多定义 → 交 _symbol_body 判歧义，冻结不得静默通过
+            elif path.endswith(".rs"):
+                kind = "fn"  # Rust 文件找不到定义 → 让 _symbol_body 报错，不落 fallback
         refs.append((path, kind, name))
     seen: set[str] = set()
     for path, kind, name in refs:

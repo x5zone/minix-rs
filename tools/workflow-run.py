@@ -110,7 +110,7 @@ CE_LINE_RE = re.compile(
     r"(?m)^\s*(CE-0[1-8]):\s*(PASS|FAIL)\s*\|\s*evidence:\s*(\S.{3,})$")
 CE_PATH_RE = re.compile(r"([\w./-]+\.(?:rs|c|h)):([A-Za-z_][A-Za-z0-9_]*)")
 # 正典 `[symbol](path)`：可见文本是符号名，链接目标是路径；与旧形态统一成 (path, symbol)。
-CE_LINK_RE = re.compile(r"\[([A-Za-z_][A-Za-z0-9_]*)\]\(([\w./-]+\.(?:rs|c|h))\)")
+CE_LINK_RE = re.compile(r"\[([A-Za-z_][A-Za-z0-9_:]*)\]\(([\w./-]+\.(?:rs|c|h))\)")
 
 
 def ce_path_refs(text: str):
@@ -129,7 +129,7 @@ SEAM_JUST_RE = re.compile(r"(?m)^\s*SEAM-JUSTIFICATION\s*[:：]\s*(.+)$")
 SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
-    r"\[[A-Za-z_][A-Za-z0-9_]*\]\([\w./-]+\.(?:rs|c|h)\)"
+    r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([\w./-]+\.(?:rs|c|h)\)"
     r"|[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
 
 

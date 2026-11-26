@@ -116,10 +116,10 @@ EOF
 
   "$0" --write "$ft/doc.md" > /dev/null 2>&1
   local ok=1
-  grep -q "tools/.anchor-migrate-selftest/lib.rs:fn clock_init\` 应转为" "$ft/doc.md" || ok=0
-  grep -q "tools/.anchor-migrate-selftest/lib.rs:fn clock_init（L9，工具生成）\` 应带" "$ft/doc.md" || ok=0
-  grep -q "tools/.anchor-migrate-selftest/clock.c:clock_stop\` 应转为" "$ft/doc.md" || ok=0
-  grep -q "tools/.anchor-migrate-selftest/clock.c:clock_init（L7，工具生成）\` 应带" "$ft/doc.md" || ok=0
+  grep -qF '`[clock_init](tools/.anchor-migrate-selftest/lib.rs)` 应转为' "$ft/doc.md" || ok=0
+  grep -qF '`[clock_init](tools/.anchor-migrate-selftest/lib.rs)（L9，工具生成）` 应带' "$ft/doc.md" || ok=0
+  grep -qF '`[clock_stop](tools/.anchor-migrate-selftest/clock.c)` 应转为' "$ft/doc.md" || ok=0
+  grep -qF '`[clock_init](tools/.anchor-migrate-selftest/clock.c)（L7，工具生成）` 应带' "$ft/doc.md" || ok=0
   grep -q "let x = tools/.anchor-migrate-selftest/lib.rs:9;" "$ft/doc.md" || ok=0
   grep -q "lib.rs:7" "$ft/doc.md" && ok=0
   # 边界保真：全角括号与空格、反引号闭合都不能被吞
