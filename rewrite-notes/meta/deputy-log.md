@@ -766,3 +766,26 @@
 - 证据：`tmp/opencode-d01-rerun-step4/me/me-04-reruling.md`（含源码行号、两方案竞争、最强反方、回退）。
 - 机械提示：原同 sha 的 ESCALATE 曾 sticky BLOCK；重裁 PROCEED 供 ratify，若仍 BLOCK 则作者授权即 override 理由（留 open P0）。
 - 追认状态：provisional，PENDING-AUTHOR。
+
+### D01 全篇 14 步整体收敛终态裁决（2026-11-27，me-agent 代决，provisional）
+
+- 事项：作者要求判定 D01（01-boot-shim-bootstrap）是否达「各角色均无问题、14 步完成、收敛、可交付作者阅读」，授权 me-agent 代决。
+- **决策：不可交付（ESCALATE，PENDING-AUTHOR；me 不代放行）。** 分两层：按 me.md:151 实质口径，step4/8/14 的正文内容在 R 轮确已收敛（六角色 HARD=0 / READABLE / PASS，无 P0），这部分接受 me-04/me-08 的「收敛=是」；但「终态可交付作者阅读」不等于「内容收敛」，它由机械门与作者 VETO 共同决定，二者当前均未通过。作者授权的是局部判断（me.md:18），不能覆盖显式 VETO 与未完成的冻结步骤。
+
+**明确回答**
+
+1. D01 是否已达「各角色均无问题、14 步完成、收敛、可交付作者阅读」？——**否**。字面「各角色均无问题」本就不成立（me-04.md:24 自述每角色仍列 4–5 条；step14 R3 editor.md:14 仍列 1 条「指针落空」），按实质口径可放过；但「14 步完成」和「可交付阅读」两项有硬证据否定，不能放过。
+2. 残留 **4 项**（见下）。其余内容层观察不计为未达项：editor R3 的虚假例子指针（`xboard=2`→`xarch=i386`）在当前正文已改为实存两例（正文第 645 行），内容已修；instructional R3 核全篇 § 引用无落空属实——但这恰恰说明报告绑的是旧文，不能证明当前文已被复核。
+
+**残留（逐项带证据）**
+
+1. **step 14 未 frozen**：`status` 为 `in-progress`（第 14 行）；`doc_step.csv` step14 `status=in-progress, frozen_at/sha 空, notes=收敛循环：修§2.2指针后重派发`。R3 六报告齐备不等于该步已 ratify/freeze，且无 `me-14.md` 预审文件（find 结果仅到 me-12）。终态门要求 14/14 frozen，故不成立。
+2. **step 1 / step 2 DRIFT**：`status` 报 `[DRIFT] 冻结 sha 与当前文件不符：step 1, step 2（内容已变须 re-open 重冻并重派发，否则终态门不可达）`。`doc_step.csv` 两步 `sha=de893e…` 但 `artifact_path` 分别指向 scope/fact 产物，冻结 sha 与产物实体不一致。
+3. **sha 同步导致派发/me 证据绑旧 sha（硬 BLOCK，非仅提示）**：18 份 step4/8/14 报告的 `DOC-SHA256` 全为 `ce0677…`，当前正文与冻结 sha 为 `de893e…`；`doc_step.csv` step1/2/4/8/10/12/13 的 notes 自证 `sha sync after final seam pointer fix`——即手动同步 sha 而未重派发。`author-read-eligibility` 输出 **⛔ 37 项**：分类 `finding=0 派发=31 me=5 状态=1`，明确 `[BLOCK] step 4/8/10/12/14 缺绑定当前产物的真实派发回报（各六角色）` 与 `缺绑定当前产物的 me 预审 verdict`。status 的 `dispatch-result=62 / me-agent=22` 只是累计计数，按当前产物绑定只认 31/5。后果：「各角色无问题」的结论只适用于 ce0677 旧文；当前 de893e 文（含指针修复）未经六角色复核。按 me.md:134/172，手动 sha 同步不能替代真实证据。
+4. **作者 VETO 仍生效**：`status` 行 `AUTHOR-READ: VETO（tmp/opencode-author-veto.md）`；该文件原文（2026-11-26）：「P4 重写稿是简介而非教科书；要求恢复到教科书深度，同时保留已改好的可读性」。这是教学深度/叙事方向（me.md:186 不可代裁），且 me.md:42「作者 VETO 永远覆盖并自动开 P0」。此后 11-27 的现场裁决只授权流程（代签 ratify、解红线、全量重跑），未明示撤销该 VETO；真值序 DIALOGUE 中并无「可交付阅读」的放行原话。
+
+- 依据条款：me.md:8/183-190（不可代裁→阻断并备卷）、:17/31-32（PROCEED 非已追认 PASS、不单独作 gate）、:42（作者 VETO 永远覆盖）、:134/172（不以听起来合理/AI 旧结论代替事实）、:151（实质口径，但仅适用于低价值空转，不适用于硬门与 VETO）、:202（拿不准跳过，不硬判）。
+- evidence（命令与输出）：`python3 tools/workflow-run.py --db rewrite-notes/meta/db status --doc …`（13 frozen + step14 in-progress；DRIFT step1/2；AUTHOR-READ VETO；open=0 dispatch=62 me=22）；`python3 tools/workflow-run.py author-read-eligibility --doc … --stage 01-stage-kernel --author-sign xzhao`（37 BLOCK，分类 0/31/5/1）；`sha256sum rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` = `de893e…`；18 份报告 `DOC-SHA256=ce0677…`；`tmp/opencode-d01-s14-r3/reports/editor.md:14`（1 条接缝发现）；`tmp/opencode-d01-rerun-step4-r3/me/me-04.md:18/22/24`、`tmp/opencode-d01-s8-r2/me/me-08.md:43`（内容收敛但 PROCEED 非 PASS）。
+- 反方最强论据（支持「可交付」）：作者授权代决且 me.md:151 反对低价值空转；step4 R3、step8 R2 六角色全 HARD=0/READABLE，step14 R3 五角色 SEAM-FINDINGS=0、editor 那条已修、instructional 全篇 § 无落空；open finding=0 且 dispatch/me 计数远超门槛；sha 已同步到当前值。回应：计数门槛与 sha 同步都不等于「证据绑定当前产物」——eligibility 按绑定只认 31/5 并给出 37 BLOCK；step14 in-progress 与作者 VETO 是两条独立硬阻断，前者是事实未完成，后者属 me.md:186 禁区，均不能以「实质收敛」代裁消除。若按字面零发现判，连 me-04 自己也承认未达成，故本裁决不依赖字面口径。
+- 回退动作：①若要交付，先由**作者**显式撤销/覆盖 VETO（me.md:42，me 不得代签覆盖），再补 `me-14.md` 预审 + dispatch-result 登记并对 step14 执行 ratify→frozen；②对 step1/2/4/8/10/12/14 基于当前 sha `de893e…` 真派发六视角 + me 预审 + ratify，撤掉「仅 sha 同步」的伪冻结；③「内容修订后是否允许只同步 sha」属规则方向，PENDING-AUTHOR，me 不代裁；④作者追认推翻本裁决时按上述四项逐项定点处理，正文已修内容保留，不重开六视角全轮；⑤本条 provisional，未追认不写入 DECISIONS.md 冻结区。
+- 追认状态：provisional，PENDING-AUTHOR。
