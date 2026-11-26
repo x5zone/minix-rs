@@ -13,6 +13,8 @@
 
 ## 1. 概述
 
+引导器交出控制权之后，内核还不能立刻按自己的方式工作：第一条指令、第一张表、第一次启用分页都有先后约束。本章先建立“第一次行使特权前必须立住什么”这个问题，再逐条展开。
+
 ### 1.0 本章导读
 
 #### 学习目标
@@ -135,6 +137,8 @@ x86 上还有一张表与本节的三张并列出现：LDT。`GDT` 里为它留�
 ---
 
 ## 2. C 源码分析
+
+Minix3 的 `kmain` 与 `cstart` 是初始化顺序的真值来源：哪一步先建表、哪一步才 load、环境变量何时读，都由这段 C 代码定死。本章逐段读它，把 Rust 侧要保住的外部行为与可重设计的内部安排分开。
 
 ### 2.0 本章导读
 
@@ -835,9 +839,11 @@ assert(prot_init_done);
 
 ## 3. Rust 设计决策
 
-C 章的各节留下了在 Rust 里必须重新回答的问题，§3.1–§3.7 逐一回答：三张表在 64 位下各自还有多少语义（§3.1）、两个职责为什么拆成两个 trait（§3.2）、表装好之后由谁保证它还在原地址（§3.3）、系统调用入口在长模式里怎么选（§3.4）、页表重建为什么不做了（§3.5）、`cstart` 一条序列怎么变成启动阶段（§3.6）、门什么时候可以装载（§3.7）。
+重写不是照搬 C 的全局建表，而是决定三张表在 64 位下如何取舍、顺序依赖如何拆进 trait、地址稳定性如何变成接口契约。本章按这三条设计线展开，并给出失败对照。
 
 ### 3.0 本章导读
+
+C 章的各节留下了在 Rust 里必须重新回答的问题，下面各节逐一回答：三张表在 64 位下还剩多少语义、两个职责为何拆成两个 trait、表装好后由谁保证地址稳定、长模式里系统调用入口怎么选、页表重建为何不做、`cstart` 序列怎样变成启动阶段、门何时可以装载。
 
 #### 学习目标
 
@@ -858,7 +864,7 @@ C 章的各节留下了在 Rust 里必须重新回答的问题，§3.1–§3.7 �
 # 两个 trait 的声明；顺序依赖被拆开的边界（§3.2）
 $ grep -n 'pub trait ProtectionArch' os/arch/src/arch/protection.rs
 $ grep -n 'pub trait TrapEntryArch' os/arch/src/arch/trap_entry.rs
-# 表装载入口；地址稳定契约的落点（§3.3）
+# 表装载入口（实现落点见 §4.3）；地址稳定契约在 §3.3
 $ grep -n 'fn load_with_tss' os/arch/src/x86_64/protection.rs
 ```
 
@@ -1100,6 +1106,8 @@ $ sed -n '/const STUB_VECTORS/,/^];/p' os/arch/src/x86_64/trap_stub.rs | grep -c
 
 ## 4. 实现详解
 
+设计落到代码后，关键是每步初始化由哪个文件承担、出错时停在哪条断言。本章沿阶段 A、保护结构安装、表装填与三架构入口的顺序，逐处标明实现落点与失败面。
+
 ### 4.0 本章导读
 
 #### 学习目标
@@ -1149,8 +1157,7 @@ C 的 阶段 A 五步在 Rust 侧有一处结构性变化：全局副本不是�
 
 ```rust
 /* 节选（保留入口取值；诊断输出块与说明注释省略），os/kernel/src/lib.rs:fn kmain。 */
-    let kernel_info: &KernelInfo = crate::kernel_info()
-        .expect("kmain: KERNEL_INFO must be stored by arch_boot before jump");
+    let kernel_info: &KernelInfo = stored;
 ```
 
 `store_kernel_info` 做的七块落地（保留区间、memmap、模块表+名字池、平台源列表、启动参数缓冲、`memmap_sources`、`startup_objects`）见 `lib.rs` 的 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)。随后一步有 C 侧对应：`minix_platform::init_from_kinfo`（平台描述符，早于时钟与中断）；C 的 `kernel_may_alloc` 闸门在 Rust 无对应物（该闸门在当前实现中不存在；C 侧读者是 `alloc_lowest` 的 `assert(kernel_may_alloc)`，Rust 侧没有同名机制），引导期写权限由调用图与 FreeRangeSet 保证。**阶段 A.2（`kmain` 函数体内注释里 阶段 A 的 memmap 登记子步骤）在现行 Rust 里故意为空**：内核不保留可变 memmap 副本，`FREE_MEMMAP` 已不存在；内核镜像的保留由 `vm_handoff::classify` 在构造 VM 交接记录时用 `cut_memmap` 扣除并记录，`init_proc_and_boot` 与 阶段 F 都没有 `add_memmap` 调用。`bootstrap_start/len` 两字段已随 01 篇 §3.4 记录的删除决定从 `KernelInfo` 删除（`lib.rs:1858-1863`；01 篇（`01-boot-shim-bootstrap.md`）§3.4），不再存在 `(0,0)` 占位。
@@ -1415,6 +1422,8 @@ pub(crate) fn set_entry_stack_base(base: VirBytes) {
 
 ## 5. 测试要点
 
+初始化正确性不能只靠“跑过”，要靠宿主单测、trait 契约测试与真机门链三层分别证明。本章把每条顺序不变量映射到具体可执行证据，并说明每层能证明与不能证明的边界。
+
 ### 5.0 本章导读
 
 #### 学习目标
@@ -1537,6 +1546,8 @@ x86_64 版（[`main.rs`](os/qemu-tests/test-kernels/kernel/bootstrap/test-protec
 ---
 
 ## 6. 诊断
+
+初始化失败常见只有几行串口输出，诊断要从路标反推被破坏的是顺序还是表建立。本章按症状分诊，把每条现象对应到可疑步骤与复核命令，给出可照做的排查顺序。
 
 ### 6.0 本章导读
 
