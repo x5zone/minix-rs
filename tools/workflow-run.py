@@ -1457,7 +1457,7 @@ def cmd_author_read_eligibility(args) -> int:
         for e in errs[:40]:
             print(f"[BLOCK] {e}")
         return 1
-    print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全 frozen、无 open P0/P1、派发与预审齐备")
+    print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全 frozen、全严重级 open=0、派发与预审齐备")
     return 0
 
 
