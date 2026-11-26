@@ -278,6 +278,24 @@ def cmd_check(doc_id: str, db: Path, source: str, freeze: str | None) -> int:
     return 0
 
 
+def cmd_delta(doc_id: str, db: Path, source: str, freeze: str | None) -> int:
+    """输出当前值与基线的差值，供 workflow-run 的代理量做机械对账。"""
+    files = doc_files(doc_id, db, source, freeze)
+    if not files:
+        print("⛔ 无可审文件", file=sys.stderr)
+        return 1
+    bp = baseline_path(doc_id, source)
+    if not bp.is_file():
+        print(f"⛔ 基线不存在：{bp}", file=sys.stderr)
+        return 1
+    base = json.loads(bp.read_text(encoding="utf-8")).get("metrics", {})
+    cur = measure(files)
+    delta = {k: cur[k] - base.get(k, 0) for k in METRICS}
+    print(json.dumps({"doc_id": doc_id, "source": source, "cur": cur,
+                      "base": base, "delta": delta}, ensure_ascii=False))
+    return 0
+
+
 def cmd_update(doc_id: str, db: Path, source: str, freeze: str | None,
                author_sign: str) -> int:
     if not author_sign_ok(author_sign):
@@ -343,6 +361,7 @@ def main() -> int:
     act = ap.add_mutually_exclusive_group(required=True)
     act.add_argument("--measure", action="store_true")
     act.add_argument("--check", action="store_true")
+    act.add_argument("--delta", action="store_true")
     act.add_argument("--update-baseline", action="store_true")
     act.add_argument("--self-test", action="store_true")
     ap.add_argument("--doc-id", default="")
@@ -362,6 +381,8 @@ def main() -> int:
         return cmd_measure(args.doc_id, db, args.source, freeze, args.json)
     if args.check:
         return cmd_check(args.doc_id, db, args.source, freeze)
+    if args.delta:
+        return cmd_delta(args.doc_id, db, args.source, freeze)
     return cmd_update(args.doc_id, db, args.source, freeze, args.author_sign)
 
 

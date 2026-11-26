@@ -227,11 +227,31 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
                 return True
         return False
     if proxy == "test_delta":
-        if not re.search(r"TEST-DELTA:\s*[1-9]", blob):
+        m = re.search(r"TEST-DELTA:\s*(\d+)", blob)
+        if not m or int(m.group(1)) <= 0:
             return False
-        return any("#[test]" in p.read_text(encoding="utf-8", errors="replace")
-                   for p in cited_files())
+        # 自报数字必须与棘轮实测的 test_fns 增量一致，不接受任意文本。
+        cmd = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
+               "--delta", "--doc-id", doc_id, "--db", str(db), "--json"]
+        if step == 6 and artifact is not None:
+            cmd += ["--source", "freeze", "--freeze", str(artifact)]
+        res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if res.returncode != 0:
+            return False
+        try:
+            real = json.loads(res.stdout)["delta"]["test_fns"]
+        except Exception:
+            return False
+        return int(m.group(1)) == real
     if proxy == "subtraction_adopted":
+        # 报告必须绑定本步真实产物（INPUT-SHA256），否则手写四行即可伪造。
+        m = re.search(r"INPUT-SHA256:\s*([0-9a-f]{64})", blob)
+        if not m:
+            return False
+        if artifact is None or not artifact.is_file():
+            return False
+        if hashlib.sha256(artifact.read_bytes()).hexdigest() != m.group(1):
+            return False
         return bool(re.search(r"^DOC:\s*\S+", blob, re.M)
                     and re.search(r"^DESIGN-VERDICT:\s*(SOUND|UNSOUND)", blob, re.M)
                     and re.search(r"^##\s+SUBTRACTION-TABLE\b", blob, re.M)
