@@ -1,1 +1,1 @@
-../../../prompt/skill/review-loop.md
+../../../skill/review-loop.md

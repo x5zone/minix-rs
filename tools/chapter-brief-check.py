@@ -13,7 +13,10 @@ import tempfile
 from pathlib import Path
 
 HEADER_COMMON = ("DOC", "CHAPTER", "VERDICT")
-READER_B_SECTIONS = ("我重建的结构", "与实际节序的对比", "本章越界")
+OUTLINE_ROLES = ("instructional-outline.md", "editor-outline.md")
+OUTLINE_HEADER = ("DOC", "INPUT-SHA256", "HARD-REJECTIONS", "STRUCTURE-VERDICT")
+OUTLINE_INPUTS = ("大纲", "fact", "主线", "节号")
+READER_B_SECTIONS = ("盲重建", "我重建的结构", "与实际节序的对比", "大纲读者问句", "本章越界")
 REQUIRED_ROLES = ("beginner-me.md", "g18.md", "editor.md", "navigator.md", "instructional.md", "reader-b.md")
 REFERENCE_ROLES = ("reference.md", "efficiency.md")
 SIX_VIEW_INPUTS = ("本章切片", "本章契约", "上一章", "scope")
@@ -31,8 +34,22 @@ def check_dir(d: Path) -> list[str]:
             errs.append(f"缺角色 brief：{role}")
     if not any(r in names for r in REFERENCE_ROLES):
         errs.append("缺效率读者 brief（reference.md 或 efficiency.md）")
+    if any(r in names for r in OUTLINE_ROLES):
+        for role in OUTLINE_ROLES:
+            if role not in names:
+                errs.append(f"缺大纲 brief：{role}")
     for f in files:
+        if f.name == "README.md" or f.name.startswith("_"):
+            continue
         text = f.read_text(encoding="utf-8")
+        if f.name in OUTLINE_ROLES:
+            for token in OUTLINE_HEADER:
+                if token not in text:
+                    errs.append(f"{f.name} 缺输出头 {token}")
+            for token in OUTLINE_INPUTS:
+                if token not in text:
+                    errs.append(f"{f.name} 缺输入/判据：{token}")
+            continue
         for token in HEADER_COMMON:
             if token not in text:
                 errs.append(f"{f.name} 缺输出头 {token}")
@@ -65,12 +82,32 @@ def self_test() -> int:
             )
         (d / "reader-b.md").write_text(
             "本章切片 本章契约 上一章 scope outline\nDOC\nCHAPTER\nVERDICT\n"
-            "我重建的结构\n与实际节序的对比\n本章越界\n",
+            "盲重建\n我重建的结构\n与实际节序的对比\n大纲读者问句\n本章越界\n",
+            encoding="utf-8",
+        )
+        (d / "instructional-outline.md").write_text(
+            "DOC INPUT-SHA256 HARD-REJECTIONS STRUCTURE-VERDICT\n大纲 fact 主线 节号\n",
+            encoding="utf-8",
+        )
+        (d / "editor-outline.md").write_text(
+            "DOC INPUT-SHA256 HARD-REJECTIONS STRUCTURE-VERDICT\n大纲 fact 主线 节号\n",
             encoding="utf-8",
         )
         if check_dir(d):
             print("self-test FAIL: 合法 brief 被判红", file=sys.stderr)
             return 1
+        (d / "instructional-outline.md").write_text(
+            "DOC INPUT-SHA256 HARD-REJECTIONS\n大纲 fact 主线 节号\n",
+            encoding="utf-8",
+        )
+        if not any("instructional-outline.md 缺输出头 STRUCTURE-VERDICT" in e
+                   for e in check_dir(d)):
+            print("self-test FAIL: 大纲 brief 缺 STRUCTURE-VERDICT 未被拦截", file=sys.stderr)
+            return 1
+        (d / "instructional-outline.md").write_text(
+            "DOC INPUT-SHA256 HARD-REJECTIONS STRUCTURE-VERDICT\n大纲 fact 主线 节号\n",
+            encoding="utf-8",
+        )
         (d / "reader-b.md").write_text("DOC\nCHAPTER\nVERDICT\n", encoding="utf-8")
         if not check_dir(d):
             print("self-test FAIL: 缺节 reader-b 被判绿", file=sys.stderr)

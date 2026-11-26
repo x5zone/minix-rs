@@ -6,8 +6,9 @@
 # review_event（signer/doc_sha/rc/note_sha），供事后对账。
 #
 # 用法：
-#   tools/publish-gate.sh --note <读者记录> <formal-doc> [...]
+#   tools/publish-gate.sh --note <读者记录> [--require-me-pass] <formal-doc> [...]
 #   tools/publish-gate.sh --note <读者记录> --code <rs-file> [...]
+# --require-me-pass：额外要求 me-agent 对最终 unit 的 PREJUDGE=PROCEED 且作者已按 unit 追认。
 # 路径约定：--note 相对调用方 cwd；文档与 .rs 路径相对仓库根。
 set -uo pipefail
 CALLER_PWD="$PWD"
@@ -20,9 +21,11 @@ AUTHOR="$(git config user.name 2>/dev/null || true)"
 DOCS=()
 CODE=()
 
+REQUIRE_ME=0
+
 usage() {
   echo "Usage: tools/publish-gate.sh --note <file> [--author-sign NAME] [--db DIR]" >&2
-  echo "       [--code <rs-file> ...] <formal-doc> ..." >&2
+  echo "       [--require-me-pass] [--code <rs-file> ...] <formal-doc> ..." >&2
   exit 2
 }
 
@@ -31,6 +34,7 @@ while [ "$#" -gt 0 ]; do
     --note) NOTE="$2"; shift 2 ;;
     --author-sign) AUTHOR="$2"; shift 2 ;;
     --db) DB="$2"; shift 2 ;;
+    --require-me-pass) REQUIRE_ME=1; shift ;;
     --code) shift; while [ "$#" -gt 0 ] && [[ "$1" == *.rs ]]; do CODE+=("$1"); shift; done ;;
     -h|--help) usage ;;
     -*) echo "Unknown option: $1" >&2; usage ;;
@@ -109,6 +113,28 @@ fi
 for d in "${DOCS[@]}"; do
   echo "=== publish doc: $d"
   doc_sha="$(sha256sum "$d" | awk '{print $1}')"
+  if [ "$REQUIRE_ME" -eq 1 ]; then
+    if ! python3 - "$d" "$DB" <<'PY'
+import csv, sys, pathlib
+doc, db = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+p = doc.resolve()
+stage = p.parent.name
+doc_id = f"{stage}/{p.stem}" if stage not in ("", ".", "rewrite-notes") else p.stem
+events = list(csv.DictReader((db / "review_event.csv").open(newline="", encoding="utf-8")))
+me = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
+      and e["reviewer"] == "me-agent" and "verdict=PROCEED" in (e.get("notes") or "")]
+rat = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "unit-ratify"
+       and e["status"] == "completed-pass"]
+final = [s for e in rat for s in (e.get("notes") or "").replace("steps=", "").split(",")
+         if s.strip() == "14"]
+if not me:
+    print(f"⛔ {doc_id}: 缺 me-agent PREJUDGE=PROCEED（最终 unit）", file=sys.stderr); sys.exit(1)
+if not final:
+    print(f"⛔ {doc_id}: 缺作者对 unit full/step14 的 ratify（provisional 未追认）", file=sys.stderr); sys.exit(1)
+print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED 且 unit 已追认")
+PY
+    then rc=1; fi
+  fi
   if python3 tools/doc-publication-check.py "$d" --gate --db "$DB"; then
     append_event "$d" "$doc_sha" "PASS" "doc" || rc=1
   else

@@ -1,0 +1,86 @@
+-- Workflow v4 文本数据库 schema（DuckDB 方言；CSV 为存储载体）
+-- 所有 ID 列一律 VARCHAR，避免 DuckDB 类型嗅探把 1/2 推成数值后与事件表字符串
+-- 静默不匹配（2026-11-22 POC 踩坑记录）。
+
+CREATE TABLE doc_step (
+    doc_id              VARCHAR,
+    stage               VARCHAR,
+    doc                 VARCHAR,
+    step                INTEGER,
+    unit                VARCHAR,
+    status              VARCHAR,
+    frozen_at           VARCHAR,
+    sha                 VARCHAR,
+    artifact_path       VARCHAR,
+    assertion_set_sha   VARCHAR,
+    expected_new_info   VARCHAR,
+    new_info_proxy      VARCHAR,
+    new_info_hit        VARCHAR,
+    round               VARCHAR,
+    notes               VARCHAR
+);
+
+CREATE TABLE code_file (
+    path                VARCHAR,
+    sha                 VARCHAR,
+    frozen_at           VARCHAR,
+    test_frozen_at      VARCHAR,
+    doc_id              VARCHAR,
+    step                INTEGER
+);
+
+CREATE TABLE doc_code_ref (
+    doc_id              VARCHAR,
+    step                INTEGER,
+    code_path           VARCHAR,
+    symbol              VARCHAR,
+    relation            VARCHAR
+);
+
+CREATE TABLE review_event (
+    review_id           VARCHAR,
+    doc_id              VARCHAR,
+    edition             VARCHAR,
+    round               VARCHAR,
+    review_type         VARCHAR,
+    unit_ids            VARCHAR,
+    reviewer            VARCHAR,
+    target_commit       VARCHAR,
+    doc_sha             VARCHAR,
+    report_path         VARCHAR,
+    report_sha          VARCHAR,
+    status              VARCHAR,
+    seq                 VARCHAR,
+    unit_sha            VARCHAR
+);
+
+CREATE TABLE finding (
+    finding_id          VARCHAR,
+    doc_id              VARCHAR,
+    step                INTEGER,
+    severity            VARCHAR,
+    rule                VARCHAR,
+    location            VARCHAR,
+    evidence            VARCHAR,
+    status              VARCHAR,
+    decision_id         VARCHAR,
+    defer_until         VARCHAR,
+    defer_consequence   VARCHAR
+);
+
+CREATE TABLE step_dep (
+    doc_id              VARCHAR,
+    upstream_step       INTEGER,
+    downstream_step     INTEGER
+);
+
+CREATE TABLE decision (
+    decision_id         VARCHAR,
+    date                VARCHAR,
+    scope               VARCHAR,
+    ruling              VARCHAR,
+    evidence            VARCHAR,
+    source              VARCHAR,
+    status              VARCHAR,
+    superseded_by       VARCHAR
+);

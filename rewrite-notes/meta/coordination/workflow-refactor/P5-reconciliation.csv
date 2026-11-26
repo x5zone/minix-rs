@@ -1,0 +1,750 @@
+source_path,section,disposition,new_location,reason
+prompt/_archive-v3/EXECUTE-D01-D06-CONVERGENCE.md,(whole file),not-applicable,—,旧 D01–D06 执行计划；D01 跑通不在本次范围，由后验另行安排
+prompt/_archive-v3/README.md,一、目录,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,二、review-rules/（17 个文件）,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,三、skill/（适配层）,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,四、派生关系,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,五、改完必跑的三道门,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,六、运行产物去哪,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/README.md,七、维护边界,absorbed,prompt/README.md,加载模型/目录/构建命令/三道门/维护边界重写
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,一、被删文件清单与吸收判定,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,二、未吸收增量 · 判据与方法论,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,2.1 GPT_advice 的「读者认知转移」方法论（已入库删档，git 历史可查全文；此处存蒸馏清单）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,2.2 GPT_doc_advice 的判据级增量（未入库——全文不可恢复，以下为尽量完整的摘录）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,2.3 subagent-optim-advice 的对抗性冷审协议（未入库——整体未吸收，全文不可恢复）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,三、未吸收增量 · 审计遗留（doc-optim / doc-commit-review 批次）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,3.1 已核实修复（2026-10-28 核验，不再挂账）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,3.2 仍开放（此前未在任何台账登记，在此登记；原文出处已删档）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,3.3 有意不做（用户已裁或被后序裁决降档，勿再提案）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,四、未吸收增量 · 流程取证（REVIEW-TRACE 批次；8 份均 git 历史可查，此处只登记欠账指针）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,4.1 review 工具轮欠账（rounds4-8 / rounds9-13「登记未修」共约 21 条，两轮收尾均判「需要一次专门的工具轮次」）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,4.2 未执行动作,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,4.3 待用户裁决（悬置至今）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,4.4 docgen 线剩余（v3 收尾）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,五、承接关系图谱（谁取代了谁——防考古迷路）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,六、2026-11-21 清理批次（12 份过程文件删档）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/WORKFLOW-ADVICE-ARCHIVE.md,七、2026-11-21 第二批（2 份）,not-applicable,—,旧外部建议存档，不是规则
+prompt/_archive-v3/review-rules/fix-guard.md,"⛔ Before EVERY fix, you MUST do these 5 things:",absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,Fix Status Format (append after each fix),absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,✅ Fix #N: P0 — <description>,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,⛔ PROHIBITED,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,Safe Patterns,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,Code Refactoring Discipline (⑥ DESIGN items),absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,Before EVERY refactor:,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,During refactor:,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,After refactor:,absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/fix-guard.md,⛔ PROHIBITED (refactoring),absorbed,prompt/review-rules/triggers/fix.md + L0.md,动手前五件事进 L0；重构纪律与 fix-status 格式进 fix trigger
+prompt/_archive-v3/review-rules/review-chapter-contract.md,一、章契约,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,1.1 Ch1 的抽象级不变量,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,1.2 机械判定,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,二、Outline 合同,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,三、章切片与冻结,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,四、摘要验证门,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,五、整篇六视角,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,五·一 合并切片过渡六视角（可选，推荐）,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-chapter-contract.md,六、代码引用规范（全项目）,absorbed,prompt/review-rules/triggers/chapter-contract.md,Ch1–Ch7 边界、章级六视角、切片/冻结定义保留
+prompt/_archive-v3/review-rules/review-cmds.md,〇、scope 参数（所有 cmd 共用）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,一、通用强制门（所有 cmd 的最小集，任何 cmd 不可裁剪）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,一b、任务路由决策树（新会话第一眼该看这里）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,二、cmd `full-review`（文档+代码 全面 review + 修复 + 覆盖度）,absorbed,prompt/skill/ + prompt/review-rules/style.md,命令原则进新技能/规则
+prompt/_archive-v3/review-rules/review-cmds.md,三、cmd `style-fix`（文档文风与教学性修复）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,四、cmd `code-excellence`（代码卓越度 + 死代码消除）,absorbed,prompt/skill/ + prompt/review-rules/style.md,命令原则进新技能/规则
+prompt/_archive-v3/review-rules/review-cmds.md,五、cmd `test-audit`（测试 5 维专项）,absorbed,prompt/skill/ + prompt/review-rules/style.md,命令原则进新技能/规则
+prompt/_archive-v3/review-rules/review-cmds.md,六、cmd `style-bible`（文风宪法）,absorbed,prompt/skill/ + prompt/review-rules/style.md,命令原则进新技能/规则
+prompt/_archive-v3/review-rules/review-cmds.md,七、cmd `todo-fix`（修一个 TODO）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,八、Profile 对账表（旧 → 现役）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,九、触发词映射（口语 → cmd）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-cmds.md,十、元工作流：review-loop（工作流试点循环）,invalid,—,旧 Profile/命令别名退役
+prompt/_archive-v3/review-rules/review-code-checklist.md,1. Rewrite 质量检查,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,§1.5 Design 对齐检查,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,2. 硬件抽象检查,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,2.5 trait 设计质量评估,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,3. 类型系统与安全,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,3.5 类型质量评估（V3.6，C-31 / C-33；与 §2.5 同构的可判边界）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,4. 执行模型与并发假设,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,4.1 用户态服务器检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,4.2 内核 SMP/BKL 检查项（Kernel 模块专用）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,5. 内存模型与状态表达,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,6. 公开接口与模块设计,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,6.1 模块可见性分层原则,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,6.2 最小可见性原则,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,7. 命名与可追溯性,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,8. 测试,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,9. 注释与文档,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,9.1 注释覆盖率（强制）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,9.2 注释质量,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,10. 64 位假设,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,11. 复杂度与工程性,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,12. no_std 约束检查,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,13. 设计-代码一致性检查,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14. C-Rust 语义对齐检查,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.1 对齐分级,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.2 叶函数语义对齐（强制）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.3 C 有实现但 Rust 缺失（强制）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.4 Rust 代码注释中的 C 源码引用验证（强制）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.5 架构演进导致的函数消失（允许）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.6 修正性不对齐（允许，但必须注释）,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,14.7 Review 执行策略,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,15. 细节精确性检查,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,15.1 外部知识可验证,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,15.2 通用接口纯度,absorbed,prompt/review-rules/code-review.md + test-audit.md,原则/细目进代码包与测试包
+prompt/_archive-v3/review-rules/review-code-checklist.md,15.3 返回值完整性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,15.4 资源生命周期闭环,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-checklist.md,15.5 理由可质疑性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-code-excellence.md,一、卓越性 vs 正确性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,二、§16 API 设计卓越性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,2.1 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,2.2 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,2.3 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,§16.5 design-first API 设计原则,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,§16.6 非法态封堵清单（2026-09-18 H2 新增，核心状态机强制）,invalid,prompt/review-rules/code-review.md,性能原则留在 code-review 细节检查；不进 step6 八条
+prompt/_archive-v3/review-rules/review-code-excellence.md,§16.7 跨架构接口设计的强制判定栏（2026-10-07，TODO-2 固化）,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,跨架构判定,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,三、§17 表达力卓越性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,3.1 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,3.2 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,3.3 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,四、§18 性能卓越性,invalid,prompt/review-rules/code-review.md,性能原则留在 code-review 细节检查；不进 step6 八条
+prompt/_archive-v3/review-rules/review-code-excellence.md,4.1 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,4.2 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,4.3 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,五、§19 代码即文档卓越性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,5.1 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,5.1.5 教学概念账（V3.6，C-35）,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,5.2 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,5.3 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,六、§20 可测试性卓越性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,6.1 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,6.2 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,6.3 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,七、§21 测试质量卓越性,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,7.1 测试三重标准,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,7.2 检查项,absorbed,prompt/review-rules/code-excellence.md,实质判据重建为 CE-01..08，step6 强制
+prompt/_archive-v3/review-rules/review-code-excellence.md,7.3 Execute,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,7.4 Output,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,八、Pass condition,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,九、与现有文件的关系,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-code-excellence.md,在 Review 流程中的位置,invalid,prompt/review-rules/code-excellence.md + prompt/briefs/design-review.md,旧 Execute/Output/流程位置由 design-review 报告头取代
+prompt/_archive-v3/review-rules/review-core-semantics.md,一、核心语义定义,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,"1.1 什么是""核心语义""",absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,1.2 核心语义不变性原则,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,1.3 核心语义违反 = P0,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,1.4 核心术语扩展（Refactor 定义）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,1.5 §核心语义判定优先级,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,1.6 跨架构抽象的四条公理（架构差异的裁决依据）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,二、全量行为契约表模板,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,2.1 行为契约表字段（标准化 8 字段）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,2.2 行为契约表模板（Top 5 必须 8 字段；非核心函数可简化）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,函数: {C 函数名} → {Rust 函数名},absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,2.3 简化行为契约表（非核心函数）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,三、模块核心语义清单（按模块）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,3.1 VM 模块核心语义清单（示例模板）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,3.2 PM 模块核心语义清单（示例模板）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,3.3 VFS 模块核心语义清单（示例模板）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,四、IPC 协议契约表模板,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,4.1 IPC 消息契约字段,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,4.2 IPC 契约表模板,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,IPC: {调用名} (call number: {NUMBER}),absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,五、生命周期契约表模板,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,5.1 生命周期契约字段,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,5.2 生命周期契约表模板,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,资源: {资源名},absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,六、Review 执行流程（核心语义部分）,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,6.1 核心语义 Review 步骤,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,6.2 核心语义违反的判定标准,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,七、与现有 Review 文件的关系,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,在 Review 流程中的位置,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-core-semantics.md,八、Pass condition,absorbed,prompt/review-rules/L0.md + code-review.md,第一原则与判据三问进 L0；边界条款保留
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1. 文档结构规范,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1. 概述,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1.1 概念定义/作用,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1.2 与 Minix3 的对应关系,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1.3 关键状态/机制说明,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1.4 行为规则,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2. C 源码分析,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.1 相关定义（常量、调用号、配置等）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.2 核心数据结构,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.3 关键函数分析,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4 调用关系/调用点分析,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.5 设计要点/特殊处理,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3. Rust 设计决策,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,4. 实现详解,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,5. 专题分析（如适用）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,N. 测试要点  （倒数第二章）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,N+1. 参见  （最后一章）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,附录（可选）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,§1.1 关联代码声明（2026-09-18 B1 新增；2026-10-15 W-10 重定位置）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,7. 参见,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,7.x 关联 C 源码清单,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,7.x 关联 Rust 源码清单,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,§1.5 Design 对齐维度,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,1.Ch1 Ch1 强制骨架（概念章专项，强制）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2. 文档 Review 维度,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.0 Claims-Evidence Tracing（论文级文档质量，强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.0 Claims-Evidence Tracing 验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,§2.0.5 Design 引用规范,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.1 概念准确性检查（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.1 概念准确性验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.2 C 代码引用验证（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.2 C 代码引用验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.3 数据结构覆盖完整性（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.3 数据结构覆盖验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4 文档与代码一致性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4b 代码示例 Rust 习惯用法同步检查（NEW 2026-07-30）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4c 文档路径约定一致性检查（NEW 2026-07-30, 模式 #74）",absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4d 符号锚点解析检查（2026-09-18 D5 改写，取代行号引用准确性；Proposal #7/#13 行号自动化方案作废）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4e ""参见"" 范围引用检查（2026-09-18 D5 改写：符号判据，行号阈值表废除）",absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4f 元注释章节 review（NEW 2026-07-31）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4g const 权威位置检查（NEW 2026-07-31, Proposal #12）",absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4h 代码注释 doc 归属交叉检查（NEW 2026-07-31, 模式 #76）",absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4i L3 grep 证据主动验证（NEW 2026-07-31, Doc 06 review）",invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,"2.4j 测试总数末段补充（NEW 2026-07-31, Doc 06 review）",invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,5.X 测试统计（截至 YYYY-MM-DD）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.4k 文档 Rust 代码块逐块审查（2026-09-18 H3 新增，强制）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.5 架构演进说明,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.6 文档间交叉引用,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.7 图表与可视化质量,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.8 C 源码覆盖完整性检查（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.8 C 源码覆盖完整性验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.9 设计决策质量检查（Ch3 专项，强制，不可跳过）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.9 设计决策质量验证结果,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.10 章节链路验证（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.10 章节链路验证结果,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.11 文档风格检查：面向读者知识讲解（强制，不可跳过）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,2.11 文档风格验证结果,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3. 可读性与表达质量,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.1 文本流畅性,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.2 逻辑组织与信息流动,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.3 冗余控制,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.4 读者体验,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.5 教学性质量（强制）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.6 文档设计哲学（强制）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.7 作者意图透明性（强制）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.75 过程痕迹扫描（强制，2026-09-18 A1.4）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.9 架构差异的叙述次序（强制，2026-10-07 TODO-2 文档面）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.94 正文禁引中间产物目录（强制，2026-10-08 三轮取证）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.95 锚点受众分层（强制，2026-10-07 读者体验裁决）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.96 正文锚点链接化（短锚 + 全路径双通道，2026-10-15 W-11 定）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,3.8 P2 可读性检查的执行策略,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,可读性检查（P2）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,4. 文档与代码同步强制检查（Doc Code Sync 七项）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-checklist.md,附录：优先级映射,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,一、卓越性 vs 正确性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,二、§4.1 叙事结构卓越性,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,2.1 检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,2.2 Execute,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,2.3 Output,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,2.4 卓越性标准,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,三、§4.2 读者体验卓越性,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,3.1 检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,3.2 Execute,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,3.3 Output,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,3.4 卓越性标准,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,四、§4.3 教学深度卓越性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,4.1 检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,4.2 Execute,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,4.3 Output,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,4.4 卓越性标准,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,§4.3.5 Design 视角的教学深度,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,五、§4.4 可维护性卓越性,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,5.1 检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,5.2 Execute,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,5.3 Output,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,§4.4 补充：文档组织合理性检查矩阵（13 项）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch1. 概述（概念导向，建立心智模型）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,1.0 本章讲什么,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,1.1 核心概念 1,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,1.2 核心概念 2,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,1.N 本章小结,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch2. C 源码分析（Ground Truth）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch3. Rust 设计决策（本质机制）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch4. 实现详解（HOW）,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch5. 测试要点,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,Ch6. 参见,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,六、§4.5 概念教学卓越性（Ch1 专项）,absorbed,prompt/review-rules/doc-review.md + style.md,原则/细目进文档包
+prompt/_archive-v3/review-rules/review-doc-excellence.md,6.1 检查项,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,6.2 Execute,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,6.3 Output,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,6.4 卓越性标准,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,七、Pass condition,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,八、与现有文件的关系,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-doc-excellence.md,在 Review 流程中的位置,invalid,—,旧 checklist 细目不复用
+prompt/_archive-v3/review-rules/review-evals.md,一、目的,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,二、语料契约,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,2.1 条目类型,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,2.2 每条必填字段,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,2.3 语料不可静默修改,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,三、轨迹契约,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.1 目录,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.2 目录（历史格式）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.2 `loop.md` 固定九节,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§0 基线,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§1 面板,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§2 发现,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§3 归因,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§4 修复,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§5 复验,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§6 指标,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§7 状态,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,§8 给 meta-review 的不确定点,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.3 `defect-ledger.md` 表格式,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.4 `metrics.md` 固定键,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.4b 成本明细（V3.13 / T2）,absorbed,prompt/review-rules/process.md + tools/workflow-ledger.py,事件/冻结/轮次原则保留
+prompt/_archive-v3/review-rules/review-evals.md,3.5 判决账（decision ledger，P-1）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,3.6 表结构与内部链接门（P-2 第一版）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,四、归因契约,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0 全修原则,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0a 轮型与收敛状态机（V2.5 历史；R25 及以前）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0b 轮次交易模型（V3，2026-11-10 用户裁决）,absorbed,prompt/review-rules/process.md + tools/workflow-ledger.py,事件/冻结/轮次原则保留
+prompt/_archive-v3/review-rules/review-evals.md,4.0c 缺陷身份与准入（V3）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0d 修复批次与 100% 复验（V3）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0e 读者验收清单（V3，固定清单）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.0f 单一未闭环口径：OPEN-DEBT 入门（V3.3，2026-11-10 用户裁决）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.1 处置类,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.1a ② 的唯一形态与同篇待裁决项（V3.2 收紧）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.1b 代裁决授权边界与 ARCH 硬阻断（V3.3，D-047）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4.2 证据强度,absorbed,prompt/review-rules/process.md + tools/workflow-ledger.py,事件/冻结/轮次原则保留
+prompt/_archive-v3/review-rules/review-evals.md,4.3 冻结决策检查,absorbed,prompt/review-rules/process.md + tools/workflow-ledger.py,事件/冻结/轮次原则保留
+prompt/_archive-v3/review-rules/review-evals.md,4.4 范围门,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4d. 测试充分性门,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4e. commit 级回归 review,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4f. 轮转闸（2026-11-09 用户裁决）：无证据不进下一轮,absorbed,prompt/review-rules/process.md + tools/workflow-ledger.py,事件/冻结/轮次原则保留
+prompt/_archive-v3/review-rules/review-evals.md,4g. 拖欠须人工批准（2026-11-09 用户裁决）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,4h. FREEZE 后回归审计与回归轮入账（V3.4 最小内核，R6-b/P1-5/R6-f 判例；V3.4-r7 由 4g-2 改号移位）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,五、meta-review 契约,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,5.0 分级,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,5.1 输入,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,5.2 不给什么,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,5.3 固定问卷,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,5.4 输出,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,六、收敛标准（双层）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,6A. 文档收敛（V3，每篇的出口门）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,6B-2. 门自身的收敛判据与威胁模型（V3.5，2026-11-18 用户裁决）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,6B. 工作流收敛（全部篇目完成后才判）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,七、升版纪律（V3）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.1 边界,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.2 每次最多两条,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.3 同步门,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.4 回退,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.5 3 轮修改窗口与确认轮（V3.3 修订）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.6 中途变更,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.7 强制减法,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,7.8 设计快照的历史定位,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,八、轨迹完整性检查,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,九、同 agent 局限声明,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,十、过拟合护栏,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,10.1 收敛信号（正面）,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,10.2 陷阱套件复跑,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-evals.md,10.3 跨轮缺陷账本,invalid,—,旧 event/G/loop/metrics 体系退役
+prompt/_archive-v3/review-rules/review-me-agent.md,一、输入边界,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,二、职责边界,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,三、案件卷呈现顺序,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,四、G18 抗辩的边界,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,五、不做什么,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,六、输出与留痕,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-me-agent.md,七、诚实边界,absorbed,prompt/me.md,裁决章程保留并修正悬空 §9 引用
+prompt/_archive-v3/review-rules/review-panel.md,一、目的,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,二、总原则,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,三、角色与材料隔离矩阵,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,3.5 certify 阶段的裁剪（V3）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,3.6 确认轮（V3.3）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,四、角色 brief（逐字交给子 agent）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.1 P-FACT 事实与合同,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,FINDING FACT-<NN>（P<N>）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.2 P-DESIGN 第一遍：独立设计,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,DESIGN-SUMMARY,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,DECISION <NN>,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,MINIMAL-DESIGN,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,NOT-COPIED-FROM-C,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.3 P-DESIGN 第二遍：差异审查,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,DIFF-TABLE,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,SUBTRACTION-TABLE（V3.6，C-32）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,FINDING DESIGN-<NN>（P<N>）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,VERDICT,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.3b P-SUBTRACT 减法倡导者（触发式；V3.6，C-37）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,SUBTRACT <PROPOSAL-ID>,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,VERDICT,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.4 P-READER 读者冷读（A/B/C 三段）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,FINDING READER-<X>-<NN>（P<N>）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.5 P-REFUTE 反证,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,CLAIM <NN>,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.6 P-META 流程评估,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,4.7 RB 回读审计（certify 阶段；V3.4-r7 补定义——此前 §3.5/L1/§4f 五处引用零任务书，R6-d 判例）,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,五、输出格式与编号,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,六、只读纪律与违规判定,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,七、成本分级,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,八、与现有技能和命令的关系,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-panel.md,九、禁止事项,invalid,—,旧六类角色/门体系退役
+prompt/_archive-v3/review-rules/review-patterns.md,模式编号索引（2026-09-05 清淤时加入，随新增模式维护）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,§0 P0 必检清单（Gate D，每项必须显式回答 ✅/❌ + grep 证据）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,一、文档错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式1：概念混淆,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式2：条件编译遗漏,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式3：行为简化误导,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式4：架构差异未说明,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式5：代码与文档不一致,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式6：ASCII 图滥用（无必要）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式7：ASCII 图质量差（对齐混乱）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式8：路径使用用户环境绝对路径,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式9：C 源码覆盖不完整,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式10：设计决策缺乏依据,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式11：设计与实现脱节,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式12：测试未覆盖设计决策,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式13：no_std 违规,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式14：硬件未抽象为 trait,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式15：开发记录风格（文档定位偏移）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,二、跨文档联动错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 A：重复定义,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 B：定义矛盾,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 C：遗漏引用,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,三、检查范围与验证方法,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,跨文档检查范围,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,检查清单,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,验证方法,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,四、代码错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 16：裸整数表达语义（Translate 味道）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 17：C 式空指针/哨兵值,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 18：unsafe 滥用,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 19：错误码不对齐,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 20：裸 as 截断无说明,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 21：硬件语义泄漏到 OS 层,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 22：no_std 违规,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 23：pub 滥用,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 24：类型安全过度（复杂度失控）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 25：不必要的 trait 抽象,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 26：Kernel SMP 并发违规（BKL 未持有）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 27：Kernel SMP 并发违规（Rc/RefCell 跨 CPU 共享）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 28：Kernel SMP 并发违规（spinlock 内睡眠/调度/等待）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 29：Kernel SMP 并发违规（per-CPU 数据被跨 CPU 访问）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,五、跨阶段通用错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 30：外部知识误导（注释中的硬件/协议/规范错误）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 31：通用接口含上下文特定元素,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 32：外部调用返回值被无说明忽略,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 33：资源获取后无释放路径说明,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 34：注释理由虚假或牵强,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,六、测试错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 35：测试未覆盖核心语义（L1 对偶缺失）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 36：Trait 契约测试缺失（L2 缺失）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 37：doctest 缺失（L3 缺失）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 38：测试命名不表达意图,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 39：测试仅覆盖正常路径,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 40：测试依赖全局状态（flaky test）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,七、卓越性错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 41：文档叙事弧断裂（卓越性）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 42：文档术语未定义（卓越性）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 43：代码 API 易误用（卓越性）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 44：代码错误类型不精确（卓越性）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 45：代码冗余注释（卓越性）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 46：代码副作用隐藏（卓越性）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 47：代码全局依赖未注入（卓越性）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,八、叙事与概念错误模式,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 48：因果链编造（P0）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 49：元注释泄漏（P1）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 50：架构范围未标注（P1）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 51：实现驱动概念章（P1）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 52：单向心智模型（P1）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 53：跨架构共性未提取（P1）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 54：视角漂移（P2）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 55：架构特有机制喧宾夺主（P2）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 56：决策日志体 Ch3（P1）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 57：例子选择有""读者前置知识泄漏""（P2）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 58：跨文档阶段状态表漂移（P1）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 59：文档字段计数漂移（P1）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 60：诚实显式 TODO 模式（P1，推广现有最佳实践）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 63: Design-Missing 反模式,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 64: 开发文档味反模式,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 64 扩展：禁用词清单,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 65: Translate 倾向反模式,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 66: 参考代码路径漂移（Reference Code Path Drift, RCPD）（NEW 2026-07-16）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 67: C 函数名 vs OS 概念误判（C Function Name vs OS Concept Confusion, CFNOC）（NEW 2026-07-16）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 68: Ch2 C 源码展示 ≠ Ch4 Rust 实现误判（Doc Section Confusion, DSC）（NEW 2026-07-16）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 70: 跨轮状态陈旧（Cross-Turn Outdated Staleness, CTOS）（NEW 2026-07-16）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 71: 决策泛化误用（Decision Over-Generalization, DOG）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 72: 跨章节步骤数不一致（Cross-Section Step Count Mismatch, CSSCM）（NEW 2026-07-17）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 73: 文档代码示例 Rust 2024 Edition Drift（NEW 2026-07-30）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 74: 文档路径约定漂移（Doc Path Convention Drift, NEW 2026-07-30）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 75: 文档""参见""范围漂移（Doc See-Also Range Drift, NEW 2026-07-31）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 76: 跨文档归属漂移（Cross-Doc Attribution Drift, NEW 2026-07-31）",invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 77: 代码注释行号漂移（Code Comment Line Drift, CCLD, NEW 2026-07-31）",absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,"模式 78：C 源码 bug 未显式标注（C Source Bug Unlabeled, CSBU）（NEW 2026-08-14）",absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,九、架构抽象与锚点纪律模式（2026-09-05 新增）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 79: trait 边界按调用时序划分（Trait Boundary By Call Timing）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 80: 为 mock 预建抽象（Mock-Only Abstraction / YAGNI）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 81: 生产实现触碰测试状态（Production Writes Mock State）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 82: target-specific cfg 泄漏到能力使用方（cfg Leakage Past Selection Alias）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 83: 无锚点知识点断言（Unanchored Knowledge Claim）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,模式 84：未标注反模式的文档代码示例（Unlabeled Antipattern Snippet）（NEW 2026-09-18，H3 落地）,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-patterns.md,模式 85：机制描述伪装成语义抽象 / 为消除架构差异制造伪统一（Mechanism Disguised as Semantic Abstraction）（NEW 2026-10-07）,absorbed,"prompt/review-rules/{code-review,doc-review,style,test-audit}.md; triggers/p0-patterns.md",原则仍在新规则；旧编号不入强制集
+prompt/_archive-v3/review-rules/review-patterns.md,附录：Pattern→Step 交叉引用表,invalid,—,旧编号模式不入强制集；新 workflow 不继承该检查
+prompt/_archive-v3/review-rules/review-process.md,快速导航（Quick Nav）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 总览（主干流程）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,检查项注册表（历史补丁步骤的索引层；正文保留原地，新规则以行加入本表）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Gate 权威注册表（唯一定位表）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Review 元原则,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,〇、执行模式选择（构造 / 快速 / 深度 / 设计优先）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,设计优先模式（Design-First）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§〇.临时文档规则（含 bak / tmp_design_and_todo / /tmp/）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,构造模式（Constructive）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,快速模式（Quick）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,深度模式（Deep）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,一、AI 执行 Review 的强制步骤,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step -0.5: 工具辅助检查（review 前置，2026-08-15 修复 B-P1-6）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 0: 范围声明 + 时间预算 + 状态恢复 + **design 预检**,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 0.5: 生成 structure.md 并评审骨架（文档 Review 强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,1. 主题思想（一句话）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,2. 目标读者,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,3. 叙事主语,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,4. 驱动方向,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,5. 文档大纲（每章核心命题）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,6. 核心概念清单（按引入顺序）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,7. 跨架构统一抽象（多架构文档）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,8. 双向闭环完整性,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,9. 起承转合（叙事弧）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,10. 元注释位置标记,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,11. 读者复述测试（必答产物，2026-09-18 H1 提级）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,12. 纵向链路映射,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,⛔ 反查原则：不必然导向统一结果，可包含 Open Questions（2026-07-16）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,6 维反查矩阵（Step 0.5.6）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 1：outline ↔ 文档正文,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 2：design ↔ Rust 代码,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 3：design ↔ Minix3 C 源码,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 4：outline ↔ design,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 5：文档 ↔ 代码,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,维度 6：元层反查,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,章节意图分析（Step 0.5.7）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Issue 清单（带反查来源）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 0.7: TODO 验证（若输入含 TODO 清单，新增，2026-07-16）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1: Ground Truth Lookup（源码定位）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1 产物：源码文件清单,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1.0 锚点解析（符号锚点校验，anchor-resolve；2026-09-18 D5 改写收编原 1.0a~1.0g）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1.5: Coverage Enumeration（覆盖率穷举，机器+AI）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1.5 产物：覆盖率穷举,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 1.6: 设计对齐检查（Design Alignment）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 2: Diff Extraction（差异提取）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 2 产物：Top 3 差异,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 2.5: Link Validation（链路验证）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3: Sanity Check（一致性检查）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.5: Precision Check（细节精确检查）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.5 产物：细节精确性可疑点标记,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.5a: 纵向链路检查（Vertical Link Check，文档 Review 强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.5a 产物：纵向链路检查,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.5b 产物：因果链抽样验证,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 3.6: 关联代码维度检查（文档 review 强制，2026-09-18 B3.3 新增）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 4: Cross-Document Check（跨文档联动）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 4.5: Test Verification（测试章节验证）— **Gate E**,absorbed,prompt/review-rules/process.md,冻结/回改/证据/派发/轮次原则保留
+prompt/_archive-v3/review-rules/review-process.md,Step 4.5 产物：测试章节验证（Gate E）,absorbed,prompt/review-rules/process.md,冻结/回改/证据/派发/轮次原则保留
+prompt/_archive-v3/review-rules/review-process.md,Step 5: Final Review Output（最终输出）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 5.5: 状态写入与收敛判断,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Gate H: design 门控,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,IN_DESIGN 状态机,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§五.附录 D：IN_DESIGN 时间上限 + 月度审计,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,IN_DESIGN 健康度月度审计（YYYY-MM）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,收敛判定（统一 G1–G19）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 5.6: Review Verification Protocol（独立验证，强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 5.7: Rule Discovery（规则发现，强制填写）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Rule Discovery,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 6: Action Item Generation（修改项生成）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,TODO #N: [简述],invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 7: 自检清单确认（强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 7 产物：自检清单,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 7.05: 零输出检查复跑（强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Step 7.1: 收敛成本警告（强制）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,收敛成本评估,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§一.附录 A：Review 中断协议,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§一.附录 A.2：跨 session 续审协议（Resume Point 标准化）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Resume Point（跨 session 续审入口，下一 session 必读）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,当前断点,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,下一 session 启动协议,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,指针,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,必跑命令（缺一不可）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§一.附录 B：Scan 文件生命周期协议,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§一.附录 C：design 文档（可选输入）与修复协议,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Ch1. 设计决策（核心抽象）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Ch2. 与 Minix3 的语义对齐,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Ch3. Rust 类型系统表达,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,Ch4. 已知限制与未来演进,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,§一.附录 D：分阶段 Review（H–K）与 Profile R 别名,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,二、Review 输出格式,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,三、Review 工具命令,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,四、Review 快速判断口诀,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,五、修复阶段工作流（Fix Phase）,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,1. 修复前准备,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,2. 修复执行原则,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,3. 修复后验证,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-process.md,4. 修复结束标准,invalid,prompt/review-rules/process.md,旧 Step/Gate 体系退役；14 步判据取代
+prompt/_archive-v3/review-rules/review-publication.md,一、文档出版标准（DP-1..DP-6）,absorbed,prompt/review-rules/triggers/publication.md,DP/CP/零欠账/顺序保留
+prompt/_archive-v3/review-rules/review-publication.md,二、代码出版标准（CP-1..CP-6）,absorbed,prompt/review-rules/triggers/publication.md,DP/CP/零欠账/顺序保留
+prompt/_archive-v3/review-rules/review-publication.md,三、零欠账（禁 defer）,absorbed,prompt/review-rules/triggers/publication.md,DP/CP/零欠账/顺序保留
+prompt/_archive-v3/review-rules/review-publication.md,四、顺序迭代,absorbed,prompt/review-rules/triggers/publication.md,DP/CP/零欠账/顺序保留
+prompt/_archive-v3/review-rules/review-publication.md,四点五、TODO 单一账本（V3.7）,invalid,—,旧 G1–G19 体系退役
+prompt/_archive-v3/review-rules/review-publication.md,五、收敛重定义,invalid,—,旧 G1–G19 体系退役
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,一、认知顺序原则,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,二、每章必答项,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,2.1 `N.0` 导读的结构（L0.9 门）,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,三、为什么是这些项,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,四、G18 可读性否决（V3.12）,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.1 读者画像,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.2 每篇学习范围表,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.3 硬劝退定义,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.4 冷读发现格式,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.5 执行时机,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.6 READER-C 独立性,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.7 作者抗辩与 Me Agent 判断,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.8 不反复空转,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,4.9 中文表达审计（不否决收敛）,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,五、检测器,absorbed,prompt/review-rules/doc-review.md + tools/tutorial-rubric-check.py,新 TR 口径与检测器承接
+prompt/_archive-v3/review-rules/review-tutorial-rubric.md,六、与 G13/G18 的关系,invalid,—,旧 rubric 细目不复用
+prompt/_archive-v3/review-rules/review-units.md,一、账户模型,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,二、单元与轨道,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,三、硬门槛（V3.11）,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,3.1 每篇至少 2 个 full 轮,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,3.2 每个单元至少 2 次 review,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,3.3 每轮结束后必须 trajectory review,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,3.4 轮次与版本的独立性,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,3.5 审查事件链（V3.12）,absorbed,tools/workflow-ledger.py + process.md,审查事件链进 review_event
+prompt/_archive-v3/review-rules/review-units.md,3.6 学习范围与 G18 冷读（V3.12）,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,四、状态机与冻结,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,五、预算,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,六、每轮读什么,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,七、与既有规则的关系,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,八、工具,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review-units.md,九、失败对照,invalid,—,旧逐单元/2 full/学习范围体系退役
+prompt/_archive-v3/review-rules/review.md,核心原则,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,Design First 原则（Rust 重写场景）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,§2.0 架构演进作为独立知识点维度（review.md 专属）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,执行模型（按模块分层）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,运行时环境约束,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,Allowed Evolution（允许的架构演进）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,行为语义优先原则,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,硬件抽象原则,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,概念抽象原则,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,规则演化机制（Rule Evolution）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,文档链路模型,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,structure.md 产物（结构分析层）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,不要过度模拟 C,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,Ground Truth 优先级,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,核心语义验证（Ground Truth 的具体化）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,AI 执行约束,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,禁止在验证前下结论,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,发现矛盾时暂停,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,不确定时明确标注,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,禁止反向修正,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,强制 Skill 显式调用（工具级约束）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,强制自检机制（反偷懒）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,维度覆盖自检,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,时间预算参考,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,规则冲突解决机制,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,模块路由表,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,审查优先级矩阵,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,P0 - 阻塞性检查（必须修复）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,P1 - 设计问题（建议修复）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,P2 - 改善性检查（可选修复）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,AI Review 输出模板,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,0. 时间预算声明（Step 0 的一部分，可选）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,1. 摘要,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,2. 维度覆盖自检（强制，不可省略）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,3. 各维度详细验证结果,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,4. 问题清单,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,5. 跨文档检查,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,6. 最弱项自检（强制）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,7. 确认清单,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,8. Design Feedback（必填，仅完整/深度 review）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,8.1 Design Feedback 实例,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,§4.5 收敛判据：统一使用 G1–G19,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,结构化输出格式（可选，用于自动化）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,快速判断口诀,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,Review 启动：范围声明（Step 0）,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,0.1 范围声明模板,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,Review 范围声明,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,0.2 Review 模式说明,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,0.3 模式自动判定,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,使用流程,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/review-rules/review.md,附录：模块清单,absorbed,prompt/review-rules/L0.md + process.md + style.md,真值序/执行模型/P0 六类/三档术语/文风总则已拆分吸收
+prompt/_archive-v3/skill/cmds/code-excellence/SKILL.md,(whole file),absorbed,prompt/skill/code-review/SKILL.md,代码卓越并入代码入口
+prompt/_archive-v3/skill/cmds/full-review/SKILL.md,(whole file),absorbed,prompt/skill/doc-review + code-review,全量 review 拆成文档/代码入口
+prompt/_archive-v3/skill/cmds/style-bible/SKILL.md,(whole file),absorbed,prompt/review-rules/style.md,文风宪法保留
+prompt/_archive-v3/skill/cmds/style-fix/SKILL.md,(whole file),absorbed,prompt/review-rules/style.md + skill/doc-review,文风修复并入文档入口
+prompt/_archive-v3/skill/cmds/test-audit/SKILL.md,(whole file),absorbed,prompt/skill/test-audit/SKILL.md,测试专项保留
+prompt/_archive-v3/skill/cmds/todo-fix/SKILL.md,(whole file),invalid,prompt/review-rules/process.md,零欠账禁止 defer；todo-fix 不再作为命令
+prompt/_archive-v3/skill/review-agent-ide.md,(whole file),not-applicable,—,旧 Trae 运行时提示，不属规则
+prompt/_archive-v3/skill/review-agent-trigger.md,(whole file),not-applicable,—,旧 Trae 触发提示，不属规则
+prompt/_archive-v3/skill/review-code-skill.md,(whole file),absorbed,prompt/review-rules/code-review.md + skill/code-review,代码审查技能重组
+prompt/_archive-v3/skill/review-core-semantics-skill.md,(whole file),absorbed,prompt/review-rules/L0.md + code-review.md,第一原则/语义判据进 L0
+prompt/_archive-v3/skill/review-coverage-skill.md,(whole file),invalid,prompt/review-rules/doc-review.md,覆盖度穷举被主线覆盖取代（R-9）
+prompt/_archive-v3/skill/review-doc-skill.md,(whole file),absorbed,prompt/review-rules/doc-review.md + skill/doc-review,文档审查技能重组
+prompt/_archive-v3/skill/review-excellence-skill.md,(whole file),absorbed,prompt/review-rules/code-review.md + test-audit.md,卓越性条目进代码/测试包
+prompt/_archive-v3/skill/review-implementation-skill.md,(whole file),absorbed,prompt/review-rules/code-review.md,实现审查进代码包
+prompt/_archive-v3/skill/review-loop.md,(whole file),invalid,—,旧 R1–R38 loop 编排退役；新流程用 14 步 + 步内收敛
+prompt/_archive-v3/skill/review-patterns-skill.md,(whole file),invalid,prompt/review-rules/triggers/p0-patterns.md,85 模式枚举不入强制集
+prompt/_archive-v3/skill/review-process-skill.md,(whole file),invalid,prompt/review-rules/process.md + skill/workflow,旧流程技能退役；14 步编排取代
+prompt/_archive-v3/skill/review-scan/SKILL.md,(whole file),absorbed,prompt/skill/workflow/SKILL.md,编排器重组为 workflow 技能
+prompt/_archive-v3/skill/review-socratic-skill.md,(whole file),invalid,—,苏格拉底式逐问不入新强制集；由 briefs 的读者/编辑判断替代
+prompt/_archive-v3/runtime/agents-skills/review-loop/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/claude-rules/fix-guard.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/claude-rules/review-core.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/claude-rules/review-process.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/claude-skills/review-implementation-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/claude-skills/review-scan/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-code-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-core-semantics-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-coverage-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-doc-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-excellence-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-implementation-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-loop/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-patterns-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-process-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-scan/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/codex-skills/review-socratic-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-agent-ide/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-agent-trigger/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-code-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-core-semantics-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-coverage-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-doc-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-excellence-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-implementation-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-loop/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-patterns-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-process-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/_archive-v3/runtime/trae-skills/review-socratic-skill/SKILL.md,(whole file),not-applicable,—,旧运行时派生副本；不承载独立规则
+prompt/review-panel-chapters/beginner-me.md,(whole file),absorbed,prompt/briefs/beginner-me.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/editor.md,(whole file),absorbed,prompt/briefs/editor.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/g18.md,(whole file),absorbed,prompt/briefs/g18.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/instructional.md,(whole file),absorbed,prompt/briefs/instructional.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/navigator.md,(whole file),absorbed,prompt/briefs/navigator.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/reader-b.md,(whole file),absorbed,prompt/briefs/reader-b.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/reference.md,(whole file),absorbed,prompt/briefs/reference.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/summary-verifier.md,(whole file),absorbed,prompt/briefs/summary-verifier.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/transition.md,(whole file),absorbed,prompt/briefs/transition.md,六视角/附加报告 brief 重写
+prompt/review-panel-chapters/fixtures/ch1-slice.md,(whole file),not-applicable,—,旧章切片 fixture；CI 旧门用，不承载规则
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,一、开放项（需要行动或用户裁决）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-1 存量正文锚点降噪回炉批次（原 TODO-1，状态 READY）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-2 `missing_docs` 配置与逐 crate 升级（原 todo_plan G2）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-3 卓越样章双达标（原 todo_plan H4）,absorbed,prompt/review-rules/outline-review.md + briefs/instructional,卓越样章转为大纲本质/教学要点与可读性判据；D01 后验验证
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-4 Open Questions 台账（原 todo_plan 十二，逐条判定现状）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-5 安全提示：`.claude/settings.local.json` 中段通配授权（已复验关闭）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-6 读者视角的执行装置缺口：卡点预判与可读性机器判据（状态 OPEN，2026-10-12 登记）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-7 术语「腿」是仓库自造比喻，需登记为受控比喻（状态 OPEN，2026-10-12 登记）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-8 反事实构件的命名：引导句要语义化，套路句只作 fallback（状态 OPEN，2026-10-13 登记）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-9 中文惯用法优先：禁止直译词与生造词（状态 OPEN，2026-10-13 登记）,absorbed,prompt/review-rules/forbidden-words.tsv + SL-12,中文惯用法/禁用词机械阻断落地
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-10 关联代码声明与 §7 参见的位置重定（状态：S1–S4 工具与规范源已于轮 0（2026-10-15）落地，七篇文档待轮 1–7 串行迁）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7. 参见,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7.1 前置与后续篇,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7.2 关联 C 源码清单,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7.3 关联 Rust 源码清单,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7.4 构建与回归入口,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,7.5 符号速查（C ↔ Rust ↔ 章节）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,"W-11 正文符号锚点改「短锚 + 链接」双通道，保真度标签去""逐字""腔（状态：S1–S4 工具与规范源已于轮 0（2026-10-15）落地，七篇文档待轮 1–7 串行迁）",absorbed,prompt/review-rules/L0.md + doc-review.md,短锚 + 链接双通道并入锚点纪律；正文锚点统一 path:symbol
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-12 W-11 的 P1b 形态对 Rust 带 kind 前缀符号破坏渲染（链接目标含空格 → CommonMark 链接失效）（状态 OPEN，2026-10-18 登记，待用户裁决修复形态）,absorbed,prompt/review-rules/L0.md + doc-review.md,短锚 + 链接双通道并入锚点纪律；正文锚点统一 path:symbol
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-13 正文里的案卷/工单编号（`I-22` 型）不该暴露给读者，冻结前统一清理（状态 OPEN，2026-10-19 登记）,absorbed,prompt/review-rules/style.md + triggers/publication.md,正文不暴露过程编号由 DP-1 与文风宪法承接
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-14 正文核对命令的档位划分：按读者复核成本取舍，agent 逐处判定、不设机器门（状态 OPEN，2026-10-19 登记）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-15 工作流优化历史批次（2026-10-08~20）删档承接：增量收口于 WORKFLOW-ADVICE-ARCHIVE.md（状态 登记 2026-10-28，待 triage）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,W-16 十轮评审未检出同一文档内部矛盾：原因分析留存与检出条件复现（状态 OPEN，2026-11-03 登记；**开放性条目——改进前必须先回原始场景复现，不得按本条分析直接实施**）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,二、被活规则引用、必须留存的格式/纪律定义,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,F-A `gate-evidence-*` 统一格式（原 todo_plan 0.5；`review-process.md` Step 3.6 指向本定义）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,F-B 模式库两副本同步纪律（原 EXECUTION-LOG §7；patterns.md 两处指向本定义）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,F-C 会话产物落盘纪律（原 agents-workflow-optim TODO-3，生效中；`rewrite-notes/README.md` 指向本定义）,absorbed,AGENTS.md 目录约定,会话产物进 tmp/、仓库根不散落保留在 AGENTS.md
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,三、用户裁决存档（不可重演的历史决定）,not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+prompt/_archive-v3/WORKFLOW-OPEN-ITEMS.md,"四、review 流程实证检验索引（本台账的""过程正常完备且正确""证据链）",not-applicable,—,旧 workflow 开放项不自动继承；如仍是真问题由新 finding 重新登记
+rewrite-notes/meta/coordination/review-eval/DECISIONS.md,D-005,superseded,WORKFLOW-v4-SL-12,「腿是受控术语」与 2026-11-25 禁用词裁决冲突

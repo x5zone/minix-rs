@@ -31,6 +31,8 @@
 #   SL-10 warning 坐标与讲解同框 /* 16: 进程标志 */（建议拆出数字），以及正文里的工具派生行号提示
 #   SL-11 error   工单号/过程标记入正文：fixNN、续-N、首亮、（…现场/取证/工单/bagging）（含代码围栏内；Round1 F 回归暴露）
 #                 （L123，工具生成）（仅 --strict 报告；底账抽取工具落地后升为阻断，见 style-bible 硬裁决）
+#   SL-12 error   直译/生造词（腿/接缝/射程/关在低地址等；词表 prompt/review-rules/forbidden-words.tsv，
+#                 两列：词、替代建议；加词不改脚本）
 #
 # SL-9 / SL-10 说明：这两条管「锚点受众分层」——坐标是审查看的，讲解是读者看的。
 # 与其它规则不同，它们**在代码围栏内也要查**（噪声主要就长在复刻代码块里），
@@ -57,10 +59,18 @@ source "$SCRIPT_DIR/notes-layout.conf"
 STRICT=0
 MODE="files"
 RANGE="HEAD"
+DIFFFILE=""
 declare -A DIFF_LINES   # file -> "12 13 40"
 TARGETS=()
 
-usage() { echo "Usage: $0 [--strict] FILE... | --diff [RANGE] | --dir DIR | --self-test" >&2; exit 2; }
+# SL-12 禁用词表：两列（词、替代建议），加词不改脚本。缺表视为配置错误，不静默放行。
+WORDS_FILE="prompt/review-rules/forbidden-words.tsv"
+if [ ! -f "$WORDS_FILE" ]; then
+  echo "⛔ 缺禁用词表：$WORDS_FILE（SL-12 无法执行）" >&2
+  exit 2
+fi
+
+usage() { echo "Usage: $0 [--strict] FILE... | --diff [RANGE] | --diff-file FILE | --dir DIR | --self-test" >&2; exit 2; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -78,6 +88,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift ;;
     --dir) MODE="dir"; shift ;;
+    --diff-file)
+      MODE="diff-file"
+      if [ $# -lt 2 ] || [[ "$2" == -* ]]; then usage; fi
+      DIFFFILE="$2"; shift 2 ;;
     --self-test) MODE="self-test"; shift ;;
     -h|--help) usage ;;
     -*) echo "Unknown option: $1" >&2; usage ;;
@@ -113,6 +127,19 @@ BEGIN {
       if (pairs[i] == "") continue          # map 前导空格产生的空段
       want[pairs[i] + 0] = 1
     }
+  }
+  # SL-12 词表：按字面 index() 匹配，避免把词里的正则元字符当语法。
+  nw = 0
+  if (wlfile != "") {
+    while ((getline line < wlfile) > 0) {
+      if (line == "" || line ~ /^#/) continue
+      n = split(line, f, "\t")
+      if (n < 1 || f[1] == "" || f[1] == "word") continue
+      nw++
+      words[nw] = f[1]
+      repl[nw] = (n >= 2 && f[2] != "") ? f[2] : "见词表"
+    }
+    close(wlfile)
   }
 }
 {
@@ -153,6 +180,14 @@ BEGIN {
     match_one(clean, raw, "最初|曾经|后来", "SL-5b", "可能的设计历史（人工判断）")
     match_one(clean, raw, "\\<P[0-9]\\>", "SL-8", "裸优先级词")
   }
+  # SL-12：直译/生造词。只查 prose（inline code 已剥离），词表外的新词由 editor brief 兜底。
+  for (i = 1; i <= nw; i++) {
+    if (index(clean, words[i]) > 0) {
+      printf "%s:%d: [SL-12] 直译/生造词：%s（建议：%s）:: %s\n", file, linenr, words[i], repl[i], words[i]
+      hits["SL-12"]++
+      err_hits++
+    }
+  }
 }
 END {
   for (k in hits) printf "SUMMARY\t%s\t%d\n", k, hits[k]
@@ -163,9 +198,9 @@ AWK
 run_lint() { # FILE [MAP] — MAP 形如 "1:12 2:13"（第 n 行输入 : 原文件行号）
   local file="$1" map="${2:-}"
   if [ -n "$map" ]; then
-    awk -f "$PROG" -v file="$file" -v strict="$STRICT" -v diffmode=1 -v map="$map" "$file"
+    awk -f "$PROG" -v file="$file" -v strict="$STRICT" -v diffmode=1 -v map="$map" -v wlfile="$WORDS_FILE" "$file"
   else
-    awk -f "$PROG" -v file="$file" -v strict="$STRICT" -v diffmode=0 "$file"
+    awk -f "$PROG" -v file="$file" -v strict="$STRICT" -v diffmode=0 -v wlfile="$WORDS_FILE" "$file"
   fi
 }
 
@@ -217,8 +252,13 @@ rg -n "bootstrap_len" os/kernel/src/lib.rs
 ```
 EOF
 
+  # SL-12 夹具：直译/生造词
+  cat > "$ft/forbidden.md" <<'EOF'
+这条通路在旧稿里叫「腿」，另一条叫「接缝」。
+EOF
+
   local out rc=0
-  out="$("$0" "$ft/bad.md" "$ft/clean.md" "$ft/history.md" "$ft/anchors.md" "$ft/ticket.md" 2>&1)" && rc=0 || rc=$?
+  out="$("$0" "$ft/bad.md" "$ft/clean.md" "$ft/history.md" "$ft/anchors.md" "$ft/ticket.md" "$ft/forbidden.md" 2>&1)" && rc=0 || rc=$?
   if [ "$rc" -ne 1 ]; then
     echo "SELF-TEST FAIL: 含违规样例应 exit 1，实际 $rc" >&2
     echo "$out" >&2
@@ -232,7 +272,7 @@ EOF
   if echo "$out" | grep -q "history.md:.*SL-11"; then
     echo "SELF-TEST FAIL: 合法历史被 SL-11 误报" >&2; echo "$out" >&2; exit 1
   fi
-  for id in SL-1 SL-2 SL-3 SL-4 SL-5 SL-6 SL-7 SL-9 SL-11; do
+  for id in SL-1 SL-2 SL-3 SL-4 SL-5 SL-6 SL-7 SL-9 SL-11 SL-12; do
     echo "$out" | grep -q "\[$id\]" || { echo "SELF-TEST FAIL: $id 未命中" >&2; echo "$out" >&2; exit 1; }
   done
 
@@ -255,10 +295,12 @@ if [ "$MODE" = "self-test" ]; then do_self_test; exit 0; fi
 if [ "$MODE" = "dir" ]; then
   [ ${#TARGETS[@]} -eq 1 ] || usage
   mapfile -t DIRFILES < <(find "${TARGETS[0]}" -name '*.md' -type f \
-    | grep -v '/\.design/' | grep -v '/meta/design/' | grep -v '/archive' | grep -v '/draft' | sort)
+    | grep -v '/\.design/' | grep -v '/meta/design/' | grep -v '/meta/' | grep -v '/archive' | grep -v '/draft' | sort)
   TARGETS=("${DIRFILES[@]}")
 elif [ "$MODE" = "diff" ]; then
   while IFS=$'\t' read -r file lines; do
+    # 正式文档门只管 {tree}/{stage}/NN-*.md；meta/ 过程文档（台账、裁决、迁移）不扫。
+    [[ "$file" == rewrite-notes/meta/* ]] && continue
     DIFF_LINES["$file"]="${DIFF_LINES[$file]:-} $lines"
   done < <( { git diff -U0 "$RANGE" -- "${NOTES_TREES[@]}"; git diff -U0 --cached -- "${NOTES_TREES[@]}"; } \
     | awk '
@@ -281,15 +323,58 @@ elif [ "$MODE" = "diff" ]; then
     done
   fi
   echo "diff 范围：${#TARGETS[@]} 个文件 / $total 个新增行（RANGE=$RANGE，限 ${NOTES_TREES[*]}；规则文件不在增量门范围）" >&2
+elif [ "$MODE" = "diff-file" ]; then
+  [ -f "$DIFFFILE" ] || { echo "⛔ --diff-file 目标不存在：$DIFFFILE" >&2; exit 2; }
+  case "$DIFFFILE" in
+    rewrite-notes/meta/*) echo "meta/ 过程文档不在增量门范围：$DIFFFILE" >&2; exit 0 ;;
+  esac
+  if ! git ls-files --error-unmatch "$DIFFFILE" >/dev/null 2>&1; then
+    # 新文件没有 HEAD 基线：全文都算新增，按全量跑。
+    MODE="files"; TARGETS=("$DIFFFILE")
+  else
+    while IFS=$'\t' read -r file lines; do
+      [[ "$file" == rewrite-notes/meta/* ]] && continue
+      DIFF_LINES["$file"]="${DIFF_LINES[$file]:-} $lines"
+    done < <( git diff -U0 HEAD -- "$DIFFFILE" \
+      | awk '
+          /^\+\+\+ b\// { file = substr($2, 3); next }
+          /^@@ -[0-9]+(,[0-9]+)? \+([0-9]+)(,([0-9]+))? @@/ {
+            hunk = $3
+            start = substr(hunk, 2) + 0
+            split(hunk, hparts, ",")
+            cnt = (hparts[2] == "" ? 1 : hparts[2] + 0)
+            if (cnt > 0) { out = ""; for (i = 0; i < cnt; i++) out = out " " (start + i); print file "\t" out }
+          }
+        ' )
+    TARGETS=()
+    if [ -n "${DIFF_LINES[*]+x}" ]; then TARGETS=("${!DIFF_LINES[@]}"); fi
+    total=0
+    if [ -n "${DIFF_LINES[*]+x}" ]; then
+      for f in "${!DIFF_LINES[@]}"; do
+        for l in ${DIFF_LINES[$f]}; do total=$((total + 1)); done
+      done
+    fi
+    echo "diff-file 范围：${#TARGETS[@]} 个文件 / $total 个新增行（$DIFFFILE）" >&2
+  fi
 fi
 
 if [ ${#TARGETS[@]} -eq 0 ]; then
-  if [ "$MODE" = "diff" ]; then
-    echo "无新增/修改的正式文档行，增量门通过（exit 0）" >&2
+  if [ "$MODE" = "diff-file" ]; then
+    allow="tools/style-baseline/${DIFFFILE#./}.allow"
+    if [ -f "$allow" ]; then
+      echo "存量篇文风基线暂准：$allow（重写时删除）" >&2
+      exit 0
+    fi
+    # 零新增行不能当作「干净」：已提交的违规仍要按全量查。
+    echo "无新增/修改行；按全量检查 $DIFFFILE（出版口径）" >&2
+    MODE="files"; TARGETS=("$DIFFFILE")
+  elif [ "$MODE" = "diff" ]; then
+    echo "无新增/修改的正式文档行，增量门通过（未检查存量；出版前需全量）" >&2
     exit 0
+  else
+    echo "无检查目标" >&2
+    exit 2
   fi
-  echo "无检查目标" >&2
-  exit 2
 fi
 
 # -------------------------------------------------- 执行（单次遍历，收集输出与汇总）
@@ -297,7 +382,7 @@ ALL_OUT="$(mktemp)"
 err_total=0
 for f in "${TARGETS[@]}"; do
   [ -f "$f" ] || { echo "Not a file: $f" >&2; exit 2; }
-  if [ "$MODE" = "diff" ] && [ -n "${DIFF_LINES[$f]+x}" ]; then
+  if { [ "$MODE" = "diff" ] || [ "$MODE" = "diff-file" ]; } && [ -n "${DIFF_LINES[$f]+x}" ]; then
     map="${DIFF_LINES[$f]}"
     run_lint "$f" "$map" >> "$ALL_OUT" || true
   else

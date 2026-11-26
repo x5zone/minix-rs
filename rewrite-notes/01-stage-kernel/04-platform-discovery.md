@@ -16,6 +16,8 @@
 
 ## 1. 概述
 
+内核开机时并不知道自己在什么机器上：多少内存、几个 CPU、哪些设备。本章先建立“它必须向硬件追问”这个问题，再逐条展开问什么、谁回答、答错会怎样。
+
 ### 1.0 本章导读
 
 #### 学习目标
@@ -127,7 +129,7 @@ UEFI 侧还有一条更早的边界：系统表与配置表在 `exit_boot_servic
 
 这条切分要成立，交接物必须能跨二进制存活。Rust 侧为此把交接物做成纯数据对，并把理由写在模块注释里（§3.6）。
 
-把"解析"也挤进窗口内会坏在哪：引导阶段的内存分配器是临时的（01 篇的引导期页表页分配器与固件池分配器都在这个窗口里工作），解析产生的中间结构要么占用那块临时内存、要么要求引导方实现内核侧的类型；而一旦内核与引导方是两个独立 ELF，这些中间结构还要跨二进制传递。当前设计把窗口内的平台发现动作压到最小——只搬地址与描述长度（x86-64 一个、aarch64 至多两个，§4.2）。规则的准确表述是**不解析表体**：取长度必须读表头，这是规则的组成部分，不算例外；真正的例外只有两处——（甲）memmap 装配所需的 DTB 子集解析（三条腿共用的 `collect_arrays` 解 `/memory`、`/reserved-memory` 与 MRB；UEFI 腿的 memmap 本体仍来自 `GetMemoryMap`，不走 DTB），（乙）aarch64 UEFI 腿 `dtb_copy` 的两段式解析（EBS 前 claims、EBS 后交叉校验）。这两处是唯一口径，§4.2 按同一编号展开。
+把"解析"也挤进窗口内会坏在哪：引导阶段的内存分配器是临时的（01 篇的引导期页表页分配器与固件池分配器都在这个窗口里工作），解析产生的中间结构要么占用那块临时内存、要么要求引导方实现内核侧的类型；而一旦内核与引导方是两个独立 ELF，这些中间结构还要跨二进制传递。当前设计把窗口内的平台发现动作压到最小——只搬地址与描述长度（x86-64 一个、aarch64 至多两个，§4.2）。规则的准确表述是**不解析表体**：取长度必须读表头，这是规则的组成部分，不算例外；真正的例外只有两处——（甲）memmap 装配所需的 DTB 子集解析（三条通路共用的 `collect_arrays` 解 `/memory`、`/reserved-memory` 与 MRB；UEFI 通路的 memmap 本体仍来自 `GetMemoryMap`，不走 DTB），（乙）aarch64 UEFI 通路 `dtb_copy` 的两段式解析（EBS 前 claims、EBS 后交叉校验）。这两处是唯一口径，§4.2 按同一编号展开。
 
 ### 1.4 发现要跨过哪几道关口
 
@@ -220,6 +222,8 @@ earm 与 Rust 的 aarch64 是两回事：前者出现在本篇 C 章，作用是
 ---
 
 ## 2. C 源码分析
+
+Minix3 的 C 树定义了平台发现的真值：`cstart` 在哪一步问、ACPI 表怎样索引、ARM 板号怎样编码。本章逐段读这些源码，把 Rust 侧要保住的外部行为与可重设计的内部安排分开。
 
 ### 2.0 本章导读
 
@@ -1129,9 +1133,11 @@ C 侧的发现结果里没有"来源"这个概念。`machine` 的六个字段里
 
 ## 3. Rust 设计决策
 
-C 章在末尾把 C 的做法收束成三个结构性问题（§2.10）：发现该放在哪一层、三种来源怎么统一、结果怎么保存。本章按这个次序给出八项核心设计决策（§3.1–§3.8）与七项实现层决策索引（§3.9），§4 再回到实现。
+重写不是照搬 C 的全局 `machine` 结构，而是决定解析职责怎样切、多来源怎样统一、最终描述怎样发布。本章按这几条设计线展开，并给出找不到描述时的兜底代价。
 
 ### 3.0 本章导读
+
+C 章末尾把 C 的做法收束成三个结构性问题：发现该放在哪一层、三种来源怎么统一、结果怎么保存。本章按这个次序给出核心设计决策与实现层决策索引，下一章再回到实现。
 
 #### 学习目标
 
@@ -1176,7 +1182,7 @@ $ grep -n 'pub struct Frozen' os/libs/minix-types/src/types/cell.rs
 
 ### 3.1 解析职责的切分：boot-shim 只定位，kernel 自己解析（→§2.1、§2.8）
 
-> 例外：aarch64 UEFI 腿的 `dtb_copy` 分两段——EBS **前** `authorize_and_copy` 整块复制并由 `resv_claims::capture` 解析 `/memory`/`/reserved-memory`/MRB 生成保留声明；EBS **后** `cross_validate_config_dtb` 解析整棵树做交叉校验。两段都不装配 `KernelInfo.memmap`；但 claims 阶段产生的 `SourceRecord` **会**经 `push_dtb_sources` 写进 wire（`KernelInfo.memmap_sources`），内核仍从 `platform_sources` 的原始地址自行解析表体。
+> 例外：aarch64 UEFI 通路的 `dtb_copy` 分两段——EBS **前** `authorize_and_copy` 整块复制并由 `resv_claims::capture` 解析 `/memory`/`/reserved-memory`/MRB 生成保留声明；EBS **后** `cross_validate_config_dtb` 解析整棵树做交叉校验。两段都不装配 `KernelInfo.memmap`；但 claims 阶段产生的 `SourceRecord` **会**经 `push_dtb_sources` 写进 wire（`KernelInfo.memmap_sources`），内核仍从 `platform_sources` 的原始地址自行解析表体。
 
 C 的发现全在内核内：`acpi_init` 是 kernel 的函数（`minix3/minix/kernel/arch/i386/acpi.c:acpi_init`），调用点也在 kernel 内（`minix3/minix/kernel/arch/i386/arch_system.c:arch_init`），引导器只负责把 `kinfo` 填好。"内核自己理解硬件"是微内核的职责边界。Rust 保留这条边界，把 boot-shim 的工作限制在"把固件给的物理指针取回来"。
 
@@ -1270,14 +1276,14 @@ pub enum PlatformDescEnum {
 | 存储（描述符本体） | `PlatformDescEnum` 三选一 | 新增来源加一个变体 |
 | 分派（每个方法的转发） | `impl PlatformDesc for PlatformDescEnum` 的 7 个转发方法＋ `Debug` 实现，合计 22 条 `Self::…` 匹配 | 新增来源时每条转发各加一臂 |
 
-那 25 条的复算命令与口径：
+那 22 条的复算命令与口径：
 
 ```bash
 $ rg -o 'Self::(DeviceTree|Acpi|QemuVirt)' os/libs/minix-platform/src/global.rs | wc -l
 22
 ```
 
-口径 = **条**（`Self::…` 变体匹配算一条；不含构造点，也不含 `psci_conduit()` 的 `_ => None` 兜底臂）。这 22 条分布在 `Debug` 实现与七个转发方法里。这里要分清两件事：**消费方只认接口**成立；**维护方只有一处分支**不成立——`PlatformDescEnum` 自己就是那张 25 条的分派表。
+口径 = **条**（`Self::…` 变体匹配算一条；不含构造点，也不含 `psci_conduit()` 的 `_ => None` 兜底臂）。这 22 条分布在 `Debug` 实现与七个转发方法里。这里要分清两件事：**消费方只认接口**成立；**维护方只有一处分支**不成立——`PlatformDescEnum` 自己就是那张 22 条的分派表。
 
 改写为 `Box<dyn PlatformDesc>` 会坏在哪：`os/libs/minix-platform/src/lib.rs` 是 `#![no_std]`，全局是 `static PLATFORM: Frozen<PlatformContext>`，引导早期还没有分配器（堆尚未建立），`Box::new` 无处可取内存。`os/libs/minix-platform/src/global.rs` 的 enum 文档把这条理由写在"为什么不用 `Box<dyn PlatformDesc>`"一段里（`no_std`——避免引导期依赖分配器；enum 分派零开销、不经 vtable——这两条是源注释的原话，「省掉每描述符一次堆分配」是本文的推论，不是源注释原文）。这不是"多花一点开销"的取舍，而是当前阶段不可用。
 
@@ -1633,9 +1639,11 @@ pub fn platform_desc() -> &'static dyn PlatformDesc {
 | riscv64 伪向量 0 | S 模式定时器是核本地中断，不经 PLIC | 分配 PLIC 线号 → 不存在，否决 | 分发路径要保留保留号 | §4.8 |
 | `check_gic_madt` 决策表 | GICv1/v2 与无 GICR 的表不能交给 GICv3 驱动 | 让驱动晚断言 → 外部中止，否决 | 一次 MADT 被拒绝 | §4.4 |
 
-这七项与 §3.1–§3.8 合起来才是完整的设计面；§3 不再宣称"八项"覆盖全部决定。
+这七项与 §3.1–§3.8 合起来才是完整的设计面。
 
 ## 4. 实现详解
+
+设计落到代码后，关键是发现被提到哪一步、各来源怎样解析、三架构常量怎样组织。本章沿发现提前、来源扫描、解析器与对照的顺序，逐处标明实现落点与失败面。
 
 ### 4.0 本章导读
 
@@ -1731,7 +1739,7 @@ Rust 把发现前移的理由不是"把 C 的顺序反过来"，而是消费者�
 | 早期日志写到哪 | 描述符无此项；早期控制台由 `minix-plat` 自持常量（§1.5、§3.8） | — |
 
 ```rust
-// os/kernel/src/lib.rs:fn init_clock_and_interrupts —— 节选（前三步）
+// os/kernel/src/lib.rs:fn init_clock_and_interrupts —— 改写（前三步；注释为中文转述式压缩，非源码逐字）
     // Obtain the platform descriptor (initialized earlier from KernelInfo).
     // This is the single source of truth for all hardware parameters.
     let pd = platform_desc();
@@ -1809,7 +1817,7 @@ riscv64 的来源走另一条路：
 
 aarch64 若写成单次 GUID 判断（`if e.guid == DEVICE_TREE_GUID || e.guid == ACPI2_GUID`）会坏在哪：循环按配置表项顺序扫描，先遇到哪个 GUID 就取哪个——来源由固件给出的表项顺序决定，不由设计意图决定。AAVMF 的表里 ACPI2 在、FDT 两个 GUID 都不在（§5.2 的实测），单次判断在这台机器上取到 ACPI 与两段循环的结果相同；但一台同时提供两者的服务器若把 ACPI 项排在前面，"DTB 优先"这条设计就失效——设计意图是先用更具体的设备树。顺序控制靠两段独立循环实现，不靠 GUID 判断的写法。
 
-引导阶段的例外按 §1.3 的口径是**两处**（取长度读表头属规则组成部分，不计）。其一（甲），memmap 装配所需的 DTB 子集解析：三条腿共用 minix-boot 的 `collect_arrays`，都解 `/memory`、`/reserved-memory` 与设备树 memory reservation block（MRB，记为 `MrbEntry`、映射到 `EfiReservedMemoryType`，`os/libs/minix-boot/src/memmap_source.rs:1152`、`os/boot-shim/src/resv_claims.rs:97`）；UEFI 腿的 memmap 本体来自 `GetMemoryMap`，只有 claims 走这条 DTB 路径。除这些子集外的节点仍归内核平台发现层。其二（乙），aarch64 UEFI 腿 `dtb_copy` 的两段式，分 EBS 前后：EBS **前** `preflight` 读头 → `authorize_and_copy` 整块复制 → `resv_claims::capture` 生成保留声明（`ebs_pair.rs:190-194`，此后到 EBS 不得再分配）；EBS **后** `cross_validate_config_dtb` 解析整棵树，把 `/memory` 与 UEFI 内存图交叉比对（定义在 `uefi_helpers.rs:855-895`，函数体内 4 条 panic 停机路径——:866/874/880/885；`:1188` 是调用点，紧随其后的 :899/902 属下一函数 `load_dumpdtb_blob`）。它不装配 `KernelInfo.memmap`，但**会**把 DTB 派生的 `SourceRecord` 经 `push_dtb_sources` 写进 wire（`push_dtb_sources` 定义在 `ebs_pair.rs:237`，`:327-334` 是其调用的 `push_source`），内核解码后存入 `KernelInfo.memmap_sources`（`lib.rs:711/725`）；不过这些 DTB 记录不参与 UEFI 腿的来源覆盖审计：`audit_source_coverage_for`（`memmap_source.rs:361`）在 UEFI 腿只以 `UefiMemoryMap` 这一类记录为**权威来源**（`authority` 参数只收它；DTB 记录被排除在「必须解释投影」的清单之外，机制见 `memmap_source.rs:354-360` 的注释）——所以它们跨了 ABI，但不承担覆盖证明的义务。
+引导阶段的例外按 §1.3 的口径是**两处**（取长度读表头属规则组成部分，不计）。其一（甲），memmap 装配所需的 DTB 子集解析：三条通路共用 minix-boot 的 `collect_arrays`，都解 `/memory`、`/reserved-memory` 与设备树 memory reservation block（MRB，记为 `MrbEntry`、映射到 `EfiReservedMemoryType`，`os/libs/minix-boot/src/memmap_source.rs:1152`、`os/boot-shim/src/resv_claims.rs:97`）；UEFI 通路的 memmap 本体来自 `GetMemoryMap`，只有 claims 走这条 DTB 路径。除这些子集外的节点仍归内核平台发现层。其二（乙），aarch64 UEFI 通路 `dtb_copy` 的两段式，分 EBS 前后：EBS **前** `preflight` 读头 → `authorize_and_copy` 整块复制 → `resv_claims::capture` 生成保留声明（`ebs_pair.rs:190-194`，此后到 EBS 不得再分配）；EBS **后** `cross_validate_config_dtb` 解析整棵树，把 `/memory` 与 UEFI 内存图交叉比对（定义在 `uefi_helpers.rs:855-895`，函数体内 4 条 panic 停机路径——:866/874/880/885；`:1188` 是调用点，紧随其后的 :899/902 属下一函数 `load_dumpdtb_blob`）。它不装配 `KernelInfo.memmap`，但**会**把 DTB 派生的 `SourceRecord` 经 `push_dtb_sources` 写进 wire（`push_dtb_sources` 定义在 `ebs_pair.rs:237`，`:327-334` 是其调用的 `push_source`），内核解码后存入 `KernelInfo.memmap_sources`（`lib.rs:711/725`）；不过这些 DTB 记录不参与 UEFI 通路的来源覆盖审计：`audit_source_coverage_for`（`memmap_source.rs:361`）在 UEFI 通路只以 `UefiMemoryMap` 这一类记录为**权威来源**（`authority` 参数只收它；DTB 记录被排除在「必须解释投影」的清单之外，机制见 `memmap_source.rs:354-360` 的注释）——所以它们跨了 ABI，但不承担覆盖证明的义务。
 
 ### 4.3 分派：parse_by_kind 与它的构造点（→3.6）
 
@@ -2069,7 +2077,7 @@ fn check_gic_madt(
 //!   and safe to store globally.
 ```
 
-`parse` 拿到手的只是一个物理地址，能被直接解引用，前提是此时内核已启用分页，且该物理地址落在 `arch_boot_impl` Step 1 的最小启动恒等窗口内——`os/libs/minix-platform/src/device_tree.rs:fn parse` 里 `fdt::Fdt::from_ptr(dtb_phys as *const u8)` 把物理地址当指针传给 `fdt` crate（不是低 4GB 全铺；窗口由 `push_platform_windows` 按每个 source 的长度建，`len=0` 才退回 2 MiB 片）。DTB 在直核腿是 boot-shim 留在低地址的静态固件内存；UEFI 腿的 `dtb_copy` owned copy 只用于交叉校验与 claims，内核 `platform_sources` 里仍是配置表 DTB 地址。两者都必须落在已注册窗口内。
+`parse` 拿到手的只是一个物理地址，能被直接解引用，前提是此时内核已启用分页，且该物理地址落在 `arch_boot_impl` Step 1 的最小启动恒等窗口内——`os/libs/minix-platform/src/device_tree.rs:fn parse` 里 `fdt::Fdt::from_ptr(dtb_phys as *const u8)` 把物理地址当指针传给 `fdt` crate（不是低 4GB 全铺；窗口由 `push_platform_windows` 按每个 source 的长度建，`len=0` 才退回 2 MiB 片）。DTB 在直核通路是 boot-shim 留在低地址的静态固件内存；UEFI 通路的 `dtb_copy` owned copy 只用于交叉校验与 claims，内核 `platform_sources` 里仍是配置表 DTB 地址。两者都必须落在已注册窗口内。
 
 **ACPI 链的窗口覆盖**：`push_platform_windows` 先按 `platform_sources` 里每个 source 的 `phys_addr + len` 覆盖 RSDP/DTB **本体**；对 RSDP source 再调用 `minix-platform` 的 `table_chain_windows`，在分页前沿 RSDP → 根表 → 表项读指针：根表按全长入窗口，MADT 之前的表项各覆盖 4 字节签名（`find_madt` 只读到这里），MADT 按声明长度覆盖表体。因此 `AcpiDesc::parse` 解引用根表、前置签名与 MADT 时不再依赖 2 MiB 片取整的布局偶然。DTB 链没有额外指针（单块 blob，长度已在 `len` 里）。
 
@@ -2282,7 +2290,7 @@ impl PlatformDesc for PlatformContext {
 
 上层按 `source()` 分支会坏在哪：同一种硬件参数会因为来源不同而走不同逻辑，`source()` 从诊断信息变成控制输入。具体坏在诊断：一台 SBBR 服务器（DTB 与 ACPI 都在，切片顺序决定取哪个）在两次启动间若固件配置变化导致来源改变，按来源分支的逻辑会跟着变，而硬件参数本身没变——故障现象随启动次序漂移。
 
-`psci_conduit()` 是八个转发方法里唯一一条不是三分支的：`os/libs/minix-platform/src/global.rs:enum PlatformDescEnum` 的转发实现里它只有 `DeviceTree` 一臂是真的，其余走 `_ => None`。这是"接口统一但能力分布不均"的一处落点，也是 §3.2 那个计数（25 条）里唯一的非三分支方法。ACPI 来源因此返回 `None`；消费端 `os/kernel/src/smp.rs:fn smp_init` 只把 `Some(Smc)` 当作 SMC，其余（含 `None`）都按 `hvc` 处理并传给 `os/arch/src/arm64/smp.rs:fn set_psci_conduit_smc`——`None` 在这里的含义是"本来源没有 DTB 声明"，不是"不支持 PSCI"（静态默认值 `false` 即 `hvc`）。
+`psci_conduit()` 是七个转发方法里唯一一条不是三分支的：`os/libs/minix-platform/src/global.rs:enum PlatformDescEnum` 的转发实现里它只有 `DeviceTree` 一臂是真的，其余走 `_ => None`。这是"接口统一但能力分布不均"的一处落点，也是 §3.2 那个计数（22 条）里唯一的非三分支方法。ACPI 来源因此返回 `None`；消费端 `os/kernel/src/smp.rs:fn smp_init` 只把 `Some(Smc)` 当作 SMC，其余（含 `None`）都按 `hvc` 处理并传给 `os/arch/src/arm64/smp.rs:fn set_psci_conduit_smc`——`None` 在这里的含义是"本来源没有 DTB 声明"，不是"不支持 PSCI"（静态默认值 `false` 即 `hvc`）。
 
 ### 4.8 消费侧：三个构造点（两处 downcast）与三条地址注入路径（→3.3、3.4）
 
@@ -2378,7 +2386,7 @@ pub const TIMER_IRQ: IrqVector = IrqVector::new(0);
 `cpu_topology()` 的产物在本篇展开三处（另有 aarch64 的 `enable_sched_sgi_for_cpu`、riscv64 的 `s_mode_context_for_current_cpu` 与三个 `smp_init` 变体，见 `16-smp.md`（尚未重生成））。第一处是 SMP 状态的构造：
 
 ```rust
-// os/kernel/src/lib.rs:fn init_smp_state —— 节选（第一个 unsafe 块；块内注释为中文转述式压缩，非源码逐字——源注释首句 not the truth: OpenSBI may hand control… 被压缩）
+// os/kernel/src/lib.rs:fn init_smp_state —— 改写（第一个 unsafe 块；块内注释为中文转述式压缩，非源码逐字——源注释首句 not the truth: OpenSBI may hand control… 被压缩）
 pub fn init_smp_state() {
     use minix_platform::{PlatformDesc, platform_desc};
     // SAFETY: boot is single-threaded before BKL exists.
@@ -2540,6 +2548,8 @@ x86-64 的"消费"有一处限制：描述符的 LAPIC/IOAPIC 物理地址在 `i
 
 ## 5. 测试要点
 
+平台发现的正确性不能只靠“跑过”，要靠宿主单测、来源分类测试与真机门链分别证明。本章把每条发现契约映射到具体证据，并说明每层能证明与不能证明的边界。
+
 ### 5.0 本章导读
 
 #### 学习目标
@@ -2666,9 +2676,9 @@ $ grep -rc '#\[test\]' os/libs/minix-platform --include=*.rs | awk -F: '{s+=$2} 
 |---|---|---|---|
 | `test-smp-topo`（x86_64） | 扫 UEFI 配置表的 `ACPI2_GUID` / `ACPI_GUID` | `PlatformDescSource::new(RSDP, ...)` → `parse_by_kind` → MADT LAPIC | `nr_cpus == 4`；`hw_id` 两两互异；固件 `bsp_id` hint 在集合内；执行 CPU 的 CPUID APIC ID 在集合内 |
 | `test-smp-topo-aarch64` | 同上（注释写明 AAVMF 不给 FDT，配置表只有 ACPI2） | `RSDP` → `parse_by_kind` → MADT GICC | 同上；执行 CPU 的 MPIDR_EL1.Aff0 在集合内 |
-| `test-smp-topo-riscv64` | OpenSBI 的 `a1`（非 UEFI 二进制，QEMU 直接 `-kernel` 装载 ELF） | `PlatformDescSource::new(DTB, PhysBytes(dtb_phys))`（len=0，不带长度；与 boot-shim 生产腿的 `with_optional_len` 不同）→ `parse_by_kind` → 设备树 `cpus` 节点 | 同上；OpenSBI `a0` 引导 hart 在集合内 |
+| `test-smp-topo-riscv64` | OpenSBI 的 `a1`（非 UEFI 二进制，QEMU 直接 `-kernel` 装载 ELF） | `PlatformDescSource::new(DTB, PhysBytes(dtb_phys))`（len=0，不带长度；与 boot-shim 生产通路的 `with_optional_len` 不同）→ `parse_by_kind` → 设备树 `cpus` 节点 | 同上；OpenSBI `a0` 引导 hart 在集合内 |
 
-三个变体构造器的差异（随 RD04-FACT-01 补记）：x86_64 测试内核手工用 `new(RSDP, …)`；aarch64 测试内核走 boot-shim 的真实扫描，扫描写入的是 `with_optional_len(RSDP, …)`；boot-shim 的 DTB 生产腿用 `with_optional_len(DTB, …)`（`len` 复用旧 `reserved` 槽位、0 表示未知，消费者按 2 MiB 片覆盖）；riscv64 测试内核用 `new(DTB, …)`（len=0，同样按 2 MiB 片覆盖）。三者落到 wire 的都是同一条 16 B 记录，`len` 位是否有效由写者决定。
+三个变体构造器的差异（随 RD04-FACT-01 补记）：x86_64 测试内核手工用 `new(RSDP, …)`；aarch64 测试内核走 boot-shim 的真实扫描，扫描写入的是 `with_optional_len(RSDP, …)`；boot-shim 的 DTB 生产通路用 `with_optional_len(DTB, …)`（`len` 复用旧 `reserved` 槽位、0 表示未知，消费者按 2 MiB 片覆盖）；riscv64 测试内核用 `new(DTB, …)`（len=0，同样按 2 MiB 片覆盖）。三者落到 wire 的都是同一条 16 B 记录，`len` 位是否有效由写者决定。
 
 x86_64 变体的关键段落：
 
@@ -2801,6 +2811,8 @@ $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
 
 ## 6. 诊断
 
+发现失败常见只有几行串口输出，诊断要从路标反推是哪个来源的哪一步被破坏。本章按症状分诊，把每条现象对应到可疑来源与复核命令，给出可照做的排查顺序。
+
 ### 6.0 本章导读
 
 #### 学习目标
@@ -2868,7 +2880,7 @@ riscv64 有一条专属边界：定时器不在 PLIC 的线里。若诊断"定�
 ```bash
 # 1) global.rs 里按变体分支的条数（口径 = 条，不含构造点）
 $ rg -o 'Self::(DeviceTree|Acpi|QemuVirt)' os/libs/minix-platform/src/global.rs | wc -l
-25
+22
 
 # 2) 变体构造点（口径 = 条，带变体名的构造表达式）
 $ rg -c 'PlatformDescEnum::(DeviceTree|Acpi|QemuVirt)' os/libs/minix-platform/src/kind.rs os/libs/minix-platform/src/global.rs
@@ -2909,7 +2921,7 @@ $ grep -c 'define ACPI_MADT_TYPE' minix3/minix/kernel/arch/i386/acpi.h
 11
 ```
 
-第 1 条与第 2 条的口径必须分开看：第 1 条用 `rg -o | wc -l` 数**匹配条数**；第 2 条用 `rg -c` 数**含匹配的行数**，注释里的分派表也占行——`kind.rs` 那 4 行里有 2 行是文档注释（§4.3 已注明），代码里的构造表达式只有 2 条。第 1 条的 25 是 `Self::…` 匹配的条数：八个转发方法的 22 条加 `Debug` 实现的三条（§3.2 的分解表即此口径，不含变体构造点）。`psci_conduit()` 的 `_ => None` 兜底臂两条命令都数不到（它不是一个 `Self::` 模式），它的分布见 §4.7。
+第 1 条与第 2 条的口径必须分开看：第 1 条用 `rg -o | wc -l` 数**匹配条数**；第 2 条用 `rg -c` 数**含匹配的行数**，注释里的分派表也占行——`kind.rs` 那 4 行里有 2 行是文档注释（§4.3 已注明），代码里的构造表达式只有 2 条。第 1 条的 22 是 `Self::…` 匹配的条数：七个转发方法的 19 条（6 个三分支方法各 3 条 + `psci_conduit` 1 条）加 `Debug` 实现的三条（§3.2 的分解表即此口径，不含变体构造点）。`psci_conduit()` 的 `_ => None` 兜底臂两条命令都数不到（它不是一个 `Self::` 模式），它的分布见 §4.7。
 
 第 6 条是 §2.5 那条结论的复核手段：输出只有一行声明，没有任何读取点。
 

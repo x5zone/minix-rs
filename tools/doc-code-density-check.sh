@@ -93,6 +93,94 @@ run_doc() {
   return 0
 }
 
+components_check() {
+  local doc="$1"
+  echo "== component-by-chapter: $doc"
+  python3 - "$doc" <<'PY'
+import re, sys
+
+CODE_LANGS = {"c", "rust", "cpp", "cc", "cxx", "asm", "s", "x86", "arm", "aarch64", "riscv", "ld", "lds"}
+C_LANGS = {"c", "h", "s", "asm", "x86", "arm", "aarch64", "riscv", "ld", "lds"}
+RUST_LANGS = {"rust"}
+CMD_LANGS = {"bash", "sh", "console", "shell"}
+
+def chapters(text):
+    out = []
+    title = None
+    body = []
+    in_fence = False
+    for line in text.splitlines():
+        if re.match(r"^\s*(```|~~~)", line):
+            in_fence = not in_fence
+        if not in_fence and re.match(r"^##\s+", line):
+            if title is not None:
+                out.append((title, body))
+            title = line[3:].strip()
+            body = []
+            continue
+        if title is not None:
+            body.append(line)
+    if title is not None:
+        out.append((title, body))
+    return out
+
+def fences(body):
+    langs = []
+    in_f = False
+    for line in body:
+        m = re.match(r"^\s*(```|~~~)\s*([A-Za-z0-9_+.-]*)", line)
+        if m:
+            if not in_f:
+                in_f = True
+                langs.append(m.group(2).lower())
+            else:
+                in_f = False
+    return langs
+
+text = open(sys.argv[1], encoding="utf-8").read()
+fails, warns = [], []
+preamble = text.split("\n## ", 1)[0]
+if "前置概念" not in preamble and "本篇范围" not in preamble:
+    warns.append("文档开头缺前置概念/本篇范围（WARN）")
+for title, body in chapters(text):
+    if re.search(r"参见|附录|索引|参考文献|后记|致谢", title):
+        continue
+    m = re.match(r"^(\d+)", title.strip())
+    no = int(m.group(1)) if m else 0
+    heads = re.findall(r"^#{3,4}\s+(.+)$", "\n".join(body), re.M)
+    langs = fences(body)
+    code = any(l in CODE_LANGS for l in langs)
+    has_c = any(l in C_LANGS for l in langs)
+    has_rust = any(l in RUST_LANGS for l in langs)
+    cmd = any(l in CMD_LANGS for l in langs)
+    front = [h for h in heads if "前置概念" in h]
+    scope = [h for h in heads if "本篇范围" in h or "范围与不写什么" in h]
+    minex = [h for h in heads if "最小示例" in h]
+    failcmp = [h for h in heads if "失败对照" in h]
+    if front or scope:
+        fails.append(f"{title}: 前置概念/本篇范围必须放在文档开头，不能逐章出现")
+    if minex:
+        fails.append(f"{title}: 最小示例已从所有章节删除（R-29）")
+    if failcmp and no != 3:
+        fails.append(f"{title}: 失败对照只允许出现在 Ch3（R-18/R-29）")
+    if no == 2 and not has_c:
+        fails.append(f"{title}: Ch2 缺 C 节选码")
+    if no == 4 and not has_rust:
+        fails.append(f"{title}: Ch4 缺 Rust 节选码")
+    if no == 6 and not cmd:
+        fails.append(f"{title}: Ch6 缺可复制命令围栏")
+    if no in (1, 5, 7) and code:
+        warns.append(f"{title}: Ch{no} 按章型不应有代码块（WARN）")
+for f in fails:
+    print("[FAIL]", f)
+for w in warns:
+    print("[WARN]", w)
+print(f"component-by-chapter: {len(chapters(text))} 章，{len(fails)} FAIL，{len(warns)} WARN")
+sys.exit(1 if fails else 0)
+PY
+  return $?
+}
+
 self_test() {
   local tmp; tmp=$(mktemp -d); local fail=0
   { printf '# t\n## C 源码分析\n本节复刻 minix3/minix/kernel/arch/i386/pre_init.c:pre_init\n'
@@ -108,6 +196,38 @@ self_test() {
   DESC="treeonly 图不算码应拦"; run_doc "$tmp/treeonly.md" check >/dev/null 2>&1 && { echo "  FAIL: $DESC"; fail=1; } || echo "  OK: $DESC"
   DESC="good 真码应过"; run_doc "$tmp/good.md" check >/dev/null 2>&1 && echo "  OK: $DESC" || { echo "  FAIL: $DESC"; fail=1; }
   DESC="report 模式恒 exit0"; run_doc "$tmp/dry295.md" report >/dev/null 2>&1 && echo "  OK: $DESC" || { echo "  FAIL: $DESC"; fail=1; }
+
+  cat > "$tmp/comp-bad.md" <<'EOF'
+# t
+## 1. 概述
+### 前置概念
+x
+### 最小示例
+x
+### 失败对照
+x
+EOF
+  cat > "$tmp/comp-good.md" <<'EOF'
+# t
+本篇范围：只讲启动。
+## 2. C 源码分析
+```c
+int x;
+```
+## 3. 设计决策
+### 失败对照
+x
+## 4. 实现
+```rust
+fn x() {}
+```
+## 6. 诊断
+```bash
+echo hi
+```
+EOF
+  DESC="components 坏形态应拦"; components_check "$tmp/comp-bad.md" >/dev/null 2>&1 && { echo "  FAIL: $DESC"; fail=1; } || echo "  OK: $DESC"
+  DESC="components 按章形态应过"; components_check "$tmp/comp-good.md" >/dev/null 2>&1 && echo "  OK: $DESC" || { echo "  FAIL: $DESC"; fail=1; }
   rm -rf "$tmp"
   [ "$fail" = 0 ] && { echo "SELF-TEST PASS"; return 0; } || { echo "SELF-TEST FAIL"; return 1; }
 }
@@ -115,6 +235,7 @@ self_test() {
 case "${1:-}" in
   --self-test) self_test; exit $? ;;
   --check) shift; run_doc "${1:?用法: doc-code-density-check.sh [--check] <doc.md>}" check; exit $? ;;
-  ""|-h|--help) echo "用法: $0 [--check] <doc.md> | --self-test"; exit 0 ;;
+  --components) shift; components_check "${1:?用法: doc-code-density-check.sh --components <doc.md>}"; exit $? ;;
+  ""|-h|--help) echo "用法: $0 [--check|--components] <doc.md> | --self-test"; exit 0 ;;
   *) run_doc "$1" report; exit $? ;;
 esac

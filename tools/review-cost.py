@@ -7,8 +7,10 @@
    "files": 3, "lines": 2400, "retries": 0, "seconds": 95}
 
 命令：
-  add     追加一行（字段非法即拒绝）
-  report  汇总；--check 对全账本做 fail-closed 校验
+  add         追加一行（字段非法即拒绝）
+  report      汇总；--check 对全账本做 fail-closed 校验
+  round-cost  记录/汇总每轮的「事前声明 + 新信息命中」；--check 缺声明即 FAIL，
+              new_info_hit=no 打印 STOP
   --self-test
 
 约定：
@@ -90,10 +92,103 @@ def _rows(ledger: Path) -> tuple[list[dict], list[str]]:
         if not isinstance(row, dict):
             errs.append(f"第 {i} 行不是对象")
             continue
+        if row.get("kind") == "round":
+            continue
         for e in _validate(row):
             errs.append(f"第 {i} 行：{e}")
         rows.append(row)
     return rows, errs
+
+
+def _round_rows(ledger: Path) -> tuple[list[dict], list[str]]:
+    """读取 round-cost 元数据行；与 add 行共用同一 JSONL。"""
+    if not ledger.is_file():
+        return [], [f"ledger 不存在：{ledger}"]
+    rows: list[dict] = []
+    errs: list[str] = []
+    for i, line in enumerate(ledger.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # add 行解析错误由 _rows 报
+        if not isinstance(row, dict) or row.get("kind") != "round":
+            continue
+        r = row.get("round")
+        if not isinstance(r, int) or isinstance(r, bool) or r < 1:
+            errs.append(f"第 {i} 行：round 必须 >= 1")
+        if not str(row.get("expected_new_info", "")).strip():
+            errs.append(f"第 {i} 行：expected_new_info 不能为空（事前声明）")
+        if row.get("new_info_hit") not in ("yes", "no", "partial"):
+            errs.append(f"第 {i} 行：new_info_hit 必须是 yes/no/partial")
+        rows.append(row)
+    return rows, errs
+
+
+def cmd_round_cost(args: argparse.Namespace) -> int:
+    ledger = Path(args.ledger)
+    if not getattr(args, "report", False) and not getattr(args, "check", False):
+        row = {
+            "ts": datetime.now().isoformat(timespec="seconds"),
+            "kind": "round",
+            "round": args.round,
+            "expected_new_info": args.expected_new_info,
+            "new_info_hit": args.new_info_hit,
+            "note": args.note or "",
+        }
+        if row["round"] is None or not str(row["expected_new_info"] or "").strip():
+            print("[FAIL] round-cost 需要 --round 与 --expected-new-info", file=sys.stderr)
+            return 1
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        with ledger.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        print(f"round-cost: +R{row['round']} hit={row['new_info_hit']} "
+              f"expected={row['expected_new_info'][:40]}")
+        return 0
+
+    costs, errs = _rows(ledger)
+    rounds, rerrs = _round_rows(ledger)
+    errs.extend(rerrs)
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        print("review-cost round-cost: FAIL")
+        return 1
+    meta = {int(r["round"]): r for r in rounds}
+    by_round: dict[int, list[dict]] = {}
+    for r in costs:
+        by_round.setdefault(int(r["round"]), []).append(r)
+    all_rounds = sorted(set(by_round) | set(meta))
+    if not all_rounds:
+        print("review-cost round-cost: 无轮次记录", file=sys.stderr)
+        return 1
+    print(f"{'R':>3} {'agents':>6} {'in':>10} {'out':>10} {'hit':>8} expected")
+    stop = False
+    for rn in all_rounds:
+        rs = by_round.get(rn, [])
+        m = meta.get(rn)
+        if m is None:
+            print(f"{rn:>3} {'-':>6} {'-':>10} {'-':>10} {'MISSING':>8}（缺事前声明）")
+            if getattr(args, "check", False):
+                errs.append(f"R{rn} 有成本行但缺 round-cost 事前声明")
+            continue
+        tin = sum(int(x["input"]) for x in rs)
+        tout = sum(int(x["output"]) for x in rs)
+        print(f"{rn:>3} {len(rs):>6} {tin:>10} {tout:>10} {m['new_info_hit']:>8} "
+              f"{str(m.get('expected_new_info', ''))[:50]}")
+        if m["new_info_hit"] == "no":
+            stop = True
+    if stop:
+        print("STOP: 存在 new_info_hit=no 的轮次（本轮零新增有效结论，应停并报告）")
+        return 1
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        print("review-cost round-cost: FAIL")
+        return 1
+    print("review-cost round-cost: PASS")
+    return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -146,6 +241,22 @@ def self_test() -> int:
                                              require_roles="P-FACT,READER-A")) == 0
         assert cmd_report(argparse.Namespace(ledger=str(ledger), check=True,
                                              require_roles="P-FACT,READER-C")) == 1
+        # round-cost：事前声明 + 缺声明 FAIL + new_info_hit=no 触发 STOP
+        base = dict(ledger=str(ledger), round=None, expected_new_info="",
+                    new_info_hit=None, note="", report=False, check=False)
+        assert cmd_round_cost(argparse.Namespace(**{
+            **base, "round": 1, "expected_new_info": "新根因/新 path:symbol",
+            "new_info_hit": "yes"})) == 0
+        assert cmd_round_cost(argparse.Namespace(**{**base, "report": True, "check": True})) == 0
+        assert cmd_add(argparse.Namespace(**{
+            "ledger": str(ledger), "round": 2, "role": "READER-A", "model": "m",
+            "input": 100, "output": 10, "cache_read": 0, "cache_write": 0,
+            "files": 1, "lines": 100, "retries": 0, "seconds": 5})) == 0
+        assert cmd_round_cost(argparse.Namespace(**{**base, "report": True, "check": True})) == 1
+        assert cmd_round_cost(argparse.Namespace(**{
+            **base, "round": 2, "expected_new_info": "无",
+            "new_info_hit": "no"})) == 0
+        assert cmd_round_cost(argparse.Namespace(**{**base, "report": True, "check": True})) == 1
         # invalid: negative input must be rejected at add time
         try:
             rc = cmd_add(argparse.Namespace(**{
@@ -178,6 +289,14 @@ def main() -> int:
     rep.add_argument("--check", action="store_true")
     rep.add_argument("--require-roles", default="",
                      help="逗号分隔；本轮应出现的角色，缺一个即 FAIL")
+    rc = sub.add_parser("round-cost")
+    rc.add_argument("--ledger", required=True)
+    rc.add_argument("--round", type=int)
+    rc.add_argument("--expected-new-info", default="")
+    rc.add_argument("--new-info-hit", choices=["yes", "no", "partial"])
+    rc.add_argument("--note", default="")
+    rc.add_argument("--report", action="store_true")
+    rc.add_argument("--check", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
@@ -186,7 +305,9 @@ def main() -> int:
         return cmd_add(args)
     if args.cmd == "report":
         return cmd_report(args)
-    ap.error("需要 add 或 report（或 --self-test）")
+    if args.cmd == "round-cost":
+        return cmd_round_cost(args)
+    ap.error("需要 add / report / round-cost（或 --self-test）")
 
 
 if __name__ == "__main__":

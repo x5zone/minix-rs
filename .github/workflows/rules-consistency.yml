@@ -12,8 +12,7 @@ name: rules-consistency
 # 扫描域只含受版本管理的文件（`git ls-files`），所以独立审阅方写进 `prompt/<审计方>/`
 # 的报告与捕获的门输出不会参与判定——否则审计窗口期内必然假红。
 #
-# 不在此工作流里的：增量文风门（doc-style-lint --diff）。它需要与 base 提交比较，
-# 且笔记树的存量还在治理中，接入前需单独决定失败策略。
+# 增量文风门（SL-12）已接入：只扫正式文档，meta/ 过程文档不在增量门范围。
 
 on:
   push:
@@ -67,11 +66,14 @@ jobs:
       AWK: gawk
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 安装 ripgrep
         run: |
           sudo apt-get update
           sudo apt-get install -y ripgrep python3-yaml
+          python3 -m pip install duckdb
 
       - name: 确认工具齐备（缺哪个就直接报错，不要让门静默跳过）
         run: |
@@ -83,12 +85,18 @@ jobs:
 
       - name: 三道一致性门（源 → 三端派生）
         run: |
-          echo '── 1/3 规则文本自检（L1-L17）──'
+          echo '── 1/3 规则树形状 ──'
           bash tools/lint-review-rules.sh || { echo '::error::gate failed: lint-review-rules'; exit 1; }
-          echo '── 2/3 规范源与运行时引用一致（含 Trae 适配）──'
+          echo '── 2/3 规范源与三端派生一致 ──'
           bash tools/check-review-rules.sh || { echo '::error::gate failed: check-review-rules'; exit 1; }
-          echo '── 3/3 派生件与源无漂移（含 review-scan 编排器）──'
+          echo '── 3/3 派生件与源无漂移 ──'
           bash tools/generate-derived-skills.sh --check || { echo '::error::gate failed: generate-derived-skills --check'; exit 1; }
+
+      - name: 增量文风门（SL-12 禁用词）
+        run: |
+          base="${{ github.event.before }}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then base="HEAD^"; fi
+          bash tools/doc-style-lint.sh --diff "$base" || { echo '::error::gate failed: doc-style-lint --diff'; exit 1; }
 
       - name: 仓库级门禁（模式门全量 + 命令层边界守卫）
         # 这两个门早已存在但不在任何闸上，所以长期「红着入库」无人拦：
@@ -126,6 +134,7 @@ jobs:
               exit 1
             fi
           }
+          run_self python3 tools/code-excellence-check.py --self-test
           run_self bash tools/doc-style-lint.sh --self-test
           run_self bash tools/anchor-resolve.sh --self-test
           run_self bash tools/doc-code-map.sh --self-test
@@ -135,11 +144,24 @@ jobs:
           run_self bash tools/unsafe-audit.sh --self-test
           run_self bash tools/pattern-gate.sh --self-test
           run_self bash tools/check-clippy-ratchet.sh --self-test
+          run_self bash tools/check-review-rules.sh --self-test
+          run_self bash tools/generate-derived-skills.sh --self-test
           run_self python3 tools/notes-link-check.py --self-test
           run_self python3 tools/doc-structure-check.py --self-test
           run_self python3 tools/eval-trace-check.py --self-test
           run_self python3 tools/review-units.py --self-test
           run_self python3 tools/review-cost.py --self-test
+          run_self python3 tools/rule-inject.py --self-test
+          run_self python3 tools/workflow-ledger.py --self-test
+          run_self python3 tools/workflow-run.py --self-test
+          run_self python3 tools/assertion-set.py --self-test
+          run_self python3 tools/anchor-zero-check.py --self-test
+          run_self python3 tools/test-claim-check.py --self-test
+          run_self python3 tools/outline-contract-check.py --self-test
+          run_self python3 tools/rule-citation-check.py --self-test
+          run_self python3 tools/tutorial-rubric-check.py --self-test
+          run_self python3 tools/scope-check.py --self-test
+          run_self python3 tools/ch6-repro-check.py --self-test
           run_self python3 tools/stopped-list-check.py --self-test
           run_self python3 tools/verify-check.py --self-test
           run_self python3 tools/v312-closure-check.py --self-test
@@ -166,7 +188,7 @@ jobs:
           python3 tools/chapter-freeze-check.py --self-test
           python3 tools/final-view-check.py --self-test
           python3 tools/summary-anchor-check.py --self-test
-          python3 tools/chapter-brief-check.py prompt/review-panel-chapters
+          python3 tools/chapter-brief-check.py prompt/briefs
           python3 tools/chapter-contract-check.py prompt/review-panel-chapters/fixtures/ch1-slice.md
           slice_dir=$(mktemp -d)
           python3 tools/extract-chapter-slice.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md --chapter 1 --out "$slice_dir"

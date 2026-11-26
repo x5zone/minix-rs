@@ -1,271 +1,129 @@
 #!/usr/bin/env bash
-# check-review-rules.sh - validate the review source and its three adapters.
-
+# check-review-rules.sh — Workflow v4 规范源与三端派生一致性（P3 重写）
+#
+# 检查：
+#   1. prompt/VERSION 与 L0 体量（rule-inject --check）
+#   2. L1 任务包、L2 triggers、14 份 checklist、briefs 齐备
+#   3. 每个 prompt/skill/<name>/SKILL.md 在 .trae/.codex/.claude 有派生副本，
+#      .agents/skills/<name> 符号链接可解析；frontmatter name 与目录一致
+#   4. AGENTS.md 路由器指向 L0/briefs/skill
+#   5. prompt/ 内（除 _archive-v3 与 WORKFLOW-REFACTOR-*.md）无旧规则路径活引用
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
-
-SKILLS=(
-  review-code-skill
-  review-core-semantics-skill
-  review-coverage-skill
-  review-doc-skill
-  review-excellence-skill
-  review-implementation-skill
-  review-patterns-skill
-  review-process-skill
-  review-socratic-skill
-  review-loop
-)
-
 errors=0
+fail() { printf 'FAIL: %s\n' "$1" >&2; errors=$((errors + 1)); }
+ok()   { printf '  OK: %s\n' "$1"; }
 
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  errors=$((errors + 1))
-}
-
-frontmatter_value() {
-  local key="$1"
-  local file="$2"
-  sed -n "/^${key}:/ { s/^${key}:[[:space:]]*//; p; q; }" "$file"
-}
-
-strip_frontmatter() {
-  awk '/^---$/{count++; next} count >= 2' "$1"
-}
-
-# 归一化派生链接路径（与 generate-derived-skills.sh 的 sed 适配一致）：
-# 源 prompt/skill/{name}.md（dirname 深度 2）→ 派生 .trae|.codex/skills/{name}/SKILL.md（深度 3）
-normalize_links() {
-  sed -E '
-    s|]\(\.\./review-rules/|](../../../prompt/review-rules/|g
-    s|]\(\.\./skill/|](../../../prompt/skill/|g
-    s|]\(review-([a-z-]+)-skill\.md\)|](../review-\1-skill/SKILL.md)|g
-  '
-}
-
-check_trae_skill() {
-  local name="$1"
-  local source="prompt/skill/${name}.md"
-  local derived=".trae/skills/${name}/SKILL.md"
-  local source_body derived_body
-
-  [[ -f "$source" ]] || { fail "missing source: $source"; return; }
-  [[ -f "$derived" ]] || { fail "missing Trae skill: $derived"; return; }
-
-  source_body="$(mktemp)"
-  derived_body="$(mktemp)"
-  strip_frontmatter "$source" | normalize_links > "$source_body"
-  strip_frontmatter "$derived" | normalize_links > "$derived_body"
-  if ! diff -q "$source_body" "$derived_body" >/dev/null; then
-    fail "Trae body drift: $source vs $derived"
+check_root() { # <root> <skip_tools 0|1>
+  local root="$1" skip="${2:-0}"
+  [[ -f "$root/prompt/VERSION" ]] || fail "缺 prompt/VERSION"
+  if [[ -f "$root/prompt/VERSION" ]]; then
+    [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION")" == "4.0" ]] \
+      || fail "prompt/VERSION 不是 4.0"
   fi
-  rm -f "$source_body" "$derived_body"
-}
-
-check_frontmatter() {
-  local dir="$1"
-  local file name expected desc
-  for file in "$dir"/*/SKILL.md; do
-    [[ -f "$file" ]] || continue
-    name="$(frontmatter_value name "$file")"
-    expected="$(basename "$(dirname "$file")")"
-    [[ "$expected" == review-agent-* ]] && continue
-    [[ "$name" == "$expected" ]] || fail "name does not match directory: $file"
-    if [[ "$dir" == ".codex/skills" ]]; then
-      desc="$(frontmatter_value description "$file")"
-      [[ "$desc" == '"'*'"' ]] || fail "Codex description is not quoted: $file"
-      desc="${desc#\"}"
-      desc="${desc%\"}"
-      # Codex SKILL.md description limit is 1024 chars (developers.openai.com/codex/skills).
-      # Count Unicode characters via python3 — bash ${#desc} is locale-dependent (counts bytes
-      # under a non-UTF-8 locale, false-failing CJK text). python3 is locale-independent.
-      desc_len=$(python3 -c 'import sys; print(len(sys.argv[1]))' "$desc" 2>/dev/null \
-                 || printf '%s' "$desc" | wc -m)
-      (( desc_len <= 1024 )) || fail "Codex description exceeds 1024 characters: $file (${desc_len})"
-    fi
+  if [[ "$skip" != "1" ]]; then
+    python3 "$root/tools/rule-inject.py" --check >/dev/null 2>&1 \
+      || fail "rule-inject --check 未过（L0 体量/缺文件）"
+  fi
+  local wl="$root/prompt/review-rules/forbidden-words.tsv"
+  [[ -f "$wl" ]] || fail "缺 prompt/review-rules/forbidden-words.tsv"
+  if [[ -f "$wl" ]]; then
+    [[ "$(head -1 "$wl" | cut -f1)" == "word" ]] || fail "forbidden-words.tsv 表头不是 word"
+    local rows; rows=$(($(wc -l < "$wl") - 1))
+    (( rows >= 4 )) || fail "forbidden-words.tsv 少于 4 个词条"
+    awk -F'\t' 'NF<2{exit 1}' "$wl" || fail "forbidden-words.tsv 有行不是两列"
+  fi
+  [[ -f "$root/prompt/review-rules/L0.md" ]] || fail "缺 L0：prompt/review-rules/L0.md"
+  for f in doc-review code-review test-audit outline-review style process outline-template code-excellence; do
+    [[ -f "$root/prompt/review-rules/$f.md" ]] || fail "缺 L1/模板：$f.md"
   done
+  for f in p0-patterns chapter-contract publication unsafe fix; do
+    [[ -f "$root/prompt/review-rules/triggers/$f.md" ]] || fail "缺 L2 trigger：$f.md"
+  done
+  for i in $(seq 1 14); do
+    [[ -f "$root/prompt/review-rules/checklists/step-$(printf '%02d' "$i").md" ]] \
+      || fail "缺 checklist step-$(printf '%02d' "$i").md"
+  done
+  for f in beginner-me g18 editor navigator reference instructional reader-b \
+           instructional-outline editor-outline design-review seam-review; do
+    [[ -f "$root/prompt/briefs/$f.md" ]] || fail "缺 brief：$f.md"
+  done
+  if [[ "$skip" != "1" ]]; then
+    python3 "$root/tools/chapter-brief-check.py" "$root/prompt/briefs" >/dev/null 2>&1 \
+      || fail "chapter-brief-check prompt/briefs 未过"
+  fi
+  local src name
+  for src in "$root"/prompt/skill/*/SKILL.md; do
+    [[ -f "$src" ]] || continue
+    name="$(basename "$(dirname "$src")")"
+    local declared
+    declared="$(sed -n 's/^name:[[:space:]]*//p' "$src" | head -1 | tr -d '"'"'")"
+    [[ "$declared" == "$name" ]] || fail "$src frontmatter name=$declared != $name"
+    grep -q '^description:' "$src" || fail "$src 缺 description"
+    for target in trae codex claude; do
+      local dst="$root/.$target/skills/$name/SKILL.md"
+      [[ -f "$dst" ]] || fail "缺派生：$dst（跑 tools/generate-derived-skills.sh）"
+      if [[ -f "$dst" ]] && ! cmp -s "$src" "$dst"; then
+        fail "派生漂移：$dst"
+      fi
+    done
+    [[ -f "$root/.agents/skills/$name/SKILL.md" ]] || fail "缺 .agents 链接：$name"
+  done
+  [[ -f "$root/AGENTS.md" ]] || fail "缺 AGENTS.md"
+  if [[ -f "$root/AGENTS.md" ]]; then
+    grep -q 'prompt/review-rules/L0.md' "$root/AGENTS.md" || fail "AGENTS.md 未指向 L0"
+    grep -q 'prompt/briefs/' "$root/AGENTS.md" || fail "AGENTS.md 未指向 briefs"
+    grep -q 'prompt/skill/' "$root/AGENTS.md" || fail "AGENTS.md 未指向 skill"
+  fi
+  local hits
+  hits=$(grep -RIn 'prompt/review-rules/review\.md' "$root/prompt" \
+           --exclude-dir=_archive-v3 --exclude='WORKFLOW-REFACTOR-*.md' 2>/dev/null || true)
+  [[ -z "$hits" ]] || { printf '%s\n' "$hits" | head -5 >&2; fail "prompt/ 内仍有旧规则活引用"; }
+  (( errors == 0 )) && ok "规范源 / 三端派生 / 路由器一致"
+  return 0
 }
 
-for skill in "${SKILLS[@]}"; do
-  check_trae_skill "$skill"
-done
-
-[[ -f ".trae/skills/review-agent-ide/SKILL.md" ]] || fail "missing Trae agent adapter"
-[[ -f ".trae/skills/review-agent-trigger/SKILL.md" ]] || fail "missing Trae trigger adapter"
-for agent in review-agent-ide review-agent-trigger; do
-  if ! diff -q <(normalize_links < prompt/skill/${agent}.md) \
-                <(normalize_links < .trae/skills/${agent}/SKILL.md) >/dev/null; then
-    fail "Trae ${agent} drift"
-  fi
-done
-# Trae IDE hard limits: Agent prompt ≤ 10000 chars (auto-truncated), trigger ≤ 5000 chars.
-# Count characters via python3 (locale-independent); wc -m counts bytes under a non-UTF-8 locale.
-agent_chars=$(python3 -c 'import sys; print(len(open(sys.argv[1],encoding="utf-8").read()))' prompt/skill/review-agent-ide.md)
-(( agent_chars <= 10000 )) || fail "Trae agent prompt exceeds 10000-char hard limit (auto-truncated): ${agent_chars}"
-trigger_chars=$(python3 -c 'import sys; print(len(open(sys.argv[1],encoding="utf-8").read()))' prompt/skill/review-agent-trigger.md)
-(( trigger_chars <= 5000 )) || fail "Trae trigger description exceeds 5000-char hard limit: ${trigger_chars}"
-
-check_frontmatter ".trae/skills"
-check_frontmatter ".codex/skills"
-
-for required in review-scan review-code-skill review-doc-skill review-patterns-skill review-process-skill; do
-  [[ -f ".codex/skills/${required}/SKILL.md" ]] || fail "missing Codex skill: $required"
-done
-
-if rg -n '\.review/trae|tools/review-init\.sh trae' .codex/skills >/dev/null; then
-  fail "Codex adapter contains a non-Codex runtime path (.review/trae or review-init.sh trae)"
-fi
-rg -q '\.review/codex' .codex/skills/review-scan/SKILL.md || fail "Codex orchestrator has no Codex output path"
-rg -q '\.review/codex' .codex/skills/review-coverage-skill/SKILL.md || fail "Codex coverage skill has no Codex output path"
-rg -q '\.review/codex' .codex/skills/review-process-skill/SKILL.md || fail "Codex process skill has no Codex output path"
-
-# Codex body drift heuristic: count ### headings in source vs Codex.
-# Codex has intentional path/layout adaptations, so exact diff won't work.
-# But major content drift (missing sections) will show as a heading count gap.
-# Threshold: 5 (allows minor intentional differences, catches missing sections like Step 1.0a-g)
-for skill in "${SKILLS[@]}"; do
-  src_file="prompt/skill/${skill}.md"
-  cod_file=".codex/skills/${skill}/SKILL.md"
-  [[ -f "$src_file" ]] || continue
-  [[ -f "$cod_file" ]] || continue
-  src_h3=$(strip_frontmatter "$src_file" | grep -c '^### ' || true)
-  cod_h3=$(strip_frontmatter "$cod_file" | grep -c '^### ' || true)
-  diff=$(( src_h3 > cod_h3 ? src_h3 - cod_h3 : cod_h3 - src_h3 ))
-  if (( diff > 5 )); then
-    fail "Codex body drift: $skill has ${cod_h3} H3 headings vs source ${src_h3} (diff=${diff}, threshold=5)"
-  fi
-done
-
-rg -q 'Minix3 源码行为.*design 契约.*Rust 实现' prompt/review-rules/review.md \
-  || fail "canonical Ground Truth chain is missing from source"
-rg -q '所有 review 模式必检' prompt/skill/review-process-skill.md \
-  || fail "source process skill does not require Gate H for all modes"
-rg -q '9 个 grep 可验锚段' prompt/skill/review-process-skill.md \
-  || fail "source process skill has stale Gate 0 anchor count"
-rg -q '\{tree\}/meta/design/\{stage\}/' prompt/review-rules/review-process.md \
-  || fail "source process rules do not use meta/design"
-
-# 门列表单一来源：Blocker 门表只在 review-process.md，命令门表只在 review-cmds.md，
-# G1–G19 只在 review-evals.md。其他文件写门时只能给指针，不能抄门清单/门表。
-GATE_LIST_OUT=$(python3 - <<'PYGATE'
-import re, subprocess
-allowed = {
-    "prompt/review-rules/review-process.md",
-    "prompt/review-rules/review-cmds.md",
-    "prompt/review-rules/review-evals.md",
+self_test() {
+  local t; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
+  mkdir -p "$t/prompt/review-rules/triggers" "$t/prompt/review-rules/checklists" \
+           "$t/prompt/briefs" "$t/prompt/skill/foo" "$t/tools" \
+           "$t/.trae/skills/foo" "$t/.codex/skills/foo" "$t/.claude/skills/foo" "$t/.agents/skills"
+  echo 4.0 > "$t/prompt/VERSION"
+  printf '# L0\n' > "$t/prompt/review-rules/L0.md"
+  for f in doc-review code-review test-audit outline-review style process outline-template code-excellence; do
+    printf '# %s\n' "$f" > "$t/prompt/review-rules/$f.md"
+  done
+  for f in p0-patterns chapter-contract publication unsafe fix; do
+    printf '# %s\n' "$f" > "$t/prompt/review-rules/triggers/$f.md"
+  done
+  for i in $(seq 1 14); do printf '# step\n' > "$t/prompt/review-rules/checklists/step-$(printf '%02d' "$i").md"; done
+  printf 'word\treplacement\n腿\t通路\n接缝\t衔接\n射程\t适用范围\n关在低地址\t限制在低地址\n' > "$t/prompt/review-rules/forbidden-words.tsv"
+  for f in beginner-me g18 editor navigator reference instructional reader-b instructional-outline editor-outline design-review seam-review; do
+    printf '# %s\n' "$f" > "$t/prompt/briefs/$f.md"
+  done
+  printf -- '---\nname: foo\ndescription: x\n---\n' > "$t/prompt/skill/foo/SKILL.md"
+  cp "$t/prompt/skill/foo/SKILL.md" "$t/.trae/skills/foo/SKILL.md"
+  cp "$t/prompt/skill/foo/SKILL.md" "$t/.codex/skills/foo/SKILL.md"
+  cp "$t/prompt/skill/foo/SKILL.md" "$t/.claude/skills/foo/SKILL.md"
+  ln -s ../../prompt/skill/foo "$t/.agents/skills/foo"
+  printf 'prompt/review-rules/L0.md prompt/briefs/ prompt/skill/\n' > "$t/AGENTS.md"
+  errors=0; check_root "$t" 1 >/dev/null 2>&1
+  (( errors == 0 )) || { echo "SELF-TEST FAIL: 合规树被判红" >&2; return 1; }
+  rm -f "$t/.trae/skills/foo/SKILL.md"
+  errors=0; check_root "$t" 1 >/dev/null 2>&1
+  (( errors > 0 )) || { echo "SELF-TEST FAIL: 派生缺失未拦截" >&2; return 1; }
+  cp "$t/prompt/skill/foo/SKILL.md" "$t/.trae/skills/foo/SKILL.md"
+  rm -f "$t/prompt/review-rules/L0.md"
+  errors=0; check_root "$t" 1 >/dev/null 2>&1
+  (( errors > 0 )) || { echo "SELF-TEST FAIL: 缺 L0 未拦截" >&2; return 1; }
+  echo "SELF-TEST PASS check-review-rules"
+  return 0
 }
-bad = []
-prefixes = ("prompt/", ".claude/", ".codex/", ".trae/", ".agents/")
-for f in subprocess.check_output(["git", "ls-files", "*.md"], text=True).splitlines():
-    if f in allowed or not __import__("os").path.exists(f):
-        continue
-    if not (f == "AGENTS.md" or f.startswith(prefixes)):
-        continue
-    if f.startswith("prompt/WORKFLOW-") or f.startswith("prompt/V3.9-") or f.startswith("prompt/META-"):
-        continue
-    text = open(f, encoding="utf-8", errors="replace").read()
-    for lineno, line in enumerate(text.splitlines(), 1):
-        if re.search(r"Gate\s+0\s*/\s*A|Gate\s+A\s*/\s*B|D-6/D-Impl", line) or re.search(r"Blocker Gates\D{0,10}(?:[0-9A-Z-]+/){3,}", line):
-            bad.append(f"{f}:{lineno}: 门清单应改为指针 :: {line.strip()[:80]}")
-        elif re.match(r"\s*\|\s*(?:\*\*)?Gate [A-Z0-9](?![.\w])", line) and re.search(r"通过|标准|必检|L[123]|证据|检查项", line):
-            bad.append(f"{f}:{lineno}: 门定义表应只在 review-process.md :: {line.strip()[:80]}")
-print("\n".join(bad))
-PYGATE
-)
-if [ -n "$GATE_LIST_OUT" ]; then
-  printf '%s\n' "$GATE_LIST_OUT" | head -12 | sed 's/^/    ✗ /' >&2
-  fail "门清单/门表出现在非规范源文件（只允许指针）"
-else
-  printf 'OK: 门列表单一来源检查通过\n'
-fi
 
-python3 tools/notes_layout.py >/dev/null || fail "notes_layout.py 与 notes-layout.conf 路径不一致"
-
-# .claude layer validation (NEW 2026-08-15, meta-review F-B5-F14; 2026-10-07 收编改造).
-# review-scan 不再是「手工维护的例外」：规范源在 prompt/skill/review-scan/，
-# .claude 与 .codex 两份由 tools/generate-derived-skills.sh 按条件块裁剪生成。
-# 下面除了存在性断言，还要求编排器规范源齐备；派生一致性由 generate-derived-skills.sh --check 把关。
-for rel in SKILL.md; do
-  [[ -f "prompt/skill/review-scan/$rel" ]] || fail "missing review-scan source: prompt/skill/review-scan/$rel"
-done
-for f in .claude/rules/review-core.md .claude/rules/review-process.md .claude/rules/fix-guard.md \
-         .claude/skills/review-scan/SKILL.md .claude/skills/review-implementation-skill/SKILL.md; do
-  [[ -f "$f" ]] || fail "missing .claude file: $f"
-done
-# D5（2026-09-18）：Step 1.0b 已收编进 §Step 1.0 锚点解析（职责迁至 doc-checklist §2.4b），标题数应为 0；保留守卫防其作为独立步骤复活
-[[ "$(grep -c '^### Step 1\.0b' .claude/rules/review-process.md)" -le 1 ]] \
-  || fail ".claude review-process.md has duplicate Step 1.0b heading"
-[[ "$(grep -c 'Step 0\.5: 生成 structure' prompt/review-rules/review-process.md)" -eq 1 ]] \
-  || fail "source review-process.md has duplicate Step 0.5 heading (F-A3-1 regression)"
-
-# V3 起强制减法：每个版本头必须在减法账本里有至少一行（V1–V2.5 grandfather）。
-while IFS= read -r ver; do
-  [[ -n "$ver" ]] || continue
-  major="${ver%%.*}"
-  minor="${ver#*.}"
-  if (( major > 3 || (major == 3 && minor >= 0) )); then
-    rg -q "^\| V${ver} \|" rewrite-notes/meta/coordination/review-eval/WORKFLOW-VERSIONS.md \
-      || fail "missing subtraction-ledger row for V${ver}"
-  fi
-done < <(
-  grep -oE '^## V[0-9]+\.[0-9]+' rewrite-notes/meta/coordination/review-eval/WORKFLOW-VERSIONS.md \
-    | sed 's/^## V//' | sort -u
-)
-
-# §7.7 强制减法（V3.6-r2 补实现）：规则原文宣称「减法账本行数必须 ≥ 版本表行数，
-# 由 tools/check-review-rules.sh 机械校验」，但此前只查了「每个版本头 ≥1 行」——
-# 宣称与实现不符。现在按原文计数：所有含「减法账本」的章节（## 三 与各
-# ### V3.x 减法账本）里的 `| V… |` 数据行合计，必须 ≥ 版本表的数据行数。
-_sub_counts=$(python3 - "$ROOT/rewrite-notes/meta/coordination/review-eval/WORKFLOW-VERSIONS.md" <<'PY'
-import re, sys, pathlib
-t = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-m = re.search(r"^## 一、版本表\n(.*?)(?=^## )", t, re.M | re.S)
-vrows = len([
-    l for l in (m.group(1).splitlines() if m else [])
-    if re.match(r"^\|\s*\*{0,2}V[\d.]+\*{0,2}\s*\|", l)
-])
-parts = re.split(r"^(#{2,3}\s+.*)$", t, flags=re.M)
-lrows = 0
-for i in range(1, len(parts), 2):
-    if "减法账本" in parts[i]:
-        in_fence = False
-        for line in parts[i + 1].splitlines():
-            s = line.strip()
-            if s.startswith("```") or s.startswith("~~~"):
-                in_fence = not in_fence
-                continue
-            if in_fence:
-                continue
-            if re.match(r"^\|\s*V[\d.]+(?:-r\d+)?\s*\|", line):
-                lrows += 1
-print(f"{lrows} {vrows}")
-PY
-)
-_ledger_rows="${_sub_counts% *}"
-_version_rows="${_sub_counts#* }"
-if ! [[ "$_ledger_rows" =~ ^[0-9]+$ && "$_version_rows" =~ ^[0-9]+$ ]]; then
-  fail "无法解析减法账本/版本表行数（§7.7）：$_sub_counts"
-elif (( _ledger_rows < _version_rows )); then
-  fail "减法账本行数 ${_ledger_rows} < 版本表行数 ${_version_rows}（§7.7 强制减法）"
-fi
-
-# V3.4-r7（N7 判例复发）：.claude/rules/fix-guard.md 是规范源声明的「内容同源」运行时
-# 副本，曾两度漂移缺节且无门覆盖。副本与源 diff 必须为空。
-if ! diff -q prompt/review-rules/fix-guard.md .claude/rules/fix-guard.md >/dev/null 2>&1; then
-  fail ".claude/rules/fix-guard.md 与规范源 prompt/review-rules/fix-guard.md 漂移（AGENTS.md 声明内容同源）"
-fi
-
-# V3.6-r6：判决账编号唯一性与引用存在性（三次撞号 + 一处悬空引用的判例）。
-if ! python3 tools/decision-ref-check.py >/dev/null 2>&1; then
-  fail "decision-ref-check: 判决账编号重复或有悬空 D-NNN 引用（python3 tools/decision-ref-check.py 查看）"
-fi
-
+if [[ "${1:-}" == "--self-test" ]]; then self_test; exit $?; fi
+check_root "$ROOT" 0
 if (( errors > 0 )); then
-  printf '%d review-rule checks failed\n' "$errors" >&2
+  printf '%d check-review-rules failure(s)\n' "$errors" >&2
   exit 1
 fi
-
-printf 'Review source, Trae adapters, Claude runtime references, and Codex adapters are consistent.\n'
