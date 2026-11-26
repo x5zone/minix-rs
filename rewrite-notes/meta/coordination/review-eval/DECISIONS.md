@@ -236,3 +236,8 @@
   P2 欠账出口，与 D-131 冲突。若确有「改不动但不算缺陷」的 P2，应作为 D-131 的边界问题另裁（如作者签字 wontfix），
   不复活已被 V3.13.1 删除的 STOPPED-LIST。
 | D-134（2026-11-26，作者追认：T2 成本账本（限缩口径）） | 2026-11-24 二轮 workflow TODO T2：采纳每 agent 成本账本 `tools/review-cost.py`，本批不设 token 上限 T，先装表 | 作者 2026-11-26 按 me-agent 建议追认，**限缩到 V4 实况** | 追认内容仅为「成本账本工具保留可用、V4 不设 token 上限」；不追认「每 agent 成本行已成为 V4 强制门」——`AGENTS.md`/`workflow/SKILL.md` 无此要求，完成门不消费 `report --check`，CI 仅跑自测。工具自述仍挂 T2（`review-cost.py:2-4`）、`:19` 明写不设上限，`:12` round-cost 记成本与代理量，`process.md:86` 限定其不判状态。与 D-131「循环成本可接受、看产出」同向 | workflow（可选工具） | 已追认（工具在、无新增门） | `tools/review-cost.py:2-4,12,19`；`prompt/review-rules/process.md:86`；`.github/workflows/rules-consistency.yml:153`；`deputy-log.md:527` | 若作者要把成本账本接成 V4 强制门 → 新裁决（与 D-131 减法取向冲突需说明）；若 token 上限 T 要设 → 作者另裁 |
+- **二轮 workflow TODO T3「`total_modification_rounds` 跨 edition 累计 + K=3 改硬」（2026-11-24 provisional，`deputy-log.md:527`）**：判历史过期，**不追认**。
+  该字段只活在旧 V3 工具 `tools/review-units.py:367,943,969,994-995,1242,1289,1608`（WARN 级），
+  不在 V4 `AGENTS.md` / `review-rules` / `workflow/SKILL.md`。K=3 硬上限在 V4 零命中；
+  `AGENTS.md:67` 明写第 5–6 步不设数值上限，D-131 又明确否决 ds 的 5 轮硬上限。恢复 K=3 会与两者正面冲突，
+  等于撤回「循环成本可接受、看产出」。零新增即 STOP + 全严重级 open 阻断 + DESIGN-VERDICT SOUND 已是停止条件。
