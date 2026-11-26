@@ -39,8 +39,8 @@ FIELDS = {
     "教学要点": ("教学要点", "怎么讲", "教学提示"),
 }
 ANCHOR_RE = re.compile(
-    r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([A-Za-z0-9_./-]+\.(?:rs|c|h|S|md|toml|yaml|yml)\)"
-    r"|[A-Za-z0-9_./-]+\.(?:rs|c|h|S|md|toml|yaml|yml):"
+    r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([A-Za-z0-9_./-]+\.(?:rs|c|h|S|ld|lds|md|toml|yaml|yml)\)"
+    r"|[A-Za-z0-9_./-]+\.(?:rs|c|h|S|ld|lds|md|toml|yaml|yml):"
     r"(?:(?:fn|struct|enum|trait|type|const|static|mod|macro_rules!)\s+)?"
     r"[A-Za-z_][A-Za-z0-9_]*"
 )
