@@ -7,3 +7,5 @@ os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cf
 os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-26T21:42:25+00:00,2026-11-26T21:42:25+00:00,01-stage-kernel/03-kmain-cstart,6
 os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T22:34:13+00:00,2026-11-26T22:34:13+00:00,01-stage-kernel/04-platform-discovery,6
 os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-26T22:34:13+00:00,2026-11-26T22:34:13+00:00,01-stage-kernel/04-platform-discovery,6
+os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T23:34:25+00:00,2026-11-26T23:34:25+00:00,01-stage-kernel/05-clock-interrupt-init,6
+os/kernel/src/irq_manager.rs,0145df2e8c93ea894ecef6ff3acd1a461d9376eaad2a2aad5269c275653b2b33,2026-11-26T23:34:25+00:00,2026-11-26T23:34:25+00:00,01-stage-kernel/05-clock-interrupt-init,6
