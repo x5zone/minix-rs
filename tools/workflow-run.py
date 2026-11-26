@@ -1403,7 +1403,7 @@ def cmd_finding(args) -> int:
 
 
 def author_read_blockers(db: Path, doc_id: str) -> list[str]:
-    """作者阅读是最终终态：14 步全 frozen、无 open P0/P1、各语义步真实派发与 me 预审齐备。
+    """作者阅读是最终终态：14 步全 frozen、全严重级 open=0、各语义步真实派发与 me 预审齐备。
 
     任何一步未达成都禁止登记 PASS/VETO——作者不为半成品阅读，这是作者 2026-11-26 裁决。
     """
@@ -1419,8 +1419,8 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
     for f in table_rows(db, "finding"):
         if f.get("doc_id") != doc_id:
             continue
-        if f.get("status") == "open" and f.get("severity") in ("P0", "P1"):
-            errs.append(f"open {f.get('severity')}：{f.get('finding_id')}")
+        if f.get("status") == "open":
+            errs.append(f"open finding（全严重级）{f.get('severity')}：{f.get('finding_id')}")
         if f.get("status") == "deferred-unapproved":
             errs.append(f"未批准延期：{f.get('finding_id')}")
     events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
@@ -2411,6 +2411,16 @@ def self_test() -> int:
         if (len(table_rows(adb, "review_event")), len(table_rows(adb, "finding"))) != before:
             print("SELF-TEST FAIL: 被拒的 author-read 仍写了账")
             return 1
+        # 全严重级 open=0：连 open P2 也挡作者阅读（D01 的 clippy 欠账即此类）。
+        ledger_append(adb, "finding", {
+            "finding_id": "SELFTEST-OPEN-P2", "doc_id": adoc, "step": "5",
+            "severity": "P2", "rule": "clippy-ratchet", "location": "test.rs:1",
+            "evidence": "fixture", "status": "open", "decision_id": "",
+            "defer_until": "", "defer_consequence": ""})
+        if not any("SELFTEST-OPEN-P2" in e for e in author_read_blockers(adb, adoc)):
+            print("SELF-TEST FAIL: open P2 未挡作者阅读终态门")
+            return 1
+        ledger_update(adb, "finding", {"finding_id": "SELFTEST-OPEN-P2"}, {"status": "closed"})
         # 旧证据（doc_sha 不符 + 报告不存在）不得放行。
         _v4_event(adb, adoc, 4, "dispatch-result", "completed-pass", "beginner-me",
                   "p" * 64, asha, "0" * 64, str(root / "no-such-report.md"), "evidence=stale")

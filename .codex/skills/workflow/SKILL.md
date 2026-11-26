@@ -49,7 +49,7 @@ python3 tools/workflow-run.py author-read --doc ... --result pass|veto|not-read 
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
   `workflow-run author-read-eligibility --doc ... --stage ... --author-sign xzhao` 通过，
   才允许 `author-read --result pass|veto`；未达终态时该命令机械拒绝（14 步须全 frozen、
-  无 open P0/P1、各语义步 dispatch-result + me 预审齐备）。`veto` 追加 open P0。
+  全严重级 open=0、各语义步 dispatch-result + me 预审齐备）。`veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
 - **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/6/7/8/

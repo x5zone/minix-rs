@@ -92,7 +92,7 @@ step 是行内子步；冻结/失效按 step，文本数据库记账按 unit。C
 
 - DP/CP 出版门在准备 CONVERGED 时跑（`triggers/publication.md` 与
   `doc-publication-check.py`/`code-publication-check.py`）；14 步冻结不代替出版验收。
-- 作者阅读是**最终终态**，只允许在「14 步全 frozen、无 open P0/P1、无未批准 defer、
+- 作者阅读是**最终终态**，只允许在「14 步全 frozen、**全严重级 open=0**、无未批准 defer、
   各语义步有真实 dispatch-result 报告 + me-agent 预审 PROCEED、并按 unit 追认完成」之后发生。
   登记前必须先过 `python3 tools/workflow-run.py author-read-eligibility --doc ... --stage ... --author-sign <作者>`；
   任何一步未达成都拒绝登记 PASS 或 VETO（`cmd_author_read` 机械拦）。
