@@ -189,29 +189,52 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         ids = set(re.findall(r"\bD-\d{3,}\b", blob))
         known = {r.get("decision_id", "") for r in table_rows(db, "decision")}
         return bool(ids & known)
-    # 正向质量代理量（Step 5/6）：证据必须落到真实文件/结构化表，
-    # 不接受「一段自报文本含关键字」就放行。
+    # 正向质量代理量（Step 5/6）：证据必须落到**本篇 doc_id 登记过**的真实文件，
+    # 或结构完整的 design-review 报告；不接受自报文本或别的篇的文件冒充。
+    def repo_file(raw: str) -> Path | None:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = ROOT / p
+        try:
+            rp = p.resolve()
+        except OSError:
+            return None
+        if not str(rp).startswith(str(ROOT) + "/") or not rp.is_file():
+            return None
+        return rp
+
+    scoped = {repo_file(str(r.get("code_path", ""))) for r in table_rows(db, "doc_code_ref")
+              if r.get("doc_id") == doc_id}
+    scoped.discard(None)
+    if artifact is not None:
+        a = repo_file(str(artifact))
+        if a is not None:
+            scoped.add(a)
+
+    def cited_files() -> list[Path]:
+        out: list[Path] = []
+        for m in CE_PATH_RE.finditer(blob):
+            rp = repo_file(m.group(1))
+            if rp is not None and rp in scoped:
+                out.append(rp)
+        return out
+
     if proxy == "contract_delta":
         tags = ("@semantic:", "@c-anchor:", "@owner:", "@failure:", "@test:")
-        for m in CE_PATH_RE.finditer(blob):
-            raw = m.group(1)
-            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
-            if p.is_file():
-                text = p.read_text(encoding="utf-8", errors="replace")
-                if all(t in text for t in tags):
-                    return True
+        for p in cited_files():
+            text = p.read_text(encoding="utf-8", errors="replace")
+            if all(t in text for t in tags):
+                return True
         return False
     if proxy == "test_delta":
         if not re.search(r"TEST-DELTA:\s*[1-9]", blob):
             return False
-        for m in CE_PATH_RE.finditer(blob):
-            raw = m.group(1)
-            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
-            if p.is_file() and "#[test]" in p.read_text(encoding="utf-8", errors="replace"):
-                return True
-        return False
+        return any("#[test]" in p.read_text(encoding="utf-8", errors="replace")
+                   for p in cited_files())
     if proxy == "subtraction_adopted":
-        return bool(re.search(r"^##\s+SUBTRACTION-TABLE\b", blob, re.M)
+        return bool(re.search(r"^DOC:\s*\S+", blob, re.M)
+                    and re.search(r"^DESIGN-VERDICT:\s*(SOUND|UNSOUND)", blob, re.M)
+                    and re.search(r"^##\s+SUBTRACTION-TABLE\b", blob, re.M)
                     and re.search(r"^\|[^|\n]+\|.*采纳", blob, re.M))
     return False
 

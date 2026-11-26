@@ -12,7 +12,7 @@
   unsafe_blocks   \\bunsafe\\s*\\{
   safety_missing  unsafe 块前 3 行内无 // SAFETY:
   safety_placeholder  SAFETY 行含空话（caller ensures / pointer is valid 等）
-  long_fn_100/60  从 fn 行到配对 } 的物理行数 > 100 / > 60（字符串/注释剔除后计数）
+  long_fn_100/60  从 fn 行到配对 } 的**有效代码行数**（字符串/注释/空白剔除后）> 100 / > 60
   unfinished      TODO / FIXME / todo! / unimplemented!（注释与宏都算）
   test_fns        #[test] 数量（能力计数器，只许升）
   assert_calls    assert*/assert_eq! 等数量（能力计数器，只许升）
@@ -96,41 +96,54 @@ def doc_files(doc_id: str, db: Path, source: str, freeze: str | None) -> list[Pa
     return sorted(out)
 
 
-def _strip_literals(line: str, in_block: bool = False) -> tuple[str, bool]:
-    """只剔除**成对**的字符串/字符字面量与注释；`'static`/`'_` 是生命周期，不是字符字面量。
+def _blank_raw_strings(text: str) -> str:
+    """跨行剔除 r"..."/r#"..."#（保留换行以对齐行号）；否则其中的 { } 会被当结构。"""
+    def repl(m: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", m.group(0))
+    return re.sub(r'r(#*)\".*?\"\1', repl, text, flags=re.S)
 
-    返回 (结构字符, 是否仍处于块注释中)，使跨行 /* */ 不会把其中的 { } 算进函数体。
+
+def _strip_literals(line: str, in_block: bool = False) -> tuple[str, bool]:
+    """只剔除**成对**的字符串/字符字面量；`'static`/`'_` 是生命周期不是字符字面量。
+
+    块注释内 `//` 不触发行注释（修 `/* note // hi */`）；跨行状态由 in_block 携带。
     """
-    s = re.sub(r"'(?:\\.|[^'\\\n])'", " ", line)   # 成对的字符字面量
-    s = re.sub(r'"(?:\\.|[^"\\\n])*"', " ", s)      # 成对的字符串
-    s = re.sub(r"r#*\".*?\"#*", " ", s)             # 原始字符串
+    s = re.sub(r"'(?:\\.|[^'\\\n])'", " ", line)
+    s = re.sub(r'"(?:\\.|[^"\\\n])*"', " ", s)
     out: list[str] = []
-    for chunk in re.split(r"(/\*|\*/|//)", s):
-        if chunk == "//":
-            break
-        if chunk == "/*":
-            in_block = True; continue
-        if chunk == "*/":
-            in_block = False; continue
+    i, n = 0, len(s)
+    while i < n:
         if in_block:
-            out.append(" " * len(chunk))
-        else:
-            out.append(chunk)
+            if s.startswith("*/", i):
+                in_block = False; out.append("  "); i += 2
+            else:
+                out.append("\n" if s[i] == "\n" else " "); i += 1
+            continue
+        if s.startswith("//", i):
+            break
+        if s.startswith("/*", i):
+            in_block = True; out.append("  "); i += 2
+            continue
+        out.append(s[i]); i += 1
     return "".join(out), in_block
 
 
 def _fn_lengths(lines: list[str]) -> list[int]:
+    # 全文件一次扫描，块注释状态跨函数携带，不在每个 fn 重置。
+    cleaned: list[str] = []
+    in_block = False
+    for ln in lines:
+        c, in_block = _strip_literals(ln, in_block)
+        cleaned.append(c)
     lengths: list[int] = []
-    for idx, line in enumerate(lines):
+    for idx, line in enumerate(cleaned):
         if not LONG_FN_RE.match(line):
             continue
         depth = 0
         started = False
         end = idx
-        in_block = False
-        for j in range(idx, len(lines)):
-            clean, in_block = _strip_literals(lines[j], in_block)
-            for ch in clean:
+        for j in range(idx, len(cleaned)):
+            for ch in cleaned[j]:
                 if ch == "{":
                     depth += 1; started = True
                 elif ch == "}":
@@ -139,13 +152,15 @@ def _fn_lengths(lines: list[str]) -> list[int]:
             if started and depth <= 0:
                 break
         if started:
-            lengths.append(end - idx + 1)
+            # 只数有效代码行：纯字符串/注释/空白行不算函数复杂度。
+            lengths.append(sum(1 for k in range(idx, end + 1) if cleaned[k].strip()))
     return lengths
 
 
 def measure_file(path: Path) -> dict[str, float | int]:
     raw = path.read_text(encoding="utf-8", errors="replace")
     lines = raw.splitlines()
+    code_lines = _blank_raw_strings(raw).splitlines()
     pubs = [i for i, ln in enumerate(lines) if PUB_RE.match(ln)]
     metrics: dict[str, float | int] = {
         "pub_items": len(pubs),
@@ -169,7 +184,7 @@ def measure_file(path: Path) -> dict[str, float | int]:
             metrics["safety_missing"] += 1
         elif any(PLACEHOLDER.search(w) for w in window):
             metrics["safety_placeholder"] += 1
-    for length in _fn_lengths(lines):
+    for length in _fn_lengths(code_lines):
         if length > 100:
             metrics["long_fn_100"] += 1
         if length > 60:
