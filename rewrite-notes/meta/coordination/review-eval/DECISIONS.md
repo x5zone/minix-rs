@@ -288,3 +288,15 @@
   已固定 scope/fact/outline/Ch1–Ch7 正文/`os/`/衔接报告，新增正式文档走新一轮 14 步，不是 Q3 的「伴生篇授权」。
   旧裁决「不先创建 mainline 伴生篇」随 V3.12 案卷归档；D01 现有 56 份 stage 正式文档，Q3 的「须同时指定锚点/单元/摘要
   重做范围与六视角覆盖方式」在 V4 由对应步骤的 checklist 与 gate 承接。若确需新文档，属新裁决，按 14 步立项，不复活 Q3。
+- **D-050（D02 R1 ARCH A1：`LandedKernelInfo`）**：判**被后续作者裁决取代，不追认**。D-119 已选 (b) 并实施——
+  `report_static` / `BootStorageCell` / `static STORAGE` 全仓 `.rs` 零命中，发送侧统一 `&BootReport<'_>`、
+  接收侧深拷入 `.bss` 构造唯一 `KernelInfo<'static>`，已实现 A1 的「所有权类型化」目标，只是未采用
+  `LandedKernelInfo` 这个名字。若仍要该具体类型形态，属新 ARCH 提案。
+- **D-052（D02 R2 ARCH：`BootLayout` / `ValidatedForJump`）**：判**被后续裁决取代，不追认**。
+  `BootLayout` / `ValidatedForJump` / `BootScalars` 全仓零命中；等价装置已由 D-040 `CheckedWindows`（检查→建根
+  token 化）、D-073 `PreparedJump`（入口/arena 类型化）、`HigherHalf::jump_to_kmain(kinfo)` 单参（stack_top 已移除）
+  承接。若仍要单一布局值对象，属新 ARCH 提案。
+- **D-051（D02 R1 ARCH A2：链接符号导出镜像跨距、删 `KERN_SIZE` 字面量）**：判**历史过期，不追认**。
+  `KERN_SIZE` 字面量仍在 `bootface_a64.rs:80`，但 D-107 已把 `check-layout.sh` 的 L9 跨距对账扩到三架构
+  （`:279-295`）并关闭 `F-R34-01`/D02-F11，A2 要解决的 aarch64 跨距缺口已有机械门。D02 尚未进入 V4 14 步
+  （`doc_step.csv` 仅 D01），该提案来自旧 `panel/round1` 流程；若 V4 D02 设计步要改常量来源，按新提案处理。
