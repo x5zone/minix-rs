@@ -1756,7 +1756,8 @@ def cmd_me_result(args) -> int:
     notes = (f"recorded_at={now()};verdict={verdict};"
              f"ratification=provisional;task_id={args.task_id}")
     if not _v4_event(db, doc_id, step, "dispatch-result", status, "me-agent",
-                     plan["plan_sha"], sha_file(report), "", str(report), notes):
+                     plan["plan_sha"], sha_file(report),
+                     plan.get("artifact_sha", ""), str(report), notes):
         return 1
     print(f"ME-RESULT {doc_id} step {step}: PREJUDGE={verdict}（provisional，待作者按 unit 追认）")
     return 0
@@ -2332,9 +2333,16 @@ def self_test() -> int:
                 print(f"SELF-TEST FAIL: dispatch-result {role}")
                 return 1
         # me-agent 预审记录（verdict 不作门，只要求存在）
+        (pdir / "me-04.md").write_text("# me\nverdict=PROCEED\n", encoding="utf-8")
         _v4_event(db, "tmp/fixture-01", 4, "dispatch-result", "completed-pass",
-                  "me-agent", psha, "", "", str(pdir / "me-04.md"),
+                  "me-agent", psha, sha_file(pdir / "me-04.md"),
+                  sha_file(root / "artifact.md"), str(pdir / "me-04.md"),
                   "verdict=PROCEED;ratification=provisional")
+        _me_rows = [r for r in table_rows(db, "review_event")
+                    if r.get("reviewer") == "me-agent" and r.get("seq") == "4"]
+        if not _me_rows or _me_rows[-1].get("doc_sha") != sha_file(root / "artifact.md"):
+            print("SELF-TEST FAIL: me 预审事件未绑定当前产物 sha（终态门将永远不可达）")
+            return 1
         _diag = check_reports(4, pdir / "reports", root / "artifact.md", db=db,
                               doc_id="tmp/fixture-01", require_dispatch=True)
         if _diag:
