@@ -81,6 +81,41 @@ PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
 SEAM_ONLY_STEPS = {14}
 
 
+def rerun_has_dispatch_evidence(db: Path, doc_id: str, step: int) -> bool:
+    """D-R2 重跑死循环修复（me-agent 裁决方案A窄化版）：
+
+    重跑内容未变的步骤时，真派发发现的 P2 若登记 open 就阻断冻结（D-138 零欠账），
+    关闭后又因「无新增 finding/ref/decision」被 new-info 门拒。两门互斥成死循环。
+    本 helper 判定「本轮真实派发证据」：本步有绑定当前产物 sha 的 dispatch-result/me 事件
+    （report_sha 非空，经 _fresh_report_event 校验新鲜度），且本步至少一条 finding 已 closed
+    （处置留痕）。满足则视为本轮有新信息，但不触碰零欠账门（open finding 仍阻断）。
+    """
+    row = row_for(table_rows(db, "doc_step"), doc_id, step)
+    # 本轮 start 时间（notes 里「started <ISO8601>」），取最后一次（每次 start 覆盖）。
+    m = re.search(r"started\s+([\dT:+\-]+)", str((row or {}).get("notes", "")))
+    start_ts = m.group(1) if m else ""
+    events = table_rows(db, "review_event")
+    disp = []
+    for e in events:
+        if not (e.get("doc_id") == doc_id and e.get("review_type") == "dispatch-result"
+                and str(e.get("seq")) == str(step) and str(e.get("unit_sha", "")).strip()):
+            continue
+        # 对抗复验套利修复：派发事件必须晚于本轮 start，堵住「复用上一轮旧事件冒充本轮新增」。
+        ra = re.search(r"recorded_at=([\dT:+\-]+)", e.get("notes", ""))
+        if start_ts and (not ra or ra.group(1) < start_ts):
+            continue
+        disp.append(e)
+    if not disp:
+        return False
+    step_sha = str((row or {}).get("sha", "") or "")
+    if step_sha and not any(_fresh_report_event(e, step_sha) for e in disp):
+        return False
+    closed = [f for f in table_rows(db, "finding")
+              if f.get("doc_id") == doc_id and str(f.get("step")) == str(step)
+              and f.get("status") == "closed"]
+    return bool(closed)
+
+
 def roles_for_step(step: int) -> tuple[str, ...]:
     """本步必需的独立审查角色（派发计划与报告门共用同一集合）。"""
     if step in OUTLINE_STEPS:
@@ -1074,9 +1109,12 @@ def cmd_complete(args) -> int:
             bf, br, bd = (int(x) for x in m.groups())
             cf, cr, cd = ledger_counts(db, doc_id, step)
             if cf <= bf and cr <= br and cd <= bd:
-                print("⛔ 本轮没有新增 finding/doc_code_ref/decision；"
-                      "hit=yes/partial 不成立", file=sys.stderr)
-                return 1
+                # D-R2 重跑死循环修复：真派发证据（绑当前 sha 的 dispatch/me 事件）
+                # + finding closed 处置留痕，也算本轮新增，但不放松零欠账门。
+                if not rerun_has_dispatch_evidence(db, doc_id, step):
+                    print("⛔ 本轮没有新增 finding/doc_code_ref/decision，"
+                          "也无真派发证据+处置留痕；hit=yes/partial 不成立", file=sys.stderr)
+                    return 1
     if args.new_info_hit == "no":
         print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
               file=sys.stderr)
@@ -1268,12 +1306,14 @@ def cmd_status(args) -> int:
         # 不再只在终态门暴露。这是「当前文档 sha vs 14 步 sha」的最小总览。
         drift = []
         for r in rows:
-            art = r.get("artifact_path", "")
-            want = r.get("sha", "")
+            art = r.get("artifact_path") or ""
+            want = r.get("sha") or ""
+            if not art or not want:
+                continue  # reopen/未完成步的 artifact_path 可为空，跳过（不崩溃）。
             ap = Path(art)
             if not ap.is_absolute():
                 ap = ROOT / ap  # 与 _fresh_report_event 同口径：按 ROOT 解析，不依赖 cwd。
-            if art and want and ap.is_file() and sha_file(ap) != want:
+            if ap.is_file() and sha_file(ap) != want:
                 drift.append(f"step {r.get('step')}")
         if drift:
             print(f"[DRIFT] 冻结 sha 与当前文件不符：{', '.join(drift)}"

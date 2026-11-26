@@ -728,3 +728,31 @@
 - 依据：me.md:93 最好的代码是没写的代码、:125-129 最小约束、:202 拿不准跳过。
 - 回退：若作者坚持 start 阻断，需先定义「文档冻结后允许逐章追加」的例外，否则误报。
 - 追认状态：provisional。
+
+### 作者现场裁决（2026-11-27，阶段 B 授权变更，已生效非 provisional）
+
+作者在本对话中直接裁决，覆盖此前 me-agent provisional 判断：
+1. **ratify 可代签**：me-agent 在阶段 B 用 `--author-sign xzhao` 代签 ratify，使 14 步可自主推进。覆盖裁决3「ratify 仅作者动作」的阶段 B 适用性；每步 me 预审仍记 provisional，作者明早按 unit 追认。
+2. **取消红线 7**：历史 Prompt 的「不改 os/」红线已失效；对 rs 代码与测试代码的循环、发现问题与修复都是正常流程所需。阶段 B 可修 os/ 代码（如 22 条 clippy 警告）。
+3. **重跑范围**：从 step1 全量重跑 14 步（真派发 + me 预审 + ratify 全链路）。
+
+依据：作者现场直接裁决 > 历史 Prompt；真值序 DIALOGUE（作者原话）最高。
+回退：作者可随时收回授权；本裁决不写入 DECISIONS.md 冻结区（作者现场口头裁决，按 me.md:17 追认协议另处理）。
+
+### 作者现场裁决（2026-11-27）：P2 口径冲突 → D-138 优先
+
+- 矛盾：DIALOGUE:1177「P0/P1 阻断、P2 入账」vs D-131/D-136/D-138（11-26 更晚）「全严重级 open=0（含 P2）、22 条 clippy P2 逐条清零、绝不能欠账合法化」。
+- 作者裁决：**D-138 优先，逐条清零 22 条**。不改 complete/author_read_blockers 的零欠账语义（维持实现与 D-131/136/138 一致）。
+- 执行：按授权改 os/ 逐条清 22 条 clippy（含 unsafe 语义复核）→ 清零后 invalidate 受影响步 → 重跑 step5/6 → 重新 freeze-code → 实测下调 ratchet 基线。
+- 依据：作者现场裁决（真值序最高）；D-131/136/138 全文由 me-agent ESCALATE 补齐；me.md:185/190 该矛盾本不可代裁，作者已裁。
+- 追认状态：作者现场裁决，已生效。
+
+### 重跑死循环修复裁决（阶段 B，2026-11-27，provisional）
+
+- 事项：阶段B真实使用暴露「重跑内容未变步骤无法用正常门冻结」死循环。
+- 决策：方案A窄化版——`cmd_complete` 的「本轮有新增」判定扩展：本轮真实 dispatch-result/me 事件（doc_id+step 限域、report_sha 非空、时间晚于本轮 start）且至少一条 finding 本轮 open→closed 并留处置证据，即满足 hit=yes/partial。零欠账门与 D-138「全严重级 open=0」一字不改（finding 仍须先关闭才冻结）。方案B（P2 open 不阻断）超范围→PENDING-AUTHOR；C（新命令）重复 skip-gates 否决；D 否决。
+- 依据：me.md:176-182 可代裁（源码符合契约、证据识别缺陷非改停止条件）、:93/128 不重复装置；:183-190 禁区不触（不改方向/不批defer/不削D-138）。D-131/D-138 确立零新增STOP+全open阻断，本案是证据识别缺陷。
+- evidence：`workflow-run.py:1024-1036`（open finding 阻断）、`:1071-1079`（新增仅比 finding/ref/decision）、`:297-303`；`tmp/HY4-iteration-log.md` D-R2 两次复现与 skip-gates 出口。
+- 反方最强论据：承认 dispatch 即新增会削弱 D-131 反空转门；回应——窄化条件要求真实 report_sha + closed 处置留痕，纯空转仍红，若可套利立即回退。
+- 回退：①临时db RED（现 HEAD exit=1）→GREEN（改后 FROZEN，open P2 仍阻断）；RED→GREEN 不成立或追认推翻则撤销，改记已知缺陷继续用 skip-gates；②provisional未追认不写DECISIONS冻结区；③方案B须作者明示推翻D-138。
+- 追认状态：provisional，PENDING-AUTHOR。
