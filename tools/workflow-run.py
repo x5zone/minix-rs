@@ -161,7 +161,9 @@ def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
 
 
 def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
-             artifact: Path | None = None) -> bool:
+             artifact: Path | None = None,
+             evidence_paths: list[Path] | None = None,
+             report_dir: Path | None = None) -> bool:
     """证据必须命中本轮台账/代码引用，而不是任意构造的 ID 或自建文件。"""
     if proxy == "path_symbol":
         refs = {r.get("code_path", "") for r in table_rows(db, "doc_code_ref")
@@ -244,14 +246,25 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
             return False
         return int(m.group(1)) == real
     if proxy == "subtraction_adopted":
-        # 报告必须绑定本步真实产物（INPUT-SHA256），否则手写四行即可伪造。
-        m = re.search(r"INPUT-SHA256:\s*([0-9a-f]{64})", blob)
-        if not m:
+        # 证据必须是本步 reports 目录里真实的 design-review.md，不接受任意自报文本。
+        if report_dir is None or not any(
+                p.name == "design-review.md" and report_dir in p.resolve().parents
+                for p in (evidence_paths or [])):
             return False
-        if artifact is None or not artifact.is_file():
-            return False
-        if hashlib.sha256(artifact.read_bytes()).hexdigest() != m.group(1):
-            return False
+        # 报告必须绑定到本步冻结产物：step 6 用 brief 规定的 CODE-SHA256（= aggregate_sha）。
+        if step == 6 and artifact is not None and artifact.is_file():
+            try:
+                agg = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
+            except Exception:
+                agg = ""
+            if not agg or not re.search(r"^CODE-SHA256:\s*" + re.escape(agg) + r"\s*$", blob, re.M):
+                return False
+        else:
+            m = re.search(r"INPUT-SHA256:\s*([0-9a-f]{64})", blob)
+            if not m or artifact is None or not artifact.is_file():
+                return False
+            if hashlib.sha256(artifact.read_bytes()).hexdigest() != m.group(1):
+                return False
         return bool(re.search(r"^DOC:\s*\S+", blob, re.M)
                     and re.search(r"^DESIGN-VERDICT:\s*(SOUND|UNSOUND)", blob, re.M)
                     and re.search(r"^##\s+SUBTRACTION-TABLE\b", blob, re.M)
@@ -993,7 +1006,9 @@ def cmd_complete(args) -> int:
         blob = "\n".join(p.read_text(encoding="utf-8", errors="replace")
                          for p in evidence_paths)
         proxies = [x for x in str(cur.get("new_info_proxy", "")).split(";") if x]
-        proxy_hit = any(proxy_ok(px, blob, db, doc_id, step, artifact) for px in proxies)
+        report_dir = Path(args.reports).resolve() if getattr(args, "reports", None) else None
+        proxy_hit = any(proxy_ok(px, blob, db, doc_id, step, artifact,
+                                 evidence_paths, report_dir) for px in proxies)
         if not proxy_hit:
             print("⛔ new-info-evidence 未命中（台账 ID/冻结引用/产物内真实 path:symbol）",
                   file=sys.stderr)
