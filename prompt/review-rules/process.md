@@ -92,8 +92,14 @@ step 是行内子步；冻结/失效按 step，文本数据库记账按 unit。C
 
 - DP/CP 出版门在准备 CONVERGED 时跑（`triggers/publication.md` 与
   `doc-publication-check.py`/`code-publication-check.py`）；14 步冻结不代替出版验收。
-- 作者阅读是**出版前置**，不是 14 步冻结前置：`workflow-run author-read --result pass|veto|not-read --author-sign <作者>`
-  写 `review_event`；`VETO` 追加 open P0，阻断出版，但不改写已 frozen 的 step 14。
+- 作者阅读是**最终终态**，只允许在「14 步全 frozen、无 open P0/P1、无未批准 defer、
+  各语义步有真实 dispatch-result 报告 + me-agent 预审 PROCEED、并按 unit 追认完成」之后发生。
+  登记前必须先过 `python3 tools/workflow-run.py author-read-eligibility --doc ... --stage ... --author-sign <作者>`；
+  任何一步未达成都拒绝登记 PASS 或 VETO（`cmd_author_read` 机械拦）。
+  **禁止在中间步骤要求作者阅读或对半成品求 author-pass**——中途的读者验证由 beginner-me / 编辑 / 学生等
+  派发报告承担；作者只在成品可信、流程收敛后读一次。
+  `workflow-run author-read --result pass|veto|not-read --author-sign <作者>` 写 `review_event`；
+  `VETO` 追加 open P0，阻断出版，但不改写已 frozen 的 step 14。
 - 作者阅读期间的文句润色不触发 `invalidate`；作者声明为实质变更时才失效。
 
 ## 设计决策留存

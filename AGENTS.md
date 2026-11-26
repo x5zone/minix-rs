@@ -106,6 +106,9 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 - 修复：按 `prompt/review-rules/triggers/fix.md` 的动手前五件事；一次一条；修后留痕。
 - **技能必须显式调用**：需要技能时经 Skill 工具真正调用；「规则已加载」不算调用。
 - 需要裁决：按 `prompt/me.md` 起 me-agent；me-agent 判不了才停。作者在场可直接覆盖。
+- **author-pass 只在最终终态**：14 步全 frozen、无 open P0/P1、各语义步真实派发报告与 me 预审齐备后，
+  先过 `workflow-run author-read-eligibility --doc ... --stage ... --author-sign xzhao`，才允许 `author-read`。
+  中途任何步骤都不要求作者阅读或对半成品求 PASS；读者验证由派发的 beginner-me/编辑/学生报告承担。
 - CI：`.github/workflows/rules-consistency.yml` 常驻执行规则一致性、工具自测；出版门在
   显式出版时运行（`tools/publish-gate.sh --note <读者记录> [--code <rs...>] <doc...>`），
   不随每次 push 阻断。

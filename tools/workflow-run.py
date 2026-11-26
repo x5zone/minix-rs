@@ -1402,9 +1402,72 @@ def cmd_finding(args) -> int:
     return 0
 
 
+def author_read_blockers(db: Path, doc_id: str) -> list[str]:
+    """作者阅读是最终终态：14 步全 frozen、无 open P0/P1、各语义步真实派发与 me 预审齐备。
+
+    任何一步未达成都禁止登记 PASS/VETO——作者不为半成品阅读，这是作者 2026-11-26 裁决。
+    """
+    errs: list[str] = []
+    rows = [r for r in table_rows(db, "doc_step") if r.get("doc_id") == doc_id]
+    by_step = {int(r["step"]): r for r in rows if str(r.get("step", "")).isdigit()}
+    for n in range(1, 15):
+        r = by_step.get(n)
+        if not r:
+            errs.append(f"step {n} 无记录")
+        elif r.get("status") != "frozen":
+            errs.append(f"step {n} 状态={r.get('status')}（须 frozen；provisional-frozen=未追认）")
+    for f in table_rows(db, "finding"):
+        if f.get("doc_id") != doc_id:
+            continue
+        if f.get("status") == "open" and f.get("severity") in ("P0", "P1"):
+            errs.append(f"open {f.get('severity')}：{f.get('finding_id')}")
+        if f.get("status") == "deferred-unapproved":
+            errs.append(f"未批准延期：{f.get('finding_id')}")
+    events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
+    for n in sorted(REPORT_STEPS):
+        verdict = _me_verdict(db, doc_id, str(n))
+        if not verdict:
+            errs.append(f"step {n} 缺 me 预审 verdict")
+        elif verdict in ("BLOCK", "ESCALATE"):
+            errs.append(f"step {n} me verdict={verdict}")
+        roles = roles_for_step(n)
+        for role in roles:
+            # dispatch-result 事件：reviewer=角色、seq=步号、unit_sha=报告 sha、report_path=报告路径。
+            ok = any(e.get("review_type") == "dispatch-result"
+                     and str(e.get("seq")) == str(n)
+                     and e.get("reviewer") == role
+                     and e.get("status") == "completed-pass"
+                     and str(e.get("unit_sha", "")).strip()
+                     and str(e.get("report_path", "")).strip()
+                     for e in events)
+            if not ok:
+                errs.append(f"step {n} 角色 {role} 缺真实派发回报（dispatch-result completed-pass + 报告 sha）")
+    return errs
+
+
+def cmd_author_read_eligibility(args) -> int:
+    db = Path(args.db)
+    _, _, doc_id = doc_identity(args, db)
+    errs = author_read_blockers(db, doc_id)
+    if errs:
+        print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
+        for e in errs[:40]:
+            print(f"[BLOCK] {e}")
+        return 1
+    print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全 frozen、无 open P0/P1、派发与预审齐备")
+    return 0
+
+
 def cmd_author_read(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
+    blockers = author_read_blockers(db, doc_id)
+    if blockers:
+        print(f"⛔ 拒绝登记 author-read：{doc_id} 未达终态（{len(blockers)} 项）；"
+              "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
+        for e in blockers[:20]:
+            print(f"[BLOCK] {e}", file=sys.stderr)
+        return 2
     if not author_sign_ok(getattr(args, "author_sign", "")):
         print("⛔ author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
         return 2
@@ -2354,6 +2417,8 @@ def main() -> int:
     p.add_argument("--related-code", default="")
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
 
+    p = sub.add_parser("author-read-eligibility"); doc_args(p)
+    p.add_argument("--author-sign", required=True)
     p = sub.add_parser("author-read"); doc_args(p)
     p.add_argument("--result", required=True, choices=["pass", "veto", "not-read"])
     p.add_argument("--note", default="")
@@ -2441,6 +2506,8 @@ def main() -> int:
         return cmd_invalidate(args)
     if args.cmd == "freeze-code":
         return cmd_freeze_code(args)
+    if args.cmd == "author-read-eligibility":
+        return cmd_author_read_eligibility(args)
     if args.cmd == "author-read":
         return cmd_author_read(args)
     if args.cmd == "link-code":
