@@ -142,7 +142,7 @@ Minix3 没有把“交接”写成一个独立模块；它把这件事拆在启�
 boot2 跳到 `MINIX` 标签后，一条 `jmp multiboot_init` 先跳过识别头：`MINIX` 是入口符号，识别头必须在镜像开头 8KB 内可被扫描，而 `multiboot_init` 的代码不必被扫到。锚点 `minix3/minix/kernel/arch/i386/head.S:multiboot_init` 只做三件事：设栈、清帧指针与标志、按 C 调用约定把两个寄存器值变成两个参数。
 
 ```asm
-// 节选：minix3/minix/kernel/arch/i386/head.S:multiboot_init
+// 节选，minix3/minix/kernel/arch/i386/head.S:multiboot_init
 multiboot_init:
     mov    $load_stack_start, %esp    /* 先有可用的栈 */
     mov    $0, %ebp
@@ -158,7 +158,7 @@ multiboot_init:
 
 ### 2.3 `get_parameters`：把别人的数据变成自己的记录
 
-`pre_init` 的第一条断言核对 info 魔术值，随后把引导器结构体读进来。真正把外部数据变成本内核记录的是 `get_parameters`（锚点 `minix3/minix/kernel/main.c:get_parameters`）。它做四类事：
+`pre_init` 的第一条断言核对 info 魔术值，随后把引导器结构体读进来。真正把外部数据变成本内核记录的是 `get_parameters`（锚点 `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`）。它做四类事：
 
 1. **命令行按词拆开**：`param_buf` 是 NUL 分隔的 `key=value` 串，逐词交给 `mb_set_param()`；有专用字段的键（如 `cttyline`/`cttybaud`）写进固定字段，其余留作通用参数。
 2. **模块数组整份拷进 `kinfo.module_list[]`**：这是 I1 的典型场景——引导器结构体里的模块数组在发送侧内存，内核把内容复制进自己的 `kinfo`，复制完成后不再依赖原数组。
@@ -172,7 +172,7 @@ multiboot_init:
 `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 的第一件事是**整份拷贝**：不长期持有引导器给的指针，而是把整个结构体复制进自己的全局 `kinfo`。它的两个实参是 `ebx` 与 `pre_init` 传进来的 `&kinfo`。
 
 ```c
-// 节选：minix3/minix/kernel/arch/i386/pre_init.c:get_parameters
+// 节选，minix3/minix/kernel/arch/i386/pre_init.c:get_parameters
 multiboot_info_t *mbi = &cbi->mbi;
 memcpy((void *) mbi, (void *) ebx, sizeof(*mbi));
 ```
@@ -263,6 +263,23 @@ C 侧的多引导协议绑定 x86；aarch64/riscv64 走设备树。Rust 版把�
 
 C 侧的 `kinfo` 有若干历史字段在 Rust 侧不再需要（例如只服务旧引导协议的字段）。处理原则是：不把旧字段原样搬过来，而是问“它服务哪条不变量”；若答案是没有，就不进入本次交接结构。同时保留一个只读的外部面供用户态查询必要的启动参数，避免为了兼容而把整个结构公开。
 
+#### 字段台账：C 侧字段去了哪里
+
+读交接代码最容易丢的是“这个字段为什么还在”。下面这张表把 C 的 `kinfo` 字段与 Rust 视图逐项对账；表中没有的字段就是没有进入交接面，读者不应在 Rust 侧去找它。
+
+| C `kinfo` 字段 | Rust 落点 | 为什么这样落 |
+|---|---|---|
+| `memmap[]` | `KernelInfo::memmap` | 区间值按值交付，保留“未预过滤”语义；消费者各自扣除占用 |
+| `module_list[]` | `BootReport::boot_modules` → wire | 发送侧借用，接收侧解码到 arena |
+| `param_buf` | `BootReport::param_buf` → wire | 键值串按字节复制，语义留用户态 |
+| `kmess` | 不进入交接面 | 控制台早期输出是机制，不属内核视图 |
+| `bootstrap_start/len` | 不进入交接面 | 内核从编译期常量自行推导 |
+| `user_sp`/`syscall_entry` | 不进入交接面 | 纯重述，wire 不携带 |
+| `nr_procs`/`nr_tasks` | 编译期常量 | 与固件输入无关 |
+| 版本 | `KernelInfo::version` | Rust 新增，C 侧没有对应字段 |
+
+台账的使用方式：新增字段时先问“它服务哪条不变量”，再决定进哪一栏；答不上来就不进交接结构。这比“照着 C 抄一遍”更难，但能防止机制泄漏到语义层。
+
 #### 深拷不变量与真机探针
 
 “按值”在类型上靠拥有型字段保证，但内容是否完整需要用例验证。项目用真机探针检查复制前后的内容一致性；这类测试不能证明所有固件都合法，但能证明实现没有把定位符误当内容。
@@ -277,7 +294,7 @@ Rust 侧保留两张表：可用区间表与保留区间表。C 侧只保留可�
 
 启动期需要一个临时的引导分配器，它在 `KernelInfo` 构造完成后交棒给常驻分配器。换手点必须唯一：两处分配器同时活跃会破坏 I3（两个所有者）。`bootstrap_start/len` 从“可回收区间”演化为不再需要跨边界的字段，是因为它本质上是机制细节；把它留在交接结构里只会让通用层看见硬件名字。
 
-页目录槽位 `free_upper_idx` 的字段、借用链与 64 位做法，是另一个“机制留在架构层”的例子：通用层只关心“映射已经建立”，不关心槽位编号。
+页目录槽位 `free_upper_idx` 是另一个“机制留在架构层”的例子：它不在交接记录里，内核自己推导；通用层只关心“映射已经建立”，不关心槽位编号。
 
 ### 3.5 取件抽象与 crate 依赖方向
 
@@ -305,27 +322,22 @@ Rust 侧保留两张表：可用区间表与保留区间表。C 侧只保留可�
 
 
 ```rust
-// 示意：os/kernel/src/lib.rs 中的交接视图
-pub struct KernelInfo {
-    memory:   MemoryTable,   // 私有字段：只能由 try_from 构造
-    reserved: MemoryTable,
-    params:   BootParams,
-    image:    ImageLayout,
-    source:   SourceRecord,
-}
-
-impl TryFrom<BootHandoff> for KernelInfo {
-    type Error = BootError;
-    fn try_from(raw: BootHandoff) -> Result<Self, Self::Error> {
-        let source = SourceRecord::from_handoff(&raw)?;        // I2
-        let memory = MemoryTable::checked_new(raw.memory())?;  // I4 长度/布局
-        let reserved = MemoryTable::from_reserved(raw.reserved());
-        let params = BootParams::copy_from(raw.params())?;      // I1 按值
-        let image = ImageLayout::checked(raw.image(), &memory)?;// I4 镜像覆盖
-        Ok(Self { memory, reserved, params, image, source })     // I3 唯一构造
-    }
+// 节选，os/libs/minix-boot/src/boot_storage.rs:BootReport。
+pub struct BootReport<'a> {
+    pub memmap: &'a [MemoryRegion],
+    pub reserved_regions: &'a [MemoryRegion],
+    pub boot_modules: &'a [BootModule],
+    pub platform_sources: &'a [PlatformDescSource],
+    pub param_buf: &'a [u8],
+    pub source_records: &'a [SourceRecord],
+    // 没有 startup-object 片段：这些值都是内核从编译期常量重新推导的。
+    pub kern_virt_base: VirBytes,
+    pub kern_phys_base: PhysBytes,
+    pub kern_size: u64,
 }
 ```
+
+这份真实定义比示意更清楚地展示 I1 的难点：发送视图里的字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。这一点修正了前一版示意的错误：接收侧不是简单地把借用变成拥有型结构，而是把发送视图序列化到 wire，再由接收侧在 arena 支撑下解码出 `'static` 切片。
 
 ### 4.1 入口与调用链
 
@@ -362,18 +374,15 @@ UEFI 文件系统与 DTB 缓冲区是两种机制；“给一段字节”是同�
 发送视图用借用避免一次多余复制，但借用只活到 `try_from` 结束。接收侧逐路径构造的顺序与 §3.6 一致；任一路径失败，整个构造返回错误，不会出现部分初始化的 `KernelInfo`。下面是简化后的形态：
 
 ```rust
-// 示意：发送视图的生命周期不跨过构造
-pub struct BootReport<'a> {
-    memory:   &'a [MemoryDescriptor],
-    modules:  &'a [ModuleRef],
-    cmdline:  &'a str,
-    image:    ImageDerivations,
-}
-
-fn handoff(raw: BootReport<'_>) -> Result<KernelInfo, BootError> {
-    KernelInfo::try_from(BootHandoff::from(raw))
+// 节选（只取三个字段，跳过其间的注释），os/libs/minix-boot/src/kernel_info.rs:KernelInfo。
+pub struct KernelInfo {
+    pub memmap: &'static [MemoryRegion],
+    pub reserved_regions: &'static [MemoryRegion],
+    pub source_records: &'static [SourceRecord],
 }
 ```
+
+接收侧 `KernelInfo` 的切片是 `'static`，背后由 arena 支撑；这与发送侧的 `'a` 借用形成对照——**借用只在发送视图里存在，交接完成后不再有发送侧地址**。前一版示意把它写成简单的“借用变拥有”，不准确；这里的真实定义说明机制是 wire + arena，而不是一次结构拷贝。诊断时若看到 `memmap` 里出现保留区，先查分类器而不是查构造门——因为这可能是“未预过滤”的语义本身，而非校验失败。
 
 ### 4.5 六个落地区
 
@@ -475,9 +484,13 @@ rg -n 'try_from|checked_new|BootReport' os/kernel/src/lib.rs os/arch/src
 
 命令通过不等于出版验收；`author-read PASS` 才是出版门要求的最终判据。诊断的目标是定位阶段，不是宣布成功。
 
+### 6.5 小结
+
+排障按四步走：先定阶段（无输出 / 来源 / 区间 / 高半后），再选对应命令，再核对不变量问法，最后确认是否有作者阅读记录。能定位阶段，就比反复重跑同一条命令更有价值。
+
 ## 7. 参见
 
-- C 真值：`minix3/minix/kernel/main.c:cstart`、`minix3/minix/kernel/main.c:get_parameters`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- C 真值：`minix3/minix/kernel/main.c:cstart`、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - Rust 落点：`os/kernel/src/lib.rs:fn kmain`、`os/arch/src/`
 - 四条不变量：§1.2；数值例子：§1.3
 - 后续篇：[02 · 镜像与运行期映射](02-higher-half-kernel.md)、[04 · 平台发现](04-platform-discovery.md)
