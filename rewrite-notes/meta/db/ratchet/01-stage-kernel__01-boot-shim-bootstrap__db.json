@@ -1,0 +1,25 @@
+{
+  "doc_id": "01-stage-kernel/01-boot-shim-bootstrap",
+  "author_sign": "xzhao",
+  "source": "db",
+  "files": [
+    "/home/xzhao/github/minix-rs/os/kernel/src/lib.rs",
+    "/home/xzhao/github/minix-rs/os/libs/minix-boot/src/boot_storage.rs",
+    "/home/xzhao/github/minix-rs/os/libs/minix-boot/src/kernel_info.rs"
+  ],
+  "metrics": {
+    "pub_items": 127,
+    "traits": 1,
+    "unsafe_blocks": 126,
+    "safety_missing": 48,
+    "safety_placeholder": 1,
+    "long_fn_100": 10,
+    "long_fn_60": 19,
+    "unfinished": 0,
+    "test_fns": 105,
+    "assert_calls": 227,
+    "doc_coverage_pct": 76.1,
+    "contract_items": 0
+  },
+  "recipe": "code-quality-ratchet.py docstring"
+}

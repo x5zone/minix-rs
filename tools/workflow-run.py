@@ -189,6 +189,14 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         ids = set(re.findall(r"\bD-\d{3,}\b", blob))
         known = {r.get("decision_id", "") for r in table_rows(db, "decision")}
         return bool(ids & known)
+    # 正向质量代理量（Step 5/6）：证据必须是新产物里的真实标签/计数行，
+    # 不接受自报数字或任意文本。判据与 code-quality-ratchet.py 的计数口径一致。
+    if proxy == "contract_delta":
+        return ("@semantic:" in blob and "@owner:" in blob and "@test:" in blob)
+    if proxy == "test_delta":
+        return bool(re.search(r"TEST-DELTA:\s*[1-9]", blob))
+    if proxy == "subtraction_adopted":
+        return ("SUBTRACTION-TABLE" in blob and "采纳" in blob)
     return False
 
 
@@ -861,6 +869,35 @@ def cmd_complete(args) -> int:
             for e in cerrs:
                 print(f"[FAIL] must-items cmd: {e}", file=sys.stderr)
             return 1
+        # 正向质量棘轮（doc 动态作用域：doc_id 决定文件集，绝不硬编码篇名）。
+        # Step 5 用 doc_code_ref 全集；Step 6 用 code-freeze.json 冻结集。
+        if step in (5, 6):
+            ratchet = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
+                       "--check", "--doc-id", doc_id, "--db", str(db)]
+            if step == 6 and artifact is not None:
+                ratchet += ["--source", "freeze", "--freeze", str(artifact)]
+            rres = subprocess.run(ratchet, cwd=ROOT, capture_output=True, text=True)
+            if rres.returncode != 0:
+                print(rres.stdout.strip())
+                print(rres.stderr.strip(), file=sys.stderr)
+                errs.append("code-quality-ratchet 未过（Step 5/6 正向质量棘轮）")
+        # Step 6：未完成归零接出版门；文件集同样来自冻结清单，不扫全仓。
+        if step == 6 and artifact is not None:
+            try:
+                cfiles = [str(f.get("path", ""))
+                          for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
+            except Exception:
+                cfiles = []
+            if cfiles:
+                cpg = [sys.executable, str(ROOT / "tools" / "code-publication-check.py"),
+                       "--gate"] + cfiles
+                cres = subprocess.run(cpg, cwd=ROOT, capture_output=True, text=True)
+                if cres.returncode != 0:
+                    print(cres.stdout.strip())
+                    print(cres.stderr.strip(), file=sys.stderr)
+                    errs.append("code-publication-check --gate 未过（Step 6 未完成归零）")
+        if errs:
+            return 1
     for f in table_rows(db, "finding"):
         if (f.get("doc_id") == doc_id and safe_int(f.get("step")) == step
                 and f.get("status") == "deferred-unapproved"):
@@ -869,6 +906,11 @@ def cmd_complete(args) -> int:
         if (f.get("doc_id") == doc_id and f.get("status") == "open"
                 and f.get("severity") == "P0"):
             print(f"⛔ 仍有 open P0：{f.get('finding_id')}；不得冻结", file=sys.stderr)
+            return 1
+        if (f.get("doc_id") == doc_id and safe_int(f.get("step")) == step
+                and f.get("status") == "open"):
+            print(f"⛔ 仍有 open finding（全严重级，含 P1/P2）：{f.get('finding_id')}；"
+                  "不得冻结（代码 todo 不许挂账）", file=sys.stderr)
             return 1
     if args.new_info_hit == "yes" and not str(cur.get("new_info_proxy", "")).strip():
         print("⛔ new_info_hit=yes 必须事前登记至少一条 new_info_proxy", file=sys.stderr)
@@ -1740,7 +1782,8 @@ def main() -> int:
     p.add_argument("--step", type=int, required=True)
     p.add_argument("--expected-new-info", required=True)
     p.add_argument("--new-info-proxy", action="append", default=[],
-                   choices=["root_cause", "path_symbol", "overturned_decision"])
+                   choices=["root_cause", "path_symbol", "overturned_decision",
+                            "contract_delta", "test_delta", "subtraction_adopted"])
     p.add_argument("--task", default="")
     p.add_argument("--trigger", action="append", default=[])
     p.add_argument("--layer", default="all", choices=["L0", "L1", "L2", "all"])

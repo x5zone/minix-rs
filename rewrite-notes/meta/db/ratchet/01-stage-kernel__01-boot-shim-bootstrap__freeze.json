@@ -1,0 +1,24 @@
+{
+  "doc_id": "01-stage-kernel/01-boot-shim-bootstrap",
+  "author_sign": "xzhao",
+  "source": "freeze",
+  "files": [
+    "/home/xzhao/github/minix-rs/os/kernel/src/boot_alloc.rs",
+    "/home/xzhao/github/minix-rs/os/kernel/src/lib.rs"
+  ],
+  "metrics": {
+    "pub_items": 107,
+    "traits": 0,
+    "unsafe_blocks": 127,
+    "safety_missing": 48,
+    "safety_placeholder": 2,
+    "long_fn_100": 9,
+    "long_fn_60": 18,
+    "unfinished": 0,
+    "test_fns": 82,
+    "assert_calls": 192,
+    "doc_coverage_pct": 75.2,
+    "contract_items": 0
+  },
+  "recipe": "code-quality-ratchet.py docstring"
+}
