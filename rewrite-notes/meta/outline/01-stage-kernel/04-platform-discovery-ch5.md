@@ -24,12 +24,12 @@
 
 - 讲什么：多来源分类与不透明标签的测试。
 - 学会什么：能对应三来源一接口。
-- 代码锚点：`os/kernel/src/lib.rs:fn kmain`
+- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:fn audit_source_coverage`（多来源分类校验）与 `os/libs/minix-boot/src/platform.rs:struct PlatformDescKind`（不透明 u32 标签）
 - 教学要点：用反例说明必要性。
 
 ### 5.3 真机门链
 
 - 讲什么：三架构发现的真机路标。
 - 学会什么：能从路标反推发现阶段。
-- 代码锚点：`os/kernel/src/lib.rs:fn boot_stage`
-- 教学要点：先讲路标顺序再讲失败定位。
+- 代码锚点：`os/kernel/src/lib.rs:fn kmain_verify`（真机门链的裸入口；阶段 A–D 的路标点由 `boot_stage!` 宏打印）
+- 教学要点：先讲路标顺序再讲失败定位；点明三架构入口与路标名各异、发现不变量的语义同一。

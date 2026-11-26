@@ -17,7 +17,7 @@
 
 - 讲什么：按发现症状映射到可疑来源与复核命令。
 - 学会什么：能从串口输出选排查路径。
-- 代码锚点：`os/kernel/src/lib.rs:fn boot_stage`
+- 代码锚点：`os/kernel/src/lib.rs:fn kmain_verify`（阶段 A–D 的路标点由文件内 `boot_stage!` 宏打印，承接 §5.3）
 - 教学要点：先讲症状分类再讲命令。
 
 ### 6.2 可复制命令

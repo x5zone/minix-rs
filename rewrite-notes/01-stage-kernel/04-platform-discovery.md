@@ -2744,7 +2744,7 @@ $ rg -n 'test-smp-topo' os/qemu-tests/run_all.sh
 
 ```bash
 $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
-55
+56
 ```
 
 口径 = **条**（每一处 `&[]` 表达式算一条）。分布：
@@ -2753,7 +2753,7 @@ $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
 |---|---|---|
 | `os/kernel/src/dm_coverage.rs` | 11 | `#[cfg(test)]` 夹具 |
 | `os/arch/src/arch/boot.rs` | 9 | `#[cfg(test)]` 夹具 |
-| `os/kernel/src/lib.rs` | 5 | `#[cfg(test)]` 夹具 |
+| `os/kernel/src/lib.rs` | 6 | 5 处 `#[cfg(test)]` 夹具 + 1 处生产代码 `store_kernel_info`（lib.rs:1693，注释说明为让快照自包含把空切片落进 `.bss`） |
 | `os/kernel/src/kerninfo.rs` / `os/libs/minix-boot/src/handoff_v1_write.rs` | 各 1 | 夹具 |
 | `os/libs/minix-boot/src/kernel_info.rs` | 1 | `KernelInfo` 构造夹具 |
 | `os/kernel/tests/boot_integration.rs` | 1 | 集成测试夹具 |
@@ -2763,7 +2763,7 @@ $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
 | `os/boot-shim/src/ebs_pair.rs` | 1 | 夹具 |
 | 19 个极简测试内核（`os/qemu-tests/test-kernels/kernel/bootstrap/` 下直接构造 `KernelInfo` 的 19 个 `src/main.rs`，如 `hello-boot` / `test-paging-enable` / `test-protection` 各架构变体；清单：`rg -l 'platform_sources:\s*&\[\]' os/qemu-tests/test-kernels`，实测 19 个文件） | 各 1 | 这些测试内核在 `main.rs` 里直接构造 `KernelInfo`，不经过 boot-shim 的固件发现阶段 |
 
-判断一处 `&[]` 是正常夹具还是覆盖漏洞的判据：**被测单元是否依赖平台发现**。上述 55 处的被测单元（页表映射、ELF 装载、进程初始化、内核映像布局）都不读平台描述符，也不调用 `init_from_kinfo`（发现阶段不运行，兜底不会被构造），所以不需要喂真实 DTB/ACPI；而三个 `test-smp-topo` 变体不在这份名单里——它们自己扫配置表 / 读 `a1` 并构造真实来源，发现链的真机覆盖由它们承担。
+判断一处 `&[]` 是正常夹具还是覆盖漏洞的判据：**被测单元是否依赖平台发现**。上述 56 处中 55 处测试夹具的被测单元（页表映射、ELF 装载、进程初始化、内核映像布局）都不读平台描述符，也不调用 `init_from_kinfo`（发现阶段不运行，兜底不会被构造），所以不需要喂真实 DTB/ACPI；而三个 `test-smp-topo` 变体不在这份名单里——它们自己扫配置表 / 读 `a1` 并构造真实来源，发现链的真机覆盖由它们承担。
 
 给每个用 `&[]` 的夹具都塞一份真实 DTB 会坏在哪：被测单元不读平台描述符，塞进去的字节没有任何断言会碰它，测试数上升而覆盖面不变；更糟的是这些测试会开始依赖"夹具里的 DTB 与解析器实现同步"，解析器一改就集体失败，失败原因与被测单元无关。
 
@@ -2893,11 +2893,11 @@ $ grep -rc '#\[test\]' os/libs/minix-platform --include=*.rs | awk -F: '{s+=$2} 
 
 # 4) platform_sources 空切片的总条数与分布
 $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
-55
+56
 $ rg -c 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | sort -t: -k2 -rn | head -5
 os/kernel/src/dm_coverage.rs:11
 os/arch/src/arch/boot.rs:9
-os/kernel/src/lib.rs:5
+os/kernel/src/lib.rs:6
 os/kernel/src/vm_handoff.rs:3
 os/boot-shim/src/opensbi_helpers.rs:2
 ...（其余见 §5.3 分布表）
