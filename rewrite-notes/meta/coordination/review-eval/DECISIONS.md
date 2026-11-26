@@ -253,3 +253,8 @@
   没有 V3.x 四角色面板/每轮 Rule Discovery/修复轮结构；版本纪律也换成 `prompt/VERSION=4.0` 单轴（`AGENTS.md:90`），
   旧的 edition 边界升版随 review-loop 归档进 `_archive-v3/`。若六视角全跑成本仍高，应作为 V4 派发范围问题另裁
   （并发线程已补 `dispatch-plan`/`dispatch-result` 真实性门，`AGENTS.md:94-99`），不恢复 V3 面板降频。
+- **夜间迭代 W-R1「20 轮缺陷选择顺序」（2026-11-26 provisional，`deputy-log.md:624-630`）**：判**非裁决事项，无需追认**。
+  它是无人值守批处理的内部排程，不是作者取舍：没有方向/教学/架构分歧，没有不可逆后果，也没有「作者本来会选另一序」
+  的问题。`prompt/me.md` 的追认协议针对「替作者做了本该他拍板的选择」；纯执行顺序不在其列。补记 workload 实况：
+  G1/G2 项（scope↔rerank 对账、大纲四字段、REPORT_STEP 非 skip 派发、接缝语义）已落；G3 追认即本轮 D-125…D-135；
+  G4 派发真实性门由并发线程进行中，`review-cost.py` 按 D-134 保持可选。本行只用于避免将来误把该段 provisional 当作待追认项。
