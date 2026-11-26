@@ -652,3 +652,11 @@
 - 裁决：以教科书深度重写（483 行、含代码细读/字段来源/九动作表/逐条反例），全部文档门 rc=0；将 veto finding 置 closed，理由为「打回事项已按判决修复」，但**不视为作者签收**——G2 仍需作者重读登记 `author-read PASS`。
 - 依据：作者授予本轮 me-agent 代裁；`me.md` 允许局部可逆处置；不触碰教学方向新增。
 - 追认状态：provisional，明早作者追认；若重读仍不满意，直接再 VETO 即可重开。
+
+### 锚点格式与深度目标裁决（2026-11-26，provisional）
+
+- 事项一（锚点格式）：作者指出正文锚点应为 `[file:symbol](path)`，而非反引号 `path:symbol`；依据在 `_archive-v3/review-rules/review-chapter-contract.md:123`。裁决：**采纳该格式**——它是机制性约定，不与任何 dialog 原话冲突；写入现行规则与各 brief；`anchor-resolve.sh` 已能解析该格式（实测归档旧稿 anchors=93 resolved=93）。
+- 事项二（深度）：作者估计本节讲透需约 2000 行，并问 workflow 为何持续产出简略稿。裁决：**废弃归档中「Ch2/Ch4 目标 400–500 行、代码节选 2–5 行」的篇幅口径**（`review-chapter-contract.md:124,129`），因它与作者当前要求直接冲突；改为以「讲透主线」为目标，篇幅由内容决定，不设上限。
+- 依据：真值序 dialog（作者本轮指令）> 现行规则 > 归档；`me.md` 允许局部可逆的技术取舍，不触教学方向新增。
+- 回退动作：规则/brief 改动与文档锚点替换均可逆；文档旧稿在 git 历史可查。
+- 追认状态：provisional，明早作者追认。

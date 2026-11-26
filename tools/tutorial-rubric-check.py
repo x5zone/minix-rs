@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""tutorial-rubric-check.py — 教程质量 rubric 检测器（V3.12 / TR-0、TR-3..TR-6）
+"""tutorial-rubric-check.py — Workflow v4 教程 rubric（TR-0/4/5/6）
 
-规则源：`prompt/review-rules/review-tutorial-rubric.md`。
-V3.12 起不再用标题关键词强迫章首出现「学习目标 / 前置概念」小节：
-TR-1 学习目标与 TR-2 前置知识由 structure.md §11 复述测试与 G18 冷读判定。
-本工具做**存在性与形状**检查（问题入口、示例含代码块、小结条数、术语表）；
-「前置概念是否真的在更早章节」「失败对照是否真的指出后果」仍需面板/人判定。
+规则源：`prompt/review-rules/` 的 L1 文档包（P3 落）；依据 R-18/R-29 与 plan §2.11.1。
 
 判据（每个 `## ` 章；`参见/附录/索引/参考文献` 与 <20 行章豁免）：
-  TR-0 问题入口  章内第一个非空内容必须是散文段落（非列表/表格/围栏代码），实义字符 ≥20
-  TR-3 最小示例  标题含 示例|最小|可运行|动手，且该节含围栏代码块或编号步骤
-  TR-4 失败对照  标题含 如果|失败|反例|错误做法|常见错误
-  TR-5 小结      标题含 小结|总结|本章要点|要点回顾，条目 1–5
-  TR-6 术语      篇内有 术语/名词表 章，或章内有 术语 小节
-概念密度（报告项）：每 100 行 `###` 数 > 8 → WARN。
+  TR-0 问题入口  章内第一个非空内容必须是散文段落（非列表/表格/围栏代码），实义字符 ≥20；
+                 位置在章标题之后、第一个 ### 之前。删掉旧「#### 问题入口」标签通路；两条负例：
+                 (a) 章首是目录复述（同一段出现 ≥3 个节号）；
+                 (b) 与上一章问题入口的最长公共子串 ≥20 字。
+  TR-3 最小示例  不在强制集（R-29 裁决二：从所有章节删除）。本工具不再要求。
+  TR-4 失败对照  只对 Ch3（设计决策章）强制；其他章不要求，也不因出现而判红。
+  TR-5 小结      WARN。Ch4 超过 1 条 bullet → WARN；Ch6 传统小结且无路由表 → WARN；
+                 其余章无小结 → WARN。
+  TR-6 术语      WARN。行内首次定义为主（`**词**：...`），文档级 `## 术语索引` 可选；
+                 无行内定义且无索引 → 文档级 WARN；章末术语表 → WARN（不是主形态）。
+不因篇幅长或小节多判红/判 WARN：深度与篇幅由 brief 判，门只查结构形状。。
 
 用法：
   python3 tools/tutorial-rubric-check.py <doc>
@@ -31,18 +32,17 @@ CHAPTER_RE = re.compile(r"^##\s+(.+)$", re.MULTILINE)
 SUB_RE = re.compile(r"^#{3,4}\s+(.+)$", re.MULTILINE)
 SKIP_TITLE = re.compile(r"参见|附录|索引|参考文献|后记|致谢")
 PATTERNS = {
-    "TR-3": re.compile(r"示例|最小|可运行|动手"),
-    "TR-4": re.compile(r"如果|失败|反例|错误做法|常见错误"),
+    "TR-4": re.compile(r"如果|失败|反例|错误做法|常见错误|反向|反推|否则|会坏|出错"),
     "TR-5": re.compile(r"小结|总结|本章要点|要点回顾"),
     "TR-6": re.compile(r"术语|名词表"),
 }
-NEED = ("TR-3", "TR-4", "TR-5")
 BAD_OPENERS = ("-", "*", "+", "|", "```", "~~~")
 PLACEHOLDER = re.compile(r"^\s*[（(]\s*空\s*[）)]\s*$")
-
-
 FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 FENCE_CLOSE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*$")
+TERM_INLINE_RE = re.compile(r"\*\*[^*\n]{2,24}\*\*\s*[：:—-]")
+SECTION_REF_RE = re.compile(r"(?<!\d)(\d+\.\d+)(?!\d)|第[一二三四五六七八九十]+节")
+DOC_INDEX_RE = re.compile(r"术语索引")
 
 
 def split_chapters(text: str) -> list[tuple[str, str]]:
@@ -56,7 +56,8 @@ def split_chapters(text: str) -> list[tuple[str, str]]:
         if ch is None:
             m = FENCE_OPEN_RE.match(line)
             if m:
-                ch = m.group(1)[0]; ln = len(m.group(1))
+                ch = m.group(1)[0]
+                ln = len(m.group(1))
             elif re.match(r"^##\s+", line):
                 marks.append((off, line[2:].strip()))
         else:
@@ -82,59 +83,104 @@ def subsection_bodies(chapter: str) -> list[tuple[str, str]]:
     return out
 
 
-N0_RE = re.compile(r"^###\s+(\d+)\.0\b", re.MULTILINE)
-H3_RE = re.compile(r"^###\s+", re.MULTILINE)
-H4_RE = re.compile(r"^####\s+(.+)$", re.MULTILINE)
-TERM_RE = re.compile(r"术语|名词表")
-SUMMARY_RE = re.compile(r"小结|总结|本章要点|要点回顾")
-N0_ALLOWED = ("问题入口", "前置概念")
+def _meaningful_len(text: str) -> int:
+    lines = [ln for ln in text.splitlines() if not PLACEHOLDER.match(ln)]
+    return len(re.sub(r"\s+", "", "\n".join(lines)))
 
 
-def _n0_body(chapter: str) -> tuple[int, int] | None:
-    m = N0_RE.search(chapter)
-    if not m:
-        return None
-    start = m.end()
-    nxt = H3_RE.search(chapter, start)
-    return start, (nxt.start() if nxt else len(chapter))
+def _opening(body: str) -> str:
+    """章首第一个非空内容；属于列表/表格/代码/任何标题（含 ####）或直接进子节则返回空串。"""
+    lines = body.splitlines()
+    first_sub = next((i for i, ln in enumerate(lines) if re.match(r"^#{3,4}\s+", ln)), len(lines))
+    first = next((i for i in range(first_sub) if lines[i].strip()), None)
+    if first is None:
+        return ""
+    if lines[first].strip().startswith(BAD_OPENERS) or lines[first].strip().startswith("#"):
+        return ""
+    chunk = "\n".join(ln for ln in lines[first:first_sub] if ln.strip())
+    chunk = re.sub(r"^\s*>\s?", "", chunk, flags=re.MULTILINE)
+    return chunk.strip()
 
 
-def n0_errors(chapter: str) -> list[str]:
-    """规则一：N.0 只保留问题入口与前置概念两个子节，术语不得在其中。"""
-    span = _n0_body(chapter)
-    if span is None:
-        return []
-    start, end = span
-    subs = [m.group(1).strip() for m in H4_RE.finditer(chapter, start, end)]
-    errs: list[str] = []
-    if len(subs) > 2:
-        errs.append(f"N.0 有 {len(subs)} 个子节（要求 ≤2）")
-    allowed = [s for s in subs if any(k in s for k in N0_ALLOWED)]
-    if len(allowed) != len(subs):
-        extra = [s for s in subs if s not in allowed]
-        errs.append("N.0 含非入门子节：" + "、".join(extra))
-    if any(TERM_RE.search(s) for s in subs):
-        errs.append("N.0 内含术语小节（应移到章末或行内）")
-    return errs
+def _tr0_error(opening: str) -> str | None:
+    if not opening:
+        return "TR-0（章首没有问题入口段落；不再接受 #### 问题入口 标签通路）"
+    if _meaningful_len(opening) < 20:
+        return "TR-0（问题入口不足 20 实义字符）"
+    if len(set(SECTION_REF_RE.findall(opening))) >= 3:
+        return "TR-0（章首是目录复述：单段出现 ≥3 个节号）"
+    return None
 
 
-def placement_errors(chapter: str) -> list[str]:
-    """规则一：小结在章末（术语可紧随），术语不在 N.0 内。"""
-    errs: list[str] = []
-    marks = [(m.start(), m.group(1).strip()) for m in H4_RE.finditer(chapter)]
-    sum_pos = [p for p, t in marks if SUMMARY_RE.search(t)]
-    term_pos = [p for p, t in marks if TERM_RE.search(t)]
-    if sum_pos:
-        last_sum = max(sum_pos)
-        after = [t for p, t in marks if p > last_sum and not TERM_RE.search(t)]
-        if after:
-            errs.append("小结之后仍有非术语小节：" + "、".join(after[:3]))
-    span = _n0_body(chapter)
-    if span is not None and term_pos:
-        start, end = span
-        if any(start <= p < end for p in term_pos):
-            errs.append("术语小节位于 N.0 内")
-    return errs
+def _lcs_len(a: str, b: str) -> int:
+    """最长公共子串长度；输入截断到 1500 字，避免长段 O(n*m) 爆。"""
+    a = re.sub(r"\s+", "", a)[:1500]
+    b = re.sub(r"\s+", "", b)[:1500]
+    if not a or not b:
+        return 0
+    prev = [0] * (len(b) + 1)
+    best = 0
+    for ca in a:
+        cur = [0] * (len(b) + 1)
+        for j, cb in enumerate(b, 1):
+            if ca == cb:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def _chapter_no(title: str, fallback: int) -> int:
+    m = re.match(r"^(\d+)", title.strip())
+    return int(m.group(1)) if m else fallback
+
+
+def check_chapter(title: str, body: str, chapter_no: int,
+                  duplicate_opening: bool) -> tuple[list[str], list[str]]:
+    missing: list[str] = []
+    warns: list[str] = []
+    opening = _opening(body)
+    tr0 = _tr0_error(opening)
+    if tr0:
+        missing.append(tr0)
+    if duplicate_opening:
+        missing.append("TR-0（与上一章问题入口重复 ≥20 字）")
+
+    subs = subsection_bodies(body)
+    have: dict[str, tuple[str, str] | None] = {k: None for k in PATTERNS}
+    for k, pat in PATTERNS.items():
+        for st, sb in subs:
+            if pat.search(st):
+                have[k] = (st, sb)
+                break
+
+    # TR-4：只对 Ch3 强制
+    if chapter_no == 3:
+        if have["TR-4"] is None:
+            missing.append("TR-4（Ch3 必须有失败对照）")
+        elif _meaningful_len(have["TR-4"][1]) < 20:
+            missing.append("TR-4（失败对照正文不足 20 字或只有占位）")
+
+    # TR-5：WARN，逐章判形态
+    if have["TR-5"] is None:
+        warns.append("TR-5（本章无小结；逐章判定）")
+    else:
+        items = [
+            ln for ln in have["TR-5"][1].splitlines()
+            if re.match(r"^\s*(?:[-*]|\d+[.)])\s+\S", ln)
+        ]
+        if chapter_no == 4 and len(items) > 1:
+            warns.append(f"TR-5（Ch4 小结有 {len(items)} 条 bullet；应收成一句）")
+        if chapter_no == 6 and len(items) > 3 and "|" not in have["TR-5"][1]:
+            warns.append(f"TR-5（Ch6 小结有 {len(items)} 条 bullet 且无路由表）")
+
+    # TR-6：WARN；行内定义为主
+    if not TERM_INLINE_RE.search(body) and have["TR-6"] is not None:
+        warns.append("TR-6（章末术语表不是主形态；应用行内首次定义）")
+    # 文档级无行内定义且无术语索引的 WARN 在 run() 统一打印
+
+    return missing, warns
 
 
 def long_paragraph_warnings(chapter: str) -> list[str]:
@@ -152,7 +198,8 @@ def long_paragraph_warnings(chapter: str) -> list[str]:
         if not stripped:
             if block:
                 text = "".join(block)
-                if not re.match(r"^(?:[-*+]|\d+[.)]|\||<|>)", text) and _meaningful_len(text) > 500:
+                if (not re.match(r"^(?:[-*+]|\d+[.)]|\||<|>)", text)
+                        and _meaningful_len(text) > 500):
                     warns.append(text[:36] + "…")
                 block = []
             continue
@@ -164,181 +211,191 @@ def long_paragraph_warnings(chapter: str) -> list[str]:
     return warns
 
 
-def _meaningful_len(text: str) -> int:
-    lines = [ln for ln in text.splitlines() if not PLACEHOLDER.match(ln)]
-    return len(re.sub(r"\s+", "", "\n".join(lines)))
-
-
-def _tr0_error(body: str) -> str | None:
-    """章内第一个非空内容必须是自然语言段落，或 N.0 的“问题入口”子节。"""
-    lines = body.splitlines()
-    first_sub = next((i for i, ln in enumerate(lines) if re.match(r"^###\s+", ln)), len(lines))
-    first = next((i for i in range(first_sub) if lines[i].strip()), None)
-    if first is None:
-        # N.0 结构：章首直接进入 ### N.0，问题入口以 #### 问题入口 承载。
-        m = re.search(r"^####\s+问题入口\s*$(.*?)(?=^####\s|^###\s|\Z)",
-                      body, re.MULTILINE | re.DOTALL)
-        if m and _meaningful_len(m.group(1)) >= 20:
-            return None
-        return "TR-0（章首没有问题入口段落）"
-    opener = lines[first].strip()
-    if opener.startswith(BAD_OPENERS):
-        return "TR-0（章首以清单/表格/代码开场，未先说明问题）"
-    chunk = "\n".join(ln for ln in lines[first:first_sub] if ln.strip())
-    chunk = re.sub(r"^\s*>\s?", "", chunk, flags=re.MULTILINE)
-    if _meaningful_len(chunk) < 20:
-        return "TR-0（问题入口不足 20 实义字符）"
-    return None
-
-
-def check_chapter(title: str, body: str, has_glossary: bool) -> list[str]:
-    missing: list[str] = []
-    tr0 = _tr0_error(body)
-    if tr0:
-        missing.append(tr0)
-    missing.extend(n0_errors(body))
-    missing.extend(placement_errors(body))
-    subs = subsection_bodies(body)
-    have: dict[str, tuple[str, str] | None] = {k: None for k in PATTERNS}
-    for k, pat in PATTERNS.items():
-        for st, sb in subs:
-            if pat.search(st):
-                have[k] = (st, sb)
-                break
-    for k in NEED:
-        if have[k] is None:
-            missing.append(f"{k}（关键词 {PATTERNS[k].pattern.split('|')[0]}…）")
-        elif k == "TR-4" and _meaningful_len(have[k][1]) < 20:
-            missing.append(f"{k}（正文不足 20 字或只有占位）")
-    # TR-3：示例节必须含围栏代码块或编号步骤
-    if have["TR-3"] is not None:
-        sb = have["TR-3"][1]
-        if "```" not in sb and not re.search(r"^\s*(?:\d+[.)]|[-*]\s+\d+)", sb, re.MULTILINE):
-            missing.append("TR-3（示例节无代码块/编号步骤）")
-    # TR-5：小结条目 1–5，且每条有内容
-    if have["TR-5"] is not None:
-        items = [
-            ln for ln in have["TR-5"][1].splitlines()
-            if re.match(r"^\s*(?:[-*]|\d+[.)])\s+\S", ln)
-        ]
-        if not (1 <= len(items) <= 5):
-            missing.append(f"TR-5（小结条目 {len(items)}，要求 1–5 且有内容）")
-    # TR-6：篇末术语表或章内术语小节，且正文非空
-    if not has_glossary and have["TR-6"] is None:
-        missing.append("TR-6（无篇末术语表，也无章内术语小节）")
-    elif have["TR-6"] is not None and _meaningful_len(have["TR-6"][1]) < 20:
-        missing.append("TR-6（术语节正文不足 20 字）")
-    return missing
-
-
 def run(doc: Path, report_only: bool) -> int:
     text = doc.read_text(encoding="utf-8")
     chapters = split_chapters(text)
-    has_glossary = any(re.search(r"术语|名词表", t) for t, _ in chapters) or any(
-        re.search(r"术语|名词表", st)
-        for _, body in chapters
-        for st, _ in subsection_bodies(body)
-    )
-    failures = 0
-    checked = 0
+    checked: list[tuple[str, str, int]] = []
     short = 0
     for title, body in chapters:
         if SKIP_TITLE.search(title):
             continue
-        if len(body.splitlines()) < 20:
-            short += 1
-            print(f"[WARN] {title}: 整章不足 20 行，跳过 rubric 判定")
-            continue
-        checked += 1
-        missing = check_chapter(title, body, has_glossary)
+        checked.append((title, body, _chapter_no(title, len(checked) + 1)))
+
+    openings = [_opening(body) for _, body, _ in checked]
+    duplicate = [False] * len(checked)
+    for i in range(1, len(checked)):
+        if openings[i - 1] and openings[i] and _lcs_len(openings[i - 1], openings[i]) >= 20:
+            duplicate[i] = True
+
+    failures = 0
+    warn_count = 0
+    doc_has_inline_term = any(TERM_INLINE_RE.search(body) for _, body, _ in checked)
+    doc_has_index = any(DOC_INDEX_RE.search(t) for t, _ in chapters)
+    for i, (title, body, chapter_no) in enumerate(checked):
+        missing, warns = check_chapter(title, body, chapter_no, duplicate[i])
         nlines = len(body.splitlines())
-        density = len(re.findall(r"^###\s+", body, re.MULTILINE)) / max(1, nlines) * 100
-        if nlines >= 100 and density > 8:
-            print(f"[WARN] {title}: 概念密度 {density:.1f} 个三级小节/100 行（>8）")
-        for snippet in long_paragraph_warnings(body):
-            print(f"[WARN] {title}: 单段超过 500 实义字符（{snippet}）")
+        # 篇幅/小节密度不再判 WARN：作者要求讲透，深度由 brief 与人工审阅判。
+        pass
+        for w in warns:
+            print(f"[WARN] {title}: {w}")
+            warn_count += 1
         if missing:
             failures += 1
             print(f"[FAIL] {title}: 缺 " + "；".join(missing))
-    print(f"tutorial-rubric-check: 检查 {checked} 章，{failures} 章缺项"
+    if not doc_has_inline_term and not doc_has_index:
+        print(f"[WARN] {doc.name}: TR-6（全文无行内术语定义，也无 ## 术语索引；WARN）")
+        warn_count += 1
+    print(f"tutorial-rubric-check: 检查 {len(checked)} 章，{failures} 章缺项，"
+          f"{warn_count} 条 WARN"
           + (f"，{short} 章因过短跳过" if short else "") + f"（{doc}）")
     if report_only:
         return 0
-    if checked == 0:
-        print("tutorial-rubric-check: 没有可判定章（全部 <20 行或均被跳过）", file=sys.stderr)
+    if not checked:
+        print("tutorial-rubric-check: 没有可判定章（均被跳过）", file=sys.stderr)
         return 2
     return 1 if failures else 0
+
+
+def _filler(sentence: str, n: int = 22) -> str:
+    return "\n".join([sentence] * n)
 
 
 def self_test() -> int:
     import tempfile
 
-    good = """# 好教程
+    good = f"""# 好教程
 
-## 1. 起步
+## 1. 概述
 
-读者第一次打开机器时，最先遇到的问题是 CPU 还在实地址模式，而内核代码按高地址链接。
-本章先把这个问题讲清楚，再决定第一条跳转指令应该放在哪里。
+{_filler("内核接手时先要看清引导器留下的数据，再决定哪些必须带走。")}
+读者从这里建立本篇的问题模型。
 
-### 最小示例
+## 2. C 实现
 
-```rust
-fn main() { boot(); }
-```
+{_filler("Minix3 的 C 路径把同一件事拆成引导器声明、内核复制、内存账三步。")}
 
-### 如果先开分页会怎样
+## 3. 设计决策
 
-会取指故障，因为页表还没建。所以这里先建根。
-
-### 小结
-
-- 先建根再开页
-
-### 术语
-
-- **根表**：顶层页表，页表树的起点；内核通过它把虚拟地址翻译成物理地址。
-
-## 2. 下一章
-
-上一章只建了根表，还没有回答内核入口应该使用哪个栈。本章沿着这个缺口继续往下走。
-
-### 最小示例
-
-```asm
-jmp entry
-```
-
+{_filler("Rust 侧重新设计接收方的边界，先固定所有权，再决定两条入口路径。")}
 ### 失败对照
 
-如果先清栈再保存返回地址，跳转后就找不到返回路径，所以先保存寄存器再跳转。
+如果不先把接收侧的所有权固定下来，两条路径会各自保留一份视图，交接完成后无法判断哪份是权威来源。
 
+## 4. 实现
+
+{_filler("实现按准备、退出固件服务、交接三段排列，接收侧最终都汇入同一个结构。")}
 ### 小结
 
-- 先保存再跳
+本章把设计落到两条入口路径与六个落地区，执行序见 §4.2.1。
 """
-    bad = (
-        "# 坏教程\n\n## 1. 只有术语清单\n\n"
-        "- DirectMapLayout\n- plan_dm_policy\n- LiveBootstrap\n- source 4\n\n"
-        + "这里讲了很多机制，但没有目标、没有示例、没有小结。\n" * 25
-        + "\n## 2. 有示例但无问题入口\n\n### 示例\n\n```rust\nfn x() {}\n```\n"
-        + "补充叙述。\n" * 25
-    )
+    no_components = good.replace("## 4. 实现", "## 4. 实现").replace(
+        "### 小结\n\n本章把设计落到两条入口路径与六个落地区，执行序见 §4.2.1。", "")
+    bad_opening = f"""# 坏开场
+
+## 1. 概述
+
+- 第一条
+- 第二条
+{_filler("后面补了很多说明文字，但章首仍然是清单。")}
+
+## 3. 设计决策
+
+{_filler("设计章第一段先说清楚问题，再给取舍。")}
+### 失败对照
+
+如果不先固定所有权，两条路径会各自保留一份视图，交接后无法判断哪份权威。
+"""
+    bad_dir = f"""# 目录复述
+
+## 1. 概述
+
+本章回答三个问题：6.1 讲失败模式，6.2 是诊断信号，6.3 列可复制命令。
+{_filler("后面补了很多说明文字，但章首仍然是目录复述。")}
+
+## 3. 设计决策
+
+{_filler("设计章第一段先说清楚问题，再给取舍。")}
+### 失败对照
+
+如果不先固定所有权，两条路径会各自保留一份视图，交接后无法判断哪份权威。
+"""
+    bad_ch3 = f"""# 缺失败对照
+
+## 1. 概述
+
+{_filler("内核接手时先要看清引导器留下的数据，再决定哪些必须带走。")}
+
+## 3. 设计决策
+
+{_filler("设计章第一段先说清楚问题，再给取舍，但没有失败对照。")}
+"""
+    dup = "内核接手时只有引导器留下的数据，哪些必须带走，哪些可以留在原地。"
+    bad_dup = f"""# 跨章重复
+
+## 1. 概述
+
+{dup}
+{_filler("第一章程首的其余说明文字，保持足够长度。")}
+
+## 2. C 实现
+
+{dup}
+{_filler("第二章重复了同一句问题入口，长度足够触发重复判定。")}
+
+## 3. 设计决策
+
+{_filler("设计章第一段先说清楚问题，再给取舍。")}
+### 失败对照
+
+如果不先固定所有权，两条路径会各自保留一份视图，交接后无法判断哪份权威。
+"""
+    bad_tag = f"""# 标签通路
+
+## 1. 概述
+
+#### 问题入口
+
+读者第一次读到这里，但章首是标签而不是散文段落。
+{_filler("后面补了一些说明文字。")}
+
+## 3. 设计决策
+
+{_filler("设计章第一段先说清楚问题，再给取舍。")}
+### 失败对照
+
+如果不先固定所有权，两条路径会各自保留一份视图，交接后无法判断哪份权威。
+"""
+
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        (root / "good.md").write_text(good, encoding="utf-8")
-        (root / "bad.md").write_text(bad, encoding="utf-8")
+        fixtures = {
+            "good.md": good,
+            "no_components.md": no_components,
+            "bad_opening.md": bad_opening,
+            "bad_dir.md": bad_dir,
+            "bad_ch3.md": bad_ch3,
+            "bad_dup.md": bad_dup,
+            "bad_tag.md": bad_tag,
+        }
+        for name, text in fixtures.items():
+            (root / name).write_text(text, encoding="utf-8")
         if run(root / "good.md", False) != 0:
             print("self-test FAIL: 合规文档被判红")
             return 1
-        if run(root / "bad.md", False) == 0:
-            print("self-test FAIL: 缺项文档未被拦截")
+        if run(root / "no_components.md", False) != 0:
+            print("self-test FAIL: 无最小示例/小结/术语的文档被判红（TR-3/5/6 已移出强制集）")
             return 1
-    print("self-test PASS: 问题入口/示例/对照/小结齐备通过；清单开场与缺项被拦截")
+        for name in ("bad_opening.md", "bad_dir.md", "bad_ch3.md", "bad_dup.md", "bad_tag.md"):
+            if run(root / name, False) == 0:
+                print(f"self-test FAIL: {name} 未被拦截")
+                return 1
+    print("self-test PASS: 问题入口/Ch3 失败对照/跨章重复按新口径判定；"
+          "最小示例/小结/术语不再强制")
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="教程质量 rubric 检测器（V3.12）")
+    ap = argparse.ArgumentParser(description="Workflow v4 教程 rubric 检测器")
     ap.add_argument("doc", nargs="?")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--self-test", action="store_true")
