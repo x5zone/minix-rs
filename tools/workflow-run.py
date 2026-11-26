@@ -189,14 +189,30 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         ids = set(re.findall(r"\bD-\d{3,}\b", blob))
         known = {r.get("decision_id", "") for r in table_rows(db, "decision")}
         return bool(ids & known)
-    # 正向质量代理量（Step 5/6）：证据必须是新产物里的真实标签/计数行，
-    # 不接受自报数字或任意文本。判据与 code-quality-ratchet.py 的计数口径一致。
+    # 正向质量代理量（Step 5/6）：证据必须落到真实文件/结构化表，
+    # 不接受「一段自报文本含关键字」就放行。
     if proxy == "contract_delta":
-        return ("@semantic:" in blob and "@owner:" in blob and "@test:" in blob)
+        tags = ("@semantic:", "@c-anchor:", "@owner:", "@failure:", "@test:")
+        for m in CE_PATH_RE.finditer(blob):
+            raw = m.group(1)
+            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+            if p.is_file():
+                text = p.read_text(encoding="utf-8", errors="replace")
+                if all(t in text for t in tags):
+                    return True
+        return False
     if proxy == "test_delta":
-        return bool(re.search(r"TEST-DELTA:\s*[1-9]", blob))
+        if not re.search(r"TEST-DELTA:\s*[1-9]", blob):
+            return False
+        for m in CE_PATH_RE.finditer(blob):
+            raw = m.group(1)
+            p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+            if p.is_file() and "#[test]" in p.read_text(encoding="utf-8", errors="replace"):
+                return True
+        return False
     if proxy == "subtraction_adopted":
-        return ("SUBTRACTION-TABLE" in blob and "采纳" in blob)
+        return bool(re.search(r"^##\s+SUBTRACTION-TABLE\b", blob, re.M)
+                    and re.search(r"^\|[^|\n]+\|.*采纳", blob, re.M))
     return False
 
 
@@ -714,6 +730,11 @@ def cmd_start(args) -> int:
         print("⛔ start 需要 --expected-new-info（事前声明）", file=sys.stderr)
         return 2
     proxies = [p for p in (args.new_info_proxy or []) if p]
+    quality_proxies = ("contract_delta", "test_delta", "subtraction_adopted")
+    if step not in (5, 6) and any(p in quality_proxies for p in proxies):
+        print("⛔ contract_delta/test_delta/subtraction_adopted 只可用于 Step 5/6",
+              file=sys.stderr)
+        return 2
     if not proxies:
         print("⛔ start 需要至少一条 --new-info-proxy（root_cause/path_symbol/overturned_decision）",
               file=sys.stderr)
@@ -907,8 +928,7 @@ def cmd_complete(args) -> int:
                 and f.get("severity") == "P0"):
             print(f"⛔ 仍有 open P0：{f.get('finding_id')}；不得冻结", file=sys.stderr)
             return 1
-        if (f.get("doc_id") == doc_id and safe_int(f.get("step")) == step
-                and f.get("status") == "open"):
+        if (f.get("doc_id") == doc_id and f.get("status") == "open"):
             print(f"⛔ 仍有 open finding（全严重级，含 P1/P2）：{f.get('finding_id')}；"
                   "不得冻结（代码 todo 不许挂账）", file=sys.stderr)
             return 1

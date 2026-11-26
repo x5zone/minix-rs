@@ -34,6 +34,7 @@ import argparse
 import csv
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -95,25 +96,27 @@ def doc_files(doc_id: str, db: Path, source: str, freeze: str | None) -> list[Pa
     return sorted(out)
 
 
-def _strip_literals(line: str) -> str:
-    """去掉字符串/字符字面量与 // 之后的注释，只保留结构字符。"""
+def _strip_literals(line: str, in_block: bool = False) -> tuple[str, bool]:
+    """只剔除**成对**的字符串/字符字面量与注释；`'static`/`'_` 是生命周期，不是字符字面量。
+
+    返回 (结构字符, 是否仍处于块注释中)，使跨行 /* */ 不会把其中的 { } 算进函数体。
+    """
+    s = re.sub(r"'(?:\\.|[^'\\\n])'", " ", line)   # 成对的字符字面量
+    s = re.sub(r'"(?:\\.|[^"\\\n])*"', " ", s)      # 成对的字符串
+    s = re.sub(r"r#*\".*?\"#*", " ", s)             # 原始字符串
     out: list[str] = []
-    i, n = 0, len(line)
-    quote: str | None = None
-    while i < n:
-        c = line[i]
-        if quote:
-            if c == "\\":
-                out.append(" "); i += 2; continue
-            if c == quote:
-                quote = None
-            out.append(" "); i += 1; continue
-        if c in ('"', "'"):
-            quote = c; out.append(" "); i += 1; continue
-        if c == "/" and i + 1 < n and line[i + 1] == "/":
+    for chunk in re.split(r"(/\*|\*/|//)", s):
+        if chunk == "//":
             break
-        out.append(c); i += 1
-    return "".join(out)
+        if chunk == "/*":
+            in_block = True; continue
+        if chunk == "*/":
+            in_block = False; continue
+        if in_block:
+            out.append(" " * len(chunk))
+        else:
+            out.append(chunk)
+    return "".join(out), in_block
 
 
 def _fn_lengths(lines: list[str]) -> list[int]:
@@ -124,8 +127,10 @@ def _fn_lengths(lines: list[str]) -> list[int]:
         depth = 0
         started = False
         end = idx
+        in_block = False
         for j in range(idx, len(lines)):
-            for ch in _strip_literals(lines[j]):
+            clean, in_block = _strip_literals(lines[j], in_block)
+            for ch in clean:
                 if ch == "{":
                     depth += 1; started = True
                 elif ch == "}":
@@ -153,7 +158,7 @@ def measure_file(path: Path) -> dict[str, float | int]:
         "unfinished": sum(1 for ln in lines if UNFINISHED_RE.search(ln)),
         "test_fns": sum(1 for ln in lines if TEST_RE.match(ln)),
         "assert_calls": len(ASSERT_RE.findall(raw)),
-        "doc_coverage_pct": 0.0,
+        "_pub_total": len(pubs),
         "contract_items": 0,
     }
     for idx, ln in enumerate(lines):
@@ -178,19 +183,24 @@ def measure_file(path: Path) -> dict[str, float | int]:
         blob = "\n".join(window)
         if all(tag in blob for tag in TAGS):
             contracted += 1
-    if pubs:
-        metrics["doc_coverage_pct"] = round(100.0 * documented / len(pubs), 1)
+    metrics["_doc_pub"] = documented
     metrics["contract_items"] = contracted
     return metrics
 
 
 def measure(files: list[Path]) -> dict[str, float | int]:
     out: dict[str, float | int] = {k: 0 for k in METRICS}
+    pub_total = 0
+    doc_pub = 0
     for p in files:
-        for k, v in measure_file(p).items():
-            out[k] += v
-    if files:
-        out["doc_coverage_pct"] = round(out["doc_coverage_pct"] / len(files), 1)
+        per = measure_file(p)
+        for k, v in per.items():
+            if k in out:
+                out[k] += v
+        pub_total += int(per.get("_pub_total", 0))
+        doc_pub += int(per.get("_doc_pub", 0))
+    # 覆盖率按 pub 项加权：无 pub 项的内部模块是中性文件，不得拉低分数。
+    out["doc_coverage_pct"] = round(100.0 * doc_pub / pub_total, 1) if pub_total else 100.0
     return out
 
 
@@ -214,11 +224,23 @@ def cmd_measure(doc_id: str, db: Path, source: str, freeze: str | None,
     return 0
 
 
+def author_sign_ok(sign: str) -> bool:
+    """署名必须是 git 作者；工作树不是 git 仓库时（自测临时目录）只要求非空。"""
+    if not sign.strip():
+        return False
+    if not (ROOT / ".git").exists():
+        return True
+    res = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
+                         capture_output=True, text=True)
+    return res.returncode == 0 and sign.strip() == res.stdout.strip()
+
+
 def cmd_check(doc_id: str, db: Path, source: str, freeze: str | None) -> int:
     files = doc_files(doc_id, db, source, freeze)
     if not files:
-        print("RATCHET: 无可审文件（doc_code_ref/freeze 为空）；不阻断")
-        return 0
+        print(f"⛔ doc_id={doc_id} source={source} 无可审文件；"
+              "代码步骤必须先 link-code / freeze-code，不得空集放行", file=sys.stderr)
+        return 1
     bp = baseline_path(doc_id, source)
     if not bp.is_file():
         print(f"⛔ 基线不存在：{bp}；先用 --update-baseline --author-sign 建立", file=sys.stderr)
@@ -243,14 +265,15 @@ def cmd_check(doc_id: str, db: Path, source: str, freeze: str | None) -> int:
 
 def cmd_update(doc_id: str, db: Path, source: str, freeze: str | None,
                author_sign: str) -> int:
-    if not author_sign.strip():
-        print("⛔ --update-baseline 必须带 --author-sign（禁止匿名重设基线）", file=sys.stderr)
+    if not author_sign_ok(author_sign):
+        print("⛔ --update-baseline 的 --author-sign 必须是 git 作者本人（禁止匿名或代签重设基线）",
+              file=sys.stderr)
         return 1
     files = doc_files(doc_id, db, source, freeze)
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     bp = baseline_path(doc_id, source)
     payload = {"doc_id": doc_id, "author_sign": author_sign.strip(),
-               "source": source, "files": [str(p) for p in files],
+               "source": source, "files": [str(p.relative_to(ROOT)) for p in files],
                "metrics": measure(files),
                "recipe": "code-quality-ratchet.py docstring"}
     bp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

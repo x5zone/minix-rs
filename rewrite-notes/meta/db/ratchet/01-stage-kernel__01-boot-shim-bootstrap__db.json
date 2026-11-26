@@ -3,9 +3,9 @@
   "author_sign": "xzhao",
   "source": "db",
   "files": [
-    "/home/xzhao/github/minix-rs/os/kernel/src/lib.rs",
-    "/home/xzhao/github/minix-rs/os/libs/minix-boot/src/boot_storage.rs",
-    "/home/xzhao/github/minix-rs/os/libs/minix-boot/src/kernel_info.rs"
+    "os/kernel/src/lib.rs",
+    "os/libs/minix-boot/src/boot_storage.rs",
+    "os/libs/minix-boot/src/kernel_info.rs"
   ],
   "metrics": {
     "pub_items": 127,
@@ -13,12 +13,12 @@
     "unsafe_blocks": 126,
     "safety_missing": 48,
     "safety_placeholder": 1,
-    "long_fn_100": 10,
-    "long_fn_60": 19,
+    "long_fn_100": 11,
+    "long_fn_60": 21,
     "unfinished": 0,
     "test_fns": 105,
     "assert_calls": 227,
-    "doc_coverage_pct": 76.1,
+    "doc_coverage_pct": 60.6,
     "contract_items": 0
   },
   "recipe": "code-quality-ratchet.py docstring"
