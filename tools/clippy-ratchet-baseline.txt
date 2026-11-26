@@ -3,10 +3,6 @@
 # clippy:    clippy 0.1.94 (e408947bfd 2026-03-25)
 # command:   cargo clippy --workspace   (in os, target=all-host, features=default)
 # package-set: workspace members
-# captured:  2026-11-26 @ 9e9c7c58c
+# captured:  2026-11-27 @ 33700c748
 # rerun:     bash tools/check-clippy-ratchet.sh
-364
-# note: provisional 2026-11-26, NOT ratified (D-138). 22 of the +23 are D01 doc_code_ref debt
-#       (os/kernel/src/lib.rs 21, minix-boot/src/kernel_info.rs 1) — registered as open P2
-#       D01-CLIPPY-001..022. Do NOT cite as "unrelated to D01" or as approved/fixed.
-#       Clear path: invalidate --code-path -> fix -> re-run step5/6 -> re-freeze -> lower baseline.
+225

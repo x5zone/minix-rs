@@ -44,7 +44,7 @@ impl<'a> TermEntry<'a> {
 
     /// True when the entry carries the flag `key` exactly.
     pub fn has_flag(&self, key: &str) -> bool {
-        self.capability_list().iter().any(|cap| *cap == key)
+        self.capability_list().contains(&key)
     }
 
     /// The number of capability `key` (`co#80` answers 80), or `None`.

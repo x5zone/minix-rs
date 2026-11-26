@@ -419,7 +419,7 @@ impl SprofCtl for SysSprofCtl {
     fn sprof(
         &mut self,
         action: i32,
-        mem_size: usize,
+        _mem_size: usize,
         freq: u32,
         intr_type: i32,
         ep: Endpoint,
@@ -507,7 +507,7 @@ pub fn do_getsysinfo(
     what: SysInfoWhat,
     size: usize,
     dst: VirBytes,
-    ctl: &dyn SysInfoCtl,
+    _ctl: &dyn SysInfoCtl,
     cpy: &mut dyn CopyToUser,
 ) -> Result<(), MiscError> {
     if !is_superuser(table, caller) {

@@ -247,7 +247,7 @@ impl core::ops::Deref for ValidatedKernelImage<'_> {
 /// and by unit tests. The returned value owns the parsed segment table and
 /// borrows the image bytes; call [`KernelImage::validate`] before loading.
 pub fn compute_kernel_layout(elf_data: &[u8]) -> Result<KernelImage<'_>, minix_elf::ElfError> {
-    let mut iter = minix_elf::segment_iter(elf_data)?;
+    let iter = minix_elf::segment_iter(elf_data)?;
     let entry_point = iter.ehdr().e_entry;
 
     let mut kern_phys_base = u64::MAX;
@@ -256,7 +256,7 @@ pub fn compute_kernel_layout(elf_data: &[u8]) -> Result<KernelImage<'_>, minix_e
     let mut found_load = false;
     let mut segments = Vec::new();
 
-    while let Some(seg_result) = iter.next() {
+    for seg_result in iter {
         // A malformed program header (truncated segment, unreadable phdr,
         // filesz > memsz) means the image cannot be trusted for a boot
         // layout: the load fails with the precise error instead of

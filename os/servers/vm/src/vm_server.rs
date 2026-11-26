@@ -1572,7 +1572,7 @@ impl VmServer {
         // correspondence: VM treats its own pages through map_pf as well (the
         // vmp in pagefaults.c is VM).
         if req.target == minix_types::Endpoint::VM {
-            let page_mask = crate::region::PAGE_SIZE as u64 - 1;
+            let page_mask = crate::region::PAGE_SIZE - 1;
             let mut va = req.start & !page_mask;
             let end = req.start.saturating_add(req.length);
             while va < end {
@@ -1605,7 +1605,7 @@ impl VmServer {
                         }
                     }
                 }
-                va += crate::region::PAGE_SIZE as u64;
+                va += crate::region::PAGE_SIZE;
             }
             return true;
         }
@@ -1642,7 +1642,7 @@ impl VmServer {
         // runs the same core handle_pagefault (the mapping must land in the
         // PTE, and accounting must agree with the hardware table).
         let (regions, pt) = proc.mem_parts_mut();
-        let page_mask = crate::region::PAGE_SIZE as u64 - 1;
+        let page_mask = crate::region::PAGE_SIZE - 1;
         let mut va = req.start & !page_mask;
         let end = req.start.saturating_add(req.length);
         while va < end {
@@ -1676,7 +1676,7 @@ impl VmServer {
             // Single-page step; the next find_mut re-checks the region
             // boundary (the same shape as C map_handle_memory's per-page
             // walk).
-            va += crate::region::PAGE_SIZE as u64;
+            va += crate::region::PAGE_SIZE;
         }
         true
     }
@@ -1745,7 +1745,7 @@ impl VmServer {
                 Ok(r) => r,
                 // [ARCH: A-14]: C panics (main.c:122-123); a
                 // user-space server must survive bad IPC — drop + audit.
-                Err(e) => {
+                Err(_e) => {
                     drop(guard);
                     self.ctx.dropped_messages = self.ctx.dropped_messages.saturating_add(1);
                     // The errno of a receive Err (up to four of them) tells
@@ -1984,7 +1984,7 @@ impl VmServer {
                     // as a full senda table does it degrade, per asynsend.c:76-79,
                     // to a count plus an audit line — never a panic (C likewise
                     // would not panic VM over a boot deadlock).
-                    if let Err(e) = self
+                    if let Err(_e) = self
                         .transport
                         .borrow_mut()
                         .asynsend(RS_PROC_NR, &minix_sef::sef_init_reply(minix_types::OK))
@@ -2005,7 +2005,7 @@ impl VmServer {
                     // Reply with the mapped errno first (async)
                     // so RS's catch_boot_init_ready fails visibly on the
                     // non-OK result (main.c:805-807) without blocking.
-                    if let Err(se) = self
+                    if let Err(_se) = self
                         .transport
                         .borrow_mut()
                         .asynsend(RS_PROC_NR, &minix_sef::sef_init_reply(e.to_errno()))
@@ -2325,7 +2325,7 @@ impl VmServer {
         // is map_phys.rs), not by matches!(param, Direct) — the default param
         // of an anonymous/file region is Direct{phys:0}, which would kill every
         // anonymous probe.
-        let is_direct_region = region.is_direct();
+        let _is_direct_region = region.is_direct();
         let service_outcome = crate::cow_exec_pf::handle_pagefault(
             proc_endpoint,
             region,
@@ -2374,8 +2374,8 @@ impl VmServer {
                     crate::cow_exec_pf::PagefaultAction::Handled
                         | crate::cow_exec_pf::PagefaultAction::MappedNewPage
                         | crate::cow_exec_pf::PagefaultAction::CowResolved
-                ) {
-                    if let Err(e) = self
+                )
+                    && let Err(e) = self
                         .ctx
                         .gateway
                         .borrow_mut()
@@ -2384,7 +2384,6 @@ impl VmServer {
                         let _ = &e;
                         audit_log!("[VM PF] clear_pagefault failed: {e:?}");
                     }
-                }
                 VmReply::Ok
             }
             Err(_e) => {

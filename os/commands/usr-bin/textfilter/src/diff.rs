@@ -377,7 +377,7 @@ fn isqrt(n: usize) -> usize {
         x += y;
         x /= 2;
         let d = x as isize - y as isize;
-        if d <= 1 && d >= -1 {
+        if (-1..=1).contains(&d) {
             break;
         }
     }

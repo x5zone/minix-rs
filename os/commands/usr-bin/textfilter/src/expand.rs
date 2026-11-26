@@ -99,9 +99,7 @@ pub fn expand(input: &str, stops: &[usize]) -> String {
                 }
             }
             b'\x08' => {
-                if column > 0 {
-                    column -= 1;
-                }
+                column = column.saturating_sub(1);
                 out.push(b'\x08');
             }
             b'\n' => {

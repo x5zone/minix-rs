@@ -126,7 +126,7 @@ fn run() -> ! {
             // C's lsuper prints right after the superblock is read
             // (fsck.c:577); here it prints after the static validation, with
             // the same field face.
-            support::emit(format!("{}", checker.list_super()).as_bytes());
+            support::emit(checker.list_super().to_string().as_bytes());
         }
         let options = FsckOptions {
             listing,

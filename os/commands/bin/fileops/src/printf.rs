@@ -331,11 +331,10 @@ fn scan_pass<'a, 'f>(
                 emit_padded_integer_prefixed(&digits[..length], false, prefix, flags, width, precision.is_none(), emit)?;
             }
             b'c' => {
-                if let Some(word) = state.fetch() {
-                    if let Some(&first) = word.as_bytes().first() {
+                if let Some(word) = state.fetch()
+                    && let Some(&first) = word.as_bytes().first() {
                         pad_emit(&[first], flags.contains('-'), width, emit)?;
                     }
-                }
             }
             b's' | b'b' => {
                 let Some(word) = state.fetch() else {
@@ -495,7 +494,7 @@ fn hex_tail(rest: &[u8]) -> usize {
     rest.iter()
         .skip(1)
         .take(2)
-        .filter(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
+        .filter(|b: &&u8| b.is_ascii_hexdigit())
         .count()
 }
 

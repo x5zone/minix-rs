@@ -133,7 +133,7 @@ pub extern "C" fn trampoline(signum: i32) {
 
 /// The trampoline address for [`SignalSpec`]-style installation.
 pub fn trampoline_address() -> usize {
-    trampoline as usize
+    trampoline as *const () as usize
 }
 
 #[cfg(test)]

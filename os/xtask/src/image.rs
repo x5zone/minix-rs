@@ -691,14 +691,13 @@ pub fn extract_atf_tc_names(src: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for line in src.lines() {
         let t = line.trim_start();
-        if let Some(rest) = t.strip_prefix("ATF_TC(") {
-            if let Some(end) = rest.find(')') {
+        if let Some(rest) = t.strip_prefix("ATF_TC(")
+            && let Some(end) = rest.find(')') {
                 let name = rest[..end].trim();
                 if !name.is_empty() && !names.iter().any(|n| n == name) {
                     names.push(name.to_string());
                 }
             }
-        }
     }
     names
 }

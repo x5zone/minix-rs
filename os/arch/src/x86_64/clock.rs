@@ -49,7 +49,7 @@ fn lapic_va_base() -> usize {
     // PD22S2H: carriers with a hand-rolled root (window never installed)
     // fall back to PA — the retained identity covers it in that context.
     if !crate::arch::device_window::x86_window_live() {
-        return 0xFEE0_0000 as usize;
+        return 0xFEE0_0000_usize;
     }
     // SAFETY: `rdmsr` reads this CPU's IA32_APIC_BASE — per-CPU validation
     // on the CPU about to touch the LAPIC MMIO.
@@ -105,7 +105,7 @@ impl ClockArch for X86_64ClockArch {
     /// frequency is measured, not assumed: a full ICR decay is timed
     /// against the TSC and the ratio yields ticks-per-millisecond (valid
     /// on QEMU and real hardware alike — no fixed-frequency guess).
-    fn init_local_timer(&mut self, period_ms: u32, tsc_per_ms: u64, _cpu_id: u32) -> u32 {
+    fn init_local_timer(&mut self, _period_ms: u32, tsc_per_ms: u64, _cpu_id: u32) -> u32 {
         // PD-22 step 2: the LAPIC MMIO goes through the kernel device
         // window; this is each AP's first LAPIC access, so the per-CPU
         // check-and-reject runs here (IA32_APIC_BASE is per-CPU — a
@@ -130,7 +130,7 @@ impl ClockArch for X86_64ClockArch {
             let _ = ccr;
             let tsc_delta = (self.read_ticks() - tsc0).max(1);
             let lapic_per_tsc = ((CALIBRATION_PROBE_ICR as u64) << 16) / tsc_delta; // fixed-point <<16
-            let icr_1ms = ((lapic_per_tsc * u64::from(tsc_per_ms)) >> 16)
+            let icr_1ms = ((lapic_per_tsc * tsc_per_ms) >> 16)
                 .clamp(16, u32::MAX as u64) as u32;
             core::ptr::write_volatile(lapic.add(LAPIC_TIMER_ICR_OFF), icr_1ms);
 
@@ -168,7 +168,7 @@ impl ClockArch for X86_64ClockArch {
         }
     }
     fn new(desc: &dyn minix_platform::TimerDesc) -> Self {
-        let pit = desc.as_any()
+        let _pit = desc.as_any()
             .downcast_ref::<PitDesc>()
             .expect("X86_64ClockArch::new: expected PitDesc");
         Self {

@@ -50,7 +50,7 @@ pub use platform::{
 /// silently would mean trusting a shape the firmware contract forbids, so the
 /// DTB-pointer boot paths refuse it before the first read.
 pub const fn dtb_blob_aligned(addr: u64) -> bool {
-    addr % 8 == 0
+    addr.is_multiple_of(8)
 }
 
 /// Upper bound this project accepts for a devicetree blob. The header's

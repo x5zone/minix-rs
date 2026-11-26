@@ -99,7 +99,7 @@ fn extend_upto_v(
     requested: VirBytes,
 ) -> Result<VirBytes, BrkError> {
     // C:1009 `offset = roundup(offset, VM_PAGE_SIZE)`.
-    let offset = VirBytes(requested.0.div_ceil(PAGE_SIZE as u64) * PAGE_SIZE as u64);
+    let offset = VirBytes(requested.0.div_ceil(PAGE_SIZE) * PAGE_SIZE);
 
     // C:1011-1014 `region_search(&avm, offset, AVL_LESS)` — the region with
     // the greatest vaddr **<= offset**, containment NOT required (C then
@@ -203,12 +203,12 @@ fn extend_upto_v(
 /// checks containment and `search(SearchType::Less)` is a strict `<` —
 /// neither matches the C `<=` predecessor reading, so the literal iter form
 /// lives here (single spot, pinned by the tests below).
-fn avl_less<'a>(regions: &'a RegionMap, key: u64) -> Option<&'a VirRegion> {
+fn avl_less(regions: &RegionMap, key: u64) -> Option<&VirRegion> {
     regions.iter().filter(|r| r.vaddr.0 <= key).max_by_key(|r| r.vaddr.0)
 }
 
 /// Mutating twin of [`avl_less`] (same resolution order, `&mut` lanes).
-fn avl_less_mut<'a>(regions: &'a mut RegionMap, key: u64) -> Option<&'a mut VirRegion> {
+fn avl_less_mut(regions: &mut RegionMap, key: u64) -> Option<&mut VirRegion> {
     regions.iter_mut().filter(|r| r.vaddr.0 <= key).max_by_key(|r| r.vaddr.0)
 }
 

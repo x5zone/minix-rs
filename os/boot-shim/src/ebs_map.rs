@@ -416,6 +416,12 @@ pub struct MapStorage {
     snapshot_id: u64,
 }
 
+impl Default for MapStorage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MapStorage {
     pub const fn new() -> Self {
         Self {

@@ -777,10 +777,7 @@ impl Jot {
     /// Assembles a run: derivation + format resolution. `seed` is the
     /// `-r` seed (the `step` operand); ignored when not randomizing.
     pub fn new(mut options: JotOptions, seed: u64) -> Result<Jot, JotError> {
-        let prec_inferred = match options.prec {
-            None => 0,
-            Some(p) => p,
-        };
+        let prec_inferred = options.prec.unwrap_or_default();
         let _ = prec_inferred;
         derive(&mut options)?;
         let prec = options.prec.unwrap_or(0);

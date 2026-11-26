@@ -176,7 +176,7 @@ impl<A: BootArch> DirectMapLayout<A> {
             || self.kernel_pa_capacity != <A::DirectMap as DirectMapArch>::KERNEL_DIRECT_MAP_SIZE
             || self.kernel_base.checked_add(self.kernel_pa_capacity) != Some(self.kernel_va_end)
             || self.kernel_va_end > <A::DirectMap as DirectMapArch>::KERNEL_DM_VA_END_LIMIT
-            || self.kernel_pa_capacity % base.bytes() != 0
+            || !self.kernel_pa_capacity.is_multiple_of(base.bytes())
             || A::Paging::validate_virtual_range(self.kernel_base, self.kernel_pa_capacity)
                 .is_err()
         {
@@ -186,7 +186,7 @@ impl<A: BootArch> DirectMapLayout<A> {
             || self.vm_pa_capacity != <A::DirectMap as DirectMapArch>::VM_DIRECT_MAP_SIZE
             || self.vm_va_end != <A::DirectMap as DirectMapArch>::VM_HEAP_BASE
             || self.vm_base.checked_add(self.vm_pa_capacity) != Some(self.vm_va_end)
-            || self.vm_pa_capacity % base.bytes() != 0
+            || !self.vm_pa_capacity.is_multiple_of(base.bytes())
             || A::Paging::validate_virtual_range(self.vm_base, self.vm_pa_capacity).is_err()
         {
             return Err(DmLayoutError::InvalidLayout);

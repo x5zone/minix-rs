@@ -25,10 +25,7 @@
 //! argument in RCX) — which converts PA→VA via the Direct Map.
 
 use crate::arch::ap_early_entry::{ApBootstrap, BOOT_MAGIC_SENT};
-use crate::DirectMapArch;
 use core::sync::atomic::{AtomicPtr, Ordering};
-use minix_types::PhysBytes;
-use crate::X86_64DirectMap;
 
 // ── AP tail gate ──
 //
@@ -306,7 +303,7 @@ pub unsafe fn fill_bootstrap(scratch_lin: u32, record: &ApBootstrap) {
 ///
 /// Must only be entered by the AP ladder (MMU on, identity root active,
 /// running on the per-AP kernel stack).
-pub unsafe extern "C" fn ap_early_entry(bootstrap_pa: usize) -> ! {
+pub unsafe extern "C" fn ap_early_entry(_bootstrap_pa: usize) -> ! {
     // Stage 0xA7 + record reads go through the IDENTITY map (VA = PA): the
     // AP runs on the adopted bootstrap root, which maps low RAM identity but
     // NOT the kernel DM window — the DM conversion here produced a #PF →

@@ -76,7 +76,7 @@ pub fn format_list_entry(entry: (u64, u8, u8), out: &mut String) {
     //[SD19-gate] String formatting can only fail on memory allocation; the
     // corresponding printf in C regular.c:98 does not branch on it either
     #[allow(clippy::let_underscore_must_use)]
-    let _ = write!(out, "{:6} {:3o} {:3o}\n", byte, left, right);
+    let _ = writeln!(out, "{:6} {:3o} {:3o}", byte, left, right);
 }
 
 /// The first-difference line `misc.c` `diffmsg` sends to standard output:

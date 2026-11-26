@@ -3208,6 +3208,7 @@ impl Default for MessRsUpdate {
 /// caller-space destination (`where`) with an expected byte `size`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub struct MessLsysGetsysinfo {
     /// C: `int what` — `SI_*` table selector.
     pub what: i32,
@@ -3219,17 +3220,6 @@ pub struct MessLsysGetsysinfo {
     _pad2: [u8; 32],
 }
 
-impl Default for MessLsysGetsysinfo {
-    fn default() -> Self {
-        Self {
-            what: 0,
-            _pad: [0; 4],
-            where_: 0,
-            size: 0,
-            _pad2: [0; 32],
-        }
-    }
-}
 
 /// Fault injection request — C: `mess_lsys_fi_ctl` — ipc.h:1048-1056
 /// (x86-64 layout: gid@0, size@8, subtype@16, padding to 56 bytes).

@@ -1040,7 +1040,7 @@ impl Paging for X86_64Paging {
                         // out-of-bounds PA (it coincidentally matched only when
                         // leaf_pa==0). Explicit parentheses pin the intended
                         // semantics: target PA = leaf base + i x 2 MiB.
-                        leaf_pa + ((i as u64) << PD_SHIFT) | leaf_bits,
+                        (leaf_pa + ((i as u64) << PD_SHIFT)) | leaf_bits,
                         0,
                         ch,
                     )
@@ -1075,7 +1075,7 @@ impl Paging for X86_64Paging {
                     write_pte_dm(
                         pt_phys.0 + (i as u64) * 8,
                         // Same as above: pin "leaf base + i x 4 KiB" with explicit parentheses.
-                        leaf_pa + ((i as u64) << 12) | leaf_bits,
+                        (leaf_pa + ((i as u64) << 12)) | leaf_bits,
                         0,
                         ch,
                     )
@@ -1247,7 +1247,7 @@ impl HugePages for X86_64Paging {
         if !Self::supports_huge_page(size) {
             return Err(PageTableError::NotSupported);
         }
-        if vaddr.0 % size.bytes() != 0 || paddr.0 % size.bytes() != 0 {
+        if !vaddr.0.is_multiple_of(size.bytes()) || !paddr.0.is_multiple_of(size.bytes()) {
             return Err(PageTableError::InvalidAddress);
         }
         let _va_end = vaddr
@@ -1345,11 +1345,7 @@ impl HugePages for X86_64Paging {
     fn supports_huge_page(size: PageSize) -> bool {
         if size == PageSize::GIB_1 {
             probe_1gb_page_support()
-        } else if size == PageSize::MIB_2 {
-            true
-        } else {
-            false
-        }
+        } else { size == PageSize::MIB_2 }
     }
 }
 

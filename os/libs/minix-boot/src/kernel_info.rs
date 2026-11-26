@@ -5,7 +5,7 @@
 
 use minix_types::{PhysBytes, ProcNr, VirBytes};
 
-use crate::memmap_source::{InputObjectId, RamAuthority, SourceRecord};
+use crate::memmap_source::{RamAuthority, SourceRecord};
 #[cfg(test)]
 use crate::memmap_source::SourceAuditError;
 use crate::boot_storage::BootReport;

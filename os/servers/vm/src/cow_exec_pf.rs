@@ -97,7 +97,7 @@ pub(crate) fn sync_slot_pte(
     // whole page-fault fill (seen on real hardware: RS's first instruction
     // 0x2246c0 -> vm-pf err PageTable(InvalidAddress)).
     let vaddr = VirBytes(
-        (region.vaddr.0 + offset.0) & !(crate::region::PAGE_SIZE as u64 - 1),
+        (region.vaddr.0 + offset.0) & !(crate::region::PAGE_SIZE - 1),
     );
     let paddr = frames.pfn_to_phys(pfn);
     // C on i386 has P|U executable by nature (no NX); under x86-64 NXE,

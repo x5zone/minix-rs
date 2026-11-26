@@ -459,11 +459,10 @@ fn valid_seq(pat: &[u8]) -> bool {
                 Atom::Start | Atom::End => return false,
             }
         }
-        if let Atom::Group(content) = atom {
-            if !valid_expr(content) {
+        if let Atom::Group(content) = atom
+            && !valid_expr(content) {
                 return false;
             }
-        }
         rest = if quantifier(after).is_some() {
             &after[1..]
         } else {

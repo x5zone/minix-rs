@@ -10,10 +10,9 @@
 //! URB transport (the actual host-controller messages) stays with the
 //! service; this face is the admission and bookkeeping half.
 
-use crate::enumerate::{EnumStage, Enumeration};
-use crate::protocol::{decode_daemon_message, decode_driver_request};
+use crate::enumerate::Enumeration;
 use minix_usb::urb::{PendingUrb, TransferKind};
-use minix_usb::wire::{fill_complete_urb, fill_send_urb, split_complete_urb, split_send_urb};
+use minix_usb::wire::{fill_complete_urb, fill_send_urb, split_complete_urb};
 
 /// Reads the send-urb slots (test helper re-exporting the wire accessor).
 fn split_send_urb_slot(msg: &Message) -> Option<(i64, i64)> {

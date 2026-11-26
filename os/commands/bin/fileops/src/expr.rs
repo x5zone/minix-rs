@@ -82,7 +82,7 @@ pub fn evaluate(tokens: &[&str]) -> Result<String, ExprError> {
         let next = tokens.get(1);
         let swallowed = match next {
             None => false,
-            Some(token) => !matches!(binary_of(token), Some(_)) && *token != "length"
+            Some(token) => !binary_of(token).is_some() && *token != "length"
                 && *token != "(" && *token != ")",
         };
         if swallowed {

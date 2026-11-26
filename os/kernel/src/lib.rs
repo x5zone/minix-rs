@@ -76,7 +76,7 @@ use minix_boot::{KernelInfo, MemoryRegion};
 #[cfg(not(feature = "mock"))]
 use minix_arch::arch::frame::PhysAccess;
 use minix_arch::{
-    BOOT_IDENTITY_MAP_END as IDENTITY_MAP_END, DirectMapArch, ReturnSequence, TrapStyle, pt_alloc,
+    BOOT_IDENTITY_MAP_END as IDENTITY_MAP_END, ReturnSequence, TrapStyle, pt_alloc,
 };
 // QEMU test kernels build a user context directly and must
 // record the full-context return style (`test-user-trap`).
@@ -434,7 +434,6 @@ struct PreparedJump {
 /// part is only the jump register convention: aarch64 passes the arena in
 /// `x0`, x86-64 in `rbx` (the image trampoline moves it to `rdi` after the
 /// `.bss` clear).
-
 #[cfg(all(
     not(feature = "mock"),
     any(
@@ -443,7 +442,6 @@ struct PreparedJump {
         target_arch = "riscv64"
     )
 ))]
-
 fn prepare_kernel_image_v1(
     arena_pa: PhysBytes,
     report: &minix_boot::BootReport<'_>,
@@ -615,13 +613,13 @@ fn jump_kernel_image_v1(jump: PreparedJump) -> ! {
 
 
 
-/// x86-64 machine entry into the standalone image.
-///
-/// The handoff contract carries the arena in `rbx` across the image
-/// trampoline's `.bss` clear. Inline asm cannot use `rbx` (LLVM reserves it),
-/// so the move lives in a small global-asm function: SysV passes `entry` in
-/// `rdi` and `arena_pa` in `rsi`; the stub moves them to `rax`/`rbx`, clears
-/// the interrupt flag and direction flag, and jumps.
+// x86-64 machine entry into the standalone image.
+//
+// The handoff contract carries the arena in `rbx` across the image
+// trampoline's `.bss` clear. Inline asm cannot use `rbx` (LLVM reserves it),
+// so the move lives in a small global-asm function: SysV passes `entry` in
+// `rdi` and `arena_pa` in `rsi`; the stub moves them to `rax`/`rbx`, clears
+// the interrupt flag and direction flag, and jumps.
 #[cfg(all(not(feature = "mock"), target_arch = "x86_64"))]
 core::arch::global_asm!(
     r#"
@@ -772,7 +770,6 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
 /// enter `kmain` at its high virtual address. The root must not be rebuilt.
 #[cfg(all(not(feature = "mock"), target_arch = "x86_64"))]
 fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
-    use crate::boot::HigherHalf;
     use crate::x86_64::higher_half::X86_64HigherHalf;
     resume_additive::<CurrentBootArch, X86_64HigherHalf>(
         kernel_info,
@@ -959,7 +956,6 @@ fn boot_validate_and_prepare<A: BootArch>(
 ///    pre_init.c:230-236, pg_utils.c:162/186/204/247
 /// Boot per-stage markers (EarlyConsole=COM1, same approach as debug.rs's
 /// CurrentEarlyConsole usage; compiled out entirely under mock builds).
-
 pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysBytes) -> &KernelInfo {
     // Step 0: validate KernelInfo, register the allocator, and collect the
     // platform's page-size facts (no choice yet).
@@ -1483,7 +1479,6 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
         // installs as huge leaves along the proven step-1/2 path. The 4 KiB
         // map() path hangs here (pre-DM-establishment channel writes) and
         // must not be reintroduced for bootstrap-root installs.
-        use minix_arch::paging::Paging as _;
         let regions = minix_arch::arch::device_window::device_window_regions();
         // Architectures with an empty device table (aarch64: the interrupt
         // controller is reached via system registers and devices via the
@@ -1644,11 +1639,9 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
                 // destination. A public caller may pass a `name` that already
                 // points into this landing pool while the module slice itself
                 // lives elsewhere, so use the overlap-safe `ptr::copy` here.
-                // SAFETY: `slot` is a live 16-byte name slot, `bytes` is a
-                // live `&str` slice, and `n <= BOOT_MODULE_NAME_LEN - 1`.
-                unsafe {
-                    core::ptr::copy(bytes.as_ptr(), slot.as_mut_ptr(), n);
-                }
+                // `slot` is a live 16-byte name slot, `bytes` is a live
+                // `&str` slice, and `n <= BOOT_MODULE_NAME_LEN - 1`.
+                core::ptr::copy(bytes.as_ptr(), slot.as_mut_ptr(), n);
                 // Boot-module names are expected to be ASCII literals
                 // (boot-shim `MODULE_NAMES`), but this function is public and
                 // an arbitrary caller could pass a non-ASCII name whose
@@ -1786,31 +1779,23 @@ fn harden_kernel_text() {
     // context the VM window is unreachable and its first PTE read faults
     // (observed: kernel-leg load page fault at VM_DM+root_paddr+0x800).
     // Single hart + BKL per the window contract above.
-    let mut pt = unsafe {
-        <CurrentPaging as minix_arch::paging::Paging>::from_active_root(
-            root,
-            minix_arch::paging::PteChannel::KernelDm,
-        )
-    };
+    let mut pt = <CurrentPaging as minix_arch::paging::Paging>::from_active_root(
+        root,
+        minix_arch::paging::PteChannel::KernelDm,
+    );
     Console::write_str("kernel: text harden adopted\n");
 
     let mut leaf = kern_virt; // image base, 2 MiB aligned (link-script closure)
     while leaf < text_end {
         // split_huge splits all the way down (1 GiB -> 2 MiB -> 4 KiB in
         // one call); idempotent on an already-4 KiB leaf (returns false).
-        // SAFETY: as above — live-root edit under the boot window contract.
-        unsafe {
-            pt.split_huge(minix_types::VirBytes(leaf))
-                .expect("harden_kernel_text: split_huge failed");
-        }
+        pt.split_huge(minix_types::VirBytes(leaf))
+            .expect("harden_kernel_text: split_huge failed");
         let leaf_text_end = (leaf + MIB_2).min(text_end);
         let mut page = leaf;
         while page < leaf_text_end {
-            // SAFETY: as above — live-root edit; the write path flushes.
-            unsafe {
-                pt.update_flags(minix_types::VirBytes(page), PageFlags::kernel_executable())
-                    .expect("harden_kernel_text: update_flags failed");
-            }
+            pt.update_flags(minix_types::VirBytes(page), PageFlags::kernel_executable())
+                .expect("harden_kernel_text: update_flags failed");
             page += PAGE;
         }
         leaf += MIB_2;
@@ -1829,7 +1814,6 @@ fn harden_kernel_text() {
 /// C: main.c:115-147
 #[cfg(all(not(feature = "mock"), not(feature = "qemu_test")))]
 pub fn kmain(kernel_info: &KernelInfo) -> ! {
-    use minix_platform::platform_desc;
 
     // The handoff contract passes the stored `.bss` copy as the first
     // argument; the global accessor names the same slot. The direct-core legs
@@ -1908,16 +1892,14 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     // this block lacked an arch gate).
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        let (g_lo, g_hi): (u32, u32);
-        // SAFETY: rdmsr of GS_BASE is a read-only side-effect-free probe.
+        // GS_BASE/KERNEL_GS_BASE read-only probes; values are intentionally discarded.
+        let (_g_lo, _g_hi): (u32, u32);
         unsafe {
-            core::arch::asm!("rdmsr", in("ecx") 0xC000_0101u32, out("eax") g_lo, out("edx") g_hi, options(nomem, nostack))
+            core::arch::asm!("rdmsr", in("ecx") 0xC000_0101u32, out("eax") _g_lo, out("edx") _g_hi, options(nomem, nostack))
         };
-        let (k_lo, k_hi): (u32, u32);
-        // SAFETY: rdmsr of KERNEL_GS_BASE is read-only.
+        let (_k_lo, _k_hi): (u32, u32);
         unsafe {
-            core::arch::asm!("rdmsr", in("ecx") 0xC000_0102u32, out("eax") k_lo, out("edx") k_hi, options(nomem, nostack))
+            core::arch::asm!("rdmsr", in("ecx") 0xC000_0102u32, out("eax") _k_lo, out("edx") _k_hi, options(nomem, nostack))
         };
     }
     init_protection(kernel_info); // prot_init equivalent
@@ -1935,11 +1917,10 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     boot_stage!("kernel: kmain B clock+intr ok\n");
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        let (g_lo, g_hi): (u32, u32);
-        // SAFETY: rdmsr probe, see gs0 above.
+        // GS_BASE read-only probe; value intentionally discarded (see gs0 above).
+        let (_g_lo, _g_hi): (u32, u32);
         unsafe {
-            core::arch::asm!("rdmsr", in("ecx") 0xC000_0101u32, out("eax") g_lo, out("edx") g_hi, options(nomem, nostack))
+            core::arch::asm!("rdmsr", in("ecx") 0xC000_0101u32, out("eax") _g_lo, out("edx") _g_hi, options(nomem, nostack))
         };
     }
     // Phase B.5: kernel information page — build, user-map, publish.
@@ -2093,7 +2074,7 @@ fn elected_bsp_hw_id(topo: &minix_boot::platform::CpuTopology) -> u64 {
 /// C: the BSP-only SMP state assembly in main()/bsp_finish_booting's
 /// callers (arch_smp.c bsp_cpu_init parity).
 pub fn init_smp_state() {
-    use minix_platform::{PlatformDesc, platform_desc};
+    use minix_platform::platform_desc;
     // SAFETY: boot is single-threaded before BKL exists.
     unsafe {
         let topo = platform_desc().cpu_topology();
@@ -2562,7 +2543,7 @@ pub(crate) fn with_trap_entry<R>(f: impl FnOnce(&mut CurrentTrapEntry) -> R) -> 
 ///    moved to its gate owners: the timer gate to
 ///    `TimerIrqGate::enable_timer_irq` at Step 6, the IPI gate to the SMP
 ///    bring-up).
-#[cfg(not(feature = "mock"))]
+///
 /// Initialize clock software state, the interrupt controller (every line
 /// masked), and arch-init. C: init_clock() + intr_init(0) + arch_init().
 ///
@@ -2570,11 +2551,12 @@ pub(crate) fn with_trap_entry<R>(f: impl FnOnce(&mut CurrentTrapEntry) -> R) -> 
 /// that the L3 bring-up test driver (`test-timer-irq`) calls in the same
 /// kmain order — the test must exercise the production sequence, not a
 /// re-implementation of it.
+#[cfg(not(feature = "mock"))]
 pub fn init_clock_and_interrupts() {
     use crate::clock::ClockState;
     use minix_arch::{ArchInit, CurrentArchInit};
     use minix_plat::{CurrentInterruptController, InterruptRouter};
-    use minix_platform::{PlatformDesc, platform_desc};
+    use minix_platform::platform_desc;
 
     // Obtain the platform descriptor (initialized earlier from KernelInfo).
     // This is the single source of truth for all hardware parameters.
@@ -2582,7 +2564,7 @@ pub fn init_clock_and_interrupts() {
 
     // Step 1: Initialize clock state (software).
     // C: init_clock() — clock.c:48
-    let mut clock = ClockState::new();
+    let clock = ClockState::new();
     // No env_get("hz") needed — DEFAULT_HZ is compile-time constant.
 
     // Step 2: Initialize interrupt controller.
@@ -2786,11 +2768,10 @@ fn push_exclusion(exclusions: &mut [MemoryRegion], n: &mut usize, base: PhysByte
 pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
     use crate::proc::NR_BOOT_MODULES;
     use crate::proc::{
-        BOOT_MODULE_PROC_NRS, KERNEL_TASKS, ProcName, ProcNr, RtsFlagsBits, proc_nr,
+        BOOT_MODULE_PROC_NRS, KERNEL_TASKS, ProcNr, RtsFlagsBits, proc_nr,
     };
-    use crate::proc_table::NR_TASKS;
     use minix_arch::{
-        CpuContextArch, CurrentCpuContextArch, EntrySpec, ProcKind, VmLoadError, load_vm_elf,
+        CpuContextArch, CurrentCpuContextArch, EntrySpec, ProcKind, load_vm_elf,
     };
 
     // Step 1+2: Acquire global process + privilege tables (SyncUnsafeCell, BSS).
@@ -2931,7 +2912,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
             {
                 use minix_arch::DirectMapArch as _;
                 use minix_arch::MockDirectMap;
-                use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion, VmBootRegions};
+                use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion};
                 use minix_arch::paging::mock::MockPaging;
 
                 // VM image frames come from the VM Bootstrap Memory Handoff
@@ -2998,7 +2979,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 // is reclaimed via `add_memmap` (undoes the `cut_memmap`
                 // from Phase A.2), matching C: protect.c:450-451.
                 use minix_arch::CurrentPaging;
-                use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion, VmBootRegions};
+                use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion};
                 use minix_arch::paging::Paging as _;
 
                 // Same exclusion set as the mock path: boot-shim memmap is
@@ -3271,10 +3252,10 @@ pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
     // The VM Direct Map window is established by `establish_boot_dm` at the
     // arch-boot Step 4 (the “step4 DM coverage” call site); Phase C only
     // records the page-table root (07-cross-space-init.md §3.2). Its
-    // base is a per-architecture compile-time constant; this check is a
-    // documented-contract assertion that fails fast at boot if a future
-    // architecture ever configures a zero base.
-    assert!(
+    // base is a per-architecture compile-time constant; the contract is
+    // enforced at compile time so a future architecture configuring a zero
+    // base fails the build rather than booting with a broken direct map.
+    const _: () = assert!(
         CurrentDirectMap::VM_DIRECT_MAP_BASE != 0,
         "VM direct map base must be configured"
     );
@@ -3537,7 +3518,6 @@ static PANIC_DIAG_ACTIVE: core::sync::atomic::AtomicBool =
 /// path.
 fn kernel_panic_diagnostic(message: &str) {
     use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-    use minix_arch::EarlyConsole as _;
 
     // C utility.c:30-36 — "kernel panic: " + formatted message.
     Console::write_str("kernel panic: ");
@@ -4143,7 +4123,7 @@ pub fn set_vm_running(v: bool) {
 ///
 /// Identity anchor: `current_cpu_id()` (x86-64: `gs:0x10`, programmed by
 /// `program_gs` in init_protection per CPU; mock/hosted: BSP).
-
+///
 /// The logical id of the CPU executing this code.
 ///
 /// x86-64: the per-CPU GS area (`gs:0x10`), programmed by `program_gs` —
@@ -4385,10 +4365,10 @@ fn pick_and_bill(
 
     // C: proc.c:1808-1809 — `if (priv(rp)->s_flags & BILLABLE)
     // get_cpulocal_var(bill_ptr) = rp;`
-    if is_billable(table, priv_table, picked) {
-        if let Some(local) = smp.cpu_local_mut(cpu) {
-            local.bill_ptr = Some(picked);
-        }
+    if is_billable(table, priv_table, picked)
+        && let Some(local) = smp.cpu_local_mut(cpu)
+    {
+        local.bill_ptr = Some(picked);
     }
     Some(picked)
 }

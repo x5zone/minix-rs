@@ -2395,7 +2395,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                 None => return SyscallResult::Error(minix_types::EINVAL),
             };
             let result = {
-                let mut ctx = crate::filedes::CopyFdCtx {
+                let ctx = crate::filedes::CopyFdCtx {
                     filp_table: &mut state.filp_table,
                     vnode_table: &state.vnode_table,
                     smap_table: &state.smap_table,
@@ -2554,7 +2554,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         raw[24..32].copy_from_slice(&req.to_le_bytes());
                         let mut flags = 0i32;
                         if filp_flags & (crate::fcntl::O_NONBLOCK as i32) != 0 {
-                            flags |= minix_chardriver::protocol::CDEV_NONBLOCK as i32;
+                            flags |= minix_chardriver::protocol::CDEV_NONBLOCK;
                         }
                         raw[32..36].copy_from_slice(&flags.to_le_bytes());
                         raw[36..40].copy_from_slice(&user_e.0.to_le_bytes());
@@ -2564,7 +2564,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                     if let Some(wp) = state.worker_pool.get_mut(worker) {
                         wp.cont = Some(crate::worker::WorkerCont::CdevIoctl { grant });
                     }
-                    return match state.send_drv_for_slot(worker, Some(fp_slot), drv_e, &m) {
+                    match state.send_drv_for_slot(worker, Some(fp_slot), drv_e, &m) {
                         Ok(()) => SyscallResult::Suspend,
                         Err(e) => {
                             if grant != minix_types::GRANT_INVALID {
@@ -2574,7 +2574,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                             }
                             SyscallResult::Error(e)
                         }
-                    };
+                    }
                 }
                 crate::device_map::IoctlTarget::Sock => {
                     // The `S_IFSOCK` branch of C `do_ioctl` (device.c:48-50) →
@@ -2662,10 +2662,10 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         ],
                         aux: crate::fproc::SdevAux::None,
                     };
-                    return match state.suspend_on_sdev(Some(fp_slot), worker, block) {
+                    match state.suspend_on_sdev(Some(fp_slot), worker, block) {
                         Ok(()) => SyscallResult::Suspend,
                         Err(e) => SyscallResult::Error(e),
-                    };
+                    }
                 }
                 crate::device_map::IoctlTarget::Block => {
                     // The `S_IFBLK` branch of C `do_ioctl` (device.c:36-42) →
@@ -2741,7 +2741,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                             filp: filp_idx,
                         });
                     }
-                    return match state.send_drv_for_slot(worker, Some(fp_slot), drv_e, &m) {
+                    match state.send_drv_for_slot(worker, Some(fp_slot), drv_e, &m) {
                         Ok(()) => SyscallResult::Suspend,
                         Err(e) => {
                             if grant != minix_types::GRANT_INVALID {
@@ -2756,7 +2756,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                             }
                             SyscallResult::Error(e)
                         }
-                    };
+                    }
                 }
             }
         }
@@ -2831,7 +2831,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                     };
                     state.filp_table.inc_count(crate::filp::FilpId(filp_idx));
                     let _ = new_fd;
-                    return SyscallResult::Ok(new_fd.get() as i32);
+                    SyscallResult::Ok(new_fd.get() as i32)
                 }
                 // C misc.c:165-172 — read/write the close-on-exec bit.
                 C::GetFd => {
@@ -2840,14 +2840,14 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         .get(fp_slot)
                         .map(|fp| fp.cloexec_set.get(fd as usize))
                         .unwrap_or(false);
-                    return SyscallResult::Ok(crate::fcntl::cloexec_get(set) as i32);
+                    SyscallResult::Ok(crate::fcntl::cloexec_get(set) as i32)
                 }
                 C::SetFd => {
                     if let Some(fp) = state.fproc_table.get_mut(fp_slot) {
                         fp.cloexec_set
                             .set(fd as usize, crate::fcntl::cloexec_apply(arg_int as u32));
                     }
-                    return SyscallResult::Ok(0);
+                    SyscallResult::Ok(0)
                 }
                 // C misc.c:174-187 — status word (only bits such as
                 // `O_NONBLOCK|O_APPEND|O_ACCMODE` pass the gate).
@@ -2857,13 +2857,13 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         .get(crate::filp::FilpId(filp_idx))
                         .map(|f| f.flags as u32)
                         .unwrap_or(0);
-                    return SyscallResult::Ok(crate::fcntl::status_get(flags) as i32);
+                    SyscallResult::Ok(crate::fcntl::status_get(flags) as i32)
                 }
                 C::SetFl => {
                     if let Some(f) = state.filp_table.get_mut(crate::filp::FilpId(filp_idx)) {
                         f.flags = crate::fcntl::status_set(f.flags as u32, arg_int as u32) as i32;
                     }
-                    return SyscallResult::Ok(0);
+                    SyscallResult::Ok(0)
                 }
                 // C misc.c:250-256 — the `O_NOSIGPIPE` sentinel.
                 C::GetNoSigPipe => {
@@ -2872,13 +2872,13 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         .get(crate::filp::FilpId(filp_idx))
                         .map(|f| f.flags as u32)
                         .unwrap_or(0);
-                    return SyscallResult::Ok(crate::fcntl::nosigpipe_get(flags) as i32);
+                    SyscallResult::Ok(crate::fcntl::nosigpipe_get(flags) as i32)
                 }
                 C::SetNoSigPipe => {
                     if let Some(f) = state.filp_table.get_mut(crate::filp::FilpId(filp_idx)) {
                         f.flags = crate::fcntl::nosigpipe_set(f.flags as u32, arg_int as u32) as i32;
                     }
-                    return SyscallResult::Ok(0);
+                    SyscallResult::Ok(0)
                 }
                 // C misc.c:258-275 — only the superuser may flush the cache; the
                 // target depends on the file type (block devices flush their own
@@ -2951,7 +2951,7 @@ pub fn dispatch_syscall(state: &mut VfsState, call: VfsCallNum) -> SyscallResult
                         user: user_e,
                         req: crate::request::encode_flush(dev),
                     });
-                    return SyscallResult::Suspend;
+                    SyscallResult::Suspend
                 }
                 // ── Lock family (C `lock_op` lock.c:21-154) ──
                 C::GetLk | C::SetLk | C::SetLkw => {
@@ -4441,7 +4441,8 @@ fn do_sockmsg(
     } else {
         crate::fproc::SdevAux::None
     };
-    let result = state.send_sdev_readwrite_aux(
+    
+    state.send_sdev_readwrite_aux(
         worker,
         fp_slot,
         dev,
@@ -4460,8 +4461,7 @@ fn do_sockmsg(
         !recv,
         call_kind,
         aux,
-    );
-    result
+    )
 }
 
 /// The **local half** of `do_select` (C `do_select` select.c:94-260): `nfds`
@@ -5116,7 +5116,6 @@ fn io_who(state: &VfsState, fp_slot: minix_types::UserSlot) -> i32 {
         .unwrap_or(0)
 }
 
-use crate::fproc::OPEN_MAX;
 
 
 #[cfg(test)]

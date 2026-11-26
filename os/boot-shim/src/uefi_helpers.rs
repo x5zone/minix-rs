@@ -13,12 +13,10 @@
 //! - Wire the firmware-specific pieces into the shared loader.
 
 use crate::ebs_map;
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 use minix_arch::boot_dm_admissible_end;
-use minix_boot::{DTB, MemoryRegion, PlatformDescSource, RSDP};
+use minix_boot::{MemoryRegion, PlatformDescSource, RSDP};
 use minix_types::{PhysBytes, PhysRange};
-use uefi::Guid;
 use uefi::boot::{self, AllocateType};
 use uefi::fs::FileSystem;
 use uefi::mem::memory_map::{MemoryMap, MemoryType};
@@ -71,7 +69,7 @@ fn reserve_kernel_span(kern: &loader::KernelLoadResult) {
     let size = kern.kern_size;
     assert!(size > 0, "boot-shim: kernel image span is empty");
     assert!(
-        base % PAGE_SIZE == 0 && size % PAGE_SIZE == 0,
+        base.is_multiple_of(PAGE_SIZE) && size.is_multiple_of(PAGE_SIZE),
         "boot-shim: kernel image span [0x{base:x}, +0x{size:x}) is not page-aligned — refusing to reserve"
     );
     let pages = (size / PAGE_SIZE) as usize;
@@ -1096,7 +1094,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
         kern.kern_phys_base.0,
         kern.kern_phys_base.0.saturating_add(kern.kern_size),
     );
-    storage.fill_platform(|slots| find_platform_sources_into(slots));
+    storage.fill_platform(find_platform_sources_into);
     // `fill_param` commits the byte count; the stats ride out through a
     // captured local so the diagnostic line below can still print them.
     let mut param_stats = None;
@@ -1236,7 +1234,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     // report (commit asserts counts == written). Use them directly; decoding
     // our own wire here would add a needless post-EBS failure path.
 
-    let mut report = storage.report(kern.kern_virt_base, kern.kern_phys_base, kern.kern_size);
+    let report = storage.report(kern.kern_virt_base, kern.kern_phys_base, kern.kern_size);
     // The classifier wrote the source records directly into the wire; the
     // storage slice is intentionally empty on this leg, and no
     // startup-object partition is written.
@@ -1264,8 +1262,8 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     shim_windows[shim_window_n] = PhysRange::new(PhysBytes(shim_stack.0), PhysBytes(shim_stack.1))
         .expect("shim stack window is ordered");
     shim_window_n += 1;
-    if let Some(blob) = &dumpdtb_blob {
-        if !blob.is_empty() {
+    if let Some(blob) = &dumpdtb_blob
+        && !blob.is_empty() {
             let start = blob.as_ptr() as u64;
             shim_windows[shim_window_n] = PhysRange::new(
                 PhysBytes(start),
@@ -1274,7 +1272,6 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
             .expect("dtb blob window is ordered");
             shim_window_n += 1;
         }
-    }
     minix_kernel::enter_kernel_image_v1(
         arena_pa,
         &report,

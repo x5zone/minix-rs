@@ -699,7 +699,7 @@ pub fn dispatch_pm_call<T: IpcTransport>(
         // groups copied out through the copy seam; pid is the taskcall return
         // value.
         PmCall::GetEpInfo => {
-            let (ep, groups_ptr, ngroups) = super::decode::getepinfo(msg);
+            let (ep, _groups_ptr, ngroups) = super::decode::getepinfo(msg);
             let mut cpy = KernCopyToUser { kern, who: msg.m_source };
             match crate::misc::do_getepinfo(
                 table,
@@ -727,7 +727,7 @@ pub fn dispatch_pm_call<T: IpcTransport>(
         // namespace; bytes are copied to the caller's value buffer through the
         // copy seam, and the number of bytes copied is returned.
         PmCall::SysUname => {
-            let (req, field, len, value) = super::decode::sysuname(msg);
+            let (req, field, len, _value) = super::decode::sysuname(msg);
             let mut cpy = KernCopyToUser { kern, who: msg.m_source };
             match crate::misc::do_sysuname(
                 field as usize,

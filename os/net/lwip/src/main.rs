@@ -14,11 +14,10 @@ fn main() {
     let mut dev_paths: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "-dev" {
-            if let Some(path) = args.next() {
+        if arg == "-dev"
+            && let Some(path) = args.next() {
                 dev_paths.push(path);
             }
-        }
     }
 
     // C `sef_startup`'s birth conversation (`sef.c:125-141`): block on RS

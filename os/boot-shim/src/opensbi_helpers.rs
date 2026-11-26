@@ -395,8 +395,7 @@ pub fn prepare_boot<'a>(
     }
     // The loader writes straight into the storage's module slots; no
     // `Box::leak` and no `'static` slice.
-    let module_len =
-        storage.fill_modules(|slots| {
+    storage.fill_modules(|slots| {
         loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots)
     });
 
@@ -453,7 +452,7 @@ static mut BOOT_FILE_TABLE_PTR: usize = 0;
 /// Caller must ensure `addr` points to a valid [`BootFileTable`] whose
 /// `magic` field equals [`BOOT_FILE_TABLE_MAGIC`]. The table must remain
 /// valid for the entire boot-shim lifetime.
-pub unsafe fn install_boot_file_table(addr: u64) {
+pub unsafe fn install_boot_file_table(addr: u64) { unsafe {
     // Catch double-install: if a caller (e.g., a buggy trampoline) calls
     // this twice without `boot_file_table()` clearing the pointer, we'd
     // silently overwrite and lose track. The check is an unconditional
@@ -468,7 +467,7 @@ pub unsafe fn install_boot_file_table(addr: u64) {
     unsafe {
         BOOT_FILE_TABLE_PTR = addr as usize;
     }
-}
+}}
 
 /// Borrow the installed `BootFileTable`, validating its magic.
 ///
@@ -506,7 +505,7 @@ static mut DTB_PTR: u64 = 0;
 ///
 /// Caller must ensure `addr` points to a valid FDT blob (magic `0xD00DFEED`)
 /// if non-zero. The blob must remain valid for the entire boot-shim lifetime.
-pub unsafe fn install_dtb_ptr(addr: u64) {
+pub unsafe fn install_dtb_ptr(addr: u64) { unsafe {
     // SAFETY: single-writer during early boot before secondary harts run.
     // `assert!` for release parity with the sibling installers: a
     // second install would silently swap the blob every consumer reads.
@@ -514,7 +513,7 @@ pub unsafe fn install_dtb_ptr(addr: u64) {
     unsafe {
         DTB_PTR = addr;
     }
-}
+}}
 
 /// Return the DTB physical address passed by OpenSBI, or `None` if
 /// no DTB was installed (or was explicitly set to 0).
@@ -556,10 +555,10 @@ const _: () = assert!(BUMP_END <= minix_arch::boot_dm_admissible_end());
 // module sizes are runtime, and `bump_alloc` returns `None` instead of
 // overrunning. The kernel image resumes exactly the page-table subrange, so
 // the root page must stay outside it.
-const _: () = assert!(MODULE_REGION_BASE % 4096 == 0, "bump pool base alignment");
-const _: () = assert!(MODULE_REGION_SIZE % 4096 == 0, "bump pool size alignment");
+const _: () = assert!(MODULE_REGION_BASE.is_multiple_of(4096), "bump pool base alignment");
+const _: () = assert!(MODULE_REGION_SIZE.is_multiple_of(4096), "bump pool size alignment");
 const _: () = assert!(
-    MODULE_REGION_BASE % minix_boot::BUMP_PAGE_SIZE == 0,
+    MODULE_REGION_BASE.is_multiple_of(minix_boot::BUMP_PAGE_SIZE),
     "bump pool base must be a whole number of boot pages"
 );
 const _: () = assert!(

@@ -2696,7 +2696,7 @@ impl Walk<'_> {
             }
         };
         if bits.mode & crate::cp::S_IFMT == crate::cp::S_IFDIR {
-            if self.cfg.logical && self.ancestors.iter().any(|a| *a == (bits.dev, bits.ino)) {
+            if self.cfg.logical && self.ancestors.contains(&(bits.dev, bits.ino)) {
                 return (FtsKind::Cycle, bits);
             }
             (FtsKind::Dir, bits)

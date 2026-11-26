@@ -51,7 +51,6 @@
 use crate::trap_entry::{InterruptVector, TrapEntryArch};
 use crate::x86_64::trap_entry::{GATE_TYPE_INTERRUPT, X86_64TrapEntry};
 use core::cell::UnsafeCell;
-use core::mem::offset_of;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use minix_types::{MAX_CPUS, VirBytes};
 

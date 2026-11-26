@@ -166,7 +166,7 @@ fn run() -> ! {
             qtime += elapsed_secs(start, finish);
         }
         asked += 1;
-        if asked % 20 == 0 {
+        if asked.is_multiple_of(20) {
             show_stats(&mut reader, &score, qtime);
         }
     }

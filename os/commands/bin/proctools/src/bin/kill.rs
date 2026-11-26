@@ -22,7 +22,7 @@ use minix_sys::kill;
 
 
 fn usage() -> ! {
-    support::warn(format!("usage: kill [-s signame | -signum | -signame] {{pid | -pgid}} ...\n").as_bytes());
+    support::warn("usage: kill [-s signame | -signum | -signame] {pid | -pgid} ...\n".to_string().as_bytes());
     support::warn(b"       kill -l [exit_status]\n");
     support::terminate(1)
 }

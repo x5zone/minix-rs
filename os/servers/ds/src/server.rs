@@ -802,11 +802,10 @@ impl DsServer {
     ) -> Result<usize, i32> {
         let mapped = apply_boot_map(&mut self.store, &mut self.subs, services)?;
         for index in 0..NR_DS_KEYS {
-            if let Some(slot) = EntrySlot::from_index(index) {
-                if self.store[index].as_ref().is_some_and(|e| !e.is_vacant()) {
+            if let Some(slot) = EntrySlot::from_index(index)
+                && self.store[index].as_ref().is_some_and(|e| !e.is_vacant()) {
                     self.ring(slot, true, ipc);
                 }
-            }
         }
         Ok(mapped)
     }

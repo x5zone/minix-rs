@@ -17,7 +17,7 @@ use crate::host::{ignore_spec, InitHost, SignalSpec};
 use crate::log::{emergency, stall, warning};
 use crate::session::ParsedCommand;
 use crate::state_machine::{sig, StateKind};
-use crate::wait::{EINTR, WNOHANG, WUNTRACED, WaitStatus};
+use crate::wait::{EINTR, WNOHANG, WUNTRACED};
 
 /// Absolute path of the rc shell (C: `INIT_BSHELL` = `_PATH_BSHELL`,
 /// init.c:105, exec'd at init.c:913).

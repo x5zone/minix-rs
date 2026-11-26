@@ -914,8 +914,8 @@ pub(crate) fn tell_parent<T: crate::ipc::IpcTransport + ?Sized>(
     // p_delivermsg_vir=0x0, the memreq fails again, SIGSEGV follows, and the
     // whole system goes down (seen on real hardware: susp-krn mt=15 tgt=0xb
     // st=0x0 ln=0x90).
-    if addr.0 != 0 {
-        if let Err(r) = kern.copy_to_user(&rusage, parent_ep, addr.0) {
+    if addr.0 != 0
+        && let Err(r) = kern.copy_to_user(&rusage, parent_ep, addr.0) {
             // datacopy failure: reply(parent, errno) + FALSE
             // (forkexit.c:699-701); the child stays ZOMBIE and the parent can
             // retry the wait.
@@ -930,7 +930,6 @@ pub(crate) fn tell_parent<T: crate::ipc::IpcTransport + ?Sized>(
             );
             return false;
         }
-    }
 
     // C: forkexit.c:707-709 — the status goes into
     // mp_reply.m_pm_lc_wait4.status (payload, per the wire contract) and the

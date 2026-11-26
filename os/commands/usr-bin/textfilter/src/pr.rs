@@ -1099,7 +1099,7 @@ pub fn merge_body_rows(streams: &[Vec<Vec<u8>>], colwd: usize, sep: Option<u8>) 
     let max_rows = streams.iter().map(Vec::len).max().unwrap_or(0);
     for row in 0..max_rows {
         // Last column still holding a line at this row (trailing EOFs dropped).
-        let Some(last) = (0..columns).filter(|&j| streams[j].len() > row).next_back() else {
+        let Some(last) = (0..columns).rfind(|&j| streams[j].len() > row) else {
             break;
         };
         let mut line: Vec<u8> = Vec::new();

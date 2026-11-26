@@ -398,7 +398,7 @@ pub fn load_vm_elf<P: Paging, A: PhysAccess>(
 /// the same `unsafe` assumption to every call site).
 fn load_elf_into<P: Paging, A: PhysAccess>(
     module: &BootModule,
-    kernel_info: &KernelInfo,
+    _kernel_info: &KernelInfo,
     paging: &mut P,
     vm_alloc: &mut VmBootAllocator,
     access: &A,
@@ -507,8 +507,8 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
             // Segment bytes owned by this page: the remaining memsz
             // clipped to the room between the segment start and the page
             // end.
-            let seg_bytes_here = (((seg.memsz - page_off as u64) as usize)
-                .min(page_size as usize - seg_start_in_page));
+            let seg_bytes_here = ((seg.memsz - page_off as u64) as usize)
+                .min(page_size as usize - seg_start_in_page);
 
             // ① Destination frame. A page that is ALREADY mapped with
             //    USER permission is a shared boundary page: linkers
@@ -521,8 +521,8 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
             //    linker artifact at all — it is boot-identity residue
             //    on the adopted bootstrap root (see eviction below).
             let v = VirBytes(vaddr);
-            if let Some((_pa, f)) = paging.query(v) {
-                if !f.contains(crate::paging::PageFlags::USER_ACCESSIBLE) {
+            if let Some((_pa, f)) = paging.query(v)
+                && !f.contains(crate::paging::PageFlags::USER_ACCESSIBLE) {
                     // Supervisor-only page under a user segment VA =
                     // arch_boot_impl Step 1's identity huge leaf. Reusing
                     // it would bind an arbitrary boot frame as the VM's
@@ -557,7 +557,6 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
                         .unmap(v)
                         .map_err(|_| VmLoadError::MappingFailed)?;
                 }
-            }
             let (dst, shared_page) = match paging.query(v) {
                 Some((pa, _flags)) => (access.frame_virt(PhysFrame::new(pa)).0, true),
                 None => {

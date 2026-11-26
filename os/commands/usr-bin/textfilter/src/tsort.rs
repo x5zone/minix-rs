@@ -94,7 +94,7 @@ pub struct TsortResult {
 
 /// Evaluates the token stream.
 pub fn tsort(tokens: &[&str]) -> Result<TsortResult, TsortError> {
-    if tokens.len() % 2 != 0 {
+    if !tokens.len().is_multiple_of(2) {
         return Err(TsortError::OddDataCount);
     }
     fn index_of<'a>(

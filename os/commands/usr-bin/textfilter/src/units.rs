@@ -146,7 +146,7 @@ fn add_into(unit: &mut UnitType, expr: &[u8], flip: bool) -> Result<(), UnitsErr
         let c = expr[i];
         if c == b'-'
             && (i == 0
-                || expr[i - 1].to_ascii_lowercase() != b'e'
+                || !expr[i - 1].eq_ignore_ascii_case(&b'e')
                 || i + 1 >= expr.len()
                 || !(expr[i + 1].is_ascii_digit() || expr[i + 1] == b'.'))
         {

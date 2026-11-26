@@ -1406,7 +1406,7 @@ impl VfsState {
                 let dev = node.dev;
                 // `cdev_map`: `/dev/tty` is replaced by the process's controlling terminal (`tty_redirect`).
                 let is_ctty =
-                    ((dev & 0x000fff00) >> 8) as u32 == crate::device_map::CTTY_MAJOR as u32;
+                    ((dev & 0x000fff00) >> 8) as u32 == crate::device_map::CTTY_MAJOR;
                 let fp_tty = fp_slot
                     .and_then(|s| self.fproc_table.get(s))
                     .map(|fp| fp.tty)
@@ -1574,7 +1574,6 @@ impl VfsState {
                     self.release_open_claim(fp_slot, fd.get() as u32, filp_id.get(), vnode_idx);
                     self.finish_worker_job(idx, fp_slot, e);
                 }
-                return;
             }
             crate::open::OpenOutcome::Delegate(crate::open::DeviceClass::Block) => {
                 // The `S_IFBLK` branch of C `common_open` (open.c:172-217) →
@@ -2542,8 +2541,8 @@ impl VfsState {
             fp.flags |= crate::fproc::FpFlags::SRV_PROC;
         }
         // C dmap.c:161-165 — a valid major writes the dmap row.
-        if major != minix_types::NO_DEV as u32 {
-            if let Err(e) = crate::device_map::map_driver(
+        if major != minix_types::NO_DEV as u32
+            && let Err(e) = crate::device_map::map_driver(
                 &mut self.dmap_table,
                 Some(label.as_bytes()),
                 major,
@@ -2551,7 +2550,6 @@ impl VfsState {
             ) {
                 return e.to_errno();
             }
-        }
         // C dmap.c:166-173 — a domain writes smap; failure must undo the dmap just written.
         if !domains.is_empty() {
             let ndomains = domains.len();
@@ -5373,7 +5371,7 @@ impl VfsState {
                                 None,
                                 Some(crate::worker::PairState {
                                     other_dev: 0,
-                                    fd0: fd as u32,
+                                    fd0: fd,
                                     second: true,
                                 }),
                             ) {
@@ -5472,8 +5470,8 @@ impl VfsState {
                     if status != 0 {
                         let plan = crate::pipe::rollback_for(crate::pipe::CreateStage::Node);
                         let _ = plan;
-                        if let Some(slot) = fp_slot {
-                            if let Some(fp) = self.fproc_table.get_mut(slot) {
+                        if let Some(slot) = fp_slot
+                            && let Some(fp) = self.fproc_table.get_mut(slot) {
                                 if plan.free_read {
                                     fp.filps[fd0 as usize] = None;
                                 }
@@ -5481,7 +5479,6 @@ impl VfsState {
                                     fp.filps[fd1 as usize] = None;
                                 }
                             }
-                        }
                         // C marks a filp free with `filp_count = 0`; on the Rust side that is
                         // `dec_count` (zero means released).
                         self.filp_table.dec_count(crate::filp::FilpId(filp0));
@@ -7799,7 +7796,7 @@ pub fn run() -> ! {
                 }
             },
         );
-        let mut reply = match birth {
+        let reply = match birth {
             Ok(m) => m,
             // C's stage-one assert = fail-closed on birth failure (no recovery surface during startup).
             Err(e) => panic!("vfs: birth statectl failed: {e}"),
@@ -7957,7 +7954,7 @@ pub fn run() -> ! {
                         _ => minix_types::ENOSYS,
                     },
                 );
-                let mut reply = match birth {
+                let reply = match birth {
                     Ok(m) => m,
                     Err(e) => panic!("vfs: birth statectl failed: {e}"),
                 };

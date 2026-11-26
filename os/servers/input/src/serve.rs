@@ -293,7 +293,7 @@ pub fn perform(effect: &Effect, t: &mut dyn Transport, self_ep: Endpoint) {
             let _ = t.asynsend(*caller, &mut msg);
         }
         Effect::ReplySelect { selector, minor } => {
-            let mut msg = reply_select_msg(self_ep, minor.0 as i32);
+            let mut msg = reply_select_msg(self_ep, minor.0);
             //[SD19-gate] asynchronous delivery is fire-and-forget
             #[allow(clippy::let_underscore_must_use)]
             let _ = t.asynsend(*selector, &mut msg);

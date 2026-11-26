@@ -47,7 +47,7 @@
 //! channel from that point on.
 
 use super::boot_arch::BootArch;
-use super::direct_map::{DirectMapArch, DirectMapLayout, DmLayoutError};
+use super::direct_map::{DirectMapLayout, DmLayoutError};
 use super::paging::{PageFlags, PageTableError};
 use super::paging_ext::{PageSize, PageSupportError};
 use minix_types::{PhysBytes, VirBytes};
@@ -260,15 +260,15 @@ pub fn plan_dm_policy<A: BootArch>(
     if !fallback.supported() {
         return Err(DmPolicyError::FallbackUnsupported(fallback.size()));
     }
-    if layout.kernel_base() % fallback.size().bytes() != 0
-        || layout.vm_base() % fallback.size().bytes() != 0
+    if !layout.kernel_base().is_multiple_of(fallback.size().bytes())
+        || !layout.vm_base().is_multiple_of(fallback.size().bytes())
     {
         return Err(DmPolicyError::InvalidDmAlignment);
     }
 
     let preferred_size = if !preferred.supported()
-        || layout.kernel_base() % preferred.size().bytes() != 0
-        || layout.vm_base() % preferred.size().bytes() != 0
+        || !layout.kernel_base().is_multiple_of(preferred.size().bytes())
+        || !layout.vm_base().is_multiple_of(preferred.size().bytes())
     {
         None
     } else {
@@ -302,7 +302,7 @@ pub fn plan_range_units<A: BootArch, F: FnMut(u64, PageSize) -> Result<(), PageT
     mut emit: F,
 ) -> Result<(), PageTableError> {
     let base = policy.base_page_size().bytes();
-    if range.base % base != 0 || range.len % base != 0 {
+    if !range.base.is_multiple_of(base) || !range.len.is_multiple_of(base) {
         return Err(PageTableError::InvalidAddress);
     }
     let end = range
@@ -416,7 +416,7 @@ pub fn preflight_boot_dm_range<A: BootArch>(
         return Err(PageTableError::InvalidAddress);
     }
     let base = policy.base_page_size().bytes();
-    if range.base % base != 0 || range.len % base != 0 {
+    if !range.base.is_multiple_of(base) || !range.len.is_multiple_of(base) {
         return Err(PageTableError::InvalidAddress);
     }
     let range_end = range

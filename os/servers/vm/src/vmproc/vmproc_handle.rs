@@ -653,12 +653,11 @@ impl<'a> ActiveProc<'a> {
             // Skip pages that are not mapped as a leaf (query's paddr drifts
             // from the slot, e.g. a huge mapping or an unfaulted demand-zero
             // slot) rather than erroring the whole fork.
-            if let Some((cur_paddr, cur)) = pt.query(vaddr) {
-                if cur_paddr == expected_paddr {
+            if let Some((cur_paddr, cur)) = pt.query(vaddr)
+                && cur_paddr == expected_paddr {
                     let read_only = (cur & !PageFlags::WRITABLE) | PageFlags::PRESENT;
                     pt.update_flags(vaddr, read_only)?;
                 }
-            }
         }
         Ok(())
     }

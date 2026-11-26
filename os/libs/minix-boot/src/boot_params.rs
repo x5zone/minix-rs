@@ -90,11 +90,10 @@ fn output_has_key(out: &[u8], len: usize, key: &[u8]) -> bool {
             None => return false,
         };
         let record = &out[start..end];
-        if let Some(eq) = record.iter().position(|&byte| byte == b'=') {
-            if &record[..eq] == key {
+        if let Some(eq) = record.iter().position(|&byte| byte == b'=')
+            && &record[..eq] == key {
                 return true;
             }
-        }
         start = end + 1;
     }
     false

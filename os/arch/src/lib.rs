@@ -467,7 +467,7 @@ pub fn sync_status_register_to_frame(_ctx: &CurrentCpuContext, _frame: &mut ()) 
 /// the write on every arch (the old x86-only `offset 80` reader returned 0
 /// on aarch64, masking the X0/X7 write mismatch).
 pub fn ipc_return_code(ctx: &CurrentCpuContext) -> u64 {
-    use crate::arch::boot::CpuContextArch as _;
+    
     <CurrentCpuContextArch as CpuContextArch>::ipc_return_reg(ctx)
 }
 

@@ -185,12 +185,8 @@ pub fn unexpand_line(line: &str, options: &UnexpandOptions, terminated: bool) ->
 
         out.push(byte as char);
         if byte == 0x08 {
-            if ocol > 0 {
-                ocol -= 1;
-            }
-            if dcol > 0 {
-                dcol -= 1;
-            }
+            ocol = ocol.saturating_sub(1);
+            dcol = dcol.saturating_sub(1);
         } else {
             ocol += 1;
             dcol += 1;

@@ -759,7 +759,7 @@ pub fn map_kernel<P: Paging + HugePages>(
     // nobody touches, exactly as at 4 KiB.
     const DM_HUGE: PageSize = PageSize::MIB_2;
     let dm_len = dm_pages as u64 * page_size;
-    if dm_vbase % DM_HUGE.bytes() == 0 && dm_len % DM_HUGE.bytes() == 0 {
+    if dm_vbase.is_multiple_of(DM_HUGE.bytes()) && dm_len.is_multiple_of(DM_HUGE.bytes()) {
         let mut off = 0u64;
         while off < dm_len {
             pt.map_huge(

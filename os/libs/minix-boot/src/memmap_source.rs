@@ -35,8 +35,6 @@
 //! point back into this library.
 
 use crate::kernel_info::MemoryRegion;
-#[cfg(not(test))]
-use core::sync::atomic::AtomicBool;
 use minix_types::PhysBytes;
 
 /// Capacity of the DTB memory map. Symmetric with kernel-image bootface's old
