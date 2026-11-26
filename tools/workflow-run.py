@@ -1696,6 +1696,17 @@ def cmd_me_result(args) -> int:
     return 0
 
 
+def _me_verdict(db: Path, doc_id: str, step: str) -> str:
+    """该步最新 me-agent 预审 verdict（PROCEED|BLOCK|ESCALATE）；无记录返回空串。"""
+    rows = [r for r in table_rows(db, "review_event")
+            if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
+            and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)]
+    if not rows:
+        return ""
+    m = re.search(r"verdict=(\w+)", rows[-1].get("notes", ""))
+    return m.group(1) if m else ""
+
+
 def cmd_ratify(args) -> int:
     """作者按 unit 批量追认：provisional-frozen → frozen。"""
     db = Path(args.db)
@@ -1710,15 +1721,58 @@ def cmd_ratify(args) -> int:
     if not hits:
         print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen 步骤", file=sys.stderr)
         return 2
+
+    # 收紧口径（作者裁定 3）：me-agent 的 BLOCK/ESCALATE 必须有机械后果。
+    # 正常 PROCEED 直接放行；BLOCK/ESCALATE 必须作者显式 --override-block --reason，
+    # 并留 open P0。缺 me 预审记录也 fail closed。
+    override = bool(getattr(args, "override_block", False))
+    reason = (getattr(args, "reason", "") or "").strip()
+    missing: list[str] = []
+    blocking: list[tuple[str, str]] = []
+    for r in hits:
+        v = _me_verdict(db, doc_id, r["step"])
+        if not v:
+            missing.append(r["step"])
+        elif v in ("BLOCK", "ESCALATE"):
+            blocking.append((r["step"], v))
+    if missing:
+        print(f"⛔ 缺 me 预审记录：unit {unit} 的 step {','.join(missing)}；先跑 me-case/me-result",
+              file=sys.stderr)
+        return 2
+    if blocking:
+        desc = ", ".join(f"step{s}:{v}" for s, v in blocking)
+        if not override:
+            print(f"⛔ me 判 BLOCK/ESCALATE，拒绝追认：{desc}", file=sys.stderr)
+            print("确要放行：--override-block --reason <理由>（留 open P0，作者署名）",
+                  file=sys.stderr)
+            return 2
+        if not reason:
+            print("⛔ --override-block 必须带 --reason（留痕）", file=sys.stderr)
+            return 2
+
     for r in hits:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
                 f"ratified by {args.author_sign} {now()}"
+        if blocking and override:
+            notes += "; me-override=" + ",".join(f"{s}:{v}" for s, v in blocking) + f"; reason={reason}"
         ledger_update(db, "doc_step", {"doc_id": doc_id, "step": r["step"]},
                       {"status": "frozen", "notes": notes})
+    if blocking and override:
+        for step, verdict in blocking:
+            ledger_append(db, "finding", {
+                "finding_id": f"ME-OVERRIDE-{doc_id}-{step}".replace("/", "_"),
+                "doc_id": doc_id, "step": step, "severity": "P0", "rule": "me-override",
+                "location": "", "evidence": f"me PREJUDGE={verdict}; author {args.author_sign} override: {reason}",
+                "status": "open", "decision_id": "", "defer_until": "", "defer_consequence": "",
+            })
+    ratify_notes = f"steps={','.join(r['step'] for r in hits)}"
+    if blocking and override:
+        ratify_notes += ";override=" + ",".join(f"{s}:{v}" for s, v in blocking)
     if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", f"author:{args.author_sign}",
-                     unit, "", "", args.note or "", f"steps={','.join(r['step'] for r in hits)}"):
+                     unit, "", "", args.note or "", ratify_notes):
         return 1
-    print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits) + " → frozen")
+    print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits) + " → frozen"
+          + ("（me override 已留 P0）" if blocking and override else ""))
     return 0
 
 
@@ -2211,6 +2265,36 @@ def self_test() -> int:
         if not any("dispatch-result" in e for e in errs):
             print("SELF-TEST FAIL: 缺 dispatch-result 未被拦")
             return 1
+    # ---- 裁定 3：ratify 对 me BLOCK/ESCALATE 的收紧口径 ----
+        rdb = root / "ratify-db"
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(rdb), "init", "--force"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        rdoc = "tmp/fixture-ratify"
+        ledger_append(rdb, "doc_step", {
+            "doc_id": rdoc, "stage": "tmp", "doc": "fixture-ratify", "step": "4",
+            "unit": "ch12", "status": "provisional-frozen",
+            "artifact_path": str(root / "artifact.md"), "sha": sha_file(root / "artifact.md")})
+        _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-fail", "me-agent",
+                  "m" * 64, "", "", str(root / "me-04.md"), "verdict=BLOCK;ratification=provisional")
+        rarg = _ns(db=str(rdb), doc="fixture-ratify", stage="tmp", unit="ch12",
+                   author_sign="SELF-TEST", reason="", note="", override_block=False)
+        if cmd_ratify(rarg) != 2:
+            print("SELF-TEST FAIL: me BLOCK 未被 ratify 拒绝")
+            return 1
+        rarg.override_block = True
+        if cmd_ratify(rarg) != 2:
+            print("SELF-TEST FAIL: override 缺 reason 未拒绝")
+            return 1
+        rarg.reason = "作者确认该 BLOCK 为误报，实测证据见 tmp/x"
+        if cmd_ratify(rarg) != 0:
+            print("SELF-TEST FAIL: 作者显式 override 未放行")
+            return 1
+        p0 = [f for f in table_rows(rdb, "finding")
+              if f.get("rule") == "me-override" and f.get("severity") == "P0"
+              and f.get("status") == "open"]
+        if not p0:
+            print("SELF-TEST FAIL: me override 未留 open P0")
+            return 1
     print("SELF-TEST OK workflow-run")
     return 0
 
@@ -2331,6 +2415,8 @@ def main() -> int:
     p.add_argument("--unit", required=True)
     p.add_argument("--author-sign", default="")
     p.add_argument("--note", default="")
+    p.add_argument("--reason", default="")
+    p.add_argument("--override-block", action="store_true")
 
     p = sub.add_parser("inject")
     p.add_argument("--layer", default="L0", choices=["L0", "L1", "L2", "all"])

@@ -28,7 +28,8 @@ python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <rol
     --report <dir>/reports/<role>.md --task-id <harness-task-id> [--transcript <path>]
 python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>]
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE
-python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao
+python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao \
+    [--override-block --reason <理由>]
 python3 tools/workflow-run.py author-read --doc ... --result pass|veto|not-read --author-sign xzhao
 ```
 
@@ -53,7 +54,9 @@ python3 tools/workflow-run.py author-read --doc ... --result pass|veto|not-read 
   `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
   校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
   自报字段不再是独立性证据。
-- me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`，PREJUDGE 不作门）；
-  完成落 `provisional-frozen`，作者按 unit `ratify` 后才转 `frozen`，下游才放行。
+- me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`）；完成落
+  `provisional-frozen`，作者按 unit `ratify` 后才转 `frozen`，下游才放行。
+  `ratify` 对 me 判 `BLOCK`/`ESCALATE` 会拒绝，除非 `--override-block --reason`（留 open P0）；
+  缺 me 预审记录也 fail closed。me 的 verdict 本身不是冻结门，但能拦住作者注意力。
 - 出版门 `--require-me-pass` 要求最终 unit 已追认且 me PREJUDGE=PROCEED。
 - 没有命令与输出的「已完成」作废。

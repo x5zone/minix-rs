@@ -96,8 +96,9 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
   `workflow-run.py dispatch-plan` → 主 agent 用 harness Task 真派发 → `dispatch-result`
   登记；`report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
   报告自报的 `REVIEWER-MODEL/ISOLATION` 不再是独立性证据。me-agent 每语义步
-  `me-case`/`me-result` 预审（PREJUDGE 不作门），完成落 `provisional-frozen`，
-  作者按 unit `ratify` 后才 `frozen`。细则见 `prompt/skill/workflow/SKILL.md` 与
+  `me-case`/`me-result` 预审（verdict 不作冻结门，但 BLOCK/ESCALATE 会拦住 ratify），
+  完成落 `provisional-frozen`，作者按 unit `ratify` 后才 `frozen`；override 须显式
+  `--override-block --reason` 并留 open P0。细则见 `prompt/skill/workflow/SKILL.md` 与
   `prompt/me.md`；迁移裁定见 `rewrite-notes/meta/coordination/workflow-refactor/P0-MIGRATION-RULING.md`。
 - 结构门：章级六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
   大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。

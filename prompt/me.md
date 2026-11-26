@@ -33,6 +33,10 @@
 - **冻结语义**：语义步完成后先落 `provisional-frozen`（下游 step 只认 `frozen`，自然阻断）。
   作者按 unit 批量追认：`workflow-run.py ratify --unit <unit> --author-sign <name>`；
   一个 unit 一次确认，作者只读该 unit 的 me 摘要，不读全文。追认后才转 `frozen`。
+- **ESCALATE / BLOCK 的机械后果（作者裁定 3，收紧口径）**：`ratify` 会读本 unit 各步最新
+  `verdict=`；`PROCEED` 正常放行；`BLOCK`/`ESCALATE` 会**拒绝追认**，除非作者显式
+  `ratify --override-block --reason <理由>`，并自动写一条 `open` P0（`rule=me-override`）。
+  缺 me 预审记录也 fail closed。最终决定权始终在作者，me 只拦不替放行。
 - **ESCALATE**：`[ARCH]`、教学叙事、范围、新 defer → `PREJUDGE: ESCALATE`，标
   PENDING-AUTHOR，不得由 me-agent 自判放行；作者 VETO 永远覆盖并自动开 P0。
 - 案件卷路径与 me-plan 由 `workflow-run.py me-case` 生成；`me-result` 负责落 verdict。
