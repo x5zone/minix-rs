@@ -47,13 +47,18 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - 第 6 步另注入 `code-excellence`，`--reports` 只收 `design-review`（`MUST-ITEMS: 8/8`、
   `DESIGN-VERDICT: SOUND`），产物是 `freeze-code` 生成的 `code-freeze.json`。
 - 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。
-- `--skip-gates` 只用于作者显式豁免：必须同时给 `--author-sign` 与 `--reason`，
-  并写 `review_event`；不得匿名关闸。
+- **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
+  「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
+  `ratify --delegated`（落 `delegated-by-me-agent`，进 `tmp/delegated-review/`
+  追认队列）；作者亲签用 `ratify --author-token`（读 `~/.minix-author-token`）。
+  两者都保留全部机械门，只改变「谁验收」。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
-  `workflow-run author-read-eligibility --doc ... --stage ... --author-sign xzhao` 通过，
-  才允许 `author-read --result pass|veto`；未达终态时该命令机械拒绝（14 步须全 frozen、
-  全严重级 open=0、各语义步 dispatch-result + me 预审齐备）。`veto` 追加 open P0。
+  `workflow-run author-read-eligibility --doc ... --stage ... --delegated`（只读自查）
+  或带 `--author-token`（作者亲签）通过，才允许
+  `author-read --result pass|veto --author-token <令牌>`；未达终态时该命令机械拒绝
+  （14 步须全 frozen、全严重级 open=0、各语义步 dispatch-result + me 预审齐备）。
+  `veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
 - **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/6/7/8/

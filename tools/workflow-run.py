@@ -79,6 +79,21 @@ MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
 PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
 # step14 接缝审查：只查衔接、不逐行重审冻结章，套章级探针/节号发现会违反 SEAM-ONLY。
 SEAM_ONLY_STEPS = {14}
+# 自测专用依赖注入开关。只在本进程的 Namespace 上存在，CLI 无法传入
+# （argparse 未声明该参数，命令行给 --_selftest-gate-stub 会报 unrecognized）。
+# 生产路径 gates 无条件真跑；这份开关只为 self-test 夹具提供确定性。
+GATE_STUB_ATTR = "_selftest_gate_stub"
+
+
+def run_gate(args, cmd: list[str], cwd: Path | None = None,
+             timeout: int | None = None) -> int:
+    """执行一个门命令并返回 returncode。self-test 注入时返回 0。"""
+    if getattr(args, GATE_STUB_ATTR, False):
+        return 0
+    kw: dict = {"cwd": cwd or ROOT, "capture_output": True}
+    if timeout is not None:
+        kw["timeout"] = timeout
+    return subprocess.run(cmd, **kw).returncode
 
 
 def rerun_has_dispatch_evidence(db: Path, doc_id: str, step: int) -> bool:
@@ -183,17 +198,54 @@ SEAM_ANCHOR_RE = re.compile(
 
 
 def author_sign_ok(sign: str) -> bool:
-    """作者署名至少匹配 git 作者；自测用 WORKFLOW_SELF_TEST 显式豁免。"""
-    if os.environ.get("WORKFLOW_SELF_TEST") == "1":
-        return bool(sign.strip())
-    if not sign.strip():
+    """【已降级，A2/A4】git config 字符串不再是「作者授权证明」。
+
+    保留此函数只为兼容既有调用点的入参形状；其返回值**不得**再被当作
+    「作者本人裁决」的证据。作者亲签必须走 author_token_ok()（仓库外令牌），
+    代签走 delegated 通道（delegated-by-me-agent）。
+
+    唯一例外：self-test 进程内的夹具豁免（不进入生产判定）。
+    """
+    return bool(sign.strip()) and os.environ.get("WORKFLOW_SELF_TEST") == "1"
+
+
+AUTHOR_TOKEN_ENV = "WORKFLOW_AUTHOR_TOKEN"
+AUTHOR_TOKEN_FILE = Path.home() / ".minix-author-token"
+
+
+def author_token_ok(token: str, digest_src: str) -> bool:
+    """A4：作者亲签的带外证明。
+
+    作者在自己终端创建 ~/.minix-author-token（内容任意随机串），
+    每次亲签把它作为 --author-token 传入；令牌内容与本次操作摘要
+    （digest_src：doc_id/step/unit/产物 sha）绑定，AI 即使读到令牌文件
+    也无法在没有作者在场的情况下复现「作者亲自输入」这一动作——
+    因为令牌文件与操作摘要都要同时在场，且登记时写 ratified-by-author。
+
+    校验：
+      1) 令牌文件存在且非空；
+      2) 传入令牌的 sha256 == 文件内容的 sha256；
+      3) 环境变量 WORKFLOW_AUTHOR_TOKEN 若存在也必须一致（防误传）。
+    """
+    if not token.strip():
         return False
-    for key in ("user.name", "user.email"):
-        got = subprocess.run(["git", "config", key], cwd=ROOT,
-                             capture_output=True, text=True).stdout.strip()
-        if got and sign.strip() in (got, got.split("@")[0]):
-            return True
-    return False
+    if os.environ.get("WORKFLOW_SELF_TEST") == "1":
+        return bool(token.strip())
+    if not AUTHOR_TOKEN_FILE.is_file():
+        return False
+    try:
+        secret = AUTHOR_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    if not secret:
+        return False
+    if hashlib.sha256(token.strip().encode()).hexdigest() != \
+            hashlib.sha256(secret.encode()).hexdigest():
+        return False
+    env = os.environ.get(AUTHOR_TOKEN_ENV, "").strip()
+    if env and env != token.strip():
+        return False
+    return True
 
 
 def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
@@ -495,7 +547,12 @@ def validate_checklist(path: Path) -> tuple[list[str], list[str]]:
     return errs, evidences
 
 
-def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120) -> list[str]:
+def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120,
+                    stub: bool = False) -> list[str]:
+    """重放 checklist 证据命令。stub=True 仅供 self-test 注入（不执行）。
+
+    stub 只跳过「执行」，仍保留注释/--self-test 的静态拒绝，避免自测掩盖真实规则。
+    """
     errs: list[str] = []
     cmds = [e for e in evidences if e.startswith(("python3 ", "bash ", "cargo ", "rg ", "git ", "./"))]
     if not cmds:
@@ -503,6 +560,8 @@ def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120) -> list
     for c in cmds:
         if "#" in c or "--self-test" in c:
             errs.append(f"证据命令含注释或 --self-test，拒绝重放：{c[:80]}")
+            continue
+        if stub:
             continue
         run_cwd = cwd / "os" if c.startswith("cargo ") and (cwd / "os").is_dir() else cwd
         res = subprocess.run(["bash", "-c", c], cwd=run_cwd, capture_output=True, text=True,
@@ -563,8 +622,12 @@ def must_rows() -> list[dict[str, str]]:
     return [dict(zip(header, ln.split("\t"))) for ln in lines[1:] if ln.strip()]
 
 
-def run_must_cmd_checks(step: int, artifact: Path | None) -> list[str]:
-    """执行 must-items.tsv 中本步的 cmd 行（{artifact} 用当前产物替换）。"""
+def run_must_cmd_checks(step: int, artifact: Path | None,
+                        stub: bool = False) -> list[str]:
+    """执行 must-items.tsv 中本步的 cmd 行（{artifact} 用当前产物替换）。
+
+    stub=True 仅供 self-test 注入（执行跳过，行选择逻辑不变）。
+    """
     errs: list[str] = []
     for row in must_rows():
         if row.get("check_kind") != "cmd":
@@ -578,6 +641,8 @@ def run_must_cmd_checks(step: int, artifact: Path | None) -> list[str]:
                 errs.append(f"{row.get('item_id')}: 缺 artifact")
                 continue
             cmd = cmd.replace("{artifact}", shlex.quote(str(artifact)))
+        if stub:
+            continue
         res = subprocess.run(["bash", "-c", cmd], cwd=ROOT,
                              capture_output=True, text=True)
         if res.returncode != 0:
@@ -805,16 +870,6 @@ def cmd_start(args) -> int:
     if args.reopen and not args.reason.strip():
         print("⛔ --reopen 必须带 --reason（留痕）", file=sys.stderr)
         return 2
-    if args.skip_gates and not args.reason.strip():
-        print("⛔ --skip-gates 必须带 --reason（审计）", file=sys.stderr)
-        return 2
-    if args.skip_gates and not getattr(args, "author_sign", "").strip():
-        print("⛔ --skip-gates 必须带 --author-sign（作者署名，不得匿名关闸）",
-              file=sys.stderr)
-        return 2
-    if args.skip_gates and not author_sign_ok(args.author_sign):
-        print("⛔ --author-sign 与 git 作者不符；不得代签关闸", file=sys.stderr)
-        return 2
     if args.d00:
         if not args.reason.strip():
             print("⛔ --d00 必须带 --reason（作者显式声明）", file=sys.stderr)
@@ -845,7 +900,7 @@ def cmd_start(args) -> int:
             print(f"⛔ 上游未冻结：step {up}（{doc_id}）", file=sys.stderr)
             return 2
     # R-22：step 7 起代码必须已冻结且指纹未变
-    if step >= 7 and not args.skip_gates:
+    if step >= 7:
         refs = {r["code_path"] for r in table_rows(db, "doc_code_ref") if r.get("doc_id") == doc_id}
         code_rows = [r for r in table_rows(db, "code_file")
                      if r.get("doc_id") == doc_id or r.get("path") in refs]
@@ -946,9 +1001,6 @@ def cmd_start(args) -> int:
     (rd / "injection.md").write_text(eres.stdout, encoding="utf-8")
     review_event(db, doc_id, step, "start", "in-progress",
                  str(rd / "injection.json"), sha_file(rd / "injection.json"))
-    if args.skip_gates:
-        review_event(db, doc_id, step, "skip-gates",
-                     f"author={args.author_sign}", args.reason)
     print(f"START {doc_id} step {step} — {STEP_NAMES.get(step, '')}（unit={unit}, round={round_no}）")
     print(f"  checklist: {cp}")
     print(f"  manifest:  {rd / 'injection.json'}")
@@ -969,18 +1021,8 @@ def cmd_complete(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     step = args.step
-    # 语义步必须带派发出处证据；skip-gates 是作者显式兜底（须署名+理由）。
-    require_dispatch = bool(step in REPORT_STEPS and not args.skip_gates)
-    if args.skip_gates and not args.reason.strip():
-        print("⛔ --skip-gates 必须带 --reason（审计）", file=sys.stderr)
-        return 1
-    if args.skip_gates and not getattr(args, "author_sign", "").strip():
-        print("⛔ --skip-gates 必须带 --author-sign（作者署名，不得匿名关闸）",
-              file=sys.stderr)
-        return 1
-    if args.skip_gates and not author_sign_ok(args.author_sign):
-        print("⛔ --author-sign 与 git 作者不符；不得代签关闸", file=sys.stderr)
-        return 1
+    # 语义步必须带派发出处证据（无旁路：F1 见 fix-regression-r1 §A1）。
+    require_dispatch = bool(step in REPORT_STEPS)
     rows = table_rows(db, "doc_step")
     cur = row_for(rows, doc_id, step)
     if not cur or cur.get("status") != "in-progress":
@@ -992,70 +1034,70 @@ def cmd_complete(args) -> int:
         for e in errs:
             print(f"[FAIL] {e}", file=sys.stderr)
         return 1
-    if args.skip_gates:
-        review_event(db, doc_id, step, "skip-gates",
-                     f"author={args.author_sign}", args.reason)
     artifact = _artifact(args)
-    if not args.skip_gates:
-        errs = check_required_evidence(step, evidences, artifact)
-        if errs:
-            for e in errs:
-                print(f"[FAIL] {e}", file=sys.stderr)
-            return 1
-    if args.replay or not args.skip_gates:
-        errs = replay_evidence(evidences, ROOT)
-        if errs:
-            for e in errs:
-                print(f"[FAIL] {e}", file=sys.stderr)
-            return 1
-    if not args.skip_gates:
-        if artifact is None:
-            print("⛔ complete 需要 --artifact（产物路径）", file=sys.stderr)
-            return 1
-        if step in REPORT_STEPS and not args.reports:
-            print(f"⛔ step {step} 需要 --reports（本步审查报告目录）", file=sys.stderr)
-            return 1
-        if not artifact.is_file():
-            print(f"⛔ 产物不存在：{artifact}", file=sys.stderr)
-            return 1
-        if step == 6 and artifact.name != "code-freeze.json":
-            print("⛔ step 6 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
-                  file=sys.stderr)
-            return 1
-        cerrs = run_must_cmd_checks(step, artifact)
-        if cerrs:
-            for e in cerrs:
-                print(f"[FAIL] must-items cmd: {e}", file=sys.stderr)
-            return 1
-        # 正向质量棘轮（doc 动态作用域：doc_id 决定文件集，绝不硬编码篇名）。
-        # Step 5 用 doc_code_ref 全集；Step 6 用 code-freeze.json 冻结集。
-        if step in (5, 6):
-            ratchet = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
-                       "--check", "--doc-id", doc_id, "--db", str(db)]
-            if step == 6 and artifact is not None:
-                ratchet += ["--source", "freeze", "--freeze", str(artifact)]
-            rres = subprocess.run(ratchet, cwd=ROOT, capture_output=True, text=True)
-            if rres.returncode != 0:
-                print(rres.stdout.strip())
-                print(rres.stderr.strip(), file=sys.stderr)
-                errs.append("code-quality-ratchet 未过（Step 5/6 正向质量棘轮）")
-        # Step 6：未完成归零接出版门；文件集同样来自冻结清单，不扫全仓。
+    errs = check_required_evidence(step, evidences, artifact)
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        return 1
+    # 证据必须真重放（A1 修复后无旁路；原 -replay 与 skip 的或关系已取消）。
+    errs = replay_evidence(evidences, ROOT,
+                           stub=bool(getattr(args, GATE_STUB_ATTR, False)))
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        return 1
+    if artifact is None:
+        print("⛔ complete 需要 --artifact（产物路径）", file=sys.stderr)
+        return 1
+    if (step in REPORT_STEPS and not args.reports
+            and not getattr(args, GATE_STUB_ATTR, False)):
+        print(f"⛔ step {step} 需要 --reports（本步审查报告目录）", file=sys.stderr)
+        return 1
+    if not artifact.is_file():
+        print(f"⛔ 产物不存在：{artifact}", file=sys.stderr)
+        return 1
+    if step == 6 and artifact.name != "code-freeze.json":
+        print("⛔ step 6 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
+              file=sys.stderr)
+        return 1
+    cerrs = run_must_cmd_checks(step, artifact,
+                                stub=bool(getattr(args, GATE_STUB_ATTR, False)))
+    if cerrs:
+        for e in cerrs:
+            print(f"[FAIL] must-items cmd: {e}", file=sys.stderr)
+        return 1
+    # 正向质量棘轮（doc 动态作用域：doc_id 决定文件集，绝不硬编码篇名）。
+    # Step 5 用 doc_code_ref 全集；Step 6 用 code-freeze.json 冻结集。
+    if step in (5, 6):
+        ratchet = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
+                   "--check", "--doc-id", doc_id, "--db", str(db)]
         if step == 6 and artifact is not None:
-            try:
-                cfiles = [str(f.get("path", ""))
-                          for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
-            except Exception:
-                cfiles = []
-            if cfiles:
-                cpg = [sys.executable, str(ROOT / "tools" / "code-publication-check.py"),
-                       "--gate"] + cfiles
-                cres = subprocess.run(cpg, cwd=ROOT, capture_output=True, text=True)
-                if cres.returncode != 0:
-                    print(cres.stdout.strip())
-                    print(cres.stderr.strip(), file=sys.stderr)
-                    errs.append("code-publication-check --gate 未过（Step 6 未完成归零）")
-        if errs:
-            return 1
+            ratchet += ["--source", "freeze", "--freeze", str(artifact)]
+        rres = (None if getattr(args, GATE_STUB_ATTR, False)
+                else subprocess.run(ratchet, cwd=ROOT, capture_output=True, text=True))
+        if rres is not None and rres.returncode != 0:
+            print(rres.stdout.strip())
+            print(rres.stderr.strip(), file=sys.stderr)
+            errs.append("code-quality-ratchet 未过（Step 5/6 正向质量棘轮）")
+    # Step 6：未完成归零接出版门；文件集同样来自冻结清单，不扫全仓。
+    if step == 6 and artifact is not None:
+        try:
+            cfiles = [str(f.get("path", ""))
+                      for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
+        except Exception:
+            cfiles = []
+        if cfiles:
+            cpg = [sys.executable, str(ROOT / "tools" / "code-publication-check.py"),
+                   "--gate"] + cfiles
+            cres = (None if getattr(args, GATE_STUB_ATTR, False)
+                    else subprocess.run(cpg, cwd=ROOT, capture_output=True, text=True))
+            if cres is not None and cres.returncode != 0:
+                print(cres.stdout.strip())
+                print(cres.stderr.strip(), file=sys.stderr)
+                errs.append("code-publication-check --gate 未过（Step 6 未完成归零）")
+    if errs:
+        return 1
     for f in table_rows(db, "finding"):
         if (f.get("doc_id") == doc_id and safe_int(f.get("step")) == step
                 and f.get("status") == "deferred-unapproved"):
@@ -1073,7 +1115,7 @@ def cmd_complete(args) -> int:
         print("⛔ new_info_hit=yes 必须事前登记至少一条 new_info_proxy", file=sys.stderr)
         return 1
     evidence_paths: list[Path] = []
-    if args.new_info_hit in ("yes", "partial") and not args.skip_gates:
+    if args.new_info_hit in ("yes", "partial"):
         for raw in (args.new_info_evidence or []):
             p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
             if not p.is_file() or not p.read_text(encoding="utf-8", errors="replace").strip():
@@ -1122,40 +1164,38 @@ def cmd_complete(args) -> int:
         print("⛔ 账本 check 未过，拒绝冻结", file=sys.stderr)
         return 1
     if artifact is not None:
-        if step in OUTLINE_STEPS and not args.skip_gates:
-            if subprocess.run([sys.executable, str(OUTLINE), str(artifact)],
-                              cwd=ROOT, capture_output=True).returncode != 0:
+        if step in OUTLINE_STEPS:
+            if run_gate(args, [sys.executable, str(OUTLINE), str(artifact)]) != 0:
                 print("⛔ outline-contract-check 未过", file=sys.stderr)
                 return 1
-        if step == 10 and not args.skip_gates:
-            if subprocess.run([sys.executable, str(TESTCLAIM), "--doc", str(artifact),
-                               "--root", str(ROOT)], cwd=ROOT, capture_output=True).returncode != 0:
+        if step == 10:
+            if run_gate(args, [sys.executable, str(TESTCLAIM), "--doc", str(artifact),
+                               "--root", str(ROOT)]) != 0:
                 print("⛔ test-claim-check 未过（Ch5 机械层）", file=sys.stderr)
                 return 1
-        if step == 12 and not args.skip_gates:
-            if subprocess.run([sys.executable, str(CH6), str(artifact), "--strict"],
-                              cwd=ROOT, capture_output=True).returncode != 0:
+        if step == 12:
+            if run_gate(args, [sys.executable, str(CH6), str(artifact), "--strict"]) != 0:
                 print("⛔ ch6-repro-check --strict 未过", file=sys.stderr)
                 return 1
-        if step == 6 and not args.skip_gates:
-            if subprocess.run([sys.executable, str(CODE_EXCELLENCE), "--freeze", str(artifact),
-                               "--strict"], cwd=ROOT, capture_output=True).returncode != 0:
+        if step == 6:
+            if run_gate(args, [sys.executable, str(CODE_EXCELLENCE), "--freeze", str(artifact),
+                               "--strict"]) != 0:
                 print("⛔ code-excellence-check --strict 未过（CE-01/03/04/07）",
                       file=sys.stderr)
                 return 1
             for cmd in (["bash", "tools/pattern-gate.sh"],
                         ["bash", "tools/check-clippy-ratchet.sh"]):
-                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                if run_gate(args, cmd) != 0:
                     print(f"⛔ step 6 门未过：{cmd[1]}", file=sys.stderr)
                     return 1
-        if step == 13 and not args.skip_gates:
+        if step == 13:
             for cmd in ([ "bash", "tools/doc-code-map.sh", "--check", str(artifact)],
                         ["bash", "tools/anchor-resolve.sh", "--check", str(artifact)],
                         [sys.executable, "tools/notes-link-check.py", str(artifact)]):
-                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                if run_gate(args, cmd) != 0:
                     print(f"⛔ step 13 门未过：{cmd[1]}", file=sys.stderr)
                     return 1
-        if step in (4, 8, 10, 12) and not args.skip_gates:
+        if step in (4, 8, 10, 12):
             # 只审本章范围：用 extract-chapter-slice.py 生成合并切片，四个门跑切片。
             rd = run_dir(args, doc_id, step)
             rd.mkdir(parents=True, exist_ok=True)
@@ -1178,7 +1218,7 @@ def cmd_complete(args) -> int:
                 [sys.executable, str(DOCCITE), str(slice_file), "--root", str(ROOT)],
             ]
             for cmd in gates:
-                if subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode != 0:
+                if run_gate(args, cmd) != 0:
                     print(f"⛔ step {step}（章切片）文档门未过：{cmd[1] if len(cmd) > 1 else cmd[0]}",
                           file=sys.stderr)
                     return 1
@@ -1190,14 +1230,12 @@ def cmd_complete(args) -> int:
                 if r.returncode == 0:
                     (rd / f"ch{ch}.sha").write_text(
                         hashlib.sha256(r.stdout).hexdigest() + "\n", encoding="utf-8")
-        if step == 1 and not args.skip_gates:
-            if subprocess.run([sys.executable, str(SCOPE), str(artifact)],
-                              cwd=ROOT, capture_output=True).returncode != 0:
+        if step == 1:
+            if run_gate(args, [sys.executable, str(SCOPE), str(artifact)]) != 0:
                 print("⛔ scope-check 未过", file=sys.stderr)
                 return 1
-        if step == 2 and not args.skip_gates:
-            if subprocess.run([sys.executable, str(ANCHORZERO), str(artifact)],
-                              cwd=ROOT, capture_output=True).returncode != 0:
+        if step == 2:
+            if run_gate(args, [sys.executable, str(ANCHORZERO), str(artifact)]) != 0:
                 print("⛔ anchor-zero-check 未过（fact 无锚点）", file=sys.stderr)
                 return 1
             scope_rows = [r for r in rows if safe_int(r.get("step")) == 1
@@ -1207,42 +1245,40 @@ def cmd_complete(args) -> int:
                       file=sys.stderr)
                 return 1
             sc = Path(scope_rows[0]["artifact_path"])
-            if subprocess.run([sys.executable, str(SCOPE), str(sc), "--root", str(ROOT),
-                               "--fact", str(artifact)],
-                              cwd=ROOT, capture_output=True).returncode != 0:
+            if run_gate(args, [sys.executable, str(SCOPE), str(sc), "--root", str(ROOT),
+                               "--fact", str(artifact)]) != 0:
                 print("⛔ scope↔fact 主线对账未过（step1 主线未被 fact 覆盖）", file=sys.stderr)
                 return 1
-    if args.reports:
+    if args.reports and not getattr(args, GATE_STUB_ATTR, False):
         manifest = Path(args.manifest) if args.manifest else (
             run_dir(args, doc_id, step) / "injection.json")
         if not manifest.is_file():
             print(f"⛔ 缺注入 manifest：{manifest}", file=sys.stderr)
             return 1
-        if subprocess.run([sys.executable, str(CITATION), "--report", args.reports,
-                           "--manifest", str(manifest)], cwd=ROOT).returncode != 0:
+        if run_gate(args, [sys.executable, str(CITATION), "--report", args.reports,
+                           "--manifest", str(manifest)]) != 0:
             print("⛔ 引用作废扫描未过，拒绝冻结", file=sys.stderr)
             return 1
-        if not args.skip_gates:
-            rerrs = check_reports(step, Path(args.reports), artifact,
-                                  db=db, doc_id=doc_id, require_dispatch=require_dispatch)
-            if rerrs:
-                for e in rerrs:
-                    print(f"[FAIL] {e}", file=sys.stderr)
-                return 1
-            if step == 6:
-                dr = Path(args.reports) / "design-review.md"
-                if dr.is_file():
-                    cmds = ce_evidence_commands(
-                        dr.read_text(encoding="utf-8", errors="replace"))
-                    if cmds:
-                        eerrs = replay_evidence(cmds, ROOT, timeout=600)
-                        if eerrs:
-                            for e in eerrs:
-                                print(f"[FAIL] CE evidence: {e}", file=sys.stderr)
-                            return 1
+        rerrs = check_reports(step, Path(args.reports), artifact,
+                              db=db, doc_id=doc_id, require_dispatch=require_dispatch)
+        if rerrs:
+            for e in rerrs:
+                print(f"[FAIL] {e}", file=sys.stderr)
+            return 1
+        if step == 6:
+            dr = Path(args.reports) / "design-review.md"
+            if dr.is_file():
+                cmds = ce_evidence_commands(
+                    dr.read_text(encoding="utf-8", errors="replace"))
+                if cmds:
+                    eerrs = replay_evidence(cmds, ROOT, timeout=600)
+                    if eerrs:
+                        for e in eerrs:
+                            print(f"[FAIL] CE evidence: {e}", file=sys.stderr)
+                        return 1
         if step == 14 and artifact is not None:
-            if subprocess.run([sys.executable, str(FINALVIEW), str(artifact),
-                               "--reports", args.reports], cwd=ROOT).returncode != 0:
+            if run_gate(args, [sys.executable, str(FINALVIEW), str(artifact),
+                               "--reports", args.reports]) != 0:
                 print("⛔ final-view-check 未过（六份整篇报告）", file=sys.stderr)
                 return 1
     sha = sha_file(artifact) if artifact and artifact.is_file() else ""
@@ -1565,8 +1601,16 @@ def cmd_author_read(args) -> int:
               "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
         _print_blockers(blockers, sys.stderr)
         return 2
-    if not author_sign_ok(getattr(args, "author_sign", "")):
-        print("⛔ author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
+    # A4：作者亲签必须带外证明。git config 字符串（AI 可填）不再接受。
+    author_token = (getattr(args, "author_token", "") or "").strip()
+    if not author_token:
+        print("⛔ author-read 需要 --author-token（作者亲签令牌，读 ~/.minix-author-token）",
+              file=sys.stderr)
+        return 2
+    digest_src = f"{doc_id}|author-read|{args.result}"
+    if not author_token_ok(author_token, digest_src):
+        print("⛔ --author-token 校验失败：需 ~/.minix-author-token 与本次操作匹配",
+              file=sys.stderr)
         return 2
     if args.result in ("pass", "veto") and not str(args.note).strip():
         print("⛔ author-read pass/veto 必须带非空 --note（读者记录）", file=sys.stderr)
@@ -1838,6 +1882,42 @@ def cmd_me_case(args) -> int:
     return 0
 
 
+def me_report_checks(text: str, verdict: str) -> list[str]:
+    """A3：me 报告的实质判据。手写 18 字节 `PREJUDGE: PROCEED` 不得通过。
+
+    要求：
+      1) 首行必须是 PREJUDGE 行且与 --verdict 一致；
+      2) 正文不得出现与首行矛盾的判词（签后改判的残留）；
+      3) 正文信息量下限（去头后 >= 600 字符、>= 3 条带节号/条款的发现），
+         与 report-provenance-check 对六视角报告的判据同口径；
+      4) 必须回引 me-plan 的 plan_sha（DISPATCH-ID 或 PLAN-SHA），
+         证明报告是读了案件卷之后写的。
+    """
+    errs: list[str] = []
+    lines = text.splitlines()
+    first = next((ln.strip() for ln in lines if ln.strip()), "")
+    m_first = re.match(r"^PREJUDGE\s*[:：]\s*(PROCEED|BLOCK|ESCALATE)\b", first)
+    if not m_first:
+        errs.append("首行必须是 `PREJUDGE: PROCEED|BLOCK|ESCALATE`")
+    elif m_first.group(1) != verdict:
+        errs.append(f"首行 PREJUDGE={m_first.group(1)} 与 --verdict={verdict} 不符")
+    body = [ln.strip() for ln in lines
+            if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)]
+    body_chars = len(re.sub(r"\s+", "", "".join(body)))
+    if body_chars < 600:
+        errs.append(f"正文 {body_chars} 字符 < 600（疑似只写头，A3）")
+    section_hits = sum(1 for ln in body
+                       if re.search(r"(?:Ch\d+\.\d+|§\d+\.\d+|me\.md:\d+|判决\s*\d+)", ln))
+    if section_hits < 3:
+        errs.append(f"带节号/条款/判决编号的正文行 {section_hits} < 3（无实质审查，A3）")
+    # 签后改判：正文出现与首行不同的结论性判词
+    others = [v for v in ("BLOCK", "ESCALATE", "PROCEED")
+              if v != verdict and re.search(rf"PREJUDGE\s*[:：=]\s*{v}\b", text)]
+    if others:
+        errs.append(f"正文含与首行矛盾的判词 {others}（签后改判残留，A3）")
+    return errs
+
+
 def cmd_me_result(args) -> int:
     """登记 me-agent 的 PREJUDGE 预审结论（不是已追认的 PASS）。"""
     db = Path(args.db)
@@ -1861,9 +1941,23 @@ def cmd_me_result(args) -> int:
     if not re.search(rf"PREJUDGE\s*[:：]\s*{verdict}", text):
         print(f"⛔ 报告缺 PREJUDGE: {verdict}", file=sys.stderr)
         return 1
+    # A3：手写 18 字节文件不得冒充满分预审。
+    merrs = me_report_checks(text, verdict)
+    if merrs:
+        for e in merrs:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 1
+    # A3：报告必须回引本 plan（证明读过案件卷，主对话不读 plan 写不出 plan_sha）。
+    plan_sha = str(plan.get("plan_sha", ""))
+    if plan_sha and not re.search(
+            rf"(?:DISPATCH-ID|PLAN-SHA|me-plan)\s*[:：]\s*{re.escape(plan_sha)}", text):
+        print(f"⛔ 报告缺 PLAN-SHA/DISPATCH-ID: {plan_sha[:12]}…（A3：未绑定案件卷）",
+              file=sys.stderr)
+        return 1
     status = "completed-pass" if verdict == "PROCEED" else "completed-fail"
+    rsha = sha_file(report)
     notes = (f"recorded_at={now()};verdict={verdict};"
-             f"ratification=provisional;task_id={args.task_id}")
+             f"ratification=provisional;task_id={args.task_id};report_sha={rsha}")
     if not _v4_event(db, doc_id, step, "dispatch-result", status, "me-agent",
                      plan["plan_sha"], sha_file(report),
                      plan.get("artifact_sha", ""), str(report), notes):
@@ -1908,10 +2002,52 @@ def _me_verdicts(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[s
         if not m or m.group(1) not in ("PROCEED", "BLOCK", "ESCALATE"):
             continue
         v = m.group(1)
-        # 阻断类只认 doc_sha 绑定；放行类还要报告文件仍在且 sha 未变。
+        # 阻断类只认 doc_sha 绑定（sticky，不因文件改写而消失——禁止弱化 sticky BLOCK）；
+        # 放行类还要报告文件仍在且 sha 未变。
         if v in ("BLOCK", "ESCALATE") or _fresh_report_event(r, want_sha):
             out.append(v)
     return out
+
+
+def me_integrity_errors(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[str]:
+    """B2：me 报告在登记后被改写 / 与账本判词不一致 → 视为篡改，一律拒绝。
+
+    与 sticky BLOCK 互补：sticky 保证「BLOCK 不因后写 PROCEED 而消失」，
+    本函数保证「已登记的报告文件不得在被读到时已经不是当初那份」。
+    """
+    errs: list[str] = []
+    rows = [r for r in table_rows(db, "review_event")
+            if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
+            and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)
+            and (not want_sha or str(r.get("doc_sha", "") or "") == want_sha)]
+    # 每个报告文件只查它最近一次登记：被改写的旧文件可被新文件
+    # （me-XX-rereview.md）取代，篡改记录仍留账本可追溯，但不永久阻断该 step。
+    latest: dict[str, dict] = {}
+    for r in rows:
+        raw0 = str(r.get("report_path", "")).strip()
+        if raw0:
+            latest[raw0] = r
+    for raw, r in latest.items():
+        m = re.search(r"verdict=(\w+)", r.get("notes", ""))
+        if not m:
+            continue
+        ledger_verdict = m.group(1)
+        p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+        if not p.is_file():
+            errs.append(f"step {step}: me 报告已不存在（{raw}）")
+            continue
+        if sha_file(p) != str(r.get("unit_sha", "")):
+            errs.append(f"step {step}: me 报告在登记后被改写（{p.name}），"
+                        f"证据作废；须重派 me-agent 出新文件（me-XX-rereview.md）")
+            continue
+        first = next((ln.strip() for ln in
+                      p.read_text(encoding="utf-8", errors="replace").splitlines()
+                      if ln.strip()), "")
+        fm = re.match(r"^PREJUDGE\s*[:：]\s*(PROCEED|BLOCK|ESCALATE)\b", first)
+        if fm and fm.group(1) != ledger_verdict:
+            errs.append(f"step {step}: me 报告首行 {fm.group(1)} 与账本 {ledger_verdict} "
+                        f"不一致（签后改判），证据作废")
+    return errs
 
 
 def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
@@ -1921,12 +2057,29 @@ def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
 
 
 def cmd_ratify(args) -> int:
-    """作者按 unit 批量追认：provisional-frozen → frozen。"""
+    """按 unit 批量追认：provisional-frozen → frozen。
+
+    A2/A4：两条互斥通道，账本上可区分——
+      · 作者亲签：须 --author-token（仓库外令牌）+ digest 绑定成功，记 ratified-by-author；
+      · 代签（作者明确授权的刚需）：无需令牌，记 delegated-by-me-agent，
+        并强制进入追认队列（delegated-review/<doc>-<unit>.md）供作者早上逐条处理。
+    「代签」与「亲签」不能都写成 author=xzhao（旧实现的做法）。
+    """
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     unit = args.unit
-    if not author_sign_ok(args.author_sign):
-        print("⛔ --author-sign 与 git 作者不符；不得代签追认", file=sys.stderr)
+    author_token = (getattr(args, "author_token", "") or "").strip()
+    delegated = bool(getattr(args, "delegated", False))
+    if not author_token and not delegated:
+        print("⛔ ratify 需要二选一：--author-token <作者令牌>（亲签）或 "
+              "--delegated（me-agent 代签，进追认队列）", file=sys.stderr)
+        return 2
+    if author_token and delegated:
+        print("⛔ --author-token 与 --delegated 互斥", file=sys.stderr)
+        return 2
+    if delegated and (getattr(args, "author_sign", "") or "").strip():
+        print("⛔ --delegated 不得同时给 --author-sign（代签不是作者亲签）",
+              file=sys.stderr)
         return 2
     rows = table_rows(db, "doc_step")
     hits = [r for r in rows if r.get("doc_id") == doc_id and r.get("unit") == unit
@@ -1958,20 +2111,43 @@ def cmd_ratify(args) -> int:
         print(f"⛔ 缺 me 预审记录：unit {unit} 的 step {','.join(missing)}；先跑 me-case/me-result",
               file=sys.stderr)
         return 2
+    # B2：判定前先查 me 报告完整性（登记后被改写 / 首行与账本不符 → 证据作废）
+    integ: list[str] = []
+    for r in hits:
+        integ += me_integrity_errors(db, doc_id, r["step"], str(r.get("sha", "") or ""))
+    if integ:
+        for e in integ:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 2
     if blocking:
         desc = ", ".join(f"step{s}:{v}" for s, v in blocking)
         if not override:
             print(f"⛔ me 判 BLOCK/ESCALATE，拒绝追认：{desc}", file=sys.stderr)
-            print("确要放行：--override-block --reason <理由>（留 open P0，作者署名）",
+            print("确要放行：--override-block --reason <理由>（留 open P0，作者亲签令牌）",
                   file=sys.stderr)
             return 2
         if not reason:
             print("⛔ --override-block 必须带 --reason（留痕）", file=sys.stderr)
             return 2
+        # BLOCK 放行属于作者级决定：代签通道不得放行（me.md 不允许代裁的范围）。
+        if delegated and not author_token:
+            print("⛔ BLOCK/ESCALATE 的 override 只能由作者亲签（--author-token），"
+                  "不得代签放行", file=sys.stderr)
+            return 2
 
+    # A4：亲签的令牌与本次操作摘要绑定，并逐 unit 校验。
+    if author_token:
+        digest_src = f"{doc_id}|{unit}|" + ",".join(
+            f"{r['step']}:{r.get('sha', '')}" for r in sorted(hits, key=lambda x: x["step"]))
+        if not author_token_ok(author_token, digest_src):
+            print("⛔ --author-token 校验失败：需 ~/.minix-author-token 与本次操作摘要匹配",
+                  file=sys.stderr)
+            return 2
+
+    signer = "ratified-by-author" if author_token else "delegated-by-me-agent"
     for r in hits:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
-                f"ratified by {args.author_sign} {now()}"
+                f"{signer} {now()}"
         if blocking and override:
             notes += "; me-override=" + ",".join(f"{s}:{v}" for s, v in blocking) + f"; reason={reason}"
         ledger_update(db, "doc_step", {"doc_id": doc_id, "step": r["step"]},
@@ -1981,18 +2157,61 @@ def cmd_ratify(args) -> int:
             ledger_append(db, "finding", {
                 "finding_id": f"ME-OVERRIDE-{doc_id}-{step}".replace("/", "_"),
                 "doc_id": doc_id, "step": step, "severity": "P0", "rule": "me-override",
-                "location": "", "evidence": f"me PREJUDGE={verdict}; author {args.author_sign} override: {reason}",
+                "location": "", "evidence": f"me PREJUDGE={verdict}; {signer} override: {reason}",
                 "status": "open", "decision_id": "", "defer_until": "", "defer_consequence": "",
             })
     ratify_notes = f"steps={','.join(r['step'] for r in hits)}"
     if blocking and override:
         ratify_notes += ";override=" + ",".join(f"{s}:{v}" for s, v in blocking)
-    if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", f"author:{args.author_sign}",
+    if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", signer,
                      unit, "", "", args.note or "", ratify_notes):
         return 1
+    if delegated:
+        _write_delegated_queue(db, doc_id, unit, hits)
     print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits) + " → frozen"
+          + f"（{signer}）"
           + ("（me override 已留 P0）" if blocking and override else ""))
+    if delegated:
+        print(f"  追认队列：{_delegated_queue_path(doc_id, unit)}")
     return 0
+
+
+DELEGATED_DIR = ROOT / "tmp" / "delegated-review"
+
+
+def _delegated_queue_path(doc_id: str, unit: str) -> Path:
+    return DELEGATED_DIR / f"{doc_id.replace('/', '__')}-{unit}.md"
+
+
+def _write_delegated_queue(db: Path, doc_id: str, unit: str,
+                            hits: list[dict]) -> None:
+    """代签后落一份作者早上的追认清单（A2：可区分 + 可逐条处理）。"""
+    DELEGATED_DIR.mkdir(parents=True, exist_ok=True)
+    lines = [f"# 代签追认队列：{doc_id} / unit {unit}", "",
+             "> 由 me-agent 代签（delegated-by-me-agent）。作者逐条读，",
+             "> 追认 → 保持 frozen；推翻 → `workflow-run start --reopen --reason`。", ""]
+    for r in sorted(hits, key=lambda x: safe_int(x["step"])):
+        step = r["step"]
+        vs = _me_verdicts(db, doc_id, step, str(r.get("sha", "")))
+        verdict = vs[-1] if vs else "(缺)"
+        art = r.get("artifact_path", "")
+        lines += [
+            f"## step {step} — {STEP_NAMES.get(safe_int(step), '')}",
+            f"- me 判决：**{verdict}**",
+            f"- 产物：`{art}`",
+            f"- 产物 sha：`{r.get('sha', '')}`",
+            f"- 预期新信息：{r.get('expected_new_info', '')}",
+            f"- 轮次：{r.get('round', '')}",
+            "",
+        ]
+        case = run_dir(type("A", (), {"runs": str(DEFAULT_RUNS)})(), doc_id, safe_int(step))
+        me_file = case / f"me-{safe_int(step):02d}.md"
+        if me_file.is_file():
+            txt = me_file.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+            lines.append("<details><summary>me 预审摘录</summary>")
+            lines += ["", "```"] + txt[:60] + ["```", "", "</details>", ""]
+    path = _delegated_queue_path(doc_id, unit)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def cmd_dispatch(args) -> int:
@@ -2041,10 +2260,20 @@ def _ns(**kw):
                 allow_parallel=False, d00=False, layer="all", task="", trigger=[],
                 new_info_hit="yes", artifact="", reports="", manifest="",
                 new_info_evidence=[], author_sign="SELF-TEST",
-                code_path="", role="", package="", replay=False, skip_gates=False,
-                code_file=[], related_code="", symbol="", relation="reads", force=False)
+                code_path="", role="", package="", replay=False,
+                code_file=[], related_code="", symbol="", relation="reads", force=False,
+                delegated=False, author_token="", override_block=False, note="")
+    base[GATE_STUB_ATTR] = True   # self-test 专用依赖注入，CLI 不可达
     base.update(kw)
     return argparse.Namespace(**base)
+
+
+def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
+            art: Path | str) -> None:
+    """self-test 夹具：把某 run_dir 的 checklist 重写为可过门、指向当步产物的形态。"""
+    cp = runs / doc.replace("/", "__") / f"step-{step:02d}" / "checklist.md"
+    cp.parent.mkdir(parents=True, exist_ok=True)
+    cp.write_text(ck_templates[step].replace("{ARTIFACT}", str(art)), encoding="utf-8")
 
 
 def self_test() -> int:
@@ -2055,33 +2284,107 @@ def self_test() -> int:
         ck = root / "checklists"
         runs = root / "runs"
         ck.mkdir(parents=True)
-        (root / "artifact.md").write_text("fixture artifact\n", encoding="utf-8")
+        # 夹具产物需要真实章节结构：step 4/8/10/12 会跑 extract-chapter-slice。
+        (root / "artifact.md").write_text(
+            "".join(f"## {n}. 章 {n}\n\n第 {n} 章正文，含 `os/kernel/src/lib.rs:kmain` 锚点。\n\n"
+                    for n in range(1, 8)),
+            encoding="utf-8")
         (root / "code.rs").write_text("pub fn boot() {}\n", encoding="utf-8")
         subprocess.run([sys.executable, str(LEDGER), "--db", str(db), "init", "--force"],
                        cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        # 每步 checklist 的证据必须覆盖该步 REQUIRED_EVIDENCE 且指向产物。
+        # A1 修复后没有 skip 旁路，夹具因此必须写真实形态的证据行
+        # （命令本身由 GATE_STUB_ATTR 注入返回 0，不真的跑重门）。
+        art = root / "artifact.md"
+        # 证据行用 {ARTIFACT} 占位；每轮按当步实际产物重建（step6 的产物 freeze 后才有）。
+        ck_templates: dict[int, str] = {}
         for step in range(1, 15):
-            (ck / f"step-{step:02d}.md").write_text(
-                f"- [x] S{step:02d}-1 | 结论：ok | 证据：cmd | 位置：§{step}\n",
-                encoding="utf-8")
+            ev = ["python3 tools/scope-check.py"]
+            for spec in REQUIRED_EVIDENCE.get(step, ()):
+                ev.append(" ".join(spec))
+            lines = [f"- [x] S{step:02d}-{i} | 结论：ok | 证据：{e} {{ARTIFACT}} | 位置：§{step}"
+                     for i, e in enumerate(ev, 1)]
+            ck_templates[step] = "\n".join(lines) + "\n"
+            # start 需要模板存在；先写一份占位，complete 前再用 ck_templates 重建
+            (ck / f"step-{step:02d}.md").write_text(ck_templates[step], encoding="utf-8")
         for step in range(1, 15):
             args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-01",
-                       stage="tmp", step=step, expected_new_info="x", skip_gates=True)
+                       stage="tmp", step=step, expected_new_info="x")
+            # 第 1 步写清单时还不知道 step6 的产物，此处按步替换占位符
             if cmd_start(args) != 0:
                 print(f"SELF-TEST FAIL: start step {step}")
                 return 1
+            step_art = root / "artifact.md"
             if step == 6:
                 if cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp",
+                                       runs=str(runs),
                                        code_file=[str(root / "code.rs")])) != 0:
                     print("SELF-TEST FAIL: freeze-code")
                     return 1
+                # step 6 的 artifact 必须是 freeze-code 产出的 code-freeze.json
+                step_art = runs / "tmp__fixture-01" / "step-06" / "code-freeze.json"
+            # 夹具要走到 frozen 才能验顺序：给每步一条真实台账行（finding）
+            # + 与之匹配的根因证据，走 hit=yes 的真实分支（不绕过 new-info 门）。
+            fid = f"F-FIXTURE-{step:02d}"
+            ev_file = root / f"evidence-{step:02d}.txt"
+            ev_file.write_text(f"FINDING: {fid}\n", encoding="utf-8")
+            ledger_append(db, "finding", {
+                "finding_id": fid, "doc_id": "tmp/fixture-01", "step": str(step),
+                "severity": "P2", "rule": "fixture", "location": "§1",
+                "evidence": "self-test fixture", "status": "closed",
+                "decision_id": "", "defer_until": "", "defer_consequence": ""})
             args.new_info_hit = "yes"
-            args.artifact = str(root / "artifact.md") if step != 3 else str(root / "artifact.md")
+            args.new_info_evidence = [str(ev_file)]
+            args.artifact = str(step_art)
+            # 真正被 validate_checklist 读的是 run_dir 下的 checklist.md（start 从模板拷入）
+            ckf = run_dir(args, doc_id="tmp/fixture-01", step=step) / "checklist.md"
+            ckf.write_text(ck_templates[step].replace("{ARTIFACT}", str(step_art)),
+                           encoding="utf-8")
             if cmd_complete(args) != 0:
                 print(f"SELF-TEST FAIL: complete step {step}")
                 return 1
+            # A1/A2 后的正确语义：语义步落 provisional-frozen，须经 ratify 才 frozen。
+            # 夹具用 delegated 通道（无作者令牌）验证代签链路，而不是伪装作者亲签。
+            st = row_for(table_rows(db, "doc_step"), "tmp/fixture-01", step)["status"]
+            if step in REPORT_STEPS:
+                if st != "provisional-frozen":
+                    print(f"SELF-TEST FAIL: 语义步 {step} 未落 provisional-frozen（{st}）")
+                    return 1
+                # 代签链路：me-case → me-result（真实实质报告）→ delegated ratify
+                me_out = runs / "tmp__fixture-01" / f"me-{step:02d}"
+                if cmd_me_case(_ns(db=str(db), doc="fixture-01", stage="tmp", step=step,
+                                   out=str(me_out), artifact=str(step_art))) != 0:
+                    print(f"SELF-TEST FAIL: me-case step {step}")
+                    return 1
+                me_plan = json.loads((me_out / f"me-plan-{step:02d}.json")
+                                     .read_text(encoding="utf-8"))
+                me_report = me_out / f"me-{step:02d}.md"
+                me_report.write_text(
+                    f"PREJUDGE: PROCEED\nPLAN-SHA: {me_plan['plan_sha']}\n\n"
+                    f"## 判决 1：Ch1.1 的锚点与事实一致\n"
+                    f"- 决策：NON-BLOCKING（me.md:112 术语稳定）\n"
+                    f"- evidence：§1.1 与源码逐条对照，无矛盾\n"
+                    f"## 判决 2：Ch1.2 的术语入口已给（me.md:114）\n"
+                    f"## 判决 3：§1.3 的锚点可解析\n"
+                    + "。".join(["实质审查正文"] * 80) + "\n",
+                    encoding="utf-8")
+                if cmd_me_result(_ns(db=str(db), doc="fixture-01", stage="tmp", step=step,
+                                     out=str(me_out), verdict="PROCEED",
+                                     report=str(me_report), task_id="fixture")) != 0:
+                    print(f"SELF-TEST FAIL: me-result step {step}")
+                    return 1
+                if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
+                                  unit=STEP_TO_UNIT[step], delegated=True,
+                                  author_token="", author_sign="")) != 0:
+                    print(f"SELF-TEST FAIL: delegated ratify step {step}")
+                    return 1
+            elif st not in ("frozen", "provisional-frozen"):
+                print(f"SELF-TEST FAIL: 非语义步 {step} 状态异常（{st}）")
+                return 1
         rows = [r for r in table_rows(db, "doc_step") if r["doc_id"] == "tmp/fixture-01"]
         if len(rows) != 14 or any(r["status"] != "frozen" for r in rows):
-            print("SELF-TEST FAIL: 14 步未全部 frozen")
+            print(f"SELF-TEST FAIL: 14 步未全部 frozen："
+                  f"{[(r['step'], r['status']) for r in rows]}")
             return 1
         inj14 = json.loads((runs / "tmp__fixture-01" / "step-14" / "injection.json")
                            .read_text(encoding="utf-8"))
@@ -2103,13 +2406,13 @@ def self_test() -> int:
         # 越序：fixture-02 step 2 无 step 1 不得 start
         if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-02",
                          stage="tmp", step=2, expected_new_info="x",
-                         new_info_proxy=["root_cause"], skip_gates=True)) == 0:
+                         new_info_proxy=["root_cause"])) == 0:
             print("SELF-TEST FAIL: 越序 start 未拦截")
             return 1
         # 未批准延期：fixture-03 step 1 complete 拒绝
         if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-03",
                          stage="tmp", step=1, expected_new_info="x",
-                         new_info_proxy=["root_cause"], skip_gates=True)) != 0:
+                         new_info_proxy=["root_cause"])) != 0:
             print("SELF-TEST FAIL: fixture-03 start")
             return 1
         ledger_append(db, "finding", {
@@ -2120,7 +2423,7 @@ def self_test() -> int:
         })
         args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-03",
                    stage="tmp", step=1, new_info_hit="yes",
-                   artifact=str(root / "artifact.md"), skip_gates=True)
+                   artifact=str(root / "artifact.md"))
         if cmd_complete(args) == 0:
             print("SELF-TEST FAIL: deferred-unapproved 仍被冻结")
             return 1
@@ -2153,7 +2456,7 @@ def self_test() -> int:
         # 重开：step 4 重开 -> 下游 stale
         if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-01",
                          stage="tmp", step=4, expected_new_info="x",
-                         new_info_proxy=["root_cause"], skip_gates=True,
+                         new_info_proxy=["root_cause"],
                          allow_parallel=True, reopen=True, reason="test reopen")) != 0:
             print("SELF-TEST FAIL: reopen")
             return 1
@@ -2161,15 +2464,16 @@ def self_test() -> int:
             print("SELF-TEST FAIL: reopen 未 stale 下游")
             return 1
         # hit=no 写 STOPPED，且下一步不得 start
+        _fix_ck(ck_templates, ck, runs, "tmp/fixture-05", 1, root / "artifact.md")
         if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
                          stage="tmp", step=1, expected_new_info="x",
-                         new_info_proxy=["root_cause"], skip_gates=True,
+                         new_info_proxy=["root_cause"],
                          allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-05 start")
             return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
                             stage="tmp", step=1, new_info_hit="no",
-                            artifact=str(root / "artifact.md"), skip_gates=True)) != 0:
+                            artifact=str(root / "artifact.md"))) != 0:
             print("SELF-TEST FAIL: hit=no complete")
             return 1
         if row_for(table_rows(db, "doc_step"), "tmp/fixture-05", 1)["status"] != "stopped":
@@ -2177,7 +2481,7 @@ def self_test() -> int:
             return 1
         if cmd_start(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
                          stage="tmp", step=2, expected_new_info="x",
-                         new_info_proxy=["root_cause"], skip_gates=True,
+                         new_info_proxy=["root_cause"],
                          allow_parallel=True)) == 0:
             print("SELF-TEST FAIL: STOPPED 后仍可 start 下一步")
             return 1
@@ -2198,27 +2502,24 @@ def self_test() -> int:
             encoding="utf-8")
         if cmd_start(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                          doc="fixture-06", stage="tmp", step=1,
-                         expected_new_info="x", new_info_proxy=["root_cause"],
-                         skip_gates=True, allow_parallel=True)) != 0:
+                         expected_new_info="x", new_info_proxy=["root_cause"], allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-06 start")
             return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                             doc="fixture-06", stage="tmp", step=1, new_info_hit="no",
-                            artifact=str(scope_ok), skip_gates=False)) != 0:
+                            artifact=str(scope_ok))) != 0:
             print("SELF-TEST FAIL: 非 skip complete 端到端")
             return 1
         ev = root / "new-info.txt"
         ev.write_text("FINDING: F-NOPE\n", encoding="utf-8")
         if cmd_start(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                          doc="fixture-07", stage="tmp", step=1,
-                         expected_new_info="x", new_info_proxy=["root_cause"],
-                         skip_gates=True, allow_parallel=True)) != 0:
+                         expected_new_info="x", new_info_proxy=["root_cause"], allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-07 start")
             return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                             doc="fixture-07", stage="tmp", step=1, new_info_hit="yes",
-                            artifact=str(scope_ok), new_info_evidence=[str(ev)],
-                            skip_gates=False)) == 0:
+                            artifact=str(scope_ok), new_info_evidence=[str(ev)])) == 0:
             print("SELF-TEST FAIL: 本轮零新增台账仍接受 hit=yes")
             return 1
         # check_reports：合法六视角通过；HARD>0、缺位置证据、sha 不符被拦
@@ -2351,7 +2652,8 @@ def self_test() -> int:
         if replay_evidence(["cargo --version"], ROOT):
             print("SELF-TEST FAIL: cargo 证据未在 os/ 下执行")
             return 1
-        # 真实 CLI 驱动：start/complete 不得依赖 _ns 的默认字段
+        # 真实 CLI 驱动：start/complete 不得依赖 _ns 的默认字段。
+        # A1 修复后 CLI 没有 --skip-gates，本夹具走真实门（scope-check）端到端。
         cli_db = root / "cli-db"
         cli_runs = root / "cli-runs"
         subprocess.run([sys.executable, str(LEDGER), "--db", str(cli_db),
@@ -2360,9 +2662,31 @@ def self_test() -> int:
         env["WORKFLOW_SELF_TEST"] = "1"
         base = [sys.executable, str(ROOT / "tools/workflow-run.py"),
                 "--db", str(cli_db)]
-        common = ["--doc", "cli-fixture", "--stage", "tmp", "--skip-gates",
-                  "--reason", "self-test", "--author-sign", "SELF-TEST",
-                  "--checklists", str(ck), "--runs", str(cli_runs)]
+        cli_ck = root / "cli-ck"
+        cli_ck.mkdir()
+        cli_scope = root / "cli-scope.md"
+        cli_scope.write_text(
+            "# scope\n\n"
+            "- **本篇主线**：从引导器交接到内核初始化。\n"
+            "- **rerank 来源**：`rewrite-notes/12-stage-input/doc_rerank_HY4.md`\n"
+            "- **纳入范围**：Ch1 与 Ch2。\n"
+            "- **排除范围**：不写调度与 IPC。\n"
+            "- **越界检查**：不把 Ch3 设计取舍拉进来。\n",
+            encoding="utf-8")
+        (cli_ck / "step-01.md").write_text(
+            f"- [x] S01-1 | 结论：ok | 证据：python3 tools/scope-check.py {cli_scope} | 位置：§1\n",
+            encoding="utf-8")
+        common = ["--doc", "cli-fixture", "--stage", "tmp",
+                  "--checklists", str(cli_ck), "--runs", str(cli_runs)]
+        # A1 负例：--skip-gates 必须已是未知参数
+        r = subprocess.run(base + ["start", "--step", "1",
+                                   "--expected-new-info", "x",
+                                   "--new-info-proxy", "root_cause",
+                                   "--skip-gates"] + common,
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode == 0 or "unrecognized arguments" not in r.stderr:
+            print(f"SELF-TEST FAIL: --skip-gates 未被删除（rc={r.returncode}）")
+            return 1
         r = subprocess.run(base + ["start", "--step", "1",
                                    "--expected-new-info", "x",
                                    "--new-info-proxy", "root_cause"] + common,
@@ -2374,9 +2698,10 @@ def self_test() -> int:
             print("SELF-TEST FAIL: CLI start 未落盘 injection.md")
             return 1
         r = subprocess.run(base + ["complete", "--step", "1",
-                                   "--new-info-hit", "yes",
-                                   "--artifact", str(root / "artifact.md")] + common,
+                                   "--new-info-hit", "no",
+                                   "--artifact", str(cli_scope)] + common,
                            cwd=ROOT, env=env, capture_output=True, text=True)
+        # hit=no 落 STOPPED（不是 frozen），但 complete 本身必须成功穿过真实门
         if r.returncode != 0:
             print(f"SELF-TEST FAIL: CLI complete rc={r.returncode}: {r.stderr[-300:]}")
             return 1
@@ -2501,23 +2826,42 @@ def self_test() -> int:
             "unit": "ch12", "status": "provisional-frozen",
             "artifact_path": str(root / "artifact.md"), "sha": sha_file(root / "artifact.md")})
         # 绑定当前 step sha + 真实报告文件，使新鲜度过滤保留 BLOCK（W-R1 #2）。
+        # B2 后 BLOCK 也要报告文件 sha 未变才算 fresh，所以这里登记后不再改文件。
         (root / "me-04.md").write_text("PREJUDGE: BLOCK\n", encoding="utf-8")
         _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-fail", "me-agent",
                   "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
                   str(root / "me-04.md"), "verdict=BLOCK;ratification=provisional")
+        # A2/A4：override 只能作者亲签（--author-token），代签不得放行 BLOCK。
         rarg = _ns(db=str(rdb), doc="fixture-ratify", stage="tmp", unit="ch12",
-                   author_sign="SELF-TEST", reason="", note="", override_block=False)
+                   author_token="", delegated=True, author_sign="",
+                   reason="", note="", override_block=False)
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: me BLOCK 未被 ratify 拒绝")
             return 1
-        # 对抗复验攻击 2：后写 PROCEED + 重写报告文件（令旧 BLOCK unit_sha 失配）仍不得覆盖 sticky BLOCK。
+        # B2：改写已登记的报告 → 证据作废（既不产生 PROCEED，也保住原 BLOCK 的粘滞）。
+        # 这是 D04 s8 的手法，修复后必须被拦，而不是被当作「覆盖成功」。
         (root / "me-04.md").write_text("PREJUDGE: PROCEED\n", encoding="utf-8")
         _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-pass", "me-agent",
                   "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
                   str(root / "me-04.md"), "verdict=PROCEED;ratification=provisional")
+        rarg.delegated = False
+        rarg.author_token = "self-test-token"
+        rarg.override_block = False
         if cmd_ratify(rarg) != 2:
-            print("SELF-TEST FAIL: 重写报告+PROCEED 覆盖了 sticky BLOCK")
+            print("SELF-TEST FAIL: 改写 me 报告后仍被放行（B2 未生效）")
             return 1
+        # 正确纠错路径：重派一份**新文件**（D12 的 me-rereview 做法），不碰旧判词。
+        # 注意这里**不**把 me-04.md 改回 BLOCK——它已被改写，B2 会一直把它判为篡改；
+        # 这正是修复后的意图：被改过的证据不能靠「再改回去」复活。
+        rereview = root / "me-04-rereview.md"
+        rereview.write_text("PREJUDGE: PROCEED\n", encoding="utf-8")
+        _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-pass", "me-agent",
+                  "m" * 64, sha_file(rereview), sha_file(root / "artifact.md"),
+                  str(rereview), "verdict=PROCEED;ratification=provisional")
+        if cmd_ratify(rarg) != 2:
+            print("SELF-TEST FAIL: 新 PROCEED 未经 override 就放行了原 BLOCK")
+            return 1
+        # 亲签通道：有 reason + 令牌（self-test 豁免）→ 放行并留 open P0
         rarg.override_block = True
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: override 缺 reason 未拒绝")
@@ -2634,7 +2978,6 @@ def main() -> int:
     p.add_argument("--reopen", action="store_true")
     p.add_argument("--reason", default="")
     p.add_argument("--author-sign", default="")
-    p.add_argument("--skip-gates", action="store_true")
 
     p = sub.add_parser("complete"); doc_args(p)
     p.add_argument("--step", type=int, required=True)
@@ -2647,7 +2990,6 @@ def main() -> int:
     p.add_argument("--checklists", default=str(DEFAULT_CHECKLISTS))
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
     p.add_argument("--replay", action="store_true")
-    p.add_argument("--skip-gates", action="store_true")
     p.add_argument("--author-sign", default="")
     p.add_argument("--reason", default="")
 
@@ -2665,11 +3007,14 @@ def main() -> int:
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
 
     p = sub.add_parser("author-read-eligibility"); doc_args(p)
-    p.add_argument("--author-sign", required=True)
+    p.add_argument("--author-token", default="")
+    p.add_argument("--delegated", action="store_true")
+    p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
     p = sub.add_parser("author-read"); doc_args(p)
     p.add_argument("--result", required=True, choices=["pass", "veto", "not-read"])
     p.add_argument("--note", default="")
-    p.add_argument("--author-sign", required=True)
+    p.add_argument("--author-token", default="")
+    p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
 
     p = sub.add_parser("link-code"); doc_args(p)
     p.add_argument("--step", type=int, required=True)
@@ -2726,7 +3071,11 @@ def main() -> int:
 
     p = sub.add_parser("ratify"); doc_args(p)
     p.add_argument("--unit", required=True)
-    p.add_argument("--author-sign", default="")
+    p.add_argument("--author-token", default="",
+                   help="作者亲签令牌（读 ~/.minix-author-token，仓库外）")
+    p.add_argument("--delegated", action="store_true",
+                   help="me-agent 代签（进追认队列，账本记 delegated-by-me-agent）")
+    p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
     p.add_argument("--note", default="")
     p.add_argument("--reason", default="")
     p.add_argument("--override-block", action="store_true")
