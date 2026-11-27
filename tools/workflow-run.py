@@ -856,6 +856,71 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
     return errs
 
 
+def report_binding_errors(step: int, reports: Path, artifact: Path | None,
+                          db: Path, doc_id: str) -> list[str]:
+    """B1：报告→产物的绑定必须与「现在」一致，不能靠改报告头过关。
+
+    旧实现：报告头的 INPUT-SHA256 只在 check_reports 里做文本比对，
+    而 plan.json 的 artifact_sha 从不重算。于是「65 份 plan 改 artifact_sha」
+    + 「45+ 份报告改 INPUT-SHA256」都能通过。
+
+    本函数在 complete 时重新走一遍这条链：
+      · 该 step 最新的 dispatch-plan 必须 plan_integrity_errors 无错；
+      · plan 的 artifact_sha 必须等于当前 artifact 的 sha；
+      · plan 里每个角色的 prompt_sha 必须可由 plan 自身字段重算；
+      · 每个角色的 dispatch-result 必须存在且 unit_sha == 报告文件当前 sha。
+    """
+    errs: list[str] = []
+    if artifact is None or not artifact.is_file():
+        return errs
+    cur_sha = sha_file(artifact)
+    events = table_rows(db, "review_event")
+    plans = [e for e in events if e.get("review_type") == "dispatch-plan"
+             and e.get("reviewer") != "me-agent" and e.get("doc_id") == doc_id
+             and str(e.get("seq")) == str(step)]
+    if not plans:
+        return errs   # 缺 plan 由 provenance/check_reports 报，不重复
+    plan_path = Path(plans[-1].get("report_path", ""))
+    if not plan_path.is_file():
+        errs.append(f"B1：dispatch-plan 记录的 plan.json 不存在（{plan_path}）")
+        return errs
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        errs.append(f"B1：plan.json 非法（{plan_path}）")
+        return errs
+    for e in plan_integrity_errors(plan_path, plan, db):
+        errs.append(f"B1：{e}")
+    if str(plan.get("artifact_sha", "")) != cur_sha:
+        errs.append(f"B1：plan.artifact_sha={str(plan.get('artifact_sha'))[:12]}… 与当前产物 "
+                    f"{cur_sha[:12]}… 不符（产物变了但没有新 plan → 须重新 dispatch-plan）")
+    # prompt_sha 自洽性（手改 plan 的第二个抓手）
+    for role, ri in (plan.get("roles") or {}).items():
+        want = str(ri.get("prompt_sha", ""))
+        basis = "|".join([str(plan.get("doc_id", "")), str(plan.get("step", "")), role,
+                          str(plan.get("nonce", "")), str(plan.get("artifact_sha", "")),
+                          json.dumps(plan.get("slices", {}), sort_keys=True,
+                                     ensure_ascii=False)])
+        got = hashlib.sha256(basis.encode("utf-8")).hexdigest()
+        if want and want != got:
+            errs.append(f"B1：plan.roles[{role}].prompt_sha 与 plan 自身字段不符（被改写）")
+    # 报告文件必须与登记时的 sha 一致
+    for role, ri in (plan.get("roles") or {}).items():
+        rep = reports / f"{role}.md"
+        if not rep.is_file():
+            continue
+        cur_rep = sha_file(rep)
+        regs = [e for e in events if e.get("review_type") == "dispatch-result"
+                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                and e.get("reviewer") == role]
+        if not regs:
+            continue
+        if not any(str(e.get("unit_sha", "")) == cur_rep for e in regs):
+            errs.append(f"B1：{role}.md 与任何一次登记的 report_sha 都不符（报告被改写，"
+                        f"须重派该角色）")
+    return errs
+
+
 def cmd_start(args) -> int:
     db = Path(args.db)
     stage, doc, doc_id = doc_identity(args, db)
@@ -1261,6 +1326,10 @@ def cmd_complete(args) -> int:
             return 1
         rerrs = check_reports(step, Path(args.reports), artifact,
                               db=db, doc_id=doc_id, require_dispatch=require_dispatch)
+        # B1：报告头写的 sha / me-plan / 派发事件里的 plan_sha 必须与当前实况一致。
+        # 这一层堵的是「POLISH sha 同步时直接改报告头」与「手改 plan.artifact_sha」。
+        rerrs += report_binding_errors(step, Path(args.reports), artifact,
+                                       db=db, doc_id=doc_id)
         if rerrs:
             for e in rerrs:
                 print(f"[FAIL] {e}", file=sys.stderr)
@@ -1708,6 +1777,42 @@ def _v4_event(db: Path, doc_id: str, step: int, review_type: str, status: str,
     return rc == 0
 
 
+def plan_integrity_errors(plan_path: Path, plan: dict,
+                          db: Path | None = None) -> list[str]:
+    """B1：plan.json 完整性。手改 `artifact_sha` 一律暴露。
+
+    旧实现把 plan 当只读输入，从不校验；实测 65 份 plan.json 的
+    `artifact_sha` 被事后改成新值，而 `plan_sha` 未重算，于是「陈旧报告 +
+    新产物 sha」通过了绑定检查。
+
+    判据：
+      1) `plan_sha` 必须等于对 payload（去掉 plan_sha 自身）重算的哈希；
+      2) 若给了 db，则账本里该 plan 的 dispatch-plan 事件必须记同一个 plan_sha。
+    """
+    errs: list[str] = []
+    claimed = str(plan.get("plan_sha", ""))
+    payload = {k: v for k, v in plan.items() if k != "plan_sha"}
+    recomputed = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    if not claimed:
+        errs.append("plan.json 缺 plan_sha")
+    elif claimed != recomputed:
+        errs.append(f"plan.json 被改写：plan_sha={claimed[:12]}… 与 payload 重算 "
+                    f"{recomputed[:12]}… 不符（B1）")
+    if db is not None:
+        doc_id = str(plan.get("doc_id", ""))
+        seq = str(plan.get("step", ""))
+        events = [e for e in table_rows(db, "review_event")
+                  if e.get("review_type") == "dispatch-plan"
+                  and e.get("doc_id") == doc_id and e.get("seq") == seq
+                  and str(e.get("report_path", "")) == str(plan_path)]
+        if not events:
+            errs.append(f"账本缺该 plan 的 dispatch-plan 事件（{plan_path}）")
+        elif not any(str(e.get("unit_ids", "")) == claimed for e in events):
+            errs.append(f"账本 dispatch-plan 记的 plan_sha 与文件不符（B1）")
+    return errs
+
+
 def cmd_dispatch_plan(args) -> int:
     """生成派发计划（含 nonce / 每角色 prompt_sha），写 dispatch-plan 事件。"""
     import secrets
@@ -1773,6 +1878,12 @@ def cmd_dispatch_result(args) -> int:
     except json.JSONDecodeError as e:
         print(f"⛔ plan.json 非法：{e}", file=sys.stderr)
         return 2
+    # B1：plan 被改写即拒绝（65 份手改 artifact_sha 的实测手法）。
+    pierrs = plan_integrity_errors(plan_path, plan, db)
+    if pierrs:
+        for e in pierrs:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 1
     role = args.role
     if role not in plan.get("roles", {}):
         print(f"⛔ role {role} 不在 plan 中：{list(plan.get('roles', {}))}", file=sys.stderr)
@@ -2824,6 +2935,33 @@ def self_test() -> int:
         if _diag:
             print("SELF-TEST FAIL: 合法 provenance 被判红", _diag)
             return 1
+        # B1 正例：未被改写的 plan 应无绑定错误
+        if report_binding_errors(4, pdir / "reports", root / "artifact.md",
+                                 db=db, doc_id="tmp/fixture-01"):
+            print("SELF-TEST FAIL: 合法 plan 被判绑定错误",
+                  report_binding_errors(4, pdir / "reports", root / "artifact.md",
+                                        db=db, doc_id="tmp/fixture-01"))
+            return 1
+        # B1 负例：手改 plan.json 的 artifact_sha（65 份的实测手法）必须被拦
+        _plan_path = pdir / "plan.json"
+        _orig_plan = _plan_path.read_text(encoding="utf-8")
+        _tampered = json.loads(_orig_plan)
+        _tampered["artifact_sha"] = "f" * 64
+        _plan_path.write_text(json.dumps(_tampered, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+        _b1 = report_binding_errors(4, pdir / "reports", root / "artifact.md",
+                                    db=db, doc_id="tmp/fixture-01")
+        if not any("B1" in e for e in _b1):
+            print("SELF-TEST FAIL: 手改 plan.artifact_sha 未被拦（B1 未生效）")
+            return 1
+        _b1r = cmd_dispatch_result(_ns(db=str(db), plan=str(_plan_path), role="editor",
+                                       report=str(pdir / "reports" / "editor.md"),
+                                       task_id="t", transcript="", tokens_in="1",
+                                       tokens_out="1"))
+        if _b1r == 0:
+            print("SELF-TEST FAIL: 手改 plan 后 dispatch-result 仍被接受（B1 未生效）")
+            return 1
+        _plan_path.write_text(_orig_plan, encoding="utf-8")   # 还原，后续用例仍用原 plan
         # 负例 1：删一条 dispatch-result → 缺结果事件必红。
         ev = (db / "review_event.csv").read_text(encoding="utf-8").splitlines()
         keep = [ln for ln in ev if not ("dispatch-result" in ln and ",g18," in ln)]
