@@ -1593,11 +1593,11 @@ $ sed -n '1785,1813p' minix3/minix/kernel/proc.c | wc -l
 
 ```bash
 $ grep -n 'fn sched_proc_no_time\|fn check_quantum' os/kernel/src/proc_table.rs
-1067:    pub fn sched_proc_no_time(
-1569:    pub fn check_quantum(
+1132:    pub fn sched_proc_no_time(
+1656:    pub fn check_quantum(
 
 $ wc -l os/kernel/src/sched.rs
-1030 os/kernel/src/sched.rs
+1348 os/kernel/src/sched.rs
 ```
 
 ---
