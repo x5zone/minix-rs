@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DB = Path.home() / ".zcode/cli/db/db.sqlite"
+OPENCODE_DB = Path.home() / ".local/share/opencode/opencode.db"
 
 
 def candidates(session_id: str) -> list[str]:
@@ -32,7 +33,32 @@ def candidates(session_id: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def query_opencode(session_id: str) -> dict | None:
+    """harness subagent 的 session 记在 opencode.db 的 session_v2。"""
+    if not OPENCODE_DB.is_file():
+        return None
+    con = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True)
+    try:
+        row = con.execute(
+            "SELECT tokens_input, tokens_output, time_created, time_updated, agent "
+            "FROM session_v2 WHERE id = ?", (session_id,)).fetchone()
+        if not row:
+            return None
+        tin, tout, created, updated, agent = row
+        if not (tin or tout):
+            return None
+        return {"db_session_id": session_id, "turns": 1, "tin": tin or 0,
+                "tout": tout or 0, "started_at": created, "completed_at": updated,
+                "source": "opencode.db/session_v2", "agent": agent or ""}
+    finally:
+        con.close()
+
+
 def query(session_id: str) -> dict | None:
+    # 先查 harness subagent（opencode.db），那里有本夜真派发的 token。
+    hit = query_opencode(session_id)
+    if hit:
+        return hit
     if not DB.is_file():
         return None
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
@@ -44,7 +70,8 @@ def query(session_id: str) -> dict | None:
                 "FROM turn_usage WHERE session_id = ?", (sid,)).fetchone()
             if row and row[0] > 0:
                 return {"db_session_id": sid, "turns": row[0], "tin": row[1],
-                        "tout": row[2], "started_at": row[3], "completed_at": row[4]}
+                        "tout": row[2], "started_at": row[3], "completed_at": row[4],
+                        "source": "zcode.db/turn_usage", "agent": ""}
         return None
     finally:
         con.close()
@@ -83,6 +110,7 @@ def main() -> int:
         "# harness transcript（真数据，来自 turn_usage）",
         f"SESSION: {args.session}",
         f"DB-SESSION: {usage['db_session_id']}",
+        f"SOURCE: {usage['source']}",
         f"ROLE: {args.role}" if args.role else "ROLE: -",
         f"PLAN-SHA: {plan.get('plan_sha','')}",
         f"TURNS: {usage['turns']}",
@@ -91,8 +119,8 @@ def main() -> int:
         f"STARTED: {iso(usage['started_at'])}",
         f"COMPLETED: {iso(usage['completed_at'])}",
         "",
-        "本 transcript 由 tools/harness-transcript.py 从 ~/.zcode/cli/db/db.sqlite "
-        "的 turn_usage 表按 session_id 聚合并生成，token 数字为真实记录，非自报。",
+        "本 transcript 由 tools/harness-transcript.py 按 session_id 从真实用量库"
+        "（opencode.db/session_v2 或 zcode.db/turn_usage）读取，token 数字为真实记录，非自报。",
     ]) + "\n"
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
