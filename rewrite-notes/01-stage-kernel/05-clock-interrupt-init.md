@@ -1232,7 +1232,7 @@ $ grep -n 'pub fn boot_init_timer' os/kernel/src/lib.rs
 函数不长，每一步都对应第 3 章的一条决策。原文（节选）：
 
 ```rust
-// os/kernel/src/lib.rs:fn init_clock_and_interrupts —— 节选（省略号处为解释性注释、两个 `cfg` 注入块与 aarch64 SGI 调用；Step 2 的条件子步在下方展开；开头各条 `use` 的顺序按源码原样）
+// os/kernel/src/lib.rs:fn init_clock_and_interrupts —— 改写（注释为中文转述式压缩，use 行补入 PlatformDesc、let 绑定加 mut；省略号处为两个 cfg 注入块与 aarch64 SGI 调用，Step 2 条件子步在下方展开）
 pub fn init_clock_and_interrupts() {
     use crate::clock::ClockState;
     use minix_arch::{ArchInit, CurrentArchInit};
@@ -2166,7 +2166,7 @@ $ grep -n 'test-timer-irq' os/qemu-tests/run_all.sh
 | [`arch_init.rs`](os/arch/src/x86_64/arch_init.rs) | 3 | 3 | ACPI 表地址的存取与 `init` 的可重复性 |
 | [`arch_init.rs`](os/arch/src/arm64/arch_init.rs) | 0 | 0 | 无 |
 | [`arch_init.rs`](os/arch/src/riscv64/arch_init.rs) | 0 | 0 | 无 |
-| [`arm64_arch_init_pin.rs`](os/arch/tests/arm64_arch_init_pin.rs) | 3 | 3 | integration test：aarch64 ArchInit 的构造/FPEN/PMU 形状钉 |
+| [`arm64_arch_init_pin.rs`](os/arch/tests/arm64_arch_init_pin.rs) | 2 | 2 | integration test：aarch64 ArchInit 的构造/FPEN/PMU 形状钉（第 5 行的 `#[cfg]` 在文档注释里，不是测试属性） |
 | [`riscv64_arch_init_pin.rs`](os/arch/tests/riscv64_arch_init_pin.rs) | 4 | 4 | integration test：riscv ArchInit 空体/PMP/sie 形状钉 |
 | [`wake_timer_pin.rs`](os/arch/tests/wake_timer_pin.rs) | 3 | 3 | integration test：`restart_local_timer` 三架构 + BSP guard |
 | [`arch_small_files_audit.rs`](os/arch/tests/arch_small_files_audit.rs) | 5 | 5 | 其中 2 条钉 arm64/riscv 的 `TIMER_IRQ` 0/30/0，其余是 FPU/trap 边界的形状钉 |
@@ -2186,6 +2186,11 @@ for f in kernel/src/clock.rs kernel/src/irq_manager.rs arch/src/arch/clock.rs \
 done
 # 第二口径：宿主实跑（--list 只编译不运行；两条特性旗标是形态要求：
 #   minix-kernel 裸跑会被 form_contract 编译期绊线挡住，minix-arch 的测试在 std 语境编写）
+# 绊线：minix-arch 的 lib test 目前编译失败（12 条 cannot find macro offset_of，
+#   首个在 arch/src/x86_64/trap_stub.rs:765 的 #[cfg(test)] 模块未导入该宏），
+#   故下面 `grep -c '^arch::clock'` 的 --list 口径在当前树取不到输出；
+#   "3" 只能由第一口径的静态 grep 核实，不能当作已实跑。integration test
+#   （arm64_arch_init_pin 等）不受此绊线影响，可直接 cargo test --test 运行。
 cargo test -p minix-kernel --features mock --lib -- --list | grep -c '^clock'
 cargo test -p minix-kernel --features mock --lib -- --list | grep -c '^irq_manager'
 cargo test -p minix-arch --features runtime-window --lib -- --list | grep -c '^arch::clock'
@@ -2237,7 +2242,7 @@ cargo test -p minix-arch --test arch_small_files_audit
     ...
 ```
 
-判定标准写在文件顶部：`PASS = uptime reaches 5 ticks with interrupts delivered through the trap stub path`，通过时串口出现 `### TEST_RESULT: PASS test-timer-irq ###`。失败没有一条统一的横幅：x86_64 载体里有一个打印 `### TEST_RESULT: FAIL test-timer-irq ###` 的 `fail()`，但它从未被调用——载体停住时是 panic 处理器打 `### PANIC in test-timer-irq: <文件>:<行号> ###`，或者什么都不打，此时由 `os/qemu-tests/run_qemu.sh` 兜底判定（它只认 `### TEST_RESULT: PASS` 标记，没有标记即判失败，报 `no PASS marker found`）。aarch64 载体的源码里只有 PASS，超时后由 `os/qemu-tests/test-timer-irq-aarch64.sh` 补打失败横幅。riscv64 不同：它的 PASS 条件是 `uart_rx` 的 `matched > 0` 且 `uptime >= 5`；若 uptime 已到 `target + 10` 而 first-source 仍未命中，载体自己打印 `### uart-rx: no first-source within window ... ###` 和 `### TEST_RESULT: FAIL test-timer-irq-riscv64 ###`（`test-timer-irq-riscv64/src/main.rs:360-364`）。外层脚本仍会在超时/无 PASS 时补打通用失败横幅。
+判定标准写在文件顶部：`PASS = uptime reaches 5 ticks with interrupts delivered through the trap stub path`，通过时串口出现 `### TEST_RESULT: PASS test-timer-irq ###`。失败没有一条统一的横幅：x86_64 载体里有一个打印 `### TEST_RESULT: FAIL test-timer-irq ###` 的 `fail()`，但它从未被调用——载体停住时是 panic 处理器打 `### PANIC in test-timer-irq: <文件>:<行号> ###`，或者什么都不打，此时由 `os/qemu-tests/run_qemu.sh` 兜底判定（它只认 `### TEST_RESULT: PASS` 标记，没有标记即判失败，报 `no PASS marker found`）。aarch64 载体的源码里只有 PASS，超时后由 `os/qemu-tests/test-timer-irq-aarch64.sh` 补打失败横幅。riscv64 不同：它的 PASS 条件是 `uart_rx` 的 `matched > 0` 且 `uptime >= 5`；若 uptime 已到 `target + 10` 而 first-source 仍未命中，载体自己打印 `### uart-rx: no first-source within window ... ###` 和 `### TEST_RESULT: FAIL test-timer-irq-riscv64 ###`（`test-timer-irq-riscv64/src/main.rs:372-388`：:372 PASS 条件、:374 PASS 横幅、:382 超时条件、:388 FAIL 横幅）。外层脚本仍会在超时/无 PASS 时补打通用失败横幅。
 
 运行方式（工件需先构建，构建配方见 `os/qemu-tests/README.md`）：
 
@@ -2421,7 +2426,8 @@ rg -n 'self.controller.unmask' kernel/src/irq_manager.rs
 # 10) 测试读数（宿主口径）
 cargo test -p minix-kernel --features mock --lib -- --list | grep -c '^clock'
 cargo test -p minix-arch --features runtime-window --lib -- --list | grep -c '^arch::clock'
-# 预期：47 与 3（口径见 §5.1；两边都以 x86_64 宿主编译为准）。
+# 预期：47 与 3（静态 grep 口径见 §5.1；minix-arch 的 --list 目前受 offset_of 绊线挡住，
+#       该 3 不能当作已实跑；两边都以 x86_64 宿主编译为准）。
 ```
 
 第三组：真机载体（需要先构建工件；命令与预期见 §5.2，三架构实跑结果见下）。
