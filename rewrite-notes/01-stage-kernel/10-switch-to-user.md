@@ -1681,7 +1681,7 @@ Rust 五阶段锚点定位（对照 §4.1 的走查次序）：
 
 ```bash
 grep -n '── Stage [0-9]' os/kernel/src/lib.rs
-# 预期关键行：4060（Stage 1+2）/ 4107（Stage 3a）/ 4232（Stage 3）/ 4241（Stage 4）/ 4250（Stage 5）
+# 预期关键行：5273（Stage 1+2）/ 5315（Stage 3a）/ 5457（Stage 3）/ 5466（Stage 4）/ 5475（Stage 5）
 # （更宽的 pattern 'Stage [0-9]' 还会命中测试与注释里的 3 处，不作为锚点用）
 ```
 
