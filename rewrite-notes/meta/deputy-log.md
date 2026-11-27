@@ -797,3 +797,18 @@
 - 依据：作者真值序最高，现场裁决覆盖 me-agent provisional 与旧 VETO（tmp/opencode-author-veto.md）。
 - 执行：①写 author-read PASS 记录覆盖 VETO（带 VETO 撤销留痕）；②step14 补 me + complete（当前 sha de893e83）；③验证 author-read-eligibility 转绿；④D01 交付后推进 D02-D05。
 - 追认状态：作者现场裁决，已生效；不写入 DECISIONS.md 冻结区（按 me.md:17 追认协议另处理）。
+
+---
+
+## CASE D01-S4 — ESCALATE（2026-11-29，夜间代裁，provisional）
+
+- **判决**：ESCALATE，PENDING-AUTHOR。step4 停在 in-progress，不 ratify。
+- **事实核对**：instructional 报告称「Ch2 三项目标符号全文零命中」不成立——
+  `cstart` 4 次、`prot_init` 1 次（在 §3.2.2），但 `init_clock`/`intr_init`/`env_get`/`kuserinfo` 确为 0 次。
+- **成立的缺陷**：冻结大纲 §2.0–2.2 / fact F1–F3 / scope 三条主线，均未在正文 §2 兑现；
+  正文 L71 静默换成 head.S→get_parameters→内存账主线。定性 P0-design-missing（主线契约偏离）。
+- **依据条款**：me.md「我不允许代裁的范围：教程叙事重心、教学顺序、范围」。
+- **回退动作**：作者裁决「补写 cstart 三节」或「定向回改 scope/outline 与正文对齐」；
+  修完后重新 me-case + 六视角派发，再 ratify。
+- **证据**：tmp/workflow-refactor/runs/01-stage-kernel__01-boot-shim-bootstrap/step-04/me/me-04.md
+  （session ses_de1c9e6c3ffedH9ociSRFxWeJf，token 真查 opencode.db）。
