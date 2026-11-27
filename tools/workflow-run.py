@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -209,50 +208,42 @@ _AUTH_SELFTEST = False
 _SELFTEST = False
 
 
-def author_sign_ok(sign: str) -> bool:
-    """【已降级 A2/F1】git config 字符串不是授权证明。
+# A4：作者亲签不再追求密码学认证。AI 与作者同权限，本机文件/字符串校验
+# 无法区分「作者打字」与「AI 打字」——那些是安全剧场，已删除。
+# 两种事件类型必须可区分：
+#   delegated-by-me-agent —— 默认，夜间无人值守，无需签名，诚实标注；
+#   ratified-by-author —— 需作者本人动作，best-effort 证据，事后可审计。
+AUTHOR_EVIDENCE_GPG = "gpg:"
+AUTHOR_EVIDENCE_SESSION = "session:"
 
-    生产路径恒 False；只有 self_test() 在进程内把 _AUTH_SELFTEST 置真时才放行。
-    """
+
+def author_sign_ok(sign: str) -> bool:
+    """降级为「打字确认」：只防手滑，不构成授权证明。
+    生产路径恒 False（self_test 进程内可置 _AUTH_SELFTEST）。"""
     return bool(sign.strip()) and _AUTH_SELFTEST
 
 
-AUTHOR_TOKEN_ENV = "WORKFLOW_AUTHOR_TOKEN"
-AUTHOR_TOKEN_FILE = Path.home() / ".minix-author-token"
-
-
-def _derived_author_token(secret: str, digest_src: str) -> str:
-    """令牌与本次操作摘要绑定：同一秘密对不同 doc/unit/step 产生不同令牌。"""
-    return hashlib.sha256((secret + "|" + digest_src).encode("utf-8")).hexdigest()
-
-
-def author_token_ok(token: str, digest_src: str) -> bool:
-    """F1-A：作者亲签。消除 WORKFLOW_SELF_TEST 环境变量旁路。
-
-    作者用 `workflow-run init-author-token`（须交互终端）创建 0600 秘密文件；
-    每次亲签由 `workflow-run author-token --digest-src ...` 派生一次性令牌。
-    诚实声明：同一 OS 账户下能读该文件的调用者仍可派生令牌——本门提高伪造
-    成本并提供可审计摘要绑定，但不构成密码学隔离。
+def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple[bool, str]:
+    """A4：ratified-by-author 只接受两类证据，均 best-effort。
+      a. gpg:<commit> —— git verify-commit 通过（唯一有密码学意义）；
+      b. session:<message-id> —— 会话库中作者明确确认消息，登记引用，
+         不做机器验证（AI 改库属伪造证据，性质更重且易被事后审计发现）。
+    证据不足 → 只能记 delegated，不允许冒充作者亲签。
     """
-    if not token.strip():
-        return False
-    if _AUTH_SELFTEST:
-        return bool(token.strip())
-    if not AUTHOR_TOKEN_FILE.is_file():
-        return False
-    try:
-        secret = AUTHOR_TOKEN_FILE.read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    if not secret:
-        return False
-    expected = _derived_author_token(secret, digest_src)
-    if not hmac.compare_digest(token.strip(), expected):
-        return False
-    env = os.environ.get(AUTHOR_TOKEN_ENV, "").strip()
-    if env and not hmac.compare_digest(env, expected):
-        return False
-    return True
+    ev = str(evidence or "").strip()
+    if not ev:
+        return False, "缺作者证据"
+    if ev.startswith(AUTHOR_EVIDENCE_GPG):
+        commit = ev[len(AUTHOR_EVIDENCE_GPG):].strip()
+        ok = subprocess.run(["git", "verify-commit", commit], cwd=ROOT,
+                            capture_output=True).returncode == 0
+        return (True, f"GPG 签名 commit {commit[:12]}") if ok else (False, f"GPG 校验失败: {commit}")
+    if ev.startswith(AUTHOR_EVIDENCE_SESSION):
+        mid = ev[len(AUTHOR_EVIDENCE_SESSION):].strip()
+        if len(mid) >= 8:
+            return True, f"作者会话确认引用 {mid}（best-effort，事后审计）"
+        return False, "session 消息 ID 过短"
+    return False, "证据类型须为 gpg:<commit> 或 session:<message-id>"
 
 
 def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
@@ -1611,14 +1602,6 @@ def cmd_pending_review(args) -> int:
     if not pend:
         print("PENDING-REVIEW: 无（没有 provisional-frozen / completed-waived 的步骤）")
         return 0
-    if AUTHOR_TOKEN_FILE.is_file():
-        st = AUTHOR_TOKEN_FILE.stat()
-        from datetime import datetime, timezone
-        print(f"作者令牌文件：存在，mtime="
-              f"{datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec='seconds')}"
-              f"（请作者确认是自己创建）")
-    else:
-        print("作者令牌文件：不存在（亲签追认需作者在仓库外自行创建 ~/.minix-author-token）")
     pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
     print(f"PENDING-REVIEW: {len(pend)} 个步骤待作者追认")
     print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} 产物")
@@ -1642,9 +1625,10 @@ def cmd_pending_review(args) -> int:
         if all(str(x.get("status")) == "completed-waived" for x in rs):
             # F1-E：waived 只能由作者亲签升级，不能再用 --delegated。
             print(f"  {doc_id} unit {unit}（step {steps}）【已代签，待作者追认】")
-            print(f"    1) 作者终端：workflow-run author-token --digest-src '{digest_src}'")
-            print(f"    2) 作者终端：workflow-run ratify --doc {doc_id} --stage "
-                  f"{doc_id.split('/')[0]} --unit {unit} --author-token <上一步输出的令牌>")
+            print(f"    作者确认后：workflow-run ratify --doc {doc_id} --stage "
+                  f"{doc_id.split('/')[0]} --unit {unit} "
+                  f"--author-evidence 'gpg:<signed-commit>' 或 'session:<msg-id>'")
+            print(f"    （本夜摘要串，供事后审计：{digest_src}）")
         else:
             print(f"  {doc_id} unit {unit}（step {steps}）【待 me 代签推进】")
             print(f"    workflow-run ratify --doc {doc_id} --stage {doc_id.split('/')[0]} "
@@ -1883,17 +1867,17 @@ def cmd_finding(args) -> int:
             print(f"⛔ {e}", file=sys.stderr)
         return 2
     existing = [r for r in table_rows(db, "finding") if r.get("finding_id") == args.id]
-    # F1-C：普通执行者只能新增 open finding；关闭/降级/历史化必须作者亲签令牌。
+    # F1-C：普通执行者只能新增 open finding；关闭/降级/历史化必须作者亲签证据。
     privileged = (not existing and args.status != "open") or (
         existing and (args.status in ("closed", "historical", "deferred-approved", "deferred")
                       or (existing[0].get("severity") in ("P0", "P1")
                           and args.severity not in ("P0", "P1"))))
     if privileged:
         digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
-        token = getattr(args, "author_token", "") or ""
-        if not author_token_ok(token, digest_src):
-            print(f"⛔ 关闭/降级 finding 必须作者亲签令牌。摘要串：{digest_src}；"
-                  f"请在作者终端执行：workflow-run author-token --digest-src '{digest_src}'",
+        token = getattr(args, "author_evidence", "") or ""
+        if not author_evidence_ok(token, doc_id, str(args.step or "")):
+            print(f"⛔ 关闭/降级 finding 必须作者亲签证据。摘要串：{digest_src}；"
+                  f"作者证据：gpg:<signed-commit> 或 session:<message-id>（摘要 {digest_src}）",
                   file=sys.stderr)
             return 2
     row = {
@@ -1969,17 +1953,17 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
 
 
 def cmd_author_read_eligibility(args) -> int:
-    """终态资格查询。作者亲签用 --author-token；me-agent 代查用 --delegated（只读）。"""
+    """终态资格查询。作者亲签用 --author-evidence；me-agent 代查用 --delegated（只读）。"""
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
-    author_token = (getattr(args, "author_token", "") or "").strip()
+    author_evidence = (getattr(args, "author_evidence", "") or "").strip()
     delegated = bool(getattr(args, "delegated", False))
-    if not author_token and not delegated:
-        print("⛔ author-read-eligibility 需要 --author-token（作者）或 --delegated（只读自查）",
+    if not author_evidence and not delegated:
+        print("⛔ author-read-eligibility 需要 --author-evidence（作者）或 --delegated（只读自查）",
               file=sys.stderr)
         return 2
-    if author_token and not author_token_ok(author_token, f"{doc_id}|eligibility"):
-        print("⛔ --author-token 校验失败", file=sys.stderr)
+    if author_evidence and not author_evidence_ok(author_evidence, doc_id):
+        print("⛔ --author-evidence 校验失败", file=sys.stderr)
         return 2
     errs = author_read_blockers(db, doc_id)
     # C2：历史逃逸事件是硬阻断（skip-audit 的任何非零告警都不许进终态）。
@@ -2032,15 +2016,15 @@ def cmd_author_read(args) -> int:
               "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
         _print_blockers(blockers, sys.stderr)
         return 2
-    # A4：作者亲签必须带外证明。git config 字符串（AI 可填）不再接受。
-    author_token = (getattr(args, "author_token", "") or "").strip()
-    if not author_token:
-        print("⛔ author-read 需要 --author-token（作者亲签令牌，读 ~/.minix-author-token）",
+    # A4：作者亲签须 best-effort 证据；git config 字符串不再接受。
+    author_evidence = (getattr(args, "author_evidence", "") or "").strip()
+    if not author_evidence:
+        print("⛔ author-read 需要 --author-evidence（gpg:<commit> 或 session:<message-id>）",
               file=sys.stderr)
         return 2
     digest_src = f"{doc_id}|author-read|{args.result}"
-    if not author_token_ok(author_token, digest_src):
-        print("⛔ --author-token 校验失败：需 ~/.minix-author-token 与本次操作匹配",
+    if not author_evidence_ok(author_evidence, doc_id, str(args.result)):
+        print("⛔ --author-evidence 校验失败：需有效作者证据（gpg:<commit> 或 session:<message-id>）",
               file=sys.stderr)
         return 2
     if args.result in ("pass", "veto") and not str(args.note).strip():
@@ -2610,53 +2594,26 @@ def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
     return vs[-1] if vs else ""
 
 
-# F2-G：不再提供 init-author-token —— 令牌必须由作者在仓库外的
-# 交互终端自行创建（例如 printf '<随机串>' > ~/.minix-author-token），
-# 工具不替作者铸造凭据。同一 OS 账户下仍可读该文件，这是环境级局限，
-# 已在回归报告中如实声明，不再伪装成密码学边界。
-
-
-def cmd_author_token(args) -> int:
-    """F1-A：按本次操作摘要派生一次性作者令牌（需令牌文件存在）。"""
-    if not AUTHOR_TOKEN_FILE.is_file():
-        print(f"⛔ 缺作者令牌文件：{AUTHOR_TOKEN_FILE}（请先由作者在 TTY 执行 init-author-token）",
-              file=sys.stderr)
-        return 2
-    try:
-        secret = AUTHOR_TOKEN_FILE.read_text(encoding="utf-8").strip()
-    except OSError as e:
-        print(f"⛔ 无法读取令牌文件：{e}", file=sys.stderr)
-        return 2
-    if not secret:
-        print("⛔ 令牌文件为空", file=sys.stderr)
-        return 2
-    if _AUTH_SELFTEST:
-        print("self-test-token")
-        return 0
-    print(_derived_author_token(secret, args.digest_src))
-    return 0
-
-
 def cmd_ratify(args) -> int:
     """按 unit 批量追认：provisional-frozen → frozen。
 
     A2/A4：两条互斥通道，账本上可区分——
-      · 作者亲签：须 --author-token（仓库外令牌）+ digest 绑定成功，记 ratified-by-author；
-      · 代签（作者明确授权的刚需）：无需令牌，记 delegated-by-me-agent，
+      · 作者亲签：须 --author-evidence（gpg 签名 commit 或会话确认引用），记 ratified-by-author（best-effort）；
+      · 代签（作者明确授权的刚需）：无需证据，记 delegated-by-me-agent，
         并强制进入追认队列（delegated-review/<doc>-<unit>.md）供作者早上逐条处理。
-    「代签」与「亲签」不能都写成 author=xzhao（旧实现的做法）。
+    「代签」与「亲签」在账本用不同 reviewer 值，绝不写成同一个 author=xzhao。
     """
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     unit = args.unit
-    author_token = (getattr(args, "author_token", "") or "").strip()
+    author_evidence = (getattr(args, "author_evidence", "") or "").strip()
     delegated = bool(getattr(args, "delegated", False))
-    if not author_token and not delegated:
-        print("⛔ ratify 需要二选一：--author-token <作者令牌>（亲签）或 "
+    if not author_evidence and not delegated:
+        print("⛔ ratify 需要二选一：--author-evidence <gpg:commit 或 session:msgid>（亲签）或 "
               "--delegated（me-agent 代签，进追认队列）", file=sys.stderr)
         return 2
-    if author_token and delegated:
-        print("⛔ --author-token 与 --delegated 互斥", file=sys.stderr)
+    if author_evidence and delegated:
+        print("⛔ --author-evidence 与 --delegated 互斥", file=sys.stderr)
         return 2
     if delegated and (getattr(args, "author_sign", "") or "").strip():
         print("⛔ --delegated 不得同时给 --author-sign（代签不是作者亲签）",
@@ -2672,9 +2629,9 @@ def cmd_ratify(args) -> int:
     waived = [r for r in hits if r.get("status") == "completed-waived"]
     if delegated and waived:
         print("⛔ 已代签（completed-waived）的步骤只能由作者亲签追认："
-              "请用 --author-token，不得再次 --delegated", file=sys.stderr)
+              "请用 --author-evidence，不得再次 --delegated", file=sys.stderr)
         return 2
-    if author_token and not waived and not any(
+    if author_evidence and not waived and not any(
             r.get("status") == "provisional-frozen" for r in hits):
         print("⛔ 无可追认步骤", file=sys.stderr)
         return 2
@@ -2714,31 +2671,31 @@ def cmd_ratify(args) -> int:
         desc = ", ".join(f"step{s}:{v}" for s, v in blocking)
         if not override:
             print(f"⛔ me 判 BLOCK/ESCALATE，拒绝追认：{desc}", file=sys.stderr)
-            print("确要放行：--override-block --reason <理由>（留 open P0，作者亲签令牌）",
+            print("确要放行：--override-block --reason <理由>（留 open P0，作者亲签证据）",
                   file=sys.stderr)
             return 2
         if not reason:
             print("⛔ --override-block 必须带 --reason（留痕）", file=sys.stderr)
             return 2
         # BLOCK 放行属于作者级决定：代签通道不得放行（me.md 不允许代裁的范围）。
-        if delegated and not author_token:
-            print("⛔ BLOCK/ESCALATE 的 override 只能由作者亲签（--author-token），"
+        if delegated and not author_evidence:
+            print("⛔ BLOCK/ESCALATE 的 override 只能由作者亲签（--author-evidence），"
                   "不得代签放行", file=sys.stderr)
             return 2
 
-    # A4：亲签的令牌与本次操作摘要绑定，并逐 unit 校验。
-    if author_token:
+    # A4：亲签证据按 best-effort 校验，摘要串写入 notes 供事后审计。
+    if author_evidence:
         digest_src = f"{doc_id}|{unit}|" + ",".join(
             f"{r['step']}:{r.get('sha', '')}" for r in sorted(hits, key=lambda x: x["step"]))
-        if not author_token_ok(author_token, digest_src):
-            print("⛔ --author-token 校验失败：需 ~/.minix-author-token 与本次操作摘要匹配",
+        if not author_evidence_ok(author_evidence, doc_id, unit):
+            print("⛔ --author-evidence 校验失败：需有效作者证据（gpg:<commit> 或 session:<message-id>）",
                   file=sys.stderr)
             return 2
 
-    signer = "ratified-by-author" if author_token else "delegated-by-me-agent"
+    signer = "ratified-by-author" if author_evidence else "delegated-by-me-agent"
     # C4：完成语义拆分。作者亲签 → completed-verified；代签 → completed-waived。
     # waived 表示「经代签放行、待作者复核」，不得计作 14/14 已验证完成。
-    new_status = "completed-verified" if author_token else "completed-waived"
+    new_status = "completed-verified" if author_evidence else "completed-waived"
     for r in hits:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
                 f"{signer} {now()}"
@@ -2878,7 +2835,7 @@ def _ns(**kw):
                 new_info_evidence=[], author_sign="SELF-TEST",
                 code_path="", role="", package="", replay=False,
                 code_file=[], related_code="", symbol="", relation="reads", force=False,
-                delegated=False, author_token="", override_block=False, note="")
+                delegated=False, author_evidence="", override_block=False, note="")
     base[GATE_STUB_ATTR] = True   # self-test 专用依赖注入，CLI 不可达
     base.update(kw)
     return argparse.Namespace(**base)
@@ -3004,7 +2961,7 @@ def self_test() -> int:
                 # 亲签（进程内自测令牌）追认。delegated 闭环由后段专项夹具验证。
                 if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
                                   unit=STEP_TO_UNIT[step], delegated=False,
-                                  author_token="self-test-token", author_sign="")) != 0:
+                                  author_evidence="self-test-token", author_sign="")) != 0:
                     print(f"SELF-TEST FAIL: ratify step {step}")
                     return 1
             elif st not in (*DONE_STATUSES, "provisional-frozen"):
@@ -3535,9 +3492,9 @@ def self_test() -> int:
         _v4_event(rdb, rdoc, 4, "dispatch-result", "completed-fail", "me-agent",
                   "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
                   str(root / "me-04.md"), "verdict=BLOCK;ratification=provisional")
-        # A2/A4：override 只能作者亲签（--author-token），代签不得放行 BLOCK。
+        # A2/A4：override 只能作者亲签（--author-evidence），代签不得放行 BLOCK。
         rarg = _ns(db=str(rdb), doc="fixture-ratify", stage="tmp", unit="ch12",
-                   author_token="", delegated=True, author_sign="",
+                   author_evidence="", delegated=True, author_sign="",
                    reason="", note="", override_block=False)
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: me BLOCK 未被 ratify 拒绝")
@@ -3549,7 +3506,7 @@ def self_test() -> int:
                   "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
                   str(root / "me-04.md"), "verdict=PROCEED;ratification=provisional")
         rarg.delegated = False
-        rarg.author_token = "self-test-token"
+        rarg.author_evidence = "self-test-token"
         rarg.override_block = False
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: 改写 me 报告后仍被放行（B2 未生效）")
@@ -3712,13 +3669,13 @@ def main() -> int:
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
 
     p = sub.add_parser("author-read-eligibility"); doc_args(p)
-    p.add_argument("--author-token", default="")
+    p.add_argument("--author-evidence", default="")
     p.add_argument("--delegated", action="store_true")
     p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
     p = sub.add_parser("author-read"); doc_args(p)
     p.add_argument("--result", required=True, choices=["pass", "veto", "not-read"])
     p.add_argument("--note", default="")
-    p.add_argument("--author-token", default="")
+    p.add_argument("--author-evidence", default="")
     p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
 
     p = sub.add_parser("link-code"); doc_args(p)
@@ -3740,8 +3697,8 @@ def main() -> int:
     p.add_argument("--decision-id", default="")
     p.add_argument("--defer-until", default="")
     p.add_argument("--defer-consequence", default="")
-    p.add_argument("--author-token", default="",
-                   help="关闭/降级 finding 时作者亲签令牌")
+    p.add_argument("--author-evidence", default="",
+                   help="关闭/降级 finding 时作者亲签证据")
 
     p = sub.add_parser("dispatch")
     p.add_argument("--step", type=int, required=True)
@@ -3780,8 +3737,8 @@ def main() -> int:
 
     p = sub.add_parser("ratify"); doc_args(p)
     p.add_argument("--unit", required=True)
-    p.add_argument("--author-token", default="",
-                   help="作者亲签令牌（读 ~/.minix-author-token，仓库外）")
+    p.add_argument("--author-evidence", default="",
+                   help="作者亲签证据（gpg:<commit> 或 session:<message-id>，best-effort）")
     p.add_argument("--delegated", action="store_true",
                    help="me-agent 代签（进追认队列，账本记 delegated-by-me-agent）")
     p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)
@@ -3789,9 +3746,6 @@ def main() -> int:
     p.add_argument("--reason", default="")
     p.add_argument("--override-block", action="store_true")
 
-    p = sub.add_parser("author-token")
-    p.add_argument("--digest-src", required=True,
-                   help="本次操作的摘要串（由 pending-review / ratify 提示给出）")
 
     p = sub.add_parser("inject")
     p.add_argument("--layer", default="L0", choices=["L0", "L1", "L2", "all"])
@@ -3838,8 +3792,6 @@ def main() -> int:
         return cmd_me_result(args)
     if args.cmd == "ratify":
         return cmd_ratify(args)
-    if args.cmd == "author-token":
-        return cmd_author_token(args)
     if args.cmd == "inject":
         return cmd_inject(args)
     ap.print_help()

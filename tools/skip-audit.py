@@ -28,6 +28,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -148,10 +149,37 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
                                 "detail": [f.get("finding_id") for f in deferred[:20]]},
         "me_report_tampered": {"count": len(tampered), "detail": tampered[:20]},
     }
+    # A4(4)：事后审计而非事前拦。统计本夜代签比例与异常模式，
+    # 作者早上一条命令即可看到「代签 N 步，其中 M 步有异常特征」。
+    rat_delegated = [e for e in ratifies if e.get("reviewer") == "delegated-by-me-agent"]
+    rat_author = [e for e in ratifies if e.get("reviewer") == "ratified-by-author"]
+    rushed = []
+    for r in ds:
+        notes = str(r.get("notes", ""))
+        if r.get("status") not in ("frozen", "completed-verified", "completed-waived"):
+            continue
+        m = re.search(r"started ([\dT+\-:]+).*?(?:frozen|completed-verified|completed-waived) ([\dT+\-:]+)", notes)
+        if m:
+            try:
+                from datetime import datetime
+                a = datetime.fromisoformat(m.group(1)); b = datetime.fromisoformat(m.group(2))
+                if (b - a).total_seconds() < 5:
+                    rushed.append({"doc_id": r.get("doc_id"), "step": r.get("step")})
+            except Exception:
+                pass
+    out["delegated_ratio"] = {
+        "count": len(rat_delegated),
+        "detail": [f"delegated={len(rat_delegated)} ratified-author={len(rat_author)} "
+                   f"（代签占比需作者早上过目）"],
+    }
+    out["rushed_freeze"] = {
+        "count": len(rushed), "detail": rushed[:20],
+    }
     out["_baseline_applied"] = False
     if baseline:
         for k in ("skip_gates", "dispatch_without_report_binding",
-                  "dispatch_tokens_zero", "me_report_tampered"):
+                  "dispatch_tokens_zero", "me_report_tampered",
+                  "delegated_ratio", "rushed_freeze"):
             prev = int(baseline.get(k, 0) or 0)
             if k in out and out[k]["count"] <= prev:
                 out[k]["count"] = 0
