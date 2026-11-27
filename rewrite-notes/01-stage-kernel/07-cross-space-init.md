@@ -528,7 +528,7 @@ VM 在五个位置调用它：`servers/vm/pagetable.c:118`（`pt_assert` 的自�
 
 ### 3.1 决策一：用常数加法取代借窗口的循环（→§2.3、§2.4）
 
-C 侧的负担（§2.3、§2.4 已走查）：每次跨空间访问要走"写 PDE → 旧值比较 → 按需刷 TLB → 截断传输块 → 算窗口内地址"，10 MB 拷贝循环约三轮，每轮两次借窗；机制的存在还要求 §2.6 的四条隐性契约同时在位。Rust 的选择：跨空间访问的地址换算退化为 `VA = 基址 + PA` 的一次加法——窗口在 boot 期一次建成、内容永不改变，于是"借"这个动作整个消失，四条契约随之失去存在理由：不需要空槽（窗口不是临时的）、不需要"只在当前 CR3 有效"（每张表都自带全量窗口）、不需要借出者记账（没有账可记）、不需要旧值比较（内容永不变，TLB 永不因窗口失效）。
+C 侧的负担（§2.3、§2.4 已走查）：每次跨空间访问要走"写 PDE → 旧值比较 → 按需刷 TLB → 截断传输块 → 算窗口内地址"，10 MB 拷贝循环约四轮（§2.3 手算取非对齐首轮；若首轮 4 MB 对齐则为三轮），每轮两次借窗；机制的存在还要求 §2.6 的四条隐性契约同时在位。Rust 的选择：跨空间访问的地址换算退化为 `VA = 基址 + PA` 的一次加法——窗口在 boot 期一次建成、内容永不改变，于是"借"这个动作整个消失，四条契约随之失去存在理由：不需要空槽（窗口不是临时的）、不需要"只在当前 CR3 有效"（每张表都自带全量窗口）、不需要借出者记账（没有账可记）、不需要旧值比较（内容永不变，TLB 永不因窗口失效）。
 
 随之而来的是另一个子决策：**不为死掉的机制立替身抽象**。C 有 `arch_post_init`/`memory_init` 两个阶段函数，Rust 的对应物是一个确认函数（§3.5）；设计过程中明确否决了为它们各造一个 trait（`PostInitArch`/`MemoryInitArch` 这类形状）——`os/kernel/src/lib.rs:init_post_and_memory` 的 Step 2 行内注释把这条否决写成了正文："It is NOT part of the createpde temporary-window mechanism (that arch layer is gone — `PostInitArch`/`MemoryInitArch` were superseded by Direct Map)"。否决的理由：阶段 D 在各架构上只剩几条断言，没有任何架构差异可抽象；为一个确认步骤立 trait，是用抽象层假装还存在一个机制。
 
@@ -538,7 +538,7 @@ C 侧的负担（§2.3、§2.4 已走查）：每次跨空间访问要走"写 PD
 | 临时窗口机制 | 整体废弃（含清理协议） | 兼容层（保留 `createpde` 式 API） | 调用面按新原语重写，无迁移期 |
 | 阶段函数替身 | 不引入 `PostInitArch`/`MemoryInitArch` | 为确认步骤立 trait | 无——确认逻辑本就无架构差异 |
 
-64 位上保留窗口机制会怎样：每张进程页表都得预留两个窗口槽位（否则切表后窗口失效），`map_kernel` 的复刻清单里多一类"内容会变的条目"，而"内容会变的条目"与 §3.4 要建立的"内核窗口 PTE 永不改"不变量直接冲突；同时每次跨空间访问仍要一次全量 TLB 刷新，§2.3 手算过的三轮循环一次不少。常数加法不是把 C 函数改写一遍，是让它服务的循环不再需要存在。
+64 位上保留窗口机制会怎样：每张进程页表都得预留两个窗口槽位（否则切表后窗口失效），`map_kernel` 的复刻清单里多一类"内容会变的条目"，而"内容会变的条目"与 §3.4 要建立的"内核窗口 PTE 永不改"不变量直接冲突；同时每次跨空间访问仍要一次全量 TLB 刷新，§2.3 手算过的非对齐四轮循环一次不少。常数加法不是把 C 函数改写一遍，是让它服务的循环不再需要存在。
 
 ### 3.2 决策二：双视图地址空间——U/S 位一次一值逼出两个窗口（→§2.3）
 
@@ -619,7 +619,7 @@ pub trait DirectMapArch {
     }
 ```
 
-判定用一个阈值比较完成：VA 高于等于内核窗口基址就走内核分支，否则走 VM 分支。两个读点：第一，这里**没有**独立的 `is_kernel_va` 谓词——"是不是内核 VA"与"减哪个基址"是同一次比较；落点要按数值算、不能按"属于内核"算：内核镜像与栈地址 `0xFFFF_8000_…` **低于**内核窗口基址 `0xFFFF_8080_…`，它们并不落进第一个分支，而是掉进 VM 分支——§3.2 末尾的基址裁定正是为了避免这类地址被窗口错误接住。第二，判别顺序是载荷正确的关键：内核栈地址（`0xFFFF_8000_…`）低于内核窗口基址，落进 else 的 VM 分支后减出的是垃圾"物理值"——这正是协调记录 E8 那次 `rep movsb` `#GP` 的机制；若再把比较反过来（先判"落在 VM 窗口区间"），一个高于 VM 窗口上限、又低于内核 DM 基址的地址会两头都不命中而减出垃圾物理值。这不是理论边界——协调记录（`rewrite-notes/meta/coordination/edge_todo.md`，E8 条目里的第②处根因）里有一轮真机取证：一处内核侧代码把 higher-half 内核栈地址误走了 DM 换算，得到非规范别名，`rep movsb` 直接 `#GP`。
+判定用一个阈值比较完成：VA 高于等于内核窗口基址就走内核分支，否则走 VM 分支。两个读点：第一，这里**没有**独立的 `is_kernel_va` 谓词——"是不是内核 VA"与"减哪个基址"是同一次比较；落点要按数值算、不能按"属于内核"算：内核镜像与栈地址 `0xFFFF_8000_…` **低于**内核窗口基址 `0xFFFF_8080_…`，它们并不落进第一个分支，而是掉进 VM 分支——§3.2 末尾的基址裁定正是为了避免这类地址被窗口错误接住。第二，判别顺序是载荷正确的关键：内核栈地址（`0xFFFF_8000_…`）低于内核窗口基址，落进 else 的 VM 分支后减出的是垃圾"物理值"——这正是此前一次真机取证里 `rep movsb` `#GP` 的机制；若再把比较反过来（先判"落在 VM 窗口区间"），一个高于 VM 窗口上限、又低于内核 DM 基址的地址会两头都不命中而减出垃圾物理值。这不是理论边界——一次真机取证记录里：一处内核侧代码把 higher-half 内核栈地址误走了 DM 换算，得到非规范别名，`rep movsb` 直接 `#GP`。
 
 把"换算函数"升格成"每架构一套换算机制"会怎样（比如让某架构用寄存器基址、另一架构用查表）：trait 的常量形状就装不下了，方法得拆进各架构 impl；而现码三架构的换算**就是同一个减法**，唯一的架构差异是常量本身。抽象层与差异的真实大小对齐，是这个 trait 形状的判据：常量能表达的差异不造方法，方法能表达的不立机制。
 
@@ -974,7 +974,7 @@ pub unsafe fn install_boot_dm_range<A: BootArch>(
 
 ### 4.4 `establish_boot_dm`：安装次序、验证与调用点（→§3.2、§3.4）
 
-四个候选源怎么变成两个窗口，主体在 `os/kernel/src/dm_coverage.rs:establish_boot_dm`（逐字引用到第四源循环为止；省略号处为一段 `#[cfg(not(feature = "mock"))]` 的调试探针残迹——打印 bump 区间与裁剪清单的循环体已被清空但结构保留，块注释里记着它的由来与一次多核早期启动的实测记录名；函数尾部的 `validate_bootstrap_tree(root);` 调用随后单独逐字）：
+四个候选源怎么变成两个窗口，主体在 `os/kernel/src/dm_coverage.rs:establish_boot_dm`（改写：展示的是重构前的旧版内联四源循环形态，便于逐源看懂安装次序；现源码已把遍历提取为 `os/kernel/src/dm_coverage.rs:for_each_dm_candidate` 的单遍历器 + 两个闭包，三条不变量挂在该遍历器上。省略号处为一段旧版 `#[cfg(not(feature = "mock"))]` 调试探针残迹——打印 bump 区间与裁剪清单的循环体已被清空但结构保留，块注释里记着它的由来与一次多核早期启动的实测记录名；函数尾部的 `validate_bootstrap_tree(root);` 调用随后单独逐字）：
 
 ```rust
 pub unsafe fn establish_boot_dm<A: BootArch>(
@@ -1018,7 +1018,7 @@ pub unsafe fn establish_boot_dm<A: BootArch>(
 - **VM 窗按 `VM_DIRECT_MAP_SIZE` 裁剪**（第三、四个循环）：`vm_pa_limit` 传给 §4.3 的 `clipped_to`，窗外部分不映射、也不进 VM 的资源资格。
 - **第四源只进内核窗**（最后的循环）：保留区（内核镜像与栈所在的非常规内存）的 DM 别名只有内核会用；VM 的资格过滤语义保持"只认常规内存"，不受第四源影响。注释里 "the kernel is the only accessor" 说的就是这条边界。
 
-七处 `.expect`（五条消息——源 1 与源 2 共享 "kernel window establishment failed"）各自的价值在 §4.3 的合同注释里：叶冲突（`AlreadyMapped`）在单候选趟过新窗口的正常布局下不该发生，发生即 boot 布局 bug，拒启。
+安装错误一律以 `?` 向上传播，调用点（`os/kernel/src/lib.rs` 的 `establish_boot_dm` 调用处）用 `.unwrap_or_else(|e| panic!("arch_boot: DM coverage: {e}"))` 拒启：叶冲突（`AlreadyMapped`）在单候选趟过新窗口的正常布局下不该发生，发生即 boot 布局 bug。
 
 尾部的验证（`os/kernel/src/dm_coverage.rs:validate_bootstrap_tree`，逐字引用）：
 
@@ -1125,7 +1125,7 @@ fn bootstrap_tree_candidates(kernel_info: &KernelInfo, root: PhysBytes) -> [Opti
 
 函数文档注释里另有一条工程约束（原文引用，`os/kernel/src/dm_coverage.rs:boot_module_candidates` 文档注释；含仓库内部记录名 `fix16` 与日期，按原文）："Heap-free by necessity: this runs inside `arch_boot` before the kernel heap exists — a `collect` here is a 64-byte `handle_alloc_error` boot failure"。四个候选函数全部用迭代器 filter 合成，不收集、不排序、不分配。
 
-**下溢修复**是源 2 的核心教学点。把这个比较去掉会怎样：前裁剪被无条件执行（`start = max(base, root_end)`，不看根是否在 bump 之内）；在"根在 bump 上方"的形状下，`start` 被推到根页之上、越过 `end`，`end - start` 以无符号算术回绕成巨数——候选变成一个"空转零叶"的假区间：`install_boot_dm_range` 收到它，`plan_range_units` 的 `while cur < end` 一次都不进，bump 区零映射。后果链（每环都可从码上指认）：运行期分配的页表页来自 bump 区 → 这些 PA 在内核窗口里没有别名 → 内核走查器第一次经窗口访问运行期页表页就缺页——一次真机取证记录的缺页地址 `0xffff8080_0dfb4ff8` 正是内核别名格式（`0xFFFF_8080_…`）加上一个 bump 区内的 PA（这条缺陷的根因记录见 E8 条目里的第①处根因：`dm_coverage` 下溢）。修复语义就是现在函数体里的那个分支：**仅当根落在 bump 内才裁剪，且裁剪带 `start < end` 守卫**；不相交时全量保留。`os/kernel/src/dm_coverage.rs` 的测试 `test_union_keeps_full_bump_when_root_above_bump` 用当次真机实测的真实地址（bump `[0x0dfaf000, 0x0dfef000)`、根页 `0x0e789000`）把这条语义钉成回归（§5.2 细读）。
+**下溢修复**是源 2 的核心教学点。把这个比较去掉会怎样：前裁剪被无条件执行（`start = max(base, root_end)`，不看根是否在 bump 之内）；在"根在 bump 上方"的形状下，`start` 被推到根页之上、越过 `end`，`end - start` 以无符号算术回绕成巨数——候选变成一个"空转零叶"的假区间：`install_boot_dm_range` 收到它，`plan_range_units` 的 `while cur < end` 一次都不进，bump 区零映射。后果链（每环都可从码上指认）：运行期分配的页表页来自 bump 区 → 这些 PA 在内核窗口里没有别名 → 内核走查器第一次经窗口访问运行期页表页就缺页——一次真机取证记录的缺页地址 `0xffff8080_0dfb4ff8` 正是内核别名格式（`0xFFFF_8080_…`）加上一个 bump 区内的 PA（根因是 `dm_coverage` 下溢）。修复语义就是现在函数体里的那个分支：**仅当根落在 bump 内才裁剪，且裁剪带 `start < end` 守卫**；不相交时全量保留。`os/kernel/src/dm_coverage.rs` 的测试 `test_union_keeps_full_bump_when_root_above_bump` 用当次真机实测的真实地址（bump `[0x0dfaf000, 0x0dfef000)`、根页 `0x0e789000`）把这条语义钉成回归（§5.2 细读）。
 
 把这两条反过来各推一遍：
 
@@ -1226,7 +1226,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 测试覆盖状态 | 现有证据 / TODO |
 |---|---|---|---|---|
-| M1 | 安装次序：内核窗先行、全 PA 跨度（§4.4） | 内核窗在任何 DM 消费之前建成 | 部分覆盖 | Step 4 顺序注释 + 七处 `.expect` + 真机全链（启动链载体）；**"VM 先内核后"的负向无载体** → **R07-T01** |
+| M1 | 安装次序：内核窗先行、全 PA 跨度（§4.4） | 内核窗在任何 DM 消费之前建成 | 部分覆盖 | Step 4 顺序注释 + `?` 向上传播/调用点 panic + 真机全链（启动链载体）；**"VM 先内核后"的负向无载体** → **R07-T01** |
 | M2 | VM 窗按窗口可表示跨度裁剪（§4.3、§4.4） | 窗外区间不映射、不进 VM 资格 | 已覆盖 | 宿主 `test_window_clipping` |
 | M3 | 第四源只进内核窗（§4.4） | 内核窗有叶 ∧ VM 窗无叶 ∧ 覆盖量跟随 | 已覆盖 | 宿主 `test_establish_boot_dm_reserved_is_kernel_window_only`（三断言） |
 | M4 | 洞不被吞（§4.3） | 真实 x86 布局的 legacy 洞保持精确边界 | 已覆盖 | 宿主 `test_legacy_hole_never_swallowed` + 手排向量（§4.3） |
@@ -1259,7 +1259,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 | 缺页，CR2 落在 VM 窗口区间 `[0x8000_0000, 0xC000_0000)`（x86-64） | VM 窗候选缺口：模块 blob 未覆盖（历史实测值 `0x9de0e000` 即 `VM_DM_BASE + 0x1de0e000`） | 检查 `boot_module_candidates` 的过滤条件与出事模块的 PA；对照 §4.5 源 3 的说明 |
 | 第一次切到 VM 建的进程表后，内核经窗口访问失败 | 交接帧的 `kern_dm_pages` 派生被改窄 | `grep -n 'kern_dm_pages' os/kernel/src/vm_handoff.rs` 应命中 `kernel_dm_pa_end(...) / PAGE_SIZE`；改动后跑 `test_kernel_dm_pa_end_covers_all_sources` |
 | VM 分配器拿到非常规内存的页 | 第四源被误装进 VM 窗 | 跑 `test_establish_boot_dm_reserved_is_kernel_window_only`；VM 窗断言（`source 4 must stay out of the VM window`）变红即拦住 |
-| boot 即拒启，消息 `boot DM: ... failed` | 叶冲突 = 并集过滤被破坏，同叶双装 | 沿消息文本定位是哪个窗口的哪个源循环（五条 `.expect` 消息按窗口与源命名；源 1/2 共享一条，需结合调用次序分辨），再查对应候选函数的过滤条件 |
+| boot 即拒启，消息 `boot DM: ... failed` | 叶冲突 = 并集过滤被破坏，同叶双装 | 沿 panic 消息 `arch_boot: DM coverage: {e}` 与 `?` 传播链定位是哪个窗口的哪个源候选，再查对应候选函数的过滤条件 |
 | boot 拒启，消息 `outside DM-admissible bound` | 自举树成员越界（根页或 bump 高于 `min(IDENTITY_MAP_END, VM 窗口)`） | 读 panic 文本里的两个十六进制数（实际值与上界），回 boot-shim 的分配路径 |
 
 ### 6.2 手算与常量核对命令
@@ -1272,11 +1272,11 @@ grep -n 'const VM_DIRECT_MAP_BASE\|const KERNEL_DIRECT_MAP_BASE\|const VM_DIRECT
   os/arch/src/arch/direct_map.rs
 #   → 15 行：trait 声明 3 行 + 四个 impl（x86-64/aarch64/riscv64/Mock）各 3 行；
 #     三个真架构的 KERNEL_DIRECT_MAP_BASE 依次为 0xFFFF_8080_0000_0000、
-#     0xFFFF_8080_0000_0000、0xFFFF_FFC0_4000_0000（direct_map.rs:82/:117/:151）
+#     0xFFFF_8080_0000_0000、0xFFFF_FFC0_4000_0000（符号 `KERNEL_DIRECT_MAP_BASE`）
 
 # 2. establish_boot_dm 的定义与全部调用点（§4.4 的口径）
 grep -n 'establish_boot_dm' os/kernel/src/dm_coverage.rs os/kernel/src/lib.rs
-#   → 12 行命中：定义 dm_coverage.rs:88；生产调用 lib.rs:387、lib.rs:570；
+#   → 12 行命中：符号 `establish_boot_dm` 的定义与生产调用；
 #     测试调用 dm_coverage.rs:749；其余 8 行为注释与测试名
 
 # 3. kernel 侧覆盖测试（§5.1 读数）
