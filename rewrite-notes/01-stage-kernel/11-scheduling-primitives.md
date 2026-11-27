@@ -26,7 +26,7 @@
 内核回答"这个进程能不能上 CPU"时，手里有两份彼此独立的记录。第一份是进程表里的运行时标志字：`p_rts_flags`，它的语义判据写在 `minix3/minix/kernel/proc.h:proc_is_runnable`——
 
 ```c
-// minix3/minix/kernel/proc.h:proc_is_runnable —— 逐字引用（168-170 行，未删节）
+// minix3/minix/kernel/proc.h:proc_is_runnable —— 逐字引用（行号由工具派生，正文不手写）
 /* A process is runnable iff p_rts_flags == 0. */
 #define rts_f_is_runnable(flg)	((flg) == 0)
 #define proc_is_runnable(p)	(rts_f_is_runnable((p)->p_rts_flags))
@@ -37,7 +37,7 @@
 第二份是就绪队列链：每颗 CPU 一组按优先级排列的单向链表，`pick_proc` 只从队列里挑人。判据是语义层的（"标志字说它能跑"），队列是结构层的（"它挂在链上"）。这两份记录必须时刻指向同一个结论：**进程在就绪队列里 ⇔ 它可运行**——本篇称之为 INV-1。判据自己不会把进程挂上链，队列自己也不会翻转标志位；在两者之间搬运一致性的装置，是 `minix3/minix/kernel/proc.h:RTS_SET` 与 `minix3/minix/kernel/proc.h:RTS_UNSET` 两个宏：
 
 ```c
-// minix3/minix/kernel/proc.h:RTS_SET/RTS_UNSET —— 逐字引用（200-224 行，未删节）
+// minix3/minix/kernel/proc.h:RTS_SET/RTS_UNSET —— 逐字引用（行号由工具派生，正文不手写）
 /* These runtime flags can be tested and manipulated by these macros. */
 
 #define RTS_ISSET(rp, f) (((rp)->p_rts_flags & (f)) == (f))
@@ -92,7 +92,7 @@
 INV-1 里的"队列"具体长什么样？常量表是入口：
 
 ```c
-// minix3/minix/include/minix/config.h —— 逐字引用（66-74 行，未删节）
+// minix3/minix/include/minix/config.h —— 逐字引用（行号由工具派生，正文不手写）
 #define NR_SCHED_QUEUES   16	/* MUST equal minimum priority + 1 */
 #define TASK_Q		   0	/* highest, used for kernel tasks */
 #define MAX_USER_Q  	   0    /* highest priority for user processes */   
@@ -109,7 +109,7 @@ INV-1 里的"队列"具体长什么样？常量表是入口：
 16 条队列按优先级排列：0 号最高（`TASK_Q`，内核任务），15 号最低（`MIN_USER_Q = NR_SCHED_QUEUES - 1`）。每条链是一列单向链接的进程，头尾两个指针成对管理——声明在每 CPU 本地变量里：
 
 ```c
-// minix3/minix/kernel/cpulocals.h —— 逐字引用（57-60 行，未删节）
+// minix3/minix/kernel/cpulocals.h —— 逐字引用（行号由工具派生，正文不手写）
 /* CPU private run queues */
 	struct proc * run_q_head[NR_SCHED_QUEUES]; /* ptrs to ready list headers */
 	struct proc * run_q_tail[NR_SCHED_QUEUES]; /* ptrs to ready list tails */
@@ -137,7 +137,7 @@ INV-1 里的"队列"具体长什么样？常量表是入口：
 队列与原语是"换人"的装置，但调度最常见的一个时刻是"不换人"：时间片用完了。tick 到达后把当前进程的剩余时间扣减到 0 的时钟半归 `17-clock-timer`（时钟与定时器运行篇，尚未重生成）；扣到 0 之后内核怎么办，是本篇的分岔口。循环的拍五在重验可运行之前调用 `minix3/minix/kernel/proc.c:proc_no_time`（[10-switch-to-user.md](10-switch-to-user.md) §1.3 的拍五调用点），它的全部逻辑是 18 行里的一个二选一：
 
 ```c
-// minix3/minix/kernel/proc.c:proc_no_time —— 逐字引用（1893-1910 行，未删节）
+// minix3/minix/kernel/proc.c:proc_no_time —— 逐字引用（行号由工具派生，正文不手写）
 void proc_no_time(struct proc * p)
 {
 	if (!proc_kernel_scheduler(p) && priv(p)->s_flags & PREEMPTIBLE) {
@@ -251,7 +251,7 @@ void proc_no_time(struct proc * p)
 `enqueue` 全函数（`minix3/minix/kernel/proc.c:enqueue`，65 行）：
 
 ```c
-// minix3/minix/kernel/proc.c:enqueue —— 逐字引用（1595-1659 行，未删节）
+// minix3/minix/kernel/proc.c:enqueue —— 逐字引用（行号由工具派生，正文不手写）
 void enqueue(
   register struct proc *rp	/* this process is now runnable */
 )
@@ -344,7 +344,7 @@ void enqueue(
 `enqueue_head` 全函数（`minix3/minix/kernel/proc.c:enqueue_head`，42 行）：
 
 ```c
-// minix3/minix/kernel/proc.c:enqueue_head —— 逐字引用（1670-1711 行，未删节）
+// minix3/minix/kernel/proc.c:enqueue_head —— 逐字引用（行号由工具派生，正文不手写）
 static void enqueue_head(struct proc *rp)
 {
   const int q = rp->p_priority;	 		/* scheduling queue to use */
@@ -398,7 +398,7 @@ static void enqueue_head(struct proc *rp)
 `dequeue` 全函数（`minix3/minix/kernel/proc.c:dequeue`，65 行）：
 
 ```c
-// minix3/minix/kernel/proc.c:dequeue —— 逐字引用（1716-1780 行，未删节）
+// minix3/minix/kernel/proc.c:dequeue —— 逐字引用（行号由工具派生，正文不手写）
 void dequeue(struct proc *rp)
 /* this process is no longer runnable */
 {
@@ -475,7 +475,7 @@ void dequeue(struct proc *rp)
 `pick_proc` 全函数（`minix3/minix/kernel/proc.c:pick_proc`，29 行）：
 
 ```c
-// minix3/minix/kernel/proc.c:pick_proc —— 逐字引用（1785-1813 行，未删节）
+// minix3/minix/kernel/proc.c:pick_proc —— 逐字引用（行号由工具派生，正文不手写）
 static struct proc * pick_proc(void)
 {
 /* Decide who to run now.  A new process is selected and returned.
@@ -516,7 +516,7 @@ static struct proc * pick_proc(void)
 策略面的三个函数把"什么时刻、按什么规则动队列"讲完。`proc_no_time` 的全函数已在 §1.3 逐字引过（18 行，两分支），这里补它调用的另一半——`notify_scheduler` 全函数（`minix3/minix/kernel/proc.c:notify_scheduler`，32 行）：
 
 ```c
-// minix3/minix/kernel/proc.c:notify_scheduler —— 逐字引用（1860-1891 行，未删节）
+// minix3/minix/kernel/proc.c:notify_scheduler —— 逐字引用（行号由工具派生，正文不手写）
 static void notify_scheduler(struct proc *p)
 {
 	message m_no_quantum;
@@ -644,7 +644,7 @@ int sched_proc(struct proc *p, int priority, int quantum, int cpu, int niced)
 两个系统调用怎么落到这里，各有各的门。SYS_SCHEDULE 的门在调用者身份：`minix3/minix/kernel/system/do_schedule.c:do_schedule` 检查 `caller != p->p_scheduler` 则 `EPERM`——只有这个进程自己的调度服务器能改它的参数：
 
 ```c
-// minix3/minix/kernel/system/do_schedule.c:do_schedule —— 逐字引用（9-30 行，未删节）
+// minix3/minix/kernel/system/do_schedule.c:do_schedule —— 逐字引用（行号由工具派生，正文不手写）
 {
 	struct proc *p;
 	int proc_nr;
@@ -719,7 +719,7 @@ INV-1 的一致性靠三环咬合。第一环，宏的跃迁检测：只有"可�
 第 2.0 节的 `enqueue` 头注释里，C 用一句话声明机制与策略的分界——"The mechanism is implemented here. The actual scheduling policy is defined in sched() and pick_proc()"。这句分界是给读代码的人看的约定：语言层面没有任何东西阻止 `enqueue` 的实现顺手改写进程字段或翻看策略状态，C 的单体函数也确实把断言、插链、抢占判定、记账装在同一个函数体里（§2.1 的五段）。Rust 的承接把这个注释级分界升级成**类型级分界**：队列元数据单独住进一个结构体，它暴露的操作只碰自己的数组：
 
 ```rust
-// os/kernel/src/sched.rs:struct Scheduler —— 逐字引用（41-44 行，未删节）
+// os/kernel/src/sched.rs:struct Scheduler —— 逐字引用（行号由工具派生，正文不手写）
 pub struct Scheduler {
     run_q_head: [Option<ProcNr>; priority::NR_SCHED_QUEUES],
     run_q_tail: [Option<ProcNr>; priority::NR_SCHED_QUEUES],
@@ -731,7 +731,7 @@ pub struct Scheduler {
 尾插原语返回一个"回执"，这是整个拆分的核心机制：
 
 ```rust
-// os/kernel/src/sched.rs:fn enqueue_queue_tail —— 逐字引用（88-100 行，未删节）
+// os/kernel/src/sched.rs:fn enqueue_queue_tail —— 逐字引用（行号由工具派生，正文不手写）
     pub fn enqueue_queue_tail(&mut self, nr: ProcNr, q: usize) -> EnqueueInfo {
         let old_tail = self.run_q_tail[q];
         match old_tail {
@@ -748,7 +748,7 @@ pub struct Scheduler {
 ```
 
 ```rust
-// os/kernel/src/sched.rs:struct EnqueueInfo —— 逐字引用（211-214 行，未删节）
+// os/kernel/src/sched.rs:struct EnqueueInfo —— 逐字引用（行号由工具派生，正文不手写）
 pub struct EnqueueInfo {
     pub queue: usize,
     pub old_tail: Option<ProcNr>,
@@ -883,7 +883,7 @@ C 的 `proc_no_time` 用一个宏决定分支归属：`minix3/minix/kernel/proc.
 `kernel_scheduled = scheduler.is_none() || scheduler == Some(自身)`——第一支对应 `p_scheduler == NULL`，第二支对应 `p_scheduler == p`（`ProcNr` 值比较）。自调度两侧同判：一个进程宣布"用内核默认策略管我"，让它量子耗尽时给自己发通知消息是环路，无意义，所以两侧都把它并进续量分支。判据核对到此是一句话：**两侧一致，没有宽窄之分**。preemptible 的追查单独一行：`let preemptible = self.preemptible(nr, priv_table)`——`PREEMPTIBLE` 位在特权表里不在进程结构里（§2.3 的 `priv(p)->s_flags`），Rust 的两张表又是分开的数据结构，追查要穿越表间引用：
 
 ```rust
-// os/kernel/src/proc_table.rs:fn preemptible —— 逐字引用（1048-1062 行，未删节）
+// os/kernel/src/proc_table.rs:fn preemptible —— 逐字引用（行号由工具派生，正文不手写）
     /// Whether a process's privilege grants preemption.
     ///
     /// C: `priv(p)->s_flags & PREEMPTIBLE` — proc.c:1638 (enqueue
@@ -926,7 +926,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 **缺口二：PREEMPTIBLE 门的现状形状。** §3.2 的对账给出装置，这里给"哪些进程真的带位"的置位面。位值与模板（C 侧逐字）：
 
 ```c
-// minix3/minix/include/minix/priv.h —— 逐字引用（44-49 行，未删节）
+// minix3/minix/include/minix/priv.h —— 逐字引用（行号由工具派生，正文不手写）
 #define TSK_F     (SYS_PROC)                       /* other kernel tasks */
 #define SRV_F     (SYS_PROC | PREEMPTIBLE)         /* system services */
 #define DSRV_F    (SRV_F | DYN_PRIV_ID)            /* dynamic system services */
@@ -956,14 +956,14 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 | `minix3/minix/kernel/proc.c:proc_no_time` | 保留 | `os/kernel/src/proc_table.rs:fn sched_proc_no_time`（§3.2/§4.2） | 判据两侧一致（§3.2 核对） |
 | `minix3/minix/kernel/proc.c:notify_scheduler` | 保留 | `os/kernel/src/proc_table.rs:fn notify_scheduler` | `mini_send` → `IpcEngine::send`；失败同样 panic |
 | `minix3/minix/kernel/system.c:sched_proc` | 改型 | `os/kernel/src/sched.rs:fn sched_proc`（§4.2） | `-1` 哨兵 → `Option`；errno 返回 → `SchedProcError` 枚举；x86/aarch64 无钳制、riscv 窄钳（C2E）；Step 3.5/Step 7 在 x86/aarch64 可达（§3.3 缺口一） |
-| `minix3/minix/kernel/system/do_schedule.c:do_schedule`/`do_schedctl.c:do_schedctl` | 保留 | `os/kernel/src/syscall.rs` 的对应 dispatch（niced 半见 §3.3 缺口三） | 身份门/收权门同形 |
+| `minix3/minix/kernel/system/do_schedule.c:do_schedule`/`do_schedctl.c:do_schedctl` | 保留 | `os/kernel/src/syscall.rs` 的对应 dispatch（niced 半见 §3.3 已闭合的链路：niced） | 身份门/收权门同形 |
 | C 二级指针扫描（`struct proc **xpp`） | 消失 | `dequeue_from_queue` 的 `&mut [KProcess]` 切片链手术（§3.1） | 裸指针运算 → 借用检查的边界内等价物 |
 | `#if DEBUG_SANITYCHECKS` 的 `runqueues_ok_local()`（`minix3/minix/kernel/proto.h`：非 SMP 构建映射到 `runqueues_ok`，SMP 构建映射到 `runqueues_ok_cpu(cpuid)`；本体 `minix3/minix/kernel/debug.c:runqueues_ok_cpu`） | 改型 | `os/kernel/src/debug.rs:fn runqueues_ok_cpu`（§4.3） | 完整移植（头尾配对、尾的 next 为空、成员可运行且优先级对号、无重复挂队、可运行者必在队）+ 三个包装层尾部的显式断言点，由 `sanity-checks` feature 门控；另配 debug 构建的 `debug_assert` 散点（`pick_proc` 队首可运行等） |
 | `p_accounting`（`enter_queue`/`time_in_queue`/`dequeues`/`preempted`） | 保留 + 补齐 | `os/kernel/src/proc.rs:struct Accounting`（§4.3） | 另含 `ipc_sync`/`ipc_async`（notify 消息的字段源，§2.3） |
 | `enter_queue` 写入对象 | 改型（修正） | `sched_enqueue_with` 的 Phase 4（§4.2） | C 写 `proc_ptr` 的账（§2.1 辨析），Rust 写被入队进程的账 |
 | priority 上界 | 改型（修正） | `os/kernel/src/sched.rs` 的 Step 1 校验（§4.2；测试 `test_sched_proc_priority_overflow_rejected`） | C 判 `> NR_SCHED_QUEUES` 放行 16（随后 `enqueue` 以 `rdy_head[16]` 越界索引——C 的 off-by-one 缺陷）；Rust 收紧到 `> MIN_USER_Q` 拒绝 16 |
 
-表里"改型（修正）"的偏离逐处单独占行、不藏在"保留"里：记账写入对象（`enter_queue`）与 priority 上界（本表新增行）两处；niced 的偏离在 `do_schedule/do_schedctl` 行内注明（§3.3 缺口三，今天三段已闭合）。
+表里"改型（修正）"的偏离逐处单独占行、不藏在"保留"里：记账写入对象（`enter_queue`）与 priority 上界（本表新增行）两处；niced 的偏离在 `do_schedule/do_schedctl` 行内注明（§3.3 已闭合的链路：niced，今天三段已闭合）。
 
 ---
 
@@ -974,7 +974,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 四个纯操作按 §3.1 的拆分逐个对读。选人（对照 §2.2 的 `pick_proc`）：
 
 ```rust
-// os/kernel/src/sched.rs:fn pick_proc —— 逐字引用（65-80 行，未删节）
+// os/kernel/src/sched.rs:fn pick_proc —— 逐字引用（行号由工具派生，正文不手写）
     pub fn pick_proc(&self, procs: &[KProcess]) -> Option<ProcNr> {
         for q in 0..priority::NR_SCHED_QUEUES {
             if let Some(nr) = self.run_q_head[q] {
@@ -998,7 +998,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 头插（对照 §2.2 前的 `enqueue_head` 插入段）：
 
 ```rust
-// os/kernel/src/sched.rs:fn enqueue_queue_head —— 逐字引用（105-115 行，未删节）
+// os/kernel/src/sched.rs:fn enqueue_queue_head —— 逐字引用（行号由工具派生，正文不手写）
     pub fn enqueue_queue_head(&mut self, nr: ProcNr, q: usize) {
         match self.run_q_head[q] {
             None => {
@@ -1058,7 +1058,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 包装层是 INV-1 装置的 Rust 本体。先看置位侧（对照 §1.1 的 `RTS_SET` 宏）：
 
 ```rust
-// os/kernel/src/proc_table.rs:fn rts_set —— 逐字引用（441-456 行，未删节）
+// os/kernel/src/proc_table.rs:fn rts_set —— 逐字引用（行号由工具派生，正文不手写）
     pub fn rts_set(&mut self, nr: ProcNr, flags: RtsFlagsBits) {
         let was_runnable = self.get(nr).is_some_and(|p| p.is_runnable());
         if let Some(p) = self.get_mut(nr) {
@@ -1204,7 +1204,7 @@ Phase 1 调纯操作拿回执，Phase 2 消费回执接链——§3.1 的回执�
 改参函数的 Rust 形状（对照 §2.3 的 `sched_proc` 与舞步时序图）。参数结构先看骨架：
 
 ```rust
-// os/kernel/src/sched.rs:struct SchedParams —— 逐字引用（263-268 行，未删节）
+// os/kernel/src/sched.rs:struct SchedParams —— 逐字引用（行号由工具派生，正文不手写）
 pub struct SchedParams {
     pub priority: Option<u8>,
     pub quantum: Option<u32>,
@@ -1300,7 +1300,7 @@ C2C 止损期的 `clamp_cpu_to_bsp` 逐字引用随 C2E 一并删除，不再引
 C 的记账字段（§2.2/§2.3 用到的）在 Rust 是一个纯数据结构：
 
 ```rust
-// os/kernel/src/proc.rs:struct Accounting —— 逐字引用（608-617 行，未删节）
+// os/kernel/src/proc.rs:struct Accounting —— 逐字引用（行号由工具派生，正文不手写）
 /// Scheduling statistics structure.
 #[derive(Debug)]
 pub struct Accounting {
@@ -1327,7 +1327,7 @@ pub struct Accounting {
 出入队记账的结算函数（对照 §2.2 的 `time_in_queue` 结算段）：
 
 ```rust
-// os/kernel/src/proc.rs:fn record_enqueue/record_dequeue —— 逐字引用（657-669 行，未删节）
+// os/kernel/src/proc.rs:fn record_enqueue/record_dequeue —— 逐字引用（行号由工具派生，正文不手写）
     pub fn record_enqueue(&self, tsc: CpuCycles) {
         self.enter_queue.store(tsc, Ordering::Release);
     }
@@ -1417,7 +1417,7 @@ proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`�
 细读一：抢占门的注入式测试（`os/kernel/src/sched.rs` 的 `test_enqueue_preempts_preemptible_current`）：
 
 ```rust
-// os/kernel/src/sched.rs —— 逐字引用（617-641 行，未删节）
+// os/kernel/src/sched.rs —— 逐字引用（行号由工具派生，正文不手写）
     #[test]
     fn test_enqueue_preempts_preemptible_current() {
         // C proc.c:1638 — the gate is the current process's PREEMPTIBLE
