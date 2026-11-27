@@ -1611,6 +1611,14 @@ def cmd_pending_review(args) -> int:
     if not pend:
         print("PENDING-REVIEW: 无（没有 provisional-frozen / completed-waived 的步骤）")
         return 0
+    if AUTHOR_TOKEN_FILE.is_file():
+        st = AUTHOR_TOKEN_FILE.stat()
+        from datetime import datetime, timezone
+        print(f"作者令牌文件：存在，mtime="
+              f"{datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec='seconds')}"
+              f"（请作者确认是自己创建）")
+    else:
+        print("作者令牌文件：不存在（亲签追认需作者在仓库外自行创建 ~/.minix-author-token）")
     pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
     print(f"PENDING-REVIEW: {len(pend)} 个步骤待作者追认")
     print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} 产物")
@@ -2263,10 +2271,11 @@ def cmd_dispatch_result(args) -> int:
 
     # R2：同一报告文件不得「改写后重新登记」（与 me-result 同一条漏洞的另一处）。
     # 报告一旦登记即只读；要纠错请开新 plan + 新报告文件。
+    rp = str(report.resolve())
     prev = [e for e in table_rows(db, "review_event")
             if e.get("review_type") == "dispatch-result" and e.get("reviewer") == role
             and e.get("doc_id") == plan["doc_id"] and str(e.get("seq")) == str(plan["step"])
-            and str(e.get("report_path", "")) == str(report)]
+            and str(Path(str(e.get("report_path", ""))).resolve()) == rp]
     if prev:
         cur = sha_file(report)
         if cur not in {str(e.get("unit_sha", "")) for e in prev}:
@@ -2439,6 +2448,10 @@ def cmd_me_result(args) -> int:
         print(f"⛔ 缺 me-plan：{plan_path}（先跑 me-case）", file=sys.stderr)
         return 2
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    if str(plan.get("doc_id", "")) != doc_id or int(plan.get("step", -1)) != step:
+        print(f"⛔ me-plan 属于 {plan.get('doc_id')} step {plan.get('step')}，"
+              f"与本次 {doc_id} step {step} 不符", file=sys.stderr)
+        return 2
     verdict = args.verdict.upper()
     if verdict not in ("PROCEED", "BLOCK", "ESCALATE"):
         print("⛔ --verdict 必须是 PROCEED|BLOCK|ESCALATE", file=sys.stderr)
@@ -2468,10 +2481,11 @@ def cmd_me_result(args) -> int:
     # 旧实现允许：写 BLOCK → 登记 → 把文件改成 PROCEED → 再登记（实测通过），
     # 这等于给了「签后改判」一条比 D04 更干净的路。正确做法见 me.md：
     # 重派一份新文件（me-XX-rereview.md），旧判词保留。
+    rp = str(report.resolve())
     prev = [e for e in table_rows(db, "review_event")
             if e.get("reviewer") == "me-agent" and e.get("review_type") == "dispatch-result"
             and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
-            and str(e.get("report_path", "")) == str(report)]
+            and str(Path(str(e.get("report_path", ""))).resolve()) == rp]
     if prev:
         prev_shas = {str(e.get("unit_sha", "")) for e in prev}
         cur = sha_file(report)
@@ -2596,25 +2610,10 @@ def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
     return vs[-1] if vs else ""
 
 
-def cmd_init_author_token(args) -> int:
-    """F1-A：作者本人在交互终端创建 0600 令牌文件。
-
-    非交互 stdin 直接拒绝——AI 的 shell 调用没有 TTY，不能替作者完成这一步。
-    """
-    if not sys.stdin.isatty():
-        print("⛔ init-author-token 必须由作者在交互终端执行（需要 TTY）", file=sys.stderr)
-        return 2
-    if AUTHOR_TOKEN_FILE.exists() and not getattr(args, "force", False):
-        print(f"⛔ 令牌文件已存在：{AUTHOR_TOKEN_FILE}；确需重设加 --force", file=sys.stderr)
-        return 2
-    import secrets
-    secret = secrets.token_hex(32)
-    old = AUTHOR_TOKEN_FILE.stat().st_mode if AUTHOR_TOKEN_FILE.exists() else None
-    AUTHOR_TOKEN_FILE.write_text(secret + "\n", encoding="utf-8")
-    AUTHOR_TOKEN_FILE.chmod(0o600)
-    print(f"AUTHOR-TOKEN 已创建：{AUTHOR_TOKEN_FILE}（0600）")
-    print("此后每次亲签用 workflow-run author-token --digest-src '<摘要串>' 派生一次性令牌。")
-    return 0
+# F2-G：不再提供 init-author-token —— 令牌必须由作者在仓库外的
+# 交互终端自行创建（例如 printf '<随机串>' > ~/.minix-author-token），
+# 工具不替作者铸造凭据。同一 OS 账户下仍可读该文件，这是环境级局限，
+# 已在回归报告中如实声明，不再伪装成密码学边界。
 
 
 def cmd_author_token(args) -> int:
@@ -3776,6 +3775,8 @@ def main() -> int:
     p.add_argument("--report", default="")
     p.add_argument("--out", default="")
     p.add_argument("--task-id", default="")
+    p.add_argument("--transcript", default="",
+                   help="me-agent 会话记录（含 PLAN-SHA 与 TOKENS-IN/OUT）")
 
     p = sub.add_parser("ratify"); doc_args(p)
     p.add_argument("--unit", required=True)
@@ -3788,9 +3789,6 @@ def main() -> int:
     p.add_argument("--reason", default="")
     p.add_argument("--override-block", action="store_true")
 
-    p = sub.add_parser("init-author-token")
-    p.add_argument("--force", action="store_true",
-                   help="覆盖已有令牌（仍须交互终端）")
     p = sub.add_parser("author-token")
     p.add_argument("--digest-src", required=True,
                    help="本次操作的摘要串（由 pending-review / ratify 提示给出）")
@@ -3840,8 +3838,6 @@ def main() -> int:
         return cmd_me_result(args)
     if args.cmd == "ratify":
         return cmd_ratify(args)
-    if args.cmd == "init-author-token":
-        return cmd_init_author_token(args)
     if args.cmd == "author-token":
         return cmd_author_token(args)
     if args.cmd == "inject":
