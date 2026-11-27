@@ -812,3 +812,11 @@
   修完后重新 me-case + 六视角派发，再 ratify。
 - **证据**：tmp/workflow-refactor/runs/01-stage-kernel__01-boot-shim-bootstrap/step-04/me/me-04.md
   （session ses_de1c9e6c3ffedH9ociSRFxWeJf，token 真查 opencode.db）。
+
+### D01-S4 复核（2026-11-30）：前述 ESCALATE 撤销
+
+按作者 2026-11-29 的 ARCH 窄定义重判：契约偏离（大纲 §2 承诺 cstart 主线未在正文兑现）
+三条 ARCH 判据全不满足，属可裁事实问题。已 reopen 补写 §2.4 并循环修正四轮；
+六视角 HARD=0、provenance PASS、四门 rc=0；me-agent（ses_de1b111e4ffefp439bu7t0689q）
+按新 me.md 判 PROCEED。`ratify --delegated` 已将 step3/4 落 completed-waived。
+前述 PENDING-AUTHOR 不再阻塞。
