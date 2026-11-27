@@ -75,5 +75,5 @@ C 的汇聚点循环在 Rust 侧被重组成五条决策：`-> !` 与持锁见�
 
 - 讲什么：FullContext/FastSyscall/None 三形态。
 - 学会什么：能说明各形态对应的入口路径。
-- 代码锚点：`os/arch/src/arch/trap_style.rs:enum TrapStyle`
+- 代码锚点：`os/arch/src/arch/trap_style.rs:enum ReturnSequence`（与 `fn return_sequence`；三形态是它的两个变体加 `None`，不是 TrapStyle 的变体集合）
 - 教学要点：点明实现各异、语义同一。
