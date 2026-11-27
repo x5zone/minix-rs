@@ -66,7 +66,7 @@
 
 ### 1.2 五步协商（C 视角时序）
 
-一个 boot 进程从"被装载"到"可调度"隔着哪几道门、每道门由哪个子命令打开？C 的答案是一条五步的直线，每步都有明确的 C 锚点。两条闸各自的清除动作本文称作一条**清腿**——腿一清 `VMINHIBIT`、腿二清 `BOOTINHIBIT`（"腿"是闸的比喻，不是源码术语）：
+一个 boot 进程从"被装载"到"可调度"隔着哪几道门、每道门由哪个子命令打开？C 的答案是一条五步的直线，每步都有明确的 C 锚点。两条闸各自的清除动作本文称作一条**清通路**——通路一清 `VMINHIBIT`、通路二清 `BOOTINHIBIT`（"通路"是闸的比喻，不是源码术语）：
 
 ```
  switch_to_user（08 篇收尾，CPU 落到 VM）
@@ -82,7 +82,7 @@
       pt_new 建表 → pt_bind 绑定
       pt_bind 尾部发 SETADDRSPACE ────► 内核 setcr3：
           记物理根 + 别名地址；目标是 VM 则开分页；
-          一律 RTS_UNSET(VMINHIBIT)（清腿一，不入队）
+          一律 RTS_UNSET(VMINHIBIT)（清通路一，不入队）
       │                        minix3/minix/servers/vm/pagetable.c:pt_bind
       │                        minix3/minix/kernel/arch/i386/arch_do_vmctl.c:setcr3
       v
@@ -90,12 +90,12 @@
       │                        minix3/minix/servers/vm/main.c:exec_bootproc
       v
  ⑤ VMCTL_BOOTINHIBIT_CLEAR（"make it runnable"）
-      │                        清 BOOTINHIBIT（清腿二，此刻入队）
+      │                        清 BOOTINHIBIT（清通路二，此刻入队）
       v
  进程进入就绪队列，可被调度（10 方向接管）
 ```
 
-五步里藏着两条清腿的分工。SETADDRSPACE 的内核侧落点是 `minix3/minix/kernel/arch/i386/arch_do_vmctl.c:setcr3`，它的最后一行一律执行 `RTS_UNSET(p, RTS_VMINHIBIT)`——但此刻 BOOTINHIBIT 还在，进程仍不可调度。BOOTINHIBIT_CLEAR 由 VM 在装载全部完成后发出（`minix3/minix/servers/vm/main.c:exec_bootproc` 的收尾一行），这才是进程真正入队的时刻。两道闸各管一件事：VMINHIBIT 的语义是"页表没就绪"，BOOTINHIBIT 的语义是"VM 还没放行"；分两条腿使"表就绪"与"VM 放行"两个条件解耦。
+五步里藏着两条清通路的分工。SETADDRSPACE 的内核侧落点是 `minix3/minix/kernel/arch/i386/arch_do_vmctl.c:setcr3`，它的最后一行一律执行 `RTS_UNSET(p, RTS_VMINHIBIT)`——但此刻 BOOTINHIBIT 还在，进程仍不可调度。BOOTINHIBIT_CLEAR 由 VM 在装载全部完成后发出（`minix3/minix/servers/vm/main.c:exec_bootproc` 的收尾一行），这才是进程真正入队的时刻。两道闸各管一件事：VMINHIBIT 的语义是"页表没就绪"，BOOTINHIBIT 的语义是"VM 还没放行"；分两条通路使"表就绪"与"VM 放行"两个条件解耦。
 
 两个条件若合并成一道闸，坏点都能落到具体对象上。若一道闸一次清两个位：ELF 装载失败时进程已经在队列里，调度器会选中一个只有空页表、PC/SP 还是旧框内容的进程，第一条指令执行的就是垃圾现场——装载失败路径的停放语义依赖两个条件分开成立。若 BOOTINHIBIT_CLEAR 由内核在 SETADDRSPACE 时顺手做："VM 放行"的决策权从 VM 滑回内核，VM 失去了"装载完成才放行"这个控制点——装载次序、装载失败的重试，都成了内核猜的事。
 
@@ -127,7 +127,7 @@ VM 在做任何事之前需要知道世界的哪些事实？按"没有它哪一�
 
 认知减负声明：本章不必深究 MEMREQ 的运行时挂起-恢复协议——GET/REPLY 两臂在本篇只讲形状（谁停车、谁取走、谁放回），进程停车期间内核怎么继续跑别的、恢复时现场怎么接回去，属 `24-cross-space-runtime`（跨空间运行时篇，尚未重生成）的辖区。也不必深究 map_kernel 如何把内核映射复刻进每张进程表——那套机制的实现细节在 `rewrite-notes/02-stage-vm/07-pagetable-struct.md`，本篇只关心"清单从哪里来"。
 
-把第 1 章的图按同一框架收一次：内核写一页（单向、一次性），VM 读一页、走一条通道、按两条腿放行——腿一在 SETADDRSPACE 里清 VMINHIBIT，腿二在 BOOTINHIBIT_CLEAR 里清 BOOTINHIBIT。第 2 章按这张图走 C 代码：先看通道的分派结构，再看支点（setcr3 与 pt_bind）、全序（exec_bootproc）、其余子命令族、VM 侧的取数与计费。
+把第 1 章的图按同一框架收一次：内核写一页（单向、一次性），VM 读一页、走一条通道、按两条通路放行——通路一在 SETADDRSPACE 里清 VMINHIBIT，通路二在 BOOTINHIBIT_CLEAR 里清 BOOTINHIBIT。第 2 章按这张图走 C 代码：先看通道的分派结构，再看支点（setcr3 与 pt_bind）、全序（exec_bootproc）、其余子命令族、VM 侧的取数与计费。
 
 ### 1.5 本篇的 C 侧覆盖边界
 
@@ -197,7 +197,7 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 | VMCTL_SETADDRSPACE | 29 | 架构 | 记新页表根、目标是 VM 则开分页、清 VMINHIBIT |
 | VMCTL_VMINHIBIT_SET | 30 | 通用 | 置 VMINHIBIT（SMP 跨 CPU 走 IPI） |
 | VMCTL_VMINHIBIT_CLEAR | 31 | 通用 | 清 VMINHIBIT（附 stale_tlb 全填副作用） |
-| VMCTL_CLEARMAPCACHE | 32 | 通用 | 清内核的借窗口缓存（07 篇的清理腿） |
+| VMCTL_CLEARMAPCACHE | 32 | 通用 | 清内核的借窗口缓存（07 篇的清理通路） |
 | VMCTL_BOOTINHIBIT_CLEAR | 33 | 通用 | 清 BOOTINHIBIT——boot 进程的入队时刻 |
 
 有两个值（18、19）在 `com.h` 里有定义、在两段 handler 里都没有 case——`grep -rn 'VMCTL_NOPAGEZERO\|VMCTL_I386_KERNELLIMIT' minix3/minix/ --include=*.c` 在 handler 文件里零命中（实跑验证）。它们是 32 位时代的遗留：调用号活着，语义已经没有承接者，落进 EINVAL 尾。
@@ -320,7 +320,7 @@ static void setcr3(struct proc *p, u32_t cr3, u32_t *v)
 
 两个分支漏掉的后果各落到一个具体对象上。若 VM 分支漏掉 `arch_enable_paging`：VM 继续跑在内核替它建的恒等映射上，它随后写的所有"进程页表"都进不了自己的地址空间——它以为自己填好的是将来要用的表，硬件翻译走的还是那张只有恒等映射的旧表，协商在第一步就静默失败，直到第一次高位地址访问才炸出来。若 ptproc 特判删掉：正在 CPU 上跑的进程换了表而 CR3 不跟，记录说"新根"，硬件翻译走"旧根"，下一条取指就在错位的翻译上找指令。
 
-SETADDRSPACE 的最后一行 `RTS_UNSET(p, RTS_VMINHIBIT)` 是五步时序里的清腿一。此刻 BOOTINHIBIT 还在，`rts` 的入队逻辑不会触发——表就绪了，进程仍然不可调度，等的是腿二。
+SETADDRSPACE 的最后一行 `RTS_UNSET(p, RTS_VMINHIBIT)` 是五步时序里的清通路一。此刻 BOOTINHIBIT 还在，`rts` 的入队逻辑不会触发——表就绪了，进程仍然不可调度，等的是通路二。
 
 ### 2.2 exec_bootproc：装载与放行的全序
 
@@ -429,13 +429,13 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 | 步 | 动作 | C 锚 | 状态后果 |
 |---|---|---|---|
 | 1 | `pt_new` 建新表 | `exec_bootproc` 首个调用 | 目标进程获得一张空白表（内核映射由 pt_mapkernel 复刻） |
-| 2 | `pt_bind` 绑定 | 紧随其后 | SETADDRSPACE 发出；内核清 VMINHIBIT（腿一） |
+| 2 | `pt_bind` 绑定 | 紧随其后 | SETADDRSPACE 发出；内核清 VMINHIBIT（通路一） |
 | 3 | `sys_physcopy` 读 ELF 头 | `hdr` 装填 | 一页头进 VM 可见缓冲 |
 | 4 | `libexec_load_elf` 装载 | 回调注入后调用 | 段字节经回调搬进目标地址空间 |
 | 5 | `minix_stack_params`/`minix_stack_fill` 算栈帧 | 栈段 | argc/argv/envp/ps_strings 摆进一页帧缓冲 |
 | 6 | `handle_memory_once` + `sys_datacopy` | 栈帧落地 | 栈区间映射确认、帧字节拷进目标空间 |
 | 7 | `sys_exec` | 收尾前 | PC/SP/ps_str 写进内核的进程框；程序名进 `p_name` |
-| 8 | `VMCTL_BOOTINHIBIT_CLEAR` | 最后一行 | BOOTINHIBIT 清除；进程入队（腿二） |
+| 8 | `VMCTL_BOOTINHIBIT_CLEAR` | 最后一行 | BOOTINHIBIT 清除；进程入队（通路二） |
 
 第 4 步的回调注入要先说清形状：libexec 是一个与内存后端无关的装载库，它不直接碰内核——`execi->copymem`/`clearmem`/`allocmem_*` 三族函数指针由 VM 填入自己的实现（physcopy 搬字节、sys_memset 清零、boot_alloc 分配），libexec 只负责按 ELF 语义驱动这些回调。装载的"怎么搬"是 VM 的知识，"搬什么"是 libexec 的知识。
 
@@ -627,7 +627,7 @@ CLEAR 臂的两个副作用各有来历。MF_SENDA_VM_MISS 重试：VM 抑制目
 		return OK;
 ```
 
-（`minix3/minix/kernel/system/do_vmctl.c:do_vmctl` 的 CLEARMAPCACHE 与 BOOTINHIBIT_CLEAR 两臂，逐字引用。前者是 07 篇 §2.5 清理腿的通道落点；后者一行，是 §2.2 的腿二。）
+（`minix3/minix/kernel/system/do_vmctl.c:do_vmctl` 的 CLEARMAPCACHE 与 BOOTINHIBIT_CLEAR 两臂，逐字引用。前者是 07 篇 §2.5 清理通路的通道落点；后者一行，是 §2.2 的通路二。）
 
 ### 2.4 VM 侧消费：init_vm 的取数与计费
 
@@ -712,10 +712,10 @@ VM 自己的条目在这张表里是另一个形状。内核在启动期装载 V
 |---|---|---|---|---|
 | 1 | 一次 getkinfo 装入世界状态 | VM | `main.c:init_vm` | BSS 全局就位；两条断言过 |
 | 2 | pt_init：建共享页目录表、绑自己的根 | VM | `pagetable.c:pt_bind`（对 VM） | setcr3 走 VM 分支：开分页；VM 根自此恒定 |
-| 3 | 每 boot 进程：pt_new + pt_bind | VM | `pagetable.c:pt_bind` | SETADDRSPACE：双记录 + 在位特判；清 VMINHIBIT（腿一，不入队） |
+| 3 | 每 boot 进程：pt_new + pt_bind | VM | `pagetable.c:pt_bind` | SETADDRSPACE：双记录 + 在位特判；清 VMINHIBIT（通路一，不入队） |
 | 4 | 每 boot 进程：读头、装载段、摆栈 | VM | `main.c:exec_bootproc` | 段字节进目标空间；帧字节进栈页 |
 | 5 | 每 boot 进程：sys_exec | VM | `main.c:exec_bootproc` | PC/SP/ps_str 进内核进程框；程序名进 `p_name` |
-| 6 | 每 boot 进程：BOOTINHIBIT_CLEAR | VM | `main.c:exec_bootproc` 收尾 | 清 BOOTINHIBIT；rts 入队（腿二） |
+| 6 | 每 boot 进程：BOOTINHIBIT_CLEAR | VM | `main.c:exec_bootproc` 收尾 | 清 BOOTINHIBIT；rts 入队（通路二） |
 | — | 运行期：MEMREQ GET/REPLY、inhibit、TLB 维护 | VM | `do_vmctl.c` 各臂 | 故障裁决、抑制控制、翻译维护 |
 
 表里能读出的硬次序约束只有两条。其一，SETADDRSPACE 先于 BOOTINHIBIT_CLEAR：两道闸的次序，反向推演（装载失败即入队、决策权滑动）在 §1.2 已经落到具体对象。其二，取数与断言先于任何分配：先知世界再动手，断言失败停在开工前——若次序反掉，分配器会基于一份没验过的账发页，错误从入口断言退化成运行期腐坏。
@@ -1072,7 +1072,7 @@ fn vmctl_set_addr_space(
 | `if (p == ptproc) write_cr3` | 步 3：ptproc 判等 + `set_active_root_tracked` | proc-nr 判等而非指针同一性 |
 | `if (p->p_nr == VM_PROC_NR) arch_enable_paging` | 步 4：无对应（64 位分页自 arch_boot 常开） | 消失项 |
 | （C 缺口） | 步 4'：`set_vm_running(true)` 当 target==VM | C 从不写 vm_running=1，Rust 补写 |
-| `RTS_UNSET(p, RTS_VMINHIBIT)` | 步 5：`rts_unset(VMINHIBIT)` | boot 路唯一清腿；BOOTINHIBIT 仍在故不入队 |
+| `RTS_UNSET(p, RTS_VMINHIBIT)` | 步 5：`rts_unset(VMINHIBIT)` | boot 路唯一清通路；BOOTINHIBIT 仍在故不入队 |
 
 步 1 的位型保真要单独说。消息字段是 `i32`，C 把它赋给 `u32_t` 形参（模运算截断）；Rust 若直接 `as u64` 会做符号扩展——物理根 ≥0x8000_0000 时会变成 0xFFFFFFFF_8xxxxxxx，翻译必错。`as u32 as u64` 先截断再零扩展，保住 C 的位型；这不是多余的转换，是踩过的坑（步 1 注释原文与 §4.3 引用块）。
 
@@ -1084,7 +1084,7 @@ fn vmctl_set_addr_space(
 
 步 4' 的 `set_vm_running(true)` 是对 C 缺口的补写：C 源码里 `vm_running` 只在启动时被写成 0（`minix3/minix/kernel/main.c:bsp_finish_booting`），从不写 1；读它的一方（`minix3/minix/kernel/system/do_umap_remote.c` 一类远程 umap 路径）拿到的永远是"VM 未起"。Rust 在 target==VM 的 SETADDRSPACE 里置位——这正是 [08-system-init-boot-finish.md](08-system-init-boot-finish.md) §3.3 预告的补写点，兑现于此。
 
-步 5 与 C 同形，但 boot 路语境下的意义要再钉一次：`rts_unset` 带入队检查，此刻 BOOTINHIBIT 还在，入队不触发——清腿一清完进程仍不可调度，腿二在 §4.4 的 BOOTINHIBIT_CLEAR。
+步 5 与 C 同形，但 boot 路语境下的意义要再钉一次：`rts_unset` 带入队检查，此刻 BOOTINHIBIT 还在，入队不触发——清通路一清完进程仍不可调度，通路二在 §4.4 的 BOOTINHIBIT_CLEAR。
 
 还有一处有文档的偏离：pdes 别名在 64 位 DM 下没有意义，VM 侧所有 SETADDRSPACE 调用的别名实参都是 0，内核按 0→`virt_root = None` 处理（`os/servers/vm/src/vm_server.rs:exec_bootproc` 的注释与 `os/servers/vm/src/fork.rs`、`os/servers/vm/src/exit.rs` 的同型调用）。VM 生产侧的 SETADDRSPACE 调用方共三处——`grep -rn 'sys_vmctl_set_addrspace' os/servers/vm/src/ | grep -v kernel_gateway | grep -v 'fn sys'` 实跑得 exec_bootproc、fork、exit 各一（测试 stub 另计）——三处全部传 0。
 
@@ -1698,7 +1698,7 @@ ClearMapCache 的 no-op 也要留个原文（§3.6 的"no-op 返回 OK"行的依
 
 （`os/kernel/src/syscall.rs:fn vmctl_set_addr_space` 步 3/4/4' 段，逐字引用。）
 
-步 5——清腿一：
+步 5——清通路一：
 
 ```rust
 
@@ -1771,7 +1771,7 @@ exec_bootproc 的 SETADDRSPACE 发送段，§3.4 的三调用方之一在此：
 
 （`os/servers/vm/src/vm_server.rs:fn exec_bootproc` 的 SETADDRSPACE 段，逐字引用。内含仓库内部编号，按原文引用。）
 
-pdes=0 的偏离、唯一 boot 路清腿的定位、"不发送则进程永停"的取证形状，注释都写了。镜像读取与 C 的差异也在前几行：C 用 sys_physcopy 把头拷进 VM 缓冲，Rust 经 DM 窗口直读物理镜像——零拷贝，这一条是 DM 红利（[07-cross-space-init.md](07-cross-space-init.md) §1.3 的方向性区别在此兑现）。
+pdes=0 的偏离、唯一 boot 路清通路的定位、"不发送则进程永停"的取证形状，注释都写了。镜像读取与 C 的差异也在前几行：C 用 sys_physcopy 把头拷进 VM 缓冲，Rust 经 DM 窗口直读物理镜像——零拷贝，这一条是 DM 红利（[07-cross-space-init.md](07-cross-space-init.md) §1.3 的方向性区别在此兑现）。
 
 段装载的两处关键对位：
 
@@ -1815,7 +1815,7 @@ pdes=0 的偏离、唯一 boot 路清腿的定位、"不发送则进程永停"�
 
 第一处：段基页对齐向下取整。ELF 入口段虚拟地址不必页对齐，装页却必须按页界装——以未对齐段基为区域零点铺页，页内内容整体错位段地址的低 12 位，服务首指令在错位字节上取指——注释里记着那次 #GP。对齐页的文件源偏移按 ELF 约式回推：文件偏移与虚拟地址模页同余。第二处：只 eager 实体化文件页。区域覆盖整段 memsz（含 BSS 与堆预留尾），文件页才分配物理帧，页对齐尾留给按需缺页；首末页的页内 .bss 空洞显式清零。eager 全量的旧形状有实测数字：12 台 boot 服务器各 eager 铺约 4 MB，帧池在第八台耗尽（注释原文的 12×1041 页与 14319 帧池两个读数）。可写位与可执行位从 ELF 段旗标承接（PF_W/PF_X），注释里两侧的真机取证（不可写数据段的首写页错误、present-but-NX 的取指活锁）把"旗标不能默认"钉死。
 
-sys_exec 与腿二收尾：
+sys_exec 与通路二收尾：
 
 ```rust
         // C: main.c:414-416 — "make it runnable": the boot process was
@@ -1831,7 +1831,7 @@ sys_exec 与腿二收尾：
 
 （`os/servers/vm/src/vm_server.rs:fn install_boot_stack` 尾段（sys_exec 与 BOOTINHIBIT_CLEAR），逐字引用。内含仓库内部编号，按原文引用；注释里 `kernel/src/lib.rs:1666` 的行号已漂移——VMINHIBIT|BOOTINHIBIT 的置位语句现码在 lib.rs 的 :2085 附近，以现码为准。）
 
-BOOTINHIBIT_CLEAR 是入队时刻——§1.2 的腿二在 VM 侧的发出点。此前的 sys_exec 已携带完整现场：初始栈帧由 `os/servers/vm/src/vm_server.rs:fn install_boot_stack` 构造（`minix_sys::stack::stack_fill` 在一页帧内摆好 argc/argv/envp 与 ps_strings，得出虚拟栈顶），sys_exec 以真实 vsp 与 ps_str 调用（E-BOOTFRAME 边已落地——函数文档注释写明"then sys_exec with the **real** stack/ps_str values"）。清腿之后 rts 逻辑才把进程放进就绪队列；没有这一腿的取证形状注释里写着：11 台 exec 全部报成，无一到达用户入口。
+BOOTINHIBIT_CLEAR 是入队时刻——§1.2 的通路二在 VM 侧的发出点。此前的 sys_exec 已携带完整现场：初始栈帧由 `os/servers/vm/src/vm_server.rs:fn install_boot_stack` 构造（`minix_sys::stack::stack_fill` 在一页帧内摆好 argc/argv/envp 与 ps_strings，得出虚拟栈顶），sys_exec 以真实 vsp 与 ps_str 调用（E-BOOTFRAME 边已落地——函数文档注释写明"then sys_exec with the **real** stack/ps_str values"）。清通路之后 rts 逻辑才把进程放进就绪队列；没有这一通路的取证形状注释里写着：11 台 exec 全部报成，无一到达用户入口。
 
 ### 4.5 identity_windows 与 kern_ident 消费（→§3.5）
 
@@ -2089,7 +2089,7 @@ minix-types 侧 11 条（复算命令：`grep -c '#\[test\]' os/libs/minix-types
 |---|---|---|
 | VM 起不来，串口停在交接页读取前后 | 交接页 validate：版本错配、magic 错、根页为零/未对齐 | 看串口最后的 boot_stage 路标（`grep -n 'boot_stage!' os/kernel/src/lib.rs` 列出全部路标，如 "kernel: kmain A.1 validate ok"）定位内核走到的步；VM 侧 panic 消息带字段名（"VmBootHandoff: unsupported version {}" / "bad magic" / "root_paddr"），对照 §3.1 的 validate 逐项 |
 | VM 起来了但 reconcile panic | 四检查各对应一种内核侧回归：空记录=分类没交付；根页不在=扣减漏根；模块不在=漏扣镜像；重叠=切割错 | panic 串前缀 "reconcile:" 加检查名（§3.2 引用块的四条断言串即关键字）；回查 `os/kernel/src/vm_handoff.rs:classify` 的对应 push |
-| boot 进程 exec 完不跑 | 两道闸的腿：SETADDRSPACE 没发（VMINHIBIT 按着）或 BOOTINHIBIT_CLEAR 没发（BOOTINHIBIT 按着） | 串口搜各 boot 服务器名与 `boot_stage` 路标（VM 的每台 exec 路标已在源中滚除）；内核侧调度计数确认无一入队即腿二缺失（§4.4 引用块里的记录：exec 全部报成、无一到入口） |
+| boot 进程 exec 完不跑 | 两道闸的通路：SETADDRSPACE 没发（VMINHIBIT 按着）或 BOOTINHIBIT_CLEAR 没发（BOOTINHIBIT 按着） | 串口搜各 boot 服务器名与 `boot_stage` 路标（VM 的每台 exec 路标已在源中滚除）；内核侧调度计数确认无一入队即通路二缺失（§4.4 引用块里的记录：exec 全部报成、无一到入口） |
 | 某服务首指令取指错位/#GP | 段基未按页对齐取整（§4.4 第一处对位）或可执行位没从 PF_X 承接 | 核对入口段 vaddr 低 12 位与装载区域基址；对照 `os/servers/vm/src/vm_server.rs:fn exec_bootproc` 的对齐与旗标两段 |
 
 症状一的判别特征：串口最后出现的 boot_stage 路标给出内核侧死点，VM 侧 panic 消息里的字段名给出契约校验的失败项——两边一对照，错配方向（内核没写/VM 读错位）即出。

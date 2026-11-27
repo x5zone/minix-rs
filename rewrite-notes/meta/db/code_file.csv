@@ -17,3 +17,5 @@ os/arch/src/arch/direct_map.rs,ca2be9ddceb2531e5d3d5b37a0c0d36a55fa9af6454e93c86
 os/kernel/src/pte_walk.rs,ba62114292b72d18d91b2cba78eb64a98687a89a8daa3e89e2e448a6e3ac1c10,2026-11-27T01:34:29+00:00,2026-11-27T01:34:29+00:00,01-stage-kernel/07-cross-space-init,6
 os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-27T02:37:10+00:00,2026-11-27T02:37:10+00:00,01-stage-kernel/08-system-init-boot-finish,6
 os/kernel/src/vm_handoff.rs,6bf424b1ec043897c4462968f5d4c2cad567ce320ba03099c90e396cfb93f2fb,2026-11-27T02:37:10+00:00,2026-11-27T02:37:10+00:00,01-stage-kernel/08-system-init-boot-finish,6
+os/servers/vm/src/vm_server.rs,821cbe531b267f235e09f484a76bfe13048c84bf62ddde06255cbc8af6ca00ed,2026-11-27T03:47:06+00:00,2026-11-27T03:47:06+00:00,01-stage-kernel/09-vm-boot-protocol,6
+os/servers/vm/src/boot.rs,66adb59fdd15fca507613311ebb09ccc15349c56c079b4262eae7d929a6de2e1,2026-11-27T03:47:06+00:00,2026-11-27T03:47:06+00:00,01-stage-kernel/09-vm-boot-protocol,6
