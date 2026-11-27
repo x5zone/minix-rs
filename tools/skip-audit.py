@@ -225,6 +225,25 @@ def main() -> int:
             base = json.loads(BASELINE.read_text(encoding="utf-8"))
     res = audit(args.db, args.since, base)
     if args.write_baseline:
+        # R2：写基线等于「作者接受存量告警」。若 AI 可自行写，它就能一条命令
+        # 让 176 次 skip / 1149 条 tokens=0/0 从告警里消失。必须作者亲笔。
+        import hashlib as _h
+        import os as _os
+        tok = (_os.environ.get("WORKFLOW_AUTHOR_TOKEN") or "").strip()
+        tf = Path.home() / ".minix-author-token"
+        ok = False
+        if tok and tf.is_file():
+            try:
+                secret = tf.read_text(encoding="utf-8").strip()
+            except OSError:
+                secret = ""
+            ok = bool(secret) and _h.sha256(tok.encode()).hexdigest() == \
+                _h.sha256(secret.encode()).hexdigest()
+        if not ok:
+            print("skip-audit: ⛔ --write-baseline 需要作者令牌 "
+                  "（WORKFLOW_AUTHOR_TOKEN 且匹配 ~/.minix-author-token）；"
+                  "基线一旦写下，历史告警将不再报警", file=sys.stderr)
+            return 2
         BASELINE.parent.mkdir(parents=True, exist_ok=True)
         BASELINE.write_text(json.dumps(
             {k: v["count"] for k, v in res.items() if isinstance(v, dict)},
