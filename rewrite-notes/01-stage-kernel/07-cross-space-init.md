@@ -4,10 +4,10 @@
 > **Rust 模块**：`os/kernel/src/dm_coverage.rs`（`establish_boot_dm` 与四个候选源函数）、`os/arch/src/arch/direct_map.rs`（`DirectMapArch` trait 与三架构实现）、`os/arch/src/arch/boot_dm.rs`（`DmRange`/`plan_range_units`/`install_boot_dm_range`）、`os/kernel/src/lib.rs`（`init_post_and_memory`/`switch_address_space`/`arch_boot_impl`）、`os/kernel/src/{syscall,smp,vm_handoff}.rs`、`os/arch/src/arch/paging.rs`（`map_kernel`/`PageFlags`）、`os/arch/src/x86_64/paging.rs`（`X86_64BootDmInstaller`）。
 > **前置**：[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md)（boot 期建表，§2.6）、[03-kmain-cstart.md](03-kmain-cstart.md)（Phase A–F 的划分——本篇 Phase D 的位置）、[06-proc-init-boot-proc.md](06-proc-init-boot-proc.md)（进程槽与 boot→running 转换，§3.12）。
 > **目标读者**：熟悉操作系统基本概念（地址空间、页表、TLB、特权级）与 C 语言的开发者；Rust 一侧读到 trait 与 `unsafe` 契约大意即可。
-> **前置知识**：boot 期已建好 bootstrap 页表并开启分页（[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6 的建表五步）；进程槽与 boot→running 转换的形状（[06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §3.12）；x86 分页的 U/S 位与大页语义听过即可（位表在 01 篇 §2.6.4）。
+> **前置知识**：boot 期已建好 bootstrap 页表并开启分页（[02-higher-half-kernel.md](02-higher-half-kernel.md) §2.4 的建表五步）；进程槽与 boot→running 转换的形状（[06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §3.12）；x86 分页的 U/S 位与大页语义听过即可（位表在 02 篇 §2.4.1）。
 > **教学目标**：①C 的临时窗口机制四步生命周期与四条隐性契约（§1.2、§2）；②64 位 Direct Map 的方向性区别与双视图地址空间（§1.3、§3.2）；③阶段 D 的时点保留、三条断言与记录点后移（§3.5、§4.2）；④覆盖建立的实现链：候选四源、窗口裁剪、粒度贪心、安装次序与验证（§4.3–§4.5）；⑤测试面与错误类别的结构性消失（§5）；⑥诊断入口与手算命令（§6）；C 侧覆盖边界见 §1.6。
 > **三档术语**：本篇的 Rust 实现相对 Minix3 C 属 Rewrite（保持外部行为）与 Refactor（不改语义的重构）；`DirectMapArch` 的按架构 trait 化是 Architectural Evolution（C 的双宏族变为按架构 trait 实现），涉及处标注 `[ARCH: A-10]`。
-> **说明**：本篇讲一件事的两代解法——内核没有自己的页表，却要读写别的地址空间里的内存。32 位 C 的答案是"在当前页表里借一个 4 MB 窗口"（记录 → 分配 → 使用 → 清理四步）；64 位 Rust 的答案是"划一段常驻线性窗口，翻译退化为一次加法"，以及随之而来的双视图地址空间与运行期窗口覆盖模型。**与 01 篇的分界**：[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6 已从 boot 建表角度讲过 `createpde` 借槽位窗口与 `freepde_start` 的语义（含偏移一位后果）、§3.8/§3.9 讲过页表页分配器换手与 `free_upper_idx` 字段保留；本篇从跨空间访问机制的角度接管同一段代码的完整生命周期，引用不重复。
+> **说明**：本篇讲一件事的两代解法——内核没有自己的页表，却要读写别的地址空间里的内存。32 位 C 的答案是"在当前页表里借一个 4 MB 窗口"（记录 → 分配 → 使用 → 清理四步）；64 位 Rust 的答案是"划一段常驻线性窗口，翻译退化为一次加法"，以及随之而来的双视图地址空间与运行期窗口覆盖模型。**与 01 篇的分界**：[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3 从 boot 建表角度讲过 `createpde` 借槽位窗口与 `freepde_start` 的语义（含偏移一位后果）、§3.8 讲过页表页分配器换手；[02-higher-half-kernel.md](02-higher-half-kernel.md) §2.4 讲过建表五步与位表；本篇从跨空间访问机制的角度接管同一段代码的完整生命周期，引用不重复。
 
 ## 1. 概述
 
@@ -70,7 +70,7 @@ MMU 做虚拟地址翻译时只看一个东西：当前装在页表根寄存器�
 
 图上有两处先记下、第 2 章展开：第一，四步里只有"使用"是每次访问都要走的，"记录"和"分配"在 boot 收尾各做一次，槽位是**一次拨给、终身复用**的；第二，"清理"不是内核自己找时机做，而是 VM 通过一个系统调用子命令显式请求——VM 知道什么时候页目录的归属变过，内核不知道。
 
-这个四步结构与 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6 的分工在这里说清楚：01 篇从 boot 建表的角度讲过 `pg_mapkernel` 为什么返回"第一个空闲槽位号"、返回值偏移一位会砸中内核映射的最后一块（那篇 §2.6 的"偏移一位的后果"一段），也贴过 `memory_init` 与 `createpde` 的关键片段；本篇不重复那些，从"这套机制作为一个整体怎么活、怎么死"的角度，把四步各自的函数完整走一遍。
+这个四步结构与 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6 的分工在这里说清楚：01 篇从 boot 建表的角度讲过 `pg_mapkernel` 为什么返回"第一个空闲槽位号"、返回值偏移一位会砸中内核映射的最后一块（那篇 §3.4.3 的"偏移一位的后果"一段），也贴过 `memory_init` 与 `createpde` 的关键片段；本篇不重复那些，从"这套机制作为一个整体怎么活、怎么死"的角度，把四步各自的函数完整走一遍。
 
 ### 1.3 64 位的方向性区别：从"每次开工的机制"到"常驻的常数加法"
 
@@ -128,15 +128,12 @@ static void setcr3(struct proc *p, u32_t cr3, u32_t *v)
 
 | 主题 | 本篇怎么办 | 去处 |
 |---|---|---|
-| `createpde` 借槽位窗口的 boot 建表背景、`freepde_start` 偏移一位后果 | 引用不重复 | [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6 |
-| `free_upper_idx` 字段为何保留 | 引用不重复 | [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.9 |
+| `createpde` 借槽位窗口的 boot 建表背景、`freepde_start` 偏移一位后果 | 引用不重复 | [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3 |
+| `free_upper_idx` 字段为何保留 | 引用不重复 | [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3 |
 | `init_post_and_memory` 的三条断言（boot→running 侧） | §4.2 讲机制，转换形状引 06 | [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §3.12 |
 | 页表结构本体（`pt_t`、层级、宏族、VM 侧 Direct Map 消费） | 不讲 | `rewrite-notes/02-stage-vm/07-pagetable-struct.md` §1.4、`08-pagetable-ops.md` |
-| 跨空间拷贝的系统调用消费面（`sys_vircopy` 一族谁在调） | 只讲到 `lin_lin_copy` 为止 | `18-syscall-copy`（跨空间拷贝调用面，尚未重生成） |
-| 页错误挂起与恢复协议（`vm_suspend` 之后的事） | 一行指向 | `24-cross-space-runtime`（VMSUSPEND 协议，尚未重生成） |
-| AP（应用处理器）侧的 ptproc 安装路径 | 一段带过 | `16-smp`（SMP 篇，尚未重生成） |
 
-认知减负声明：x86 分页的 U/S 位、PWT/PCD 位这些硬件细节，本篇只用其中一条语义（每个 VA 翻译的 U/S 取值来自它自己的页表项，不存在"一条翻译同时是两种特权"），位表本身不展开——它在 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6.4 已经逐位列过；TLB 的替换与预热策略属于 MMU 通识加 `rewrite-notes/02-stage-vm/07-pagetable-struct.md` 的辖区，本篇不碰。
+认知减负声明：x86 分页的 U/S 位、PWT/PCD 位这些硬件细节，本篇只用其中一条语义（每个 VA 翻译的 U/S 取值来自它自己的页表项，不存在"一条翻译同时是两种特权"），位表本身不展开——它在 [02-higher-half-kernel.md](02-higher-half-kernel.md) §2.4.1 已经逐位列过；TLB 的替换与预热策略属于 MMU 通识加 `rewrite-notes/02-stage-vm/07-pagetable-struct.md` 的辖区，本篇不碰。
 
 把第 1 章的图按同一框架收一次：四步机制里，"记录"与"分配"各跑一次、供给全程；"使用"每次访问都改当前表并可能刷 TLB；"清理"等 VM 的显式指令。第 2 章按这个顺序走函数。
 
@@ -222,7 +219,7 @@ void pg_info(reg_t *pagedir_ph, u32_t **pagedir_v)
 }
 ```
 
-`pagedir` 是 `pg_utils.c:19` 的文件级静态数组（`static u32_t pagedir[1024] __aligned(4096)`）——boot 期 `pg_clear`/`pg_identity`/`pg_mapkernel` 写的就是它（建表五步见 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6）。`pg_info` 交出的两个值指向**同一个对象**：`p_cr3` 是它的物理地址（给 MMU 与 `write_cr3` 用），`p_cr3_v` 是它的虚拟地址（给内核直接写条目用）。内核能解引用 `p_cr3_v`，靠的不是什么特殊通道，而是第 1.1 节摆过的事实——内核段在每张表里都有映射，内核静态数组的地址在任何一张在位的表里都可访问。
+`pagedir` 是 `pg_utils.c:19` 的文件级静态数组（`static u32_t pagedir[1024] __aligned(4096)`）——boot 期 `pg_clear`/`pg_identity`/`pg_mapkernel` 写的就是它（建表五步见 [02-higher-half-kernel.md](02-higher-half-kernel.md) §2.4）。`pg_info` 交出的两个值指向**同一个对象**：`p_cr3` 是它的物理地址（给 MMU 与 `write_cr3` 用），`p_cr3_v` 是它的虚拟地址（给内核直接写条目用）。内核能解引用 `p_cr3_v`，靠的不是什么特殊通道，而是第 1.1 节摆过的事实——内核段在每张表里都有映射，内核静态数组的地址在任何一张在位的表里都可访问。
 
 **不看代码想不到的一条**：`arch_post_init` 全程不分配、不建表，它做的只是"记名字"——但内存管理代码此后的一切跨空间访问都以这两个记录为前提：`createpde` 每次写入的目标是 `ptproc->p_seg.p_cr3_v`，`mem_clear_mapcache` 清的也是它。
 
@@ -456,7 +453,7 @@ static int lin_lin_copy(struct proc *srcproc, vir_bytes srclinaddr,
 			...
 ```
 
-与拷贝路径的两个差别：只借 0 号槽（单方向）；页错误不走 `EFAULT` 返回而是转 `vm_suspend`，把"目标页还没落位"的现场交给 VM 处理并返回 `VMSUSPEND`——挂起之后如何恢复是另一套协议，归 `24-cross-space-runtime`（VMSUSPEND 协议，尚未重生成），本篇止步于此。
+与拷贝路径的两个差别：只借 0 号槽（单方向）；页错误不走 `EFAULT` 返回而是转 `vm_suspend`，把"目标页还没落位"的现场交给 VM 处理并返回 `VMSUSPEND`——挂起之后如何恢复是另一套协议，归 VM 的挂起-恢复协议处理，本篇止步于此。
 
 **不看代码想不到的一条**：`lin_lin_copy` 的源与目的若有一个本来就是当前表主人（比如把 A 进程的数据拷给正在当 ptproc 的 VM），对应方向的 `createpde` 走特判直接返回，`changed` 保持另一个方向的状态——两槽设计下"借窗"与"免借"可以按方向独立发生，调用方代码完全一样。
 
@@ -538,7 +535,7 @@ C 侧的负担（§2.3、§2.4 已走查）：每次跨空间访问要走"写 PD
 | 取舍 | 选了什么 | 否掉了什么 | 代价 |
 |---|---|---|---|
 | 地址换算 | 常数加法（trait default 方法，§3.3） | 保留借窗机制的 64 位版 | 每张进程页表多出两个窗口的映射（§3.4 由 `map_kernel` 复刻承担） |
-| 临时窗口机制 | 整体废弃（含清理协议） | 兼容层（保留 `createpde` 式 API） | 调用面（`18-syscall-copy`，尚未重生成）按新原语重写，无迁移期 |
+| 临时窗口机制 | 整体废弃（含清理协议） | 兼容层（保留 `createpde` 式 API） | 调用面按新原语重写，无迁移期 |
 | 阶段函数替身 | 不引入 `PostInitArch`/`MemoryInitArch` | 为确认步骤立 trait | 无——确认逻辑本就无架构差异 |
 
 64 位上保留窗口机制会怎样：每张进程页表都得预留两个窗口槽位（否则切表后窗口失效），`map_kernel` 的复刻清单里多一类"内容会变的条目"，而"内容会变的条目"与 §3.4 要建立的"内核窗口 PTE 永不改"不变量直接冲突；同时每次跨空间访问仍要一次全量 TLB 刷新，§2.3 手算过的三轮循环一次不少。常数加法不是把 C 函数改写一遍，是让它服务的循环不再需要存在。
@@ -762,7 +759,7 @@ pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
 | 4 MB `BIGPAGE` 窗口概念 | `vm.h:I386_BIG_PAGE_SIZE` | 改型 | 粒度选择归 `plan_range_units` 的 1 GiB/2 MiB/4 KiB 贪心（§4.3） |
 | `kinfo.freepde_start` | `minix3/minix/include/minix/param.h:27` | 改型 | 协议字段 `KernelInfo.free_upper_idx`（`Option<usize>`）保留为 boot-shim 镜像契约；内核侧消费者只剩 GET_KINFO 的报告（`os/kernel/src/misc.rs`）——字段语义与保留判据见 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.9 |
 
-表里的三行"改型"中，两行要多说一句。`p_cr3` → `phys_root` 不只是改名：C 的记录动作在 Phase D（`arch_post_init`），Rust 的写入点在 Phase C（装载 VM ELF 时），消费点从"内核写窗口条目"变成"调度器切根 + Phase D 断言"。`freepde_start` → `free_upper_idx` 则是**语义孤儿**：机制死了，字段因为跨镜像协议（boot-shim 与内核对同一份 `KernelInfo` 布局的承诺）而保留——字段的内核侧消费者只剩 GET_KINFO 的报告（[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.9），是全表里唯一"机制已死、字段因协议保留"的行。
+表里的三行"改型"中，两行要多说一句。`p_cr3` → `phys_root` 不只是改名：C 的记录动作在 Phase D（`arch_post_init`），Rust 的写入点在 Phase C（装载 VM ELF 时），消费点从"内核写窗口条目"变成"调度器切根 + Phase D 断言"。`freepde_start` → `free_upper_idx` 则是**语义孤儿**：机制死了，字段因为跨镜像协议（boot-shim 与内核对同一份 `KernelInfo` 布局的承诺）而保留——字段的内核侧消费者只剩 GET_KINFO 的报告（[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3），是全表里唯一"机制已死、字段因协议保留"的行。
 
 做一次恢复实验：复活表中任何一行，都要连着恢复它的配套组件——恢复 `mem_clear_mapcache` 需要同时恢复窗口槽记录、`VMCTL_CLEARMAPCACHE` 子命令与 VM 侧的五个调用点（§2.5 列出的五处）；恢复 ptproc 的窗口用途需要 `p_cr3_v` 一类的"内核可写目录视图"回到每张进程页表上。反方向的推演确认了这张表不是"删了一些函数"，而是一套机制的四个环节一起退场；单独复活任何一环，缺了其余三环都无法工作。
 
@@ -1308,15 +1305,12 @@ python3 -c "print(hex(0xFFFF_8080_0000_0000 + 0x1de0e000), hex(0x0000_0000_8000_
 
 ## 7. 参见
 
-- [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.6（`createpde` 借槽位窗口与 `freepde_start` 语义、恒等/内核映射的建表五步）、§3.8（页表页分配器换手）、§3.9（`free_upper_idx` 字段保留）
+- [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3（`createpde` 借槽位窗口与 `freepde_start` 语义）、§3.8（页表页分配器换手）；[02-higher-half-kernel.md](02-higher-half-kernel.md) §2.4（恒等/内核映射的建表五步与位表）
 - [02-higher-half-kernel.md](02-higher-half-kernel.md)（内核高半区与链接布局；顶层槽位冲突的同类处理见其 §4.1）
 - [03-kmain-cstart.md](03-kmain-cstart.md)（Phase A–F 的划分与本篇 Phase D 的位置）
 - [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §3.12（`init_post_and_memory` 的口径与注释偏离登记、boot→running 转换形状）
 - `rewrite-notes/02-stage-vm/07-pagetable-struct.md` §1.4（Direct Map 常量偏移的 VM 侧视角与外部对照）、`08-pagetable-ops.md`（页表操作逐函数语义）
-- `18-syscall-copy`（跨空间拷贝的调用面：谁调 `lin_lin_copy` 一族，尚未重生成）
-- `24-cross-space-runtime`（VMSUSPEND 挂起-恢复协议：`vm_suspend` 之后的事，尚未重生成）
 - [08-system-init-boot-finish.md](08-system-init-boot-finish.md)（`memory_init` 在启动收尾里的对应物与 DM 就绪检查的时序位置）
-- `16-smp`（SMP 篇：AP 侧的 ptproc 安装与启动尾段，尚未重生成）
 
 
 
