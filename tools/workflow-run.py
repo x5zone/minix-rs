@@ -2703,10 +2703,24 @@ def _me_verdicts(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[s
     """
     if not want_sha:
         return []
+    # me 判决必须属于本轮：产物 sha 未变的步骤（如大纲重跑）会让昨夜同 sha 的
+    # me 事件看起来「新鲜」，ratify 因此用旧判决放行新轮——真实信任缺口。
+    step_row = row_for(table_rows(db, "doc_step"), doc_id, int(step))
+    started = ""
+    if step_row:
+        sm = re.search(r"started\s+([\dT:+\-]+)", str(step_row.get("notes", "")))
+        started = sm.group(1) if sm else ""
     rows = [r for r in table_rows(db, "review_event")
             if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
             and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)
             and str(r.get("doc_sha", "") or "") == want_sha]
+    if started:
+        fresh = []
+        for r in rows:
+            rm = re.search(r"recorded_at=([\dT:+\-]+)", r.get("notes", ""))
+            if rm and rm.group(1) >= started:
+                fresh.append(r)
+        rows = fresh
     out: list[str] = []
     for r in rows:
         m = re.search(r"verdict=(\w+)", r.get("notes", ""))
