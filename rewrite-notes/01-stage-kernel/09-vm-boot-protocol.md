@@ -1351,29 +1351,19 @@ BootParams 的两个字段语义要单独钉住。`total_pages` 是**位图容�
 saturating_sub(1) 就是那条 -1 上界（§3.6 表末行的偏离登记在此处同样生效）。消费入口在 `os/servers/vm/src/main.rs` 的启动链：read_boot_params → new_with_boot_params → init → run。温启动在这里被显式拒绝：
 
 ```rust
-        // C: main.c:101-108 — if(is_first_time()) { init_vm(); __vm_init_fresh=1; }
-        //
-        // G-V12-10: a warm start (`is_first_time == false`, C hot-restart
-        // semantics after RTS_BOOTINHIBIT clears) cannot be served here — C
-        // survives it because its state lives in BSS globals that outlive the
-        // restart, while minix-rs state lives inside the VmServer instance.
-        // Refuse loudly instead of silently panicking at `run()`'s first
-        // `assert!(self.initialized)` (02-stage-vm/todo.md G-V12-10).
-        if params.is_first_time {
-            server.init();
-        } else {
-            panic!(
-                "VM warm restart (is_first_time = false) is not supported: \
-                 minix-rs keeps no cross-restart BSS state (C main.c:101-108 \
-                 semantics); see 02-stage-vm/todo.md G-V12-10"
-            );
-        }
-
+// os/servers/vm/src/vm_server.rs:fn boot_route —— 改写（现码四形路由）
+pub fn boot_route(is_first_time: bool) -> BootRoute {
+    let installed = server_installed();
+    match (is_first_time, installed) {
+        (true, false) => BootRoute::ColdInit,
+        (false, true) => BootRoute::WarmRun,
+        (false, false) => BootRoute::WarmNoState,
+        (true, true) => BootRoute::DoubleInit,
+    }
+}
 ```
 
-（`os/servers/vm/src/main.rs` 启动链的温启动拒绝段，逐字引用。内含仓库内部编号，按原文引用。）
-
-拒绝的理由是状态住在哪：C 的状态在 BSS 全局里，重启天然幸存；minix-rs 的状态住在 VmServer 实例里，热重启没有可复用的载体——响亮拒绝好过在 run 的第一个断言上静默爆掉。VM 服务器 init() 的整体步序与 C init_vm 的逐行对照在 `os/servers/vm/src/vm_server.rs:fn init` 的注释里（§4.4 引用与展开）。
+（`os/servers/vm/src/main.rs` 的 `match boot_route(params.is_first_time)` 与 `os/servers/vm/src/vm_server.rs:fn boot_route`。C 的 `if(is_first_time()) init_vm()` 在 Rust 侧被重路由为四形（`[ARCH: V20-P1-1]`）：冷启动建实例并 `init()`；温启动且镜像槽里已有实例则直接 `run()`（状态驻留在镜像槽，跨重启幸存）；温启动而槽为空则响亮拒绝（C 无对应语义）；冷启动而槽已满则视为契约破坏。`server_installed()` 读的是镜像驻留的静态槽，Rust VM 状态不在 BSS 全局里——这正是温启动能复用而 C 只能靠 BSS 幸存的原因。VM 服务器 `init()` 的整体步序与 C `init_vm` 的逐行对照在 `os/servers/vm/src/vm_server.rs:fn init` 的注释里（§4.4 引用与展开）。）
 
 init 的第一段实质动作是 init_global_state，它先钉口径：
 
