@@ -30,6 +30,9 @@ python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <rol
 python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>] [--artifact <path>]
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
     --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id>
+# me 判 ESCALATE 时，me-NN.md 必含四个行内标签（逐字）：我的倾向： / 不判的原因： / 还缺的证据： / 已完成：
+# ——me-result 机械校验，缺一拒绝登记。被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
+# 或按 me.md 窄定义改判 PROCEED/BLOCK（教学叙事/顺序/范围/结构/术语已下放，不是 ESCALATE 理由）。
 python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao \
     [--override-block --reason <理由>]
 # author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
@@ -50,13 +53,15 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
   「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
   `ratify --delegated`（落 `delegated-by-me-agent`，进 `tmp/delegated-review/`
-  追认队列）；作者亲签用 `ratify --author-token`（读 `~/.minix-author-token`）。
+  追认队列）；作者亲签用 `ratify --author-evidence <gpg:<commit>|session:<message-id>>`
+  （best-effort 证据，账本记 `ratified-by-author`）。
   两者都保留全部机械门，只改变「谁验收」。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
   `workflow-run author-read-eligibility --doc ... --stage ... --delegated`（只读自查）
-  或带 `--author-token`（作者亲签）通过，才允许
-  `author-read --result pass|veto --author-token <令牌>`；未达终态时该命令机械拒绝
+  或带 `--author-evidence <…>`（作者亲签）通过，才允许
+  `author-read --result pass|veto|not-read --author-evidence <…> --note <读者记录>`；
+  未达终态时该命令机械拒绝
   （14 步须全 frozen、全严重级 open=0、各语义步 dispatch-result + me 预审齐备）。
   `veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
