@@ -1165,7 +1165,7 @@ C 的 bootstrap 回收是 kmain 尾段里一条 `add_memmap` 语句——把引�
 | bootstrap 回收一条语句 | `minix3/minix/kernel/main.c:kmain` 尾段 | 改型：A2 分类点扣减账 | `os/kernel/src/vm_handoff.rs:fn classify` |
 | cpu_identify | `minix3/minix/kernel/arch/i386/arch_system.c:cpu_identify` | 改型：arch 探针 + 内核侧表，顺带修一处 C 的 model 解码错误 | `os/kernel/src/smp.rs:fn cpu_identify`、`os/arch/src/x86_64/cpu_identity.rs:fn decode_signature` |
 | vm_running = 0 | 同上第2拍 | 保留同位 | `os/kernel/src/lib.rs:fn bsp_finish_booting` Step 1 |
-| krandom 两行 | 同上第3拍 | 移位：归入启动更早阶段的随机源语境 | （06 篇 Phase C.6 语境） |
+| krandom 两行 | 同上第3拍 | 移位：归入启动更早阶段的随机源语境 | （本篇 §3.2/§4.1 的 Phase C.6：krandom init，`os/kernel/src/lib.rs:1950`） |
 | bill/proc_ptr → idle | 同上第4拍 | 改型：记账标志位 + 调度侧消费 | `os/kernel/src/proc_table.rs:fn set_bill_to_idle` |
 | announce | 同上第5拍 | 改型：一行横幅 + kerninfo 页 | 同上 Step 3、`os/kernel/src/kerninfo.rs:fn init_kerninfo` |
 | 解除循环 | 同上第6拍 | 保留同位：rts_unset 自动入队 | 同上 Step 4 |
@@ -1774,7 +1774,7 @@ pub fn kernel_call_dispatch(
 | （无） | — | Step -1 panic 钩子 | `os/kernel/src/lib.rs:fn register_panic_diagnostic` | Rust 特有（§3.4） |
 | 1 cpu_identify | `minix3/minix/kernel/arch/i386/arch_system.c:cpu_identify` | Step 0 | `os/kernel/src/smp.rs:fn cpu_identify` | 探针进 arch crate，表进 smp.rs；顺带修一处 C 的解码错误 |
 | 2 vm_running = 0 | `minix3/minix/kernel/main.c:bsp_finish_booting` 第2拍 | Step 1 | Step 1（§3.3 已引） | 语义同位 |
-| 3 krandom 两行 | 同上第3拍 | （无独立步） | — | 移到启动更早阶段（06 篇 Phase C.6 语境） |
+| 3 krandom 两行 | 同上第3拍 | （无独立步） | — | 移到启动更早阶段（本篇 §3.2/§4.1 的 Phase C.6：krandom init，`os/kernel/src/lib.rs:1950`） |
 | 4 bill/proc_ptr → idle | 同上第4拍 | Step 2 | `os/kernel/src/proc_table.rs:fn set_bill_to_idle` | 记账标志位；proc_ptr 侧归调度循环 |
 | 5 announce | 同上第5拍 | Step 3 | Step 3（§4.3 已引） | 一行横幅 |
 | 6 解除循环 | 同上第6拍 | Step 4 | Step 4（本节） | rts_unset 自动入队 |
