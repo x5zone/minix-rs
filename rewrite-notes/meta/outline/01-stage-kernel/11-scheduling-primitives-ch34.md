@@ -24,7 +24,7 @@ C 的四原语与策略面在 Rust 侧被重组成机制/策略显式拆分、�
 
 - 讲什么：两分支的 Rust 形态与判据核对。
 - 学会什么：能按判据选择分支。
-- 代码锚点：`os/kernel/src/sched.rs:fn sched_proc`
+- 代码锚点：`os/kernel/src/proc_table.rs:sched_proc_no_time`（量子耗尽两分支的真实落点）
 - 教学要点：先讲判据再讲分支。
 
 ### 3.3 现状盘点
