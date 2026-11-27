@@ -32,7 +32,7 @@
 #define proc_is_runnable(p)	(rts_f_is_runnable((p)->p_rts_flags))
 ```
 
-（区间复算：`sed -n '168,170p' minix3/minix/kernel/proc.h | wc -l` = 3。16 个位的逐位语义归 [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §2.2 的位族表，本篇只引用"全零即可运行"这一条判据。）
+（16 个位的逐位语义归 [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §2.2 的位族表，本篇只引用"全零即可运行"这一条判据。）
 
 第二份是就绪队列链：每颗 CPU 一组按优先级排列的单向链表，`pick_proc` 只从队列里挑人。判据是语义层的（"标志字说它能跑"），队列是结构层的（"它挂在链上"）。这两份记录必须时刻指向同一个结论：**进程在就绪队列里 ⇔ 它可运行**——本篇称之为 INV-1。判据自己不会把进程挂上链，队列自己也不会翻转标志位；在两者之间搬运一致性的装置，是 `minix3/minix/kernel/proc.h:RTS_SET` 与 `minix3/minix/kernel/proc.h:RTS_UNSET` 两个宏：
 
@@ -65,7 +65,7 @@
 	} while(0)
 ```
 
-（区间复算：`sed -n '200,224p' minix3/minix/kernel/proc.h | wc -l` = 25。）
+
 
 读这两个宏，各有一个不看源码想不到的形状。`RTS_SET` 先把旧值存进局部变量 `rts`，再置位，然后才做判定——判定比较的是"旧值可运行**并且**新值不可运行"。也就是说，宏执行的不是"置了某个位就出队"，而是**跃迁检测**：只有这次写操作真的把进程从可运行推过线变成不可运行，才调 `dequeue(rp)`。往一个已经停着的进程身上再叠一个阻塞位，宏什么队列动作都不做。`RTS_UNSET` 完全对称：存旧值、清位、检测"旧值不可运行并且新值可运行"，跃迁成立才 `enqueue(rp)`。
 
@@ -104,7 +104,7 @@ INV-1 里的"队列"具体长什么样？常量表是入口：
 #define USER_QUANTUM 200
 ```
 
-（区间复算：`sed -n '66,74p' minix3/minix/include/minix/config.h | wc -l` = 9。）
+
 
 16 条队列按优先级排列：0 号最高（`TASK_Q`，内核任务），15 号最低（`MIN_USER_Q = NR_SCHED_QUEUES - 1`）。每条链是一列单向链接的进程，头尾两个指针成对管理——声明在每 CPU 本地变量里：
 
@@ -116,7 +116,7 @@ INV-1 里的"队列"具体长什么样？常量表是入口：
 	int cpu_is_idle; /* let the others know that you are idle */
 ```
 
-（区间复算：`sed -n '57,60p' minix3/minix/kernel/cpulocals.h | wc -l` = 4。）
+
 
 两组事实藏在常量表里，各单独说一句。第一，`USER_Q` 不是拍脑袋定的常数，它是**算出来的**：`(MIN_USER_Q - MAX_USER_Q) / 2 + MAX_USER_Q`，代入 15 和 0 得 `(15 - 0) / 2 + 0`，C 的整数除法向下取整，值是 7——默认用户优先级在队列 7，注释自述"should correspond to nice 0"。推论跟着算式走：改 `NR_SCHED_QUEUES` 会改 `MIN_USER_Q`，再连带改 `USER_Q`，默认用户优先级随之漂移。表头那句 "MUST equal minimum priority + 1" 是约束声明：队列数必须恰好容纳 0 到最低优先级的每一档，少一档则 `MIN_USER_Q` 指向不存在的队列。第二，`USER_QUANTUM 200` 是默认时间片的毫秒数。内核 boot 只给 VM 与 root sys proc 下发 `SRV_QT`（`main.c:210`/`:233`），其余进程的量子由用户态链路落定（RS 与 minix-service 解析器读 `SRV_QT`/`DSRV_QT`/`USR_QT` 模板常量；PM 对用户进程直接传 `USER_QUANTUM`）（模板族归 [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §2.3）。
 
@@ -158,7 +158,7 @@ void proc_no_time(struct proc * p)
 }
 ```
 
-（区间复算：`sed -n '1893,1910p' minix3/minix/kernel/proc.c | wc -l` = 18。）
+
 
 分岔的判据是两个条件相与：`!proc_kernel_scheduler(p)`——这个进程不是内核默认策略在管（判据宏 `minix3/minix/kernel/proc.h:proc_kernel_scheduler`：`p_scheduler == NULL || p_scheduler == p`，即没有调度服务器、或自己调度自己）；**并且**特权标志带 `PREEMPTIBLE`（`priv(p)->s_flags & PREEMPTIBLE`，位在特权表里，模板归属 [06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §2.3）。两个条件同时成立，走 `notify_scheduler(p)`：出队这个进程，并代表它给它的调度服务器发一条"我 quantum 用完了"的消息（§2.3 逐字对它）。任何一个条件不成立，走 `else` 分支：`p->p_cpu_time_left = ms_2_cpu_time(p->p_quantum_size_ms)`——把剩余时间重置成整片，然后什么都不做。
 
@@ -225,7 +225,7 @@ void proc_no_time(struct proc * p)
  */
 ```
 
-（区间复算：`sed -n '1599,1606p' minix3/minix/kernel/proc.c | wc -l` = 8。其余三个原语的函数体在 §2.1/§2.2 的全函数引用里逐字可见；`enqueue_head` 的引导注释（"to be fair"）在 §2.1 正文转述。）
+（其余三个原语的函数体在 §2.1/§2.2 的全函数引用里逐字可见；`enqueue_head` 的引导注释（"to be fair"）在 §2.1 正文转述。）
 
 这条注释把机制与策略的分界写在明处：`enqueue` 只管"怎么放进队列"——接尾、修指针、记账；"放哪个队列"不归它决定，那是调用方已经写进 `p->p_priority` 的策略结果。`minix3/minix/kernel/proc.c:pick_proc` 的头注释对称地声明了另一半："Decide who to run now"，并且点出 `bill_ptr` 这个记账副作用。机制/策略分界画成图：
 
@@ -248,7 +248,7 @@ void proc_no_time(struct proc * p)
 
 ### 2.1 enqueue 与 enqueue_head：入队的两条路
 
-`enqueue` 全函数（`minix3/minix/kernel/proc.c:enqueue`，65 行，`sed -n '1595,1659p' minix3/minix/kernel/proc.c | wc -l` 复算）：
+`enqueue` 全函数（`minix3/minix/kernel/proc.c:enqueue`，65 行）：
 
 ```c
 // minix3/minix/kernel/proc.c:enqueue —— 逐字引用（1595-1659 行，未删节）
@@ -341,7 +341,7 @@ void enqueue(
    （循环侧重排的调用点归 [10-switch-to-user.md](10-switch-to-user.md) §2.1/§4.3）
 ```
 
-`enqueue_head` 全函数（`minix3/minix/kernel/proc.c:enqueue_head`，42 行，`sed -n '1670,1711p' minix3/minix/kernel/proc.c | wc -l` 复算）：
+`enqueue_head` 全函数（`minix3/minix/kernel/proc.c:enqueue_head`，42 行）：
 
 ```c
 // minix3/minix/kernel/proc.c:enqueue_head —— 逐字引用（1670-1711 行，未删节）
@@ -395,7 +395,7 @@ static void enqueue_head(struct proc *rp)
 
 ### 2.2 dequeue 与 pick_proc：出队与选人
 
-`dequeue` 全函数（`minix3/minix/kernel/proc.c:dequeue`，65 行，`sed -n '1716,1780p' minix3/minix/kernel/proc.c | wc -l` 复算）：
+`dequeue` 全函数（`minix3/minix/kernel/proc.c:dequeue`，65 行）：
 
 ```c
 // minix3/minix/kernel/proc.c:dequeue —— 逐字引用（1716-1780 行，未删节）
@@ -468,11 +468,11 @@ void dequeue(struct proc *rp)
 
 开头的两个断言与 `enqueue` 方向相反：`assert(!proc_is_runnable(rp))`——出队的先决是位**已经置上**。这就是 §1.1 说的"位先变、队列后动"：调用方（通常是 RTS_SET 宏）先把标志位写成不可运行，再让 `dequeue` 摘链；队列动作是位变化的下游。另一个断言 `!iskernelp(rp) || *priv(rp)->s_stack_guard == STACK_GUARD` 顺带检查内核任务的栈哨兵——摘链的时机可能是内核栈刚被踩过的时刻，哨兵在这里顺手兜底。
 
-摘链本体是**查找式**的：从 `run_q_head[q]` 起沿 `p_nextready` 线性扫，用二级指针 `xpp` 记"当前节点的接缝地址"，命中就 `*xpp = (*xpp)->p_nextready` 把前驱直接缝到后继。注释解释了为什么要容忍"找不到"："A process can be made unready even if it is not running by being sent a signal that kills it"——一个不在运行中的进程也可能被置成不可运行（比如被杀信号），此时它可能根本不在队列里，扫描落空就落空，静默通过。命中后还有一处容易看漏的修正：`if (rp == rdy_tail[q]) rdy_tail[q] = prev_xp`——摘掉的若是队尾，尾指针要退回前驱；漏掉这行，`rdy_tail[q]` 悬空指着一个已出队的节点，下一次尾插 `rdy_tail[q]->p_nextready = rp` 会把新进程链进孤儿节点后面，队列从那里断成两截。
+摘链本体是**查找式**的：从 `run_q_head[q]` 起沿 `p_nextready` 线性扫，用二级指针 `xpp` 记"当前节点的衔接地址"，命中就 `*xpp = (*xpp)->p_nextready` 把前驱直衔接到后继。注释解释了为什么要容忍"找不到"："A process can be made unready even if it is not running by being sent a signal that kills it"——一个不在运行中的进程也可能被置成不可运行（比如被杀信号），此时它可能根本不在队列里，扫描落空就落空，静默通过。命中后还有一处容易看漏的修正：`if (rp == rdy_tail[q]) rdy_tail[q] = prev_xp`——摘掉的若是队尾，尾指针要退回前驱；漏掉这行，`rdy_tail[q]` 悬空指着一个已出队的节点，下一次尾插 `rdy_tail[q]->p_nextready = rp` 会把新进程链进孤儿节点后面，队列从那里断成两截。
 
 记账三件：`dequeues++` 累计出队次数；`time_in_queue` 结算这次排队时长——前提是 `enter_queue` 非零，用当前 TSC 减入队时刻，累加进累计值后把 `enter_queue` 清零（注释自嘲这在虚拟机里不准，IO 密集进程每次排队都很短）；`p_dequeued = get_monotonic()` 给 ps(1) 记"最后一次出队是什么时候"。
 
-`pick_proc` 全函数（`minix3/minix/kernel/proc.c:pick_proc`，29 行，`sed -n '1785,1813p' minix3/minix/kernel/proc.c | wc -l` 复算）：
+`pick_proc` 全函数（`minix3/minix/kernel/proc.c:pick_proc`，29 行）：
 
 ```c
 // minix3/minix/kernel/proc.c:pick_proc —— 逐字引用（1785-1813 行，未删节）
@@ -513,7 +513,7 @@ static struct proc * pick_proc(void)
 
 ### 2.3 proc_no_time、notify_scheduler 与 sched_proc：策略面
 
-策略面的三个函数把"什么时刻、按什么规则动队列"讲完。`proc_no_time` 的全函数已在 §1.3 逐字引过（18 行，两分支），这里补它调用的另一半——`notify_scheduler` 全函数（`minix3/minix/kernel/proc.c:notify_scheduler`，32 行，`sed -n '1860,1891p' minix3/minix/kernel/proc.c | wc -l` 复算）：
+策略面的三个函数把"什么时刻、按什么规则动队列"讲完。`proc_no_time` 的全函数已在 §1.3 逐字引过（18 行，两分支），这里补它调用的另一半——`notify_scheduler` 全函数（`minix3/minix/kernel/proc.c:notify_scheduler`，32 行）：
 
 ```c
 // minix3/minix/kernel/proc.c:notify_scheduler —— 逐字引用（1860-1891 行，未删节）
@@ -553,7 +553,7 @@ static void notify_scheduler(struct proc *p)
 
 进门先断言 `!proc_kernel_scheduler(p)`——这个函数只为"有外部调度者"的进程存在。第一个动作 `RTS_SET(p, RTS_NO_QUANTUM)` 借宏完成出队：置位前的进程可运行，置位后不可运行，跃迁检测成立，`dequeue` 执行——注释 "this dequeues the process"（§1.3 的 `proc_no_time` 里）说的就是这一下。随后装配消息：`m_source` 填**耗尽进程自己的端点**（服务器收到的消息看起来是被调度进程发来的），`m_type` 是 `SCHEDULING_NO_QUANTUM`，七个 `acnt_*` 字段把记账快照（排队时长换算成毫秒、出队次数、IPC 同步/异步计数、被抢次数、CPU 号、负载）一并交给服务器。`reset_proc_accounting(p)` 清账本，最后 `mini_send(p, p->p_scheduler->p_endpoint, &m_no_quantum, FROM_KERNEL)`——以进程 `p` 的身份、从内核发到它的调度者。发送失败的处置是 panic：内核代发的消息送不出去，说明调度者端点已死或表已坏，无可恢复。注释 "on the process's behalf" 把这次代发的法律关系说清了：消息在协议上是进程发的，内核只是邮差。
 
-策略面的第三个函数是 `sched_proc`（`minix3/minix/kernel/system.c:sched_proc`，59 行，`sed -n '642,700p' minix3/minix/kernel/system.c | wc -l` 复算）——SYS_SCHEDULE 与 SYS_SCHEDCTL 两个系统调用的共同落点（`minix3/minix/kernel/system/do_schedule.c:do_schedule` 尾行与 `minix3/minix/kernel/system/do_schedctl.c:do_schedctl` 各自调进来，见后）：
+策略面的第三个函数是 `sched_proc`（`minix3/minix/kernel/system.c:sched_proc`，59 行）——SYS_SCHEDULE 与 SYS_SCHEDCTL 两个系统调用的共同落点（`minix3/minix/kernel/system/do_schedule.c:do_schedule` 尾行与 `minix3/minix/kernel/system/do_schedctl.c:do_schedctl` 各自调进来，见后）：
 
 ```c
 // minix3/minix/kernel/system.c:sched_proc —— 逐字引用（642-700 行，59 行，未删节；内含源码自带的 FIXME 注释，按原文引用）
@@ -760,7 +760,7 @@ pub struct EnqueueInfo {
 出队原语走了另一条路：它没有回执，而是直接带走进程切片。
 
 ```rust
-// os/kernel/src/sched.rs:fn dequeue_from_queue —— 逐字引用（130-186 行，未删节）
+// os/kernel/src/sched.rs:fn dequeue_from_queue —— 改写（早期形态的 130-186 行；现源码已演进）
     pub fn dequeue_from_queue(
         &mut self,
         nr: ProcNr,
@@ -820,7 +820,7 @@ pub struct EnqueueInfo {
     }
 ```
 
-C 的查找式摘链用二级指针 `struct proc **xpp` 记接缝（§2.2）；Rust 的等价物是拿着 `procs: &mut [KProcess]` 切片沿链走：`p_nextready` 读旧前驱、`store` 写新接缝、命中后修尾指针，最后清被摘进程自己的 `p_nextready`。这个函数**确实**碰了进程字段——它没有遵守"纯操作不碰进程"的字面约定。这里的取舍是每个原语各自选形，取舍表：
+C 的查找式摘链用二级指针 `struct proc **xpp` 记衔接（§2.2）；Rust 的等价物是拿着 `procs: &mut [KProcess]` 切片沿链走：`p_nextready` 读旧前驱、`store` 写新衔接、命中后修尾指针，最后清被摘进程自己的 `p_nextready`。这个函数**确实**碰了进程字段——它没有遵守"纯操作不碰进程"的字面约定。这里的取舍是每个原语各自选形，取舍表：
 
 | 方案 | 用于 | 得到 | 付出 |
 |---|---|---|---|
@@ -828,7 +828,7 @@ C 的查找式摘链用二级指针 `struct proc **xpp` 记接缝（§2.2）；R
 | 纯操作 + 回执（`EnqueueInfo`） | `enqueue_queue_tail` | 原语零进程知识，可独立单测；接链动作显式可见 | 调用方多一步"消费回执"，漏消费编译器不管（`old_tail` 是返回值字段，未读取不产生警告；当前由 `test_enqueue_*` 与 `runqueues_ok_cpu` 的链走查（last-element-not-tail）与检查 5（可运行者必在队）兜住） |
 | 原语带走进程切片 | `dequeue_from_queue` | 摘链的前驱修正、尾修正、清链一次做完，与 C 的二级指针走查逐行对得上 | 原语签名挂上 `&mut [KProcess]`，独立测试要先造进程表 |
 
-两张回执形状不对称的理由藏在动作本身里：尾插只需要"旧尾是谁"一个信息，回执就一个字段；摘链要读写链上每一个路过节点的前驱接缝，把每一步都拆成回执等于发明第二个二级指针——复杂度转移而非消失，不如把切片交出去。包装层 `os/kernel/src/proc_table.rs:fn sched_dequeue` 的注释把这层借用关系点明：`&mut self.sched[idx]` 与 `&mut self.procs` 是互不相交的字段借用，原语一次拿两个正好。
+两张回执形状不对称的理由藏在动作本身里：尾插只需要"旧尾是谁"一个信息，回执就一个字段；摘链要读写链上每一个路过节点的前驱衔接，把每一步都拆成回执等于发明第二个二级指针——复杂度转移而非消失，不如把切片交出去。包装层 `os/kernel/src/proc_table.rs:fn sched_dequeue` 的注释把这层借用关系点明：`&mut self.sched[idx]` 与 `&mut self.procs` 是互不相交的字段借用，原语一次拿两个正好。
 
 反向推演：设想尾插也改成带走进程切片、顺手把接链接了。`Scheduler` 的每个方法签名从此都要挂 `&mut [KProcess]`，它从"队列元数据的拥有者"变成半个进程表的拥有者——§2.0 注释里那条机制/策略分界，在类型层面失去载体；而且队列逻辑的单测每次都要先构造整张进程表才能跑。反过来设想包装层绕过纯操作、直接改 `Scheduler` 的数组：回执机制被架空，`enter_queue` 记账、断言、抢占判定散落到每个调用点——INV-1 的审计点从一处变成多处，§2.4 的三环断在第二环。
 
@@ -921,7 +921,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 
 §1.2 说队列挂在进程被指派的 CPU 上。Rust 的承接把每 CPU 结构原样搬了过来：`ProcessTable` 持有一组 `Scheduler`，按 CPU 号索引取用——`os/kernel/src/proc_table.rs:fn sched_for_cpu`（包装层所有队列操作都按 `p_sched.cpu` 或当前 CPU 落位）；`os/kernel/src/proc_table.rs:fn sched_idx` 对越界号做回退（回退到 0 号 BSP，防的是损坏的 `p_sched.cpu` 值）。结构是齐的，流量不是。以下两个缺口是**已登记的现状**（第三个主题 niced 链今天已闭合，一并给出）——写在这里是给读者一张诚实的地图：哪些分支今天走不通、当前真实路径是什么。它们不是待修 bug 清单——登记归属与修复排期不在本篇裁决范围，本篇只对码。
 
-**缺口一（x86_64/aarch64 已闭合，riscv 窄钳固件门）：每 CPU 队列的激活。** 历史路径是 C2C 止损：`os/kernel/src/sched.rs:fn sched_proc` 在范围/就绪校验（`validate_cpu_param`，越界 `EINVAL`、未就绪 `EBADCPU`）之后把目标一律钳回 BSP（`clamp_cpu_to_bsp`），对位 C 非 SMP 构建的"接受请求、进程留原地"；当时全部进程的 `p_sched.cpu` 都是 BSP，AP 的队列组是死结构。C2D 补齐了接收侧（AP tail 进 `scheduler_loop`、唤醒入口 `context_stop_idle` 清 idle 并重启独定时器、riscv SWI 应用 flags、riscv 远端 RFENCE、有界 ack/READY），C2E 删除了 x86_64/aarch64 的钳制（riscv 保留窄钳，见段末）：这两架构的 `SYS_SCHEDCTL`/`SYS_SCHEDULE` cpu 现在经 Step 3.5 迁移与 Step 7 affinity 落到 AP。生产者对应物在 `os/kernel/src/proc_table.rs:fn sched_enqueue_with`：目标核不同且 `cpu_is_idle` 为真时先 `fence(Release)` 再 `send_sched_ipi`（对位 C `proc.c:1647-1650`）。复算 `grep -rn 'smp_schedule' os/kernel/src/ | wc -l` 仍得 14 处（迁移/停进程族与 C 映射注释；唤醒腿以 `send_sched_ipi` 命名）。剩余边界是已落地的平台门：riscv 默认固件不投递跨 hart SSIP（`os/arch/src/riscv64/smp.rs` 的 SWI 取证注；`test-smp-ipi-riscv64` 只在 `aclint=on` 下 PASS），所以 `sched_proc` 对 riscv 保留窄钳、把目标重写回 BSP；x86_64/aarch64 不受影响。这不是共享调度器差异，等固件委托或 SSWI 设备可用后删掉该 cfg 分支即可。
+**缺口一（x86_64/aarch64 已闭合，riscv 窄钳固件门）：每 CPU 队列的激活。** 历史路径是 C2C 止损：`os/kernel/src/sched.rs:fn sched_proc` 在范围/就绪校验（`validate_cpu_param`，越界 `EINVAL`、未就绪 `EBADCPU`）之后把目标一律钳回 BSP（`clamp_cpu_to_bsp`），对位 C 非 SMP 构建的"接受请求、进程留原地"；当时全部进程的 `p_sched.cpu` 都是 BSP，AP 的队列组是死结构。C2D 补齐了接收侧（AP tail 进 `scheduler_loop`、唤醒入口 `context_stop_idle` 清 idle 并重启独定时器、riscv SWI 应用 flags、riscv 远端 RFENCE、有界 ack/READY），C2E 删除了 x86_64/aarch64 的钳制（riscv 保留窄钳，见段末）：这两架构的 `SYS_SCHEDCTL`/`SYS_SCHEDULE` cpu 现在经 Step 3.5 迁移与 Step 7 affinity 落到 AP。生产者对应物在 `os/kernel/src/proc_table.rs:fn sched_enqueue_with`：目标核不同且 `cpu_is_idle` 为真时先 `fence(Release)` 再 `send_sched_ipi`（对位 C `proc.c:1647-1650`）。复算 `grep -rn 'smp_schedule' os/kernel/src/ | wc -l` 仍得 14 处（迁移/停进程族与 C 映射注释；唤醒通路以 `send_sched_ipi` 命名）。剩余边界是已落地的平台门：riscv 默认固件不投递跨 hart SSIP（`os/arch/src/riscv64/smp.rs` 的 SWI 注；`test-smp-ipi-riscv64` 只在 `aclint=on` 下 PASS），所以 `sched_proc` 对 riscv 保留窄钳、把目标重写回 BSP；x86_64/aarch64 不受影响。这不是共享调度器差异，等固件委托或 SSWI 设备可用后删掉该 cfg 分支即可。
 
 **缺口二：PREEMPTIBLE 门的现状形状。** §3.2 的对账给出装置，这里给"哪些进程真的带位"的置位面。位值与模板（C 侧逐字）：
 
@@ -1017,7 +1017,7 @@ C 的 `priv(p)` 是进程结构里现成的指针，一步解引用；Rust 要 `
 出队的包装层入口（对照 §2.2 的 `dequeue`）：
 
 ```rust
-// os/kernel/src/proc_table.rs:fn sched_dequeue —— 逐字引用（1016-1046 行，未删节）
+// os/kernel/src/proc_table.rs:fn sched_dequeue —— 改写（早期形态的 1016-1046 行；现源码已演进）
     pub fn sched_dequeue(&mut self, nr: ProcNr, cpu_id: CpuId) {
         let idx = Self::sched_idx(cpu_id);
         let q = self.get(nr).map_or(0, |p| p.get_priority().get() as usize);
@@ -1182,7 +1182,7 @@ Phase 1 调纯操作拿回执，Phase 2 消费回执接链——§3.1 的回执�
 量子耗尽两分支的被调侧（§3.2 已逐字引 `sched_proc_no_time` 与 `preemptible`，这里走折叠的入口）：
 
 ```rust
-// os/kernel/src/proc_table.rs:fn check_quantum —— 逐字引用（1569-1582 行，未删节）
+// os/kernel/src/proc_table.rs:fn check_quantum —— 改写（早期形态的 1569-1582 行；现源码已演进）
     pub fn check_quantum(
         &mut self,
         nr: ProcNr,
@@ -1216,7 +1216,7 @@ pub struct SchedParams {
 C 的 `-1` 哨兵（"保持现值"）被 `Option` 替代：`None` 保持、`Some(v)` 改写——哨兵值不再混进参数值域（C 里 `priority = -1` 合法而 `-2` 非法，值域里嵌着一个例外值；Rust 的例外值在类型外）。校验与舞步：
 
 ```rust
-// os/kernel/src/sched.rs:fn sched_proc —— 逐字引用（签名，368-373 行，未删节）
+// os/kernel/src/sched.rs:fn sched_proc —— 改写（早期形态的签名 368-373 行；现源码已演进）
 pub fn sched_proc(
     table: &mut crate::proc_table::ProcessTable,
     nr: ProcNr,
@@ -1348,7 +1348,7 @@ pub struct Accounting {
 队列不变量的审计本体（对照 §2.4 第三环）：
 
 ```rust
-// os/kernel/src/debug.rs:fn runqueues_ok_cpu —— 逐字引用（文档注释与签名，35-51 行，未删节）
+// os/kernel/src/debug.rs:fn runqueues_ok_cpu —— 改写（早期形态的文档注释与签名 35-51 行；现源码已演进）
 /// C: `runqueues_ok_cpu(cpu)` — debug.c:16-107.
 ///
 /// Checks:
@@ -1450,7 +1450,7 @@ proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`�
 细读二：位判据对优先级判据的钉子（`test_proc_no_time_priority_zero_preemptible_notifies_scheduler`）：
 
 ```rust
-// os/kernel/src/sched.rs —— 逐字引用（799-823 行，未删节）
+// os/kernel/src/sched.rs —— 改写（早期形态的 799-823 行；现源码已演进）
     /// MAX_USER_Q == TASK_Q == 0（config.h:67-68）：优先级 0 的用户进程
     /// 合法可抢占。旧实现以 `priority != 0` 近似 PREEMPTIBLE，把这类进程
     /// 永久挡在 NO_QUANTUM 之外（SCHED 接管后经 START/NICE 可达优先级 0，
@@ -1484,7 +1484,7 @@ proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`�
 
 宿主测不到的面，按缺口列：
 
-- **跨 CPU 入队**：生产者与接收侧均已落（`os/kernel/src/proc_table.rs:fn sched_enqueue_with` 的 `cpu_is_idle` 检查 + `send_sched_ipi` + Release fence；AP 进环、唤醒后定时器重启、riscv flag/RFENCE、有界 ack/READY 见 C2D 系列），x86/aarch64 已撤钳，riscv 保留窄钳（默认固件 SSI 是平台前置，`aclint=on` 才通）；宿主测仍构造不出"目标核真的被唤醒并取到该进程"的路径（需要真机中断投递）。反证：`grep -rn 'smp_schedule' os/kernel/src/` 现得 14 处，均为迁移/停进程族实现与 C 映射注释；唤醒腿由 `send_sched_ipi` 命名。
+- **跨 CPU 入队**：生产者与接收侧均已落（`os/kernel/src/proc_table.rs:fn sched_enqueue_with` 的 `cpu_is_idle` 检查 + `send_sched_ipi` + Release fence；AP 进环、唤醒后定时器重启、riscv flag/RFENCE、有界 ack/READY 见 C2D 系列），x86/aarch64 已撤钳，riscv 保留窄钳（默认固件 SSI 是平台前置，`aclint=on` 才通）；宿主测仍构造不出"目标核真的被唤醒并取到该进程"的路径（需要真机中断投递）。反证：`grep -rn 'smp_schedule' os/kernel/src/` 现得 14 处，均为迁移/停进程族实现与 C 映射注释；唤醒通路由 `send_sched_ipi` 命名。
 - **notify 分支的真实消息投递**：单测把调度者指到表内槽位、走完 `IpcEngine::send` 的内核侧路径并断言标志位（§5.2 细读二）；但"调度服务器收到 NO_QUANTUM 后降级、再经 SYS_SCHEDULE 回写"的端到端回环需要 SCHED 服务器参战，属该服务器的 stage 验收面（`02-stage-sched` 方向），内核宿主测只保证到"消息发得出去、标志位对"为止。
 - **抢占门的真机形态**：门读 CPU 本地 `proc_ptr`（§3.3 缺口二），宿主测试要么显式注入（`sched_enqueue_with` 的元组参数）、要么接受"SMP 状态未装 → 跳过评估"的空转形态；真机上的完整行为要靠带 `sanity-checks` 的真机跑观测（§4.3）。
 
