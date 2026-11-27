@@ -757,9 +757,9 @@ pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
 | ptproc 的窗口用途 | `cpulocals.h:ptproc` | 废弃 | 无窗口可写、无"已可见"特判需求 |
 | ptproc 的切表判据用途 | `arch_do_vmctl.c:setcr3` | 存活 | per-CPU `CpuLocal.ptproc`（§3.5；AP 尾段同装） |
 | 4 MB `BIGPAGE` 窗口概念 | `vm.h:I386_BIG_PAGE_SIZE` | 改型 | 粒度选择归 `plan_range_units` 的 1 GiB/2 MiB/4 KiB 贪心（§4.3） |
-| `kinfo.freepde_start` | `minix3/minix/include/minix/param.h:27` | 改型 | 协议字段 `KernelInfo.free_upper_idx`（`Option<usize>`）保留为 boot-shim 镜像契约；内核侧消费者只剩 GET_KINFO 的报告（`os/kernel/src/misc.rs`）——字段语义与保留判据见 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.9 |
+| `kinfo.freepde_start` | `minix3/minix/include/minix/param.h:27` | 改型 | C 的 `freepde_start` 已从 `KernelInfo` 删除（wire 7→8）；内核自行派生 `free_upper_idx`，GET_KINFO 报告面保留 C 布局位固定填 0（`os/kernel/src/misc.rs`）——语义与删除判据见 [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3 |
 
-表里的三行"改型"中，两行要多说一句。`p_cr3` → `phys_root` 不只是改名：C 的记录动作在 Phase D（`arch_post_init`），Rust 的写入点在 Phase C（装载 VM ELF 时），消费点从"内核写窗口条目"变成"调度器切根 + Phase D 断言"。`freepde_start` → `free_upper_idx` 则是**语义孤儿**：机制死了，字段因为跨镜像协议（boot-shim 与内核对同一份 `KernelInfo` 布局的承诺）而保留——字段的内核侧消费者只剩 GET_KINFO 的报告（[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3），是全表里唯一"机制已死、字段因协议保留"的行。
+表里的三行"改型"中，两行要多说一句。`p_cr3` → `phys_root` 不只是改名：C 的记录动作在 Phase D（`arch_post_init`），Rust 的写入点在 Phase C（装载 VM ELF 时），消费点从"内核写窗口条目"变成"调度器切根 + Phase D 断言"。`freepde_start` → `free_upper_idx` 则是**语义孤儿**：机制死了，字段已从 `KernelInfo` 删除（wire 7→8），内核自行派生；GET_KINFO 报告面保留的只是 C 的布局位（固定填 0），并非跨镜像协议字段（[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §3.4.3）——是全表里唯一"机制已死、字段因删除退场而报告面留 C 布局位"的行。
 
 做一次恢复实验：复活表中任何一行，都要连着恢复它的配套组件——恢复 `mem_clear_mapcache` 需要同时恢复窗口槽记录、`VMCTL_CLEARMAPCACHE` 子命令与 VM 侧的五个调用点（§2.5 列出的五处）；恢复 ptproc 的窗口用途需要 `p_cr3_v` 一类的"内核可写目录视图"回到每张进程页表上。反方向的推演确认了这张表不是"删了一些函数"，而是一套机制的四个环节一起退场；单独复活任何一环，缺了其余三环都无法工作。
 
@@ -1048,7 +1048,7 @@ fn validate_bootstrap_tree(root: PhysBytes) {
 |---|---|
 | `os/kernel/src/lib.rs:570`（`arch_boot_impl` Step 4） | 生产主路径：x86-64 与 riscv64 的 `arch_boot`、aarch64 直启路径、宿主 mock 测试都汇到这里 |
 | `os/kernel/src/lib.rs:387`（`arch_boot_resume_high_half`） | 生产 aarch64 内核镜像高半启动路径：根由 boot-shim 建好并已在用，这里把 DM **增量**装上去（调用点上方注释原话："`establish_boot_dm` wraps `root_page` and only writes new PTEs"） |
-| `os/kernel/src/dm_coverage.rs:749`（测试 `test_establish_boot_dm_reserved_is_kernel_window_only` 内） | 宿主测试 |
+| `os/kernel/src/dm_coverage.rs:1070`（测试 `test_establish_boot_dm_reserved_is_kernel_window_only` 内） | 宿主测试 |
 
 `establish_boot_dm` 的函数文档注释按现码写明两条生产路径（原文："Called from both boot paths … `arch_boot_impl` Step 4 and `arch_boot_resume_high_half`"），与上表一致。
 
@@ -1121,7 +1121,7 @@ fn bootstrap_tree_candidates(kernel_info: &KernelInfo, root: PhysBytes) -> [Opti
 根页与 bump 区的关系只有两种真实形状：根从 bump 里拨出（升序分配，根是第一页）→ 两候选重叠，bump 候选跳过根页向前裁剪，根叶只装一次；根独立分配且在 bump **上方**（UEFI 垫片的 `MaxAddress` 分配是降序的：根页先拨、落在空闲低内存顶部，bump 在它之下）→ 区间不相交，bump 全量保留。函数的文档注释还记了第三种形状：根页严格落在 bump 中段时区间要裂成两段，而 `DmRange` 槽对表达不了三段——代码选择"从根页之后裁剪、发出 `[root_end, end)`（根以下余段舍弃）并在注释里记形状"，因为没有现行分配器产生这种布局。
 
 - **源 3：boot 模块 blob**（`boot_module_candidates`）。模块由垫片以装载器数据页分配装载，不在常规 memmap 快照里；VM 读模块镜像（boot 进程的 exec 路径）直接走 VM 窗口——一个没被覆盖的 blob 页就是窗口上的一个洞，第一次 ELF 魔数读取就在 CPL3 缺页。函数文档注释里记着一次真机取证：缺页地址 `0x9de0e000` 恰是 §4.1 手算里那个 blob 页的 VM 别名（`VM_DM_BASE + PA`）。
-- **源 4：保留区**（`reserved_regions_candidates`）。垫片把 UEFI 内存图里"非常规、非 MMIO"的描述符归进 `reserved_regions`——内核镜像与栈的落点就在其中。没有源 4 时，这些页的恒等翻译活着（取指访存都走它），但 `kernel_phys_to_virt` 一类的 DM 别名访问会撞 not-present；一次多核早期启动的取证里，复现轮次的缺页地址全部落在"已装候选之间的缝隙"上，对应的正是这个缝隙形状。
+- **源 4：保留区**（当前由 `reserved_piece_count` + `for_each_dm_candidate` 的优先级区间差集实现；旧版 `reserved_regions_candidates` 已退场）。垫片把 UEFI 内存图里"非常规、非 MMIO"的描述符归进 `reserved_regions`——内核镜像与栈的落点就在其中。没有源 4 时，这些页的恒等翻译活着（取指访存都走它），但 `kernel_phys_to_virt` 一类的 DM 别名访问会撞 not-present；一次多核早期启动的取证里，复现轮次的缺页地址全部落在"已装候选之间的缝隙"上，对应的正是这个缝隙形状。
 
 函数文档注释里另有一条工程约束（原文引用，`os/kernel/src/dm_coverage.rs:boot_module_candidates` 文档注释；含仓库内部记录名 `fix16` 与日期，按原文）："Heap-free by necessity: this runs inside `arch_boot` before the kernel heap exists — a `collect` here is a 64-byte `handle_alloc_error` boot failure"。四个候选函数全部用迭代器 filter 合成，不收集、不排序、不分配。
 
@@ -1219,7 +1219,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 
 结构性消失的错误类别：临时窗口机制下的"借窗后忘刷 TLB""两个方向共用槽位""清理后槽位记录错乱"这类错误，在测试清单里没有对应物——不是漏测，是那些状态在常数加法世界里不存在，测试清单因此比 C 侧同类机制短。
 
-诚实披露一条（`os/kernel/src/dm_coverage.rs` 模块注释自述）：源 4 与更早候选部分重叠的描述符被整段丢弃后，**不重叠的尾部**没有内核窗叶——垫片的一条 UEFI 描述符经常同时盖住一个模块 blob 和几页无关内存，丢弃整段保住了并集合法性，尾部成为已知残留缺口；模块注释原文自称 "tracked as an open item, not claimed to be closed"。补齐需要做候选间的区间减法（候选数有界、仍可零堆），属后续工作，本篇如实转记、不宣布已闭（已落 R07-T04，见 §5.4）。
+诚实披露一条（历史对照）：旧实现里源 4 与更早候选部分重叠的描述符被整段丢弃后，**不重叠的尾部**没有内核窗叶；当前树已用优先级区间差集闭合该缺口（`dm_coverage.rs:56` 的 D-59 闸：no non-overlapping tail is dropped；`:487` 的源 4 注释：unrelated tails stop losing their kernel-DM leaf）。R07-T04 因此在台账中记为**已闭合**，不再作为未覆盖项（见 §5.4）。
 
 ### 5.4 机制 → 需要证明什么（反转核对表）
 
@@ -1237,7 +1237,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 | M8 | 自举树界复核（§4.4） | 根页与 bump 在 `min(IDENTITY_MAP_END, VM 窗口)` 内 | 部分覆盖 | 断言在位；**越界触发的负向无载体** → **R07-T03** |
 | M9 | 恒等写通道自举约束（§4.3） | 建窗不依赖正在建立的窗口 | 部分覆盖 | 合同注释 + 真机全链；宿主 mock 不碰真表（§5.3 已披露边界） |
 | M10 | 拆分分支：1 GiB 叶→空表 + U 位（§4.3） | VM 窗与恒等 PDPTE[2] 重叠处的退役与重挂 | 部分覆盖 | 真机全链（x86 启动过 `[2 GiB, 3 GiB)`）；宿主 mock 不执行真拆分 |
-| M11 | 源 4 尾部缺口（已知 open item，§5.3） | 候选间区间减法补齐尾部 | 未覆盖（已披露） | 模块注释自称 `tracked as an open item` → **R07-T04** |
+| M11 | 源 4 尾部缺口（历史缺陷，§5.3） | 候选间区间差集补齐尾部 | 已覆盖（D-59 闸） | `dm_coverage.rs:56/:487` 标明差集已实现；**R07-T04 已闭合** |
 
 （§5.3 的真机/宿主边界与 M9/M10 的"宿主证不了"同源；两类表互为反转面，任一表更新须同步另一表。）
 
@@ -1248,7 +1248,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 | R07-T01 | "VM 先内核后"安装次序的负向载体 | **测试侧** |
 | R07-T02 | VM 复刻窗与内核建窗覆盖量的端到端一致性断言（跨 boot/VM 两侧） | **测试侧** |
 | R07-T03 | 自举树越界（root/bump 超界）的负向载体 | **测试侧** |
-| R07-T04 | 源 4 尾部缺口的区间减法补齐 | **源码/测试侧**（模块注释已自称 open item） |
+| R07-T04 | 源 4 尾部缺口的区间减法补齐 | **已闭合**（优先级区间差集，D-59 闸） |
 
 ## 6. 诊断
 
@@ -1256,7 +1256,7 @@ mock 门怎么接：`os/arch/src/arch/direct_map.rs` 之外的 `MockBootDmInstal
 
 | 症状（CR2 或失败形状） | 怀疑对象 | 确认动作与预期关键行 |
 |---|---|---|
-| 缺页，CR2 = `0xFFFF_8080_…`（内核别名格式） | 内核窗候选缺口：源 2 下溢或源 4 缝隙 | 跑 §6.2 的 kernel 侧测试；`test_union_keeps_full_bump_when_root_above_bump ... ok` 与 `test_reserved_regions_candidates_union ... ok` 应在输出中；再对照 CR2 低 32 位减去 bump/候选区间找缺口 |
+| 缺页，CR2 = `0xFFFF_8080_…`（内核别名格式） | 内核窗候选缺口：源 2 下溢（源 4 尾部缝隙已由优先级区间差集闭合） | 跑 §6.2 的 kernel 侧测试；`test_union_keeps_full_bump_when_root_above_bump ... ok` 应在输出中；再对照 CR2 低 32 位减去 bump/候选区间找缺口 |
 | 缺页，CR2 落在 VM 窗口区间 `[0x8000_0000, 0xC000_0000)`（x86-64） | VM 窗候选缺口：模块 blob 未覆盖（历史实测值 `0x9de0e000` 即 `VM_DM_BASE + 0x1de0e000`） | 检查 `boot_module_candidates` 的过滤条件与出事模块的 PA；对照 §4.5 源 3 的说明 |
 | 第一次切到 VM 建的进程表后，内核经窗口访问失败 | 交接帧的 `kern_dm_pages` 派生被改窄 | `grep -n 'kern_dm_pages' os/kernel/src/vm_handoff.rs` 应命中 `kernel_dm_pa_end(...) / PAGE_SIZE`；改动后跑 `test_kernel_dm_pa_end_covers_all_sources` |
 | VM 分配器拿到非常规内存的页 | 第四源被误装进 VM 窗 | 跑 `test_establish_boot_dm_reserved_is_kernel_window_only`；VM 窗断言（`source 4 must stay out of the VM window`）变红即拦住 |
@@ -1278,11 +1278,11 @@ grep -n 'const VM_DIRECT_MAP_BASE\|const KERNEL_DIRECT_MAP_BASE\|const VM_DIRECT
 # 2. establish_boot_dm 的定义与全部调用点（§4.4 的口径）
 grep -n 'establish_boot_dm' os/kernel/src/dm_coverage.rs os/kernel/src/lib.rs
 #   → 12 行命中：符号 `establish_boot_dm` 的定义与生产调用；
-#     测试调用 dm_coverage.rs:749；其余 8 行为注释与测试名
+#     测试调用 dm_coverage.rs:1070；其余 8 行为注释与测试名
 
 # 3. kernel 侧覆盖测试（§5.1 读数）
 cd os && cargo test -p minix-kernel --features mock dm_coverage
-#   → test result: ok. 11 passed; 0 failed; ...; 828 filtered out
+#   → test result: ok. 11 passed; 0 failed; ...; 863 filtered out
 
 # 4. arch 侧覆盖测试（§5.1 读数）——当前树不可复现：minix-arch lib test 编译失败
 #    （12 条 cannot find macro offset_of，首个在 arch/src/x86_64/trap_stub.rs:765），
@@ -1293,10 +1293,13 @@ cd os && cargo test -p minix-arch --features runtime-window,x86_64 --lib dm_cove
 grep -n 'arch_post_init();\|memory_init();' minix3/minix/kernel/main.c
 #   → 283:  arch_post_init();  /  293:  memory_init();
 
-# 6. 候选源函数清单（§4.5 的对象面）
-grep -n 'fn memmap_candidates\|fn bootstrap_tree_candidates\|fn boot_module_candidates\|fn reserved_regions_candidates' \
+# 6. 候选源函数清单（§4.5 的对象面）——当前树已重构为五源 + 优先级区间差集
+grep -n 'fn memmap_candidates\|fn bootstrap_tree_candidates\|fn boot_module_candidates\|fn reserved_piece_count' \
   os/kernel/src/dm_coverage.rs
-#   → :235 boot_module / :292 reserved_regions / :310 memmap / :342 bootstrap_tree
+#   → :287 boot_module / :445 reserved_piece_count / :505 memmap / :537 bootstrap_tree
+#   源 4（保留区）已无独立 `reserved_regions_candidates` 函数，改由
+#   `for_each_dm_candidate`（:103）按优先级区间差集内联遍历；模块注释为
+#   "# Candidate union (five sources)"（kernel_image_range 为源 5）。
 
 # 7. 手算核对：PA 0x1de0e000 的两个别名（§4.1）
 python3 -c "print(hex(0xFFFF_8080_0000_0000 + 0x1de0e000), hex(0x0000_0000_8000_0000 + 0x1de0e000))"
