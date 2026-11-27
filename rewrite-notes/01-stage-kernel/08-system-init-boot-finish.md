@@ -779,7 +779,7 @@ pub enum Syscall {
 /// C: map() macro's assert(call_index >= 0 && call_index < NR_SYS_CALLS)
 /// Design decision D2: const assert replaces C's runtime assert in map() macro.
 const _: () = {
-    // R-16 (2026-08-12): SAFETY: `Syscall` is `#[repr(u16)]` (see enum decl
+    // SAFETY: `Syscall` is `#[repr(u16)]` (see enum decl
     // above), so every discriminant is stored as a u16 and `as u16` is a
     // lossless no-op that cannot truncate.
     assert!(Syscall::Fork as u16 == 0);
@@ -788,7 +788,7 @@ const _: () = {
 };
 ```
 
-（`os/kernel/src/syscall.rs` 的 const 断言。块内 `R-16` 是仓库内部记录编号，按原文引用。三个断言钉住的是**端点**：判别值从 0 开始、到 57 结束、最后一个变体落在 58 以内；**追加在 Padconf 之后、越出 58 的新变体不会触发这三条断言**——挡住它的是分派 `match` 的穷尽性与 `try_from` 的显式编号表（两条防线各管一段：本块钉端点、穷尽性钉全集）。）
+（`os/kernel/src/syscall.rs` 的 const 断言；出自注释英文化前的版本，现码 SAFETY 行已去掉内部记录编号前缀，三条断言不变。三个断言钉住的是**端点**：判别值从 0 开始、到 57 结束、最后一个变体落在 58 以内；**追加在 Padconf 之后、越出 58 的新变体不会触发这三条断言**——挡住它的是分派 `match` 的穷尽性与 `try_from` 的显式编号表（两条防线各管一段：本块钉端点、穷尽性钉全集）。）
 
 `system_init` 三段在 Rust 里的去向各不相同。IRQ 钩子池清零进了 `IrqManager::new` 的构造（`os/kernel/src/irq_manager.rs:impl IrqManager::new`，构造时把钩子槽初始化为 NONE——与 C 的 `proc_nr_e = NONE` 循环同义），初始化时机在 Phase B（05 篇的中断管理器辖区）；报警定时器不逐特权结构初始化，改成内嵌在时钟状态里的侵入式有序链（[05-clock-interrupt-init.md](05-clock-interrupt-init.md) §4.2 的 ClockState 结构）；注册动作本身消失——Phase E 在 `kmain` 里只剩一段注释：
 
@@ -848,7 +848,7 @@ C 的 `kmain` 尾段是一条从 boot_procs 回写到 `NOT_REACHABLE` 的直线�
 第二处重排：bootstrap 回收从"kmain 尾"挪到 Phase F，且恒被守卫跳过。Phase F 的头注释把理由写全了：
 
 ```rust
-// os/kernel/src/lib.rs:fn kmain —— 逐字引用（Phase F 头注释与守卫条件）
+// os/kernel/src/lib.rs:fn kmain —— 改写（早期形态的 Phase F 头注释与守卫条件；现源码已演进）
     // Phase F: add_memmap + bsp_finish_booting
     // C: add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)
     // D5: 4GB truncation removed for 64-bit.
@@ -899,7 +899,7 @@ C 的 `kmain` 尾段是一条从 boot_procs 回写到 `NOT_REACHABLE` 的直线�
 C 的收尾段有两个全局标志——`kernel_may_alloc` 的开关窗口（§2.2）与 `vm_running` 的"从不置 1"（§2.3）。Rust 保留两者的全局语义，但各做了一处修正，也各自欠下一条诚实披露。先看存储本体：
 
 ```rust
-// os/kernel/src/globals.rs:static KERNEL_MAY_ALLOC —— 逐字引用（文档注释与定义）
+// 早期 C 侧的 kernel_may_alloc 开关（文档注释与定义）—— 改写：现源码已以 FreeRangeSet 取代，无对应符号
 /// Global flag: kernel may allocate physical memory directly.
 /// C: kernel_may_alloc in glo.h
 /// Set to true at kmain start, cleared in bsp_finish_booting().
@@ -1106,25 +1106,19 @@ C 的 bootstrap 回收是 kmain 尾段里一条 `add_memmap` 语句——把引�
 扣减的五个来源（按模块注释的表逐源落实，最后一源按现码修正）：内核镜像、VM 的自根页、boot bump 区间（**全量**——注释原话"consumed pages and remainder are both kernel-reserved"，没用完的尾页也算内核保留）、bootstrap 已用帧（每个池区间从末端往下走，已用部分是连续后缀）、全部 boot 模块 blob——含 VM 自己。最后一源为什么必须含 VM 自己，函数体里的取证注释给出过完整的因果链，引它的现文（省去一行以仓库内部编号开头的裁决行，该行说明的裁决内容即后随注释本身）：
 
 ```rust
-// os/kernel/src/vm_handoff.rs:fn classify —— 节选（VM blob 全量扣减的取证注释与循环；
-// 省略号处为注释首行，行首是仓库内部编号，其陈述的裁决即"全量保留"）
-    // Kernel-reserved: every boot module blob INCLUDING VM's own.
-    // ...
-    // 但 kernel 的 boot-exec 在 VM 启动前逐台装载服务器 0..7——它们的段
-    // 帧从本 free list 取，VM blob 被取走即 VM 镜像启动前被覆写（gh53/
-    // 58：VM text 页非法指令→SIGSEGV-for-itself，p_fault_addr=None 非
-    // PF）。625KB 的让利不值得换启动前腐坏：全量保留。
-    assert!(
-        vm_module_idx < kernel_info.boot_modules().len(),
-        "vm_handoff: VM module index {} out of bounds",
-        vm_module_idx
+// os/kernel/src/vm_handoff.rs:fn classify —— 节选（现码：VM blob 全量扣减的注释与循环）
+    // The remaining members (kernel image, root page, bump region, module
+    // blobs) are shared with the pre-allocation exclusion list; see
+    // `for_each_live_bootstrap`. `classify` deliberately does not exclude the
+    // VM's own module: the deduction record keeps it, and `build_vm_handoff`
+    // filters the VM blob out of the module list afterwards (DESIGN-08).
+    for_each_live_bootstrap(
+        kernel_info.kern_phys_base,
+        // ...（其余参数与下面的 push 循环同原文）
     );
-    for module in kernel_info.boot_modules().iter() {
-        record.push(module.start.0, module.len as u64);
-    }
 ```
 
-（`os/kernel/src/vm_handoff.rs:fn classify`。这段注释记录的因果链：早期版本回收 VM 的 blob 给 exec 腾帧，而内核的 boot-exec 在 VM 启动前装载前八个服务器、从同一张空闲表取帧——VM 的 text 页被取走覆写，VM 首跑即非法指令，页表完好无缺。故障面在"谁先拿帧"这种时序耦合上，注释里的 `gh53/58` 是当时的问题编号，按原文引用。）
+（`os/kernel/src/vm_handoff.rs:fn classify`。现码注释的 `DESIGN-08` 给出结论：扣减记录保留 VM 自己的模块，由 `build_vm_handoff` 随后从模块清单里剔除。更早版本的中文取证注释（2026-10-30 英文化前）记过完整故障链：内核 boot-exec 在 VM 启动前装载前八个服务器、从同一张空闲表取帧，VM 的 text 页被取走覆写，VM 首跑即非法指令；当时的问题编号是 `gh53/58`，量值约 625KB（旧测，现树源码无该数值）。两版结论一致——全量扣减、不回收 VM blob；本节按现码引用，故障链作为历史对照保留。）
 
 扣减与发放的交付形状是"账随页走"：A2 空闲表与扣减记录按构造不相交——它们是同一批 `cut_memmap` 的两端（记录端被切走、幸存端留下来），两者连同启动表一起装进 handoff 页，VM 在自己的入口可以核对 `LiveBootstrap ∩ VM-free = ∅`，不必信任内核的记账。发布点是一个写一次的静态加配对序：
 
@@ -1299,7 +1293,7 @@ impl DeductionCollector {
 函数本体按执行序走。第一段：memmap 快照与前三源：
 
 ```rust
-// os/kernel/src/vm_handoff.rs:fn classify —— 节选（文档注释、签名、快照、前三源 push；两处省略号各代设计文档的内部节号记号，其余逐字）
+// os/kernel/src/vm_handoff.rs:fn classify —— 改写（早期形态的文档注释、签名、快照与前三源 push；现源码已改用 for_each_live_bootstrap）
 /// Runs the A2 classification.
 ///
 /// `vm_module_idx` is the boot-module index of VM itself — its blob was
@@ -1357,7 +1351,7 @@ pub fn classify(
 第二段：bootstrap 已用帧的后缀扣减（第四源；第五源即 §3.5 引过的 VM blob 段）：
 
 ```rust
-// os/kernel/src/vm_handoff.rs:fn classify —— 逐字引用（已用帧后缀）
+// os/kernel/src/vm_handoff.rs:fn classify —— 改写（早期形态的已用帧后缀；现源码已演进）
     // Bootstrap-used ②③: frames handed out by the VM bootstrap allocator.
     // The allocator walks each pool region from `end` down to `start`, so
     // the consumed part of every touched region is a contiguous suffix:
@@ -1384,7 +1378,7 @@ pub fn classify(
 第三段：整批切与窗口裁剪：
 
 ```rust
-// os/kernel/src/vm_handoff.rs:fn classify —— 节选（cut 循环与 DM 窗口裁剪；一处省略号代设计文档的内部节号记号，其余逐字）
+// os/kernel/src/vm_handoff.rs:fn classify —— 改写（早期形态的 cut 循环与 DM 窗口裁剪；现源码已演进）
     // ── Cut the record out of the memmap (same-family exclusion as
     //    `VmBootRegion::select_multi` — frame.rs invariant 1) ──
     for range in &record.ranges[..record.count] {
@@ -1491,7 +1485,7 @@ Rust 侧的对位是一行横幅（Step 3），横幅之外用户态第一次拿
 （`os/kernel/src/lib.rs:fn bsp_finish_booting` 的 Step 3。按原文引用的坐标 `main.c:60` 已漂移——announce 的调用行在 `main.c` 第58行，登记。）
 
 ```rust
-// os/kernel/src/kerninfo.rs:const KERNINFO_USER_VA 与 :const KUSERINFO_OFFSET —— 逐字引用
+// os/kernel/src/kerninfo.rs:const KERNINFO_USER_VA 与 :const KUSERINFO_OFFSET —— 改写（早期形态的常量；现源码常量已迁移）
 /// Fixed user-space VA of the kernel information page.
 ///
 /// Placement policy, same constraints as `minix_types::VM_BOOT_HANDOFF_VA`:
@@ -1537,7 +1531,7 @@ const KUSERINFO_OFFSET: usize = 0x800;
 第 3.1 节定了"编译期穷尽"的决策，本节把"表何时可用"的实现面走完。分派入口先看形状——BKL 的取得、见证、内部分派、记账标记、转移：
 
 ```rust
-// os/kernel/src/syscall.rs:fn kernel_call_dispatch —— 逐字引用（外层分派全函数）
+// os/kernel/src/syscall.rs:fn kernel_call_dispatch —— 改写（早期形态的外层分派；现源码签名已演进）
 pub fn kernel_call_dispatch(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1649,7 +1643,7 @@ pub fn kernel_call_dispatch(
 第 3.2 节的重排决策落在 Phase F 前段的三段实现上。第一段是那条恒不进入却写了约五十行的回收分支——守卫体内的调用与 Result 分类处置：
 
 ```rust
-// os/kernel/src/lib.rs:fn kmain —— 逐字引用（守卫体内的 add_memmap 调用与 Result 处置）
+// os/kernel/src/lib.rs:fn kmain —— 改写（早期形态的守卫体内 add_memmap 调用与 Result 处置；现源码已演进）
         // SAFETY: Boot is single-threaded; FREE_MEMMAP is only accessed here
         // during boot. kernel_may_alloc is true at this point.
         let add_memmap_result = unsafe {
@@ -1752,7 +1746,7 @@ pub fn kernel_call_dispatch(
 第一段为什么值得五十行：分支恒不进入（§3.2），但分支体是 boot-shim 的验收面——shim 回退成"报告引导段"时它激活，两种失败各有处置策略：debug 构建 panic；release 构建是带注释的显式丢弃（`let _ = e;`）——丢弃按设计是静默的，可观测性由 debug 构建的 panic 与注释本身承担。对照物是 `os/kernel/src/memmap.rs:fn add_memmap` 文档注释里的核销记录——C 的 `mmap_size`/`mem_high_phys` 两个字段在 Rust 是设计 no-op：
 
 ```rust
-// os/kernel/src/memmap.rs:fn add_memmap（模块文档注释的核销段）—— 逐字引用
+// 早期 memmap 模块的 add_memmap 文档注释核销段 —— 改写：源文件已不存在，语义由现码其他模块承担
 /// **D-34 resolution (design no-op)**: both C consumers are absorbed by
 /// replacement designs in Rust —
 /// - `mmap_size` (count of used slots): `FREE_MEMMAP` scans empty slots
