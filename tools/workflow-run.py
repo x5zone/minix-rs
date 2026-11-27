@@ -2630,7 +2630,7 @@ def cmd_me_result(args) -> int:
     # A3：报告必须回引本 plan（证明读过案件卷，主对话不读 plan 写不出 plan_sha）。
     plan_sha = str(plan.get("plan_sha", ""))
     if plan_sha and not re.search(
-            rf"(?:DISPATCH-ID|PLAN-SHA|me-plan)\s*[:：]\s*{re.escape(plan_sha)}", text):
+            rf"(?:DISPATCH-ID|PLAN-SHA|me-plan)\s*[:：=]?\s*`?{re.escape(plan_sha)}`?", text):
         print(f"⛔ 报告缺 PLAN-SHA/DISPATCH-ID: {plan_sha[:12]}…（A3：未绑定案件卷）",
               file=sys.stderr)
         return 1
