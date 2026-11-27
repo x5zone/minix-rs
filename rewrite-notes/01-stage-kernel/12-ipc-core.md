@@ -1728,7 +1728,7 @@ C 的 IPC 面逐项去向（档位：保留=语义与形状同迁；改型=语�
 | `mini_receive` 三级匹配序 | [`fn receive`](os/kernel/src/ipc.rs:fn receive) 的四个 Phase | 保留（分级命名变体：C 的瀑布包在 SENDING 门外，Rust 同形） | §4.1 |
 | `mini_notify` 两分支 | [`fn mini_notify_core`](os/kernel/src/ipc.rs:fn mini_notify_core) | 保留 + 过滤面差异（见差异 8，SRC-20） | §4.3 |
 | `try_deliver_senda`/`try_async`/`try_one` | [`fn senda`](os/kernel/src/ipc.rs:fn senda) + `:fn deliver_async` | 改型（**三并二**：`mini_senda`+`try_deliver_senda`→`senda`、`try_async`+`try_one`→`deliver_async`；无内核侧表缓存） | §4.3 |
-| `delivermsg` 两段交付 + 两次失败策略 | [`fn delivermsg`](os/kernel/src/ipc.rs:fn delivermsg) + `:enum DeliverResult` | 保留 | §4.3 |
+| `delivermsg` 两段交付 + 两次失败策略 | [`fn delivermsg`](os/kernel/src/ipc.rs:fn delivermsg) + `:enum DeliverResult` | 差异（失败策略三处不同，见差异 9） | §4.3 |
 | `BuildNotifyMessage` + `NOTIFY_MESSAGE` 0x1000 | [`impl IpcEngine::build_notify_message`](os/kernel/src/ipc.rs:impl IpcEngine::build_notify_message) + `:const NOTIFY_MESSAGE` | 保留 | §4.3 |
 | `IPCNAME` 名字表 | **无对位**（如实披露，§4.4） | 淘汰（现码无对位） | §4.4 |
 | KERNINFO 查询臂 | [`fn dispatch_ipc`](os/kernel/src/syscall.rs:fn dispatch_ipc) 的 KERNINFO 分支 + [`kerninfo.rs`](os/kernel/src/kerninfo.rs) | 保留（载体寄存器 i386 bx → x86-64 R10） | §4.4 |
@@ -1747,6 +1747,8 @@ C 的 IPC 面逐项去向（档位：保留=语义与形状同迁；改型=语�
 6. **receive 侧死锁预检未接（差异登记）**。C 的 `mini_receive` 有 `deadlock(RECEIVE, ...)` 预检（`proc.c:1102`），本端 `receive` 未移植——生产路径唯一调用在 `send`（对位 `proc.c:930-932`）。后果：互收环在生产路径静默停车（§2.8 的对应物）。**登记 SRC-17，是否补齐由源码 workflow 裁决。**
 
 7. **receive 第三级的快路径与拷贝/过滤次序**。C 的第三级只把消息沉降进 `p_delivermsg` + 置 `MF_DELIVERMSG`，拷贝一律由循环拍的 `delivermsg` 做；Rust 在接收者自己的陷入里**先试同步拷给用户缓冲**（失败才退回沉降，§4.1）——交付协议少了一轮，`MF_DELIVERMSG` 不变式的成立面随之收窄（由 §5.1 的 `test_receive_caller_q_drain_copies_to_user_buffer_not_deposit` 钉住）。另：本端 Path A 的"先拷后滤"（拷贝在 `can_receive` 之前）与 C 的 `WILLRECEIVE` 内含 `CANRECEIVE`（先滤后拷）次序相反——被过滤发送者在坏指针下的错误码优先级因此与 C 不同。
+
+9. **delivermsg 三次失败策略差异（如实登记）**。相对 C（`minix3/minix/kernel/proc.c` 的 delivermsg 段）：① 清位面——C 第二次失败只 `printf` + `cause_sig`，不清 `MF_DELIVERMSG`/`MF_MSGFAILED`，本端连败清两位（`os/kernel/src/ipc.rs` 的 delivermsg 段）；② 分类面——本端 `DeliverResult::OutOfBounds` 直接报 `Segfault`，C 不分类；③ 路由面——SIGSEGV 由调用方路由挂起，C 在 delivermsg 内 `cause_sig`。三处差异的证据与语义见 §2.7 的两次失败策略与 §4.3 的引文。**登记差异 9**（行为差异，不并入「保留」）。
 
 8. **notify 直投的过滤判定缺失（如实登记）**。C 的直投门 `WILLRECEIVE` 内含 `CANRECEIVE`（被过滤来源的通知落 `s_notify_pending` 位图）；本端 `mini_notify_core` 的直投条件只查 `is_willing_to_receive`（不含过滤）+ `!REPLY_PEND`——**被过滤来源的通知会被直投**。消费侧（receive 第一级读位图）另有过滤（D-16 测试钉住）；直投侧的过滤缺失如实登记 **SRC-20**（是否补齐待源码侧裁决）。
 第 4 章逐函数落地，每个实现回指本章的对应决策。
@@ -2222,7 +2224,7 @@ pub fn delivermsg(proc: &mut crate::proc::KProcess, user_copy: &dyn UserCopy) ->
 
 （区间复算：`sed -n '742,789p' os/kernel/src/ipc.rs | wc -l` = 48。锚点：`ipc.rs` 的 [`fn delivermsg`](os/kernel/src/ipc.rs:fn delivermsg)。块内注释含仓库内部阶段编号，按原文引用。）
 
-两次失败策略与 §2.7 对位，**三处差异要记**（清位面：C 第二次失败只 printf+`cause_sig`、不清 `MF_DELIVERMSG`/`MF_MSGFAILED`，本端清两位；分类面：本端 `OutOfBounds` 直接 Segfault，C 不分类；路由面：SIGSEGV 由调用方路由，C 在 delivermsg 内 `cause_sig`——均入 §3.5 差异 7 的记录面）：首败置 `MF_MSGFAILED` 并把 `DeliverResult::PageFault` 交给调用方路由挂起；连败清位并报 `Segfault`；越界直接报 `Segfault`。成功路径清两个标志、按 `MF_CONTEXT_SET` 门控写返回码——注释里那句「被通知唤醒的接收者若不写 OK 会带着陷入残值恢复」对应 §2.7 成功段同一行 C 代码（`rp->p_reg.retreg = OK`）。引擎侧包装 `ipc.rs` 的 [`fn deliver_message`](os/kernel/src/ipc.rs:fn deliver_message) 委托同一个自由函数，循环拍（[10-switch-to-user.md](10-switch-to-user.md) §4.1 的 misc flags 消费点）与分派层共用一条交付路径。
+两次失败策略与 §2.7 对位，**三处差异要记**（清位面：C 第二次失败只 printf+`cause_sig`、不清 `MF_DELIVERMSG`/`MF_MSGFAILED`，本端清两位；分类面：本端 `OutOfBounds` 直接 Segfault，C 不分类；路由面：SIGSEGV 由调用方路由，C 在 delivermsg 内 `cause_sig`——均入 §3.5 差异 9 的记录面）：首败置 `MF_MSGFAILED` 并把 `DeliverResult::PageFault` 交给调用方路由挂起；连败清位并报 `Segfault`；越界直接报 `Segfault`。成功路径清两个标志、按 `MF_CONTEXT_SET` 门控写返回码——注释里那句「被通知唤醒的接收者若不写 OK 会带着陷入残值恢复」对应 §2.7 成功段同一行 C 代码（`rp->p_reg.retreg = OK`）。引擎侧包装 `ipc.rs` 的 [`fn deliver_message`](os/kernel/src/ipc.rs:fn deliver_message) 委托同一个自由函数，循环拍（[10-switch-to-user.md](10-switch-to-user.md) §4.1 的 misc flags 消费点）与分派层共用一条交付路径。
 
 ### 4.4 KERNINFO 臂与 IPCNAME 的 Rust 对位（→§2.1/§2.7）
 
@@ -2329,7 +2331,7 @@ IPCNAME 的 Rust 对位，如实披露：**没有**。检索范围内（`os/` �
 
 ### 5.1 清单与读数（→Ch4）
 
-ipc.rs 的测试模块（[`ipc.rs`](os/kernel/src/ipc.rs) 内的 tests 模块）按机制分组，60 个测试函数的分布如下（口径：宿主 mock 形态全套件一次运行的输出计数，`grep -c 'test ipc::tests' ` 于测试输出 = 60；**分组表按机制列代表项、非穷举**——每组完整成员以组前缀 grep 复核，行加总小于 60 的差额在未列名的同前缀成员里）：
+ipc.rs 的测试模块（[`ipc.rs`](os/kernel/src/ipc.rs) 内的 tests 模块）按机制分组，60 个测试函数的分布如下（口径：宿主 mock 形态全套件一次运行的输出计数，`grep -c 'test ipc::tests' ` 于测试输出 = 60；**分组表按机制列代表项、非穷举**——每组完整成员以组前缀 grep 复核；表内逐行合计 56，差额 4 个为 3 个异名测试（`test_send_to_blocked_receiver_writes_ok_return_code`/`test_deliver_result_variants`/`test_kernel_user_copy_stub`）与 1 个挂 `do_ipc` 前缀的 receive 语义测试（`test_do_ipc_receive_prologue_clears_reply_pend_and_status`，表内已注））：
 
 | 分组 | 测试名（节选，全组可按前缀 grep） | 覆盖 |
 |---|---|---|
@@ -2352,7 +2354,7 @@ ipc.rs 的测试模块（[`ipc.rs`](os/kernel/src/ipc.rs) 内的 tests 模块）
 cd os && cargo test -p minix-kernel --features mock
 ```
 
-读数（全套件实跑，本轮复核）：单元测试 **832** passed / 0 failed / 8 ignored（12 篇生成时点的 831 已过期——其后源码新增 1 条测试；13 篇轮与本轮两次实跑均为 832）；集成测试（[`boot_integration.rs`](os/kernel/tests/boot_integration.rs)）3 passed / 0 failed / 3 ignored；doc-test 1 ignored。运行陷阱如实披露：boot_integration 里 3 个 ignored 全部因宿主 x86_64 的诊断输出走真实 COM1 端口触发 SIGSEGV——这三项的判定逻辑只在 QEMU 下生效，宿主读数里它们不构成覆盖；单元测试的 8 个 ignored 是其它模块的既定豁免，与本篇无关。
+读数（全套件实跑，以现跑为准）：单元测试 **866** passed / 0 failed / 8 ignored；集成测试（[`boot_integration.rs`](os/kernel/tests/boot_integration.rs)）3 passed / 0 failed / 3 ignored；doc-test 1 ignored。运行陷阱如实披露：boot_integration 里 3 个 ignored 全部因宿主 x86_64 的诊断输出走真实 COM1 端口触发 SIGSEGV——这三项的判定逻辑只在 QEMU 下生效，宿主读数里它们不构成覆盖；单元测试的 8 个 ignored 是其它模块的既定豁免，与本篇无关。
 
 ### 5.2 机制 → 需要证明什么（反转核对表）
 
@@ -2383,7 +2385,7 @@ cd os && cargo test -p minix-kernel --features mock
 ```rust
     #[test]
     fn test_deadlock_mixed_chain_cycle() {
-        // P0 FIX-3 regression test: mixed-chain deadlock.
+        // P0 fix regression test: mixed-chain deadlock.
         // A send→B, B receive←C, C send→A.
         let mut a = make_test_proc(0, Endpoint(1));
         let mut b = make_test_proc(1, Endpoint(2));
@@ -2407,7 +2409,7 @@ cd os && cargo test -p minix-kernel --features mock
     }
 ```
 
-（区间复算：`sed -n '3225,3248p' os/kernel/src/ipc.rs | wc -l` = 24。锚点：`ipc.rs` 的 [`fn test_deadlock_mixed_chain_cycle`](os/kernel/src/ipc.rs:fn test_deadlock_mixed_chain_cycle)（宏派生项，测试模块内）。）
+（区间复算：`sed -n '3434,3457p' os/kernel/src/ipc.rs | wc -l` = 24。锚点：`ipc.rs` 的 [`fn test_deadlock_mixed_chain_cycle`](os/kernel/src/ipc.rs:fn test_deadlock_mixed_chain_cycle)（宏派生项，测试模块内）。）
 
 测试构造 A→B（发送方向待停）、B 收 C、C 发 A 的混合环，断言 `detect_deadlock` 能识别。它的变红条件是一段反推（写进历史）：链走查若把「阻塞在谁身上」固定成单一字段（发送者读 `p_sendto_e`、接收者读 `p_getfrom_e` 的静态二选一），B 这个接收节点会把链走断（B 没在发送，字段里没有有效指向），环漏判、测试红。现行实现经 `blocked_on` 按 RTS 位动态选字段，测试绿——这条对位在 §4.2 的逐段对里已指出（`P_BLOCKEDON` 宏的先 SENDING 后 RECEIVING 次序）。
 
@@ -2451,7 +2453,7 @@ cd os && cargo test -p minix-kernel --features mock
     }
 ```
 
-（区间复算：`sed -n '3033,3067p' os/kernel/src/ipc.rs | wc -l` = 35。锚点：`ipc.rs` 的 [`fn test_caller_q_push_find_remove_fifo`](os/kernel/src/ipc.rs:fn test_caller_q_push_find_remove_fifo)（宏派生项）。）
+（区间复算：`sed -n '3236,3269p' os/kernel/src/ipc.rs | wc -l` = 34。锚点：`ipc.rs` 的 [`fn test_caller_q_push_find_remove_fifo`](os/kernel/src/ipc.rs:fn test_caller_q_push_find_remove_fifo)（宏派生项）。）
 
 测试走完一次完整的入队-命中-摘链：两个发送者进队后断言头尾两个指针与中间链接字段的每一个值；摘掉队中成员后断言前驱链接与头尾指针都修正到位；摘掉最后成员后断言队空；对非成员摘链断言返回 false。它的变红条件也是一段反推（摘链的前驱修正）：`caller_q_remove` 若只把被摘者的链接接走而忘了改前驱的 `send_q_link`，队列从被摘点断成两截，队尾之后的发送者从此不可达——测试在「Remove the middle sender」一步的红就是这处缺陷的形状。
 
@@ -2518,7 +2520,9 @@ grep -n 'define NR_SYS_PROCS' minix3/minix/include/minix/config.h; grep -n '_NR_
 grep -n 'define NR_TASKS' minix3/minix/include/minix/com.h; grep -n '_NR_PROCS' minix3/minix/include/minix/sys_config.h | head -1
 ```
 
-预期关键行：`com.h:90`（`NOTIFY_MESSAGE 0x1000`）、`config.h:32` + `sys_config.h:9`（`NR_SYS_PROCS = 64`，通知与异步两张位图的宽）、`com.h:56` + `sys_config.h:8`（`NR_TASKS = 5`、`_NR_PROCS = 256`，SENDA 尺寸上限 16×261=4176 的两个因子）。
+预期关键行：`com.h:90`（`NOTIFY_MESSAGE 0x1000`）、`config.h:32` + `sys_config.h:9`（`NR_SYS_PROCS = 64`，通知与异步两张位图的宽）、`com.h:56` + `sys_config.h:8`（`NR_TASKS = 5`、`_NR_PROCS = 256`，相加得 261；再乘 16 得 SENDA 尺寸上限 16×261=4176）。
+
+因子 16 的定位：`grep -n '16\*(NR_TASKS + NR_PROCS)' minix3/minix/kernel/proc.c` 预期关键行 `proc.c:681`（do_ipc 的 SENDA 尺寸检查；旁注 :676-678 注释）与 `proc.c:1233`（try_deliver_senda 的复查）——16 是 C 代码自称的 arbitrary choice 内联字面量、不是具名常量（`ipcconst.h:13` 的 `SENDA 16` 是 trap 号，同数不同义，不可作锚点）。
 
 Rust 侧锚点定位（§3/§4 全部机制函数与类型）：
 

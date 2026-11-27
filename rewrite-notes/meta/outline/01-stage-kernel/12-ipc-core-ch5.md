@@ -31,7 +31,7 @@ IPC 的正确性集中体现为死锁检测与零堆队列；本章把每条「�
 
 - 讲什么：混合链死锁与零堆 FIFO 的具名测试。
 - 学会什么：能由测试反推不变量。
-- 代码锚点：`os/kernel/src/ipc.rs:enum IpcOutcome`
+- 代码锚点：`os/kernel/src/ipc.rs:test_deadlock_mixed_chain_cycle`（混合链死锁）与 `os/kernel/src/ipc.rs:test_caller_q_push_find_remove_fifo`（零堆侵入式 FIFO）
 - 教学要点：先讲不变量再讲测试。
 
 ### 5.4 测试边界与诚实披露
