@@ -2540,7 +2540,7 @@ def me_report_checks(text: str, verdict: str) -> list[str]:
     if body_chars < 600:
         errs.append(f"正文 {body_chars} 字符 < 600（疑似只写头，A3）")
     section_hits = sum(1 for ln in body
-                       if re.search(r"(?:Ch\d+\.\d+|§\d+\.\d+|me\.md:\d+|判决\s*\d+)", ln))
+                       if re.search(r"(?:Ch\d+\.\d+|§\d+(?:\.\d+)?|me\.md:\d+|判决\s*\d+)", ln))
     if section_hits < 3:
         errs.append(f"带节号/条款/判决编号的正文行 {section_hits} < 3（无实质审查，A3）")
     # 签后改判：正文出现与首行不同的结论性判词
