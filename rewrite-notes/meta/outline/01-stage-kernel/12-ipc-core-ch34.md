@@ -68,12 +68,12 @@ C 的六原语在 Rust 侧被重组成零堆侵入式 FIFO、结构化死锁返�
 
 - 讲什么：通知与延迟拷贝的落点。
 - 学会什么：能定位某原语的实现。
-- 代码锚点：`os/kernel/src/ipc.rs:enum IpcOutcome`
+- 代码锚点：`os/kernel/src/ipc.rs:struct KernelUserCopy`
 - 教学要点：与 §2.5/§2.7 对位。
 
 ### 4.4 KERNINFO 臂与 IPCNAME
 
 - 讲什么：特殊臂与名字表的 Rust 对位。
 - 学会什么：能说明特殊臂为何单列。
-- 代码锚点：`os/kernel/src/ipc.rs:impl IpcEngine::send`
+- 代码锚点：`os/kernel/src/ipc.rs:impl IpcEngine::do_ipc`
 - 教学要点：与 §2.1/§2.7 对位。
