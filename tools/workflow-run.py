@@ -1555,12 +1555,29 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
 
 
 def cmd_author_read_eligibility(args) -> int:
+    """终态资格查询。作者亲签用 --author-token；me-agent 代查用 --delegated（只读）。"""
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
-    if not author_sign_ok(getattr(args, "author_sign", "")):
-        print("⛔ author-read-eligibility 的 --author-sign 与 git 作者不符", file=sys.stderr)
+    author_token = (getattr(args, "author_token", "") or "").strip()
+    delegated = bool(getattr(args, "delegated", False))
+    if not author_token and not delegated:
+        print("⛔ author-read-eligibility 需要 --author-token（作者）或 --delegated（只读自查）",
+              file=sys.stderr)
+        return 2
+    if author_token and not author_token_ok(author_token, f"{doc_id}|eligibility"):
+        print("⛔ --author-token 校验失败", file=sys.stderr)
         return 2
     errs = author_read_blockers(db, doc_id)
+    # C2：历史逃逸事件是硬阻断（skip-audit 的任何非零告警都不许进终态）。
+    alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
+                            "--db", str(db), "--json"],
+                           cwd=ROOT, capture_output=True, text=True)
+    if alarm.returncode != 0:
+        try:
+            n = json.loads(alarm.stdout).get("total_alarms", "?")
+        except Exception:
+            n = "?"
+        errs = errs + [f"skip-audit 告警 {n} 项（历史逃逸事件未清零，见 tools/skip-audit.py）"]
     if errs:
         print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
         # D-R1 ②：删 errs[:40] 截断——分类计数完整，明细设上限防 O(n) 输出爆炸。

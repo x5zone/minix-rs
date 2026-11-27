@@ -100,6 +100,14 @@ PY
   return 0
 }
 
+# C2：历史逃逸事件的报警消费者。skip-audit 有任一非零告警即拒绝出版。
+# 这是把「账本记了 176 次跳过却无人读」变成会阻断的门的那一步。
+echo "=== skip-audit（历史逃逸事件）"
+if ! python3 tools/skip-audit.py --db "$DB"; then
+  echo "⛔ skip-audit 告警未清零：拒绝出版（明细见上）" >&2
+  rc=1
+fi
+
 if [ "${#CODE[@]}" -gt 0 ]; then
   echo "=== publish code: ${CODE[*]}"
   if python3 tools/code-publication-check.py --gate "${CODE[@]}"; then
