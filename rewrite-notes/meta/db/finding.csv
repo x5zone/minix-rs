@@ -184,4 +184,8 @@ D01-NEWTRUST-SCOPE-1,01-stage-kernel/01-boot-shim-bootstrap,1,P2,scope-check,rew
 D01-NEWTRUST-FACT-1,01-stage-kernel/01-boot-shim-bootstrap,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 新信任模型重跑：anchor-zero 5 节/锚点 2/失败 0；scope↔fact 对账 0 失败,closed,,,
 D01-NEWTRUST-OUTLINE-1,01-stage-kernel/01-boot-shim-bootstrap,3,P2,outline-contract,rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md,[delegated-by-me-agent] 三视角真派发发现4条编辑级SHOULD；me判PROCEED；无P0,closed,,,
 D01-NEWTRUST-BODY-1,01-stage-kernel/01-boot-shim-bootstrap,4,P2,,,[delegated-by-me-agent] 契约偏离已修：reopen step4 补写 §2 的 cstart 主线,closed,,,
-D01-NEWTRUST-BODY-R4,01-stage-kernel/01-boot-shim-bootstrap,4,P2,design-review,rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 契约偏离已修：§2.4 补写 cstart 主线；六视角 HARD=0，me 按新 ARCH 定义 PROCEED,closed,"","",""
+D01-NEWTRUST-BODY-R4,01-stage-kernel/01-boot-shim-bootstrap,4,P2,design-review,rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 契约偏离已修：§2.4 补写 cstart 主线；六视角 HARD=0，me 按新 ARCH 定义 PROCEED,closed,,,
+D01-S5-CODE-EXISTS,01-stage-kernel/01-boot-shim-bootstrap,5,P2,code-step,os/boot-shim/src/loader.rs,[delegated-by-me-agent] 代码在更早已完备：cargo test -p boot-shim --lib → 136 passed；cargo clippy rc=0；本步无新增变更，理由见 checklist,closed,,,
+D01-S6-CONVERGED,01-stage-kernel/01-boot-shim-bootstrap,6,P2,code-step,os/kernel/src/lib.rs,[delegated-by-me-agent] CE/pattern/ratchet/cargo test/clippy 五门真跑全 rc=0；代码复用既有实现，last_commit 已声明,closed,,,
+D01-S6-DR-PROCEED,01-stage-kernel/01-boot-shim-bootstrap,6,P2,design-review,os/kernel/src/lib.rs,[delegated-by-me-agent] design-review SOUND 8/8；五门 rc=0；me PROCEED,closed,,,
+D01-S6-SAFETY-FIX,01-stage-kernel/01-boot-shim-bootstrap,6,P2,code-quality,os/kernel/src/lib.rs,[delegated-by-me-agent] 补两处具体 SAFETY 注释，safety_missing 50→48，棘轮 PASS,closed,"","",""

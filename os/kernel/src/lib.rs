@@ -458,6 +458,8 @@ fn prepare_kernel_image_v1(
     // with IF=1; `paging.enable` switches CR3 before the image trampoline's
     // own `cli` would run, so close the window here, on the shim side.
     #[cfg(target_arch = "x86_64")]
+    // SAFETY: `cli` only clears the interrupt flag; it touches no memory and
+    // the boot path is single-CPU at this point, so no BKL holder is affected.
     unsafe {
         core::arch::asm!("cli", options(nomem, nostack));
     }
@@ -514,6 +516,9 @@ fn prepare_kernel_image_v1(
     // the U-Boot shim leg); the root just enabled maps
     // that physical range identity and writable, and this function owns the
     // patch phase (the shim is the only other party and never writes again).
+    // SAFETY: arena_pa was validated by the bootstrap root as a physical
+    // window of ARENA_CAP bytes owned by this kernel image; the BKL is held
+    // and no other CPU can observe the arena during boot.
     let arena = unsafe { core::slice::from_raw_parts_mut(arena_pa as *mut u8, ARENA_CAP) };
     patch_runtime_fields_in(
         arena,
