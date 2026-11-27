@@ -191,6 +191,28 @@ def cmd_init(db: Path, force: bool) -> int:
     return 0
 
 
+def _finding_shape_errors(row: dict) -> list[str]:
+    """B5：finding 的 doc_id/step 必须能被阻断逻辑消费。
+
+    存量 53 条 open 全写成 `01-stage-kernel/01-stage-kernel` 这类占位值，
+    阻断逻辑按 `f.doc_id == doc_id` 过滤 → 0 条生效。写入路径就要拦住，
+    否则任何绕过 workflow-run 的直接 append 都会重新制造「看不见的 finding」。
+    """
+    errs: list[str] = []
+    doc_id = str(row.get("doc_id", "") or "")
+    parts = doc_id.split("/")
+    if len(parts) < 2 or not parts[0] or not parts[1] or parts[0] == parts[1]:
+        errs.append(f"finding.doc_id={doc_id!r} 形如占位值（真实形态如 "
+                    f"'01-stage-kernel/01-boot-shim-bootstrap'）")
+    step = str(row.get("step", "") or "").strip()
+    if not step:
+        errs.append("finding.step 不能为空")
+    elif step not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+                      "13", "14", "post-14"}:
+        errs.append(f"finding.step={step!r} 非法（须 1..14 或 post-14）")
+    return errs
+
+
 def cmd_append(db: Path, table: str, raw: str) -> int:
     try:
         row = json.loads(raw)
@@ -198,6 +220,12 @@ def cmd_append(db: Path, table: str, raw: str) -> int:
         sys.exit(f"workflow-ledger: --row 不是合法 JSON：{e}")
     if not isinstance(row, dict):
         sys.exit("workflow-ledger: --row 必须是 JSON 对象")
+    if table == "finding":
+        errs = _finding_shape_errors(row)
+        if errs:
+            for e in errs:
+                print(f"ledger: ⛔ {e}", file=sys.stderr)
+            return 2
     n = append_rows(db, table, [row])
     print(f"append OK {table} +{n}")
     return 0
@@ -679,6 +707,17 @@ def self_test() -> int:
         rows = p.read_text(encoding="utf-8").splitlines()
         p.write_text("\n".join([rows[0]]) + "\n", encoding="utf-8")
         assert cmd_check(db) == 0
+        # B5：占位 doc_id / 空 step 的 finding 必须被 append 拒绝
+        assert _finding_shape_errors({"doc_id": "01-stage-kernel/01-stage-kernel",
+                                      "step": "1"}), "占位 doc_id 未被判红"
+        assert _finding_shape_errors({"doc_id": "fixture-01", "step": ""}), "空 step 未被判红"
+        assert not _finding_shape_errors({
+            "doc_id": "01-stage-kernel/01-boot-shim-bootstrap", "step": "4"})
+        bad = json.dumps({"finding_id": "F-BAD", "doc_id": "x/x", "step": "4",
+                          "severity": "P2", "rule": "r", "location": "",
+                          "evidence": "", "status": "open", "decision_id": "",
+                          "defer_until": "", "defer_consequence": ""})
+        assert cmd_append(db, "finding", bad) == 2, "占位 doc_id 的 append 未被拒绝"
     print("SELF-TEST OK workflow-ledger")
     return 0
 

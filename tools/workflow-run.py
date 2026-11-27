@@ -79,6 +79,8 @@ MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
 PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
 # step14 接缝审查：只查衔接、不逐行重审冻结章，套章级探针/节号发现会违反 SEAM-ONLY。
 SEAM_ONLY_STEPS = {14}
+# B4：空断言集的 sha（sha256 of ""）。空集恒等于空集，不能作为「纯润色」的依据。
+EMPTY_ASSERTION_SHA = hashlib.sha256(b"").hexdigest()
 # 自测专用依赖注入开关。只在本进程的 Namespace 上存在，CLI 无法传入
 # （argparse 未声明该参数，命令行给 --_selftest-gate-stub 会报 unrecognized）。
 # 生产路径 gates 无条件真跑；这份开关只为 self-test 夹具提供确定性。
@@ -1357,6 +1359,16 @@ def cmd_complete(args) -> int:
                              cwd=ROOT, capture_output=True, text=True)
         if res.returncode == 0:
             asha = res.stdout.strip()
+    # B4：空断言集（纯叙述文本）不能作为失效传播的依据，登记即拒绝。
+    # 否则「整篇换掉 scope」仍会判 POLISH-ONLY（21 行存量即此）。
+    # step 6 的产物是 code-freeze.json（机器清单，本就不含叙述性断言）；
+    # 空断言集判红只适用于文本产物。
+    if (artifact and artifact.is_file() and asha == EMPTY_ASSERTION_SHA
+            and step not in CODE_STEPS):
+        print(f"⛔ 产物断言集合为空（{EMPTY_ASSERTION_SHA[:12]}…）：该产物没有任何可核对的"
+              f"锚点/数字/结论词，无法支持后续失效传播。请补锚点后重试（B4）",
+              file=sys.stderr)
+        return 1
     # 启用派发出处门的语义步先落 provisional-frozen：机械门+me 预审已过，
     # 但 me.md:17 要求作者追认后才算冻结；未追认不得进入下游（下游只认 frozen）。
     final_status = ("stopped" if args.new_info_hit == "no"
@@ -1463,7 +1475,13 @@ def cmd_invalidate(args) -> int:
             if p.is_file():
                 cur = subprocess.run([sys.executable, str(ASSERTION), "--sha", str(p)],
                                      cwd=ROOT, capture_output=True, text=True)
-                if cur.returncode == 0 and cur.stdout.strip() == row["assertion_set_sha"]:
+                cur_asha = cur.stdout.strip() if cur.returncode == 0 else ""
+                # B4：空断言集不可作为 POLISH-ONLY 依据。
+                # 空集与空集恒等，导致「整篇换掉 scope」也判纯润色（21 行存量即此）。
+                if cur_asha == EMPTY_ASSERTION_SHA:
+                    print(f"⛔ 断言集合为空（{EMPTY_ASSERTION_SHA[:12]}…）：无法判定是否纯润色，"
+                          f"按实质变更处理（B4）", file=sys.stderr)
+                elif cur_asha and cur_asha == row["assertion_set_sha"]:
                     print(f"POLISH-ONLY {doc_id} step {args.step}: 断言集合未变，不失效")
                     return 0
         result = affected(db, None, doc_id, args.step)
@@ -1552,11 +1570,35 @@ def cmd_link_code(args) -> int:
     return 0
 
 
+def finding_schema_errors(db: Path, doc_id: str, step: str) -> list[str]:
+    """B5：finding 的 doc_id/step 必须能被阻断逻辑消费。
+
+    存量 53 条 open 全部写成 `01-stage-kernel/01-stage-kernel` 这类占位值，
+    而阻断逻辑按 `f.doc_id == doc_id` 过滤 → 0 条生效。写入时就该拦住。
+    """
+    errs: list[str] = []
+    known = {r.get("doc_id", "") for r in table_rows(db, "doc_step")}
+    if doc_id not in known:
+        errs.append(f"B5：doc_id={doc_id!r} 不是任何真实 doc（阻断逻辑永远看不到这条）")
+    s = str(step or "").strip()
+    if not s:
+        errs.append("B5：finding.step 不能为空（零欠账检查按 (doc_id, step) 过滤）")
+    elif s not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+                   "13", "14", "post-14"}:
+        errs.append(f"B5：finding.step={s!r} 非法（须 1..14 或 post-14）")
+    return errs
+
+
 def cmd_finding(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     if not args.id:
         print("⛔ finding 需要 --id", file=sys.stderr)
+        return 2
+    errs = finding_schema_errors(db, doc_id, str(args.step or ""))
+    if errs:
+        for e in errs:
+            print(f"⛔ {e}", file=sys.stderr)
         return 2
     existing = [r for r in table_rows(db, "finding") if r.get("finding_id") == args.id]
     row = {
@@ -2619,9 +2661,9 @@ def self_test() -> int:
         scope_ok = root / "scope-ok.md"
         scope_ok.write_text(
             "# scope\n\n"
-            "- **本篇主线**：从引导器交接到内核初始化。\n"
+            "- **本篇主线**：从引导器交接到内核初始化（`minix3/minix/kernel/main.c:cstart`）。\n"
             "- **rerank 来源**：`rewrite-notes/12-stage-input/doc_rerank_HY4.md`\n"
-            "- **纳入范围**：Ch1 与 Ch2。\n"
+            "- **纳入范围**：Ch1 与 Ch2；至少 3 个入口。\n"
             "- **排除范围**：不写调度与 IPC。\n"
             "- **越界检查**：不把 Ch3 设计取舍拉进来。\n",
             encoding="utf-8")
@@ -2795,9 +2837,9 @@ def self_test() -> int:
         cli_scope = root / "cli-scope.md"
         cli_scope.write_text(
             "# scope\n\n"
-            "- **本篇主线**：从引导器交接到内核初始化。\n"
+            "- **本篇主线**：从引导器交接到内核初始化（`minix3/minix/kernel/main.c:cstart`）。\n"
             "- **rerank 来源**：`rewrite-notes/12-stage-input/doc_rerank_HY4.md`\n"
-            "- **纳入范围**：Ch1 与 Ch2。\n"
+            "- **纳入范围**：Ch1 与 Ch2；至少 3 个入口。\n"
             "- **排除范围**：不写调度与 IPC。\n"
             "- **越界检查**：不把 Ch3 设计取舍拉进来。\n",
             encoding="utf-8")
