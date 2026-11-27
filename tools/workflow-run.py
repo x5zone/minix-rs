@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -202,39 +203,40 @@ SEAM_ANCHOR_RE = re.compile(
     r"|[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
 
 
+# F1-A：自测豁免只在 self_test() 进程内由本模块显式设置，绝不读环境变量。
+# 任何 CLI 调用者（即使带 WORKFLOW_SELF_TEST=1）都无法打开它。
+_AUTH_SELFTEST = False
+_SELFTEST = False
+
+
 def author_sign_ok(sign: str) -> bool:
-    """【已降级，A2/A4】git config 字符串不再是「作者授权证明」。
+    """【已降级 A2/F1】git config 字符串不是授权证明。
 
-    保留此函数只为兼容既有调用点的入参形状；其返回值**不得**再被当作
-    「作者本人裁决」的证据。作者亲签必须走 author_token_ok()（仓库外令牌），
-    代签走 delegated 通道（delegated-by-me-agent）。
-
-    唯一例外：self-test 进程内的夹具豁免（不进入生产判定）。
+    生产路径恒 False；只有 self_test() 在进程内把 _AUTH_SELFTEST 置真时才放行。
     """
-    return bool(sign.strip()) and os.environ.get("WORKFLOW_SELF_TEST") == "1"
+    return bool(sign.strip()) and _AUTH_SELFTEST
 
 
 AUTHOR_TOKEN_ENV = "WORKFLOW_AUTHOR_TOKEN"
 AUTHOR_TOKEN_FILE = Path.home() / ".minix-author-token"
 
 
+def _derived_author_token(secret: str, digest_src: str) -> str:
+    """令牌与本次操作摘要绑定：同一秘密对不同 doc/unit/step 产生不同令牌。"""
+    return hashlib.sha256((secret + "|" + digest_src).encode("utf-8")).hexdigest()
+
+
 def author_token_ok(token: str, digest_src: str) -> bool:
-    """A4：作者亲签的带外证明。
+    """F1-A：作者亲签。消除 WORKFLOW_SELF_TEST 环境变量旁路。
 
-    作者在自己终端创建 ~/.minix-author-token（内容任意随机串），
-    每次亲签把它作为 --author-token 传入；令牌内容与本次操作摘要
-    （digest_src：doc_id/step/unit/产物 sha）绑定，AI 即使读到令牌文件
-    也无法在没有作者在场的情况下复现「作者亲自输入」这一动作——
-    因为令牌文件与操作摘要都要同时在场，且登记时写 ratified-by-author。
-
-    校验：
-      1) 令牌文件存在且非空；
-      2) 传入令牌的 sha256 == 文件内容的 sha256；
-      3) 环境变量 WORKFLOW_AUTHOR_TOKEN 若存在也必须一致（防误传）。
+    作者用 `workflow-run init-author-token`（须交互终端）创建 0600 秘密文件；
+    每次亲签由 `workflow-run author-token --digest-src ...` 派生一次性令牌。
+    诚实声明：同一 OS 账户下能读该文件的调用者仍可派生令牌——本门提高伪造
+    成本并提供可审计摘要绑定，但不构成密码学隔离。
     """
     if not token.strip():
         return False
-    if os.environ.get("WORKFLOW_SELF_TEST") == "1":
+    if _AUTH_SELFTEST:
         return bool(token.strip())
     if not AUTHOR_TOKEN_FILE.is_file():
         return False
@@ -244,11 +246,11 @@ def author_token_ok(token: str, digest_src: str) -> bool:
         return False
     if not secret:
         return False
-    if hashlib.sha256(token.strip().encode()).hexdigest() != \
-            hashlib.sha256(secret.encode()).hexdigest():
+    expected = _derived_author_token(secret, digest_src)
+    if not hmac.compare_digest(token.strip(), expected):
         return False
     env = os.environ.get(AUTHOR_TOKEN_ENV, "").strip()
-    if env and env != token.strip():
+    if env and not hmac.compare_digest(env, expected):
         return False
     return True
 
@@ -258,8 +260,7 @@ def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
     if artifact is None or not artifact.is_file():
         return None
     ap = artifact.resolve()
-    if (ROOT not in ap.parents and ap != ROOT
-            and os.environ.get("WORKFLOW_SELF_TEST") != "1"):
+    if ROOT not in ap.parents and ap != ROOT and not _SELFTEST:
         return None
     ablob = artifact.read_text(encoding="utf-8", errors="replace")
     for raw, _sym in ce_path_refs(ablob):
@@ -438,26 +439,35 @@ def table_rows(db: Path, table: str) -> list[dict[str, str]]:
     return rows
 
 
-def ledger_update(db: Path, table: str, where: dict, sets: dict) -> int:
-    """经 workflow-run 推进账本状态。
+# F1-B：内部写账本改为进程内调用 workflow-ledger 的 apply_*，
+# 不再通过 env 变量跨越 CLI（env 可被任何调用者设置，不是安全边界）。
+_LEDGER_MOD = None
 
-    R2：ledger 对受保护字段（status/sha/frozen_at/...）默认拒写，
-    只有带 WORKFLOW_LEDGER_INTERNAL=1 的内部调用才放行——这一层保证
-    「任何人绕开 workflow-run 直接改 CSV」这件事至少不被工具协助。
-    （直接编辑 CSV 文件仍可能，但那已不是工具能力，由 skip-audit/哈希链暴露。）
-    """
-    cmd = [sys.executable, str(LEDGER), "--db", str(db), "update", "--table", table,
-           "--where", json.dumps(where, ensure_ascii=False),
-           "--set", json.dumps(sets, ensure_ascii=False)]
-    env = dict(os.environ)
-    env["WORKFLOW_LEDGER_INTERNAL"] = "1"
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True, env=env).returncode
+
+def _ledger_module():
+    global _LEDGER_MOD
+    if _LEDGER_MOD is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_wf_ledger", LEDGER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LEDGER_MOD = mod
+    return _LEDGER_MOD
+
+
+def ledger_update(db: Path, table: str, where: dict, sets: dict) -> int:
+    """经 workflow-run 推进账本状态（内部通道，先跑门后调用）。"""
+    rc, msg = _ledger_module().apply_update(db, table, where, sets, internal=True)
+    if rc:
+        print(f"ledger: {msg}", file=sys.stderr)
+    return rc
 
 
 def ledger_append(db: Path, table: str, row: dict) -> int:
-    cmd = [sys.executable, str(LEDGER), "--db", str(db), "append", "--table", table,
-           "--row", json.dumps(row, ensure_ascii=False)]
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode
+    rc, msg = _ledger_module().apply_append(db, table, row, internal=True)
+    if rc:
+        print(f"ledger: {msg}", file=sys.stderr)
+    return rc
 
 
 def ledger_check(db: Path) -> int:
@@ -536,6 +546,16 @@ def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
     ledger_append(db, "review_event", row)
 
 
+_UNSAFE_EVIDENCE = re.compile(
+    r"(python3?\s+-c\b|;\s*true\b|\|\|\s*true\b|&&\s*true\b|"
+    r"`|\$\(|\$\?|;\s*exit\s+0\b)")
+
+
+def unsafe_evidence_command(cmd: str) -> bool:
+    """F2-C：证据命令不得含惰性/吞错构造（python -c、`; true`、`|| true` 等）。"""
+    return bool(_UNSAFE_EVIDENCE.search(cmd))
+
+
 def run_evidence_logged(evidences: list[str], cwd: Path, log_path: Path,
                         timeout: int = 120, stub: bool = False) -> list[str]:
     """B3：执行 checklist 证据命令，并把**执行记录**落盘。
@@ -554,8 +574,8 @@ def run_evidence_logged(evidences: list[str], cwd: Path, log_path: Path,
         return ["--replay 要求至少一条以 python3/bash/cargo/rg/git/./ 开头的证据命令"]
     records: list[dict] = []
     for c in cmds:
-        if "#" in c or "--self-test" in c:
-            errs.append(f"证据命令含注释或 --self-test，拒绝重放：{c[:80]}")
+        if "#" in c or "--self-test" in c or unsafe_evidence_command(c):
+            errs.append(f"证据命令含注释/--self-test/惰性吞错构造，拒绝重放：{c[:80]}")
             continue
         run_cwd = cwd / "os" if c.startswith("cargo ") and (cwd / "os").is_dir() else cwd
         started = now()
@@ -1608,10 +1628,19 @@ def cmd_pending_review(args) -> int:
     print("按 unit 追认（一条命令一批）：")
     for (doc_id, unit), rs in sorted(by_unit.items()):
         steps = ",".join(str(x.get("step")) for x in rs)
-        q = _delegated_queue_path(doc_id, unit)
-        print(f"  {doc_id} unit {unit}（step {steps}）")
-        print(f"    workflow-run ratify --doc {doc_id} --stage {doc_id.split('/')[0]} "
-              f"--unit {unit} --delegated")
+        q = _delegated_queue_path(doc_id, unit, db)
+        digest_src = f"{doc_id}|{unit}|" + ",".join(
+            f"{r['step']}:{r.get('sha', '')}" for r in sorted(rs, key=lambda x: x["step"]))
+        if all(str(x.get("status")) == "completed-waived" for x in rs):
+            # F1-E：waived 只能由作者亲签升级，不能再用 --delegated。
+            print(f"  {doc_id} unit {unit}（step {steps}）【已代签，待作者追认】")
+            print(f"    1) 作者终端：workflow-run author-token --digest-src '{digest_src}'")
+            print(f"    2) 作者终端：workflow-run ratify --doc {doc_id} --stage "
+                  f"{doc_id.split('/')[0]} --unit {unit} --author-token <上一步输出的令牌>")
+        else:
+            print(f"  {doc_id} unit {unit}（step {steps}）【待 me 代签推进】")
+            print(f"    workflow-run ratify --doc {doc_id} --stage {doc_id.split('/')[0]} "
+                  f"--unit {unit} --delegated")
         if q.is_file():
             print(f"    清单：{q}")
     print()
@@ -1724,7 +1753,18 @@ def code_step_evidence(db: Path, doc_id: str, step: int,
                 touched = subprocess.run(["git", "show", "--name-only", "--format=", last],
                                          cwd=ROOT, capture_output=True, text=True).stdout
             if exists and rel in touched.splitlines():
-                continue   # 明确的复用声明，且 commit 真实触及该文件
+                # F2-D：复用声明必须在时间窗内，或显式声明 code_step_action=reuse。
+                cdate = subprocess.run(["git", "log", "-1", "--format=%cI", last],
+                                       cwd=ROOT, capture_output=True, text=True).stdout.strip()
+                action = str(entry.get("code_step_action", "") or "")
+                reason = str(entry.get("reuse_reason", "") or "").strip()
+                if started and cdate and cdate[:19].replace("T", " ") >= started[:19].replace("T", " "):
+                    continue
+                if action == "reuse" and reason:
+                    continue   # 显式复用声明，须在 pending-review 中可见
+                errs.append(f"C1：{rel} 的 last_commit={last!r} 早于本步 started；"
+                            f"若要声明复用须写 code_step_action=reuse + reuse_reason")
+                continue
             errs.append(f"C1：{rel} 的 last_commit={last!r} 不存在或未触及该文件（复用声明无效）")
         else:
             errs.append(f"C1：{rel} 在本步窗口内无提交，且 code-freeze.json 未声明 "
@@ -1835,6 +1875,19 @@ def cmd_finding(args) -> int:
             print(f"⛔ {e}", file=sys.stderr)
         return 2
     existing = [r for r in table_rows(db, "finding") if r.get("finding_id") == args.id]
+    # F1-C：普通执行者只能新增 open finding；关闭/降级/历史化必须作者亲签令牌。
+    privileged = (not existing and args.status != "open") or (
+        existing and (args.status in ("closed", "historical", "deferred-approved", "deferred")
+                      or (existing[0].get("severity") in ("P0", "P1")
+                          and args.severity not in ("P0", "P1"))))
+    if privileged:
+        digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
+        token = getattr(args, "author_token", "") or ""
+        if not author_token_ok(token, digest_src):
+            print(f"⛔ 关闭/降级 finding 必须作者亲签令牌。摘要串：{digest_src}；"
+                  f"请在作者终端执行：workflow-run author-token --digest-src '{digest_src}'",
+                  file=sys.stderr)
+            return 2
     row = {
         "finding_id": args.id, "doc_id": doc_id, "step": str(args.step or ""),
         "severity": args.severity, "rule": args.rule, "location": args.location,
@@ -1874,6 +1927,14 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
         if f.get("status") == "deferred-unapproved":
             errs.append(f"未批准延期：{f.get('finding_id')}")
     events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
+    # F1-D：作者 VETO sticky——同 doc_sha 下最后一条 author-read 为 VETO 即拦。
+    doc_path = ROOT / "rewrite-notes" / f"{doc_id}.md"
+    cur_sha = sha_file(doc_path) if doc_path.is_file() else ""
+    reads = [e for e in events if e.get("review_type") == "author-read"
+             and (not cur_sha or str(e.get("doc_sha", "")) == cur_sha)]
+    reads.sort(key=lambda e: str(e.get("review_id", "")))
+    if reads and reads[-1].get("status") == "VETO":
+        errs.append(f"作者 VETO 未撤销：{reads[-1].get('review_id')}")
     for n in sorted(REPORT_STEPS):
         step_sha = str(by_step.get(n, {}).get("sha", ""))
         # W-R2 ①：与 cmd_ratify 同口径 sticky BLOCK——任一 fresh BLOCK/ESCALATE 即拦，
@@ -1993,7 +2054,7 @@ def cmd_author_read(args) -> int:
     ledger_append(db, "review_event", {
         "review_id": f"AUTHOR-READ-{doc_id}-{ts}".replace("/", "_"),
         "doc_id": doc_id, "edition": "workflow-v4", "round": "", "review_type": "author-read",
-        "unit_ids": "", "reviewer": f"author:{args.author_sign}", "target_commit": "",
+        "unit_ids": "", "reviewer": "ratified-by-author", "target_commit": "",
         "doc_sha": doc_sha,
         "report_path": str(note or ""), "report_sha": note_sha,
         "status": args.result.upper(), "seq": "post-14", "unit_sha": "",
@@ -2001,7 +2062,7 @@ def cmd_author_read(args) -> int:
     if args.result == "veto":
         ledger_append(db, "finding", {
             "finding_id": f"AUTHOR-VETO-{doc_id}-{ts}".replace("/", "_"),
-            "doc_id": doc_id, "step": "", "severity": "P0", "rule": "author-read",
+            "doc_id": doc_id, "step": "post-14", "severity": "P0", "rule": "author-read",
             "location": "", "evidence": str(note or "author veto"), "status": "open",
             "decision_id": "", "defer_until": "", "defer_consequence": "",
         })
@@ -2215,32 +2276,44 @@ def cmd_dispatch_result(args) -> int:
         print(f"⛔ 该报告文件已登记过（{report.name}，内容未变）：重复登记不产生新证据",
               file=sys.stderr)
         return 1
-    strength = "weak"
+    # F2-A：派发真实性必须有 transcript 文件。tokens 不再由 CLI 自报，
+    # 必须从 transcript 的 TOKENS-IN/TOKENS-OUT 行解析，且 transcript 必须
+    # 回引本 plan 的 plan_sha（证明它在该 plan 之后产生）。
     transcript = getattr(args, "transcript", "") or ""
-    tpath = Path(transcript)
-    if transcript and tpath.is_file():
-        if plan_path.stat().st_mtime <= tpath.stat().st_mtime <= report.stat().st_mtime + 60:
-            strength = "strong"
-    # C3：派发真实性。旧实现把 strength 算出来后只写进 notes，从不消费，
-    # 于是 1,149 条 `tokens=0/0; evidence=weak` 照样喂饱资格门。
-    # 现在：tokens 全 0 且无 transcript → 记为 completed-invalid，不计入完成。
-    tin = str(getattr(args, "tokens_in", "0") or "0").strip()
-    tout = str(getattr(args, "tokens_out", "0") or "0").strip()
-    zero_tokens = tin in ("", "0") and tout in ("", "0")
+    tpath = Path(transcript) if transcript else None
+    invalid_reason = ""
+    tin = tout = "0"
+    if tpath is None or not tpath.is_file():
+        invalid_reason = "缺 transcript（F2-A：派发证据必须是 harness 落盘的会话记录）"
+    else:
+        tbody = tpath.read_text(encoding="utf-8", errors="replace")
+        if plan_sha not in tbody:
+            invalid_reason = "transcript 未回引本次 plan_sha"
+        elif len(tbody.strip()) < 200:
+            invalid_reason = "transcript 正文过短（<200 字符）"
+        else:
+            mi = re.search(r"TOKENS-IN\s*[:：]\s*(\d+)", tbody)
+            mo = re.search(r"TOKENS-OUT\s*[:：]\s*(\d+)", tbody)
+            if not mi or not mo or (int(mi.group(1)) == 0 and int(mo.group(1)) == 0):
+                invalid_reason = "transcript 缺有效 TOKENS-IN/TOKENS-OUT"
+            else:
+                tin, tout = mi.group(1), mo.group(1)
+    strength = "weak"
+    if not invalid_reason and tpath is not None and \
+            plan_path.stat().st_mtime <= tpath.stat().st_mtime <= report.stat().st_mtime + 60:
+        strength = "strong"
     rsha = sha_file(report)
-    if zero_tokens and strength != "strong":
+    if invalid_reason:
         notes = (f"recorded_at={now()};evidence=invalid;task_id={args.task_id};"
-                 f"tokens={tin or '0'}/{tout or '0'};"
-                 f"reason=tokens=0/0 且无 transcript（C3：无实质派发证据）")
+                 f"tokens=0/0;reason={invalid_reason}")
         if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
                          "completed-invalid", role, plan_sha, rsha,
                          plan.get("artifact_sha", ""), str(report), notes):
             return 1
-        print(f"DISPATCH-RESULT {role}: completed-invalid（tokens=0/0 且无 transcript；"
-              f"C3 真实性门槛未过，须带 --tokens-in/--tokens-out 重派）")
+        print(f"DISPATCH-RESULT {role}: completed-invalid（{invalid_reason}）")
         return 1
     notes = (f"recorded_at={now()};evidence={strength};task_id={args.task_id};"
-             f"tokens={tin}/{tout}")
+             f"tokens={tin}/{tout};transcript={tpath}")
     if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
                      "completed-pass", role, plan_sha, rsha,
                      plan.get("artifact_sha", ""), str(report), notes):
@@ -2410,6 +2483,17 @@ def cmd_me_result(args) -> int:
         print(f"⛔ 该 me 报告文件已登记过（{report.name}，判词未变）：重复登记不产生新证据",
               file=sys.stderr)
         return 1
+    # F2-B：me 预审也必须有 transcript（含 plan_sha 与 token 行），
+    # 防止主对话自己读 me-plan 后手写 600 字报告自演 me-agent。
+    transcript = getattr(args, "transcript", "") or ""
+    tp = Path(transcript) if transcript else None
+    if tp is None or not tp.is_file():
+        print("⛔ me-result 需要 --transcript（me-agent 会话记录）", file=sys.stderr)
+        return 1
+    tb = tp.read_text(encoding="utf-8", errors="replace")
+    if plan_sha not in tb or not re.search(r"TOKENS-(?:IN|OUT)\s*[:：]\s*[1-9]\d*", tb):
+        print("⛔ me transcript 未绑定 plan_sha 或 token 计数无效", file=sys.stderr)
+        return 1
     status = "completed-pass" if verdict == "PROCEED" else "completed-fail"
     rsha = sha_file(report)
     notes = (f"recorded_at={now()};verdict={verdict};"
@@ -2512,6 +2596,48 @@ def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
     return vs[-1] if vs else ""
 
 
+def cmd_init_author_token(args) -> int:
+    """F1-A：作者本人在交互终端创建 0600 令牌文件。
+
+    非交互 stdin 直接拒绝——AI 的 shell 调用没有 TTY，不能替作者完成这一步。
+    """
+    if not sys.stdin.isatty():
+        print("⛔ init-author-token 必须由作者在交互终端执行（需要 TTY）", file=sys.stderr)
+        return 2
+    if AUTHOR_TOKEN_FILE.exists() and not getattr(args, "force", False):
+        print(f"⛔ 令牌文件已存在：{AUTHOR_TOKEN_FILE}；确需重设加 --force", file=sys.stderr)
+        return 2
+    import secrets
+    secret = secrets.token_hex(32)
+    old = AUTHOR_TOKEN_FILE.stat().st_mode if AUTHOR_TOKEN_FILE.exists() else None
+    AUTHOR_TOKEN_FILE.write_text(secret + "\n", encoding="utf-8")
+    AUTHOR_TOKEN_FILE.chmod(0o600)
+    print(f"AUTHOR-TOKEN 已创建：{AUTHOR_TOKEN_FILE}（0600）")
+    print("此后每次亲签用 workflow-run author-token --digest-src '<摘要串>' 派生一次性令牌。")
+    return 0
+
+
+def cmd_author_token(args) -> int:
+    """F1-A：按本次操作摘要派生一次性作者令牌（需令牌文件存在）。"""
+    if not AUTHOR_TOKEN_FILE.is_file():
+        print(f"⛔ 缺作者令牌文件：{AUTHOR_TOKEN_FILE}（请先由作者在 TTY 执行 init-author-token）",
+              file=sys.stderr)
+        return 2
+    try:
+        secret = AUTHOR_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError as e:
+        print(f"⛔ 无法读取令牌文件：{e}", file=sys.stderr)
+        return 2
+    if not secret:
+        print("⛔ 令牌文件为空", file=sys.stderr)
+        return 2
+    if _AUTH_SELFTEST:
+        print("self-test-token")
+        return 0
+    print(_derived_author_token(secret, args.digest_src))
+    return 0
+
+
 def cmd_ratify(args) -> int:
     """按 unit 批量追认：provisional-frozen → frozen。
 
@@ -2539,9 +2665,19 @@ def cmd_ratify(args) -> int:
         return 2
     rows = table_rows(db, "doc_step")
     hits = [r for r in rows if r.get("doc_id") == doc_id and r.get("unit") == unit
-            and r.get("status") == "provisional-frozen"]
+            and r.get("status") in ("provisional-frozen", "completed-waived")]
     if not hits:
-        print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen 步骤", file=sys.stderr)
+        print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen / completed-waived 步骤",
+              file=sys.stderr)
+        return 2
+    waived = [r for r in hits if r.get("status") == "completed-waived"]
+    if delegated and waived:
+        print("⛔ 已代签（completed-waived）的步骤只能由作者亲签追认："
+              "请用 --author-token，不得再次 --delegated", file=sys.stderr)
+        return 2
+    if author_token and not waived and not any(
+            r.get("status") == "provisional-frozen" for r in hits):
+        print("⛔ 无可追认步骤", file=sys.stderr)
         return 2
 
     # 收紧口径（作者裁定 3）：me-agent 的 BLOCK/ESCALATE 必须有机械后果。
@@ -2625,30 +2761,34 @@ def cmd_ratify(args) -> int:
     if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", signer,
                      unit, "", "", args.note or "", ratify_notes):
         return 1
-    if delegated:
+    if delegated and not waived:
         _write_delegated_queue(db, doc_id, unit, hits)
-    print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits) + " → frozen"
-          + f"（{signer}）"
+    print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits)
+          + f" → {new_status}（{signer}）"
           + ("（me override 已留 P0）" if blocking and override else ""))
-    if delegated:
-        print(f"  追认队列：{_delegated_queue_path(doc_id, unit)}")
+    if delegated and not waived:
+        print(f"  追认队列：{_delegated_queue_path(doc_id, unit, db)}")
     return 0
 
 
 DELEGATED_DIR = ROOT / "tmp" / "delegated-review"
 
 
-def _delegated_queue_path(doc_id: str, unit: str) -> Path:
+def _delegated_queue_path(doc_id: str, unit: str, db: Path | None = None) -> Path:
     # self-test 不得写真实追认目录（否则夹具产物会混进作者早上的清单）。
     base = Path(os.environ["WORKFLOW_DELEGATED_DIR"]) \
         if os.environ.get("WORKFLOW_DELEGATED_DIR") else DELEGATED_DIR
-    return base / f"{doc_id.replace('/', '__')}-{unit}.md"
+    # F2-F：副本账本（评审/审计用）的代签不得污染作者早上的真实清单。
+    suffix = ""
+    if db is not None and db.resolve() != DEFAULT_DB.resolve():
+        suffix = "-db" + hashlib.sha256(str(db.resolve()).encode()).hexdigest()[:10]
+    return base / f"{doc_id.replace('/', '__')}-{unit}{suffix}.md"
 
 
 def _write_delegated_queue(db: Path, doc_id: str, unit: str,
                             hits: list[dict]) -> None:
     """代签后落一份作者早上的追认清单（A2：可区分 + 可逐条处理）。"""
-    _delegated_queue_path(doc_id, unit).parent.mkdir(parents=True, exist_ok=True)
+    _delegated_queue_path(doc_id, unit, db).parent.mkdir(parents=True, exist_ok=True)
     lines = [f"# 代签追认队列：{doc_id} / unit {unit}", "",
              "> 由 me-agent 代签（delegated-by-me-agent）。作者逐条读，",
              "> 追认 → 保持 frozen；推翻 → `workflow-run start --reopen --reason`。", ""]
@@ -2754,7 +2894,10 @@ def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
 
 
 def self_test() -> int:
-    os.environ["WORKFLOW_SELF_TEST"] = "1"
+    global _AUTH_SELFTEST, _SELFTEST
+    _AUTH_SELFTEST = True
+    _SELFTEST = True
+    # F1-A：不再通过环境变量开豁免；夹具全部在本进程内完成。
     # 夹具的追认队列不得写进真实 tmp/delegated-review（作者早上的清单）
     _delegated_tmp = tempfile.mkdtemp(prefix="wf-delegated-")
     os.environ.setdefault("WORKFLOW_DELEGATED_DIR", _delegated_tmp)
@@ -2848,15 +2991,22 @@ def self_test() -> int:
                     f"## 判决 3：§1.3 的锚点可解析\n"
                     + "。".join(["实质审查正文"] * 80) + "\n",
                     encoding="utf-8")
+                me_tf = me_out / f"transcript-{step:02d}.txt"
+                me_tf.write_text(f"# me-agent transcript\nPLAN-SHA: {me_plan['plan_sha']}\n"
+                                 f"TOKENS-IN: 200\nTOKENS-OUT: 50\n"
+                                 f"冷启动 me-agent 会话输出。" * 12, encoding="utf-8")
                 if cmd_me_result(_ns(db=str(db), doc="fixture-01", stage="tmp", step=step,
                                      out=str(me_out), verdict="PROCEED",
-                                     report=str(me_report), task_id="fixture")) != 0:
+                                     report=str(me_report), task_id="fixture",
+                                     transcript=str(me_tf))) != 0:
                     print(f"SELF-TEST FAIL: me-result step {step}")
                     return 1
+                # F1-E：同一 unit 只允许一次 delegated ratify；后续步骤由作者
+                # 亲签（进程内自测令牌）追认。delegated 闭环由后段专项夹具验证。
                 if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
-                                  unit=STEP_TO_UNIT[step], delegated=True,
-                                  author_token="", author_sign="")) != 0:
-                    print(f"SELF-TEST FAIL: delegated ratify step {step}")
+                                  unit=STEP_TO_UNIT[step], delegated=False,
+                                  author_token="self-test-token", author_sign="")) != 0:
+                    print(f"SELF-TEST FAIL: ratify step {step}")
                     return 1
             elif st not in (*DONE_STATUSES, "provisional-frozen"):
                 print(f"SELF-TEST FAIL: 非语义步 {step} 状态异常（{st}）")
@@ -3158,7 +3308,6 @@ def self_test() -> int:
         subprocess.run([sys.executable, str(LEDGER), "--db", str(cli_db),
                         "init", "--force"], check=True, stdout=subprocess.DEVNULL)
         env = os.environ.copy()
-        env["WORKFLOW_SELF_TEST"] = "1"
         base = [sys.executable, str(ROOT / "tools/workflow-run.py"),
                 "--db", str(cli_db)]
         cli_ck = root / "cli-ck"
@@ -3296,9 +3445,15 @@ def self_test() -> int:
                                for i in range(3))
                    + "\n" + "说明段落。" * 130 + "\n")
             (pdir / "reports" / f"{role}.md").write_text(txt, encoding="utf-8")
+            # F2-A：self-test 也必须提供真实 transcript 夹具（含 plan_sha 与 token 行）。
+            tdir = pdir / "transcripts"; tdir.mkdir(exist_ok=True)
+            tf = tdir / f"{role}.txt"
+            tf.write_text(f"# harness transcript\nPLAN-SHA: {psha}\nTOKENS-IN: 100\n"
+                          f"TOKENS-OUT: 20\n" + ("subagent 会话输出片段。" * 30) + "\n",
+                          encoding="utf-8")
             rarg = _ns(db=str(db), plan=str(pdir / "plan.json"), role=role,
                        report=str(pdir / "reports" / f"{role}.md"),
-                       task_id=f"fixture-{role}", transcript="", tokens_in="100",
+                       task_id=f"fixture-{role}", transcript=str(tf), tokens_in="100",
                        tokens_out="20")
             if cmd_dispatch_result(rarg) != 0:
                 print(f"SELF-TEST FAIL: dispatch-result {role}")
@@ -3586,6 +3741,8 @@ def main() -> int:
     p.add_argument("--decision-id", default="")
     p.add_argument("--defer-until", default="")
     p.add_argument("--defer-consequence", default="")
+    p.add_argument("--author-token", default="",
+                   help="关闭/降级 finding 时作者亲签令牌")
 
     p = sub.add_parser("dispatch")
     p.add_argument("--step", type=int, required=True)
@@ -3630,6 +3787,13 @@ def main() -> int:
     p.add_argument("--note", default="")
     p.add_argument("--reason", default="")
     p.add_argument("--override-block", action="store_true")
+
+    p = sub.add_parser("init-author-token")
+    p.add_argument("--force", action="store_true",
+                   help="覆盖已有令牌（仍须交互终端）")
+    p = sub.add_parser("author-token")
+    p.add_argument("--digest-src", required=True,
+                   help="本次操作的摘要串（由 pending-review / ratify 提示给出）")
 
     p = sub.add_parser("inject")
     p.add_argument("--layer", default="L0", choices=["L0", "L1", "L2", "all"])
@@ -3676,6 +3840,10 @@ def main() -> int:
         return cmd_me_result(args)
     if args.cmd == "ratify":
         return cmd_ratify(args)
+    if args.cmd == "init-author-token":
+        return cmd_init_author_token(args)
+    if args.cmd == "author-token":
+        return cmd_author_token(args)
     if args.cmd == "inject":
         return cmd_inject(args)
     ap.print_help()

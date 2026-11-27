@@ -87,9 +87,32 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
         if p.is_file() and _sha(p) != want:
             drift.append({"doc_id": r.get("doc_id"), "step": r.get("step")})
     semantic_frozen = [r for r in ds
-                       if r.get("status") in ("frozen", "completed-verified")
+                       if r.get("status") in ("frozen", "completed-verified", "completed-waived")
                        and str(r.get("step")) in {str(s) for s in REPORT_STEPS}]
     ratifies = [e for e in ev if e.get("review_type") == "unit-ratify"]
+    # F2-E：逐 (doc, step) 核对追认事件；一条无关 ratify 不能再清掉全部告警。
+    # delegated 只算「已代签待作者追认」，必须继续报警直到作者亲签升级。
+    missing_ratify = []
+    for r in semantic_frozen:
+        doc_id, step, st = r.get("doc_id", ""), str(r.get("step")), r.get("status")
+        ok = False
+        for e in ratifies:
+            if e.get("doc_id") != doc_id:
+                continue
+            steps = set(str(e.get("notes", "")).replace("steps=", "").split(","))
+            if step not in steps:
+                continue
+            if st == "completed-verified" and e.get("reviewer") == "ratified-by-author":
+                ok = True
+                break
+            if st == "completed-waived":
+                ok = False  # 待作者亲签升级
+                continue
+            if st == "frozen" and e.get("reviewer") == "ratified-by-author":
+                ok = True
+                break
+        if not ok:
+            missing_ratify.append({"doc_id": doc_id, "step": step, "status": st})
     deferred = [f for f in fd if f.get("status") == "deferred-unapproved"]
     # me 报告登记后被改写（离线扫描；判定同 me_integrity_errors 的「每个文件最新一次登记」）
     me_rows = [e for e in ev if e.get("reviewer") == "me-agent"
@@ -118,9 +141,9 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
                                  "detail": [e.get("review_id", "") for e in disp_notoken[:20]]},
         "doc_sha_drift": {"count": len(drift), "detail": drift[:20]},
         "frozen_without_ratify": {
-            "count": (len(semantic_frozen) if not ratifies else 0),
-            "detail": ([f"{len(semantic_frozen)} 个语义步已冻结，但 unit-ratify 事件为 0"]
-                       if not ratifies else [])},
+            "count": len(missing_ratify),
+            "detail": [f"{m['doc_id']} step {m['step']} ({m['status']})"
+                       for m in missing_ratify[:20]]},
         "deferred_unapproved": {"count": len(deferred),
                                 "detail": [f.get("finding_id") for f in deferred[:20]]},
         "me_report_tampered": {"count": len(tampered), "detail": tampered[:20]},

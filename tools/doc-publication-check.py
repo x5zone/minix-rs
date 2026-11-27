@@ -193,7 +193,8 @@ def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
                 last_key, last = key, row
     if last is None or last.get("status") != "PASS":
         return False
-    if last.get("reviewer", "") != f"author:{author}":
+    # F1-D：亲签事件 reviewer 为 ratified-by-author（不再用可自填的 author:<name>）。
+    if last.get("reviewer", "") not in ("ratified-by-author", f"author:{author}"):
         return False
     rp, rs = last.get("report_path", ""), last.get("report_sha", "")
     if not rp or not rs:
@@ -275,6 +276,18 @@ def run(docs: list[Path], baseline: Path, gate: bool = False,
     else:
         print("doc-publication-check: 无新增违规")
     return 0
+
+
+def _test_ledger_append(db, table, row):
+    """F1-B：自测夹具在进程内走内部通道写事件，不走受限的 CLI append。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_wf_ledger_fixture",
+                                                  ROOT / "tools/workflow-ledger.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rc, msg = mod.apply_append(db, table, row, internal=True)
+    if rc:
+        raise RuntimeError(msg)
 
 
 def self_test() -> int:
@@ -375,21 +388,16 @@ def self_test() -> int:
             # doc_step 全 frozen
             import json as _json
             for n in range(1, 15):
-                subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                                "--db", str(db), "append", "--table", "doc_step",
-                                "--row", _json.dumps({"doc_id": doc_id, "stage": good.parent.name,
-                                    "doc": good.stem, "step": str(n), "unit": "u",
-                                    "status": "frozen", "sha": step_sha,
-                                    "artifact_path": str(good)})],
-                               cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                _test_ledger_append(db, "doc_step", {"doc_id": doc_id,
+                                    "stage": good.parent.name, "doc": good.stem,
+                                    "step": str(n), "unit": "u", "status": "frozen",
+                                    "sha": step_sha, "artifact_path": str(good)})
             # 每条语义步：各角色 dispatch-result + me 预审，均绑定 step_sha 与真实报告文件。
             report_file = note
             report_sha = nsha
             for n in sorted(wr.REPORT_STEPS):
                 for role in wr.roles_for_step(n):
-                    subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                                    "--db", str(db), "append", "--table", "review_event",
-                                    "--row", _json.dumps({
+                    _test_ledger_append(db, "review_event", {
                                         "review_id": f"FIX-{doc_id}-{n}-{role}", "doc_id": doc_id,
                                         "edition": "workflow-v4", "round": str(n),
                                         "review_type": "dispatch-result", "unit_ids": "p" * 64,
@@ -397,12 +405,9 @@ def self_test() -> int:
                                         "report_path": str(report_file), "report_sha": report_sha,
                                         "status": "completed-pass", "seq": str(n),
                                         "unit_sha": report_sha,
-                                        "notes": "evidence=fresh"})],
-                                   cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                                        "notes": "evidence=fresh"})
                 # me-agent 独立预审事件（verdict 在此，非角色报告）
-                subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                                "--db", str(db), "append", "--table", "review_event",
-                                "--row", _json.dumps({
+                _test_ledger_append(db, "review_event", {
                                     "review_id": f"FIX-{doc_id}-{n}-me", "doc_id": doc_id,
                                     "edition": "workflow-v4", "round": str(n),
                                     "review_type": "dispatch-result", "unit_ids": "m" * 64,
@@ -410,19 +415,15 @@ def self_test() -> int:
                                     "report_path": str(report_file), "report_sha": report_sha,
                                     "status": "completed-pass", "seq": str(n),
                                     "unit_sha": report_sha,
-                                    "notes": "verdict=PROCEED;ratification=provisional"})],
-                               cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                                    "notes": "verdict=PROCEED;ratification=provisional"})
             # 最后写 author-read（在同文件追加，保证「最后一条」判定正确）
-            subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                            "--db", str(db), "append", "--table", "review_event",
-                            "--row", _json.dumps({
+            _test_ledger_append(db, "review_event", {
                                 "review_id": "FIX-AUTHOR", "doc_id": doc_id,
                                 "edition": "workflow-v4", "round": "", "review_type": "author-read",
                                 "unit_ids": "", "reviewer": f"author:{git_author}",
                                 "target_commit": "", "doc_sha": sha, "report_path": str(note),
                                 "report_sha": nsha, "status": author_read_status,
-                                "seq": "post-14", "unit_sha": "", "notes": ""})],
-                           cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                                "seq": "post-14", "unit_sha": "", "notes": ""})
 
         subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
                         "--db", str(db), "init", "--force"],
@@ -460,15 +461,12 @@ def self_test() -> int:
                         "--db", str(db), "init", "--force"],
                        cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
         _gid = f"{good.parent.name}/{good.stem}"
-        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                        "--db", str(db), "append", "--table", "review_event",
-                        "--row", _json.dumps({
+        _test_ledger_append(db, "review_event", {
                             "review_id": "FORGED-PASS", "doc_id": _gid, "edition": "workflow-v4",
                             "round": "", "review_type": "author-read", "unit_ids": "",
                             "reviewer": f"author:{git_author}", "target_commit": "",
                             "doc_sha": sha, "report_path": str(note), "report_sha": nsha,
-                            "status": "PASS", "seq": "post-14", "unit_sha": "", "notes": ""})],
-                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                            "status": "PASS", "seq": "post-14", "unit_sha": "", "notes": ""})
         if author_read_pass(good, db):
             print("self-test FAIL: 手写 append PASS（无终态）未被拒")
             if old_cfg is None:
@@ -478,15 +476,12 @@ def self_test() -> int:
             return 1
         write_terminal_ledger("PASS")
         # 再追加一条更晚的 VETO（seq 更大）
-        subprocess.run([sys.executable, str(ROOT / "tools/workflow-ledger.py"),
-                        "--db", str(db), "append", "--table", "review_event",
-                        "--row", _json.dumps({
+        _test_ledger_append(db, "review_event", {
                             "review_id": "VETO-AFTER", "doc_id": _gid, "edition": "workflow-v4",
                             "round": "", "review_type": "author-read", "unit_ids": "",
                             "reviewer": f"author:{git_author}", "target_commit": "",
                             "doc_sha": sha, "report_path": str(note), "report_sha": nsha,
-                            "status": "VETO", "seq": "99", "unit_sha": "", "notes": ""})],
-                       cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+                            "status": "VETO", "seq": "99", "unit_sha": "", "notes": ""})
         if author_read_pass(good, db):
             print("self-test FAIL: 先 PASS 后 VETO 仍被当作 PASS")
             if old_cfg is None:
@@ -511,48 +506,13 @@ def main() -> int:
                     help="零基线门：任何命中都 FAIL；G10/G11 只认此模式")
     ap.add_argument("--require-author-read", action="store_true",
                     help="出版前置：要求 review_event 有同 doc_sha 的 author-read PASS")
-    ap.add_argument("--allow-no-author-read", action="store_true",
-                    help="仅内部排查：允许 --gate 在没有 author-read PASS 时通过（须配 --author-sign）")
-    ap.add_argument("--author-sign", default="",
-                    help="与 git 作者匹配的署名；--allow-no-author-read 时必填")
     ap.add_argument("--db", type=Path, default=DEFAULT_DB)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
-    if args.allow_no_author_read:
-        git_author = subprocess.run(["git", "config", "user.name"], cwd=ROOT,
-                                    capture_output=True, text=True).stdout.strip()
-        git_email = subprocess.run(["git", "config", "user.email"], cwd=ROOT,
-                                   capture_output=True, text=True).stdout.strip()
-        ok = args.author_sign and git_author and args.author_sign in (
-            git_author, git_email, git_email.split("@")[0])
-        if not ok:
-            print("[FAIL] --allow-no-author-read 必须带匹配 git 作者的 --author-sign", file=sys.stderr)
-            return 2
-        print(f"[WARN] 内部排查豁免：作者 {args.author_sign} 允许无 author-read PASS 出版",
-              file=sys.stderr)
-        import json
-        from datetime import datetime, timezone
-        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        row = {
-            "review_id": f"PUBLISH-EXEMPT-{ts}".replace(":", "-"),
-            "doc_id": "publication-exempt", "edition": "workflow-v4", "round": "",
-            "review_type": "publication-exempt", "unit_ids": "",
-            "reviewer": f"author:{args.author_sign}", "target_commit": "", "doc_sha": "",
-            "report_path": "", "report_sha": "", "status": "EXEMPT", "seq": "post-14",
-            "unit_sha": "",
-        }
-        res = subprocess.run(["python3", str(ROOT / "tools/workflow-ledger.py"),
-                              "--db", str(args.db), "append", "--table", "review_event",
-                              "--row", json.dumps(row, ensure_ascii=False)],
-                             cwd=ROOT, capture_output=True, text=True)
-        if res.returncode != 0:
-            print("[FAIL] 出版豁免无法写入审计事件，拒绝放行："
-                  + res.stderr.strip()[:120], file=sys.stderr)
-            return 2
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
-    require_read = args.require_author_read or (args.gate and not args.allow_no_author_read)
+    require_read = bool(args.require_author_read or args.gate)
     return run(docs, Path(args.baseline), gate=args.gate,
                require_author_read=require_read, db=args.db)
 

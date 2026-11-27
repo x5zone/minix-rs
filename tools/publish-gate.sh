@@ -105,7 +105,7 @@ PY
 echo "=== skip-audit（历史逃逸事件）"
 if ! python3 tools/skip-audit.py --db "$DB"; then
   echo "⛔ skip-audit 告警未清零：拒绝出版（明细见上）" >&2
-  rc=1
+  exit 1
 fi
 
 if [ "${#CODE[@]}" -gt 0 ]; then
@@ -132,7 +132,8 @@ events = list(csv.DictReader((db / "review_event.csv").open(newline="", encoding
 me = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
       and e["reviewer"] == "me-agent" and "verdict=PROCEED" in (e.get("notes") or "")]
 rat = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "unit-ratify"
-       and e["status"] == "completed-pass"]
+       and e["status"] == "completed-pass"
+       and e.get("reviewer") == "ratified-by-author"]
 final = [s for e in rat for s in (e.get("notes") or "").replace("steps=", "").split(",")
          if s.strip() == "14"]
 if not me:

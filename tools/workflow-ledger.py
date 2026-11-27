@@ -224,79 +224,105 @@ def _finding_shape_errors(row: dict) -> list[str]:
     return errs
 
 
+# F1-B：事件账本不可变；受保护字段只能由 workflow-run 在进程内推进。
+# 环境变量不是安全边界（同一账户的调用者可设置），因此彻底移除 env 后门。
+PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
+    "doc_step": {"status", "sha", "artifact_path", "assertion_set_sha",
+                 "frozen_at", "round", "unit", "notes"},
+    "finding": {"status", "severity", "doc_id", "step"},
+    "code_file": {"sha", "frozen_at", "test_frozen_at"},
+    "review_event": {"*"},   # 整表不可 update
+}
+
+
+def apply_append(db: Path, table: str, row: dict, internal: bool = False) -> tuple[int, str]:
+    if table not in SCHEMAS:
+        return 2, f"未知表 {table}"
+    if not isinstance(row, dict):
+        return 2, "--row 必须是 JSON 对象"
+    if table == "doc_step" and not internal:
+        return 2, "doc_step 只能由 workflow-run 的 complete/ratify 推进，禁止通用 append"
+    if table == "review_event" and not internal:
+        # 只放行出版门这一窄事件（publish-gate.sh 需要）；追认/作者阅读/派发
+        # 等授权事件一律只能由 workflow-run 在进程内写。
+        if (row.get("review_type") != "publication-gate"
+                or row.get("status") not in ("PASS", "FAIL")
+                or not str(row.get("reviewer", "")).startswith("author:")):
+            return 2, ("review_event 的授权事件（unit-ratify/author-read/"
+                       "dispatch-result 等）只能由 workflow-run 写入")
+    if table == "finding":
+        errs = _finding_shape_errors(row)
+        if errs:
+            return 2, "；".join(errs)
+    try:
+        n = append_rows(db, table, [row])
+    except Exception as e:
+        return 1, f"append 失败：{e}"
+    return 0, f"append OK {table} +{n}"
+
+
 def cmd_append(db: Path, table: str, raw: str) -> int:
     try:
         row = json.loads(raw)
     except json.JSONDecodeError as e:
         sys.exit(f"workflow-ledger: --row 不是合法 JSON：{e}")
-    if not isinstance(row, dict):
-        sys.exit("workflow-ledger: --row 必须是 JSON 对象")
-    if table == "finding":
-        errs = _finding_shape_errors(row)
-        if errs:
-            for e in errs:
-                print(f"ledger: ⛔ {e}", file=sys.stderr)
-            return 2
-    n = append_rows(db, table, [row])
-    print(f"append OK {table} +{n}")
-    return 0
+    rc, msg = apply_append(db, table, row, internal=False)
+    print(("ledger: ⛔ " if rc else "") + msg, file=sys.stderr if rc else sys.stdout)
+    return rc
 
 
-# R2 修复：ledger 是「事件账本」，不是「状态仓库」。
-# 若允许 update 直接改写关键字段，所有门都能被一行命令绕过
-# （实测：update --table doc_step --set {"status":"completed-verified"} 无需任何门即成功）。
-PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
-    "doc_step": {"status", "sha", "artifact_path", "assertion_set_sha",
-                 "frozen_at", "round", "unit"},
-    "finding": {"status", "severity", "doc_id", "step"},
-    "code_file": {"sha", "frozen_at", "test_frozen_at"},
-    "review_event": set(),   # 事件只 append，不允许 update
-}
-# workflow-run 通过该环境变量声明「我已跑完前置门」，内部推进才放行。
-LEDGER_INTERNAL_ENV = "WORKFLOW_LEDGER_INTERNAL"
+def apply_update(db: Path, table: str, where: dict, sets: dict,
+                 internal: bool = False) -> tuple[int, str]:
+    if table not in SCHEMAS:
+        return 2, f"未知表 {table}"
+    if not isinstance(where, dict) or not where or not isinstance(sets, dict) or not sets:
+        return 2, "--where/--set 必须是非空 JSON 对象"
+    unknown = (set(where) | set(sets)) - set(SCHEMAS[table])
+    if unknown:
+        return 2, f"表 {table} 未知列 {sorted(unknown)}"
+    protected = PROTECTED_UPDATE_COLUMNS.get(table, set())
+    if not internal:
+        if "*" in protected:
+            return 2, f"{table} 是事件账本，整表禁止 update"
+        bad = sorted(set(sets) & protected)
+        if bad:
+            return 2, (f"{table} 的 {bad} 是受保护字段，只能通过 workflow-run "
+                       f"的 complete/ratify/invalidate/freeze-code 推进")
+    p = table_path(db, table)
+    if not p.is_file():
+        return 2, f"{p} 不存在，先跑 init"
+    con = duckdb.connect()
+    try:
+        con.execute(f"CREATE TEMP TABLE t AS SELECT * FROM read_csv('{q(p)}', all_varchar=true, header=true)")
+        cond = " AND ".join(f"{k} = ?" for k in where)
+        n = con.execute(f"SELECT count(*) FROM t WHERE {cond}", list(where.values())).fetchone()[0]
+        if n == 0:
+            return 1, f"update: {table} 无匹配行 {where}"
+        set_clause = ", ".join(f"{k} = ?" for k in sets)
+        con.execute(f"UPDATE t SET {set_clause} WHERE {cond}",
+                    list(sets.values()) + list(where.values()))
+        con.execute(f"COPY (SELECT * FROM t) TO '{q(p)}' (HEADER, DELIMITER ',')")
+    finally:
+        con.close()
+    return 0, f"update OK {table} rows={n}"
 
 
 def cmd_update(db: Path, table: str, where_raw: str, set_raw: str) -> int:
-    if table not in SCHEMAS:
-        sys.exit(f"workflow-ledger: 未知表 {table}")
     try:
-        where = json.loads(where_raw)
-        sets = json.loads(set_raw)
+        where = json.loads(where_raw); sets = json.loads(set_raw)
     except json.JSONDecodeError as e:
         sys.exit(f"workflow-ledger: --where/--set 不是合法 JSON：{e}")
-    if not isinstance(where, dict) or not where or not isinstance(sets, dict) or not sets:
-        sys.exit("workflow-ledger: --where/--set 必须是非空 JSON 对象")
-    unknown = (set(where) | set(sets)) - set(SCHEMAS[table])
-    if unknown:
-        sys.exit(f"workflow-ledger: 表 {table} 未知列 {sorted(unknown)}")
-    # R2：受保护字段只能经 workflow-run 的专用命令推进。
-    if os.environ.get(LEDGER_INTERNAL_ENV) != "1":
-        bad = sorted(set(sets) & PROTECTED_UPDATE_COLUMNS.get(table, set()))
-        if bad:
-            print(f"ledger: ⛔ {table} 的 {bad} 是受保护字段，不能直接 update；"
-                  f"请用 workflow-run 的 complete/ratify/invalidate/freeze-code"
-                  f"（它们会先跑门）", file=sys.stderr)
-            return 2
-    p = table_path(db, table)
-    if not p.is_file():
-        sys.exit(f"workflow-ledger: {p} 不存在，先跑 init")
-    con = duckdb.connect()
-    con.execute(f"CREATE TEMP TABLE t AS SELECT * FROM read_csv('{q(p)}', all_varchar=true, header=true)")
-    cond = " AND ".join(f"{k} = ?" for k in where)
-    n = con.execute(f"SELECT count(*) FROM t WHERE {cond}", list(where.values())).fetchone()[0]
-    if n == 0:
-        print(f"update: {table} 无匹配行 {where}", file=sys.stderr)
-        return 1
-    set_clause = ", ".join(f"{k} = ?" for k in sets)
-    con.execute(f"UPDATE t SET {set_clause} WHERE {cond}",
-                list(sets.values()) + list(where.values()))
-    con.execute(f"COPY (SELECT * FROM t) TO '{q(p)}' (HEADER, DELIMITER ',')")
-    con.close()
-    print(f"update OK {table} rows={n}")
-    return 0
+    rc, msg = apply_update(db, table, where, sets, internal=False)
+    print(("ledger: ⛔ " if rc else "") + msg, file=sys.stderr if rc else sys.stdout)
+    return rc
 
 
 def cmd_query(db: Path, sql: str, fmt: str) -> int:
+    # F1-B：query 只读。禁止 COPY/ATTACH/写操作覆盖源 CSV。
+    if re.search(r"\b(COPY|ATTACH|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER)\b", sql,
+                 re.IGNORECASE):
+        print("ledger: ⛔ query 只读，禁止写 SQL（含 COPY/ATTACH）", file=sys.stderr)
+        return 2
     con = connect(db)
     cur = con.execute(sql)
     cols = [d[0] for d in cur.description]
@@ -709,16 +735,16 @@ def self_test() -> int:
                           '{"doc_id":"fixture-01","step":"1"}',
                           '{"status":"completed-verified"}') == 2, \
             "受保护字段未拦截"
-        # update：状态从 frozen 改成 stale，再改回 frozen（内部通道）
-        os.environ[LEDGER_INTERNAL_ENV] = "1"
-        assert cmd_update(db, "doc_step",
-                          '{"doc_id":"fixture-01","step":"1"}',
-                          '{"status":"stale"}') == 0
+        # update：状态从 frozen 改成 stale，再改回 frozen（进程内内部通道）
+        assert apply_update(db, "doc_step", {"doc_id": "fixture-01", "step": "1"},
+                            {"status": "stale"}, internal=True)[0] == 0
         con = connect(db)
         assert con.execute("SELECT status FROM doc_step WHERE doc_id='fixture-01'").fetchone()[0] == "stale"
-        assert cmd_update(db, "doc_step",
-                          '{"doc_id":"fixture-01","step":"1"}',
-                          '{"status":"frozen"}') == 0
+        assert apply_update(db, "doc_step", {"doc_id": "fixture-01", "step": "1"},
+                            {"status": "frozen"}, internal=True)[0] == 0
+        # F1-B：review_event 整表禁止 update，append 也不允许授权事件
+        assert apply_update(db, "review_event", {}, {"status": "X"})[0] == 2
+        assert apply_append(db, "review_event", {"review_type": "unit-ratify"})[0] == 2
         # affected：代码路径 → 步骤 4，再按 step_dep 递归到 5..14
         append_rows(db, "doc_code_ref", [{
             "doc_id": "fixture-01", "step": "4",
