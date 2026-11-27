@@ -15,3 +15,5 @@ os/kernel/src/kpriv.rs,5bfc2efd7d04a46fd6c16511d1529ee9f8a8e7e28bcef504033ef6c3a
 os/arch/src/arch/boot_dm.rs,b58de171a3609fef4f4f8c2b58b27a2144d298722f2572c89cdb629a3abcfff2,2026-11-27T01:34:08+00:00,2026-11-27T01:34:08+00:00,01-stage-kernel/07-cross-space-init,6
 os/arch/src/arch/direct_map.rs,ca2be9ddceb2531e5d3d5b37a0c0d36a55fa9af6454e93c869cc309ac027323c,2026-11-27T01:34:29+00:00,2026-11-27T01:34:29+00:00,01-stage-kernel/07-cross-space-init,6
 os/kernel/src/pte_walk.rs,ba62114292b72d18d91b2cba78eb64a98687a89a8daa3e89e2e448a6e3ac1c10,2026-11-27T01:34:29+00:00,2026-11-27T01:34:29+00:00,01-stage-kernel/07-cross-space-init,6
+os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-27T02:37:10+00:00,2026-11-27T02:37:10+00:00,01-stage-kernel/08-system-init-boot-finish,6
+os/kernel/src/vm_handoff.rs,6bf424b1ec043897c4462968f5d4c2cad567ce320ba03099c90e396cfb93f2fb,2026-11-27T02:37:10+00:00,2026-11-27T02:37:10+00:00,01-stage-kernel/08-system-init-boot-finish,6
