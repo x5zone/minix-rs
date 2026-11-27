@@ -3,7 +3,7 @@
 > 路径与标注约定（`[ARCH: …]` 等记号的解码处）全局只说一次：见 [README.md](../README.md) 的「全局阅读约定」。
 
 > **C 真值源**：`minix3/minix/kernel/main.c`（`bsp_finish_booting`/`kmain`/`cstart`/`announce`）、`minix3/minix/kernel/system.c`（`system_init`/`kernel_call_dispatch`）、`minix3/minix/kernel/proc.h`（RTS 位族与宏）、`minix3/minix/kernel/clock.c:boot_cpu_init_timer`、`minix3/minix/kernel/arch/i386/arch_clock.c:cycles_accounting_init`、`minix3/minix/kernel/arch/i386/arch_system.c:fpu_init`/`cpu_identify`、`minix3/minix/kernel/arch/i386/pg_utils.c`（`add_memmap` 与 `kernel_may_alloc` 的五处断言）、`minix3/minix/kernel/arch/i386/pre_init.c`（`kernel_may_alloc` 定义）、`minix3/minix/include/minix/com.h`（`VM_PROC_NR`/`NR_SYS_CALLS`）、`minix3/minix/kernel/{config.h,glo.h}`、`minix3/minix/kernel/arch/i386/{acpi.c,oxpcie.c}`、`minix3/minix/kernel/system/do_umap_remote.c`。
-> **Rust 实现**：`os/kernel/src/lib.rs`（`kmain` 的 Phase A-F 与 `bsp_finish_booting`）、`os/kernel/src/syscall.rs`（`enum Syscall` 与分派）、`os/kernel/src/memmap.rs`、`os/kernel/src/vm_handoff.rs`、`os/kernel/src/proc_table.rs`、`os/kernel/src/smp.rs`、`os/kernel/src/globals.rs`、`os/kernel/src/kerninfo.rs`、`os/kernel/src/irq_manager.rs`、`os/arch/src/x86_64/cpu_identity.rs`、`os/kernel/src/{clock,proc,trap_dispatch}.rs`。
+> **Rust 实现**：`os/kernel/src/lib.rs`（`kmain` 的 Phase A-F 与 `bsp_finish_booting`）、`os/kernel/src/syscall.rs`（`enum Syscall` 与分派）、`os/kernel/src/vm_handoff.rs`、`os/kernel/src/proc_table.rs`、`os/kernel/src/smp.rs`、`os/kernel/src/globals.rs`、`os/kernel/src/kerninfo.rs`、`os/kernel/src/irq_manager.rs`、`os/arch/src/x86_64/cpu_identity.rs`、`os/kernel/src/{clock,proc,trap_dispatch}.rs`。
 > **目标读者**：熟悉操作系统基本概念（进程、调度、页表、中断）与 C 语言的开发者；Rust 一侧读到 enum/trait 与 `unsafe` 契约大意即可。
 > **前置知识**：kmain 前半与 Phase 划分（03 篇）、定时器三段语义（05 篇）、进程表与 RTS 位族（06 篇）、Direct Map 与 memory_init（07 篇）——本篇从"表都建完了"接起。
 > **教学目标**：①翻转的三个开关及其次序防线（§1.1）；②kmain 尾段的十二拍全景与交接时刻的进程图景（§1.2、§1.3）；③C 侧收尾序列：system_init 装配、kernel_may_alloc 窗口、bsp_finish_booting 逐拍、smp_init 位次（§2）；④Rust 的重排与消失：分发表编译期穷尽、Phase A–F、两个全局、bootstrap 内存归宿（§3）；⑤实现走查：classify、announce/kerninfo、Step -1..9（§4）；⑥测试与诚实披露（§5）、诊断（§6）。
@@ -953,7 +953,7 @@ pub fn set_vm_running(v: bool) {
 grep -rn 'KERNEL_MAY_ALLOC\|kernel_may_alloc()' os/kernel/src --include='*.rs'
 ```
 
-预期关键行：命中六行——use 导入一行（lib.rs 顶部）、定义（globals.rs 的 static）、两处 store（lib.rs 的开窗与 Step 8）、访问器定义及其体内的 load（lib.rs 的 `fn kernel_may_alloc` 两行）；访问器没有任何调用者。C 的五处 assert 强制力（§2.2 的消费点表）在 Rust 侧没有对应物，只有 `os/kernel/src/memmap.rs:fn add_memmap` 与 `:fn cut_memmap` 的文档注释各保留一句"C: assert(kernel_may_alloc) in pg_utils.c"——强制力从运行时断言降级为文档约定。"零消费点"是现状事实，不是设计主张——本篇照实登记，不改代码。
+预期关键行：命中六行——use 导入一行（lib.rs 顶部）、定义（globals.rs 的 static）、两处 store（lib.rs 的开窗与 Step 8）、访问器定义及其体内的 load（lib.rs 的 `fn kernel_may_alloc` 两行）；访问器没有任何调用者。C 的五处 assert 强制力（§2.2 的消费点表）在 Rust 侧没有对应物，早期 memmap 模块的 `add_memmap`/`cut_memmap` 文档注释曾各保留一句"C: assert(kernel_may_alloc) in pg_utils.c"，但该源文件现已不存在；Rust 侧以 FreeRangeSet + 调用图保证同一不变量（`lib.rs:3855/:4069`）。"零消费点"是现状事实，不是设计主张——本篇照实登记，不改代码。
 
 两条决策的取舍：
 
@@ -1177,7 +1177,7 @@ C 的 bootstrap 回收是 kmain 尾段里一条 `add_memmap` 语句——把引�
 | 关窗 | 同上第12拍 | 保留同位：Step 8 | 同上 Step 8 |
 | smp 三分支与降级 | `minix3/minix/kernel/main.c:kmain` SMP 段 | 改型：降级语义内嵌进 smp_init | `os/kernel/src/smp.rs:fn smp_init` 的调用约定 |
 | switch + NOT_REACHABLE | 同上终拍 | 改型：`!` 类型吸收哨兵 | `os/kernel/src/lib.rs:fn switch_to_user` |
-| 4GB 截断（LIMIT） | `minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap` | 消失：随 64 位地址空间失去对象；捎带裁掉 mmap_size/mem_high_phys 两个 C 字段（os/kernel/src/memmap.rs 模块注释的核销记录） | `os/kernel/src/memmap.rs:fn add_memmap` |
+| 4GB 截断（LIMIT） | `minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap` | 消失：随 64 位地址空间失去对象；捎带裁掉 mmap_size/mem_high_phys 两个 C 字段（早期 memmap 模块注释的核销记录，现由 vm_handoff 承担） | `os/kernel/src/vm_handoff.rs:fn classify` |
 
 数一遍消失项：整行消失的两个——注册动作（enum 取代）、DEBUG FIXME 三查（无对位）；4GB 截断是第三个，它随 64 位失去对象，两个 C 字段以设计 no-op 的形式留在 Rust 侧（表中同标"消失"，"半个"的说法即指这层区别）。其余全部保留或改型。这张表的反向读法是恢复实验：对每个消失项问"恢复它需要哪些配套"——恢复注册表需要堆或静态注册机构，还得给穷尽性检查找替代品；恢复三查需要三套调试检查的实现加编译开关；恢复截断需要回答"64 位下截到哪里"——每个都比删掉它时的理由更重。
 
@@ -1743,7 +1743,7 @@ pub fn kernel_call_dispatch(
 
 （`os/kernel/src/lib.rs` 的 `kmain` 的 Phase F 尾段。拓扑装配在 `os/kernel/src/lib.rs:fn init_smp_state`，它查平台描述符里的 CPU 拓扑而不是硬编码单核；`os/kernel/src/smp.rs:fn smp_init` 内嵌逐 AP 超时跳过与宽容等待——"smp_init 返回即失败"的 C 语义（§2.4）在这里变成"个别 AP 失败不阻断收尾"。）
 
-第一段为什么值得五十行：分支恒不进入（§3.2），但分支体是 boot-shim 的验收面——shim 回退成"报告引导段"时它激活，两种失败各有处置策略：debug 构建 panic；release 构建是带注释的显式丢弃（`let _ = e;`）——丢弃按设计是静默的，可观测性由 debug 构建的 panic 与注释本身承担。对照物是 `os/kernel/src/memmap.rs:fn add_memmap` 文档注释里的核销记录——C 的 `mmap_size`/`mem_high_phys` 两个字段在 Rust 是设计 no-op：
+第一段为什么值得五十行：分支恒不进入（§3.2），但分支体是 boot-shim 的验收面——shim 回退成"报告引导段"时它激活，两种失败各有处置策略：debug 构建 panic；release 构建是带注释的显式丢弃（`let _ = e;`）——丢弃按设计是静默的，可观测性由 debug 构建的 panic 与注释本身承担。对照物是早期 memmap 模块 `add_memmap` 文档注释里的核销记录（历史对照，源文件已不存在）——C 的 `mmap_size`/`mem_high_phys` 两个字段在 Rust 是设计 no-op：
 
 ```rust
 // 早期 memmap 模块的 add_memmap 文档注释核销段 —— 改写：源文件已不存在，语义由现码其他模块承担
@@ -1761,7 +1761,7 @@ pub fn kernel_call_dispatch(
 ///   state. Verified 2026-09-06; see todo.md D-34 and 08-system-init-boot-finish.md §4.5.
 ```
 
-（`os/kernel/src/memmap.rs` 的 add_memmap 文档注释核销段。块内 `D-34` 是仓库内部编号，按原文引用；注释尾部的 "§4.5" 指向即本节，落位一致；注释内引用的 `os/servers/vm/src/boot.rs:141-144` 行号已漂移（`!free_regions.is_empty()` 断言现在 :171-174 附近），按原文引用未改。两个 C 字段的职责被替代设计吸收：占用槽计数由空槽扫描隐式给出，最高物理地址由帧分配器直迭代替代。）
+（早期 `add_memmap` 文档注释核销段的历史引文，源文件已不存在；块内 `D-34` 是当时的仓库内部编号；注释尾部的 "§4.5" 指向即本节，落位一致；注释内引用的 `os/servers/vm/src/boot.rs:141-144` 行号已漂移（`!free_regions.is_empty()` 断言现在 :171-174 附近），按原文引用未改。两个 C 字段的职责被替代设计吸收：占用槽计数由空槽扫描隐式给出，最高物理地址由帧分配器直迭代替代。）
 
 反向推演：若回收分支去掉 Result 处置、恢复裸丢弃——NoSlots（memmap 碎片化）在 release 下静默，启动后"少了一块内存"无从对账；处置策略的注释原话把这条论证写成了"failure must be observable"。
 
@@ -1999,11 +1999,11 @@ Step 8 与 8.5 见 §3.3 与 §3.4 的引用。Step 9：
 口径一（源码计数，含 helper 与全部测试模块）：
 
 ```bash
-grep -c 'fn test_' os/kernel/src/syscall.rs os/kernel/src/memmap.rs \
+grep -c 'fn test_' os/kernel/src/syscall.rs \
   os/kernel/src/vm_handoff.rs os/kernel/src/lib.rs os/arch/src/x86_64/cpu_identity.rs
 ```
 
-预期输出：`syscall.rs` 44、`memmap.rs` 16、`vm_handoff.rs` 7、`lib.rs` 56、`cpu_identity.rs` 4（每个文件一行"文件:计数"）。
+预期输出：`syscall.rs` 44、`vm_handoff.rs` 9、`lib.rs` 60、`cpu_identity.rs` 4（每个文件一行"文件:计数"；旧稿中的 `os/kernel/src/memmap.rs` 已不存在，add/cut 行为现由 `vm_handoff.rs` 的 `free_set_*` 测试承载，这些函数名不以 `fn test_` 开头，不计入本口径）。
 
 口径二（宿主实跑，mock 构建收集到的用例数与通过数）：
 
@@ -2012,7 +2012,7 @@ cargo test -p minix-kernel --features mock --lib
 cargo test -p minix-kernel --features mock --lib vm_handoff
 ```
 
-预期关键行：全量为 `running 840 tests` 与 `test result: ok. 832 passed; 0 failed; 8 ignored`；过滤后为 `running 7 tests` 与 `test result: ok. 7 passed`。两口径的差异来自模块组合：`grep -c` 数的是源文件里的测试函数定义（lib.rs 的 56 个定义经模块树展开后与其他模块的测试一起收集），cargo 的 840 是整个 crate 收集到的全部用例（复核：`smp.rs:1952` 的 `test_clear_idle_flag` 系成稿后新增，读数随之上移 1）。
+预期关键行（本轮实测，读数随源码演进，以复算命令输出为准）：全量为 `running 874 tests` 与 `test result: ok. 866 passed; 0 failed; 8 ignored`；过滤 `vm_handoff` 后为 `running 21 tests` 与 `test result: ok. 21 passed`。两口径的差异来自模块组合：`grep -c` 数的是源文件里以 `fn test_` 开头的定义，cargo 的 874 是整个 crate 收集到的全部用例。
 
 五组的钉点清单：
 
@@ -2122,7 +2122,7 @@ grep -rn 'announce\|MINIX-RS 0.1.0' os/kernel/src --include='*.rs' | grep -i 'as
 grep -rn 'KERNEL_MAY_ALLOC' os/kernel/src --include='*.rs'
 ```
 
-预期关键行：第一条与第二条零命中（smp 降级分支与横幅内容没有断言）；第三条命中只有定义、两处 store 与一处访问器（§3.3 的读数），没有任何测试模块出现。逐项披露：
+预期关键行：三条全部零命中——`KERNEL_MAY_ALLOC` 在 live `os/kernel/src` 已无对应符号（`lib.rs:3855/:4069` 明写 "has no Rust counterpart"，Rust 侧以 FreeRangeSet 取代），符合 §2.2/§3.3 的移除结论；C 侧五处 assert 仅作历史对照。逐项披露：
 
 | 没有测试的面 | 现状 | 与正文的关联 |
 |---|---|---|
@@ -2142,7 +2142,7 @@ grep -rn 'KERNEL_MAY_ALLOC' os/kernel/src --include='*.rs'
 |---|---|---|---|---|
 | M1 | 三个开关的次序防线（§1.1、§2.2、§2.3） | 关窗先于切换；基线先于定时器；解除先于切换 | 部分覆盖 | 真机启动链全链（能到 `entering scheduler` 即十二拍全过）；**反序负向无载体** → **R08-T01** |
 | M2 | A2 扣减账与空闲表的构造性不相交（§3.5、§4.2） | 全源扣减、重叠即 panic、页对齐 | 已覆盖 | 宿主 `vm_handoff` 七条（含 `test_classification_deducts_all_record_sources`，§5.2） |
-| M3 | KERNEL_MAY_ALLOC 翻转序列（§2.2、§3.3） | 开窗/关窗发生且仅发生（除"零消费点"披露） | 未覆盖 | §5.3 已披露无测试钉住 → **R08-T02** |
+| M3 | KERNEL_MAY_ALLOC 翻转序列（§2.2、§3.3） | Rust 侧符号已移除，无载体可钉 | 不适用（N/A） | `lib.rs:3855/:4069` 明写无对应物；C 侧五处 assert 归 §2.2 历史对照 |
 | M4 | smp 降级分支（§2.4、§4.5） | fallback 与逐 AP 超时的行为 | 未覆盖 | §5.3 已披露（分支本体无宿主测试）→ **R08-T03** |
 | M5 | kerninfo 页与 C 布局的对齐（§4.3） | magic/偏移合同；与 C 逐字节一致 | 部分覆盖 | 宿主钉 magic/偏移；**与 C 逐字节对齐无载体** → **R08-T04** |
 | M6 | panic 钩子注册时点（§3.4、§6.1） | Step -1 之前/之后的 panic 行为分界 | 未覆盖 | §5.3 已披露（归 minix-rt 通道）→ 登记（跨篇） |
@@ -2157,7 +2157,7 @@ grep -rn 'KERNEL_MAY_ALLOC' os/kernel/src --include='*.rs'
 | ID | 内容 | 分流 |
 |---|---|---|
 | R08-T01 | 三个开关反序的负向载体（构造"关窗晚于切换"的启动序） | **测试侧** |
-| R08-T02 | KERNEL_MAY_ALLOC 翻转序列的断言载体 | **测试侧** |
+| R08-T02 | KERNEL_MAY_ALLOC 翻转序列的断言载体 | **随符号移除而撤销**（不再列 TODO） |
 | R08-T03 | smp 降级分支的载体（宿主 fallback 场景或真机超时） | **测试侧** |
 | R08-T04 | kerninfo 页与 C 逐字节对齐的核对载体 | **测试侧** |
 
@@ -2170,7 +2170,7 @@ grep -rn 'KERNEL_MAY_ALLOC' os/kernel/src --include='*.rs'
 | 症状 | 怀疑对象 | 确认命令与预期关键行 |
 |---|---|---|
 | 启动后 tick 不来，或冻结在调度循环入口 | Step 6 的三段序或 x86 的 pic_init 缺席 | 串口读数分两层：出现 `entering scheduler` 说明 Step 9 已达、tick 不来是 Step 6 的门问题；连它都没有则是 Step 8.5/9 之前的挂死。检查接线序：`grep -n 'boot_init_timer\|enable_timer_irq\|pic_init' os/kernel/src/lib.rs`——注意可读性边界：前几条命中是 kmain 与函数注释里的历史字样，"编程"与"注册"两步的调用（`init_timer`/`register_hook`）不含这些关键词、grep 不可见；**可见的次序证据**只有放行（`enable_timer_irq` 调用行）先于 pic_init（x86 尾调用行）这一对，编程与注册两步要靠 [05-clock-interrupt-init.md](05-clock-interrupt-init.md) §4.7 的走查核对 |
-| VM 首跑非法指令、页表完好 | A2 扣减漏了 VM blob（回收形状复发）或 A2 空闲表重复发放 | 串口找 `kernel: vm_handoff free n=` 行，核对 deducted 计数是否覆盖全部模块 blob；跑 `cargo test -p minix-kernel --features mock --lib vm_handoff`，预期 7 passed——`test_classification_deducts_all_record_sources` 单独拦"漏源" |
+| VM 首跑非法指令、页表完好 | A2 扣减漏了 VM blob（回收形状复发）或 A2 空闲表重复发放 | 串口找 `kernel: vm_handoff free n=` 行，核对 deducted 计数是否覆盖全部模块 blob；跑 `cargo test -p minix-kernel --features mock --lib vm_handoff`，预期 21 passed——`test_classification_deducts_all_record_sources` 单独拦"漏源" |
 | panic 只有消息、没有栈走查 | panic 发生在 Step -1（诊断钩子注册）之前的阶段 | 看串口最后的 boot_stage 路标：最后一条若是 `kernel: entering validate` 或 `kernel: kmain A.1b console+kinfo ok` 一类，panic 落在钩子注册前，走 minix-rt 的 stage-1 通道（只有消息）；若路标已到 Phase F 之后仍无栈，才是钩子本身的故障 |
 | 启动后内存对不上、或用户态查询内核内存布局多出内核镜像 | memmap 快照与扣减口径不一致 | 串口 `kernel: vm_handoff free n=` 的 base/size 明细与 boot-shim 上报的 memmap 对账；工具侧用 [07-cross-space-init.md](07-cross-space-init.md) §6 的 Direct Map 覆盖检查命令回指核对窗口边界 |
 
@@ -2202,9 +2202,9 @@ grep -rn 'KERNEL_MAY_ALLOC\|kernel_may_alloc()' os/kernel/src --include='*.rs'
 # 预期：六行——use 导入、定义、两处 store、访问器定义与体内 load；无调用者
 
 # 测试计数（§5.1 口径一）
-grep -c 'fn test_' os/kernel/src/syscall.rs os/kernel/src/memmap.rs \
+grep -c 'fn test_' os/kernel/src/syscall.rs \
   os/kernel/src/vm_handoff.rs os/kernel/src/lib.rs os/arch/src/x86_64/cpu_identity.rs
-# 预期：44、16、7、56、4
+# 预期：44、9、60、4（旧稿的 memmap.rs 已不存在）
 ```
 
 VM 入队推理链（§1.3）的核对命令单独一条——确认 12 个服务槽里只有 VM 不挂 inhibit：
@@ -2221,4 +2221,4 @@ grep -n 'VM_PROC_NR\|RTS_VMINHIBIT\|RTS_BOOTINHIBIT' minix3/minix/kernel/main.c
 - [03-kmain-cstart.md](03-kmain-cstart.md)（Phase 划分与 kmain 前半）、[05-clock-interrupt-init.md](05-clock-interrupt-init.md) §2.6/§3.7/§4.7（定时器三段与 pic_init）、[06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §1.4/§2.6（RTS 位族与 boot 循环）、[07-cross-space-init.md](07-cross-space-init.md) §2.2（memory_init/freepdes）、[01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) §2.4/§2.5（add_memmap/cut_memmap 机制与引导段语义）
 - `09-vm-boot-protocol`（handoff 页协议面与五步协商，尚未重生成）、`10-switch-to-user`（调度循环本体，尚未重生成）、`13-syscall-dispatch`（分派全景与 58 项全表，尚未重生成）、`16-smp`（smp_init 本体与 AP 路径，尚未重生成）、`17-clock-timer`（tick 后的记账消费，尚未重生成）、`31-fpu-context-switching`（FPU 上下文，尚未重生成）
 - C 源码：`minix3/minix/kernel/main.c:bsp_finish_booting`、`minix3/minix/kernel/main.c:kmain`、`minix3/minix/kernel/main.c:announce`、`minix3/minix/kernel/system.c:system_init`、`minix3/minix/kernel/arch/i386/arch_system.c:fpu_init`、`minix3/minix/kernel/arch/i386/arch_clock.c:cycles_accounting_init`、`minix3/minix/kernel/clock.c:boot_cpu_init_timer`
-- Rust：`os/kernel/src/lib.rs` 的 `kmain`、`os/kernel/src/lib.rs:fn bsp_finish_booting`、`os/kernel/src/lib.rs:fn boot_init_timer`、`os/kernel/src/lib.rs:fn switch_to_user`、`os/kernel/src/syscall.rs`、`os/kernel/src/memmap.rs`、`os/kernel/src/vm_handoff.rs`、`os/kernel/src/kerninfo.rs`、`os/kernel/src/smp.rs`
+- Rust：`os/kernel/src/lib.rs` 的 `kmain`、`os/kernel/src/lib.rs:fn bsp_finish_booting`、`os/kernel/src/lib.rs:fn boot_init_timer`、`os/kernel/src/lib.rs:fn switch_to_user`、`os/kernel/src/syscall.rs`、`os/kernel/src/vm_handoff.rs`、`os/kernel/src/kerninfo.rs`、`os/kernel/src/smp.rs`
