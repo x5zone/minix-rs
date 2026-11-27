@@ -1381,16 +1381,22 @@ C 的本体在 `minix3/minix/kernel/debug.c:runqueues_ok_cpu`（92 行），调�
 ```bash
 $ cargo test -p minix-kernel --features mock
      Running unittests src/lib.rs
-test result: ok. 832 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 7.58s
+test result: ok. 866 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 0.23s
      Running tests/boot_integration.rs
-test result: ok. 3 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.82s
+test result: ok. 3 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/init_protection_order_pin.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/set_addr_space_no_boot_alloc_pin.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/store_before_alloc_pin.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
    Doc-tests minix_kernel
 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
 ```
 
-三段读数全绿（主测试二进制读数随测试集增长，以现跑为准）；下文所有"通过/失败"的读数一律以这套件为准。理由在 §5.3：本篇的队列相关测试有两条实测的过滤运行陷阱，单过滤跑会因共享全局态给出与全套件不同的结果。
+六条 result 行全绿（含三个新增集成测试二进制；二进制集合与主测试读数都随源码演进，以现跑为准）；下文所有"通过/失败"的读数一律以这套件为准。理由在 §5.3：本篇的队列相关测试有两条实测的过滤运行陷阱，单过滤跑会因共享全局态给出与全套件不同的结果。
 
-队列侧测试清单（复算：`grep -c 'fn test_' os/kernel/src/sched.rs` = 29；`grep -c 'fn test_' os/kernel/src/proc_table.rs` = 41，其中队列侧 7 条）。sched.rs 的 29 条全部落在本篇三个主题上，每组钉点一句话：
+队列侧测试清单（复算：`grep -c 'fn test_' os/kernel/src/sched.rs` = 28（静态属性计数，非通过数）；`grep -c 'fn test_' os/kernel/src/proc_table.rs` = 41，其中队列侧 7 条）。sched.rs 的 28 条全部落在本篇三个主题上，每组钉点一句话：
 
 | 组 | 测试（数量） | 各自钉住什么 |
 |---|---|---|
@@ -1408,7 +1414,7 @@ test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; fini
 | | `test_proc_no_time_user_scheduled_preemptible` | 有调度者 + `USR_F` → `NO_QUANTUM` 置位（通知路径） |
 | | `test_proc_no_time_priority_zero_preemptible_notifies_scheduler` | 0 号队列 + `USR_F` → 仍通知——钉住"位判据不是优先级判据"（§5.2 细读二） |
 | | `test_proc_no_time_non_preemptible_priv_renews_quantum` | `TSK_F` 无位 → 续量、不置 `NO_QUANTUM` |
-| 改参 `sched_proc`（15 条） | `test_sched_proc_priority_change` 等 | 校验四门（越界/零量子/CPU 范围与就绪）、`Option` 哨兵语义（None 保持现值）、量子更新重置剩余时间、NICED 位置/清、None 透传与 CPU 0 写入、错误码到 errno 的映射、可运行进程改参后的出队-重入队往返（`test_sched_proc_runnable_reenqueue_on_update`） |
+| 改参 `sched_proc`（14 条） | `test_sched_proc_priority_change` 等 | 校验四门（越界/零量子/CPU 范围与就绪）、`Option` 哨兵语义（None 保持现值）、量子更新重置剩余时间、NICED 位置/清、None 透传与 CPU 0 写入、错误码到 errno 的映射、可运行进程改参后的出队-重入队往返（`test_sched_proc_runnable_reenqueue_on_update`） |
 
 proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`（有余量时折叠入口不动分支）、`test_check_quantum_exhausted_delegates_to_no_time`（耗尽即调 `sched_proc_no_time`）、`test_rts_set_unset`/`test_rts_set_unset_multiple_flags`/`test_rts_set_idempotent`（跃迁检测与重复置位的空操作）、`test_rts_setflags_wipes_other_bits`（整体赋值语义 + 先出队半）、`test_set_bill_to_idle`（IDLE 槽 `enter_queue` 清零的初始记账态）。`test_vm_memreq_*` 四条也操作队列（重排/摘链），但其 C 语义归属在 [09-vm-boot-protocol.md](09-vm-boot-protocol.md) §2.3 的 MEMREQ 通道（重排/摘链），不计入本篇清单口径。
 
@@ -1490,8 +1496,8 @@ proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`�
 
 过滤运行的两条实测陷阱（本篇所有读数因此只给全套件口径）：
 
-1. `cargo test -p minix-kernel --features mock test_sched_proc_niced_flag_set_and_clear` 单过滤跑：**FAILED**，panic 点是时钟态的未初始化 expect（现码在 `os/kernel/src/lib.rs` 的 `CLOCK_STATE not initialized — init_clock_and_interrupts must run first` 三处之一：:2217/:2223/:2235；行号随源码演进，以现码为准）。全套件运行时同一测试通过——靠的是时钟组的测试先跑、先把全局态初始化了。单独复跑这一条得不到全套件结论。
-2. `cargo test -p minix-kernel --features mock test_proc_no_time` 过滤跑：全套件 7.58 秒跑完的同一批测试，单过滤观察超过 10 分钟未返回（按挂起处理，终止了观察进程）。两族测试共享全局态（BKL 记分板、时钟、进程表静态），单过滤改变的是初始化次序与并发前提——**没有安全的单跑子集**，诊断一律以全套件为准。
+1. `cargo test -p minix-kernel --features mock test_sched_proc_niced_flag_set_and_clear` 单过滤跑：**FAILED**，panic 点是时钟态的未初始化 expect（现码在 `os/kernel/src/lib.rs` 的 `CLOCK_STATE not initialized — init_clock_and_interrupts must run first` 三处之一（现码实测 :3283/:3295/:3311；行号随源码演进，以现码为准；正文只给符号名，不手写行号））。全套件运行时同一测试通过——靠的是时钟组的测试先跑、先把全局态初始化了。单独复跑这一条得不到全套件结论。
+2. `cargo test -p minix-kernel --features mock test_proc_no_time` 过滤跑：全套件 0.23 秒跑完的同一批测试，单过滤观察超过 10 分钟未返回（按挂起处理，终止了观察进程）；其中 `test_proc_no_time_priority_zero_preemptible_notifies_scheduler` 单跑还会在时钟全局态未初始化处 FAILED——正是 §5.2 细读二主推的位判据钉子，全套件下它全绿。两族测试共享全局态（BKL 记分板、时钟、进程表静态），单过滤改变的是初始化次序与并发前提——**没有安全的单跑子集**，诊断一律以全套件为准。
 
 真机/宿主分界：宿主测覆盖四原语的纯逻辑、跃迁装置、两分支判据、改参往返；真机门（三架构回归，`os/qemu-tests/README.md` 的配方）覆盖的才是"循环真的调用了它们"的完整路径——宿主侧 `pick_proc`/`requeue_if_preempted` 的循环侧消费已在 [10-switch-to-user.md](10-switch-to-user.md) §5 的真机门里跑过，本篇不重复立同一道验证。
 
@@ -1519,7 +1525,7 @@ proc_table.rs 的 7 条队列侧：`test_check_quantum_with_time_left_is_noop`�
 
 | 症状 | 怀疑对象（§回指） | 确认命令与预期关键行 |
 |---|---|---|
-| 某进程永不运行：判据上可运行（标志位归零）却永远轮不到 | INV-1 结构层破坏——位被直接改写、没走 RTS 包装层，进程不在任何队列（§1.1 推演一、§2.4 完整推演） | `cargo test -p minix-kernel --features mock`（全套件须全绿，832 passed；读数随测试集增长，以现跑为准）；**判别读数需要审计开启**（默认构建下这一路静默）：`sanity-checks` feature 下 `runqueues_ok_cpu` 的检查 5（可运行者必在队）会报（`os/kernel/src/debug.rs`）；debug 构建的 `pick_proc` 队首断言只拦"在队却不可运行"的反方向 |
+| 某进程永不运行：判据上可运行（标志位归零）却永远轮不到 | INV-1 结构层破坏——位被直接改写、没走 RTS 包装层，进程不在任何队列（§1.1 推演一、§2.4 完整推演） | `cargo test -p minix-kernel --features mock`（全套件须全绿，866 passed；读数随测试集增长，以现跑为准）；**判别读数需要审计开启**（默认构建下这一路静默）：`sanity-checks` feature 下 `runqueues_ok_cpu` 的检查 5（可运行者必在队）会报（`os/kernel/src/debug.rs`）；debug 构建的 `pick_proc` 队首断言只拦"在队却不可运行"的反方向 |
 | 某进程被重复调度/队列出现幽灵节点 | 摘链未走或尾指针未修正——孤儿节点、自环（§2.2 推演二） | 同上一行命令；真机 `sanity-checks` 关键行：`runqueues_ok: tail->next not null in queue`、`runqueues_ok: loop in schedule queue`（§4.3 引文的清单第 2 项与队列循环上限守卫）；宿主侧以入队/出队/选人组十条（其中 `test_enqueue_*` 七条）钉住链形状 |
 | 改优先级不生效：改参后进程仍按旧优先级被选出 | 改参舞步缺失——字段改了、队列没动，旧队列滞留（§2.3 反向推演） | `cargo test -p minix-kernel --features mock`（全套件）；钉点 `test_sched_proc_runnable_reenqueue_on_update`：可运行进程改参后必须可运行且 `NO_QUANTUM` 已清——舞步两端都在 |
 | quantum 耗尽行为异常：该续量的被通知、该通知的被续量 | 两分支判据——`kernel_scheduled`（调度者字段）与 `preemptible`（特权表）各错一半（§3.2） | `cargo test -p minix-kernel --features mock`（全套件）；钉点 `test_proc_no_time` 四条（§5.1 表第二组）：通知分支置 `NO_QUANTUM`、续量分支 `cpu_time_left > 0`，判据常量在 `minix3/minix/include/minix/config.h` 与 `minix3/minix/include/minix/priv.h`（§3.3 的置位面） |
