@@ -25,11 +25,15 @@ python3 tools/workflow-run.py next --doc ...
 python3 tools/workflow-run.py invalidate --code-path <path>
 python3 tools/workflow-run.py dispatch-plan --doc ... --step N --out <dir> [--artifact <path>]
 python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <role> \
-    --report <dir>/reports/<role>.md --task-id <harness-task-id> [--transcript <path>]
-# 先写 <dir>/me-NN.md（含 PREJUDGE: PROCEED|BLOCK|ESCALATE + 逐项决策），再登记：
+    --report <dir>/reports/<role>.md --task-id <harness-task-id> \
+    --transcript <harness 落盘的会话记录>
+# dispatch-result 的 --transcript 必填：须含 PLAN-SHA 与 TOKENS-IN/OUT，缺则登记无效。
+# 顺序：me-case 生成案件卷与 me-plan → me-agent 冷启动写 me-NN.md（含 PREJUDGE + 逐项决策）
+#       → me-result 登记：
 python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>] [--artifact <path>]
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
-    --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> [--transcript <会话记录>]
+    --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> \
+    --transcript <me-agent 会话记录>
 # me 判 ESCALATE 时，me-NN.md 必含四个行内标签（逐字）：我的倾向： / 不判的原因： / 还缺的证据： / 已完成：
 # ——me-result 机械校验，缺一拒绝登记。ESCALATE 的边界只认 me.md「我不允许代裁的范围」一节
 # （me-case 会把该节逐字注入案件卷）；被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
@@ -68,7 +72,8 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   或带 `--author-evidence <…>`（作者亲签）通过，才允许
   `author-read --result pass|veto|not-read --author-evidence <…> --note <读者记录>`；
   未达终态时该命令机械拒绝
-  （14 步须全 frozen、全严重级 open=0、各语义步 dispatch-result + me 预审齐备）。
+  （14 步全部处于完成态：frozen / completed-verified / completed-waived；全严重级 open=0；
+  各语义步 dispatch-result + me 预审齐备）。
   `veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。

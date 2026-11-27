@@ -1510,7 +1510,7 @@ def cmd_complete(args) -> int:
               file=sys.stderr)
         return 1
     # 启用派发出处门的语义步先落 provisional-frozen：机械门+me 预审已过，
-    # 但 me.md:17 要求作者追认后才算冻结；未追认不得进入下游（下游只认 frozen）。
+    # 但按 unit ratify 后才算完成；provisional 不在完成态集合内，下游自然阻断。
     final_status = ("stopped" if args.new_info_hit == "no"
                     else ("provisional-frozen" if require_dispatch else "frozen"))
     stamp = now()
@@ -1575,7 +1575,7 @@ def cmd_status(args) -> int:
         if drift:
             print(f"[DRIFT] 冻结 sha 与当前文件不符：{', '.join(drift)}"
                   "（内容已变须 re-open 重冻并重派发，否则终态门不可达）")
-        # 终态证据计数摘要（让 status 的「全 frozen」不再给人完成假象）。
+        # 终态证据计数摘要（按完成态分别计数，避免「全 frozen」的完成假象）。
         n_open = sum(1 for f in table_rows(db, "finding")
                      if f.get("doc_id") == doc_id and f.get("status") == "open")
         d_ev = [e for e in table_rows(db, "review_event") if e.get("doc_id") == doc_id]
@@ -1883,9 +1883,10 @@ def cmd_finding(args) -> int:
     if privileged and not delegated_close:
         digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
         token = getattr(args, "author_evidence", "") or ""
-        if not author_evidence_ok(token, doc_id, str(args.step or "")):
-            print(f"⛔ 关闭/降级 finding 需作者证据，或 --delegated（me-agent 代裁关闭，"
-                  f"诚实标注）。摘要串：{digest_src}", file=sys.stderr)
+        ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""))
+        if not ev_ok:
+            print(f"⛔ 关闭/降级 finding 需作者证据（{ev_why}），或 --delegated"
+                  f"（me-agent 代裁关闭，诚实标注）。摘要串：{digest_src}", file=sys.stderr)
             return 2
     if delegated_close:
         # 作者已授予 me-agent 全裁决权；夜间代裁关闭必须诚实标注，
@@ -1909,7 +1910,7 @@ def cmd_finding(args) -> int:
 
 
 def author_read_blockers(db: Path, doc_id: str) -> list[str]:
-    """作者阅读是最终终态：14 步全 frozen、全严重级 open=0、各语义步真实派发与 me 预审齐备。
+    """作者阅读是最终终态：14 步全部完成、全严重级 open=0、各语义步真实派发与 me 预审齐备。
 
     任何一步未达成都禁止登记 PASS/VETO——作者不为半成品阅读，这是作者 2026-11-26 裁决。
     """
@@ -1921,7 +1922,8 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
         if not r:
             errs.append(f"step {n} 无记录")
         elif r.get("status") not in DONE_STATUSES:
-            errs.append(f"step {n} 状态={r.get('status')}（须 frozen；provisional-frozen=未追认）")
+            errs.append(f"step {n} 状态={r.get('status')}（须 frozen / completed-verified / "
+                        f"completed-waived；provisional-frozen=未追认）")
     for f in table_rows(db, "finding"):
         if f.get("doc_id") != doc_id:
             continue
@@ -1973,9 +1975,11 @@ def cmd_author_read_eligibility(args) -> int:
         print("⛔ author-read-eligibility 需要 --author-evidence（作者）或 --delegated（只读自查）",
               file=sys.stderr)
         return 2
-    if author_evidence and not author_evidence_ok(author_evidence, doc_id):
-        print("⛔ --author-evidence 校验失败", file=sys.stderr)
-        return 2
+    if author_evidence:
+        ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id)
+        if not ev_ok:
+            print(f"⛔ --author-evidence 校验失败：{ev_why}", file=sys.stderr)
+            return 2
     errs = author_read_blockers(db, doc_id)
     # C2：历史逃逸事件是硬阻断（skip-audit 的任何非零告警都不许进终态）。
     alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
@@ -1992,7 +1996,7 @@ def cmd_author_read_eligibility(args) -> int:
         # D-R1 ②：删 errs[:40] 截断——分类计数完整，明细设上限防 O(n) 输出爆炸。
         _print_blockers(errs)
         return 1
-    print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全 frozen、全严重级 open=0、派发与预审齐备")
+    print(f"AUTHOR-READ ELIGIBLE {doc_id}: 14 步全部完成、全严重级 open=0、派发与预审齐备")
     return 0
 
 
@@ -2034,9 +2038,10 @@ def cmd_author_read(args) -> int:
               file=sys.stderr)
         return 2
     digest_src = f"{doc_id}|author-read|{args.result}"
-    if not author_evidence_ok(author_evidence, doc_id, str(args.result)):
-        print("⛔ --author-evidence 校验失败：需有效作者证据（gpg:<commit> 或 session:<message-id>）",
-              file=sys.stderr)
+    ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, str(args.result))
+    if not ev_ok:
+        print(f"⛔ --author-evidence 校验失败：{ev_why}"
+              "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
         return 2
     if args.result in ("pass", "veto") and not str(args.note).strip():
         print("⛔ author-read pass/veto 必须带非空 --note（读者记录）", file=sys.stderr)
@@ -2418,23 +2423,25 @@ ESC_BLOCK_ANCHORS = (ESC_SECTION, "真 `[ARCH]`", "批准新的 defer",
 ESC_BLOCK_MIN_LINES = 12
 # 已下放给 me-agent 的类别。「不判的原因」只写了这些、没提四类中的任何一类 → 是转发。
 DELEGATED_CATEGORIES = re.compile(
-    r"教学叙事|教学顺序|教学重心|叙事重心|教学方向|章节结构|术语表述|详略")
+    r"教学叙事|教学顺序|教学重心|叙事重心|教学方向|范围|章节结构|术语表述|详略")
 # 四类真理由的关键词：命中即豁免上面的负例。「延期对象是章节结构」这类合法 ESCALATE
 # 不能因为顺带提到教学类词就被误拒——那会把只有作者能裁的 defer / ARCH 推成「自己判」。
 ESC_REAL_REASONS = re.compile(
-    r"ARCH|defer|延期|TODO|欠账|项目方向|架构原则|设计路线|抽象层|模块边界"
+    # 明写「第 N 条/类」是最强的正向证据：me.md 要求回答命中哪一条。
+    r"第\s*[一二三四1-4]\s*[条类]"
+    r"|ARCH|defer|延期|TODO|欠账|项目方向|架构原则|设计路线|抽象层|模块边界"
     r"|核心语义|项目定位|维护责任"
     # 第 4 类（取证后无答案）必须体现「已经找过」；裸「证据不足」不算。
-    r"|取证|查不到|读不到|取不到|无答案|找不到|已试|试过|跑过")
+    r"|取证|查不到|读不到|取不到|无答案|找不到|已试|试过|跑过|已读|读过|已查|查过|已跑")
 # 裸「证据不足」不是理由：第 4 类要求「取证后仍无答案」，没体现「已经找过」就是还没去查。
 HOLLOW_EVIDENCE = re.compile(r"证据不足|信息不足|材料不足")
 # BLOCK 的回退动作若把决定权交给作者，就是转发。条件句（「若作者…」「不强制…」）不算；
 # 「由主对话补写」「等 §1.1 修完再复审」也不算——只拦「请/待/由 + 作者」与 PENDING-AUTHOR。
 BLOCK_FORWARD = re.compile(
-    r"^[ \t]*(?:[-*+][ \t]+|#+[ \t]*)?[*`]*回退动作[*`]*[ \t]*[：:][ \t]*[*`]*[ \t]*"
-    r"(?:(?:请|待|等|交由|交给|留给|由)[ \t]*作者"
+    r"^[ \t]*(?:[-*+][ \t]+|#+[ \t]*)?[*`]*回退动作[*`]*[ \t]*[：:][ \t]*[*`_]*[ \t]*"
+    r"(?:(?:请|请示|待|等待|等|交由|交给|留给|由|上报)[ \t]*[*`_]*[ \t]*作者"
     r"|PENDING-AUTHOR|ESCALATE"
-    r"|作者(?:决定|裁定|裁决|拍板|定夺|确认|批准|回来|定))", re.M)
+    r"|作者[*`_]*[ \t]*(?:决定|裁定|裁决|拍板|定夺|确认|批准|回来|定))", re.M)
 
 
 def me_esc_block() -> str:
@@ -2448,10 +2455,11 @@ def me_esc_block() -> str:
         lines = ME_MD.read_text(encoding="utf-8").splitlines()
     except OSError:
         lines = []
-    start = next((i for i, ln in enumerate(lines) if ln.strip() == ESC_SECTION), -1)
-    if start < 0:
-        return (f"⚠ 未能从 prompt/me.md 提取「{ESC_SECTION.lstrip('# ')}」一节。"
-                "请直接读 prompt/me.md 的该节，不得凭记忆复述边界。")
+    starts = [i for i, ln in enumerate(lines) if ln.strip() == ESC_SECTION]
+    if len(starts) != 1:
+        return (f"⚠ prompt/me.md 中「{ESC_SECTION.lstrip('# ')}」标题出现 {len(starts)} 次"
+                "（必须恰好一次）。请直接读 prompt/me.md 的该节，不得凭记忆复述边界。")
+    start = starts[0]
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
                len(lines))
     block = lines[start:end]
@@ -2465,6 +2473,10 @@ def me_esc_block_errors() -> list[str]:
     errs: list[str] = []
     if not ME_MD.is_file():
         return [f"读不到 {ME_MD}（裁决边界的唯一真源）"]
+    n_head = sum(1 for ln in ME_MD.read_text(encoding="utf-8").splitlines()
+                 if ln.strip() == ESC_SECTION)
+    if n_head != 1:
+        return [f"prompt/me.md 中「{ESC_SECTION.lstrip('# ')}」标题出现 {n_head} 次（必须恰好一次）"]
     body = me_esc_block()
     for a in ESC_BLOCK_ANCHORS:
         if a not in body:
@@ -2527,31 +2539,45 @@ def me_report_checks(text: str, verdict: str) -> list[str]:
               if v != verdict and re.search(rf"PREJUDGE\s*[:：=]\s*{v}\b", text)]
     if others:
         errs.append(f"正文含与首行矛盾的判词 {others}（签后改判残留，A3）")
+    # 标签只在「判决」区里找：报告开头引用 me.md 的四项表是常见写法，
+    # 表里的反例列（「涉及教学方向」）不能污染真正的答案。
+    scope = text
+    m_j = re.search(r"^#{2,4}\s*判决", text, re.M)
+    if m_j:
+        scope = text[m_j.start():]
     # ESCALATE 是唯一需要作者出手的出口，交付物必须是「几乎做完的判断」而非转发。
-    # 只验形式：四项缺一、标签后不足两个字、「不判的原因」只写了已下放的类别，都拒绝登记。
+    # 形式之外还验一条正向要件：「不判的原因」必须指向四类中的一类（me.md 要求写明第几条）。
     if verdict == "ESCALATE":
         for lab in ESCALATE_REQUIRED:
-            content = _label_content(text, lab)
+            content = _label_content(scope, lab)
             if content is None:
                 errs.append(f"ESCALATE 报告缺标签 `{lab}：`（四项缺一即转发，不是 ESCALATE）")
             elif len(content) < 2:
                 errs.append(f"ESCALATE 标签 `{lab}：` 后不足两个字")
-        reason = _label_content(text, "不判的原因") or ""
-        if DELEGATED_CATEGORIES.search(reason) and not ESC_REAL_REASONS.search(reason):
-            errs.append("「不判的原因」只写了已下放的类别（教学叙事/顺序/章节结构/术语表述/详略）。"
-                        "若实为契约偏离、教学取舍或方案取舍，自己判 PROCEED/BLOCK；"
-                        "若确属 ARCH、defer 或方向问题，把真正命中的那一条写明"
-                        "（如「批准新的 defer」），不要用教学类措辞作理由")
-        elif HOLLOW_EVIDENCE.search(reason) and not ESC_REAL_REASONS.search(reason):
-            errs.append("「不判的原因」只写了「证据不足」——那是还没去取证，不是 ESCALATE 理由。"
-                        "先读源码、跑命令；确实取不到，写明已试过什么、还缺哪条证据")
+        reason = _label_content(scope, "不判的原因") or ""
+        if not ESC_REAL_REASONS.search(reason):
+            if DELEGATED_CATEGORIES.search(reason):
+                errs.append("「不判的原因」只写了已下放的类别（教学叙事/顺序/重心/方向、范围、章节结构/术语表述/详略）。"
+                            "若实为契约偏离、教学取舍或方案取舍，自己判 PROCEED/BLOCK；"
+                            "若确属 ARCH、defer 或方向问题，把真正命中的那一条写明"
+                            "（如「批准新的 defer」），不要用教学类措辞作理由")
+            elif HOLLOW_EVIDENCE.search(reason):
+                errs.append("「不判的原因」只写了「证据不足」——那是还没去取证，不是 ESCALATE 理由。"
+                            "先读源码、跑命令；确实取不到，写明已试过什么、还缺哪条证据")
+            else:
+                errs.append("「不判的原因」没有指向四类中的任何一类。me.md 要求写明命中哪一条："
+                            "真 ARCH / 批准新 defer / 改项目定位·核心语义·维护责任 / 取证后无答案的事实问题。"
+                            "「需要作者拍板」这类转述不是理由")
     # BLOCK 与 ESCALATE 的机械后果相同（都拦追认），所以同样不能是转发：
-    # 必须有 MUST-FIX，且任何一条回退动作都不得以「交给作者」开头。
+    # 必须有 MUST-FIX 和回退动作，且任何一条回退动作都不得交给作者。
     if verdict == "BLOCK":
         if "MUST-FIX" not in text:
             errs.append("BLOCK 报告必须含至少一条 `MUST-FIX`（具体缺陷 + 可执行修法）；"
                         "没有具体缺陷就不是 BLOCK：没问题判 PROCEED，需要作者判 ESCALATE")
-        if BLOCK_FORWARD.search(text):
+        if not re.search(r"回退动作[*`_]*[ \t]*[：:]", scope):
+            errs.append("BLOCK 报告必须给 `回退动作：`（主对话照着做的修法，或明确的"
+                        "「不强制」/条件句），否则无法判断是不是转发")
+        if BLOCK_FORWARD.search(scope):
             errs.append("BLOCK 的回退动作指向作者（转发）：给主对话照着做的修法；"
                         "确需作者决定就如实 ESCALATE 并写全四项")
     return errs
@@ -2828,9 +2854,10 @@ def cmd_ratify(args) -> int:
     if author_evidence:
         digest_src = f"{doc_id}|{unit}|" + ",".join(
             f"{r['step']}:{r.get('sha', '')}" for r in sorted(hits, key=lambda x: x["step"]))
-        if not author_evidence_ok(author_evidence, doc_id, unit):
-            print("⛔ --author-evidence 校验失败：需有效作者证据（gpg:<commit> 或 session:<message-id>）",
-                  file=sys.stderr)
+        ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, unit)
+        if not ev_ok:
+            print(f"⛔ --author-evidence 校验失败：{ev_why}"
+                  "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
             return 2
 
     signer = "ratified-by-author" if author_evidence else "delegated-by-me-agent"
@@ -2858,12 +2885,14 @@ def cmd_ratify(args) -> int:
     if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", signer,
                      unit, "", "", args.note or "", ratify_notes):
         return 1
-    if delegated and not waived:
-        _write_delegated_queue(db, doc_id, unit, targets)
+    if delegated:
+        # 同一 unit 可能有多次代签（如 step3 之后又有 step4）：每次都按整个 unit
+        # 重写队列，早先 waived 的步骤不能被后一次覆盖掉。
+        _write_delegated_queue(db, doc_id, unit, hits)
     print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits)
           + f" → {new_status}（{signer}）"
           + ("（me override 已留 P0）" if blocking and override else ""))
-    if delegated and not waived:
+    if delegated:
         print(f"  追认队列：{_delegated_queue_path(doc_id, unit, db)}")
     return 0
 
@@ -2888,7 +2917,7 @@ def _write_delegated_queue(db: Path, doc_id: str, unit: str,
     _delegated_queue_path(doc_id, unit, db).parent.mkdir(parents=True, exist_ok=True)
     lines = [f"# 代签追认队列：{doc_id} / unit {unit}", "",
              "> 由 me-agent 代签（delegated-by-me-agent）。作者逐条读，",
-             "> 追认 → 保持 frozen；推翻 → `workflow-run start --reopen --reason`。", ""]
+             "> 追认 → 保持完成态；推翻 → `workflow-run start --reopen --reason`。", ""]
     for r in sorted(hits, key=lambda x: safe_int(x["step"])):
         step = r["step"]
         vs = _me_verdicts(db, doc_id, step, str(r.get("sha", "")))
@@ -2924,7 +2953,7 @@ def _write_delegated_queue(db: Path, doc_id: str, unit: str,
             txt = me_file.read_text(encoding="utf-8", errors="replace").strip().splitlines()
             lines.append("<details><summary>me 预审摘录</summary>")
             lines += ["", "```"] + txt[:60] + ["```", "", "</details>", ""]
-    path = _delegated_queue_path(doc_id, unit)
+    path = _delegated_queue_path(doc_id, unit, db)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -3113,8 +3142,10 @@ def self_test() -> int:
                 # 合法 ESCALATE：四类各一，且顺带提到教学类词也不能被误拒。
                 for reason in ("命中第 1 条真 ARCH（替换了 Minix3 机制本身）",
                                "批准新的 defer，延期对象是章节结构的调整",
+                               "批准新的 defer，延期对象是范围调整",
                                "改变核心语义，连带术语表述改名",
                                "事实问题，源码取证后查不到，涉及教学顺序",
+                               "第 4 类：已读 proc.c 与 Makefile，仍找不到该字段来源，涉及教学叙事",
                                "这与教学叙事无关，是项目方向问题"):
                     e = me_report_checks(_esc(reason), "ESCALATE")
                     if e:
@@ -3125,11 +3156,27 @@ def self_test() -> int:
                         (_esc().replace("- 我的倾向：", "- 倾向："), "缺『我的倾向』"),
                         (_esc(extra="无"), "标签后不足两字"),
                         (_esc("涉及教学叙事重心与范围，超出代裁边界"), "原因只写已下放类别"),
-                        (_esc("证据不足"), "原因只写证据不足")):
+                        (_esc("涉及本次范围与教学重心"), "原因只写范围/教学重心"),
+                        (_esc("证据不足"), "原因只写证据不足"),
+                        (_esc("这个需要作者自己拍板"), "原因只说需要作者拍板"),
+                        (_esc("详见正文分析"), "原因不指向任何一类")):
                     e = me_report_checks(bad, "ESCALATE")
                     if not e:
                         print(f"SELF-TEST FAIL: {why} 的 ESCALATE 未被拒绝")
                         return 1
+                # 报告开头抄了 me.md 的四项表（反例列含「涉及教学方向」）：
+                # 标签必须从「## 判决」区取，不能被引用表误判成转发。
+                quoted = ("PREJUDGE: ESCALATE\nPLAN-SHA: x\n\n"
+                          "附：me.md 要求的样子\n"
+                          "| `不判的原因：` | 命中哪一条？ | 「涉及教学方向」——不是理由 |\n"
+                          "| `还缺的证据：` | 一条可执行证据 | 「更多上下文」 |\n\n"
+                          "## 判决 1\n- 我的倾向：倾向 A，依据 me.md:128 代码审美\n"
+                          "- 不判的原因：命中第 1 条真 ARCH\n"
+                          "- 还缺的证据：无，不缺证据\n- 已完成：§1.1 已核，§1.2 已核\n" + PAD)
+                e = me_report_checks(quoted, "ESCALATE")
+                if e:
+                    print(f"SELF-TEST FAIL: 引用四项表导致合法 ESCALATE 被误拒：{e}")
+                    return 1
                 # 标签写法宽容：加粗、反引号、表格、编号、标签独占一行，都要认。
                 for v in range(5):
                     tail_ = "，依据 me.md:128 代码审美"
@@ -3170,10 +3217,17 @@ def self_test() -> int:
                            "- 回退动作：请作者决定 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
                 blk_fwd2 = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1 有问题）\n"
                             "- 回退动作：由作者裁决 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                blk_wait = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1）\n"
+                            "- 回退动作：等待作者裁决 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                blk_bold = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1）\n"
+                            "- 回退动作：请**作者**决定 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                blk_noaction = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1）\n"
+                                "- 依据：§1.1 与 §2.3 对照" + PADB)
                 blk_nomust = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：有问题（§1.1）\n"
                               "- 回退动作：见上\n- 依据：§1.1 与 §2.3 对照" + PADB)
                 for bad, why in ((blk_fwd, "回退动作指向作者"), (blk_fwd2, "回退动作交由作者裁决"),
-                                 (blk_nomust, "没有 MUST-FIX")):
+                                 (blk_wait, "回退动作等待作者裁决"), (blk_bold, "回退动作请作者决定"),
+                                 (blk_noaction, "缺少回退动作"), (blk_nomust, "没有 MUST-FIX")):
                     e = me_report_checks(bad, "BLOCK")
                     if not e:
                         print(f"SELF-TEST FAIL: {why} 的 BLOCK 未被拒绝")
@@ -3187,6 +3241,7 @@ def self_test() -> int:
                     for k, (mut, why) in enumerate((
                             (head + sec_lines + "\n## 判决方式\n", "边界节被截断成一行"),
                             (full.replace(ESC_SECTION, "## 我不允许代裁之范围"), "标题被改名"),
+                            (full + "\n" + ESC_SECTION + "\n\n重复的一节。\n", "标题出现两次"),
                             (None, "me.md 缺失"))):
                         tmp_md = runs / f"me-mut-{step:02d}-{k}.md"
                         if mut is not None:
@@ -3227,11 +3282,11 @@ def self_test() -> int:
                                      transcript=str(me_tf))) != 0:
                     print(f"SELF-TEST FAIL: me-result step {step}")
                     return 1
-                # F1-E：同一 unit 只允许一次 delegated ratify；后续步骤由作者
-                # 亲签（进程内自测令牌）追认。delegated 闭环由后段专项夹具验证。
+                # F1-E：同一 unit 的后续步骤走作者亲签通道（合法格式的会话证据），
+                # 代签闭环由后段专项夹具验证。
                 if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
                                   unit=STEP_TO_UNIT[step], delegated=False,
-                                  author_evidence="self-test-token", author_sign="")) != 0:
+                                  author_evidence="session:selftest-0001", author_sign="")) != 0:
                     print(f"SELF-TEST FAIL: ratify step {step}")
                     return 1
             elif st not in (*DONE_STATUSES, "provisional-frozen"):
@@ -3776,8 +3831,13 @@ def self_test() -> int:
                   "m" * 64, sha_file(root / "me-04.md"), sha_file(root / "artifact.md"),
                   str(root / "me-04.md"), "verdict=PROCEED;ratification=provisional")
         rarg.delegated = False
+        # A4：任意非空字符串不得冒充作者亲签（旧实现 tuple 恒真，校验形同虚设）。
         rarg.author_evidence = "self-test-token"
         rarg.override_block = False
+        if cmd_ratify(rarg) != 2:
+            print("SELF-TEST FAIL: 无效作者证据未被拒绝（A4）")
+            return 1
+        rarg.author_evidence = "session:selftest-0001"
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: 改写 me 报告后仍被放行（B2 未生效）")
             return 1
@@ -3807,6 +3867,40 @@ def self_test() -> int:
         if not p0:
             print("SELF-TEST FAIL: me override 未留 open P0")
             return 1
+    # ---- 代签队列：同一 unit 多次代签必须累积，后一次不能覆盖早先步骤 ----
+        qdb = root / "queue-db"
+        subprocess.run([sys.executable, str(LEDGER), "--db", str(qdb), "init", "--force"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        qdoc = "tmp/fixture-queue"
+        qart = root / "artifact.md"
+        qsha = sha_file(qart)
+        def _mk_queue_step(n: int) -> None:
+            ledger_append(qdb, "doc_step", {
+                "doc_id": qdoc, "stage": "tmp", "doc": "fixture-queue", "step": str(n),
+                "unit": "ch12", "status": "provisional-frozen",
+                "artifact_path": str(qart), "sha": qsha})
+            rp = root / f"qm-{n}.md"
+            rp.write_text(f"PREJUDGE: PROCEED\nPLAN-SHA: {'q' * 12}\n", encoding="utf-8")
+            _v4_event(qdb, qdoc, n, "dispatch-result", "completed-pass", "me-agent",
+                      "q" * 64, sha_file(rp), qsha, str(rp),
+                      "verdict=PROCEED;ratification=provisional")
+        qarg = _ns(db=str(qdb), doc="fixture-queue", stage="tmp", unit="ch12",
+                   delegated=True, author_evidence="", author_sign="",
+                   note="", reason="", override_block=False)
+        _mk_queue_step(3)
+        if cmd_ratify(qarg) != 0:
+            print("SELF-TEST FAIL: 第一次代签 ratify 失败")
+            return 1
+        _mk_queue_step(4)
+        if cmd_ratify(qarg) != 0:
+            print("SELF-TEST FAIL: 同 unit 第二次代签 ratify 失败")
+            return 1
+        qfile = _delegated_queue_path(qdoc, "ch12", qdb)
+        qtxt = qfile.read_text(encoding="utf-8") if qfile.is_file() else ""
+        if "## step 3" not in qtxt or "## step 4" not in qtxt:
+            heads = [ln for ln in qtxt.splitlines() if ln.startswith("## ")]
+            print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
+            return 1
     # ---- D-136：author-pass 终态门 ----
         adb = root / "author-db"
         subprocess.run([sys.executable, str(LEDGER), "--db", str(adb), "init", "--force"],
@@ -3819,8 +3913,15 @@ def self_test() -> int:
                 "unit": "u", "status": "frozen", "sha": asha, "artifact_path": str(root / "artifact.md")})
         anote = root / "author-note.md"
         anote.write_text("终态读者记录\n", encoding="utf-8")
+        # A4：证据校验必须在终态/阻断检查之前，且任意字符串不得冒充亲签。
+        for bad_ev in ("self-test-token", "gpg:" + "0" * 40, "session:short"):
+            if cmd_author_read_eligibility(
+                    _ns(db=str(adb), doc="author-read", stage="tmp",
+                        author_evidence=bad_ev, delegated=False)) != 2:
+                print(f"SELF-TEST FAIL: eligibility 未拒无效证据（{bad_ev}）")
+                return 1
         aarg = _ns(db=str(adb), doc="author-read", stage="tmp", result="pass",
-                   author_sign="SELF-TEST", note=str(anote))
+                   author_evidence="", author_sign="SELF-TEST", note=str(anote))
         before = (len(table_rows(adb, "review_event")), len(table_rows(adb, "finding")))
         if not author_read_blockers(adb, adoc):
             print("SELF-TEST FAIL: 无派发证据却判作者阅读可达")
@@ -3862,6 +3963,11 @@ def self_test() -> int:
         errs = author_read_blockers(adb, adoc)
         if errs:
             print("SELF-TEST FAIL: 齐备终态证据仍被拦", errs[:3])
+            return 1
+        # A4：author-read 本身也要拒无效证据（不能靠前面的阻断检查兜底）。
+        aarg.author_evidence = "self-test-token"
+        if cmd_author_read(aarg) != 2:
+            print("SELF-TEST FAIL: author-read 未拒无效作者证据")
             return 1
         # D-R1 对抗复验：status DRIFT 告警（cwd 无关）+ 分类计数 helper 的机械门。
         ledger_update(adb, "doc_step", {"doc_id": adoc, "step": "4"}, {"sha": "0" * 64})
@@ -3908,7 +4014,6 @@ def main() -> int:
     p.add_argument("--d00", action="store_true")
     p.add_argument("--reopen", action="store_true")
     p.add_argument("--reason", default="")
-    p.add_argument("--author-sign", default="")
 
     p = sub.add_parser("complete"); doc_args(p)
     p.add_argument("--step", type=int, required=True)
@@ -3921,7 +4026,6 @@ def main() -> int:
     p.add_argument("--checklists", default=str(DEFAULT_CHECKLISTS))
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
     p.add_argument("--replay", action="store_true")
-    p.add_argument("--author-sign", default="")
     p.add_argument("--reason", default="")
 
     p = sub.add_parser("status"); doc_args(p)
