@@ -37,7 +37,7 @@ K01-W-6,01-stage-kernel/01-stage-kernel,,P2,code,rewrite-notes/01-stage-kernel/t
 K01-W-7,01-stage-kernel/01-stage-kernel,,P2,code,rewrite-notes/01-stage-kernel/todo.md:192,kmess 缓冲体系（双缓冲/END_OF_KMESS/send_diag_sig/SIGKMESS）,historical,,,
 D01-DOCSYNC-VM-WARM,01-stage-kernel/09-vm-boot-protocol,,P1,doc,rewrite-notes/01-stage-kernel/09-vm-boot-protocol.md:1361,§4.1 温启动段引用已废弃实现（显式拒绝），与当前 boot_route 四形路由不符,open,,,
 D01-RUN-R37-03,01-stage-kernel/01-boot-shim-bootstrap,,P1,design,rewrite-notes/coordination/review-eval/runs/01-stage-kernel/01-boot-shim-bootstrap/follow-ups.md:139,R37 follow-ups 的外部 D-107 线程哨兵（原 blocked: true）,closed,,,
-D01-PROSE-06-DESIGN-SNAP,01-stage-kernel/06-proc-init-boot-proc,,P2,doc,rewrite-notes/01-stage-kernel/draft/06-todo.md:584,06 篇设计快照漂移：.design 只有 v1，且头注仍用旧路径与 MAX_PROCS=256,open,,,
+D01-PROSE-06-DESIGN-SNAP,01-stage-kernel/06-proc-init-boot-proc,"",P2,doc,rewrite-notes/meta/design/01-stage-kernel/06-design.v1.md,旧 notes/rewrite 路径已更新为 rewrite-notes/meta/...；MAX_PROCS=256 对应 os/kernel/src/proc_table.rs:38 的 NR_PROCS=256，数值/槽位语义未变并在快照头注记录,closed,"","",""
 D01-RT-BIRTH-USERCHAIN,01-stage-kernel/01-stage-kernel,,P2,code,rewrite-notes/meta/coordination/review-eval/archive/V3.10/01-stage-kernel-runs/01-boot-shim-bootstrap/FREEZE.md:71,x86/aarch64 rt-birth 用户链残余（D01 射程外，stage 级跟踪）,open,,,
 D02-EXTERNAL-D107,01-stage-kernel/02-higher-half-kernel,,P1,code,,外部 D-107 线程收口哨兵,closed,,,
 D02-RUN-C-04,01-stage-kernel/02-higher-half-kernel,,P2,code,rewrite-notes/coordination/review-eval/runs/01-stage-kernel/02-higher-half-kernel/follow-ups.md:17,READER-C 11 条,historical,,,
@@ -153,4 +153,4 @@ D01-S4-R3-CONVERGED,01-stage-kernel/01-boot-shim-bootstrap,4,P2,doc-review,rewri
 D02-SCOPE-01,01-stage-kernel/02-higher-half-kernel,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md,02篇scope三条主线：镜像四时刻模型/链接装载对账/运行期地址与高半控制流；交接载荷归01篇只给接缝指针,closed,,,
 D03-SCOPE-01,01-stage-kernel/03-kmain-cstart,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/03-kmain-cstart.md,03篇三条主线：cstart初始化约束、env_get填充链、三入口收敛到kmain前状态；镜像/高半归02篇,closed,,,
 D04-SCOPE-01,01-stage-kernel/04-platform-discovery,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/04-platform-discovery.md,04篇scope三主线：硬件四问三答/ C侧ACPI板级/Rust三来源一接口,closed,,,
-D04-FACT-02,01-stage-kernel/04-platform-discovery,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/04-platform-discovery.md,04篇C源码事实覆盖ML-1/2/3，锚点3个,closed,"","",""
+D04-FACT-02,01-stage-kernel/04-platform-discovery,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/04-platform-discovery.md,04篇C源码事实覆盖ML-1/2/3，锚点3个,closed,,,
