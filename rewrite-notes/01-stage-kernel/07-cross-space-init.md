@@ -1136,7 +1136,7 @@ fn bootstrap_tree_candidates(kernel_info: &KernelInfo, root: PhysBytes) -> [Opti
 
 ### 5.1 宿主测试读数与口径
 
-覆盖建立的测试分布在两侧，各 10 条（读数为实跑输出，复算命令见 §6.2）：
+覆盖建立的测试分布在两侧：kernel 侧 11 条（实跑读数），arch 侧 13 条（静态 `#[test]` 属性计数；当前树 `--list` 受 `trap_stub.rs` 的 `offset_of` 编译绊线挡住，不能当作已实跑，复算命令见 §6.2）：
 
 | 侧 | 测试 | 钉住的形状 |
 |---|---|---|
@@ -1147,12 +1147,13 @@ fn bootstrap_tree_candidates(kernel_info: &KernelInfo, root: PhysBytes) -> [Opti
 | 同上 | `test_reserved_regions_candidates_union` | 缝隙形保留区保留、与常规内存或模块重叠的整段丢弃 |
 | 同上 | `test_reserved_kernel_dm_installs_gap_leaf` | 保留区叶真的装进内核窗、不双装 |
 | 同上 | `test_establish_boot_dm_reserved_is_kernel_window_only` | 端到端：第四源只在内核窗、覆盖量跟随（§5.2） |
+| 同上 | `test_kernel_image_candidates_fill_dm_gap` | 内核镜像跨度补候选缺口（源 1 与模块候选的并集边界） |
 | 同上 | `test_boot_dm_x86_64_style_params` / `..._aarch64_...` / `..._riscv64_...` | 三组平台形参数走完 `arch_boot_impl` 不 panic |
 | arch（`os/arch/src/arch/boot_dm.rs` tests 模块） | `test_two_mb_region_uses_two_mb_units`、`test_one_gb_selection`、`test_unaligned_fragments_degrade_to_4k` | 粒度贪心的三档 |
 | 同上 | `test_window_clipping` | 窗口上限裁剪 |
 | 同上 | `test_bootstrap_tree_fragment_coverage` | 槽对的两个 `Option` 语义 |
 | 同上 | `test_legacy_hole_never_swallowed` | 真实 x86 布局的洞保持精确边界 |
-| 同上 | `test_establish_conflict_propagates` 等 4 条 driver 组 | 驱动层的 VA 偏移、冲突传播、窗口上限 |
+| 同上 | `test_establish_conflict_propagates`、`test_establish_skips_hole_and_offsets_va`、`test_establish_window_pa_limit`、`test_establish_one_gb_single_leaf`、`test_preflight_writes_nothing_on_geometry_errors`、`test_planner_rejects_invalid_geometry`、`test_planner_sequence_is_deterministic` | 驱动层的 VA 偏移、冲突传播、窗口上限、1 GB 单叶、几何错误不落盘与规划器确定性 |
 
 两侧分工：arch 侧只看"给一个范围怎么发出叶"，kernel 侧只看"给一份 KernelInfo 该挑哪些范围"。分界线是 `BootDmInstaller` 的实现者——mock 注册表（宿主）或真表走查（真机）。
 
@@ -1281,11 +1282,12 @@ grep -n 'establish_boot_dm' os/kernel/src/dm_coverage.rs os/kernel/src/lib.rs
 
 # 3. kernel 侧覆盖测试（§5.1 读数）
 cd os && cargo test -p minix-kernel --features mock dm_coverage
-#   → test result: ok. 10 passed; 0 failed; ...; 828 filtered out
+#   → test result: ok. 11 passed; 0 failed; ...; 828 filtered out
 
-# 4. arch 侧覆盖测试（§5.1 读数）
+# 4. arch 侧覆盖测试（§5.1 读数）——当前树不可复现：minix-arch lib test 编译失败
+#    （12 条 cannot find macro offset_of，首个在 arch/src/x86_64/trap_stub.rs:765），
+#    13 为静态 `#[test]` 属性计数，不是实跑结果；不作「10 passed」断言。
 cd os && cargo test -p minix-arch --features runtime-window,x86_64 --lib dm_coverage
-#   → test result: ok. 10 passed; 0 failed; ...; 242 filtered out
 
 # 5. C 侧两个阶段函数的调用位置（§2.0 表的来源）
 grep -n 'arch_post_init();\|memory_init();' minix3/minix/kernel/main.c
