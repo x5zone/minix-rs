@@ -527,6 +527,89 @@ def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
     ledger_append(db, "review_event", row)
 
 
+def run_evidence_logged(evidences: list[str], cwd: Path, log_path: Path,
+                        timeout: int = 120, stub: bool = False) -> list[str]:
+    """B3：执行 checklist 证据命令，并把**执行记录**落盘。
+
+    背景：168 步里 158 份 checklist 的全部条目共用同一条证据字符串，
+    都是正则批量填的「结论：门已跑通 | 证据：<命令>」，从未真正执行。
+    只靠 returncode 不够——它不留可审记录，事后无法区分「跑过」与「填了命令」。
+
+    每条记录含：command / cwd / exit / stdout_sha256 / stdout_bytes /
+    started_at / finished_at / stubbed。
+    """
+    errs: list[str] = []
+    cmds = [e for e in evidences
+            if e.startswith(("python3 ", "bash ", "cargo ", "rg ", "git ", "./"))]
+    if not cmds:
+        return ["--replay 要求至少一条以 python3/bash/cargo/rg/git/./ 开头的证据命令"]
+    records: list[dict] = []
+    for c in cmds:
+        if "#" in c or "--self-test" in c:
+            errs.append(f"证据命令含注释或 --self-test，拒绝重放：{c[:80]}")
+            continue
+        run_cwd = cwd / "os" if c.startswith("cargo ") and (cwd / "os").is_dir() else cwd
+        started = now()
+        if stub:
+            records.append({"command": c, "cwd": str(run_cwd), "exit": 0,
+                            "stdout_sha256": "", "stdout_bytes": 0,
+                            "started_at": started, "finished_at": now(),
+                            "stubbed": True})
+            continue
+        try:
+            res = subprocess.run(["bash", "-c", c], cwd=run_cwd, capture_output=True,
+                                 text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            errs.append(f"证据命令超时（{timeout}s）：{c[:80]}")
+            records.append({"command": c, "cwd": str(run_cwd), "exit": -1,
+                            "stdout_sha256": "", "stdout_bytes": 0,
+                            "started_at": started, "finished_at": now(),
+                            "stubbed": False, "timeout": True})
+            continue
+        records.append({"command": c, "cwd": str(run_cwd), "exit": res.returncode,
+                        "stdout_sha256": hashlib.sha256(res.stdout.encode()).hexdigest(),
+                        "stdout_bytes": len(res.stdout.encode()),
+                        "started_at": started, "finished_at": now(),
+                        "stubbed": False})
+        if res.returncode != 0:
+            errs.append(f"证据命令 exit={res.returncode}：{c[:80]}")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(json.dumps({"cwd": str(cwd), "records": records},
+                                   ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+    return errs
+
+
+def evidence_log_errors(checklist: Path, log_path: Path) -> list[str]:
+    """B3：checklist 的每条命令类证据都必须在执行记录里出现且 exit=0。
+
+    这直接拒绝「正则批量填证据」：命令字符串在 checklist 里有，
+    执行记录里却没有对应条目。
+    """
+    if not log_path.is_file():
+        return [f"B3：缺执行记录 {log_path}（证据必须经工具真实执行）"]
+    try:
+        log = json.loads(log_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return [f"B3：执行记录非法 JSON：{log_path}"]
+    ok = {str(r.get("command", "")) for r in (log.get("records") or [])
+          if r.get("exit") == 0}
+    errs: list[str] = []
+    for ln in checklist.read_text(encoding="utf-8").splitlines():
+        s = ln.strip()
+        if not s.startswith("- ["):
+            continue
+        m = re.search(r"证据[:：]\s*([^|]+)", s)
+        if not m:
+            continue
+        cmd = m.group(1).strip()
+        if not cmd.startswith(("python3 ", "bash ", "cargo ", "rg ", "git ", "./")):
+            continue   # 非命令类证据（如“见 design-review”）交给 check_reports
+        if cmd not in ok:
+            errs.append(f"B3：checklist 证据无成功执行记录：{cmd[:70]}")
+    return errs
+
+
 def validate_checklist(path: Path) -> tuple[list[str], list[str]]:
     if not path.is_file():
         return [f"缺 checklist：{path}"], []
@@ -1112,8 +1195,15 @@ def cmd_complete(args) -> int:
             print(f"[FAIL] {e}", file=sys.stderr)
         return 1
     # 证据必须真重放（A1 修复后无旁路；原 -replay 与 skip 的或关系已取消）。
-    errs = replay_evidence(evidences, ROOT,
-                           stub=bool(getattr(args, GATE_STUB_ATTR, False)))
+    # B3：证据必须真实执行，并把执行记录落盘（不再允许批量填命令字符串）。
+    evidence_log = run_dir(args, doc_id, step) / "evidence-log.json"
+    errs = run_evidence_logged(evidences, ROOT, evidence_log,
+                               stub=bool(getattr(args, GATE_STUB_ATTR, False)))
+    if errs:
+        for e in errs:
+            print(f"[FAIL] {e}", file=sys.stderr)
+        return 1
+    errs = evidence_log_errors(cp, evidence_log)
     if errs:
         for e in errs:
             print(f"[FAIL] {e}", file=sys.stderr)
@@ -2934,6 +3024,24 @@ def self_test() -> int:
             return 1
         if replay_evidence(["cargo --version"], ROOT):
             print("SELF-TEST FAIL: cargo 证据未在 os/ 下执行")
+            return 1
+        # B3：checklist 里写了命令但执行记录里没有 → 必须判红
+        _ckpath = root / "b3-checklist.md"
+        _ckpath.write_text(
+            "- [x] S | 结论：门已跑通 | 证据：python3 tools/scope-check.py /nope.md | 位置：§1\n",
+            encoding="utf-8")
+        _nolog = root / "b3-empty-log.json"
+        _nolog.write_text(json.dumps({"records": []}), encoding="utf-8")
+        if not any("B3" in e for e in evidence_log_errors(_ckpath, _nolog)):
+            print("SELF-TEST FAIL: 无执行记录的证据未被 B3 拦截")
+            return 1
+        # B3 正例：执行记录里有同名命令且 exit=0 → 放行
+        _goodlog = root / "b3-good-log.json"
+        _goodlog.write_text(json.dumps({"records": [
+            {"command": "python3 tools/scope-check.py /nope.md", "exit": 0}]}),
+            encoding="utf-8")
+        if evidence_log_errors(_ckpath, _goodlog):
+            print("SELF-TEST FAIL: 有执行记录的证据被 B3 误拦")
             return 1
         # 真实 CLI 驱动：start/complete 不得依赖 _ns 的默认字段。
         # A1 修复后 CLI 没有 --skip-gates，本夹具走真实门（scope-check）端到端。
