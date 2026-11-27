@@ -24,7 +24,7 @@ VM 启动协议的正确性集中体现为交接凭证的拒绝测试；本章�
 
 - 讲什么：四条拒绝测试各自钉住的凭证边界。
 - 学会什么：能由测试反推核验规则。
-- 代码锚点：`os/servers/vm/src/vm_server.rs:enum BootRoute`
+- 代码锚点：`os/servers/vm/src/boot.rs:fn reconcile`（四条凭证拒绝断言）
 - 教学要点：先讲规则再讲测试。
 
 ### 5.3 测试边界与诚实披露

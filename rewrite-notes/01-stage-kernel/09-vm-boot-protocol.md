@@ -1958,7 +1958,7 @@ pub(crate) fn build_identity_windows(
 
 ### 5.1 清单与读数（→Ch4）
 
-测试面的读数分口径报：grep 定义数与 cargo 收集数分开。VM 服务器 boot.rs 的 12 条（复算命令：`grep -c 'fn test_' os/servers/vm/src/boot.rs`，实跑得 12）分三组：
+测试面的读数分口径报：grep 定义数与 cargo 收集数分开。VM 服务器 boot.rs 的 14 条（复算命令：`grep -c 'fn test_' os/servers/vm/src/boot.rs`，实跑得 14）分三组：
 
 | 组 | 条数 | 测试名 | 钉住的点 |
 |---|---|---|---|
@@ -1966,7 +1966,7 @@ pub(crate) fn build_identity_windows(
 | extra_pages | 2 | `test_boot_params_extra_pages_modules` / `test_boot_params_extra_pages_kernel` | -1 上界（最后模块不计）、静态取整动态直加（§2.4 对位） |
 | reconcile | 5 | `test_reconcile_accepts_consistent_record` / `test_reconcile_rejects_empty_record` / `test_reconcile_rejects_root_not_in_record` / `test_reconcile_rejects_free_deducted_overlap` / `test_reconcile_rejects_module_not_in_record` | §3.2 四检查各一条拒绝样例加一条接受样例 |
 
-minix-types 侧 11 条（复算命令：`grep -c '#\[test\]' os/libs/minix-types/src/types/boot.rs`，实跑得 11）：BootImage 四条（empty/from_wire/name/name_truncated）、KernelLayout 基础三条（new/eq/copy）、`kernel_layout_tests` 四条（v3 报跨度、v5 报 DM 窗口、v6 报恒等窗口、v2 返回 None）——最后四条钉住 §3.1 版本门的分支。内核侧 vmctl 相关：`os/kernel/src/vm.rs` 里 VmCtlParam 两条（`test_vmctl_param_from_u32`/`test_vmctl_result_variants`），`os/kernel/src/vm_handoff.rs` 七条（含 `test_identity_windows_clip_sort_merge`/`test_identity_windows_empty_reserved_still_has_mmio`，复算命令：`grep -c '#\[test\]' os/kernel/src/vm_handoff.rs`，实跑得 7），`os/kernel/src/syscall.rs` 里 vmctl 三条（`test_vmctl_vminhibit_local_arm_sets_both_flags`/`test_vmctl_vminhibit_park_helper_does_not_touch_flush_tlb`/`test_vmctl_clear_page_fault_requeues_target`，复算命令：`grep -c 'fn test_vmctl' os/kernel/src/syscall.rs`，实跑得 3）。
+minix-types 侧 17 条（复算命令：`grep -c '#\[test\]' os/libs/minix-types/src/types/boot.rs`，实跑得 17）：BootImage 四条（empty/from_wire/name/name_truncated）、KernelLayout 基础三条（new/eq/copy）、`kernel_layout_tests` 四条（v3 报跨度、v5 报 DM 窗口、v6 报恒等窗口、v2 返回 None）——最后四条钉住 §3.1 版本门的分支。内核侧 vmctl 相关：`os/kernel/src/vm.rs` 里 VmCtlParam 两条（`test_vmctl_param_from_u32`/`test_vmctl_result_variants`），`os/kernel/src/vm_handoff.rs` 21 条（复算命令：`grep -c '#\[test\]' os/kernel/src/vm_handoff.rs`，实跑得 21；其中 identity 相关仅存表不变量测试 `test_arch_mmio_identity_regions_are_page_aligned_and_sorted`，v9 已撤除变换本身），`os/kernel/src/syscall.rs` 里 vmctl 三条（`test_vmctl_vminhibit_local_arm_sets_both_flags`/`test_vmctl_vminhibit_park_helper_does_not_touch_flush_tlb`/`test_vmctl_clear_page_fault_requeues_target`，复算命令：`grep -c 'fn test_vmctl' os/kernel/src/syscall.rs`，实跑得 3）。
 
 ### 5.2 关键测试细读：reconcile 的四条拒绝测试（→§3.2）
 
@@ -2048,7 +2048,7 @@ minix-types 侧 11 条（复算命令：`grep -c '#\[test\]' os/libs/minix-types
 
 ### 5.3 测试边界与诚实披露（→Ch3/Ch4）
 
-没有测试的面，逐项给反证命令：SETADDRSPACE 五步的端到端（`grep -n 'fn test_.*addr_space' os/kernel/src/syscall.rs` 无命中，实跑验证）——宿主测试跑不了真 CR3 语义，五步的正确性靠 §4.3 的逐行对位与真机门；exec_bootproc 全序（`grep -rn 'fn test.*exec_boot' os/servers/vm/src/` 无命中）——真装载走真机；温启动拒绝路径——拒绝分支在 `os/servers/vm/src/main.rs` 的 cfg(not(test)) 块里宿主不可达（`grep -n 'is_first_time' os/servers/vm/src/boot.rs` 的命中只是字段初始化与测试构造，没有温启动路径测试）；kerninfo 代映射的幂等分支——依赖真页表（`grep -n 'kerninfo' os/kernel/src/syscall.rs` 命中的三条测试都是 IPC 入口臂的，不覆盖"查后装"分支）。真机/宿主分界：上述四项全在真机门覆盖（`os/qemu-tests/README.md` 的三架构回归），宿主单测只保住纯逻辑面（validate/reconcile/extra_pages/try_from/identity_windows 变换）。
+没有测试的面，逐项给反证命令：SETADDRSPACE 五步的端到端（`grep -n 'fn test_.*addr_space' os/kernel/src/syscall.rs` 无命中，实跑验证）——宿主测试跑不了真 CR3 语义，五步的正确性靠 §4.3 的逐行对位与真机门；exec_bootproc 全序（`grep -rn 'fn test.*exec_boot' os/servers/vm/src/` 无命中）——真装载走真机；温启动拒绝路径——拒绝分支在 `os/servers/vm/src/main.rs` 的 cfg(not(test)) 块里宿主不可达（`grep -n 'is_first_time' os/servers/vm/src/boot.rs` 的命中只是字段初始化与测试构造，没有温启动路径测试）；kerninfo 代映射的幂等分支——依赖真页表（`grep -n 'kerninfo' os/kernel/src/syscall.rs` 命中的三条测试都是 IPC 入口臂的，不覆盖"查后装"分支）。真机/宿主分界：上述四项全在真机门覆盖（`os/qemu-tests/README.md` 的三架构回归），宿主单测只保住纯逻辑面（validate/reconcile/extra_pages/try_from；identity_windows 变换已随 v9 撤除，仅存表不变量测试）。
 
 ### 5.4 机制 → 需要证明什么（反转核对表）
 
@@ -2056,9 +2056,9 @@ minix-types 侧 11 条（复算命令：`grep -c '#\[test\]' os/libs/minix-types
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 测试覆盖状态 | 现有证据 / TODO |
 |---|---|---|---|---|
-| M1 | BootParams validate + reconcile 四检查（§3.2、§4.1） | 合法过；四类拒绝各一条 | 已覆盖 | `boot.rs` 12 条（validate 5 + extra_pages 2 + reconcile 5） |
+| M1 | BootParams validate + reconcile 四检查（§3.2、§4.1） | 合法过；四类拒绝各一条 | 已覆盖 | `boot.rs` 14 条（validate/extra_pages/reconcile 三组） |
 | M2 | 版本门 v2/v3/v5/v6（§3.1） | 四版本分支各一断言 | 已覆盖 | minix-types `kernel_layout_tests` 四条 |
-| M3 | identity_windows 变换（§3.5） | 裁剪/排序/合并；空保留区仍有 MMIO | 已覆盖 | `vm_handoff.rs` 七条（含 clip_sort_merge、empty_reserved_still_has_mmio） |
+| M3 | identity_windows 变换（§3.5，v6 历史设计） | 裁剪/排序/合并；空保留区仍有 MMIO | 变换已撤除（历史面），宿主仅存表不变量测试 | `vm_handoff.rs` 21 条中 identity 相关仅 `test_arch_mmio_identity_regions_are_page_aligned_and_sorted`（v9 已撤变换，见 §3.5/§4.5） |
 | M4 | VmCtlParam 解析与结果变体（§3.3） | wire 值往返；结果变体互异 | 已覆盖 | `vm.rs` 两条 |
 | M5 | VMINHIBIT 置位与 park-helper（§4.2） | 本地臂置两旗标；park-helper 不触 FLUSH_TLB；ClearPageFault 重入队 | 已覆盖 | `syscall.rs` 三条 |
 | M6 | SETADDRSPACE 五步端到端（§4.3） | 五步在真 CR3 下的时序 | 未覆盖（宿主） | §5.3 已披露（真机门承担）→ **R09-T01** |
