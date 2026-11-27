@@ -2978,7 +2978,7 @@ $ grep -n 'test-proc-init\|test-user-trap' os/qemu-tests/run_all.sh
 - **`test-proc-init`**：进程表与 VM ELF 装载的真机载体。
 - **`test-user-trap`**：首次 CPL3 进入与 trap 路径的真机载体。
 - **RTS 跃迁**：`RTS_PROC_STOP` 等就绪位的变化。
-- **缺口表**：§5.3 的未覆盖项清单与去向。
+- **缺口表**：§5.4 的未覆盖项清单与去向。
 
 ### 5.1 宿主测试读数与口径
 
