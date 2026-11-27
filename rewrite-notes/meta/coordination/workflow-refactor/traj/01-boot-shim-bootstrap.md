@@ -1,36 +1,64 @@
-# 轨迹摘要：01-boot-shim-bootstrap（2026-11-28 夜间）
+# 01-boot-shim-bootstrap 轨迹（2026-11-26 → 2026-12-01）
 
-信任模型：A4（诚实标注 + 事后审计）。夜间默认 delegated-by-me-agent；
-作者亲签 ratified-by-author 需 gpg/session 证据，夜间不可用。
+## 一、14 步逐行（截至本夜）
 
-## 14 步状态
+| 步 | status | 轮次 | 门（命令+输出摘要） | 派发 | me 判词 | diff/产物 |
+|---|---|---|---|---|---|---|
+| 1 | frozen | 4 | `scope-check` reranks=1 failures=0 | 非语义步 | — | scope 补 `main.c:cstart/:kmain` 锚点 |
+| 2 | frozen | 3 | `anchor-zero` 5节/锚点2/失败0；`scope-check --fact` failures=0 | 非语义步 | — | fact 重验 |
+| 3 | completed-waived | 5 | `outline-contract-check` PASS；provenance PASS | 3 视角（instructional/editor-outline/reader-b） | PROCEED | ch12 大纲 |
+| 4 | completed-waived | 14 | tutorial-rubric 0 FAIL/2 WARN；doc-style-lint error=0；doc-density 0 FAIL/1 WARN；doc-citation failed=0；provenance PASS | 六视角 ×4 轮 | ESCALATE → 重判后 PROCEED | 正文补写 §2.4 cstart 主线 |
+| 5 | frozen | 5 | `cargo test -p boot-shim --lib` 136 passed；`cargo clippy -p boot-shim --lib` rc=0 | 非语义步 | — | 无新增变更（合法声明 + `last_commit`/`code_step_action=reuse`） |
+| 6 | in-progress→（进行中） | 5 | CE strict rc=0；pattern rc=0；ratchet rc=0；cargo test rc=0；clippy rc=0 | design-review 真派发中 | — | code-freeze.json 补 last_commit/reuse 声明 |
+| 7–14 | stale（legacy） | — | — | — | — | — |
 
-| step | 状态 | 轮次 | 真实工作 | 门（命令 + 输出摘要） | 派发 / me |
-|---|---|---|---|---|---|
-| 1 | frozen（新模型） | 4 | scope 补 C 锚点 `minix3/minix/kernel/main.c:cstart` / `:kmain`，断言集由空集变为 `cd865456…` | `python3 tools/scope-check.py … --root .` → `reranks=1 failures=0`；新 finding `D01-NEWTRUST-SCOPE-1` closed(delegated) | 非语义步，无派发门 |
-| 2 | frozen（新模型） | 3 | fact 重验；新 finding `D01-NEWTRUST-FACT-1` closed(delegated) | `python3 tools/anchor-zero-check.py …` → `5 节，候选 11，锚点 2，失败 0`；`scope-check --fact …` → `reranks=1 failures=0` | 非语义步，无派发门 |
-| 3–14 | stale（legacy 被打回，未推进） | — | 未开始 | — | — |
+## 二、每步循环历史
 
-## 本夜暴露并修复的 workflow 缺陷
+### step4（14 轮，REPEATED-DEFECT 见 §三）
+- 第 1–3 轮：六视角发现「大纲承诺 cstart 主线未在正文兑现」；me 判 ESCALATE，
+  错误归类为教学方向 → 停。阶段 A 修 ARCH 定义后重判为契约偏离（非 ARCH）。
+- 第 4–13 轮：reopen 补写 §2.4，每轮六视角暴露一批具体缺陷（节号错位、过程词、
+  `cstart` 行号、const.h 路径、env_get 落点、config_no_smp、常量的来源）。
+  **每轮只修一条/一类**，导致 10 轮才收敛——这是吞吐低下的根因。
+- 第 14 轮：六视角全部 HARD=0；me PROCEED；`complete` → provisional → `ratify --delegated` → waived。
+- 最终 gap：§2.4 的 `config_*` 标签精度、§2.5/§2.6 四处错指、表格承诺未兑现——均为 P2/建议类，已在 me 判决中显式列为非阻断。
 
-1. **顺序门死锁**（`8c744597a`）：`cmd_start` 检查**所有其他篇**是否 14/14，
-   导致第一篇 D01 永远无法 start。改为只检查前序篇。
-2. **零欠账门被 post-14 finding 卡死**（`7ee77003a`）：7 条终态后 finding
-   挡住 step1..14。改为只检查 `step <= 当前步` 的 finding。
-3. **夜间无法关闭 finding**（`7ee77003a`）：关闭/降级需作者证据，夜间无证据即停摆。
-   新增 `finding --delegated`，按 A4 在 evidence 前缀标注 `delegated-by-me-agent`。
-4. **A4 安全剧场**（`acf52a125`）：上一夜引入的令牌文件、摘要派生令牌、
-   `--author-token`、hmac/env 校验全部拆除；改为两种诚实事件类型 +
-   skip-audit 的 `delegated_ratio` / `rushed_freeze` 事后审计。
+### step5
+- 第 1 轮：`C1` 拒绝（step5 不读 code-freeze.json，复用声明无法生效）→
+  阶段 A 修 `code_step_evidence` 自动从 step6 运行目录读 freeze；补 per-file last_commit/reuse → 通过。
+- gap：无新增代码变更（合法声明，证据为 136 个既有测试实跑）。
 
-## 真实代码变更
+### step6（进行中）
+- 五门 rc=0；因是语义步需 design-review 报告，正在真派发。
 
-本夜尚未进入 step5/6；`os/` 无变更。
+## 三、REPEATED-DEFECT（重复出现的缺陷）
 
-## 未完成原因（结构性问题）
+| 缺陷 | 出现在 | 表现 | 阶段 A 是否修复 |
+|---|---|---|---|
+| 一轮只修一条发现 | step4 第 4–13 轮 | 同一批视角反复派发，每次只看局部 | 本次阶段 A 修：批量发现清单一次修完再重派（流程约束写入迭代日志） |
+| step5 C1 不读 freeze | step5 第 1 轮 | 合法「代码已存在」声明无法满足 | 已修 `tools/workflow-run.py code_step_evidence`（提交待补） |
+| 同 unit 内 waived 阻断新 provisional | step4 ratify | step3 已 waived 时 step4 无法 delegated ratify | 已修 `cmd_ratify`（提交 83c413abb） |
+| ARCH 定义过宽 | step4 第 1–3 轮 | 契约偏离被当成教学方向 ESCALATE | 已修（提交 901b7582a） |
 
-语义步的收敛定义要求 `provisional-frozen → 作者 ratify → frozen`。
-A4 明确夜间只能记 `delegated-by-me-agent`，而 `ratify --delegated` 落
-`completed-waived`，不是 `frozen`。因此**夜间无法把任何语义步做成 frozen**。
-这不是执行偷懒，而是收敛定义与「作者睡觉 + A4 不伪造亲签」之间的结构性冲突，
-已列入 HANDOFF 的 PENDING-AUTHOR。
+## 四、gaps（带病前进的项）
+
+| 步 | gap | 严重度 | 处置 |
+|---|---|---|---|
+| 4 | config_* 标签精度、四处节号错指、表格承诺未兑现 | P2/建议 | me 判 PROCEED 并显式列出；明早作者可推翻重做 |
+| 5 | 无新增代码变更 | 合法声明 | 既有 136 测试实跑为证 |
+
+## 五、阶段 A 修复记录
+
+（本夜阶段 A 输入 = 本文件 §二/§三；以下逐条对应轨迹行）
+
+### 待补：step5 C1 freeze 读取修复
+- 缺陷：本文件 §二 step5 第 1 轮；C1 拒绝合法复用声明。
+- 修法：`code_step_evidence` 在 step5 自动从 `tmp/.../step-06/code-freeze.json` 读取 freeze。
+- 验证：`workflow-run --self-test` rc=0；step5 `complete` FROZEN。
+- 服务目标：G3（信任模型可用性），不伤害 G1/G2。
+
+## 六、真实代码变更
+
+| 文件 | 变更性质 | 对应步 |
+|---|---|---|
+| 无（D01 代码在更早已完备） | 合法复用声明 + last_commit | 5/6 |

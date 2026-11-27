@@ -1725,9 +1725,18 @@ def code_step_evidence(db: Path, doc_id: str, step: int,
     m = re.search(r"started\s+([\dT:+\-]+)", str(row.get("notes", "")))
     started = m.group(1) if m else ""
     freeze: dict[str, dict] = {}
-    if artifact is not None and artifact.is_file():
+    freeze_file = artifact
+    # step5 不传 --artifact code-freeze.json：自动从本篇 step6 的运行目录读取，
+    # 否则「代码已存在、本步无变更」的合法声明永远无法满足 C1。
+    if step == 5 and (freeze_file is None or not freeze_file.is_file()):
+        doc_id_row = str(row.get("doc_id", "") or "")
+        cand = ROOT / "tmp/workflow-refactor/runs" / doc_id_row.replace("/", "__") / \
+            "step-06/code-freeze.json"
+        if cand.is_file():
+            freeze_file = cand
+    if freeze_file is not None and freeze_file.is_file():
         try:
-            for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", []):
+            for f in json.loads(freeze_file.read_text(encoding="utf-8")).get("files", []):
                 freeze[str(f.get("path", ""))] = f
         except Exception:
             freeze = {}
