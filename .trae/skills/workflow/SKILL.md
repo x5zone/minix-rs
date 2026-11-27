@@ -29,15 +29,21 @@ python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <rol
 # 先写 <dir>/me-NN.md（含 PREJUDGE: PROCEED|BLOCK|ESCALATE + 逐项决策），再登记：
 python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>] [--artifact <path>]
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
-    --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id>
+    --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> [--transcript <会话记录>]
 # me 判 ESCALATE 时，me-NN.md 必含四个行内标签（逐字）：我的倾向： / 不判的原因： / 还缺的证据： / 已完成：
-# ——me-result 机械校验，缺一拒绝登记。被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
-# 或按 me.md 窄定义改判 PROCEED/BLOCK（教学叙事/顺序/范围/结构/术语已下放，不是 ESCALATE 理由）。
-python3 tools/workflow-run.py ratify --doc ... --unit <unit> --author-sign xzhao \
+# ——me-result 机械校验，缺一拒绝登记。ESCALATE 的边界只认 me.md「我不允许代裁的范围」一节
+# （me-case 会把该节逐字注入案件卷）；被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
+# 或按该节改判 PROCEED/BLOCK。
+# 二选一：--author-evidence <gpg:…|session:…>（作者亲签）或 --delegated（代签）
+python3 tools/workflow-run.py ratify --doc ... --unit <unit> \
+    [--author-evidence <gpg:<commit>|session:<message-id>> | --delegated] \
     [--override-block --reason <理由>]
+# 亲签 → completed-verified；代签 → completed-waived + 进追认队列。
+# --override-block 只能走亲签通道（BLOCK/ESCALATE 不得代签放行）。
 # author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
 python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
-    --result pass|veto|not-read --author-sign xzhao --note <读者记录文件>
+    --result pass|veto|not-read --author-evidence <gpg:<commit>|session:<message-id>> \
+    --note <读者记录文件>
 ```
 
 ## 纪律
@@ -73,8 +79,9 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
   自报字段不再是独立性证据。
 - me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`）；完成落
-  `provisional-frozen`，作者按 unit `ratify` 后才转 `frozen`，下游才放行。
-  `ratify` 对 me 判 `BLOCK`/`ESCALATE` 会拒绝，除非 `--override-block --reason`（留 open P0）；
-  缺 me 预审记录也 fail closed。me 的 verdict 本身不是冻结门，但能拦住作者注意力。
+  `provisional-frozen`，按 unit `ratify` 后才转完成态（`--delegated`→`completed-waived`，
+  `--author-evidence`→`completed-verified`），下游才放行。
+  `ratify` 对 me 判 `BLOCK`/`ESCALATE` 会拒绝，除非 `--override-block --reason`（留 open P0，
+  且只能走亲签通道）；缺 me 预审记录也 fail closed。me 的 verdict 本身不是冻结门，但能拦住作者注意力。
 - 出版门 `--require-me-pass` 要求最终 unit 已追认且 me PREJUDGE=PROCEED。
 - 没有命令与输出的「已完成」作废。

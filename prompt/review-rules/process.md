@@ -94,11 +94,12 @@ step 是行内子步；冻结/失效按 step，文本数据库记账按 unit。C
   `doc-publication-check.py`/`code-publication-check.py`）；14 步冻结不代替出版验收。
 - 作者阅读是**最终终态**，只允许在「14 步全 frozen、**全严重级 open=0**、无未批准 defer、
   各语义步有真实 dispatch-result 报告 + me-agent 预审 PROCEED、并按 unit 追认完成」之后发生。
-  登记前必须先过 `python3 tools/workflow-run.py author-read-eligibility --doc ... --stage ... --author-sign <作者>`；
+  登记前必须先过 `python3 tools/workflow-run.py author-read-eligibility --doc ... --stage ... --author-evidence <gpg:<commit>|session:<message-id>>`
+  （me-agent 只读自查用 `--delegated`）；
   任何一步未达成都拒绝登记 PASS 或 VETO（`cmd_author_read` 机械拦）。
   **禁止在中间步骤要求作者阅读或对半成品求 author-pass**——中途的读者验证由 beginner-me / 编辑 / 学生等
   派发报告承担；作者只在成品可信、流程收敛后读一次。
-  `workflow-run author-read --result pass|veto|not-read --author-sign <作者>` 写 `review_event`；
+  `workflow-run author-read --result pass|veto|not-read --author-evidence <gpg:<commit>|session:<message-id>>` 写 `review_event`；
   `VETO` 追加 open P0，阻断出版，但不改写已 frozen 的 step 14。
 - 作者阅读期间的文句润色不触发 `invalidate`；作者声明为实质变更时才失效。
 
@@ -122,6 +123,6 @@ step 是行内子步；冻结/失效按 step，文本数据库记账按 unit。C
 - 没有命令与输出的「已完成」一律作废。
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在任何
   「带署名/理由即可跳过」的参数。作者的授权边界是「代签 = 承认 AI 已完成的工作」，
-  不是「跳过工作」。无人值守时的合法路径是代签（`ratify --delegated` → 落
-  `provisional-frozen` → 作者追认），它保留全部机械门，只改变「谁验收」。
+  不是「跳过工作」。无人值守时的合法路径是代签（`ratify --delegated` →
+  `completed-waived` + 追认队列 → 作者逐条复核），它保留全部机械门，只改变「谁验收」。
 - 机械门：`--self-test` 或夹具重放；事实断言带 `[symbol](path)`；行号只允许工具派生。

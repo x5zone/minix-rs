@@ -97,8 +97,9 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
   登记；`report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
   报告自报的 `REVIEWER-MODEL/ISOLATION` 不再是独立性证据。me-agent 每语义步
   `me-case`/`me-result` 预审（verdict 不作冻结门，但 BLOCK/ESCALATE 会拦住 ratify），
-  完成落 `provisional-frozen`，作者按 unit `ratify` 后才 `frozen`；override 须显式
-  `--override-block --reason` 并留 open P0。细则见 `prompt/skill/workflow/SKILL.md` 与
+  完成落 `provisional-frozen`；`ratify --delegated` → `completed-waived`（进追认队列），
+  `ratify --author-evidence` → `completed-verified`，两者均计入完成态；override 须显式
+  `--override-block --reason` 并留 open P0，且只能由作者亲签通道放行。细则见 `prompt/skill/workflow/SKILL.md` 与
   `prompt/me.md`；迁移裁定见 `rewrite-notes/meta/coordination/workflow-refactor/P0-MIGRATION-RULING.md`。
 - 结构门：章级六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
   大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。
@@ -107,7 +108,7 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 - **技能必须显式调用**：需要技能时经 Skill 工具真正调用；「规则已加载」不算调用。
 - 需要裁决：按 `prompt/me.md` 起 me-agent；me-agent 判不了才停。作者在场可直接覆盖。
 - **author-pass 只在最终终态**：14 步全 frozen、**全严重级 open=0**、各语义步真实派发报告与 me 预审齐备后，
-  先过 `workflow-run author-read-eligibility --doc ... --stage ... --author-sign xzhao`，才允许 `author-read`。
+  先过 `workflow-run author-read-eligibility --doc ... --stage ... --author-evidence <gpg:<commit>|session:<message-id>>`，才允许 `author-read`。
   中途任何步骤都不要求作者阅读或对半成品求 PASS；读者验证由派发的 beginner-me/编辑/学生报告承担。
 - CI：`.github/workflows/rules-consistency.yml` 常驻执行规则一致性、工具自测；出版门在
   显式出版时运行（`tools/publish-gate.sh --note <读者记录> [--code <rs...>] <doc...>`），

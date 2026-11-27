@@ -2355,12 +2355,13 @@ def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) 
             lines.append(f"- {role}: " + (" / ".join(picks) if picks else "<无节号发现>"))
     else:
         lines.append("- <未提供 --reports，仅有机械门输出>")
-    lines += ["", "## 裁决边界（逐字引自 prompt/me.md 的「ESCALATE（窄定义）」；以该文件为准）",
+    lines += ["", f"## 裁决边界（以下逐字引自 prompt/me.md 的「{ESC_SECTION.lstrip('# ')}」一节；"
+                   "节内的「本文」指 prompt/me.md。工具里不另存一份边界。）",
               me_esc_block(),
               "",
-              "可裁：技术事实、等价取舍、局部可逆、教学叙事/顺序/范围/结构/术语表述（引 DIALOGUE/PLAN/scope/大纲）。",
               "ESCALATE 报告必含四个行内标签（逐字）：" + " / ".join(f"{x}：" for x in ESCALATE_REQUIRED)
-              + "——缺任一或标签后为空，me-result 拒绝登记。",
+              + "——缺任一或标签后不足两个字，me-result 拒绝登记；"
+                "BLOCK 报告必须含 MUST-FIX，回退动作不得以「请作者…」开头。",
               "输出：PREJUDGE: PROCEED|BLOCK|ESCALATE + 每项 {决策,依据条款,evidence,反方最强论据,回退动作}。",
               "PROCEED 只表示未发现阻断项，不构成已追认的 PASS。"]
     return "\n".join(lines) + "\n"
@@ -2373,6 +2374,12 @@ def cmd_me_case(args) -> int:
     _, _, doc_id = doc_identity(args, db)
     step = args.step
     out = Path(args.out) if getattr(args, "out", "") else run_dir(args, doc_id, step)
+    # fail closed：裁决边界的唯一真源是 me.md，取不到或不完整就不生成案件卷。
+    esc_errs = me_esc_block_errors()
+    if esc_errs:
+        for e in esc_errs:
+            print(f"⛔ 案件卷无法逐字引用 me.md 的裁决边界：{e}", file=sys.stderr)
+        return 1
     out.mkdir(parents=True, exist_ok=True)
     reports = Path(args.reports) if getattr(args, "reports", "") else None
     dossier = _case_dossier(args, db, doc_id, step, reports)
@@ -2403,32 +2410,88 @@ def cmd_me_case(args) -> int:
 ME_MD = ROOT / "prompt" / "me.md"
 # ESCALATE 报告必含的四个行内标签；与 me.md「使用方法」的四项表逐字一致，自测校验两边不漂移。
 ESCALATE_REQUIRED = ("我的倾向", "不判的原因", "还缺的证据", "已完成")
-# 已下放给 me-agent 的类别：写进「不判的原因」即是转发，不是 ESCALATE。
-DELEGATED_CATEGORIES = re.compile(r"教学叙事|教学顺序|教学重心|章节结构|术语表述|详略")
+ESC_SECTION = "## 我不允许代裁的范围"
+# 该节必须具备的内容与最小行数：缺任何一项说明 me.md 被改坏，或提取被截断。
+ESC_BLOCK_ANCHORS = (ESC_SECTION, "真 `[ARCH]`", "批准新的 defer",
+                     "改变项目定位、核心语义或长期维护责任", "事实问题取证后仍无答案",
+                     "**以下都不是 ESCALATE 理由**", "含纯偏好问题")
+ESC_BLOCK_MIN_LINES = 12
+# 已下放给 me-agent 的类别。「不判的原因」只写了这些、没提四类中的任何一类 → 是转发。
+DELEGATED_CATEGORIES = re.compile(
+    r"教学叙事|教学顺序|教学重心|叙事重心|教学方向|章节结构|术语表述|详略")
+# 四类真理由的关键词：命中即豁免上面的负例。「延期对象是章节结构」这类合法 ESCALATE
+# 不能因为顺带提到教学类词就被误拒——那会把只有作者能裁的 defer / ARCH 推成「自己判」。
+ESC_REAL_REASONS = re.compile(
+    r"ARCH|defer|延期|TODO|欠账|项目方向|架构原则|设计路线|抽象层|模块边界"
+    r"|核心语义|项目定位|维护责任"
+    # 第 4 类（取证后无答案）必须体现「已经找过」；裸「证据不足」不算。
+    r"|取证|查不到|读不到|取不到|无答案|找不到|已试|试过|跑过")
+# 裸「证据不足」不是理由：第 4 类要求「取证后仍无答案」，没体现「已经找过」就是还没去查。
+HOLLOW_EVIDENCE = re.compile(r"证据不足|信息不足|材料不足")
+# BLOCK 的回退动作若把决定权交给作者，就是转发。条件句（「若作者…」「不强制…」）不算；
+# 「由主对话补写」「等 §1.1 修完再复审」也不算——只拦「请/待/由 + 作者」与 PENDING-AUTHOR。
+BLOCK_FORWARD = re.compile(
+    r"^[ \t]*(?:[-*+][ \t]+|#+[ \t]*)?[*`]*回退动作[*`]*[ \t]*[：:][ \t]*[*`]*[ \t]*"
+    r"(?:(?:请|待|等|交由|交给|留给|由)[ \t]*作者"
+    r"|PENDING-AUTHOR|ESCALATE"
+    r"|作者(?:决定|裁定|裁决|拍板|定夺|确认|批准|回来|定))", re.M)
 
 
 def me_esc_block() -> str:
-    """案件卷的裁决边界：逐字取自 prompt/me.md 的「ESCALATE（窄定义）」条，不在工具里转述。
+    """案件卷的裁决边界：逐字取自 prompt/me.md 的「## 我不允许代裁的范围」一节。
 
-    2026-11-28 判例：这里曾硬编码一句旧边界「必须 ESCALATE：教学叙事、范围」，
-    比作者收窄后的 me.md 晚修 13 分钟；而 me-agent 的必读输入是案件卷，
-    于是它照案件卷把一次「大纲主线未在正文兑现」ESCALATE 了，流程停工。
-    边界只能有一个真源；提取不到时指向源文件，不退回任何转述。
+    边界只在 me.md 有一份；这里不转述。按二级标题取到下一个二级标题为止，
+    所以节内列表缩进被改坏也不会把节截断。取不到时返回指向源文件的提示，
+    由 me_esc_block_errors() 判为失败（me-case 拒绝生成案件卷）。
     """
     try:
         lines = ME_MD.read_text(encoding="utf-8").splitlines()
     except OSError:
         lines = []
-    start = next((i for i, ln in enumerate(lines) if ln.startswith("- **ESCALATE（窄定义")), -1)
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == ESC_SECTION), -1)
     if start < 0:
-        return ("⚠ 未能从 prompt/me.md 提取「ESCALATE（窄定义）」。"
-                "请直接读 prompt/me.md 的该条与「我不允许代裁的范围」，不得凭记忆复述边界。")
-    end = next((i for i in range(start + 1, len(lines))
-                if lines[i].startswith(("- ", "#"))), len(lines))
+        return (f"⚠ 未能从 prompt/me.md 提取「{ESC_SECTION.lstrip('# ')}」一节。"
+                "请直接读 prompt/me.md 的该节，不得凭记忆复述边界。")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+               len(lines))
     block = lines[start:end]
     while block and not block[-1].strip():
         block.pop()
     return "\n".join(block)
+
+
+def me_esc_block_errors() -> list[str]:
+    """案件卷生成前的 fail-closed 检查：边界节缺失或不完整就不生成。"""
+    errs: list[str] = []
+    if not ME_MD.is_file():
+        return [f"读不到 {ME_MD}（裁决边界的唯一真源）"]
+    body = me_esc_block()
+    for a in ESC_BLOCK_ANCHORS:
+        if a not in body:
+            errs.append(f"prompt/me.md 的「我不允许代裁的范围」一节缺 `{a}`")
+    n = len(body.splitlines())
+    if n < ESC_BLOCK_MIN_LINES:
+        errs.append(f"prompt/me.md 的「我不允许代裁的范围」只有 {n} 行 < {ESC_BLOCK_MIN_LINES}（疑被截断）")
+    return errs
+
+
+def _label_content(text: str, lab: str) -> str | None:
+    """取行内标签后的内容；标签独占一行时取下一个非空行。认不出标签返回 None。
+
+    认这些写法：`- 我的倾向：…`、顶格 `我的倾向：…`、`**我的倾向**：…`、
+    `` `我的倾向：` …``、表格单元 `| 我的倾向： | … |`、编号 `1. 我的倾向：…`。
+    """
+    pat = (r"^[ \t]*(?:[-*+][ \t]+|#+[ \t]*|\d+[.、)][ \t]*|[|][ \t]*)?"
+           r"[*`_]*[ \t]*" + re.escape(lab) + r"[ \t]*[*`_]*[ \t]*[：:][ \t]*[*`_]*[ \t]*(.*)$")
+    m = re.search(pat, text, re.M)
+    if not m:
+        return None
+    content = m.group(1).strip().strip("|").strip()
+    if not content:
+        tail = text[m.end():].lstrip("\n")
+        nxt = next((ln.strip() for ln in tail.splitlines() if ln.strip()), "")
+        content = nxt
+    return content
 
 
 def me_report_checks(text: str, verdict: str) -> list[str]:
@@ -2464,21 +2527,33 @@ def me_report_checks(text: str, verdict: str) -> list[str]:
               if v != verdict and re.search(rf"PREJUDGE\s*[:：=]\s*{v}\b", text)]
     if others:
         errs.append(f"正文含与首行矛盾的判词 {others}（签后改判残留，A3）")
-    # ESCALATE 是唯一需要作者出手的出口，交付物必须是「几乎做完的判断」而非转发：
-    # 四个标签缺一、标签后为空、或「不判的原因」写的是已下放的类别，都拒绝登记。
+    # ESCALATE 是唯一需要作者出手的出口，交付物必须是「几乎做完的判断」而非转发。
+    # 只验形式：四项缺一、标签后不足两个字、「不判的原因」只写了已下放的类别，都拒绝登记。
     if verdict == "ESCALATE":
         for lab in ESCALATE_REQUIRED:
-            m = re.search(rf"^[ \t]*(?:[-*][ \t]+|#+[ \t]*)?{re.escape(lab)}[：:][ \t]*(.*)$",
-                          text, re.M)
-            if not m:
+            content = _label_content(text, lab)
+            if content is None:
                 errs.append(f"ESCALATE 报告缺标签 `{lab}：`（四项缺一即转发，不是 ESCALATE）")
-            elif len(m.group(1).strip()) < 4:
-                errs.append(f"ESCALATE 标签 `{lab}：` 后为空或过短")
-        m = re.search(r"^[ \t]*(?:[-*][ \t]+|#+[ \t]*)?不判的原因[：:][ \t]*(.*)$", text, re.M)
-        if m and DELEGATED_CATEGORIES.search(m.group(1)):
-            errs.append("「不判的原因」写的是已下放给 me-agent 的类别"
-                        "（教学叙事/顺序/章节结构/术语表述/详略），不构成 ESCALATE 理由；"
-                        "按 me.md 窄定义自己判 PROCEED/BLOCK")
+            elif len(content) < 2:
+                errs.append(f"ESCALATE 标签 `{lab}：` 后不足两个字")
+        reason = _label_content(text, "不判的原因") or ""
+        if DELEGATED_CATEGORIES.search(reason) and not ESC_REAL_REASONS.search(reason):
+            errs.append("「不判的原因」只写了已下放的类别（教学叙事/顺序/章节结构/术语表述/详略）。"
+                        "若实为契约偏离、教学取舍或方案取舍，自己判 PROCEED/BLOCK；"
+                        "若确属 ARCH、defer 或方向问题，把真正命中的那一条写明"
+                        "（如「批准新的 defer」），不要用教学类措辞作理由")
+        elif HOLLOW_EVIDENCE.search(reason) and not ESC_REAL_REASONS.search(reason):
+            errs.append("「不判的原因」只写了「证据不足」——那是还没去取证，不是 ESCALATE 理由。"
+                        "先读源码、跑命令；确实取不到，写明已试过什么、还缺哪条证据")
+    # BLOCK 与 ESCALATE 的机械后果相同（都拦追认），所以同样不能是转发：
+    # 必须有 MUST-FIX，且任何一条回退动作都不得以「交给作者」开头。
+    if verdict == "BLOCK":
+        if "MUST-FIX" not in text:
+            errs.append("BLOCK 报告必须含至少一条 `MUST-FIX`（具体缺陷 + 可执行修法）；"
+                        "没有具体缺陷就不是 BLOCK：没问题判 PROCEED，需要作者判 ESCALATE")
+        if BLOCK_FORWARD.search(text):
+            errs.append("BLOCK 的回退动作指向作者（转发）：给主对话照着做的修法；"
+                        "确需作者决定就如实 ESCALATE 并写全四项")
     return errs
 
 
@@ -3001,38 +3076,135 @@ def self_test() -> int:
                                    out=str(me_out), artifact=str(step_art))) != 0:
                     print(f"SELF-TEST FAIL: me-case step {step}")
                     return 1
-                # me 边界单一真源：案件卷逐字引用 me.md，不得残留工具内的旧转述。
+                # me 边界单一真源：案件卷逐字引用 me.md 整节，不得残留工具里的转述。
+                # 完整性用独立判据（锚短语 + 行数下限）判，不拿函数自己的输出比自己。
                 case_txt = (me_out / f"case-{step:02d}.md").read_text(encoding="utf-8")
+                if me_esc_block_errors():
+                    print("SELF-TEST FAIL: me.md 的边界节不完整：", me_esc_block_errors())
+                    return 1
                 esc_blk = me_esc_block()
-                if (not esc_blk.startswith("- **ESCALATE（窄定义") or esc_blk not in case_txt
-                        or "必须 ESCALATE：[ARCH]、教学叙事" in case_txt):
-                    print(f"SELF-TEST FAIL: 案件卷未逐字引用 me.md 的 ESCALATE 窄定义（step {step}）")
+                if esc_blk not in case_txt or "## 裁决边界（以下逐字引自" not in case_txt:
+                    print(f"SELF-TEST FAIL: 案件卷未逐字引用 me.md 的「我不允许代裁的范围」（step {step}）")
+                    return 1
+                # 引用必须止于下一个二级标题；越界会把「我是谁」等无关章节也塞进边界。
+                if re.search(r"^## ", esc_blk.split("\n", 1)[-1], re.M):
+                    print("SELF-TEST FAIL: 边界节提取越界（引用了下一个二级标题之后的内容）")
+                    return 1
+                for stale in ("可裁：技术事实", "必须 ESCALATE：[ARCH]、教学叙事", "拿不准优先判 BLOCK"):
+                    if stale in case_txt:
+                        print(f"SELF-TEST FAIL: 案件卷残留工具内的旧转述「{stale}」")
+                        return 1
+                # 四标签：章程表格行与工具常量逐字一致，且常量本身就是四项。
+                if ESCALATE_REQUIRED != ("我的倾向", "不判的原因", "还缺的证据", "已完成"):
+                    print(f"SELF-TEST FAIL: ESCALATE_REQUIRED 被改成 {ESCALATE_REQUIRED}")
                     return 1
                 me_txt = ME_MD.read_text(encoding="utf-8")
-                # 锚在四项表的表格行上：只查字符串存在会被说明段落里的同名提及蒙混过去。
                 for lab in ESCALATE_REQUIRED:
                     if not re.search(rf"^\| `{re.escape(lab)}：` \|", me_txt, re.M):
                         print(f"SELF-TEST FAIL: me.md 四项表缺表格行 `{lab}：`（与 ESCALATE_REQUIRED 漂移）")
                         return 1
-                # ESCALATE 四标签：转发式 ESCALATE 必须被拒绝（纯函数，无副作用）。
-                esc_ok = ("PREJUDGE: ESCALATE\nPLAN-SHA: x\n\n## 判决 1\n"
-                          "- 我的倾向：倾 A，依据 me.md:128 代码审美\n"
-                          "- 不判的原因：命中「改变项目方向或核心语义」\n"
-                          "- 还缺的证据：无，不缺证据\n"
-                          "- 已完成：§1.1 与 §1.2 已逐条核验，§2.3 已核\n"
-                          + "。".join(["实质审查正文"] * 80) + "\n")
-                if me_report_checks(esc_ok, "ESCALATE"):
-                    print("SELF-TEST FAIL: 合规 ESCALATE 被误拒：", me_report_checks(esc_ok, "ESCALATE"))
-                    return 1
+                # 以下全是纯函数断言，无副作用。
+                PAD = "\n" + "。".join(["实质审查正文"] * 80) + "\n"
+                def _esc(reason="命中「批准新的 defer」", extra="§1.1 已核，§1.2 已核"):
+                    return ("PREJUDGE: ESCALATE\nPLAN-SHA: x\n\n## 判决 1\n"
+                            "- 我的倾向：倾向 A，依据 me.md:128 代码审美\n"
+                            f"- 不判的原因：{reason}\n- 还缺的证据：无，不缺证据\n"
+                            f"- 已完成：{extra}\n" + PAD)
+                # 合法 ESCALATE：四类各一，且顺带提到教学类词也不能被误拒。
+                for reason in ("命中第 1 条真 ARCH（替换了 Minix3 机制本身）",
+                               "批准新的 defer，延期对象是章节结构的调整",
+                               "改变核心语义，连带术语表述改名",
+                               "事实问题，源码取证后查不到，涉及教学顺序",
+                               "这与教学叙事无关，是项目方向问题"):
+                    e = me_report_checks(_esc(reason), "ESCALATE")
+                    if e:
+                        print(f"SELF-TEST FAIL: 合法 ESCALATE 被误拒（{reason}）：{e}")
+                        return 1
+                # 转发式 ESCALATE：缺标签 / 标签后不足两字 / 原因只写已下放类别。
                 for bad, why in (
-                        (esc_ok.replace("- 我的倾向：", "- 倾向："), "缺『我的倾向』"),
-                        (esc_ok.replace("- 已完成：§1.1 与 §1.2 已逐条核验，§2.3 已核", "- 已完成："),
-                         "标签后为空"),
-                        (esc_ok.replace("命中「改变项目方向或核心语义」", "涉及教学叙事重心"),
-                         "原因写已下放类别")):
-                    if not me_report_checks(bad, "ESCALATE"):
+                        (_esc().replace("- 我的倾向：", "- 倾向："), "缺『我的倾向』"),
+                        (_esc(extra="无"), "标签后不足两字"),
+                        (_esc("涉及教学叙事重心与范围，超出代裁边界"), "原因只写已下放类别"),
+                        (_esc("证据不足"), "原因只写证据不足")):
+                    e = me_report_checks(bad, "ESCALATE")
+                    if not e:
                         print(f"SELF-TEST FAIL: {why} 的 ESCALATE 未被拒绝")
                         return 1
+                # 标签写法宽容：加粗、反引号、表格、编号、标签独占一行，都要认。
+                for v in range(5):
+                    tail_ = "，依据 me.md:128 代码审美"
+                    if v == 0:
+                        body = ("- **我的倾向：** 倾 A" + tail_ + "\n- **不判的原因：** 命中新增 defer\n"
+                                "- **还缺的证据：** 无，不缺证据\n- **已完成：** §1.1 已核，§1.2 已核")
+                    elif v == 1:
+                        body = ("- `我的倾向：` 倾 A" + tail_ + "\n- `不判的原因：` 新增 defer\n"
+                                "- `还缺的证据：` 无，不缺证据\n- `已完成：` §1.1 已核，§1.2 已核")
+                    elif v == 2:
+                        body = ("| 我的倾向： | 倾 A" + tail_ + " |\n| 不判的原因： | 新增 defer |\n"
+                                "| 还缺的证据： | 无，不缺证据 |\n| 已完成： | §1.1 已核，§1.2 已核 |")
+                    elif v == 3:
+                        body = ("1. 我的倾向：倾 A" + tail_ + "\n2. 不判的原因：新增 defer\n"
+                                "3. 还缺的证据：无，不缺证据\n4. 已完成：§1.1 已核，§1.2 已核")
+                    else:
+                        body = ("我的倾向：\n倾 A" + tail_ + "\n不判的原因：\n命中新增 defer\n"
+                                "还缺的证据：\n无，不缺证据\n已完成：\n§1.1 已核，§1.2 已核")
+                    e = me_report_checks("PREJUDGE: ESCALATE\nPLAN-SHA: x\n\n## 判决 1\n" + body + PAD,
+                                         "ESCALATE")
+                    if e:
+                        print(f"SELF-TEST FAIL: 合法标签写法（变体 {v}）被误拒：{e}")
+                        return 1
+                # BLOCK：真实形态（MUST-FIX + 可执行修法 + 条件句回退）必须通过；
+                #       转发形态（没有 MUST-FIX、回退动作以「请作者…」开头）必须被拒。
+                PADB = "\n" + "。".join(["实质审查正文"] * 80) + "\n"
+                blk_ok = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1 事实错误）\n"
+                          "- 回退动作：把 §1.1 的 4060 改成 5273\n"
+                          "- 回退动作：由主对话补写 §2.4 的术语表\n"
+                          "- 回退动作：等 §1.1 修完再复审\n"
+                          "- 回退动作：若作者坚持保留历史口径，须显式标版本\n"
+                          "## 判决 2\n- 决策：PROCEED（§1.2 不强制）\n"
+                          "- 回退动作：不强制。若主对话愿意，可在 §1.2 加一句\n" + PADB)
+                if me_report_checks(blk_ok, "BLOCK"):
+                    print("SELF-TEST FAIL: 真实形态的 BLOCK 被误拒：", me_report_checks(blk_ok, "BLOCK"))
+                    return 1
+                blk_fwd = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1 有问题）\n"
+                           "- 回退动作：请作者决定 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                blk_fwd2 = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：**MUST-FIX**（§1.1 有问题）\n"
+                            "- 回退动作：由作者裁决 A/B\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                blk_nomust = ("PREJUDGE: BLOCK\nPLAN-SHA: x\n\n## 判决 1\n- 决策：有问题（§1.1）\n"
+                              "- 回退动作：见上\n- 依据：§1.1 与 §2.3 对照" + PADB)
+                for bad, why in ((blk_fwd, "回退动作指向作者"), (blk_fwd2, "回退动作交由作者裁决"),
+                                 (blk_nomust, "没有 MUST-FIX")):
+                    e = me_report_checks(bad, "BLOCK")
+                    if not e:
+                        print(f"SELF-TEST FAIL: {why} 的 BLOCK 未被拒绝")
+                        return 1
+                # fail closed：边界节被截断 / 标题被改 / me.md 缺失时，me-case 必须拒绝生成。
+                real_md = globals()["ME_MD"]
+                try:
+                    full = real_md.read_text(encoding="utf-8")
+                    head, rest = full.split(ESC_SECTION, 1)
+                    sec_lines = ESC_SECTION + rest.split("\n## ", 1)[0].splitlines()[0] + "\n"
+                    for k, (mut, why) in enumerate((
+                            (head + sec_lines + "\n## 判决方式\n", "边界节被截断成一行"),
+                            (full.replace(ESC_SECTION, "## 我不允许代裁之范围"), "标题被改名"),
+                            (None, "me.md 缺失"))):
+                        tmp_md = runs / f"me-mut-{step:02d}-{k}.md"
+                        if mut is not None:
+                            tmp_md.write_text(mut, encoding="utf-8")
+                        globals()["ME_MD"] = tmp_md
+                        if not me_esc_block_errors():
+                            print(f"SELF-TEST FAIL: {why} 时 me_esc_block_errors 未报错")
+                            return 1
+                        out_bad = runs / "tmp__fixture-01" / f"me-bad-{step:02d}-{k}"
+                        if cmd_me_case(_ns(db=str(db), doc="fixture-01", stage="tmp", step=step,
+                                           out=str(out_bad), artifact=str(step_art))) == 0:
+                            print(f"SELF-TEST FAIL: {why} 时 me-case 仍然成功")
+                            return 1
+                        if (out_bad / f"case-{step:02d}.md").exists():
+                            print(f"SELF-TEST FAIL: {why} 时仍然写出了案件卷")
+                            return 1
+                finally:
+                    globals()["ME_MD"] = real_md
                 me_plan = json.loads((me_out / f"me-plan-{step:02d}.json")
                                      .read_text(encoding="utf-8"))
                 me_report = me_out / f"me-{step:02d}.md"
