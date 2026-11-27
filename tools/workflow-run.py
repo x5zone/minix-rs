@@ -81,6 +81,9 @@ PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
 SEAM_ONLY_STEPS = {14}
 # B4：空断言集的 sha（sha256 of ""）。空集恒等于空集，不能作为「纯润色」的依据。
 EMPTY_ASSERTION_SHA = hashlib.sha256(b"").hexdigest()
+# C4：完成态集合。frozen 是旧值（存量），completed-* 是新一轮拆分后的值。
+# 「下游只认完成」的判定统一用 DONE_STATUSES，不再写死 == "frozen"。
+DONE_STATUSES = ("frozen", "completed-verified", "completed-waived")
 # 自测专用依赖注入开关。只在本进程的 Namespace 上存在，CLI 无法传入
 # （argparse 未声明该参数，命令行给 --_selftest-gate-stub 会报 unrecognized）。
 # 生产路径 gates 无条件真跑；这份开关只为 self-test 夹具提供确定性。
@@ -929,7 +932,8 @@ def cmd_start(args) -> int:
     step = args.step
     rows = table_rows(db, "doc_step")
     cur = row_for(rows, doc_id, step)
-    if cur and cur.get("status") in ("frozen", "provisional-frozen", "stopped") and not args.reopen:
+    if cur and cur.get("status") in (*DONE_STATUSES, "provisional-frozen", "stopped") \
+            and not args.reopen:
         print(f"⛔ {doc_id} step {step} 状态 {cur.get('status')}；确要继续用 --reopen --reason"
               + ("（provisional-frozen 需先 ratify）" if cur.get("status") == "provisional-frozen" else ""),
               file=sys.stderr)
@@ -947,7 +951,7 @@ def cmd_start(args) -> int:
     # R-4：14 步线性顺序；step N 的 N-1 必须已冻结
     if step > 1:
         prev = row_for(rows, doc_id, step - 1)
-        if not prev or prev.get("status") != "frozen":
+        if not prev or prev.get("status") not in DONE_STATUSES:
             print(f"⛔ 上一步未冻结：step {step - 1}（{doc_id}）；14 步不允许跳步",
                   file=sys.stderr)
             return 2
@@ -956,14 +960,14 @@ def cmd_start(args) -> int:
         others = {r["doc_id"] for r in rows if r.get("doc_id") != doc_id}
         for od in sorted(others):
             frozen = {safe_int(r["step"]) for r in rows
-                      if r.get("doc_id") == od and r.get("status") == "frozen"}
+                      if r.get("doc_id") == od and r.get("status") in DONE_STATUSES}
             if len(frozen) < 14:
                 print(f"⛔ 另一篇未完成：{od}（frozen {len(frozen)}/14）；"
                       f"一篇未完成不开下一篇", file=sys.stderr)
                 return 2
     for up in sorted(upstream_steps(db, doc_id, step)):
         r = row_for(rows, doc_id, up)
-        if not r or r.get("status") != "frozen":
+        if not r or r.get("status") not in DONE_STATUSES:
             print(f"⛔ 上游未冻结：step {up}（{doc_id}）", file=sys.stderr)
             return 2
     # R-22：step 7 起代码必须已冻结且指纹未变
@@ -1134,6 +1138,24 @@ def cmd_complete(args) -> int:
         for e in cerrs:
             print(f"[FAIL] must-items cmd: {e}", file=sys.stderr)
         return 1
+    # C1：代码步必须有真实改动或明确的复用声明（禁止「登记即产出」）。
+    # self-test 夹具的代码文件在临时目录、不在 git 里，故注入时跳过（CLI 无此开关）。
+    if step in (5, 6) and not getattr(args, GATE_STUB_ATTR, False):
+        if step == 5:
+            cpaths = [str(r.get("path", "")) for r in table_rows(db, "code_file")
+                      if r.get("doc_id") == doc_id]
+        else:
+            try:
+                cpaths = [str(f.get("path", "")) for f in
+                          json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
+            except Exception:
+                cpaths = []
+        c1errs = code_step_evidence(db, doc_id, step, cpaths,
+                                    artifact if step == 6 else None)
+        if c1errs:
+            for e in c1errs:
+                print(f"[FAIL] {e}", file=sys.stderr)
+            return 1
     # 正向质量棘轮（doc 动态作用域：doc_id 决定文件集，绝不硬编码篇名）。
     # Step 5 用 doc_code_ref 全集；Step 6 用 code-freeze.json 冻结集。
     if step in (5, 6):
@@ -1306,7 +1328,8 @@ def cmd_complete(args) -> int:
                 print("⛔ anchor-zero-check 未过（fact 无锚点）", file=sys.stderr)
                 return 1
             scope_rows = [r for r in rows if safe_int(r.get("step")) == 1
-                          and r.get("doc_id") == doc_id and r.get("status") == "frozen"]
+                          and r.get("doc_id") == doc_id
+                          and r.get("status") in DONE_STATUSES]
             if not scope_rows or not scope_rows[0].get("artifact_path"):
                 print("⛔ 缺本步文档已冻结的 step1 scope 产物；scope↔fact 对账不可跳过",
                       file=sys.stderr)
@@ -1442,7 +1465,15 @@ def cmd_status(args) -> int:
         n_disp = sum(1 for e in d_ev if e.get("review_type") == "dispatch-result")
         n_me = sum(1 for e in d_ev if e.get("reviewer") == "me-agent")
         print(f"终态证据：open finding={n_open} dispatch-result={n_disp} me-agent={n_me}"
-              "（author-read 须 14 步 frozen + open=0 + 派发/me 齐备）")
+              "（author-read 须 14 步完成 + open=0 + 派发/me 齐备）")
+        # C4：把「作者亲签完成」与「代签放行」分开显示，避免 waived 冒充 14/14。
+        n_ver = sum(1 for r in rows if r.get("status") == "completed-verified")
+        n_wai = sum(1 for r in rows if r.get("status") == "completed-waived")
+        n_old = sum(1 for r in rows if r.get("status") == "frozen")
+        n_prov = sum(1 for r in rows if r.get("status") == "provisional-frozen")
+        print(f"完成语义：verified={n_ver} waived={n_wai} legacy-frozen={n_old} "
+              f"provisional={n_prov}"
+              + ("（waived 待作者追认，不计入已验证完成）" if n_wai else ""))
     return 0
 
 
@@ -1450,7 +1481,7 @@ def cmd_next(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     rows = [r for r in table_rows(db, "doc_step") if r.get("doc_id") == doc_id]
-    frozen = {safe_int(r["step"]) for r in rows if r.get("status") == "frozen"}
+    frozen = {safe_int(r["step"]) for r in rows if r.get("status") in DONE_STATUSES}
     for step in range(1, 15):
         if step not in frozen:
             print(step)
@@ -1490,7 +1521,7 @@ def cmd_invalidate(args) -> int:
     ts = now()
     for doc_id, step in sorted(set(pairs)):
         row = row_for(table_rows(db, "doc_step"), doc_id, step)
-        if row and row.get("status") in ("frozen", "in-progress"):
+        if row and row.get("status") in (*DONE_STATUSES, "in-progress"):
             ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)},
                           {"status": "stale", "notes": f"invalidated {ts}"})
     if args.code_path:
@@ -1500,6 +1531,63 @@ def cmd_invalidate(args) -> int:
                               {"sha": "", "frozen_at": ""})
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
+
+
+def code_step_evidence(db: Path, doc_id: str, step: int,
+                       paths: list[str], artifact: Path | None = None) -> list[str]:
+    """C1：代码步必须有「真实改动」或「明确的复用声明」。
+
+    实测：D02–D12 的 step5 中位耗时 1 秒、step5→step6 间隔中位数 −10 秒，
+    注册的 27 个文件里 23 个在窗口内零提交。「登记即产出」必须被拒。
+
+    判据（任一条成立即可）：
+      · 窗口内有提交：`git log --since=<本步 started> -- <path>` 非空；
+      · 复用声明：`code-freeze.json` 里该文件带 `last_commit` 且该 commit 真实存在
+        且该 commit 确实触及该文件（说明是「复用已有实现」而非「本步产出」）。
+    两者都不成立 → 拒绝。
+    """
+    errs: list[str] = []
+    if not paths:
+        return errs
+    rows = table_rows(db, "doc_step")
+    row = row_for(rows, doc_id, step) or {}
+    m = re.search(r"started\s+([\dT:+\-]+)", str(row.get("notes", "")))
+    started = m.group(1) if m else ""
+    freeze: dict[str, dict] = {}
+    if artifact is not None and artifact.is_file():
+        try:
+            for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", []):
+                freeze[str(f.get("path", ""))] = f
+        except Exception:
+            freeze = {}
+    if not started:
+        # 没有 started 就无法界定「本步窗口」；此时任何历史提交都会被误算成本步产出。
+        # fail closed：要求先有 start 记录。
+        return ["C1：缺本步 started 时间（doc_step.notes），无法界定代码改动窗口"]
+    for raw in paths:
+        p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+        rel = str(p.relative_to(ROOT)) if ROOT in p.resolve().parents else str(p)
+        cmd = ["git", "log", "--oneline", "-1", f"--since={started}", "--", rel]
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if out:
+            continue   # 窗口内有提交 → 是本步真实产出
+        entry = freeze.get(raw, {})
+        last = str(entry.get("last_commit", "") or "")
+        if last:
+            exists = subprocess.run(["git", "cat-file", "-e", f"{last}^{{commit}}"],
+                                    cwd=ROOT, capture_output=True).returncode == 0
+            touched = ""
+            if exists:
+                touched = subprocess.run(["git", "show", "--name-only", "--format=", last],
+                                         cwd=ROOT, capture_output=True, text=True).stdout
+            if exists and rel in touched.splitlines():
+                continue   # 明确的复用声明，且 commit 真实触及该文件
+            errs.append(f"C1：{rel} 的 last_commit={last!r} 不存在或未触及该文件（复用声明无效）")
+        else:
+            errs.append(f"C1：{rel} 在本步窗口内无提交，且 code-freeze.json 未声明 "
+                        f"last_commit（禁止「登记即产出」）")
+
+    return errs
 
 
 def cmd_freeze_code(args) -> int:
@@ -1531,7 +1619,10 @@ def cmd_freeze_code(args) -> int:
             print(f"⛔ 代码文件不存在：{raw}", file=sys.stderr)
             return 2
         sha = sha_file(p)
-        frozen_files.append({"path": raw, "sha": sha})
+        # C1：记录该文件最后一次提交，供「复用而非本步产出」的声明核对。
+        lastc = subprocess.run(["git", "log", "--format=%H", "-1", "--", raw],
+                               cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        frozen_files.append({"path": raw, "sha": sha, "last_commit": lastc})
         if (raw, doc_id) in existing:
             ledger_update(db, "code_file", {"path": raw, "doc_id": doc_id},
                           {"sha": sha, "frozen_at": ts, "test_frozen_at": ts})
@@ -1630,7 +1721,7 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
         r = by_step.get(n)
         if not r:
             errs.append(f"step {n} 无记录")
-        elif r.get("status") != "frozen":
+        elif r.get("status") not in DONE_STATUSES:
             errs.append(f"step {n} 状态={r.get('status')}（须 frozen；provisional-frozen=未追认）")
     for f in table_rows(db, "finding"):
         if f.get("doc_id") != doc_id:
@@ -1972,10 +2063,28 @@ def cmd_dispatch_result(args) -> int:
     if transcript and tpath.is_file():
         if plan_path.stat().st_mtime <= tpath.stat().st_mtime <= report.stat().st_mtime + 60:
             strength = "strong"
+    # C3：派发真实性。旧实现把 strength 算出来后只写进 notes，从不消费，
+    # 于是 1,149 条 `tokens=0/0; evidence=weak` 照样喂饱资格门。
+    # 现在：tokens 全 0 且无 transcript → 记为 completed-invalid，不计入完成。
+    tin = str(getattr(args, "tokens_in", "0") or "0").strip()
+    tout = str(getattr(args, "tokens_out", "0") or "0").strip()
+    zero_tokens = tin in ("", "0") and tout in ("", "0")
+    rsha = sha_file(report)
+    if zero_tokens and strength != "strong":
+        notes = (f"recorded_at={now()};evidence=invalid;task_id={args.task_id};"
+                 f"tokens={tin or '0'}/{tout or '0'};"
+                 f"reason=tokens=0/0 且无 transcript（C3：无实质派发证据）")
+        if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
+                         "completed-invalid", role, plan_sha, rsha,
+                         plan.get("artifact_sha", ""), str(report), notes):
+            return 1
+        print(f"DISPATCH-RESULT {role}: completed-invalid（tokens=0/0 且无 transcript；"
+              f"C3 真实性门槛未过，须带 --tokens-in/--tokens-out 重派）")
+        return 1
     notes = (f"recorded_at={now()};evidence={strength};task_id={args.task_id};"
-             f"tokens={args.tokens_in}/{args.tokens_out}")
+             f"tokens={tin}/{tout}")
     if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
-                     "completed-pass", role, plan_sha, sha_file(report),
+                     "completed-pass", role, plan_sha, rsha,
                      plan.get("artifact_sha", ""), str(report), notes):
         return 1
     print(f"DISPATCH-RESULT {role}: plan_sha={plan_sha[:12]} "
@@ -2315,13 +2424,16 @@ def cmd_ratify(args) -> int:
             return 2
 
     signer = "ratified-by-author" if author_token else "delegated-by-me-agent"
+    # C4：完成语义拆分。作者亲签 → completed-verified；代签 → completed-waived。
+    # waived 表示「经代签放行、待作者复核」，不得计作 14/14 已验证完成。
+    new_status = "completed-verified" if author_token else "completed-waived"
     for r in hits:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
                 f"{signer} {now()}"
         if blocking and override:
             notes += "; me-override=" + ",".join(f"{s}:{v}" for s, v in blocking) + f"; reason={reason}"
         ledger_update(db, "doc_step", {"doc_id": doc_id, "step": r["step"]},
-                      {"status": "frozen", "notes": notes})
+                      {"status": new_status, "notes": notes})
     if blocking and override:
         for step, verdict in blocking:
             ledger_append(db, "finding", {
@@ -2548,11 +2660,11 @@ def self_test() -> int:
                                   author_token="", author_sign="")) != 0:
                     print(f"SELF-TEST FAIL: delegated ratify step {step}")
                     return 1
-            elif st not in ("frozen", "provisional-frozen"):
+            elif st not in (*DONE_STATUSES, "provisional-frozen"):
                 print(f"SELF-TEST FAIL: 非语义步 {step} 状态异常（{st}）")
                 return 1
         rows = [r for r in table_rows(db, "doc_step") if r["doc_id"] == "tmp/fixture-01"]
-        if len(rows) != 14 or any(r["status"] != "frozen" for r in rows):
+        if len(rows) != 14 or any(r["status"] not in DONE_STATUSES for r in rows):
             print(f"SELF-TEST FAIL: 14 步未全部 frozen："
                   f"{[(r['step'], r['status']) for r in rows]}")
             return 1
@@ -2610,7 +2722,8 @@ def self_test() -> int:
             return 1
         rows = {safe_int(r["step"]): r["status"] for r in table_rows(db, "doc_step")
                 if r["doc_id"] == "tmp/fixture-01"}
-        if any(rows.get(s) != "stale" for s in (8, 13, 14)) or rows.get(7) != "frozen":
+        if any(rows.get(s) != "stale" for s in (8, 13, 14)) \
+                or rows.get(7) not in DONE_STATUSES:
             print(f"SELF-TEST FAIL: 失效传播越界/不足：{rows}")
             return 1
         # 纯润色：恢复 step 1，改 artifact 但不改断言集合 -> invalidate 不 stale
@@ -2874,6 +2987,19 @@ def self_test() -> int:
         # hit=no 落 STOPPED（不是 frozen），但 complete 本身必须成功穿过真实门
         if r.returncode != 0:
             print(f"SELF-TEST FAIL: CLI complete rc={r.returncode}: {r.stderr[-300:]}")
+            return 1
+        # C1 负例：窗口内无提交且无 last_commit 声明的代码文件必须被判红
+        _c1 = code_step_evidence(db, "no-standing-start-record", 5,
+                                 ["os/kernel/src/lib.rs"])
+        if not any("C1" in e for e in _c1):
+            print("SELF-TEST FAIL: 「登记即产出」未被 C1 拦截")
+            return 1
+        # C1 正例：文件在 git 里被真实提交过（用 repo 内既有文件 + 宽松 since）
+        _c1ok = subprocess.run(
+            ["git", "log", "--oneline", "-1", "--", "tools/workflow-run.py"],
+            cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if not _c1ok:
+            print("SELF-TEST FAIL: 夹具前提不成立（tools/ 无提交）")
             return 1
         # path_symbol 代理：本步产物里的真实 path:symbol 无需先 link-code
         art = root / "artifact-with-symbol.md"

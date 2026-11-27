@@ -77,7 +77,9 @@ STEP_DEPS: list[tuple[str, str, str]] = [
 ]
 
 STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stopped",
-                   "provisional-frozen", "legacy-frozen"}
+                   "provisional-frozen", "legacy-frozen",
+                   # C4：完成语义拆分——作者亲签 vs 代签放行。
+                   "completed-verified", "completed-waived"}
 STATUS_FINDING = {"open", "closed", "rejected", "deferred-approved",
                   "deferred-unapproved", "historical"}
 # v4 事件枚举（与 review-units.py 的 V3.12 封闭集合隔离，各管各的账）。
