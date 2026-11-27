@@ -48,7 +48,7 @@ void switch_to_user(void)
 
 （`minix3/minix/kernel/proc.c:switch_to_user`，全函数 176 行，`sed -n '299,474p' minix3/minix/kernel/proc.c | wc -l` 复算。函数体尾部的 `NOT_REACHABLE;` 哨兵与 `restore_user_context` 调用在 §2.1 的终段逐字出现。）
 
-出口一侧有三条恢复路径，各对应一种进入方式；本文把它们称作三条**恢复腿**——腿一 sysenter、腿二 syscall、腿三 int（"腿"是比喻，不是源码术语）。把三条来路、一个出口、三条恢复腿画在一张图上，就是全篇的行进地图：
+出口一侧有三条恢复路径，各对应一种进入方式；本文把它们称作三条**恢复通路**——通路一 sysenter、通路二 syscall、通路三 int（"通路"是比喻，不是源码术语）。把三条来路、一个出口、三条恢复通路画在一张图上，就是全篇的行进地图：
 
 ```
    用户态                                        内核态
@@ -70,10 +70,10 @@ void switch_to_user(void)
                  │  → 五标志补完 → 量子检查 → 记账 + 放 BKL   │
                  └─────────────────────────────────────────┘
                                           │
-                        按保存帧里记录的进入风格选恢复腿（进出配对）
+                        按保存帧里记录的进入风格选恢复通路（进出配对）
                      ┌────────────┬────────────┐
                      v            v            v
-               sysenter 腿    syscall 腿     int 腿
+               sysenter 通路    syscall 通路     int 通路
                      └────────────┴────────────┘
                                           │
                                           v
@@ -84,11 +84,11 @@ void switch_to_user(void)
 
 两个后果跟着这个形状一起成立，它们都不是显然的，单独说出来。其一，循环永远运行在"刚刚处理完某个事件"的那个内核栈上：调度器复用上一个陷入的栈，自己没有栈——哪个进程的陷入把内核带进来，循环就踩着哪个进程的内核栈做决策。其二，BKL（大内核锁）在进入内核时取得——入口宏先调 `context_stop`，它的用户/空闲记账分支里的 `BKL_LOCK()`（`minix3/minix/kernel/arch/i386/arch_clock.c`）就是取锁点——一路持有到同一函数的 KERNEL 分支放锁（§2.4 逐字；[08-system-init-boot-finish.md](08-system-init-boot-finish.md) §3.4 的约定），"调度中"与"处理中断中"之间没有锁状态的分界——循环不是"拿到锁再干活"的另一段代码，它就是持锁处理过程的尾段。释放点的位置在 `minix3/minix/kernel/arch/i386/arch_clock.c:context_stop`：为内核段记完账才放锁，§2.4 逐字对它。
 
-还有一个边界要说准，免得"唯一出口"被读过头：`restore_user_context`（真正执行模式切换的那个函数）在 C 里有三个调用点：`switch_to_user` 的最后一拍、`minix3/minix/kernel/proc.c:copr_not_available_handler`，以及 `minix3/minix/kernel/arch/i386/mpx.S` 里未识别系统调用号的错误腿（置 `-1` 返回码后直接恢复）——前两处之外的第三处同样不做决策。`copr_not_available_handler` 这条：FPU 陷阱处理发现陷阱的进程本该拥有 FPU 时，保存旧拥有者的状态、装上它的状态，然后直接恢复同一个进程继续跑，它的注释写着 "do not schedule!"：那次恢复不做"下一个是谁"的决策，只是让被打断的执行接续。调度决策本身只发生在这条循环里；无决策的续跑不在此列。
+还有一个边界要说准，免得"唯一出口"被读过头：`restore_user_context`（真正执行模式切换的那个函数）在 C 里有三个调用点：`switch_to_user` 的最后一拍、`minix3/minix/kernel/proc.c:copr_not_available_handler`，以及 `minix3/minix/kernel/arch/i386/mpx.S` 里未识别系统调用号的错误通路（置 `-1` 返回码后直接恢复）——前两处之外的第三处同样不做决策。`copr_not_available_handler` 这条：FPU 陷阱处理发现陷阱的进程本该拥有 FPU 时，保存旧拥有者的状态、装上它的状态，然后直接恢复同一个进程继续跑，它的注释写着 "do not schedule!"：那次恢复不做"下一个是谁"的决策，只是让被打断的执行接续。调度决策本身只发生在这条循环里；无决策的续跑不在此列。
 
 ### 1.2 三条进入路径，一个出口
 
-从用户态进内核有三扇门——硬件中断（16 方向）、IPC 软陷入（12 方向）、系统调用（13 方向）——出去时却只有一个门框。§1.1 的图里，出口下方分出了三条恢复腿；本节讲清"进与出怎么配对"。配对的载体是进程保存帧里的一个记录位：C 的 `p_kern_trap_style`，常量定义在 `minix3/minix/kernel/arch/i386/include/archconst.h`：
+从用户态进内核有三扇门——硬件中断（16 方向）、IPC 软陷入（12 方向）、系统调用（13 方向）——出去时却只有一个门框。§1.1 的图里，出口下方分出了三条恢复通路；本节讲清"进与出怎么配对"。配对的载体是进程保存帧里的一个记录位：C 的 `p_kern_trap_style`，常量定义在 `minix3/minix/kernel/arch/i386/include/archconst.h`：
 
 ```c
 // minix3/minix/kernel/arch/i386/include/archconst.h —— 逐字引用（trap style 常量）
@@ -104,20 +104,20 @@ void switch_to_user(void)
 
 （`minix3/minix/kernel/arch/i386/include/archconst.h` 的 KTS 常量段。）
 
-进入的那一侧，`minix3/minix/kernel/arch/i386/mpx.S` 的入口宏把风格值写进保存帧：中断与异常入口经 `SAVE_PROCESS_CTX(0, KTS_INT_HARD)` 一类宏记录（mpx.S 多处），快速系统调用入口直接 `movl $KTS_SYSCALL, P_KERN_TRAP_STYLE(%ebp)`，SYSENTER 入口同理记录 `KTS_SYSENTER`。退出的那一侧，`minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context` 读出这个记录、把它清掉、按值分派到三条汇编腿之一。腿与值的对应关系是本篇的第一张查表：
+进入的那一侧，`minix3/minix/kernel/arch/i386/mpx.S` 的入口宏把风格值写进保存帧：中断与异常入口经 `SAVE_PROCESS_CTX(0, KTS_INT_HARD)` 一类宏记录（mpx.S 多处），快速系统调用入口直接 `movl $KTS_SYSCALL, P_KERN_TRAP_STYLE(%ebp)`，SYSENTER 入口同理记录 `KTS_SYSENTER`。退出的那一侧，`minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context` 读出这个记录、把它清掉、按值分派到三条汇编通路之一。通路与值的对应关系是本篇的第一张查表：
 
-| 进入方式（来路归口） | 进入时记录 | 恢复腿 | 恢复腿的 ENTRY |
+| 进入方式（来路归口） | 进入时记录 | 恢复通路 | 恢复通路的 ENTRY |
 |---|---|---|---|
 | 硬件中断 / 异常（14 方向） | `KTS_INT_HARD` | `restore_user_context_int` | `minix3/minix/kernel/arch/i386/mpx.S:restore_user_context_int` |
 | IPC 软陷入（12 方向，libc 的 trap 指令） | `KTS_INT_ORIG` | `restore_user_context_int` | 同上 |
 | usermapped 软陷入（内核内 usermapped 段的 trap 指令；32 位特性） | `KTS_INT_UM` | `restore_user_context_int` | 同上（64 位不建模——§3.5 处置表） |
 | 快速系统调用（13 方向） | `KTS_SYSCALL` 或 `KTS_SYSENTER` | `restore_user_context_syscall` / `restore_user_context_sysenter` | `minix3/minix/kernel/arch/i386/mpx.S:restore_user_context_syscall`、`minix3/minix/kernel/arch/i386/mpx.S:restore_user_context_sysenter` |
-| 进程重置/初建经 `arch_proc_setcontext` 记全上下文（`minix3/minix/kernel/arch/i386/arch_system.c:arch_proc_reset` 写 FULLCONTEXT）；信号返回经同一函数重录 sigcontext 里保存的原风格 | `KTS_FULLCONTEXT` 或原风格 | `restore_user_context_int` | 同 INT 腿 |
+| 进程重置/初建经 `arch_proc_setcontext` 记全上下文（`minix3/minix/kernel/arch/i386/arch_system.c:arch_proc_reset` 写 FULLCONTEXT）；信号返回经同一函数重录 sigcontext 里保存的原风格 | `KTS_FULLCONTEXT` 或原风格 | `restore_user_context_int` | 同 INT 通路 |
 | 无记录 | `KTS_NONE` | —— | `panic("no entry trap style known")` |
 
-这张表里藏着本节的非显然事实：恢复腿不由调度器挑。循环在出口处只做一件事——照录。怎么进的，就怎么出；腿是在**上一次进入时**就定下的，出口的 `restore_user_context` 只是把配对执行完。三个 ENTRY 的定位命令与行号读数在 §6.2 给出（`grep -n 'ENTRY(restore_user_context' minix3/minix/kernel/arch/i386/mpx.S`）。
+这张表里藏着本节的非显然事实：恢复通路不由调度器挑。循环在出口处只做一件事——照录。怎么进的，就怎么出；通路是在**上一次进入时**就定下的，出口的 `restore_user_context` 只是把配对执行完。三个 ENTRY 的定位命令与行号读数在 §6.2 给出（`grep -n 'ENTRY(restore_user_context' minix3/minix/kernel/arch/i386/mpx.S`）。
 
-把配对机制反过来推演：设想调度器统一选最快的一条腿（sysenter 腿）返回，不看记录。sysenter 腿的期望帧布局是"瘦帧"——它只从保存帧里取 EIP、ESP、EAX、EBX 与 PSW，其余寄存器假定用户态自我保存（§2.3 逐字可见）；而从 int 陷入进来的帧是全上下文帧，段寄存器与完整标志位都在帧里。拿全上下文帧喂瘦帧恢复序列，瘦腿只装它承诺的那几件——段寄存器与其余通用寄存器没人装回，内核替它保存的整批现场被丢掉，恢复出来的用户态带着半个旧现场。进出配对让帧布局与恢复序列一一对应——记录位就是两边唯一共享的契约。
+把配对机制反过来推演：设想调度器统一选最快的一条通路（sysenter 通路）返回，不看记录。sysenter 通路的期望帧布局是"瘦帧"——它只从保存帧里取 EIP、ESP、EAX、EBX 与 PSW，其余寄存器假定用户态自我保存（§2.3 逐字可见）；而从 int 陷入进来的帧是全上下文帧，段寄存器与完整标志位都在帧里。拿全上下文帧喂瘦帧恢复序列，瘦通路只装它承诺的那几件——段寄存器与其余通用寄存器没人装回，内核替它保存的整批现场被丢掉，恢复出来的用户态带着半个旧现场。进出配对让帧布局与恢复序列一一对应——记录位就是两边唯一共享的契约。
 
 ### 1.3 循环总览：C 五拍与它的形态
 
@@ -155,7 +155,7 @@ void switch_to_user(void)
 
 认知减负声明：上表就是本章的跳过清单——本篇只保证读者能回答"循环在什么时机、以什么前提调用它们"，各臂与记账的语义本体归表内去向篇目。
 
-把第 1 章的图按同一框架收一次：三扇门进来（硬件中断、IPC 软陷入、系统调用），各自把"怎么进来的"记进保存帧；各自的 handler 办完事，顺路走进 `switch_to_user`；循环五拍走完，按帧里的记录照录进出配对，从三条恢复腿之一回到用户态。调度器不是一个线程——它是每个内核出口的公共段。第 2 章按五拍逐字走 C 代码：先看全函数的分段，再看主走查。
+把第 1 章的图按同一框架收一次：三扇门进来（硬件中断、IPC 软陷入、系统调用），各自把"怎么进来的"记进保存帧；各自的 handler 办完事，顺路走进 `switch_to_user`；循环五拍走完，按帧里的记录照录进出配对，从三条恢复通路之一回到用户态。调度器不是一个线程——它是每个内核出口的公共段。第 2 章按五拍逐字走 C 代码：先看全函数的分段，再看主走查。
 
 ### 1.5 C 侧覆盖边界（本篇叙述面逐项对账）
 
@@ -164,7 +164,7 @@ void switch_to_user(void)
 | 叙述面 | C 侧对照 | 边界说明 |
 |---|---|---|
 | 循环骨架（`switch_to_user`/`pick_proc`/`idle`/`delivermsg`） | **有**：`minix3/minix/kernel/proc.c` 是架构通用 C 代码 | 逐段走查以 i386 构建的行号定位（第 2 章） |
-| 恢复腿与 KTS 配对（三条腿、`restore_user_context`） | **有（i386 专属）**：`mpx.S`/`arch_system.c` | earm 侧恢复机制不同、本文不覆盖；aarch64/riscv64 的恢复（`eret`/`sret`）**无 C 对位**——64 位自有实现 |
+| 恢复通路与 KTS 配对（三条通路、`restore_user_context`） | **有（i386 专属）**：`mpx.S`/`arch_system.c` | earm 侧恢复机制不同、本文不覆盖；aarch64/riscv64 的恢复（`eret`/`sret`）**无 C 对位**——64 位自有实现 |
 | `TrapStyle` 枚举与 `ReturnSequence` | **部分**：KTS 编号对位 C（`test_trap_style_raw_matches_c_kts_numbering`） | 枚举化与序列分类是 Rust 设计，**无 C 对位** |
 | 64 位 `sigcontext` 结构（`trap_style` 往返载体） | **部分**：C 有 i386 `sigcontext`（布局不同） | 结构形状是 64 位自有；原始值编号对位见上一行 |
 | `arch_finish_switch_to_user` 的 TRACEBIT 装配（`MF_STEP` 单步位） | **有**：`minix3/minix/kernel/arch/i386/arch_system.c:514-518` | 现码未见对应物——恢复帧装配不写单步位（§4.2 折算注登记） |
@@ -405,7 +405,7 @@ check_misc_flags:
 | 3 | FPU 归属：当前进程不是 FPU 拥有者则打开 FPU 异常（下一条浮点指令会陷阱），是则关闭 | `minix3/minix/kernel/proc.c:switch_to_user` 的 `enable/disable_fpu_exception` 对 |
 | 4 | 清 `MF_CONTEXT_SET`：内核期间若有人整体重设过进程上下文（信号返回一类），这个位挡住内核再碰现场；出了内核就不需要挡了 | `minix3/minix/kernel/arch/i386/arch_system.c:arch_proc_setcontext` 是置位点 |
 | 5 | SMP：若 `MF_FLUSH_TLB` 且重挑时预计算判定本 CPU 缓存过它的翻译，`refresh_tlb()` 后清位 | 第二段的 `tlb_must_refresh` 在此消费 |
-| 6 | `restart_local_timer()`，然后 `restore_user_context(p)`——按 §1.2 的配对分派三条腿之一，永不返回 | `minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context` |
+| 6 | `restart_local_timer()`，然后 `restore_user_context(p)`——按 §1.2 的配对分派三条通路之一，永不返回 | `minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context` |
 
 终段次序里的硬约束有两处，先记在这里，§2.4 归纳：记账（含放 BKL）必须先于 `restore_user_context`——恢复是最后的动作，之后的路径不再需要锁；FPU 归属必须先于恢复——陷阱使能在恢复的用户态里才第一次生效。
 
@@ -582,10 +582,10 @@ void restore_user_context(struct proc *p)
 
 这段有两个非显然事实。其一，**读后即清**：`trap_style` 先读进局部变量，随即将帧里的记录清回 `KTS_NONE`，然后才分派——配对状态是单次的，同一次进入不会被二次恢复。其二，`KTS_NONE` 走到恢复点直接 panic：没有进入记录却到了出口，说明内核不变量已破（或者像信号返回路径那样，有人构造了一个没有内核进入的"假恢复"），这种情况宁可停机也不猜。反面推演两头：若记录不清，下一次恢复会拿上次进入的帧布局来卸载这一次的现场——帧是旧形状，寄存器错位；若 `KTS_NONE` 静默返回，一个没有现场的"恢复"悄悄放跑，破坏比崩溃难查得多。
 
-三条腿的形状，看 sysenter 腿就够代表"瘦帧"一侧，int 腿代表"全上下文"一侧：
+三条通路的形状，看 sysenter 通路就够代表"瘦帧"一侧，int 通路代表"全上下文"一侧：
 
 ```asm
-// minix3/minix/kernel/arch/i386/mpx.S:restore_user_context_sysenter —— 逐字引用（全腿）
+// minix3/minix/kernel/arch/i386/mpx.S:restore_user_context_sysenter —— 逐字引用（全通路）
 ENTRY(restore_user_context_sysenter)
 	/* return to userspace using sysexit.
 	 * most of the context saving the userspace process is
@@ -633,7 +633,7 @@ ENTRY(restore_user_context_int)
         movw    %si, %gs
 ```
 
-（两条腿的注释把各自负责什么讲在明处：sysenter 腿只装 EIP/ESP/EAX/EBX/PSW，"most of the context saving the userspace process is responsible for"；int 腿在栈上重建完整的 iret 载荷——ss、esp、psw、cs、eip 五件——再把段寄存器逐个装回。§1.2 的帧布局配对论证，证据就在这两段的注释里。三条 ENTRY 的行号定位命令在 §6.2。）
+（两条通路的注释把各自负责什么讲在明处：sysenter 通路只装 EIP/ESP/EAX/EBX/PSW，"most of the context saving the userspace process is responsible for"；int 通路在栈上重建完整的 iret 载荷——ss、esp、psw、cs、eip 五件——再把段寄存器逐个装回。§1.2 的帧布局配对论证，证据就在这两段的注释里。三条 ENTRY 的行号定位命令在 §6.2。）
 
 ### 2.4 本章归纳：C 循环总表
 
@@ -706,7 +706,7 @@ C 里真实存在的语义是（§1.1/§2.1）：`switch_to_user` 永不返回�
 ```
 
 ```rust
-// os/kernel/src/lib.rs:fn switch_to_user —— 逐字引用（全函数）
+// os/kernel/src/lib.rs:fn switch_to_user —— 改写（早期形态的全函数；现源码已演进）
 #[allow(dead_code)] // reachable only from the divergent boot path / asm entry
 pub fn switch_to_user() -> ! {
     // T1 契约标记（test-cmd-smoke.sh stage-3 门）：内核进入调度循环、
@@ -792,7 +792,7 @@ C 里真实存在的形状是（§2.1 第二段）：第一次分派不走特殊
 C 里真实存在的语义是（§2.1 第三段）：五标志循环的 `MF_KCALL_RESUME` 臂在用户态恢复之前补完被挂起的内核调用——`minix3/minix/kernel/system.c:kernel_call_resume` 重派那次调用、清位、做完成半。[09-vm-boot-protocol.md](09-vm-boot-protocol.md) §2.3 讲了这条链的 VM 一端（MEMREQ 请求怎么停车、VM 怎么服务）；本节讲循环这端怎么接。Rust 把它立为循环里一个独立的阶段（Stage 3a），因为重派在 Rust 的类型与锁环境下多出四道防护，另加一条禁令，每个都对应一段真实踩过的坑。先看阶段头与状态守卫：
 
 ```rust
-// os/kernel/src/lib.rs:fn scheduler_loop —— 逐字引用（Stage 3a 阶段头与状态守卫）
+// os/kernel/src/lib.rs:fn scheduler_loop —— 改写（早期形态的 Stage 3a 阶段头与状态守卫；现源码已演进）
         // ── Stage 3a: KCALL_RESUME consume（C system.c:612-638
         // kernel_call_resume）──
         // VM 服务完成（memreq_reply 置 KCALL_RESUME + 清 VMREQUEST）后，
@@ -847,15 +847,15 @@ C 里真实存在的语义是（§2.1 第三段）：五标志循环的 `MF_KCAL
 
 （第二块接第一块：中间省略若干行——`resumed` 走 `Ok` 分支后，`msg` 从挂起上下文的 `saved_msg` 取出（取不到则 `continue`）。内含仓库内部编号（c8a），按原文引用。注释里那句"真机实证"记录的挂死现象——memreq 服务完成后 RS 停在恢复前、无任何输出——正是非重入自死锁的现场形状。C 没有这个问题：`minix3/minix/kernel/system.c:kernel_call_resume` 重派用的 `kernel_call_dispatch` 本体不取 BKL——取锁发生在陷入入口宏先调的 `context_stop` 里（`minix3/minix/kernel/arch/i386/arch_clock.c` 的用户/空闲记账分支 `BKL_LOCK()`；放锁由 KERNEL 分支置起的 `must_bkl_unlock` 标志在函数尾执行 `BKL_UNLOCK()`）。**登记**：上面引文里那句源注释"（BKL_LOCK 只在 mpx.S 陷入入口）"与 C 树现码不符——`minix3/minix/kernel/arch/i386/mpx.S` 里没有任何 BKL 调用，取锁点的真值以 `context_stop` 为准（源注释待源码侧修正）。Rust 的打包版分派入口改变了这个前提，于是重派必须换 `inner` 变体。）
 
-**防护点三：完成半用持锁变体，门归属从挂起上下文读。** 重派完成后的 reply 处理由 `os/kernel/src/syscall.rs:fn kernel_call_finish_holding_bkl` 承担——Stage 3a 以 `release_bkl=false` 调用它，重派链内不放锁（该函数自身的放锁开关供其它调用方用）；本循环的放锁点是 `finish_and_restore` 步 2 与 idle 停机窗口（§4.3 步 5）。（术语先行：**门**指内核调用 reply 的投递通道；**eager 直写**指补完成时立刻把 reply 写回用户缓冲，不 eager 则压到调用者真正返回时再投；**门归属**参数把挂起上下文里记下的门标记传给完成半。）"门归属"参数决定补完成的 reply 是否立即直写：IPC 腿挂起的调用补完成时不 eager 直写（门标记从挂起上下文读出后传给 finish）；重派再次挂起时，finish 的 VmSuspend 臂在新挂起上下文上凭该参数重新置位，多段挂起路径由此闭合：
+**防护点三：完成半用持锁变体，门归属从挂起上下文读。** 重派完成后的 reply 处理由 `os/kernel/src/syscall.rs:fn kernel_call_finish_holding_bkl` 承担——Stage 3a 以 `release_bkl=false` 调用它，重派链内不放锁（该函数自身的放锁开关供其它调用方用）；本循环的放锁点是 `finish_and_restore` 步 2 与 idle 停机窗口（§4.3 步 5）。（术语先行：**门**指内核调用 reply 的投递通道；**eager 直写**指补完成时立刻把 reply 写回用户缓冲，不 eager 则压到调用者真正返回时再投；**门归属**参数把挂起上下文里记下的门标记传给完成半。）"门归属"参数决定补完成的 reply 是否立即直写：IPC 通路挂起的调用补完成时不 eager 直写（门标记从挂起上下文读出后传给 finish）；重派再次挂起时，finish 的 VmSuspend 臂在新挂起上下文上凭该参数重新置位，多段挂起路径由此闭合：
 
 ```rust
-// os/kernel/src/lib.rs:fn scheduler_loop —— 逐字引用（Stage 3a 的完成半与再挂起臂）
+// os/kernel/src/lib.rs:fn scheduler_loop —— 改写（早期形态的 Stage 3a 完成半与再挂起臂；现源码已演进）
                     // C: kernel_call_resume 尾部 kernel_call_finish
                     // （system.c:636）——完成半的 reply 拷贝 / VmSuspend
                     // 再挂起簿记 / NoReply 出队都由它做。
                     // S3 评审修复（P1）：门归属从挂起上下文读出后驱动
-                    // finish——IPC 腿挂起的调用补完成时不 eager 直写；
+                    // finish——IPC 通路挂起的调用补完成时不 eager 直写；
                     // 重派再次挂起时（suspend_for_vm 新建 ctx，不继承
                     // 门标记）finish 的 VmSuspend 臂凭 eager=false 在
                     // 新 ctx 上重新置位，封死多段挂起路径。
@@ -868,8 +868,8 @@ C 里真实存在的语义是（§2.1 第三段）：五标志循环的 `MF_KCAL
                     );
                     match result.reply_wire() {
                         // 完成：交付 RAX + 清挂起态，随后正常 restore。
-                        // NK4-C F10b（P0-wire）：本路径是 SYSCALL 腿的延迟
-                        // 完成，RAX 与同腿 eager 回执同号（`reply_wire()` 已
+                        // NK4-C F10b（P0-wire）：本路径是 SYSCALL 通路的延迟
+                        // 完成，RAX 与同通路 eager 回执同号（`reply_wire()` 已
                         // 按错误码/数据码约定处理，不再取负）。
                         Some(wire) => {
                             if let Some(p) = table.get_mut(picked) {
@@ -1005,7 +1005,7 @@ C 里真实存在的负担是（§2.1 第四段）：终段六连挤在 `switch_
     // (0b01)。但本 crate 门控谓词 `riscv64_illegal_insn_is_fpu_trap`
     // （trap_dispatch.rs）要求 `sstatus.FS==Off(0b00)` 才判 FP 门控陷阱；
     // FS=Initial 时「FPU available 不陷阱」（fpu.rs 头 doc + RISC-V Priv
-    // ISA FS 字段语义）⇒ 非 owner 返回 user 后首条 FP **不陷阱**⇒ 轮转腿
+    // ISA FS 字段语义）⇒ 非 owner 返回 user 后首条 FP **不陷阱**⇒ 轮转通路
     // 不可达死代码、riscv user↔user FP 未受保护（禁 FP 只护 kernel↔user）。
     // 修正＝非 owner 用 FS_OFF。aarch64 的活写足够（CPACR 不在帧内），riscv
     // 必须走 ctx——两架构策略点在各自载体上对位 C proc.c:443-446。
@@ -1018,7 +1018,7 @@ C 里真实存在的负担是（§2.1 第四段）：终段六连挤在 `switch_
 
 （本块为节选：`...` 处省略一条多行注释——那条注释登记了 riscv FS 位修正的另一个来源记录，内含仓库内部编号，不转录；其结论与下面保留的修正注释一致：非 owner 必须写 FS=Off。内含仓库内部编号（AF-8）与日期，按原文引用。另注：块内"对位 C proc.c:443-446"是**语义对位**——aarch64/riscv64 在 C 树无对应实现（C 侧真值源是 i386），见 §1.5。）
 
-这条修正值得读全：riscv 的 FPU 使能位不住在独立的硬件开关里，而是住在 `sstatus` 的 FS 字段——而 `sstatus` 会被陷阱出口的帧回装冲销，所以活写没有载体，FPU 门控的载体必须是进程的 CPU 上下文（ctx）。归属策略因此是：拥有者写 FS=Dirty（活寄存器延续、不陷阱），非拥有者写 FS=Off（首条浮点指令陷阱，进 C `minix3/minix/kernel/proc.c:copr_not_available_handler` 对应的轮转腿——保存旧拥有者、装回自己、移交归属）。反向推演修正前的形状：非拥有者若写 FS=Initial——FS=Initial 的语义是"FPU 可用、不陷阱"，非拥有者的首条浮点指令直接执行，轮转腿永远不被触发成死代码，用户态之间的浮点保护失效。x86_64 与 aarch64 的载体不同（CR0 的 TS 位 / CPACR 寄存器都不在恢复帧内），活写有效——同一语义、三种载体，差异留在各自的 arch 层。
+这条修正值得读全：riscv 的 FPU 使能位不住在独立的硬件开关里，而是住在 `sstatus` 的 FS 字段——而 `sstatus` 会被陷阱出口的帧回装冲销，所以活写没有载体，FPU 门控的载体必须是进程的 CPU 上下文（ctx）。归属策略因此是：拥有者写 FS=Dirty（活寄存器延续、不陷阱），非拥有者写 FS=Off（首条浮点指令陷阱，进 C `minix3/minix/kernel/proc.c:copr_not_available_handler` 对应的轮转通路——保存旧拥有者、装回自己、移交归属）。反向推演修正前的形状：非拥有者若写 FS=Initial——FS=Initial 的语义是"FPU 可用、不陷阱"，非拥有者的首条浮点指令直接执行，轮转通路永远不被触发成死代码，用户态之间的浮点保护失效。x86_64 与 aarch64 的载体不同（CR0 的 TS 位 / CPACR 寄存器都不在恢复帧内），活写有效——同一语义、三种载体，差异留在各自的 arch 层。
 
 步 4-6 与步 7 的分派在 §4.2 逐步走。本节的取舍表：
 
@@ -1081,7 +1081,7 @@ C 循环里的每件东西，去向如下。每行给出验证方式——测试
 循环体从种子（§3.2 已引）后的 `loop {` 开始。Stage 1+2 对应 C 的前三拍：
 
 ```rust
-// os/kernel/src/lib.rs:fn scheduler_loop —— 逐字引用（Stage 1+2）
+// os/kernel/src/lib.rs:fn scheduler_loop —— 改写（早期形态的 Stage 1+2；现源码已演进）
     loop {
         // ── Stage 1+2: probe current process / pick a new one ──
         // C: proc.c:309-349. `current` is the per-CPU proc_ptr snapshot;
@@ -1261,7 +1261,7 @@ C 终段第 1 项 `arch_finish_switch_to_user` 在 Rust 侧不成行：它的三
 三个辅件对应 C 的三个函数。先是选人的薄接口（§2.3 的 `pick_proc` 对应物）：
 
 ```rust
-// os/kernel/src/lib.rs:fn pick_and_bill —— 逐字引用（全函数）
+// os/kernel/src/lib.rs:fn pick_and_bill —— 改写（早期形态的全函数；现源码已演进）
 fn pick_and_bill(
     table: &mut crate::proc_table::ProcessTable,
     smp: &mut crate::smp::SmpState,
@@ -1436,7 +1436,7 @@ fn requeue_if_preempted(
 
 idle 的四件事与 C 的四件事逐项对上（§2.2 的四件事）：指针安放、切 VM 表（`ncpus > 1` 运行时门控——C 是编译期 `#ifdef CONFIG_SMP`，单核启动里程碑下两者行为等价）、idle 标志与 AP 定时器分支、记账后停机。函数返回后回到 §4.1 Stage 1+2 的 pick-or-idle 内层循环，重挑再试——idle 是循环里的普通调用，不是独立调度状态。
 
-### 4.4 恢复的三条腿（→§1.2；决策回指 §3.4 的步 7）
+### 4.4 恢复的三条通路（→§1.2；决策回指 §3.4 的步 7）
 
 C 的 KTS 记录-清除-分派（§2.3）在 Rust 里由 `os/arch/src/arch/trap_style.rs:enum TrapStyle` 承接：风格是枚举而不是裸整数，每个风格映射到一个恢复序列：
 
@@ -1470,7 +1470,7 @@ pub enum ReturnSequence {
 }
 ```
 
-（内含仓库内部编号（S-8），按原文引用。C 的七个 KTS 原始值收成两条恢复序列：INT 族四种（`INT_HARD`/`INT_UM`/`FULLCONTEXT`/`INT_ORIG`）共用 `FullContext`——对应 C 的 switch 落穿；`SYSENTER`/`SYSCALL` 对应瘦帧腿（Rust 侧不建模前者，§1.2 表）；`NoEntry` 对位 `KTS_NONE` 的 panic。枚举的划分与判定测试在 `os/arch` 测试模块（`test_trap_style_*` 五条），不在 §5.1 的循环口径内。）
+（内含仓库内部编号（S-8），按原文引用。C 的七个 KTS 原始值收成两条恢复序列：INT 族四种（`INT_HARD`/`INT_UM`/`FULLCONTEXT`/`INT_ORIG`）共用 `FullContext`——对应 C 的 switch 落穿；`SYSENTER`/`SYSCALL` 对应瘦帧通路（Rust 侧不建模前者，§1.2 表）；`NoEntry` 对位 `KTS_NONE` 的 panic。枚举的划分与判定测试在 `os/arch` 测试模块（`test_trap_style_*` 五条），不在 §5.1 的循环口径内。）
 
 x86_64 的恢复实现是 `FullContext` 序列的样本——iretq 载荷在内核栈上重建，寄存器从统一上下文成批装回：
 
@@ -1506,7 +1506,7 @@ x86_64 的恢复实现是 `FullContext` 序列的样本——iretq 载荷在内�
             "or  rax, {if_mask}",                 // interrupts-enabled guarantee
 ```
 
-（节选到 iretq 载荷装配的头两条指令；随后的成批装回与 `iretq` 本体按原文继续。SAFETY 注释里的"BKL has been released by the caller"与 §3.4 步 2 的放锁点互为印证。aarch64 的同位实现以 `eret` 收尾、riscv64 以 `sret` 收尾（`os/arch/src/arm64/trap_return.rs:fn restore_to_user`、`os/arch/src/riscv64/trap_return.rs:fn restore_to_user`）——`ReturnSequence::FullContext` 文档注释里"iretq/eret/sret class"的三个成员。进入风格记录位的现状按架构与路径分开说：x86_64 的用户陷阱入口已经写记录（`os/kernel/src/trap_dispatch.rs:fn mirror_irq_frame_into_proc` 把用户帧记成 `FullContext`，异常入口同记——这条记录是返回门的前置，缺了会在返回门撞 panic）；复位与 fork 在三种架构都种/继承 `FullContext`（`os/kernel/src/proc.rs:fn set_boot_cpu_context`）；aarch64/riscv64 的 IPC 入口、内核调用挂起腿与页故障体已有局部写点（`os/kernel/src/trap_dispatch.rs` 的 `riscv64_*`/`aarch64_*` 各函数），**通用中断/异常分派尚无入口写点**（信号上下文的 `trap_style` 往返三架构齐备）。快速腿专用的 `Syscall` 风格还没有生产写者，`FastSyscall` 臂因此仍是响亮占位；`None` 臂把无记录的分派挡成停机。）
+（节选到 iretq 载荷装配的头两条指令；随后的成批装回与 `iretq` 本体按原文继续。SAFETY 注释里的"BKL has been released by the caller"与 §3.4 步 2 的放锁点互为印证。aarch64 的同位实现以 `eret` 收尾、riscv64 以 `sret` 收尾（`os/arch/src/arm64/trap_return.rs:fn restore_to_user`、`os/arch/src/riscv64/trap_return.rs:fn restore_to_user`）——`ReturnSequence::FullContext` 文档注释里"iretq/eret/sret class"的三个成员。进入风格记录位的现状按架构与路径分开说：x86_64 的用户陷阱入口已经写记录（`os/kernel/src/trap_dispatch.rs:fn mirror_irq_frame_into_proc` 把用户帧记成 `FullContext`，异常入口同记——这条记录是返回门的前置，缺了会在返回门撞 panic）；复位与 fork 在三种架构都种/继承 `FullContext`（`os/kernel/src/proc.rs:fn set_boot_cpu_context`）；aarch64/riscv64 的 IPC 入口、内核调用挂起通路与页故障体已有局部写点（`os/kernel/src/trap_dispatch.rs` 的 `riscv64_*`/`aarch64_*` 各函数），**通用中断/异常分派尚无入口写点**（信号上下文的 `trap_style` 往返三架构齐备）。快速通路专用的 `Syscall` 风格还没有生产写者，`FastSyscall` 臂因此仍是响亮占位；`None` 臂把无记录的分派挡成停机。）
 
 与 C 的对照收成一张表（§1.2 的进出配对表在 Rust 侧的落位）：
 
@@ -1515,7 +1515,7 @@ x86_64 的恢复实现是 `FullContext` 序列的样本——iretq 载荷在内�
 | `p_kern_trap_style` 裸整数 + 7 个 `KTS_*` 常量 | `TrapStyle` 枚举（5 个变体；`KTS_INT_UM`/`KTS_SYSENTER` 不建模——64 位无对位入口） | 编号与 C 的 KTS 值一致（`test_trap_style_raw_matches_c_kts_numbering`）；sigcontext 的结构是 64 位自有形状（无 C 对位，见 §1.5） |
 | 入口宏写帧、`restore_user_context` 读帧 | 陷入入口写（x86_64 已落地；aarch64/riscv64 待落地）、`finish_and_restore` 步 7 读 | 读后即清保留：步 7 消费后记录回 `NoEntry`，同一次进入不会二次恢复 |
 | `KTS_NONE` → `panic("no entry trap style known")` | `None` → 同文 panic | 无记录到出口 = 内核不变量破坏，宁可停机 |
-| 三条汇编腿（sysenter/syscall/int） | 两个 `ReturnSequence` + 三架构恢复实现 | 快速腿的配对恢复随陷入入口工作落地，落地前 `FastSyscall` 臂响亮停机 |
+| 三条汇编通路（sysenter/syscall/int） | 两个 `ReturnSequence` + 三架构恢复实现 | 快速通路的配对恢复随陷入入口工作落地，落地前 `FastSyscall` 臂响亮停机 |
 
 两头的反面推演与 §2.3 同构，Rust 侧的对应物就是步 7 的两行代码（读后即清、`None` 臂 panic）——结论不重复展开。
 
@@ -1523,7 +1523,7 @@ x86_64 的恢复实现是 `FullContext` 序列的样本——iretq 载荷在内�
 
 ### 5.1 清单与读数（→第 4 章）
 
-循环相关的宿主测试（`cfg(test)` + mock 特性）按对象分八组，共 21 条。计数口径：`os/kernel/src/lib.rs` 测试模块内、函数名匹配 `requeue_`/`pick_and_bill`/`switch_address_space`/`idle_marks`/`finish_and_restore`/`needs_tlb`/`consume_flush_tlb`/`switch_to_user`/`consume_kbill`/`kbill_ipc` 前缀的测试；复算命令 `grep -cE 'fn test_(requeue_|pick_and_bill|switch_address_space|idle_marks|finish_and_restore|needs_tlb|consume_flush_tlb|switch_to_user|consume_kbill|kbill_ipc)' os/kernel/src/lib.rs`，实测 21（lib.rs 测试模块共 56 条，`grep -c 'fn test_' os/kernel/src/lib.rs` 复算）：
+循环相关的宿主测试（`cfg(test)` + mock 特性）按对象分八组，共 21 条。计数口径：`os/kernel/src/lib.rs` 测试模块内、函数名匹配 `requeue_`/`pick_and_bill`/`switch_address_space`/`idle_marks`/`finish_and_restore`/`needs_tlb`/`consume_flush_tlb`/`switch_to_user`/`consume_kbill`/`kbill_ipc` 前缀的测试；复算命令 `grep -cE 'fn test_(requeue_|pick_and_bill|switch_address_space|idle_marks|finish_and_restore|needs_tlb|consume_flush_tlb|switch_to_user|consume_kbill|kbill_ipc)' os/kernel/src/lib.rs`，实测 21（lib.rs 测试模块共 60 条，`grep -c 'fn test_' os/kernel/src/lib.rs` 复算；静态条目数，非通过数）：
 
 | 组 | 条数 | 钉住的形状 | 对应节 |
 |---|---|---|---|
@@ -1531,14 +1531,14 @@ x86_64 的恢复实现是 `FullContext` 序列的样本——iretq 载荷在内�
 | `test_pick_and_bill_*` | 2 | 可计账进程记 `bill_ptr`、空队列返回 None | §4.3 |
 | `test_switch_address_space_*` | 3 | 内核任务不切表、装根并记 ptproc、同根同步镜像 | §4.1 |
 | `test_idle_marks_cpu_idle_and_bills_idle_proc` | 1 | idle 标志与账本归属 | §4.3 |
-| `test_finish_and_restore_*` | 3 | 恢复可达、无记录拒派、快速腿响亮占位 | §4.2/§4.4 |
+| `test_finish_and_restore_*` | 3 | 恢复可达、无记录拒派、快速通路响亮占位 | §4.2/§4.4 |
 | `test_needs_tlb_refresh_*` + `test_consume_flush_tlb_flag_*` | 4 | 刷新判定两半缺一不可、消费三态 | §4.1/§4.2 |
 | `test_switch_to_user_full_loop_*` | 1 | 全循环端到端（§5.2 细读） | §4.1 |
 | `test_consume_kbill_*` + `test_kbill_ipc_and_kcall_*` | 3 | kbill 两笔账的消费与独立性 | §3.4 |
 
 kbill 标记的置位端（分派后、finish 前置标记）已在 [08-system-init-boot-finish.md](08-system-init-boot-finish.md) §5.1 的测试表对过账；上表最后一组是消费端——`consume_kbill_ipc`/`consume_kbill_kcall` 用与 `context_stop` 等价的同一 delta 记账（§3.4 步 2），两条 attribute 测试各钉一笔，第三条钉两笔账互不串位。
 
-观测点有二。其一，`os/kernel/src/smp.rs` 的 `sched_loop_entered` 字段：循环头置位（§3.1 的引块），消费点在真机 SMP 门——`os/qemu-tests/test-kernels/kernel/bootstrap/test-smp-aps` 与 `test-smp-ipi` 的测试内核逐 CPU 读取该标志断言进过循环（BSP 跑测试体、AP 逐个断言）。其二，`boot_stage!("entering scheduler\n")` 串口路标（§3.1 引块）：真机门 `os/qemu-tests/test-cmd-smoke.sh` 在串口日志里检索这个字样作为通过判据——这条判据证明内核进了调度循环；"用户态往返真的发生"在判据射程之外（真机面的分界见 §5.3，覆盖状态见 §5.4）。三架构的真机门是三份 boot 测试（`os/qemu-tests/test-rt-birth.sh` 与 `-aarch64`/`-riscv64` 变体）：跑完生产启动阶段后以与生产 `kmain` 尾段相同的方式调 `switch_to_user()`（测试内核 `os/qemu-tests/test-kernels/kernel/bootstrap/test-rt-birth/src/main.rs` 的收尾两行打印同款路标再进循环）。
+观测点有二。其一，`os/kernel/src/smp.rs` 的 `sched_loop_entered` 字段：循环头置位（§3.1 的引块），消费点在真机 SMP 门——`os/qemu-tests/test-kernels/kernel/bootstrap/test-smp-aps` 与 `test-smp-ipi` 的测试内核逐 CPU 读取该标志断言进过循环（BSP 跑测试体、AP 逐个断言）。其二，`boot_stage!("entering scheduler\n")` 串口路标（§3.1 引块）：真机门 `os/qemu-tests/test-cmd-smoke.sh` 在串口日志里检索这个字样作为通过判据——这条判据证明内核进了调度循环；"用户态往返真的发生"在判据适用范围之外（真机面的分界见 §5.3，覆盖状态见 §5.4）。三架构的真机门是三份 boot 测试（`os/qemu-tests/test-rt-birth.sh` 与 `-aarch64`/`-riscv64` 变体）：跑完生产启动阶段后以与生产 `kmain` 尾段相同的方式调 `switch_to_user()`（测试内核 `os/qemu-tests/test-kernels/kernel/bootstrap/test-rt-birth/src/main.rs` 的收尾两行打印同款路标再进循环）。
 
 ### 5.2 关键测试细读（→§4.1/§4.4）
 
@@ -1590,12 +1590,12 @@ kbill 标记的置位端（分派后、finish 前置标记）已在 [08-system-i
     }
 ```
 
-（内含仓库内部编号（B6、NK4-C），按原文引用。注释把测试要经过的七站列在函数头：种子 → Stage 1 判定 → 重排空操作 → 挑中 0 号 → 装地址空间 → 五标志（无）→ 量子（充足）→ 恢复发散。变红条件：若种子失效、挑人选错、恢复门误拒，测试或挂死或 panic 消息不是 mock 恢复的那条——两种都不是预期输出。）
+（内含仓库内部编号（B6、NK4-C），按原文引用。注释把测试要经过的七站列在函数头：种子 → Stage 1 判定 → 重排空操作 → 挑中 0 号 → 装地址空间 → 五标志（无）→ 量子（充足）→ 恢复发散。变红条件：若种子失效、挑人选错、恢复门误拒，测试或挂死或 panic 消息不是 mock 恢复的那条——两种都不是预期输出。）**证据边界**：这两条测试依赖全套件顺序——前置测试已初始化全局 `SMP_STATE`；单独跑任一测试会在 `reset_root_mirrors_for_test → set_current_ptproc_nr → smp_state_boot_unchecked`（`lib.rs:3790`）处 panic，消息既不是 `MockTrapReturn::restore_to_user` 也不是 `no entry trap style known`。故「成功信号」只在全套件（`866 passed`）顺序下成立，单跑失败属已知的调用条件限制，不是测试自身变红。
 
 第二条：恢复门拒派。没有进入记录的进程走到出口，必须停机而不是恢复（§4.4 的 `None` 臂）：
 
 ```rust
-// os/kernel/src/lib.rs —— 逐字引用（test_finish_and_restore_refuses_dispatch_without_entry_style，全测试）
+// os/kernel/src/lib.rs —— 改写（test_finish_and_restore_refuses_dispatch_without_entry_style 的早期形态；现源码测试已演进）
     #[should_panic(expected = "no entry trap style known")]
     fn test_finish_and_restore_refuses_dispatch_without_entry_style() {
         // C: arch_system.c:597-598 — restore_user_context panics on a
@@ -1618,7 +1618,7 @@ kbill 标记的置位端（分派后、finish 前置标记）已在 [08-system-i
     }
 ```
 
-（逐字引用。变红条件：若恢复门漏掉 `NoEntry` 判定，panic 消息不会是预期的 "no entry trap style known"，而是 mock 恢复实现的停机消息——两条测试的预期 panic 互不相同，这正是它们能互相作证的原因：一条证明门放行后恢复可达，一条证明门不放行时先停。）
+（逐字引用。变红条件：若恢复门漏掉 `NoEntry` 判定，panic 消息不会是预期的 "no entry trap style known"，而是 mock 恢复实现的停机消息——两条测试的预期 panic 互不相同，这正是它们能互相作证的原因：一条证明门放行后恢复可达，一条证明门不放行时先停。两条都受上一条所述的全套件顺序前提约束，单跑会在 `SMP_STATE` 初始化处先停。）
 
 ### 5.3 测试边界与诚实披露（→第 3 章/第 4 章）
 
@@ -1632,15 +1632,15 @@ kbill 标记的置位端（分派后、finish 前置标记）已在 [08-system-i
 
 ### 5.4 覆盖状态反转表（→第 4 章；宿主测试面的反面）
 
-本章的测试面在宿主可证的边界之外还有五块，逐块给出状态与去向（"已覆盖"只指宿主测试；真机面的披露见 §5.3）：
+本章的测试面在宿主可证的边界之外还有六块，逐块给出状态与去向（"已覆盖"只指宿主测试；真机面的披露见 §5.3）：
 
 | # | 面 | 现状 | 去向 |
 |---|---|---|---|
-| M1 | 调度循环端到端（真机首次分派到用户态） | 宿主只到 mock 恢复的停机点（§5.2 第一条）；真机门（§5.1）证到"进入循环" | 真机往返证据 → **R10-T01**（测试侧：恢复腿落地后的端到端门） |
-| M2 | 恢复腿的真实语义（iretq/eret/sret 模式切换） | 宿主不存在（§5.3 第 1 条） | 真机门承担 → **R10-T02** |
+| M1 | 调度循环端到端（真机首次分派到用户态） | 宿主只到 mock 恢复的停机点（§5.2 第一条）；真机门（§5.1）证到"进入循环" | 真机往返证据 → **R10-T01**（测试侧：恢复通路落地后的端到端门） |
+| M2 | 恢复通路的真实语义（iretq/eret/sret 模式切换） | 宿主不存在（§5.3 第 1 条） | 真机门承担 → **R10-T02** |
 | M3 | idle 停机-唤醒闭环与 AP 定时器掩码 | 宿主只钉标志与账本（§5.3 第 2 条） | 真机门承担 → **R10-T03** |
 | M4 | Stage 3a 真机挂起重派全链（Pending→Completed 跨服务器时序） | 宿主手工摆挂起态（§5.3 第 3 条） | 真机取证 → **R10-T04** |
-| M5 | aarch64/riscv64 的通用中断/异常分派入口记录 | 该路径尚无写点（IPC 入口/内核调用挂起腿/页故障体已有局部写点，§4.4 现状） | 入口工作补齐时同批 → **R10-T05**（测试侧：该架构多往返回归） |
+| M5 | aarch64/riscv64 的通用中断/异常分派入口记录 | 该路径尚无写点（IPC 入口/内核调用挂起通路/页故障体已有局部写点，§4.4 现状） | 入口工作补齐时同批 → **R10-T05**（测试侧：该架构多往返回归） |
 | M6 | Fault→SIGSEGV 与 C 的语义差异（§3.3 防护点四） | 文档已按 C 真值改写并登记（C 走错误码交付） | 源码侧裁决 → **SRC-41** |
 
 （§5.3 的三条披露分别对到 M1/M2/M3；M4/M5/M6 为本轮新增披露与转出。两类表互为反转面。）
@@ -1653,7 +1653,7 @@ kbill 标记的置位端（分派后、finish 前置标记）已在 [08-system-i
 |---|---|---|
 | 串口出现 "entering scheduler" 后无进展 | Stage 1+2 的挑人/idle 环节（就绪队列空且唤醒失败）或量子异常 | 跑 `bash os/qemu-tests/test-cmd-smoke.sh` 抓串口日志；预期关键行 `entering scheduler`。有路标无后续：查 `os/kernel/src/lib.rs:fn idle` 的停机-唤醒路径与队列非空性。宿主侧注意运行口径：`cd os && cargo test -p minix-kernel --features mock`（全套件）预期 `832 passed; 0 failed; 8 ignored`（主测试二进制；读数随测试集增长，以现跑为准）——循环相关测试依赖套件内先行测试初始化的共享全局态（`os/.cargo/config.toml` 自述 SMP_STATE 等由套件共享），**单过滤运行会因全局态未初始化而失败**，这不是被诊断代码的错（共享态由套件内测试链初始化，目前没有可单独执行的最小前置链——按名定位以上表列出的测试为准）。全套件通过后，宿主侧循环全链已通（全循环测试的恢复分派在套件内走到 mock 恢复的停机点，panic 消息含 `MockTrapReturn::restore_to_user`；真机面见 §5.3/§5.4） |
 | 进程装载完成但不被调度，或跑过一次不再被调度 | 五标志臂把进程弄停（DELIVERMSG 坏指针发 SIGSEGV、SC_DEFER 阻塞在 SEND）；Stage 3a 守卫 `continue` 后 VM 侧未服务完 | 宿主：全套件内 `test_finish_and_restore` 三条与 `test_switch_to_user_full_loop_*` 一条通过（运行口径同上——单独过滤会因共享态未初始化而红，不代表恢复门有问题）；真机串口查进程是否带挂起态（`p_vm_suspend` 非 None 即在等 VM——判别读数：串口路标停在 `entering scheduler` 之后且无进程名打印，对照 §4.1 Stage 3a 的守卫注释） |
-| 浮点指令行为异常（该陷阱的不陷阱，或不该陷阱的陷阱） | riscv64 的 FS 位载体与归属策略 | 全套件内 `test_riscv_lazy_fs_field_gating` 通过（四条断言：非 owner 的 FS 字段为 `0b00`（Off，首条 FP 陷阱）、owner 为 `0b11`（Dirty，不陷阱）、非 owner 的 FS 会被判成 FP 门控陷阱（轮转腿可达）、owner 不陷阱——§3.4 步 3 的修正） |
+| 浮点指令行为异常（该陷阱的不陷阱，或不该陷阱的陷阱） | riscv64 的 FS 位载体与归属策略 | 全套件内 `test_riscv_lazy_fs_field_gating` 通过（四条断言：非 owner 的 FS 字段为 `0b00`（Off，首条 FP 陷阱）、owner 为 `0b11`（Dirty，不陷阱）、非 owner 的 FS 会被判成 FP 门控陷阱（轮转通路可达）、owner 不陷阱——§3.4 步 3 的修正） |
 | 切进程后取指错位 / 反复同一页故障 | `tlb_must_refresh` 预计算漏算或次序颠倒；故障页失效点不对 | 全套件内 `test_needs_tlb_refresh_*` 与 `test_consume_flush_tlb_flag_*` 四条通过（"旗标+ptproc"两半判定与消费三态无恙，§4.1 的次序约束：预计算在 `switch_address_space` 之前）；真机反复同地址故障对照 §4.2 步 7 的 `fault_flush_va` 消费点 |
 
 前两行的判别读数靠两个观测点（§5.1）：串口路标区分"进没进循环"，`sched_loop_entered` 标志区分"哪颗 CPU 进过"。第 3、4 行的确认全部可以在宿主完成——状态形状可构造，指令时序不可（§5.3 的分界）。
@@ -1670,7 +1670,7 @@ grep -c '^#define MF_' minix3/minix/kernel/proc.h
 # 预期：18（杂项标志全表条数，§2.1 口径）
 ```
 
-三条恢复腿的 ENTRY 定位（对照 §1.2/§2.3）：
+三条恢复通路的 ENTRY 定位（对照 §1.2/§2.3）：
 
 ```bash
 grep -n 'ENTRY(restore_user_context' minix3/minix/kernel/arch/i386/mpx.S
@@ -1699,8 +1699,8 @@ sed -n '566,612p' minix3/minix/kernel/arch/i386/arch_system.c | wc -l    # 预�
 ## 7. 参见
 
 - 前后篇：[08-system-init-boot-finish.md](08-system-init-boot-finish.md) §4.6（终拍与 BKL 交付——本篇开头的回指对象）、[09-vm-boot-protocol.md](09-vm-boot-protocol.md) §2.3（MEMREQ GET/REPLY 臂——REPLY 置 MF_KCALL_RESUME，与本篇 §3.3 互为两端）、[06-proc-init-boot-proc.md](06-proc-init-boot-proc.md) §1.4（RTS 位族——PREEMPTED/PROC_STOP 的语义基座）、[07-cross-space-init.md](07-cross-space-init.md) §1.4（ptproc 的切表侧判据——`switch_address_space` 的根切换语义）。
-- 相邻方向：`11-scheduling-primitives`（调度原语篇——就绪队列与优先级算法本体）、`12-ipc-core`（IPC 核心篇——DELIVERMSG 臂的 callee 语义）、`13-syscall-dispatch`（系统调用分派篇——`kernel_call_resume` 本体与 SC_DEFER 腿）、`14-exception-interrupt`（异常与中断入口篇——trap 入口与风格记录的写入半）、`16-smp`（SMP 篇，尚未重生成——AP 收尾与 IPI）、`17-clock-timer`（时钟与定时器运行篇，尚未重生成——tick 递减与记账本体）。
-- C 源码：`minix3/minix/kernel/proc.c:switch_to_user`、`minix3/minix/kernel/proc.c:idle`、`minix3/minix/kernel/proc.c:switch_address_space_idle`、`minix3/minix/kernel/proc.c:pick_proc`、`minix3/minix/kernel/proc.c:delivermsg`、`minix3/minix/kernel/proc.c:copr_not_available_handler`、`minix3/minix/kernel/system.c:kernel_call_resume`、`minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context`、`minix3/minix/kernel/arch/i386/arch_clock.c:context_stop`、`minix3/minix/kernel/arch/i386/mpx.S`（三条恢复腿）、`minix3/minix/kernel/proc.h`（MF_* 全表）。
+- 相邻方向：`11-scheduling-primitives`（调度原语篇——就绪队列与优先级算法本体）、`12-ipc-core`（IPC 核心篇——DELIVERMSG 臂的 callee 语义）、`13-syscall-dispatch`（系统调用分派篇——`kernel_call_resume` 本体与 SC_DEFER 通路）、`14-exception-interrupt`（异常与中断入口篇——trap 入口与风格记录的写入半）、`16-smp`（SMP 篇，尚未重生成——AP 收尾与 IPI）、`17-clock-timer`（时钟与定时器运行篇，尚未重生成——tick 递减与记账本体）。
+- C 源码：`minix3/minix/kernel/proc.c:switch_to_user`、`minix3/minix/kernel/proc.c:idle`、`minix3/minix/kernel/proc.c:switch_address_space_idle`、`minix3/minix/kernel/proc.c:pick_proc`、`minix3/minix/kernel/proc.c:delivermsg`、`minix3/minix/kernel/proc.c:copr_not_available_handler`、`minix3/minix/kernel/system.c:kernel_call_resume`、`minix3/minix/kernel/arch/i386/arch_system.c:restore_user_context`、`minix3/minix/kernel/arch/i386/arch_clock.c:context_stop`、`minix3/minix/kernel/arch/i386/mpx.S`（三条恢复通路）、`minix3/minix/kernel/proc.h`（MF_* 全表）。
 - Rust：`os/kernel/src/lib.rs:fn switch_to_user`、`os/kernel/src/lib.rs:fn scheduler_loop`、`os/kernel/src/lib.rs:fn finish_and_restore`、`os/kernel/src/lib.rs:fn idle`、`os/kernel/src/lib.rs:fn pick_and_bill`、`os/kernel/src/lib.rs:fn requeue_if_preempted`、`os/kernel/src/lib.rs:fn switch_address_space`、`os/kernel/src/proc_table.rs:fn process_misc_flags`、`os/kernel/src/proc_table.rs:fn check_quantum`、`os/kernel/src/sched.rs:fn pick_proc`、`os/kernel/src/vm.rs:fn kernel_call_resume`、`os/kernel/src/syscall.rs:fn kernel_call_dispatch_inner`、`os/kernel/src/syscall.rs:fn kernel_call_finish_holding_bkl`、`os/arch/src/arch/trap_style.rs:enum TrapStyle`、`os/arch/src/x86_64/trap_return.rs:fn restore_to_user`。
 
 
