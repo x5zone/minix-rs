@@ -2102,12 +2102,12 @@ pub(crate) struct SyncUnsafeCell<T: ?Sized> {
 
 （代码引用，`lib.rs` 的 [`init_proc_and_boot`](os/kernel/src/lib.rs:init_proc_and_boot) 生产分支的排除集段。）
 
-数组长度是 `VM_BOOT_EXCLUSION_CAP = NR_BOOT_MODULES + 3`（`lib.rs:2557`）：1 个内核镜像区间加 12 个模块区间之外，还为 root 页表页与引导 bump 区各留一格。`push_exclusion` 在越界时 `assert`——不是"丢弃多的条目"，因为排除集少一项会让 VM 的段帧与某个已占用区间重叠（§4.7 会讲后果）。
+数组长度是 `VM_BOOT_EXCLUSION_CAP = NR_BOOT_MODULES + 3`（`lib.rs:2712`）：1 个内核镜像区间加 12 个模块区间之外，还为 root 页表页与引导 bump 区各留一格。`push_exclusion` 在越界时 `assert`——不是"丢弃多的条目"，因为排除集少一项会让 VM 的段帧与某个已占用区间重叠（§4.7 会讲后果）。
 
 | 选什么 | 否掉什么 | 代价 |
 |---|---|---|
 | `SyncUnsafeCell<T>` + `const fn` 初值 | `static mut`（Rust 2024 下不允许安全引用）、`OnceLock` | 每处 `get()` 需自行举证并发前提 |
-| 固定数组表达临时集合 | `Vec`（需要分配器） | 容量上限必须能从常量推导（这里是 `NR_BOOT_MODULES + 1`） |
+| 固定数组表达临时集合 | `Vec`（需要分配器） | 容量上限必须能从常量推导（这里是 `NR_BOOT_MODULES + 3`：内核 1 段 + 12 模块 + root 页表页与 boot bump 各 1 格） |
 | 裸位值出现在 `const fn` 里 | 统一的 `bitflags` 取值 | 两处裸值常量需与 `bitflags` 定义保持同值（有单测覆盖） |
 
 **把排除集换成 `Vec` 会怎样**：`init_proc_and_boot` 会在 `kernel_may_alloc` 窗口内调用分配器，而窗口的语义是"内核可以直接使用空闲物理内存"、不是"堆可用"——第一句分配就会撞上不存在的基础设施。（惰性初始化形态同样不成立：`proc_table_boot_unchecked` 一类 boot 访问器以"BKL 尚未建立、单线程"为调用前提，`OnceLock` 把"表何时存在"推到运行期、要面对两个 CPU 同时首次访问。）
@@ -2475,7 +2475,7 @@ $ grep -n 'fn build_cpu_context' os/arch/src/x86_64/*.rs os/arch/src/arm64/*.rs 
 
 #### 失败对照
 
-如果 `init_proc_and_boot` 先构造 CPU 上下文、后装载 ELF，入口地址还是 `EntrySpec::Deferred`：调度器第一次切到该进程时 PC 为 0，取指异常。装载必须先给出 `EntrySpec::loaded`，上下文构造才能拿到真实入口与栈。
+如果 `init_proc_and_boot` 先构造 CPU 上下文、后装载 ELF，入口地址还是 `EntrySpec::DEFERRED`：调度器第一次切到该进程时 PC 为 0，取指异常。装载必须先给出 `EntrySpec::loaded`，上下文构造才能拿到真实入口与栈。
 
 #### 小结
 
@@ -2486,7 +2486,7 @@ $ grep -n 'fn build_cpu_context' os/arch/src/x86_64/*.rs os/arch/src/arm64/*.rs 
 #### 术语
 
 - **`build_cpu_context`**：arch 层按进程种类构造初始 CPU 上下文。
-- **`EntrySpec`**：入口/栈/ps_strings 的三元组；`Deferred` 表示尚未装载。
+- **`EntrySpec`**：入口/栈/ps_strings 的三元组；`DEFERRED`（全大写常量，源码 `boot.rs:95`）表示尚未装载，与权限模板 `CapabilityTemplate::Deferred` 不是一回事。
 - **boot 进程循环**：遍历 `boot_modules` 建进程、授特权。
 - **`init_proc_and_boot`**：kernel 层的进程表初始化与 boot 装载入口。
 
@@ -2881,7 +2881,7 @@ VM 分支比 C 多出的三件事都源自同一件事：C 的 VM 在运行后�
 
 驱逐必须发生在 `load_vm_elf` **返回之后**：装载期间模块镜像靠恒等映射直读，驱逐提前会让复制中途的字节消失。源码注释把这条次序依赖写在了原地。
 
-**排除集只排除内核镜像会怎样**（不排除 boot 模块）：`VmBootRegion::select_multi` 会把某个 boot 模块占用的物理区间当作"空闲"选进 VM 的引导区，随后 VM 的 ELF 段帧可能分配在该区间上；模块回收（`add_memmap`）又把它标回空闲——同一段物理内存同时属于"VM 的段页"与"空闲清单"，下一次分配写进去就是覆盖正在使用的页。排除集长度 `NR_BOOT_MODULES + 1` 正是"内核 1 段 + 模块 12 段"。
+**排除集只排除内核镜像会怎样**（不排除 boot 模块）：`VmBootRegion::select_multi` 会把某个 boot 模块占用的物理区间当作"空闲"选进 VM 的引导区，随后 VM 的 ELF 段帧可能分配在该区间上；模块回收（`add_memmap`）又把它标回空闲——同一段物理内存同时属于"VM 的段页"与"空闲清单"，下一次分配写进去就是覆盖正在使用的页。排除集长度 `NR_BOOT_MODULES + 3` 覆盖"内核 1 段 + 模块 12 段 + root 页表页与 boot bump 区各 1 格"（后两格在 UEFI 上是 no-op，自举时从 memmap 切出）。
 
 ### 4.8 boot→running：`bsp_finish_booting` 的解除与交接（→3.9）
 
