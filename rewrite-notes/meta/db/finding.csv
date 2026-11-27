@@ -179,4 +179,6 @@ GATE-REPLAY-10-switch-to-user-ch6,01-stage-kernel/10-switch-to-user,12,P2,gate-r
 GATE-REPLAY-11-scheduling-primitives-test-claim,01-stage-kernel/11-scheduling-primitives,10,P2,gate-replay,rewrite-notes/01-stage-kernel/11-scheduling-primitives.md,test-claim-check: claims=0 failures=1,open,,,
 GATE-REPLAY-11-scheduling-primitives-ch6,01-stage-kernel/11-scheduling-primitives,12,P2,gate-replay,rewrite-notes/01-stage-kernel/11-scheduling-primitives.md,ch6-repro-check: commands=5 failures=5 warnings=0,open,,,
 GATE-REPLAY-12-ipc-core-test-claim,01-stage-kernel/12-ipc-core,10,P2,gate-replay,rewrite-notes/01-stage-kernel/12-ipc-core.md,test-claim-check: claims=0 failures=1,open,,,
-GATE-REPLAY-12-ipc-core-ch6,01-stage-kernel/12-ipc-core,12,P2,gate-replay,rewrite-notes/01-stage-kernel/12-ipc-core.md,ch6-repro-check: commands=7 failures=7 warnings=0,open,"","",""
+GATE-REPLAY-12-ipc-core-ch6,01-stage-kernel/12-ipc-core,12,P2,gate-replay,rewrite-notes/01-stage-kernel/12-ipc-core.md,ch6-repro-check: commands=7 failures=7 warnings=0,open,,,
+D01-NEWTRUST-SCOPE-1,01-stage-kernel/01-boot-shim-bootstrap,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 新信任模型重跑：scope-check reranks=1 failures=0；主线三条与 rerank 对账完成,closed,,,
+D01-NEWTRUST-FACT-1,01-stage-kernel/01-boot-shim-bootstrap,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 新信任模型重跑：anchor-zero 5 节/锚点 2/失败 0；scope↔fact 对账 0 失败,closed,"","",""
