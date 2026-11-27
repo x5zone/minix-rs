@@ -2,7 +2,7 @@
 
 > **前置概念**：读者知道固件/引导器会把机器交给操作系统，知道 CPU 上电后先跑一段固件代码，也知道地址空间切换后“地址”不再等于“内容”。不需要预先了解 Minix3 源码。
 > **本篇范围**：从引导器交出控制权，到内核拿到一份可验证的交接记录为止。链接布局、ELF 摆放、换栈进入高半的完整机制归 [02 篇](02-higher-half-kernel.md)；Rust 侧的设计理由归 Ch3，落地实现归 Ch4。
-> **第一次读**：§1 → §1.2 → §1.3 → §2.1 → §2.3 → §2.4 → §3.1 → §3.2 → §4.1 → §4.4 → §5.1 → §6.1。其中 §2.4 依次读 §2.4.1（条目来源）、§2.4.2（追加与切除）、§2.4.3（取址与截断）。其余小节是按主题查证的材料，第二遍再读。
+> **第一次读**：§1 → §1.1 → §1.2 → §1.3 → §2.1 → §2.3 → §2.4 → §2.5 → §3.1 → §3.2 → §4.1 → §4.4 → §5.1 → §6.1。其中 §2.5 依次读 §2.5.1（条目来源）、§2.5.2（追加与切除）、§2.5.3（取址与截断）。其余小节是按主题查证的材料，第二遍再读。
 
 ## 1. 概述
 
@@ -76,7 +76,7 @@ Minix3 没有把“交接”写成一个独立模块；它把这件事拆在启�
 
 - 协议只要求识别头落在镜像开头一小段里，因为这个头必须在引导器还不知道镜像布局的时候就能被找到；`.balign 8` 是比协议本身更严的对齐选择。
 - magic、flags、checksum 三个字段满足 `magic + flags + checksum == 0` 这一条加法恒等式——它不是校验和算法，是一次加法恒等式；三个字相加为零就是“这个头部完整”的证明。
-- flags 只置了两位：`WANT_MEMORY`（请把基本内存大小也告诉我）与 `MODS_ALIGNED`（模块按页对齐），两位的位号（`MULTIBOOT_HEADER_MODS_ALIGNED`、`MULTIBOOT_HEADER_WANT_MEMORY`）定义在 [include/multiboot.h](minix3/sys/arch/i386/include/multiboot.h)。**没有置视频位**，所以同一段里的 EGA/80/25 四个视频字段按结构体注释应当被引导器忽略。`WANT_MEMORY` 让粗档（细表之外的备用来源，定义见 §2.4.1）有数可用；`MODS_ALIGNED` 让模块按页对齐，重叠检查（§2.5）的页粒度假设才有依据。
+- flags 只置了两位：`WANT_MEMORY`（请把基本内存大小也告诉我）与 `MODS_ALIGNED`（模块按页对齐），两位的位号（`MULTIBOOT_HEADER_MODS_ALIGNED`、`MULTIBOOT_HEADER_WANT_MEMORY`）定义在 [include/multiboot.h](minix3/sys/arch/i386/include/multiboot.h)。**没有置视频位**，所以同一段里的 EGA/80/25 四个视频字段按结构体注释应当被引导器忽略。`WANT_MEMORY` 让粗档（细表之外的备用来源，定义见 §2.5.1）有数可用；`MODS_ALIGNED` 让模块按页对齐，重叠检查（§2.6）的页粒度假设才有依据。
 - 紧跟的五个 `.long 0` 是 `header_addr`、`load_addr`、`load_end_addr`、`bss_end_addr`、`entry_addr`；五个字段同受 `HAS_ADDR` 一位管，而 flags 没置它，所以五个都不被读。这五个 0 是一个选择：内核不在识别头里指定地址；**装入位置仍由 ELF 头承载的链接布局决定**。
 - 本仓这条路径上跑的是 MINIX 自带的 boot2，它按 ELF 头装载，不读识别头；识别头是给 GRUB 一类合规引导器准备的。
 
@@ -232,9 +232,19 @@ while (*p) {
 
 结论：`param_buf` 才是内核自己的参数表，写入它、维护格式的唯一入口是 `mb_set_param`；这条入口的“键不重复”只在首条记录上可靠。
 
-### 2.4 内存账：条目来源、追加/切除与取址
+### 2.4 `cstart`：交接数据在哪里被消费
 
-#### 2.4.1 条目来源：细表与粗档
+Ch1 的四条不变量在这里落地：引导器留下的信息必须先变成内核自己的记录，才能被后续初始化消费。本节用 C 源码回答三个问题：`cstart` 如何取走交接数据、初始化顺序如何固定、`env_get` 如何把各路信息汇聚到 `kinfo`/`kuserinfo`。
+
+锚点：[minix3/minix/kernel/main.c:cstart](minix3/minix/kernel/main.c) 定义在 403 行（401 行是横幅注释），调用顺序可逐行核对：`prot_init()`（411 行）→ `env_get`（414 行）→ `init_clock()`（418 行）→ 421–466 行的 `env_get` 簇 → `intr_init(0)`（472 行）→ `arch_init()`（474 行）。这是六段固定顺序的初始化；每一段都可在上面的行号处逐条核对。
+
+第一件事是取数据。`cstart` 不信任引导器给的地址，而是从 `env_get` 取键；`kinfo.nr_procs`、`kinfo.nr_tasks`、`kinfo.release` 是编译期常量的赋值（在 `init_clock` 之后的赋值块里落定），不是 `env_get` 的返回值；`kuserinfo` 的 `kui_size`/`kui_user_sp` 在 `cstart` 内清零后填写。第二件事是定顺序：中断控制器必须先于 `arch_init()` 配好，`intr_init(0)` 返回之前不存在可用的中断状态。`env_get` 自身的定义在 [minix3/minix/kernel/main.c:env_get](minix3/minix/kernel/main.c) 第 505 行；`VERBOSEBOOTVARNAME` 的值是 `"verbose"`，定义于 [minix3/minix/include/minix/const.h](minix3/minix/include/minix/const.h) 第 161 行。第三件事是汇聚：`VERBOSEBOOTVARNAME`、`ac_layout`、`no_apic`、`apic_timer_x`、`watchdog`、`no_smp` 这些键经 `env_get` 读取，落点并不相同——`kinfo`/`kuserinfo` 收下其中与交接状态有关的字段，其余写进 `config_*` 全局；`config_no_smp` 的赋值要看 `#ifdef` 分支，`config_no_apic` 分支随后会被无条件覆盖，不能把它读成两路持久组合。这些键只是同一份交接状态的多个读取点，不是多份独立副本；它们的落点差异本身就是这条链的一部分。
+
+2.3 讲别人留下的 multiboot 结构如何变成参数记录，本节讲这份记录如何被 `cstart` 消费并确定初始化顺序。
+
+### 2.5 内存账：条目来源、追加/切除与取址
+
+#### 2.5.1 条目来源：细表与粗档
 
 引导器给的是两档信息里的一档，`get_parameters` 先看细的那档，取不到才退回两个数。
 
@@ -247,7 +257,7 @@ while (*p) {
 
 结论：两档来源给出的清单形态不同，内核只能保证“至少有一档”，不能保证“细档一定存在”；可用性过滤放在入账这一步，下游才不必各自重判。
 
-#### 2.4.2 追加与切除
+#### 2.5.2 追加与切除
 
 可用物理内存用一个定长数组记账：`kinfo.memmap[MAXMEMMAP]`，`MAXMEMMAP` 为 40（[minix/param.h](minix3/minix/include/minix/param.h)）。用定长数组而不是链表，是因为引导期没有可用的分配器；每一项是一段可用区间（`mm_base_addr` 基址 + `mm_length` 长度两个字段），`mmap_size` 是当前遍历边界（切除不回缩，因此可能高于实际最高占用下标；中间可有零长空洞）。[minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c) 与 [minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c) 是仅有的两个操作。
 
@@ -275,7 +285,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 结论：走到这里，机器上第一次有了一份可用物理内存清单；区间值来自引导器表，但记录本身不保存声明者与依据（I2 的缺口见本章末）。粗档可能把保留区记成可用，`mem_high_phys` 只是给出了上界。
 
-#### 2.4.3 从记录里取址：两个消费者与移交截断
+#### 2.5.3 从记录里取址：两个消费者与移交截断
 
 `pg_utils.c` 另有两个从记录里取地址的函数，方向相反。[minix3/minix/kernel/arch/i386/pg_utils.c:alloc_lowest](minix3/minix/kernel/arch/i386/pg_utils.c) 从最低处扫，唯一调用点是 SMP 路径的 [minix3/minix/kernel/arch/i386/arch_smp.c:copy_trampoline](minix3/minix/kernel/arch/i386/arch_smp.c)：把 16 位启动代码拷到 1MB 以下给辅助处理器执行。跳板必须在 1MB 以下，是因为辅助处理器上电后先跑实模式的 16 位代码，段寻址只能覆盖 1MB 以下；用这段代码把内核接进高半后才切换到保护模式（完整启动流程归 02 篇）。
 
@@ -315,7 +325,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 结论：取址有两套规则、两个方向，而 `alloc_lowest` 的切除参数错位未修，只在当前四个前提同时成立时不发作；改 `CONFIG_MAX_CPUS`、搬动切除或新增调用点后须重推。
 
-### 2.5 `overlaps` 与 `kern_mod`：内核把自己算成第 M+1 个模块
+### 2.6 `overlaps` 与 `kern_mod`：内核把自己算成第 M+1 个模块
 
 内存账建好后，要切掉模块占用的区间与内核自己占用的区间；每条记录切除之前先检查它与其余记录是否重叠——[minix3/minix/kernel/arch/i386/pre_init.c:overlaps](minix3/minix/kernel/arch/i386/pre_init.c) 就是源码注释里那道 sanity check。检查与切除按记录交错，没有全局预检。
 
@@ -334,7 +344,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 内核自己不带模块描述符，但要参与核查就只能自报地址范围：[minix3/minix/kernel/arch/i386/pre_init.c:get_parameters](minix3/minix/kernel/arch/i386/pre_init.c) 把它塞进模块数组的第一个空槽——`k = mbi->mi_mods_count`（`M` 是引导器报告的模块数，`k` 就是 `kern_mod`）、`assert(k < MULTIBOOT_MAX_MODS)`、`module_list[k] = [kernbase, kernbase + kernsize)`、`mods_with_kernel = k + 1`。
 
-`module_list[k]` 的写入发生在模块表整份拷贝之后，`k` 正好是第一个空槽（拷贝只填了 0..M−1）；那条 assert 确认这个槽存在，也是“内核还要占一个槽”的形式化。`kernbase`/`kernsize` 不来自引导器，是链接脚本导出的常量（这里给的是 x86-32 的值：`_kern_phys_base = 0x00400000`、`_kern_vir_base = 0xF0400000`，`_kern_size` 由链接布局算出；ARM32 侧同名符号取不同值，见 §2.7 的 `_kern_phys_base = 0x80200000`，架构差异不是自相矛盾）。
+`module_list[k]` 的写入发生在模块表整份拷贝之后，`k` 正好是第一个空槽（拷贝只填了 0..M−1）；那条 assert 确认这个槽存在，也是“内核还要占一个槽”的形式化。`kernbase`/`kernsize` 不来自引导器，是链接脚本导出的常量（这里给的是 x86-32 的值：`_kern_phys_base = 0x00400000`、`_kern_vir_base = 0xF0400000`，`_kern_size` 由链接布局算出；ARM32 侧同名符号取不同值，见 §2.8 的 `_kern_phys_base = 0x80200000`，架构差异不是自相矛盾）。
 
 如果内核走特例分支，重叠检查与切除就要各写两遍；塞进同一个数组后，一段循环同时覆盖模块与内核——这正是“内核把自己算成第 M+1 个模块”的动机。同一个循环里既检查又切除：`overlaps` 报重叠则 `panic("overlapping boot modules/kernel")`，否则用 `[mod_start, mod_end)` 从账上切除。交错也意味着 panic 可能发生在已经切掉几条之后；boot 反正停住，内存账不再有人消费。
 
@@ -342,7 +352,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 **把 `overlaps` 整个去掉，内存账不会坏**：同一段内存被两个模块声明时，第二次 `cut_memmap` 落在已被排除的区间上，是空操作。坏的是内容：两份镜像在重叠地址上互相覆盖，内核一声不响。所以 `overlaps` 守的是**模块字节不被踩**，不是内存账不被记错。
 
-#### 2.5.1 三处改账动作与 12 个模块
+#### 2.6.1 三处改账动作与 12 个模块
 
 | 名称 | 对象 | 谁做 | 动作 |
 |---|---|---|---|
@@ -363,7 +373,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 结论：内核与模块占用区只被一段代码处理，模块与内核之间没有第二套逻辑；C 的内存账对非 VM 模块“只切不还”，回收责任移交 VM。
 
-### 2.6 模块装载的检查与失败模式
+### 2.7 模块装载的检查与失败模式
 
 模块装载的检查分三层，失败现场不同，诊断入口也不同：
 
@@ -385,7 +395,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 结论：三层检查各自停在不同位置，排障先分层再定位；Rust 侧的对应处理见第 3、4 章。
 
-### 2.7 ARM32 对照：自己造一份 multiboot
+### 2.8 ARM32 对照：自己造一份 multiboot
 
 同一段引导准备在 x86 与 ARM 两侧各有一份入口装配，但主体逻辑共用同一串函数名。Minix3 的 C 树只有 `i386` 与 `earm` 两侧；Rust 侧的第三架构见第 3 章。相同的地方：
 
@@ -501,7 +511,7 @@ Rust 侧把这份共享状态改为一段**显式交接**，分两个维度说�
 
 下面的字段台账、wire 偏移表、GET_KINFO 收窄与字段退场史都是这条主线的审计材料，第二遍再查。
 
-本节的交付形状与另外三节分工如下：C 侧"清单被截到 16 条"在 §2.4.3；扣减记录与 bump 整段保留在 §4.6；接收方的六个落地区加一个名字池在 §4.5；换手给 VM 的时序在 §4.6。本节只讲"交接的是什么形状"。
+本节的交付形状与另外三节分工如下：C 侧"清单被截到 16 条"在 §2.5.3；扣减记录与 bump 整段保留在 §4.6；接收方的六个落地区加一个名字池在 §4.5；换手给 VM 的时序在 §4.6。本节只讲"交接的是什么形状"。
 
 **维度一：通道形态**（交接怎么送到接收方）随交接形态变；三种交接形态（同镜像内调用 / 跨镜像跳转 / 直核自引导）的定义见 §3.6 的形态行，这里先用。x86_64 与 aarch64 的 UEFI 链都走跨镜像跳转：boot-shim 建好自举根、开分页，把一块八页 arena（定义与分区见本节后半）的物理地址递给独立 `kernel.elf` 的高半入口（入口寄存器见 §4.1）；接收方从 arena 解码六个分区、落进自己的 `.bss`，再走只增量的高半 resume。riscv64 的 U-Boot shim 走第三条跨镜像 v1 路径（同样只递 arena 基址，入口寄存器见 §4.1）；riscv64 的直核自引导没有独立 shim，引导面在同一镜像内直接调 `arch_boot`；这是硬件形态决定的辅助启动路径（§3.5 问题二），与两条 UEFI 产线不同源。
 
@@ -650,7 +660,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 - 其六，分隔符集合——Rust 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词，C 只按空格，同一 `bootargs` 可得到不同条数（`splits_nul_and_whitespace_records` 锁住前者）。
 - 其七，字符集——Rust 拒绝非 ASCII/不可打印记录，C 原样存（`rejects_malformed_and_non_ascii`）。
 - 其八，空键——Rust 拒绝 `=value`，C 存成一条 `=value`。C 的删除循环在 `namelen = 0` 时 `strncmp(p, "", 0)` 恒真，`p[0] == '='` 可能命中的是**下一条**记录的等号，于是同名键删除会截断后续记录的值（字节推演见 §2.3 的删除扫描段）；这个副作用只在空键输入下出现，Rust 直接拒绝该输入，因此没有对应路径。
-- 其九，`ARCH` 取值——C（i386 路径）写 `arch=i386`，ARM 侧写 `arch=earm` 一类（§2.7）；Rust 写 `ARCH=x86_64`（编译目标）。
+- 其九，`ARCH` 取值——C（i386 路径）写 `arch=i386`，ARM 侧写 `arch=earm` 一类（§2.8）；Rust 写 `ARCH=x86_64`（编译目标）。
 - 其十，记录顺序——C 先放命令行记录、后写内核生成键；Rust 生成键在前、外部记录按输入序在后。
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的 `fn normalize_param_buf` 两处（生成内部 `BOARD=` 与拒绝外部同名键）以及测试字面量；C 内核的 `get_value` 读 `board=` 属 C 侧消费者，不在本审计范围。参数源分两类，按 §3.6 的三类链落到各路径：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面（按 §3.6 归 U-Boot 一族与直核面两类）读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`——与 C 的 `mb_set_param` 必写行为仅就 ARCH 一项同形。
@@ -711,7 +721,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 真机记录给了这一现象的两组读数（`[观测]`），零化时点不同：`res=127 zeroed=127`（`res` 是到达分类点的 `reserved_regions` 条目数，`zeroed` 是其中因长度读回零而被拒的条数——127 对 127，也就是全部读成了零），以及"15 条 conventional 条目在建立 Direct Map 覆盖时还完好、到 VM 交接分类点长度全读成 0"。后者的后果不是某个字段错，而是 VM 的自由内存清单塌成零条——VM 在启动参数校验处 panic，而"内存图丢了"这件事在 panic 输出里看不到。两组读数指向同一个设计结论：值必须在入口尽早深拷（`[预防性不变量]`）。
 
-机制上有两条候选。**候选①（页表不重放）**——源码注释给过的一条是“内核自己的页表不重放这些堆页的 1:1 映射”（[os/kernel/src/globals.rs:static RESERVED_REGION_STORE](os/kernel/src/globals.rs) 的容量注释）。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”这组读数更像的“被当空闲复用后清零”。两条候选各带可检验的推论——"页表不重放"说与切表时点相关、"复用清零"说与快照/复用的时序相关——`test-kernel-map` 的 N-5 探针是 print-only，不参与 PASS 判据；候选①只按源码注释与人工观察保留、候选②只按读数形态保留，两者都未排除（`[观测]`；结论见 §5.3）。这条不变量与 §2.4.3 的“跳板生命周期”同级，都按 `[观测]`/`[预防性不变量]` 读。
+机制上有两条候选。**候选①（页表不重放）**——源码注释给过的一条是“内核自己的页表不重放这些堆页的 1:1 映射”（[os/kernel/src/globals.rs:static RESERVED_REGION_STORE](os/kernel/src/globals.rs) 的容量注释）。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”这组读数更像的“被当空闲复用后清零”。两条候选各带可检验的推论——"页表不重放"说与切表时点相关、"复用清零"说与快照/复用的时序相关——`test-kernel-map` 的 N-5 探针是 print-only，不参与 PASS 判据；候选①只按源码注释与人工观察保留、候选②只按读数形态保留，两者都未排除（`[观测]`；结论见 §5.3）。这条不变量与 §2.5.3 的“跳板生命周期”同级，都按 `[观测]`/`[预防性不变量]` 读。
 
 
 
@@ -747,7 +757,7 @@ C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域
 - 链接脚本让第一段的位置计数器落在物理基址上；`unpaged` 三个段（来自文件名匹配 `unpaged_*.o` 的目标文件）放在这里，它们的**执行地址等于装载地址**（没有 `AT()` 偏移）。
 - `__k_unpaged__kern_unpaged_start/end` 把这段夹出边界，交给 `get_parameters` 填进 `bootstrap_start/len`。用一对起止符号而不是单一起点，是因为下游要的是半开区间 `[start, end)` 的长度——回收接口 `add_memmap` 收 `(addr, len)`，只有起点算不出长度。C 代码里的引用名没有双前缀（`_kern_unpaged_start`，§2.3 的 `get_parameters` 引文可核对）；构建期 `objcopy --prefix-symbols=__k_unpaged_` 把它改写成 `__k_unpaged__kern_unpaged_start`，与链接脚本定义相遇——`k_initial_stktop` 的构建期前缀规则是同一机制的另一例，其落点见 02 篇 §2.5。
 - 链接脚本在 unpaged 段之后加上 `_kern_offset`，其后的所有段才带偏移（`AT(ADDR(...) - _kern_offset)` 表示"执行地址在高处、装载地址在低处"）。两个地址必须分开的理由：引导器只按装载地址把字节写进物理内存，而分页开启后 CPU 按执行地址取指；`AT()` 就是链接期把同一个段的两个地址钉在一起的方式。
-- 于是这段 `unpaged` 区域是"分页开启前执行、分页开启后不再需要"的代码与数据（它的执行地址等于物理地址，靠恒等映射就能访问）：`kinfo` 已在 `kmain` 开头拷进 `.usermapped` 副本，活跃的 `pagedir[]`/静态页表池在高半 paged `pg_utils.o` 副本里，段内留下的是 unpaged 副本。C 在 `kmain` 后段（`system_init` 之后、`bsp_finish_booting` 之前——精确锚点见 §2.5.1 的"还引导段"行）把它 `add_memmap` 归还给通用分配器，且归还发生在 `kernel_may_alloc` 写 0 之前，不撞 §2.4 那组断言。
+- 于是这段 `unpaged` 区域是"分页开启前执行、分页开启后不再需要"的代码与数据（它的执行地址等于物理地址，靠恒等映射就能访问）：`kinfo` 已在 `kmain` 开头拷进 `.usermapped` 副本，活跃的 `pagedir[]`/静态页表池在高半 paged `pg_utils.o` 副本里，段内留下的是 unpaged 副本。C 在 `kmain` 后段（`system_init` 之后、`bsp_finish_booting` 之前——精确锚点见 §2.6.1 的"还引导段"行）把它 `add_memmap` 归还给通用分配器，且归还发生在 `kernel_may_alloc` 写 0 之前，不撞 §2.4 那组断言。
 
 Rust 侧没有这样一段，这里要分清两件事：**链接布局**上生产内核镜像（两条 UEFI 产线 + U-Boot 接收镜像 + riscv64 直核生产镜像 + aarch64 直核镜像 `fw-aarch64-none`）的所有段都在高半虚拟地址（C 的 `unpaged` 段是唯一"执行地址 = 物理地址"的例外；QEMU 直核测试内核按 VMA=LMA 平铺，见 02 篇的 4.5 节，不在这条陈述内）；
 
@@ -771,7 +781,7 @@ Rust 侧没有这样一段，这里要分清两件事：**链接布局**上生�
 这张表也解释了那次险情的机制：把"上界地址"当"区间长度"，`add_memmap(0, kern_phys_base)` 会把上表所列的全部固件结构扫进"可回收"———早期直核构造点（riscv64 链）曾有一条注释（字段删除时随参数一起删除），原文（源码里分两行，这里合并）把自己的旧取值记为险情来源：`the previous \`PhysBytes(0) + len = kern_phys_base.0\` was a dangerous over-reclaim that swept up OpenSBI firmware, DTB, U-Boot image, and the boot-shim itself`（x86_64 链上同一个误设的区间是 `[0, 0x200000)`，即 [x86_64.ld](os/kernel-image/x86_64.ld) 的 `KERNEL_PHYS_BASE`）；现仓在 `opensbi_helpers.rs` 的测试模块保留一句"结构上不可能"的回归说明；当前 `kmain` 的早期校验段已不再要求 `bootstrap_len == 0`（该字段已不存在），早期实现的取证注释仍提到该字段。那次险情靠人工改值解决；字段删除之后，"提供一个可误设的回收区间"这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收的语义，2.4 已见），本篇不再为它携带任何 Rust 侧对应物。
 #### 3.4.2 引导期页表页分配器的换手
 
-§3.6 已定义的五条生产路径与三种交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c)）；`pg_alloc_page` 从可用内存记录的最高下标条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.4.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
+§3.6 已定义的五条生产路径与三种交接形态定下来之后，这一节看引导期页表页分配器怎么在这两个镜像之间换手。C 的**页表页**来源是 `alloc_pagetable` 的 6 页静态池，用完 panic（[minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c)）；`pg_alloc_page` 从可用内存记录的最高下标条目尾部取页，服务的是 4KB 被映射数据页，不是页表页（§2.5.3）。页表分配策略与"页表操作"写在同一份文件里，页表代码直接调用分配函数。
 
 **把 C 的静态页表池原样搬到 64 位会怎样**（保留"6 页，用完 panic"）。`PG_PAGETABLES = 6` 是两级页表的预算：32 位下 `pg_map` 的一个 4 MB 目录项只需要一个页表页，6 页对常见的小范围映射够用；跨 4 MB 边界或分散映射会多占页，这一点在下面的 64 位推演里放大。4 级页表下一次 4KB 映射要穿过 PML4（x86-64 四级页表的顶层，§3.4.3 详述）→ PDPT → PD → PT 四级，其中下面三级都可能需要新建页表页；实际需要的页数随地址分布变化（映射分散时每个 PML4 槽都要一条新链）。固定 6 页按每个 PML4 槽最多 3 页算只够两个槽，第三个槽（第二次跨 PML4 边界）就会耗尽，表现为 `panic("no more pagetables")` 落在启动中途——而"6 页"这个数字在 64 位下没有任何依据。
 
@@ -791,7 +801,7 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 
 扣除那一侧不在 `pt_alloc` 里，而在构造 VM 交接记录时（`VmBootAllocator` 是 VM 侧的启动帧分配器：从每个池区间末端向下消耗，方向与从起点向上的 `BootAlloc` 相反）（`vm_handoff.rs` 的 [os/kernel/src/vm_handoff.rs:fn build_vm_handoff](os/kernel/src/vm_handoff.rs) 调用的 [os/kernel/src/vm_handoff.rs:fn classify](os/kernel/src/vm_handoff.rs)）；引导期建表之后的 Direct Map 覆盖建立则在 [dm_coverage.rs](os/kernel/src/dm_coverage.rs)：
 
-`build_vm_handoff`/`classify` 的文档注释给出口径："consumed pages and remainder are both kernel-reserved"——扣的是**整段**，不是已用部分。理由在本节末的反向推演里。另有一处与 C 的差异需要说明：C 在 VM 模块的字节被复制进地址空间之后把它回收（就是 §2.5.1 表里的"还 VM 镜像"那一行），而**实现**把**所有**启动模块的字节区间都算作内核保留。扣除记录与交接模块清单分开陈述：扣除记录含 VM 自己；交接模块清单（`VmBootHandoff.modules`）排除 VM 是 Rust 侧的选择（C 的 `kinfo.module_list[]` 本身含 VM，VM 条目在回收后被置零，见 §2.5.1）。理由是启动顺序里的一个 Rust 侧前提：**模块字节留在 blob 原地，VM 启动那一刻才被搬进自己的地址空间**——C 侧不同，C 的注释写明回收发生在 "just copied into existence"（复制完成后），所以 C 能在复制后归还而后续装载只伤到无人再读的 blob 原件。Rust 侧复制被推迟到 VM 启动，清单就必须从任何搬运发生之前就把全部模块 blob（含 VM 自己的）划出：内核的 boot-exec——`kmain` 的引导执行阶段，逐个 `exec` 启动镜像里的服务进程——在 VM 服务起来之前只装载 VM 一个服务器（`EntrySpec::loaded`）；其余启动服务是 `EntrySpec::DEFERRED`，由 RS（重生服务器）运行期 EXEC 装载——它们的段帧同样取自这份自由清单。若按 C 的时点归还 VM 的 blob，后续装载与 EXEC 的帧分配可能盖掉尚待搬运的 VM 镜像字节。
+`build_vm_handoff`/`classify` 的文档注释给出口径："consumed pages and remainder are both kernel-reserved"——扣的是**整段**，不是已用部分。理由在本节末的反向推演里。另有一处与 C 的差异需要说明：C 在 VM 模块的字节被复制进地址空间之后把它回收（就是 §2.6.1 表里的"还 VM 镜像"那一行），而**实现**把**所有**启动模块的字节区间都算作内核保留。扣除记录与交接模块清单分开陈述：扣除记录含 VM 自己；交接模块清单（`VmBootHandoff.modules`）排除 VM 是 Rust 侧的选择（C 的 `kinfo.module_list[]` 本身含 VM，VM 条目在回收后被置零，见 §2.6.1）。理由是启动顺序里的一个 Rust 侧前提：**模块字节留在 blob 原地，VM 启动那一刻才被搬进自己的地址空间**——C 侧不同，C 的注释写明回收发生在 "just copied into existence"（复制完成后），所以 C 能在复制后归还而后续装载只伤到无人再读的 blob 原件。Rust 侧复制被推迟到 VM 启动，清单就必须从任何搬运发生之前就把全部模块 blob（含 VM 自己的）划出：内核的 boot-exec——`kmain` 的引导执行阶段，逐个 `exec` 启动镜像里的服务进程——在 VM 服务起来之前只装载 VM 一个服务器（`EntrySpec::loaded`）；其余启动服务是 `EntrySpec::DEFERRED`，由 RS（重生服务器）运行期 EXEC 装载——它们的段帧同样取自这份自由清单。若按 C 的时点归还 VM 的 blob，后续装载与 EXEC 的帧分配可能盖掉尚待搬运的 VM 镜像字节。
 
 **改为按"已用部分"扣除会怎样**（用 `boot_alloc_used_bytes()` 而不是 `boot_alloc_region()`）。设 bump 区间是 `[0x1E00000, 0x2200000)`（1024 页 = `0x400000` 字节，与 `prepare_boot(storage, 1024)` 的预算同量级），boot 阶段用掉前 100 页（`100 × 0x1000 = 0x64000` 字节），于是游标停在 `0x1E00000 + 0x64000 = 0x1E64000`，而 VM 的账上会剩下 `[0x1E64000, 0x2200000)` 可用。下一次 `map_huge` 分配中间页表页时（调用点可以是 `arch_boot_impl` 的 Step 2/2c 设备窗口，或 Step 4 建立 DM 覆盖）`BumpRegion::alloc_pages(1)` 从 `0x1E64000` 切走一页并把它写零（`write_bytes(pa as *mut u64, 0, 512)`）。这些调用点都在 VM 首次发布自由页之前，所以这次写零不会覆盖 VM 已分配的页；真正的问题是**内存账边界**：按已用部分扣除把 bump 区间的剩余部分交给 VM，而 bootstrap 路径仍持有 `boot_alloc_region()`，在 `is_registered()` 为真（`PT_ALLOC != 0`）时仍可能从同一区间取页（例如未来新增的启动期消费者），两者对“这块内存归谁”没有共同的截止点。
 
@@ -827,7 +837,7 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 
 路径、链、形态、交接路径的计数口径见 §3.6（一条路径 = 一个完整启动路径：一个引导面 + 它交付的内核镜像）。
 
-C 里"同一串函数名、两套实现"的机制见 §2.7：两种架构各自写 `head.S` 与 `pre_init.c`，靠命名与语义约定保持一致，编译期不会检查它们是否真的对应。
+C 里"同一串函数名、两套实现"的机制见 §2.8：两种架构各自写 `head.S` 与 `pre_init.c`，靠命名与语义约定保持一致，编译期不会检查它们是否真的对应。
 
 U-Boot 路径的引导准备入口是普通函数 `prepare_boot`，不使用单实现 trait 做抽象。理由有两条：没有 `dyn` 分派，`prepare_boot` 是自由函数，不参与对象分派；测试衔接实际由 `FileLoader` 提供，不是任何引导 trait。单实现 trait 既不是衔接，也不是已经验证过的扩展点，留着只会让"换固件"的承诺看起来比证据强。
 
@@ -1743,20 +1753,20 @@ $ gdb-multiarch image.elf
 |---|---|---|
 | `MINIX` / `multiboot_init`（`head.S`） | `os/boot-shim/src/main.rs:fn main` → `prepare_and_enter_kernel_image` → `enter_kernel_image_v1` → `arch_boot_resume_v1` | §2.2 / §3.6 / §4.1 / §4.7 |
 | `load_stack` / `load_stack_start` | **没有同名对应物**：C 侧是 4 KiB 临时栈，真正写进 `%esp` 的是 `load_stack_start`；Rust 的 sp 初值是 `kern_stack_top`（镜像尾，`jump_to_kmain` 写入），不是 `kernel_boot_stack_top`（那只是 64 KiB 引导栈数组自身的顶）。两者只角色相似、不是同一对象 | §2.2 / §4.4 / 02 篇的 5.2 节 |
-| `pre_init` | `prepare_and_enter_kernel_image`（UEFI 两条路径）/ `opensbi_helpers::prepare_boot`（U-Boot 路径） | §2.1–§2.3 / §2.4.2 / §3.6 / §4.1–§4.2 / §4.7 |
+| `pre_init` | `prepare_and_enter_kernel_image`（UEFI 两条路径）/ `opensbi_helpers::prepare_boot`（U-Boot 路径） | §2.1–§2.3 / §2.5.2 / §3.6 / §4.1–§4.2 / §4.7 |
 | `get_parameters` | `prepare_and_enter_kernel_image` + `ebs_pair` / `prepare_boot`（U-Boot）/ `run_self_boot`（直核）的发送侧 `BootReport` | §2.3 / §2.4 / §4.2–§4.4 |
 | `add_memmap` / `cut_memmap` | 构建侧：`ebs_pair::pair_and_classify`（UEFI）/ `DtbMemoryMap`（U-Boot 与直核）/ `build_memmaps`（测试辅助）；内核侧：`vm_handoff::FreeRangeSet` 扣减 | §2.4 / §4.7 |
-| `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §2.4.3 / §4.7 |
+| `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §2.5.3 / §4.7 |
 | `overlaps` | 防线 A/B/C/D：A `first_source_destination_overlap`（源 × 目标）、B `first_overlapping_pair`（段间目标 × 目标）、C `alloc_module_pages`/`assert_modules_clear_of_kernel`（模块 × 内核跨度，装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §2.5 / §4.7 / §4.3 |
-| `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.4.2 / §3.4.3 / §4.7 / 02 篇的 4.3 节 |
+| `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.5.2 / §3.4.3 / §4.7 / 02 篇的 4.3 节 |
 | `freepde_start` | 字段已退场（字段删除）；`GET_KINFO` 报告位固定填 0 | 02 篇的 2.4 节 / §3.4 |
 | `alloc_pagetable` | `os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page`（注册式分配器） | [alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable) / §3.4 / §4.6 |
-| `pg_alloc_page` | 无同名对应物（运行期 VM 物理分配器；引导期页表页见 `alloc_pt_page`） | §2.4.3 / §3.4 |
+| `pg_alloc_page` | 无同名对应物（运行期 VM 物理分配器；引导期页表页见 `alloc_pt_page`） | §2.5.3 / §3.4 |
 | `bootstrap_start` / `bootstrap_len` | 字段已退场（字段删除；C 侧回收机制照旧） | §2.3 / §3.4 |
-| `mem_high_phys` | 无对应物（boot identity 窗口） | §2.4 / §2.4.3 / §3.2.2.1 |
+| `mem_high_phys` | 无对应物（boot identity 窗口） | §2.4 / §2.5.3 / §3.2.2.1 |
 | `kinfo`（全局） | `KernelInfo`（按值交接 + `.bss` 深拷） | §2.3 / §3.2 / §4.5 |
-| `kmain` | `kmain`（高半执行） | §2.2 / §2.4.2 |
-| `k_initial_stktop` | 角色对应（换栈目标），**不是同一对象**：`kern_stack_top` 是镜像尾，`kernel_boot_stack_top` 是栈数组自身的顶（sp 初值不取它，取镜像尾） | §2.2 / §2.4.2 |
+| `kmain` | `kmain`（高半执行） | §2.2 / §2.5.2 |
+| `k_initial_stktop` | 角色对应（换栈目标），**不是同一对象**：`kern_stack_top` 是镜像尾，`kernel_boot_stack_top` 是栈数组自身的顶（sp 初值不取它，取镜像尾） | §2.2 / §2.5.2 |
 | —（Rust 侧符号） | `KernelInfo`：接收侧 `.bss` 副本，10 个字段；`BootReport<'_>`：发送侧九字段借用视图 | §3.2 / §4.4 |
 | —（Rust 侧符号） | `BootStorage`：发送侧定长载荷存储；`kern_stack_top()`：由 `kern_virt_base + kern_size` 派生 | §3.2 / §3.3 / §4.5 |
 | —（Rust 侧符号） | `arena`：三条 v1 路径的八页交接区；`VmBootAllocator`：VM 启动期的取页游标 | §3.2.3 / §4.6 |

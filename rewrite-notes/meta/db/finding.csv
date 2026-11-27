@@ -183,4 +183,5 @@ GATE-REPLAY-12-ipc-core-ch6,01-stage-kernel/12-ipc-core,12,P2,gate-replay,rewrit
 D01-NEWTRUST-SCOPE-1,01-stage-kernel/01-boot-shim-bootstrap,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 新信任模型重跑：scope-check reranks=1 failures=0；主线三条与 rerank 对账完成,closed,,,
 D01-NEWTRUST-FACT-1,01-stage-kernel/01-boot-shim-bootstrap,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 新信任模型重跑：anchor-zero 5 节/锚点 2/失败 0；scope↔fact 对账 0 失败,closed,,,
 D01-NEWTRUST-OUTLINE-1,01-stage-kernel/01-boot-shim-bootstrap,3,P2,outline-contract,rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md,[delegated-by-me-agent] 三视角真派发发现4条编辑级SHOULD；me判PROCEED；无P0,closed,,,
-D01-NEWTRUST-BODY-1,01-stage-kernel/01-boot-shim-bootstrap,4,P0,design-review,rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md,me-agent ESCALATE：大纲 Ch2 三项目标未在 §2 兑现；教学叙事/范围，PENDING-AUTHOR,open,"","",""
+D01-NEWTRUST-BODY-1,01-stage-kernel/01-boot-shim-bootstrap,4,P2,,,[delegated-by-me-agent] 契约偏离已修：reopen step4 补写 §2 的 cstart 主线,closed,,,
+D01-NEWTRUST-BODY-R4,01-stage-kernel/01-boot-shim-bootstrap,4,P2,design-review,rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 契约偏离已修：§2.4 补写 cstart 主线；六视角 HARD=0，me 按新 ARCH 定义 PROCEED,closed,"","",""
