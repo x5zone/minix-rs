@@ -439,10 +439,19 @@ def table_rows(db: Path, table: str) -> list[dict[str, str]]:
 
 
 def ledger_update(db: Path, table: str, where: dict, sets: dict) -> int:
+    """经 workflow-run 推进账本状态。
+
+    R2：ledger 对受保护字段（status/sha/frozen_at/...）默认拒写，
+    只有带 WORKFLOW_LEDGER_INTERNAL=1 的内部调用才放行——这一层保证
+    「任何人绕开 workflow-run 直接改 CSV」这件事至少不被工具协助。
+    （直接编辑 CSV 文件仍可能，但那已不是工具能力，由 skip-audit/哈希链暴露。）
+    """
     cmd = [sys.executable, str(LEDGER), "--db", str(db), "update", "--table", table,
            "--where", json.dumps(where, ensure_ascii=False),
            "--set", json.dumps(sets, ensure_ascii=False)]
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode
+    env = dict(os.environ)
+    env["WORKFLOW_LEDGER_INTERNAL"] = "1"
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, env=env).returncode
 
 
 def ledger_append(db: Path, table: str, row: dict) -> int:
@@ -2147,6 +2156,21 @@ def cmd_dispatch_result(args) -> int:
             print(f"⛔ {e}", file=sys.stderr)
         return 1
 
+    # R2：同一报告文件不得「改写后重新登记」（与 me-result 同一条漏洞的另一处）。
+    # 报告一旦登记即只读；要纠错请开新 plan + 新报告文件。
+    prev = [e for e in table_rows(db, "review_event")
+            if e.get("review_type") == "dispatch-result" and e.get("reviewer") == role
+            and e.get("doc_id") == plan["doc_id"] and str(e.get("seq")) == str(plan["step"])
+            and str(e.get("report_path", "")) == str(report)]
+    if prev:
+        cur = sha_file(report)
+        if cur not in {str(e.get("unit_sha", "")) for e in prev}:
+            print(f"⛔ 该报告文件已登记过且随后被改写（{report.name}）：不得改写后重新登记；"
+                  f"请开新 dispatch-plan 并派发新文件", file=sys.stderr)
+            return 1
+        print(f"⛔ 该报告文件已登记过（{report.name}，内容未变）：重复登记不产生新证据",
+              file=sys.stderr)
+        return 1
     strength = "weak"
     transcript = getattr(args, "transcript", "") or ""
     tpath = Path(transcript)
@@ -2321,6 +2345,25 @@ def cmd_me_result(args) -> int:
     if plan_sha and not re.search(
             rf"(?:DISPATCH-ID|PLAN-SHA|me-plan)\s*[:：]\s*{re.escape(plan_sha)}", text):
         print(f"⛔ 报告缺 PLAN-SHA/DISPATCH-ID: {plan_sha[:12]}…（A3：未绑定案件卷）",
+              file=sys.stderr)
+        return 1
+    # R2：同一报告文件一旦登记过，不允许「改写后重新登记」覆盖旧判词。
+    # 旧实现允许：写 BLOCK → 登记 → 把文件改成 PROCEED → 再登记（实测通过），
+    # 这等于给了「签后改判」一条比 D04 更干净的路。正确做法见 me.md：
+    # 重派一份新文件（me-XX-rereview.md），旧判词保留。
+    prev = [e for e in table_rows(db, "review_event")
+            if e.get("reviewer") == "me-agent" and e.get("review_type") == "dispatch-result"
+            and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+            and str(e.get("report_path", "")) == str(report)]
+    if prev:
+        prev_shas = {str(e.get("unit_sha", "")) for e in prev}
+        cur = sha_file(report)
+        if cur not in prev_shas:
+            print(f"⛔ 该 me 报告文件已登记过且随后被改写（{report.name}）："
+                  f"不得改写后重新登记。请重派一份新文件（me-XX-rereview.md），"
+                  f"旧判词保留在账本里", file=sys.stderr)
+            return 1
+        print(f"⛔ 该 me 报告文件已登记过（{report.name}，判词未变）：重复登记不产生新证据",
               file=sys.stderr)
         return 1
     status = "completed-pass" if verdict == "PROCEED" else "completed-fail"
@@ -3238,6 +3281,17 @@ def self_test() -> int:
             print("SELF-TEST FAIL: 手改 plan 后 dispatch-result 仍被接受（B1 未生效）")
             return 1
         _plan_path.write_text(_orig_plan, encoding="utf-8")   # 还原，后续用例仍用原 plan
+        # R2：报告一旦登记，改写后重登记必须被拒（me-result 与 dispatch-result 同一条）
+        _r2rep = pdir / "reports" / "editor.md"
+        _r2body = _r2rep.read_text(encoding="utf-8")
+        _r2rep.write_text(_r2body + " 改写一行\n", encoding="utf-8")
+        _r2rc = cmd_dispatch_result(_ns(db=str(db), plan=str(_plan_path), role="editor",
+                                        report=str(_r2rep), task_id="t2", transcript="",
+                                        tokens_in="1", tokens_out="1"))
+        if _r2rc == 0:
+            print("SELF-TEST FAIL: 报告改写后重登记被接受（R2 未生效）")
+            return 1
+        _r2rep.write_text(_r2body, encoding="utf-8")
         # 负例 1：删一条 dispatch-result → 缺结果事件必红。
         ev = (db / "review_event.csv").read_text(encoding="utf-8").splitlines()
         keep = [ln for ln in ev if not ("dispatch-result" in ln and ",g18," in ln)]

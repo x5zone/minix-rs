@@ -27,6 +27,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -174,6 +175,14 @@ def append_rows(db: Path, table: str, rows: list[dict[str, object]]) -> int:
 
 def cmd_init(db: Path, force: bool) -> int:
     db.mkdir(parents=True, exist_ok=True)
+    # R2：--force 会清空全部表。对默认账本（真实项目账本）必须显式二次确认，
+    # 否则一条命令即可抹掉 2,600 条事件（实测可清空）。自测/临时库不受限。
+    if force and db.resolve() == DEFAULT_DB.resolve():
+        if os.environ.get("WORKFLOW_LEDGER_ALLOW_RESET") != "1":
+            print("ledger: ⛔ 拒绝对默认账本执行 init --force（会清空全部事件）。"
+                  "确需重置：设 WORKFLOW_LEDGER_ALLOW_RESET=1（作者显式操作）",
+                  file=sys.stderr)
+            return 2
     for table in SCHEMAS:
         create_header(db, table, force)
     seed = force
@@ -233,6 +242,20 @@ def cmd_append(db: Path, table: str, raw: str) -> int:
     return 0
 
 
+# R2 修复：ledger 是「事件账本」，不是「状态仓库」。
+# 若允许 update 直接改写关键字段，所有门都能被一行命令绕过
+# （实测：update --table doc_step --set {"status":"completed-verified"} 无需任何门即成功）。
+PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
+    "doc_step": {"status", "sha", "artifact_path", "assertion_set_sha",
+                 "frozen_at", "round", "unit"},
+    "finding": {"status", "severity", "doc_id", "step"},
+    "code_file": {"sha", "frozen_at", "test_frozen_at"},
+    "review_event": set(),   # 事件只 append，不允许 update
+}
+# workflow-run 通过该环境变量声明「我已跑完前置门」，内部推进才放行。
+LEDGER_INTERNAL_ENV = "WORKFLOW_LEDGER_INTERNAL"
+
+
 def cmd_update(db: Path, table: str, where_raw: str, set_raw: str) -> int:
     if table not in SCHEMAS:
         sys.exit(f"workflow-ledger: 未知表 {table}")
@@ -246,6 +269,14 @@ def cmd_update(db: Path, table: str, where_raw: str, set_raw: str) -> int:
     unknown = (set(where) | set(sets)) - set(SCHEMAS[table])
     if unknown:
         sys.exit(f"workflow-ledger: 表 {table} 未知列 {sorted(unknown)}")
+    # R2：受保护字段只能经 workflow-run 的专用命令推进。
+    if os.environ.get(LEDGER_INTERNAL_ENV) != "1":
+        bad = sorted(set(sets) & PROTECTED_UPDATE_COLUMNS.get(table, set()))
+        if bad:
+            print(f"ledger: ⛔ {table} 的 {bad} 是受保护字段，不能直接 update；"
+                  f"请用 workflow-run 的 complete/ratify/invalidate/freeze-code"
+                  f"（它们会先跑门）", file=sys.stderr)
+            return 2
     p = table_path(db, table)
     if not p.is_file():
         sys.exit(f"workflow-ledger: {p} 不存在，先跑 init")
@@ -673,7 +704,13 @@ def self_test() -> int:
         assert con.execute("SELECT count(*) FROM doc_step").fetchone()[0] == 1
         art = Path(td) / "artifact.md"
         art.write_text("fixture\n", encoding="utf-8")
-        # update：状态从 frozen 改成 stale，再改回 frozen
+        # R2 负例：不经内部通道直接改受保护字段必须被拒
+        assert cmd_update(db, "doc_step",
+                          '{"doc_id":"fixture-01","step":"1"}',
+                          '{"status":"completed-verified"}') == 2, \
+            "受保护字段未拦截"
+        # update：状态从 frozen 改成 stale，再改回 frozen（内部通道）
+        os.environ[LEDGER_INTERNAL_ENV] = "1"
         assert cmd_update(db, "doc_step",
                           '{"doc_id":"fixture-01","step":"1"}',
                           '{"status":"stale"}') == 0
