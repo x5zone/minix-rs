@@ -1485,7 +1485,7 @@ fn vmctl_clear_page_fault(
 
 （`os/kernel/src/syscall.rs:fn vmctl_clear_page_fault`，逐字引用。）
 
-两个非显然点。其一，C 的 assert 转 EINVAL：C 里对"位本来就没置"的调用直接断言死机，Rust 转成错误返回——契约违规的两种表达，停机与报错，选了不拖累调用方的那个。其二，注释里那段 TLB 失效时点说明：INVLPG 只击落当前 CR3 标签的非全局项，clear 的时点执行在 VM 的 CR3 上下文里，杀不到故障进程自己的陈旧项；真正的单页失效在恢复路径（被恢复进程的 CR3 已激活、返回用户态之前）以它自己的故障地址执行。反向推演：若把 InvlPg 放在本臂（VM 的 CR3 上下文）执行——失效动作打在 VM 的翻译集上，故障进程的陈旧项原封不动，恢复后第一条访问重新页错误，故障环闭合不上。环的另一半（恢复路径的失效点）归 `13-syscall-dispatch`（系统调用分派篇）。
+两个非显然点。其一，C 的 assert 转 EINVAL：C 里对"位本来就没置"的调用直接断言死机，Rust 转成错误返回——契约违规的两种表达，停机与报错，选了不拖累调用方的那个。其二，注释里那段 TLB 失效时点说明：INVLPG 只击落当前 CR3 标签的非全局项，clear 的时点执行在 VM 的 CR3 上下文里，杀不到故障进程自己的陈旧项；真正的单页失效在恢复路径（被恢复进程的 CR3 已激活、返回用户态之前）以它自己的故障地址执行。反向推演：若把 InvlPg 放在本臂（VM 的 CR3 上下文）执行——失效动作打在 VM 的翻译集上，故障进程的陈旧项原封不动，恢复后第一条访问重新页错误，故障环闭合不上。环的另一半（恢复路径的失效点）归 `10-switch-to-user.md` §4.2 `finish_and_restore` 步 7（`fault_flush_va` / `invlpg`，本进程 CR3 已激活、iretq 之前；13-syscall-dispatch 只讲 finish/resume 的分派面，不含单页失效落点）。
 
 抑制控制族的两臂与 §2.3 的 C 形状对照：SET 臂的跨 CPU 判定用目标记录的 CPU 字段比较当前 CPU，不同则走 IPI、相同则本地置位，IPI 与本地两条路径汇合后**无条件**置 FLUSH_TLB 标记（C 的 `VMINHIBIT_SET` case 里这一位在 if/else 之外置、CLEAR 臂不置——`minix3/minix/kernel/system/do_vmctl.c:133-135`；置点在调用方一侧、落在共享的进程记录上，远程路径的停车处理只置 VMINHIBIT、不碰这个标记——§5.1 的 `test_vmctl_vminhibit_park_helper_does_not_touch_flush_tlb` 锁的就是这条分工）；CLEAR 臂的 MF_SENDA_VM_MISS 补投与 stale_tlb 全填未实现——stale_tlb 全填的缺失是 §3.6 表里的"收窄"：64 位 DM 下翻译恒定，全填没有需要服务的对象。
 
