@@ -1058,14 +1058,17 @@ def cmd_start(args) -> int:
             print(f"⛔ 上一步未冻结：step {step - 1}（{doc_id}）；14 步不允许跳步",
                   file=sys.stderr)
             return 2
-    # R-4：另一篇没有 14/14 frozen 时不得开新篇
+    # R-4：只有「更早的篇」未完成才挡住当前篇。
+    # 旧实现检查所有其他篇（包括后面的），导致第一篇 D01 永远无法 start——
+    # 真实使用一暴露就卡死。作者含义是「一篇未完成不开下一篇」，不是
+    # 「后面的篇没完成不许开前面的篇」。
     if not getattr(args, "allow_parallel", False) and not args.d00:
-        others = {r["doc_id"] for r in rows if r.get("doc_id") != doc_id}
-        for od in sorted(others):
+        earlier = {r["doc_id"] for r in rows if r.get("doc_id") < doc_id}
+        for od in sorted(earlier):
             frozen = {safe_int(r["step"]) for r in rows
                       if r.get("doc_id") == od and r.get("status") in DONE_STATUSES}
             if len(frozen) < 14:
-                print(f"⛔ 另一篇未完成：{od}（frozen {len(frozen)}/14）；"
+                print(f"⛔ 前序篇未完成：{od}（frozen {len(frozen)}/14）；"
                       f"一篇未完成不开下一篇", file=sys.stderr)
                 return 2
     for up in sorted(upstream_steps(db, doc_id, step)):
