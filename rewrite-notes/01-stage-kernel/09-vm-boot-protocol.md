@@ -3,7 +3,7 @@
 > 路径与标注约定（`[ARCH: …]` 等记号的解码处）全局只说一次：见 [README.md](../README.md) 的「全局阅读约定」。
 
 > **C 真值源**：`minix3/minix/include/minix/com.h`（SYS_VMCTL 调用号与 VMCTL_* 子命令常量、SVMCTL_* 消息字段）、`minix3/minix/kernel/system/do_vmctl.c:do_vmctl`、`minix3/minix/kernel/arch/i386/arch_do_vmctl.c`（`setcr3`/`arch_do_vmctl`）、`minix3/minix/servers/vm/main.c`（`exec_bootproc`/`init_vm`/`is_first_time`）、`minix3/minix/servers/vm/pagetable.c`（`pt_bind`/`pt_mapkernel`/`pt_allocate_kernel_mapped_pagetables`）、`minix3/minix/servers/vm/glo.h`（BSS 全局 `kernel_boot_info`）、`minix3/minix/lib/libsys/sys_vmctl.c:sys_vmctl_set_addrspace`、`minix3/minix/kernel/arch/i386/protect.c:arch_boot_proc`、`minix3/minix/kernel/arch/i386/pre_init.c`（模块表装配）、`minix3/minix/kernel/arch/i386/memory.c`（`createpde`/`mem_clear_mapcache`/`arch_phys_map`）。
-> **Rust 实现**：`os/libs/minix-types/src/types/boot.rs`（`VmBootHandoff` 与交接页常量）、`os/kernel/src/syscall.rs`（`dispatch_vmctl` 与 `vmctl_*` 子函数）、`os/kernel/src/vm.rs:enum VmCtlParam`、`os/kernel/src/vm_handoff.rs`（`classify`/`build_vm_handoff`/`build_identity_windows`）、`os/servers/vm/src/boot.rs`（`read_boot_params`/`reconcile`/`BootParams`）、`os/servers/vm/src/pagetable/vm_self_map.rs:fn init_vm_self_pt`、`os/servers/vm/src/vm_server.rs`（`init`/`init_global_state`/`exec_bootproc`/`init_boot_procs`）、`os/servers/vm/src/main.rs`（启动链）。
+> **Rust 实现**：`os/libs/minix-types/src/types/boot.rs`（`VmBootHandoff` 与交接页常量）、`os/kernel/src/syscall.rs`（`dispatch_vmctl` 与 `vmctl_*` 子函数）、`os/kernel/src/vm.rs:enum VmCtlParam`、`os/kernel/src/vm_handoff.rs`（`classify`/`build_vm_handoff`；`build_identity_windows` 已随 v9 撤除）、`os/servers/vm/src/boot.rs`（`read_boot_params`/`reconcile`/`BootParams`）、`os/servers/vm/src/pagetable/vm_self_map.rs:fn init_vm_self_pt`、`os/servers/vm/src/vm_server.rs`（`init`/`init_global_state`/`exec_bootproc`/`init_boot_procs`）、`os/servers/vm/src/main.rs`（启动链）。
 > **目标读者**：熟悉操作系统基本概念（进程、页表、IPC、内核/用户态边界）与 C 语言的开发者；Rust 一侧读到 repr(C) 结构体、enum 与 `unsafe` 契约大意即可。
 > **前置知识**：08 篇的启动收尾、07 篇的 DM 双窗口与 bootstrap 根、06 篇的进程表与 RTS 位族（VMINHIBIT/BOOTINHIBIT 两道闸的置位）。
 > **教学目标**：①协商问题与 VM 的出生家当（§1.1）；②五步协商与两条放行路径（§1.2）；③交接页的内容与版本门（§1.3、§3.1）；④setcr3/SETADDRSPACE 支点与其余子命令族（§2）；⑤Rust 的一页契约与分派（§3、§4）；⑥测试与诊断（§5、§6）；C 侧覆盖边界见 §1.5。
@@ -107,7 +107,7 @@ VM 在做任何事之前需要知道世界的哪些事实？按"没有它哪一�
 |---|---|---|
 | 身份 | VM 自己的地址空间根物理地址——VM 的初始页表就是内核建的 bootstrap 根这件事，靠这个值接上 | 内核建表后记录在案；VM 侧经 getkinfo 的 kinfo 一并可见（`minix3/minix/kernel/arch/i386/protect.c:arch_post_init` 在内核侧登记根与别名） |
 | 资源 | 可用物理内存区间表 + 内核扣减记录（内核镜像、根页、bootstrap 池、保留模块各占哪些区间） | `minix3/minix/servers/vm/main.c:init_vm` 的 memmap 与 `get_mem_chunks`；模块尺寸在 `:init_vm` 的计费循环读 `module_list` |
-| 内核形状 | 内核镜像虚拟/物理基址与页数、DM 窗口基址与页数、恒等窗口清单、初始用户栈顶 | kinfo 的 `kernel_allocated_bytes(_dynamic)`、`user_sp` 等（`minix3/minix/kernel/arch/i386/pre_init.c` 装填）；C 的 DM 窗口另由 `freepde_start` 一类参数点拨（`minix3/minix/include/minix/param.h`） |
+| 内核形状 | 内核镜像虚拟/物理基址与页数、DM 窗口基址与页数、kerninfo 页（v7；v9 已撤除恒等窗口清单）、初始用户栈顶 | kinfo 的 `kernel_allocated_bytes(_dynamic)`、`user_sp` 等（`minix3/minix/kernel/arch/i386/pre_init.c` 装填）；C 的 DM 窗口另由 `freepde_start` 一类参数点拨（`minix3/minix/include/minix/param.h`） |
 | 社会关系 | boot 进程表（每台的 proc 号、名字、端点、镜像物理地址与长度）+ 保留模块表 | `minix3/minix/servers/vm/main.c:init_vm` 的 boot_procs 循环；`kernel_boot_info.module_list` |
 
 这张表暴露了一个和直觉不同的形状：**C 的交接物不是一个结构体，而是一次 getkinfo 整块拷入加一组从它解析、散落在 BSS 里的全局变量**。`kernel_boot_info`（`minix3/minix/servers/vm/glo.h`）是其中最大的一个，但模块表、内核足迹、DM 窗口参数各有各的读取入口，VM 的全部函数隐式读这些全局——没有任何一处把这些输入声明成"VM 的启动契约"。"一页契约"是重写发明的形状，它承载的信息清单与 C 相同，差别在显式与隐式——第 3 章按这份清单逐项对位。
@@ -777,7 +777,7 @@ VM 自己的条目在这张表里是另一个形状。内核在启动期装载 V
 #[repr(C)]
 pub struct VmBootHandoff {
     pub magic: u32,                      // VM_BOOT_HANDOFF_MAGIC（"VMBH"）
-    pub version: u32,                    // == VM_BOOT_HANDOFF_VERSION（= 6）
+    pub version: u32,                    // == VM_BOOT_HANDOFF_VERSION（= 9）
     pub root_paddr: u64,                 // A1：bootstrap 根物理地址（非零、页对齐）
     pub vm_allocated_bytes: u64,         // C: kinfo.vm_allocated_bytes
     pub kernel_allocated_static: u64,    // C: kinfo.kernel_allocated_bytes
@@ -854,7 +854,7 @@ const _: () = assert!(
 ///   (non-conventional) physical regions snapshotted from the UEFI
 ///   memory map so `map_kernel` replays them identity (VA = PA,
 ///   supervisor-only) into every process page table.
-pub const VM_BOOT_HANDOFF_VERSION: u32 = 6;
+pub const VM_BOOT_HANDOFF_VERSION: u32 = 9;
 ```
 
 （`os/libs/minix-types/src/types/boot.rs:VM_BOOT_HANDOFF_VERSION` 的版本史注释与常量定义，逐字引用。内含仓库内部编号，按原文引用。）
@@ -869,6 +869,9 @@ pub const VM_BOOT_HANDOFF_VERSION: u32 = 6;
 | 4 | user_sp | 初始栈顶要由内核统一权威给出，boot 进程栈帧才能向下搭 |
 | 5 | DM 窗口真实基址与页数 | 版本 ≤4 在这两个字段上带的是硬编码哨兵（错一个 PML4 槽 + 4 页覆盖），切 CR3 后内核物理内存访问全断 |
 | 6 | 恒等窗口清单 | 真机取证确认首次切换的死因：内核静态链入 UEFI 镜像、从固件重定位的低地址执行，高半 kernel.elf 装而未执行——只带 kern_* 镜像跨度的表让取指落在 not-present 页，#PF→#DF→三重故障 |
+| 7 | kerninfo 页 | 用户态需要 kinfo 的用户态投影；v7 把该页地址纳入交接 |
+| 8 | （中间形态） | 版本链中的过渡形态，字段随后被裁剪 |
+| 9 | 撤除 `kern_ident` 与恒等窗口清单 | 现码（v9）认定 all-empty 字段无价值：`os/libs/minix-types/src/types/boot.rs:433` 明写 "no process root carries a VA=PA replay"；恒等窗口清单的历史失败对照仍保留在 §3.5/§4.5，但当前交接页不再携带该字段 |
 
 validate 是契约的执行点：`os/libs/minix-types/src/types/boot.rs:fn validate` 对 magic、**版本的精确匹配**、根页非零且页对齐、四个容量计数逐项断言。版本用硬断言而不用"≥ 才有新字段"的软兼容，理由要分两半说。其一，`repr(C)` 的布局没有版本分叉：软兼容下，旧消费者拿新页会按旧偏移读出新字段位置上的垃圾——读偏是静默的，错误以"字段值很怪"的形态 downstream 扩散。其二，`os/libs/minix-types/src/types/boot.rs` 的 `kernel_layout()` 版本门注释写的是现码的实际策略：validate 硬断言精确版本后，"版本不足"在生产不可达，版本不足时的哨兵值只在宿主测试手工构造的交接页上出现——也就是说，硬断言把一切错配推到 validate 一处爆，boot 第一时间停机，而不是靠各字段的回退分支各自接住。硬匹配的代价（任何一侧单独升级即停机，两侧必须同步发版）登记在下面的取舍表里。
 
@@ -1088,9 +1091,9 @@ fn vmctl_set_addr_space(
 
 还有一处有文档的偏离：pdes 别名在 64 位 DM 下没有意义，VM 侧所有 SETADDRSPACE 调用的别名实参都是 0，内核按 0→`virt_root = None` 处理（`os/servers/vm/src/vm_server.rs:exec_bootproc` 的注释与 `os/servers/vm/src/fork.rs`、`os/servers/vm/src/exit.rs` 的同型调用）。VM 生产侧的 SETADDRSPACE 调用方共三处——`grep -rn 'sys_vmctl_set_addrspace' os/servers/vm/src/ | grep -v kernel_gateway | grep -v 'fn sys'` 实跑得 exec_bootproc、fork、exit 各一（测试 stub 另计）——三处全部传 0。
 
-### 3.5 恒等窗口的移交：从 per-space 协议到一次性清单（→§2.3）
+### 3.5 恒等窗口的移交：v6 历史设计，v9 已撤除（→§2.3）
 
-§2.3 的 KERN_PHYSMAP/KERN_MAP_REPLY 是一条逐区协商协议：内核逐区申报、VM 逐区映射回报，`.usermapped` 进每个进程空间靠这轮对话。v6 用一张一次性清单取代了整轮协议：内核在构建交接页时算好"哪些物理区间必须以恒等映射（VA=PA）进每张进程表"，连同 DM 窗口参数一起交付；VM 的 map_kernel（`rewrite-notes/02-stage-vm/07-pagetable-struct.md` 的辖区）照单逐区安装。清单的生成器是 `os/kernel/src/vm_handoff.rs:build_identity_windows`，函数文档把两源与变换写全：
+§2.3 的 KERN_PHYSMAP/KERN_MAP_REPLY 是一条逐区协商协议：内核逐区申报、VM 逐区映射回报，`.usermapped` 进每个进程空间靠这轮对话。v6 用一张一次性清单取代了整轮协议：内核在构建交接页时算好"哪些物理区间必须以恒等映射（VA=PA）进每张进程表"，连同 DM 窗口参数一起交付；VM 的 map_kernel（`rewrite-notes/02-stage-vm/07-pagetable-struct.md` 的辖区）照单逐区安装。v6 时代清单的生成器是 `os/kernel/src/vm_handoff.rs:build_identity_windows`（v9 已撤除，函数体不再存在；下述为历史设计说明），函数文档把两源与变换写全：
 
 ```rust
 /// Build the kernel runtime identity windows for the handoff (fix27,
@@ -1118,7 +1121,7 @@ fn vmctl_set_addr_space(
 /// ([ARCH]: future VM mmap ranges must stay clear of the windows).
 ```
 
-（`os/kernel/src/vm_handoff.rs:fn build_identity_windows` 文档注释，逐字引用。内含仓库内部编号，按原文引用。）
+（`os/kernel/src/vm_handoff.rs:fn build_identity_windows` 文档注释的历史引文，该函数已随 v9 撤除；内含当时的仓库内部编号。）
 
 为什么逐区协商能被一张清单取代？两件事变了。其一，协议要回答的问题只有一个——"哪些物理区间在真实执行中被内核踩着"——这答案内核在 bootstrap 收尾时就能一次性算出（UEFI 内存图的非常规区快照 + 固定低地址 MMIO 两源），不需要 VM 参与发现。其二，64 位下每个进程表的安装动作是同一份（map_kernel 照单恒等映射），没有 32 位借窗口下"每个空间各自映射、各自回报"的多样性。协议的双向性只服务于发现，发现可以前置，清单就是前置的产物。
 
@@ -1148,7 +1151,7 @@ fn vmctl_set_addr_space(
 | CLEARMAPCACHE (32) | 同上 | no-op 返回 OK | 64 位 DM 无缓存表（§4.2） |
 | BOOTINHIBIT_CLEAR (33) | 同上 | 保留同位 | `BootInhibitClear`：rts_unset 即入队时刻（§4.4） |
 | kernel_boot_info BSS 全局组 | `minix3/minix/servers/vm/glo.h`（`kernel_boot_info`） | 改型 | `VmBootHandoff` 一页契约（§3.1） |
-| KERN_PHYSMAP 逐区协议 | `minix3/minix/kernel/arch/i386/memory.c:arch_phys_map` | 淘汰 | v6 `kern_ident` 一次性清单（§3.5） |
+| KERN_PHYSMAP 逐区协议 | `minix3/minix/kernel/arch/i386/memory.c:arch_phys_map` | 淘汰 | v6 `kern_ident` 一次性清单（v9 已撤除，§3.5 历史对照） |
 | 共享页目录 / pdes 别名 | `pagetable.c:pt_bind` | 淘汰 | DM 下翻译恒定；别名实参传 0→`virt_root=None`（§3.4） |
 | p_cr3/p_cr3_v 双记录 | `arch_do_vmctl.c:setcr3` | 改型保留 | `phys_root`/`virt_root` 双字段（§3.4 步 1） |
 | arch_enable_paging VM 特判 | 同上 | 淘汰 | 64 位分页自 arch_boot 常开（§3.4 步 4） |
@@ -1696,7 +1699,7 @@ ClearMapCache 的 no-op 也要留个原文（§3.6 的"no-op 返回 OK"行的依
         }
 ```
 
-（`os/kernel/src/syscall.rs:fn vmctl_set_addr_space` 步 3/4/4' 段，逐字引用。）
+（`os/kernel/src/syscall.rs:fn vmctl_set_addr_space` 步 3/4/4' 段，逐字引用。**裁定**：其中关于 `switch_address_space` "compares against the mirror" 的注释是旧叙事；现码 `os/kernel/src/lib.rs:4653/:4693` 已改用 `CurrentTlbArch::get_active_root()` 活寄存器比较，明确 "eliminating the previous mirror-based check"（§3.4 已按现码陈述），镜像失步不再触发重装。本引文只作历史对照，以 §3.4 为准。）
 
 步 5——清通路一：
 
@@ -1833,9 +1836,9 @@ sys_exec 与通路二收尾：
 
 BOOTINHIBIT_CLEAR 是入队时刻——§1.2 的通路二在 VM 侧的发出点。此前的 sys_exec 已携带完整现场：初始栈帧由 `os/servers/vm/src/vm_server.rs:fn install_boot_stack` 构造（`minix_sys::stack::stack_fill` 在一页帧内摆好 argc/argv/envp 与 ps_strings，得出虚拟栈顶），sys_exec 以真实 vsp 与 ps_str 调用（E-BOOTFRAME 边已落地——函数文档注释写明"then sys_exec with the **real** stack/ps_str values"）。清通路之后 rts 逻辑才把进程放进就绪队列；没有这一通路的取证形状注释里写着：11 台 exec 全部报成，无一到达用户入口。
 
-### 4.5 identity_windows 与 kern_ident 消费（→§3.5）
+### 4.5 identity_windows 与 kern_ident 消费：v6 历史设计，v9 已撤除（→§3.5）
 
-§3.5 的清单生成器全走查。生成段（两源 push 闭包、页对齐、地板裁剪、计数器）：
+§3.5 的清单生成器全走查（历史形态：v9 的 `os/libs/minix-types/src/types/boot.rs:433` 明写 `kern_ident` 已撤，现码无 `build_identity_windows`）。生成段（两源 push 闭包、页对齐、地板裁剪、计数器）：
 
 ```rust
 pub(crate) fn build_identity_windows(
@@ -2110,7 +2113,7 @@ grep -rn 'VMCTL_NOPAGEZERO\|VMCTL_I386_KERNELLIMIT' minix3/minix/ --include=*.c
 ```bash
 grep -n 'VM_BOOT_HANDOFF_VERSION: u32\|VM_BOOT_HANDOFF_VA: u64\|size_of::<VmBootHandoff>() <= 4096' \
   os/libs/minix-types/src/types/boot.rs
-# 预期：version = 6；VA = 0x1_0000_0000；一页断言在场
+# 预期：version = 9；VA = 0x1_0000_0000；一页断言在场
 ```
 
 SETADDRSPACE 调用方清单（§3.4 的三处与 C 的唯一处）：
