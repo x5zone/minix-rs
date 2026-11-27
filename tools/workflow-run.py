@@ -1576,6 +1576,50 @@ def cmd_status(args) -> int:
     return 0
 
 
+def cmd_pending_review(args) -> int:
+    """作者早上一屏看全：哪些步骤待追认、每步的判词/产物/责任方（R3）。
+
+    只读，不需要令牌（读不改变任何状态）。
+    """
+    db = Path(args.db)
+    rows = table_rows(db, "doc_step")
+    want = {"provisional-frozen", "completed-waived"}
+    pend = [r for r in rows if r.get("status") in want]
+    if args.doc:
+        _, _, doc_id = doc_identity(args, db)
+        pend = [r for r in pend if r.get("doc_id") == doc_id]
+    if not pend:
+        print("PENDING-REVIEW: 无（没有 provisional-frozen / completed-waived 的步骤）")
+        return 0
+    pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
+    print(f"PENDING-REVIEW: {len(pend)} 个步骤待作者追认")
+    print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} 产物")
+    by_unit: dict[tuple[str, str], list[dict]] = {}
+    for r in pend:
+        doc_id = r.get("doc_id", "")
+        step = str(r.get("step", ""))
+        vs = _me_verdicts(db, doc_id, step, str(r.get("sha", "") or ""))
+        v = vs[-1] if vs else "(缺)"
+        art = r.get("artifact_path", "")
+        print(f"{doc_id[:38]:38s} {step:>3s} {str(r.get('unit','')):6s} "
+              f"{str(r.get('status','')):18s} {v:9s} {Path(art).name if art else '-'}")
+        by_unit.setdefault((doc_id, str(r.get("unit", ""))), []).append(r)
+    print()
+    print("按 unit 追认（一条命令一批）：")
+    for (doc_id, unit), rs in sorted(by_unit.items()):
+        steps = ",".join(str(x.get("step")) for x in rs)
+        q = _delegated_queue_path(doc_id, unit)
+        print(f"  {doc_id} unit {unit}（step {steps}）")
+        print(f"    workflow-run ratify --doc {doc_id} --stage {doc_id.split('/')[0]} "
+              f"--unit {unit} --delegated")
+        if q.is_file():
+            print(f"    清单：{q}")
+    print()
+    print("推翻某步：workflow-run start --doc <doc> --stage <stage> --step <N> "
+          "--reopen --reason <理由>")
+    return 0
+
+
 def cmd_next(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
@@ -2595,13 +2639,16 @@ DELEGATED_DIR = ROOT / "tmp" / "delegated-review"
 
 
 def _delegated_queue_path(doc_id: str, unit: str) -> Path:
-    return DELEGATED_DIR / f"{doc_id.replace('/', '__')}-{unit}.md"
+    # self-test 不得写真实追认目录（否则夹具产物会混进作者早上的清单）。
+    base = Path(os.environ["WORKFLOW_DELEGATED_DIR"]) \
+        if os.environ.get("WORKFLOW_DELEGATED_DIR") else DELEGATED_DIR
+    return base / f"{doc_id.replace('/', '__')}-{unit}.md"
 
 
 def _write_delegated_queue(db: Path, doc_id: str, unit: str,
                             hits: list[dict]) -> None:
     """代签后落一份作者早上的追认清单（A2：可区分 + 可逐条处理）。"""
-    DELEGATED_DIR.mkdir(parents=True, exist_ok=True)
+    _delegated_queue_path(doc_id, unit).parent.mkdir(parents=True, exist_ok=True)
     lines = [f"# 代签追认队列：{doc_id} / unit {unit}", "",
              "> 由 me-agent 代签（delegated-by-me-agent）。作者逐条读，",
              "> 追认 → 保持 frozen；推翻 → `workflow-run start --reopen --reason`。", ""]
@@ -2619,9 +2666,24 @@ def _write_delegated_queue(db: Path, doc_id: str, unit: str,
             f"- 轮次：{r.get('round', '')}",
             "",
         ]
-        case = run_dir(type("A", (), {"runs": str(DEFAULT_RUNS)})(), doc_id, safe_int(step))
-        me_file = case / f"me-{safe_int(step):02d}.md"
-        if me_file.is_file():
+        # me 报告可能在运行目录，也可能由 me-result 指定到别处；
+        # 先从账本里该步最近一条 me 事件取真实路径，取不到再退回运行目录。
+        me_file: Path | None = None
+        for e in reversed(table_rows(db, "review_event")):
+            if (e.get("reviewer") == "me-agent"
+                    and e.get("review_type") == "dispatch-result"
+                    and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)):
+                raw = str(e.get("report_path", "")).strip()
+                if raw:
+                    cand = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+                    if cand.is_file():
+                        me_file = cand
+                        break
+        if me_file is None:
+            cand = run_dir(type("A", (), {"runs": str(DEFAULT_RUNS)})(),
+                           doc_id, safe_int(step)) / f"me-{safe_int(step):02d}.md"
+            me_file = cand if cand.is_file() else None
+        if me_file is not None:
             txt = me_file.read_text(encoding="utf-8", errors="replace").strip().splitlines()
             lines.append("<details><summary>me 预审摘录</summary>")
             lines += ["", "```"] + txt[:60] + ["```", "", "</details>", ""]
@@ -2693,6 +2755,9 @@ def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
 
 def self_test() -> int:
     os.environ["WORKFLOW_SELF_TEST"] = "1"
+    # 夹具的追认队列不得写进真实 tmp/delegated-review（作者早上的清单）
+    _delegated_tmp = tempfile.mkdtemp(prefix="wf-delegated-")
+    os.environ.setdefault("WORKFLOW_DELEGATED_DIR", _delegated_tmp)
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         db = root / "db"
@@ -3479,6 +3544,7 @@ def main() -> int:
     p.add_argument("--reason", default="")
 
     p = sub.add_parser("status"); doc_args(p)
+    p = sub.add_parser("pending-review"); doc_args(p)
     p = sub.add_parser("next"); doc_args(p)
 
     p = sub.add_parser("invalidate"); doc_args(p)
@@ -3582,6 +3648,8 @@ def main() -> int:
         return cmd_complete(args)
     if args.cmd == "status":
         return cmd_status(args)
+    if args.cmd == "pending-review":
+        return cmd_pending_review(args)
     if args.cmd == "next":
         return cmd_next(args)
     if args.cmd == "invalidate":
