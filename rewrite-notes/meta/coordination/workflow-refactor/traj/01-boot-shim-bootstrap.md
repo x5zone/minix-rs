@@ -62,3 +62,18 @@
 | 文件 | 变更性质 | 对应步 |
 |---|---|---|
 | 无（D01 代码在更早已完备） | 合法复用声明 + last_commit | 5/6 |
+
+### step7（本夜新增）
+- 三视角真派发 HARD=0/SOUND/PASS；provenance PASS；outline-contract PASS。
+- GAP：新 me-result 因 subagent 把 PLAN-SHA 写成缩写被 A3 拒绝；ratify 却用了昨夜绑定到同 sha
+  的 me PROCEED 事件放行 → 新轮未真正完成 me 预审。已由阶段 A `9405d0204` 修（me 判决须晚于本轮 started）。
+  本步仍标 completed-waived，gap 显式记录，明早可推翻重做 me。
+
+### step14（6 轮，未收敛，gap 显式）
+- 第1轮：六视角 SEAM-ONLY；me BLOCK（6 条 MUST-FIX：overlaps/NR_MEMS/D1–D5/I↔J/高半归属/DM落点）。
+- 第2–4轮：逐条修 MUST-FIX；每轮重派六视角（r2/r3/r4）；r3 中 beginner-me 又发现修复引入的两处新错
+  （I↔J 错误映射、§7.5 overlaps 标 §2.5），已修。r4 provenance PASS / final-view PASS / me PROCEED。
+- 最终阻塞：`ledger_check` 报「FAIL frozen artifact 已变（绕过 invalidate）：step13」——
+  step14 补写正文导致 step4/5/6/8/10/12/13 的冻结 sha 与当前正文不符。
+  这是结构性缺陷：任何冻结后的正文编辑都会级联作废前面所有 frozen 步。
+  step14 保持 in-progress，不标完成，gap 已显式记录。

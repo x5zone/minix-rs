@@ -40,7 +40,7 @@
 
 I3 不能从记录内容判定；它只能从交接时序核对：发布完成后发送侧不再修改；接收方自己的副本与发送侧的分段填充不算第二次发布。
 
-§1.1 的发送侧/接收方/转交者三个称呼在 I2 里按来源口径重述一遍：声明者（来源）是产生数据并给出依据的一方，所有者是负责发布完整数据的一方；三者可以重合，也可以分开，按每个区间或记录分别记（C ARM 的内核自造记录就是声明者与所有者重合、没有转交者的例子）。依据指可独立复核的声明凭据（如固件表项、链接布局），不是“转交者说的”。内存图与交接结构要过 I1–I4，差别只在检查对象：内存图检查区间值，交接结构检查承载内存图与其他必要启动参数的记录本身。镜像位置：C 侧由链接布局重建，只核对物理区间与来源，不作为交接结构载荷参与 I1/I3；Rust 跨镜像路径把三个链接派生值作为记录字段交付，按值参与 I1/I3。I2 的来源记录、I4 的版本/来源/镜像覆盖是 Rust 新增门；C 的内存记录只抄数值，没有版本字段，C 的切除动作也不拒绝界外镜像（§2.5 的 overlaps 只查段间重叠，不查镜像是否落在可用区间内）。
+§1.1 的发送侧/接收方/转交者三个称呼在 I2 里按来源口径重述一遍：声明者（来源）是产生数据并给出依据的一方，所有者是负责发布完整数据的一方；三者可以重合，也可以分开，按每个区间或记录分别记（C ARM 的内核自造记录就是声明者与所有者重合、没有转交者的例子）。依据指可独立复核的声明凭据（如固件表项、链接布局），不是“转交者说的”。内存图与交接结构要过 I1–I4，差别只在检查对象：内存图检查区间值，交接结构检查承载内存图与其他必要启动参数的记录本身。镜像位置：C 侧由链接布局重建，只核对物理区间与来源，不作为交接结构载荷参与 I1/I3；Rust 跨镜像路径把三个链接派生值作为记录字段交付，按值参与 I1/I3。I2 的来源记录、I4 的版本/来源/镜像覆盖是 Rust 新增门；C 的内存记录只抄数值，没有版本字段，C 的切除动作也不拒绝界外镜像（§2.6 的 overlaps 只查段间重叠，不查镜像是否落在可用区间内）。
 
 纯物理区间值是数值，不含指向发送侧内存的指针；但承载它的记录里可以出现发送侧地址作为定位符，接收方必须在发送侧内存可被复用之前把所指内容复制到自己的存储，复制完成后不得再解引用。记录本身在交接后不再修改，不等于记录里引用的发送侧内存也长期有效；发送侧内存可能被复用或回收。物理指针与虚拟指针的失败面不同：物理指针在发送侧内存复用后可能静默读到旧内容；虚拟指针还可能在接收方页表里没有映射而直接页错误。在本篇的启动场景里，具体风险是这两类地址；句柄是这条不变量的通用外延，细节留到后续篇章。
 
@@ -57,6 +57,9 @@ I2 坏的现场是“有记录、没出处”：坏数据无法归因，只能�
 本系列的 [02 篇（镜像篇）](02-higher-half-kernel.md) 负责建立地址空间，使这些数据在高半（内核链接后所在的高地址虚拟区间；虚拟地址等于物理地址的那一小段叫恒等映射，见 §2.3）可被访问。承重衔接只有一句：本篇保证“数据按值、可追溯、有唯一所有者、先校验后使用”，镜像篇保证“这些数据在进入高半后仍可被访问”。
 
 ### 1.4 边界与不写什么
+
+跨篇编号约定：本篇 I1–I4 是引导交接的四条不变量；02 篇 J1–J4 是内核镜像链接布局与装载的四条不变量，两组不是同一套，不存在逐条映射。跨篇引用时必须写明是哪一组，不得把 J 编号套到 I 编号上。
+归属澄清：链接布局、ELF 摆放与换栈进入高半的**完整机制**归 02 篇；本篇只在 §4.1/§4.4 讲接收侧建根的时序位置、在 §4.8 保留 Direct Map 的启动期概念入口，不重复 02 篇的机制细节；这三处与「完整机制归 02 篇」是范围分工，不是归属冲突。
 
 本章不写以下内容：
 
@@ -413,7 +416,7 @@ assert(cbi->mmap_size < MAXMEMMAP); if (len == 0) return;
 
 ARM 自造 `mbi` 的意义在于：`get_parameters`、`overlaps`、`cut_memmap`、`mb_set_param` 这一整串主体逻辑不需要第二份实现——差异被挡在入口装配层。此后 [minix3/minix/kernel/arch/earm/pre_init.c:get_parameters](minix3/minix/kernel/arch/earm/pre_init.c) 的其余部分与 x86 同构；注意 ARM 侧头文件用的是另一套字段名，同构是调用序与语义上的，不是拼写上的。
 
-[minix3/minix/kernel/arch/earm/pre_init.c:overlaps](minix3/minix/kernel/arch/earm/pre_init.c) 有一处与 x86 不同：`INRANGE` 的上界写成 `<= ...->mod_end`，且上界取的是外层循环变量 `thismod`（宏在展开点捕获它，不是宏形参），`OVERLAP` 第二项直接取 `mod_end`、没有 `- 1`——合起来是闭区间判定，正是 §2.5 论证为错误的那一版。`INRANGE` 捕获外层局部变量是宏的典型陷阱：读这段代码必须把宏放回它在循环里的展开位置，不能按普通函数理解。
+[minix3/minix/kernel/arch/earm/pre_init.c:overlaps](minix3/minix/kernel/arch/earm/pre_init.c) 有一处与 x86 不同：`INRANGE` 的上界写成 `<= ...->mod_end`，且上界取的是外层循环变量 `thismod`（宏在展开点捕获它，不是宏形参），`OVERLAP` 第二项直接取 `mod_end`、没有 `- 1`——合起来是闭区间判定，正是 §2.6 论证为错误的那一版。`INRANGE` 捕获外层局部变量是宏的典型陷阱：读这段代码必须把宏放回它在循环里的展开位置，不能按普通函数理解。
 
 它在 ARM 上无害：模块槽距是 8 MiB、每个合成模块的 `mod_end` 又各留了一页（`MB_MODS_ALIGN - ARM_PAGE_SIZE`），模块之间不会相切。内核项是例外：它作为第 M+1 个模块追加时没有减一页，与 0 号模块的 30 MiB 间隔（`MB_MODS_BASE = 0x82000000` 减 `_kern_phys_base = 0x80200000`）是“当前镜像远小于 30 MiB”的构建事实（`[观测]`），镜像恰好长到 `0x1E00000` 字节时内核项与 0 号模块会相切并被误报。内存表只有一条，所以 16 条截断在 ARM 上不构成风险；x86 才可能用满 40 条。
 
@@ -430,7 +433,7 @@ ARM 自造 `mbi` 的意义在于：`get_parameters`、`overlaps`、`cut_memmap`�
 
 #### 反例与边界
 
-`boot.cfg` 里把 `load_mods` 写在 `multiboot` 之后，内核会停在 `get_parameters` 的 `assert(mbi->mi_mods_count > 0)`——不是查 `HAS_MODS` 的那条：标志位由 `multiboot` 置上，表也照建，只是条数为 0。正确写法是把两条指令放在同一条 `menu=` 行里、用分号隔开，`load_mods` 在前。模块表分配失败是另一条路：`module_init` 提前返回，`HAS_MODS` 未置位，内核停在查标志的断言，到不了条数断言。两种现场输出（是否设 `cttyline=`）见第 6 章。这条断言只打印表达式，不打印条数值，所以现场只能看到“`mi_mods_count > 0` 失败”，不能直接看到 0。同类的“边界写错”在 §2.5 还有一例：`OVERLAP` 少写 `-1`，相切的合法布局会被判成重叠并 panic。
+`boot.cfg` 里把 `load_mods` 写在 `multiboot` 之后，内核会停在 `get_parameters` 的 `assert(mbi->mi_mods_count > 0)`——不是查 `HAS_MODS` 的那条：标志位由 `multiboot` 置上，表也照建，只是条数为 0。正确写法是把两条指令放在同一条 `menu=` 行里、用分号隔开，`load_mods` 在前。模块表分配失败是另一条路：`module_init` 提前返回，`HAS_MODS` 未置位，内核停在查标志的断言，到不了条数断言。两种现场输出（是否设 `cttyline=`）见第 6 章。这条断言只打印表达式，不打印条数值，所以现场只能看到“`mi_mods_count > 0` 失败”，不能直接看到 0。同类的“边界写错”在 §2.6 还有一例：`OVERLAP` 少写 `-1`，相切的合法布局会被判成重叠并 panic。
 
 ## 3. Rust 设计决策
 
@@ -543,7 +546,7 @@ Rust 侧把这份共享状态改为一段**显式交接**，分两个维度说�
 | 新增 | `reserved_regions`<br>`source_records`<br>`platform_sources`<br>`authority` | 各自来源见下；`source_records` 是 v1 source 记录，供启动期 `validate_requiring_sources`（strict 门）审计，`KernelInfo::validate`（非 strict）在 `source_records` 非空时也查“来源记录覆盖投影内存图”；v10 起 strict 门改为检查内核物理跨度落在某条 `memmap` 或 `reserved_regions` 区间内（原来靠 `startup_objects` 的一条记录）。`authority` 是这份内存图的输入权威，见下表后的绑定说明 |
 
 
-`memmap` 的容量口径：Rust 落地区 128 槽（`MEMMAP_REGION_STORE_LEN`），VM 交接消费上限 64 条（`VM_BOOT_HANDOFF_MAX_REGIONS`），`VmBootHandoff.deducted` 另有 47 条；C 的 `MIN(MAXMEMMAP, NR_MEMS)=16` 条静默截断不再继承（`NR_MEMS=16` 见 [minix/const.h](minix3/minix/include/minix/const.h)，§2.4 已述）。完整数字与溢出行为见 §4.5 的“落地区与交接容量”表。
+`memmap` 的容量口径：Rust 落地区 128 槽（`MEMMAP_REGION_STORE_LEN`），VM 交接消费上限 64 条（`VM_BOOT_HANDOFF_MAX_REGIONS`），`VmBootHandoff.deducted` 另有 47 条；C 的 `MIN(MAXMEMMAP, NR_MEMS)=16` 条静默截断不再继承（`NR_MEMS=16` 见 [minix/const.h](minix3/minix/include/minix/const.h)，§2.5.3 已述）。完整数字与溢出行为见 §4.5 的“落地区与交接容量”表。
 > **v10 删掉的四个成员（设计裁决）**：`user_sp`（每路径都填 `USER_STACK_TOP`，接收侧改为直接读该常量）、`kern_stack_top`（每路径都填 `kern_virt_base + kern_size`，改为 `KernelInfo::kern_stack_top()` 访问器在消费点派生）、`syscall_entry`（发送侧填 `kern_virt_base`、仓内零读者，真值来自 `syscall_entry_va()`），以及 `startup_objects` 分区（唯一读者是 strict 门的一条覆盖断言，现由内存图两表回答）。wire 信封 160 → 128 字节（四个成员在信封里各占 8 B：`startup_objects` 只占 `startup_byte_len` 一个槽，加上 `user_sp`/`kern_stack_top`/`syscall_entry` 三个 u64，共 32 B），报文末尾的 startup 分区（20 × 72 = 1440 B）退场，`WIRE_STARTUP_END`（30624）随之消失，八页 arena 的设计余量从 2144 B 变成 3584 B。`BOOT_HANDOFF_V1_VERSION` 9 → 10，收发两侧精确比较，v9 与 v10 互相拒收。
 
 **权威与内存图绑定**。`authority` 记录这份内存图是从哪个输入对象投影出来的：`RamAuthority::DTB`（设备树）或 `RamAuthority::UEFI`（`GetMemoryMap` 快照）；`RamAuthority` 内部包一个 `InputObjectId`；`InputObjectId` 现在只有 `DtbBootInput` 与 `UefiMemoryMap` 两个变体（分别对应 `RamAuthority::DTB`/`UEFI`），`StartupObjects` 与 `startup_record()` 已随 v10 删除，wire 标签 2（输入对象）、6（kind）与 5（origin）只作保留位（这些编号是 wire 分区内的标签位，不是同名的枚举值）。
@@ -1069,7 +1072,7 @@ pub struct BootReport<'a> {
 | 时间拍 1–10 | 九动作按真实执行序展开（动作 2 拆读/预订与拷贝/模块两段） | 是 |
 | 防线 A–D | 模块装载的四道检查：A/B 守内核段、C 守模块、D 在接收侧 | 否，按对象分类 |
 | Step 2b/2c | 高半设备别名 / 设备窗口页，是 Step 2 内部的两小步 | 是（Step 2 内） |
-| D1–D5 | 第 2 章的次序约束名，不是本章动作 | 否 |
+| D1–D5 | 不是第 2 章的编号族：§2.4 只有 `prot_init → env_get → init_clock → intr_init(0) → arch_init` 的固定顺序；本表保留旧称仅为防止误读 | 否 |
 
 UEFI 入口是固件加载 `.efi` 后调用的那个函数（[os/boot-shim/src/main.rs:fn main](os/boot-shim/src/main.rs)）。它只做一件事：调用 `prepare_and_enter_kernel_image(boot_shim::BOOT_PT_BUMP_PAGES)`，把后续工作交给这个函数。后者返回 `!`，内部再分三段：
 
@@ -1218,7 +1221,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 ### 4.3 两种文件来源共用的取件函数
 
-本节的 A/B/C/D 是装载防线，不是第 2 章的次序约束 D1–D5。三条 v1 发送路径（两条 UEFI 链加 U-Boot shim）的模块顺序没有编译期检查，只能靠装载顺序、运行期断言与测试兜住；两个直核路径另有运行期 `place_modules` 的 basename 核对；编译期常量只核对池自身（截断/NUL）。四道防线：
+本节的 A/B/C/D 是装载防线；第 2 章不存在 D1–D5 编号族，只有 §2.4 的固定初始化顺序（见 §3.1 的标签对照表）。三条 v1 发送路径（两条 UEFI 链加 U-Boot shim）的模块顺序没有编译期检查，只能靠装载顺序、运行期断言与测试兜住；两个直核路径另有运行期 `place_modules` 的 basename 核对；编译期常量只核对池自身（截断/NUL）。四道防线：
 
 - **A**：每个段的文件字节区间与该段及所有段的目标 LMA 区间不相交。
 - **B**：各段的目标 LMA 区间两两不相交。
@@ -1702,6 +1705,8 @@ $ gdb-multiarch image.elf
 
 ### 7.1 前置与后续篇
 
+Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇 §4.8 只给启动期概念入口，02 篇 §3.6/§4.5 只确认它在跳转前完成。完整机制待独立内存管理主题成篇后在此回指；在此之前不要按「已成篇」引用。
+
 - [02-higher-half-kernel.md](02-higher-half-kernel.md)（链接布局、ELF 摆放、运行期映射、成对跳转、`k_initial_stktop`）
 - [03-kmain-cstart.md](03-kmain-cstart.md)（保护结构）
 - [04-platform-discovery.md](04-platform-discovery.md)（DTB/RSDT 解析与描述符）
@@ -1757,7 +1762,7 @@ $ gdb-multiarch image.elf
 | `get_parameters` | `prepare_and_enter_kernel_image` + `ebs_pair` / `prepare_boot`（U-Boot）/ `run_self_boot`（直核）的发送侧 `BootReport` | §2.3 / §2.4 / §4.2–§4.4 |
 | `add_memmap` / `cut_memmap` | 构建侧：`ebs_pair::pair_and_classify`（UEFI）/ `DtbMemoryMap`（U-Boot 与直核）/ `build_memmaps`（测试辅助）；内核侧：`vm_handoff::FreeRangeSet` 扣减 | §2.4 / §4.7 |
 | `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §2.5.3 / §4.7 |
-| `overlaps` | 防线 A/B/C/D：A `first_source_destination_overlap`（源 × 目标）、B `first_overlapping_pair`（段间目标 × 目标）、C `alloc_module_pages`/`assert_modules_clear_of_kernel`（模块 × 内核跨度，装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §2.5 / §4.7 / §4.3 |
+| `overlaps` | 防线 A/B/C/D：A `first_source_destination_overlap`（源 × 目标）、B `first_overlapping_pair`（段间目标 × 目标）、C `alloc_module_pages`/`assert_modules_clear_of_kernel`（模块 × 内核跨度，装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §2.6 / §4.7 / §4.3 |
 | `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.5.2 / §3.4.3 / §4.7 / 02 篇的 4.3 节 |
 | `freepde_start` | 字段已退场（字段删除）；`GET_KINFO` 报告位固定填 0 | 02 篇的 2.4 节 / §3.4 |
 | `alloc_pagetable` | `os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page`（注册式分配器） | [alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable) / §3.4 / §4.6 |
