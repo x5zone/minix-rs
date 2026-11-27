@@ -1078,9 +1078,11 @@ def cmd_start(args) -> int:
             return 2
     # R-22：step 7 起代码必须已冻结且指纹未变
     if step >= 7:
-        refs = {r["code_path"] for r in table_rows(db, "doc_code_ref") if r.get("doc_id") == doc_id}
+        # 只看本篇自己冻结的代码行：其它篇对同一文件的旧指纹不应阻塞当前篇。
+        # 原实现把 path in refs 的所有篇都算进来，D01 改了 lib.rs 后
+        # D02–D12 的旧 frozen sha 会连锁挡住所有篇的 start。
         code_rows = [r for r in table_rows(db, "code_file")
-                     if r.get("doc_id") == doc_id or r.get("path") in refs]
+                     if r.get("doc_id") == doc_id]
         if not code_rows:
             print(f"⛔ 代码未冻结：先跑 freeze-code（step 6）", file=sys.stderr)
             return 2
