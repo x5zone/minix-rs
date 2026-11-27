@@ -9,3 +9,6 @@ os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cf
 os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-26T22:34:13+00:00,2026-11-26T22:34:13+00:00,01-stage-kernel/04-platform-discovery,6
 os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T23:34:25+00:00,2026-11-26T23:34:25+00:00,01-stage-kernel/05-clock-interrupt-init,6
 os/kernel/src/irq_manager.rs,0145df2e8c93ea894ecef6ff3acd1a461d9376eaad2a2aad5269c275653b2b33,2026-11-26T23:34:25+00:00,2026-11-26T23:34:25+00:00,01-stage-kernel/05-clock-interrupt-init,6
+os/kernel/src/proc_table.rs,213af7abd490c162b861830c32423332094ce7ce63f118d3ad6473d3210b7868,2026-11-27T00:32:59+00:00,2026-11-27T00:32:59+00:00,01-stage-kernel/06-proc-init-boot-proc,6
+os/kernel/src/proc.rs,ba7f4c675cec90ef8d07606c25350d8ee74bd997014b52b4a58b36590c44567f,2026-11-27T00:32:38+00:00,2026-11-27T00:32:38+00:00,01-stage-kernel/06-proc-init-boot-proc,6
+os/kernel/src/kpriv.rs,5bfc2efd7d04a46fd6c16511d1529ee9f8a8e7e28bcef504033ef6c3af8546d7,2026-11-27T00:32:59+00:00,2026-11-27T00:32:59+00:00,01-stage-kernel/06-proc-init-boot-proc,6

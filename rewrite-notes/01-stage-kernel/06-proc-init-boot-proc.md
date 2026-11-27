@@ -1382,7 +1382,7 @@ endpoint 是"槽号 + 代"的打包值。三个宏给出打包与拆包：
 |---|---|
 | 内核 task（5 项） | 名字已写、权限模板已填（idle 用 `IDL_F`，其余 `TSK_F`；CLOCK/SYSTEM 的 trap 掩码为 `CSK_T`）、`RTS_PROC_STOP` 置位、`SLOT_FREE` 已清 |
 | 可调度用户进程（VM、RS） | 权限模板已填（VM `VM_F`、RS `RSYS_F`）、优先级与时间片已给、`RTS_PROC_STOP` 置位。**名字**：VM 已写（`arch_proc_init` 在 `arch_boot_proc` 的 VM 分支里调用）、RS 未写（RS 属"其余 11 个"，名字在它自己 exec 时写——§2.1.1）；**双闸**：RS 带 `VMINHIBIT|BOOTINHIBIT`（§1.4），VM 不带；VM 的 ELF 已在 bootstrap 页表里 |
-| 其余用户模块（10 项） | 模块地址已登记（名字仅前 6 项有：其余 11 个用户模块 boot 期没有名字，见 §2.1.1）、`RTS_NO_PRIV \| RTS_NO_QUANTUM` 置位、双闸置位、`RTS_PROC_STOP` 置位；ELF 与页表等 VM |
+| 其余用户模块（10 项） | 模块地址已登记、boot 期都没有名字（这 10 项是 12 个用户模块减去 VM/RS；§2.1.1 的「其余 11 个」是 12 项减 VM 的口径，不指本行），`RTS_NO_PRIV \| RTS_NO_QUANTUM` 置位、双闸置位、`RTS_PROC_STOP` 置位；ELF 与页表等 VM |
 | 全部 17 项 | `SLOT_FREE` 已清；`p_cpu_time_left == 0`；记账六项已归零 |
 
 两表的差别在分工：清表只写"这个槽存在"，填充才写"这个槽是谁、能做什么"。而"现在能不能跑"由 16 个位共同表达，其中 4 个位在填充阶段被置上、等待不同角色的解除者。
