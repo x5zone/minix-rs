@@ -2356,7 +2356,11 @@ def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) 
     else:
         lines.append("- <未提供 --reports，仅有机械门输出>")
     lines += ["", "## 裁决边界（me.md）",
-              "可裁：技术事实、等价取舍、局部可逆；必须 ESCALATE：[ARCH]、教学叙事、范围、新 defer。",
+              "可裁：技术事实、等价取舍、局部可逆、教学叙事/顺序/范围/结构/术语表述（引 DIALOGUE/PLAN/scope/大纲）。",
+              "ESCALATE 只留给：真 ARCH（三条全满足）、新增 defer、改变项目方向/核心语义。",
+              "拿不准优先判 BLOCK（可修），不要判 ESCALATE（停工等人）。",
+              "真 ARCH 三条：①替换 Minix3 机制本身 ②外部可观察行为改变 ③不可回退到 C 做法。",
+              "非 ARCH：契约偏离、章节结构、详略、术语、Rust 惯用法替代 C 写法、trait 切分（不改外部行为）。",
               "输出：PREJUDGE: PROCEED|BLOCK|ESCALATE + 每项 {决策,依据条款,evidence,反方最强论据,回退动作}。",
               "PROCEED 只表示未发现阻断项，不构成已追认的 PASS。"]
     return "\n".join(lines) + "\n"
