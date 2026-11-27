@@ -2642,10 +2642,15 @@ def cmd_ratify(args) -> int:
               file=sys.stderr)
         return 2
     waived = [r for r in hits if r.get("status") == "completed-waived"]
-    if delegated and waived:
-        print("⛔ 已代签（completed-waived）的步骤只能由作者亲签追认："
-              "请用 --author-evidence，不得再次 --delegated", file=sys.stderr)
+    fresh = [r for r in hits if r.get("status") == "provisional-frozen"]
+    # 同一 unit 可有多步：已 waived 的步骤保持原状，新 provisional 的步骤
+    # 仍应能继续 delegated ratify。旧实现见 waived 就整批拒绝，导致
+    # 同 unit 的第二步（如 D01 ch12 的 step4）永远无法完成。
+    if delegated and waived and not fresh:
+        print("⛔ 该 unit 全部步骤已代签（completed-waived）："
+              "如需作者亲签追认请用 --author-evidence", file=sys.stderr)
         return 2
+    targets = fresh if delegated else hits
     if author_evidence and not waived and not any(
             r.get("status") == "provisional-frozen" for r in hits):
         print("⛔ 无可追认步骤", file=sys.stderr)
@@ -2711,7 +2716,7 @@ def cmd_ratify(args) -> int:
     # C4：完成语义拆分。作者亲签 → completed-verified；代签 → completed-waived。
     # waived 表示「经代签放行、待作者复核」，不得计作 14/14 已验证完成。
     new_status = "completed-verified" if author_evidence else "completed-waived"
-    for r in hits:
+    for r in targets:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
                 f"{signer} {now()}"
         if blocking and override:
@@ -2726,14 +2731,14 @@ def cmd_ratify(args) -> int:
                 "location": "", "evidence": f"me PREJUDGE={verdict}; {signer} override: {reason}",
                 "status": "open", "decision_id": "", "defer_until": "", "defer_consequence": "",
             })
-    ratify_notes = f"steps={','.join(r['step'] for r in hits)}"
+    ratify_notes = f"steps={','.join(r['step'] for r in targets)}"
     if blocking and override:
         ratify_notes += ";override=" + ",".join(f"{s}:{v}" for s, v in blocking)
     if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", signer,
                      unit, "", "", args.note or "", ratify_notes):
         return 1
     if delegated and not waived:
-        _write_delegated_queue(db, doc_id, unit, hits)
+        _write_delegated_queue(db, doc_id, unit, targets)
     print(f"RATIFY {doc_id} unit {unit}: " + ",".join(r["step"] for r in hits)
           + f" → {new_status}（{signer}）"
           + ("（me override 已留 P0）" if blocking and override else ""))
