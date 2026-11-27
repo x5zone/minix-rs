@@ -24,7 +24,7 @@ C 的十几次取数与两段分派在 Rust 侧被重组成六条决策：一页
 
 - 讲什么：根页采纳与扣减凭证的核验。
 - 学会什么：能说出两条核验各挡住什么错。
-- 代码锚点：`os/servers/vm/src/vm_server.rs:enum BootRoute`
+- 代码锚点：`os/servers/vm/src/boot.rs:fn reconcile`（A2 凭证四条断言）与 `os/servers/vm/src/boot.rs:fn read_boot_params`（A1 采纳的取数序列）
 - 教学要点：先讲规则再讲拒绝路径。
 
 ### 3.3 VmCtlParam 两段分派并一张 match
