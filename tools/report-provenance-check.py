@@ -61,7 +61,8 @@ HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
 # path:symbol 或 [symbol](path) 锚点（代码步探针/发现的合法坐标形态）。
 ANCHOR_RE = re.compile(
-    r"[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|\[[\w:]+\]\([\w./-]+\.(?:rs|c|h)\)")
+    r"(?<![\w./-])[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*"
+    r"|\[[\w:]+\]\((?<![\w./-])[\w./-]+\.(?:rs|c|h)\)")
 PUNCT_RE = re.compile(r"[\s，。！？；：、,.!?;:()（）\[\]《》`*_#]+")
 
 MIN_BODY_CHARS = 600

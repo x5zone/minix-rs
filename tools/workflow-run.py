@@ -184,16 +184,22 @@ REQUIRED_EVIDENCE = {
     13: (("doc-code-map.sh",), ("anchor-resolve.sh",), ("notes-link-check.py",)),
     14: (("final-view-check.py",),),
 }
+# ReDoS 修复（loop-C-2 遗产实测：^.*(...)$ 包裹在长行上是 O(n²) 回溯——
+# n=20k→1.2s、n=200k→>2min；纯 containment 后前导贪婪类在「全失败行」上
+# 仍是 O(n²)。原子组 (?>...) 断掉回溯：Python ≥3.11。扫描线性。
 EVIDENCE_RE = re.compile(
-    r"(?m)^.*(?:[\w./-]+\.(?:rs|c|h|md):(?:\d+|[A-Za-z_]).*"
-    r"|(?:Ch\d+\.\d+|§\d+\.\d+).{6,})$"
+    # ReDoS 三修（loop-C-2）：①去 ^.*(...)  包裹（O(n²) 回溯）②原子组（断指数）
+    # ③负向后行断言（非词元边界的起点 O(1) 跳过——原子组只断指数，断不了
+    # 逐位重扫的平方项）。三件齐了才是线性。
+    r"(?<![\w./-])[\w./-]+\.(?:rs|c|h|md):(?:\d+|[A-Za-z_])"
+    r"|(?:Ch\d+\.\d+|§\d+\.\d+).{6,}"
 )
 CE_IDS = tuple(f"CE-0{i}" for i in range(1, 9))
 CE_LINE_RE = re.compile(
     r"(?m)^\s*(CE-0[1-8]):\s*(PASS|FAIL)\s*\|\s*evidence:\s*(\S.{3,})$")
-CE_PATH_RE = re.compile(r"([\w./-]+\.(?:rs|c|h)):([A-Za-z_][A-Za-z0-9_]*)")
+CE_PATH_RE = re.compile(r"((?<![\w./-])[\w./-]+\.(?:rs|c|h)):([A-Za-z_][A-Za-z0-9_]*)")
 # 正典 `[symbol](path)`：可见文本是符号名，链接目标是路径；与旧形态统一成 (path, symbol)。
-CE_LINK_RE = re.compile(r"\[([A-Za-z_][A-Za-z0-9_:]*)\]\(([\w./-]+\.(?:rs|c|h))\)")
+CE_LINK_RE = re.compile(r"\[([A-Za-z_][A-Za-z0-9_:]*)\]\((?<![\w./-])([\w./-]+\.(?:rs|c|h))\)")
 
 
 def ce_path_refs(text: str):
@@ -220,15 +226,15 @@ FINDING_CLOSE_EMPTY_RE = re.compile(
 # 能过长度门）——须含可复核形态之一：path:symbol、Gate 命令、节号坐标、
 # sha/对象名、decision/finding 引用。
 FINDING_CLOSE_EVIDENCE_RE = re.compile(
-    r"(?:[\w./-]+\.(?:rs|c|h|md|py|sh|json|csv)\s*[:：]\s*(?:\d+|[A-Za-z_])"
+    r"(?:(?<![\w./-])[\w./-]+\.(?:rs|c|h|md|py|sh|json|csv)\s*[:：]\s*(?:\d+|[A-Za-z_])"
     r"|(?:python3|bash|cargo|rg|git|docker|make)\s+\S"
     r"|(?:Ch\d+\.\d+|§\d+\.\d+)"
     r"|[0-9a-f]{8,64}"
     r"|\b[A-Z]{1,3}-\d{1,4}\b)")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
-    r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([\w./-]+\.(?:rs|c|h)\)"
-    r"|[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
+    r"\[[A-Za-z_][A-Za-z0-9_:]*\]\((?<![\w./-])[\w./-]+\.(?:rs|c|h)\)"
+    r"|(?<![\w./-])[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|`[^`]+`")
 
 
 # F1-A：自测豁免只在 self_test() 进程内由本模块显式设置，绝不读环境变量。
