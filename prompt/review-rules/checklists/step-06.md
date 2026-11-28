@@ -20,3 +20,4 @@
 - [ ] S06-9 `python3 tools/code-quality-ratchet.py --check --doc-id <本篇 doc_id> --source freeze --freeze <code-freeze.json>` 通过；`python3 tools/code-publication-check.py --gate <冻结文件集>` 通过（未完成归零） | 结论： | 证据： | 位置：
 - [ ] S06-10 design-review 写「与上轮 delta」与「引用金样本一段」；金样本为本篇 2–3 个小而好的已达标文件，从 doc_id 派生，不用规模最大的文件 | 结论： | 证据： | 位置：
 - [ ] S06-11 `## SUBTRACTION-TABLE`：新增 trait/newtype/间接层数量 = 表数据行数；单实现 + 单导入者的 trait 判内联；占位行 FAIL | 结论： | 证据： | 位置：
+- [ ] S06-12 三对抗报告复核状态：aggregate_sha 与 step5 一致 → 沿用 step5 报告（账本可见沿用）；不一致（收敛期改了代码）→ 三角色重派并绑定新 sha | 结论： | 证据： | 位置：

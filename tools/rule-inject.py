@@ -37,6 +37,8 @@ TASK_BRIEFS = {
                    "instructional", "reader-b", "summary-verifier", "transition",
                    "ch5-test-claims", "README"),
     "outline-review": ("instructional-outline", "editor-outline", "reader-b"),
+    # w4-code-review：代码审查默认带三对抗角色 brief（正确性/测试有效性/减法教学）。
+    "code-review": ("code-correctness", "test-audit", "design-subtraction"),
 }
 L0_MAX_TOKENS = 600
 

@@ -68,12 +68,15 @@ OUTLINE_STEPS = {3, 7, 9, 11}
 # step 4/8/10/12/13 只审对应章；14 才审全文。
 STEP_CHAPTERS = {4: (1, 2), 8: (3, 4), 10: (5,), 12: (6,), 13: (7,)}
 SLICE_TOOL = ROOT / "tools/extract-chapter-slice.py"
-REPORT_STEPS = {3, 4, 6, 7, 8, 9, 10, 11, 12, 14}
+REPORT_STEPS = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}
 CODE_STEPS = {5, 6}
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
 ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
-EXTRA_TASKS = {6: ("code-excellence", "test-audit")}
-BRIEFS_FOR_STEP = {6: ("design-review",), 14: ("seam-review",)}
+# w4-code-review：代码步三对抗角色（正确性/测试有效性/减法教学）。
+# 与文档六视角同构：互斥探针、独立 FAIL 权、每条 FAIL 须具体反例或替代方案。
+ROLE_CODE = ("code-correctness", "test-audit", "design-subtraction")
+EXTRA_TASKS = {5: ("code-excellence", "test-audit"), 6: ("code-excellence", "test-audit")}
+BRIEFS_FOR_STEP = {5: ROLE_CODE, 6: ("design-review",) + ROLE_CODE, 14: ("seam-review",)}
 CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
 MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
 PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
@@ -140,8 +143,11 @@ def roles_for_step(step: int) -> tuple[str, ...]:
     """本步必需的独立审查角色（派发计划与报告门共用同一集合）。"""
     if step in OUTLINE_STEPS:
         return ROLE_OUTLINE
+    if step == 5:
+        return ROLE_CODE
     if step == 6:
-        return ("design-review",)
+        # design-review 判 CE-01..08 合规；三对抗角色找错（互斥轴，不合并）。
+        return ("design-review",) + ROLE_CODE
     if step == 10:
         return ROLE6 + ("ch5-test-claims",)
     return ROLE6  # 3/4/7/8/9/11/12/14
@@ -831,6 +837,69 @@ def header_count(text: str, key: str) -> int:
         rf"(?mi)^\s*(?:[-*+]\s+)?\**\s*{re.escape(key)}\s*\**\s*[:：]", text))
 
 
+def _report_file_fresh(e: dict) -> bool:
+    """登记的派发回报所指向的报告文件仍在，且内容 sha 与登记时一致。"""
+    raw = str(e.get("report_path", "")).strip()
+    if not raw:
+        return False
+    p = Path(raw)
+    if not p.is_absolute():
+        p = ROOT / p
+    return p.is_file() and sha_file(p) == str(e.get("unit_sha", ""))
+
+
+def carried_code_report(db: Path, doc_id: str, role: str,
+                        artifact: Path | None) -> Path | None:
+    """step6 的三对抗角色可沿用 step5 的同 sha 报告（aggregate_sha 相等 ⇒ 代码未变）。
+
+    「沿用」的全部判据（任一不满足即不成立，返回 None）：
+      · 当前冻结产物存在且带 aggregate_sha；
+      · step5 存在该角色 completed-pass 的派发，绑定报告文件仍在且 sha 未变；
+      · step5 的 dispatch-plan 指向的冻结产物 aggregate_sha == 当前 aggregate_sha；
+      · step6 尚无该角色的 completed-pass 派发（已真派发就不存在「沿用」）。
+    绑定轴是 aggregate_sha 而不是冻结文件 sha：声明字段变化会改文件 sha，
+    但代码未变时 aggregate 不变——沿用语义钉在「审过的代码」上。
+    """
+    if artifact is None or not artifact.is_file() or db is None:
+        return None
+    try:
+        agg = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
+    except Exception:
+        return None
+    if not agg:
+        return None
+    events = table_rows(db, "review_event")
+    if any(e.get("review_type") == "dispatch-result" and str(e.get("seq")) == "6"
+           and e.get("reviewer") == role and e.get("status") == "completed-pass"
+           for e in events):
+        return None
+    plans5 = [e for e in events if e.get("review_type") == "dispatch-plan"
+              and e.get("reviewer") != "me-agent" and e.get("doc_id") == doc_id
+              and str(e.get("seq")) == "5"]
+    if not plans5:
+        return None
+    plan5_path = Path(plans5[-1].get("report_path", ""))
+    if not plan5_path.is_file():
+        return None
+    try:
+        plan5 = json.loads(plan5_path.read_text(encoding="utf-8"))
+        art5 = Path(str(plan5.get("artifact", "")))
+        agg5 = str(json.loads(art5.read_text(encoding="utf-8")).get("aggregate_sha", "")) \
+            if art5.is_file() else ""
+    except Exception:
+        return None
+    if not agg5 or agg5 != agg:
+        return None
+    plan5_sha = str(plans5[-1].get("unit_ids", "") or "")
+    for e in events:
+        if (e.get("review_type") == "dispatch-result" and str(e.get("seq")) == "5"
+                and e.get("reviewer") == role and e.get("status") == "completed-pass"
+                and str(e.get("unit_ids", "") or "") == plan5_sha
+                and _report_file_fresh(e)):
+            return Path(str(e.get("report_path", "")))
+    return None
+
+
 def check_reports(step: int, reports: Path, artifact: Path | None = None,
                   db: Path | None = None, doc_id: str = "",
                   require_dispatch: bool = False) -> list[str]:
@@ -845,7 +914,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
     roles = roles_for_step(step)
     if step in OUTLINE_STEPS:
         sha_key = "INPUT-SHA256"
-    elif step == 6:
+    elif step in CODE_STEPS:
         sha_key = "CODE-SHA256"
     elif step == 14:
         sha_key = "DOC-SHA256"
@@ -854,7 +923,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
     want_sha = ""
     if step == 14 and artifact is not None and artifact.is_file():
         want_sha = sha_file(artifact)
-    elif step == 6 and artifact is not None and artifact.is_file():
+    elif step in CODE_STEPS and artifact is not None and artifact.is_file():
         try:
             want_sha = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
         except json.JSONDecodeError:
@@ -866,7 +935,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
     slice_shas = chapter_slice_shas(artifact, step) if step in STEP_CHAPTERS else set()
     errs: list[str] = []
     allowed: set[str] | None = None
-    if step == 6 and artifact is not None and artifact.is_file():
+    if step in CODE_STEPS and artifact is not None and artifact.is_file():
         try:
             data = json.loads(artifact.read_text(encoding="utf-8"))
             allowed = set()
@@ -880,6 +949,10 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             allowed = None
     for role in roles:
         p = reports / f"{role}.md"
+        if step == 6 and role in ROLE_CODE and not p.is_file():
+            # w4-code-review：三对抗角色沿用 step5 同 sha 报告（aggregate 未变 ⇒ 代码未变）。
+            if carried_code_report(db, doc_id, role, artifact) is not None:
+                continue
         if not p.is_file():
             errs.append(f"缺报告：{role}.md")
             continue
@@ -891,6 +964,8 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             uniq.append("SCOPE")
         if step == 6:
             uniq += ["DESIGN-VERDICT", "MUST-ITEMS"]
+        if step in CODE_STEPS:
+            uniq += ["CODE-ACTION"]
         for key in uniq:
             if header_count(text, key) > 1:
                 errs.append(f"{role}.md 头字段 {key} 重复（不接受覆盖）")
@@ -915,6 +990,18 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                 errs.append("design-review.md DESIGN-VERDICT 不是 SOUND")
             if not re.search(r"MUST-ITEMS\s*[:：]\s*8/8", text):
                 errs.append("design-review.md MUST-ITEMS 不是 8/8")
+        elif role in ROLE_CODE:
+            # 三对抗角色：UNSOUND 是合法亮红 verdict（HARD 必须同步 >0）。
+            if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
+                errs.append(f"{role}.md VERDICT 不是 SOUND|UNSOUND")
+            if not re.search(r"CODE-ACTION\s*[:：]\s*(new|reuse)", text):
+                errs.append(f"{role}.md 缺 CODE-ACTION: new|reuse（报告须声明审的是新写还是复用）")
+            if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append(f"{role}.md VERDICT=UNSOUND 但 HARD-REJECTIONS: 0（自相矛盾）")
+            for item, rx in must_report_checks(f"{step}:{role}"):
+                if not re.search(rx, text):
+                    errs.append(f"{role}.md 缺 {item} 行")
         elif not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|READY|SOUND)", text):
             errs.append(f"{role}.md VERDICT 不合格")
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
@@ -944,7 +1031,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             errs.append(f"{role}.md 正文 {body_chars} 字符 < 300 或无 `##`/NO-FINDINGS（疑似只写头）")
         if not EVIDENCE_RE.search(text):
             errs.append(f"{role}.md 缺带位置的证据（ChN.M/§N.M/path:line/CE-xx）")
-        if step == 6:
+        if step == 6 and role == "design-review":
             matches = list(CE_LINE_RE.finditer(text))
             found = {m.group(1): (m.group(2), m.group(3)) for m in matches}
             if len(matches) != len(found):
@@ -2111,6 +2198,12 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
                      and e.get("status") == "completed-pass"
                      and _fresh_report_event(e, step_sha)
                      for e in events)
+            if not ok and n == 6 and role in ROLE_CODE:
+                # w4-code-review：step6 三对抗角色可沿用 step5 的同 aggregate 报告。
+                art6 = str(by_step.get(6, {}).get("artifact_path", "") or "")
+                ok = bool(art6) and carried_code_report(
+                    db, doc_id, role,
+                    Path(art6) if Path(art6).is_absolute() else ROOT / art6) is not None
             if not ok:
                 errs.append(f"step {n} 角色 {role} 缺绑定当前产物的真实派发回报")
     return errs
@@ -2251,6 +2344,8 @@ def _step_artifact(args, doc_id: str, step: int) -> Path | None:
 PROBE_FIELDS = {
     "beginner-me": "未读懂处", "editor": "可删句", "navigator": "跳读点",
     "reference": "缺数字", "instructional": "未落地前置", "g18": "会困惑",
+    # w4-code-review：三对抗角色探针（与文档六探针互斥）。
+    "code-correctness": "反例", "test-audit": "变异", "design-subtraction": "删法",
 }
 
 
@@ -3523,6 +3618,19 @@ def self_test() -> int:
             if not any(p.endswith(need) for p in paths6):
                 print(f"SELF-TEST FAIL: step6 注入缺 {need}")
                 return 1
+        # w4-code-review：step5 注入必须含三对抗 brief；step6 必须含三份（design-review+trio）。
+        inj5 = json.loads((runs / "tmp__fixture-01" / "step-05" / "injection.json")
+                          .read_text(encoding="utf-8"))
+        paths5 = [f["path"] for f in inj5.get("files", [])]
+        for need in ("code-correctness.md", "test-audit.md", "design-subtraction.md",
+                     "code-excellence.md"):
+            if not any(p.endswith(need) for p in paths5):
+                print(f"SELF-TEST FAIL: step5 注入缺 {need}")
+                return 1
+        for need in ("code-correctness.md", "test-audit.md", "design-subtraction.md"):
+            if not any(p.endswith(need) for p in paths6):
+                print(f"SELF-TEST FAIL: step6 注入缺三对抗 {need}")
+                return 1
         # status 不再崩
         if cmd_status(_ns(db=str(db), doc="fixture-01", stage="tmp")) != 0:
             print("SELF-TEST FAIL: status")
@@ -3688,8 +3796,20 @@ def self_test() -> int:
                            for i in range(1, 9))
                  + "证据段落。\n" * 80)
         (rep6 / "design-review.md").write_text(body6, encoding="utf-8")
+        # w4-code-review：step6 现要求三对抗报告——本夹具补齐结构合法的三份（无 db，
+        # 走纯结构校验路径；沿用路径由 trio-fixture 专项覆盖）。
+        for _role in ROLE_CODE:
+            _t = (f"DOC: fixture\nCHAPTER: 6\nCODE-SHA256: {'a' * 64}\n"
+                  f"CODE-ACTION: new\nREVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+                  f"HARD-REJECTIONS: 0\nVERDICT: SOUND\n## 发现\n"
+                  f"{PROBE_FIELDS[_role]}: §1.1 探针内容具体可复核。\n"
+                  + "\n".join(f"§1.{i + 1} {_role} 实质发现叙述，含 os/kernel/src/lib.rs:boot。"
+                              * 2 for i in range(3))
+                  + "\n证据段落。\n" * 80)
+            (rep6 / f"{_role}.md").write_text(_t, encoding="utf-8")
         if check_reports(6, rep6, freeze):
-            print("SELF-TEST FAIL: 合法 design-review 被判红")
+            print("SELF-TEST FAIL: 合法 design-review 被判红",
+                  check_reports(6, rep6, freeze)[:3])
             return 1
         stamp6 = body6.split("## CE")[0] + "## CE\nCE-01..08 均 PASS。\n" + "空话。\n" * 80
         (rep6 / "design-review.md").write_text(stamp6, encoding="utf-8")
@@ -4177,6 +4297,132 @@ def self_test() -> int:
             heads = [ln for ln in qtxt.splitlines() if ln.startswith("## ")]
             print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
             return 1
+    # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
+        # 角色集合冻结断言：删角色即红（变异自测——「装置没接」的最后一道）。
+        if roles_for_step(5) != ROLE_CODE or \
+                roles_for_step(6) != ("design-review",) + ROLE_CODE:
+            print("SELF-TEST FAIL: roles_for_step 代码步角色集合被改动")
+            return 1
+        freeze5 = runs / "tmp__fixture-01" / "step-05" / "code-freeze.json"
+        s5dir = root / "trio-fixture"
+        s5dir.mkdir(exist_ok=True)
+        if cmd_dispatch_plan(_ns(db=str(db), doc="fixture-01", stage="tmp", step=5,
+                                 out=str(s5dir), artifact=str(freeze5))) != 0:
+            print("SELF-TEST FAIL: dispatch-plan step5")
+            return 1
+        plan5 = json.loads((s5dir / "plan.json").read_text(encoding="utf-8"))
+        if set(plan5["roles"]) != set(ROLE_CODE):
+            print("SELF-TEST FAIL: step5 plan 角色集合与 ROLE_CODE 不符")
+            return 1
+        agg5 = json.loads(freeze5.read_text(encoding="utf-8"))["aggregate_sha"]
+        for _role, _ri in plan5["roles"].items():
+            _probe = PROBE_FIELDS[_role]
+            _txt = (f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
+                    f"REVIEWER-MODEL: x\nISOLATION: fresh-context\nHARD-REJECTIONS: 0\n"
+                    f"VERDICT: SOUND\nDISPATCH-ID: {plan5['plan_sha']}\n"
+                    f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
+                    f"{_probe}: §1.1 {_role} 的探针内容，具体且可复核。\n"
+                    + "\n".join(f"§1.{i + 1} {_role} 第{i}条实质发现与取证说明，"
+                                "足够长以通过信息量门。" * 2 for i in range(3))
+                    + "\n" + "说明段落。" * 130 + "\n")
+            _rp = s5dir / "reports" / f"{_role}.md"
+            _rp.parent.mkdir(exist_ok=True)
+            _rp.write_text(_txt, encoding="utf-8")
+            _tf = s5dir / "transcripts" / f"{_role}.txt"
+            _tf.parent.mkdir(exist_ok=True)
+            _tf.write_text(f"# harness transcript\nPLAN-SHA: {plan5['plan_sha']}\n"
+                           f"TOKENS-IN: 100\nTOKENS-OUT: 20\n" + ("会话输出片段。" * 30) + "\n",
+                           encoding="utf-8")
+            if cmd_dispatch_result(_ns(db=str(db), plan=str(s5dir / "plan.json"),
+                                       role=_role, report=str(_rp),
+                                       task_id=f"trio-{_role}", transcript=str(_tf),
+                                       tokens_in="100", tokens_out="20")) != 0:
+                print(f"SELF-TEST FAIL: step5 dispatch-result {_role}")
+                return 1
+        _me5 = s5dir / "me-05.md"
+        _me5.write_text("# me\nverdict=PROCEED\n", encoding="utf-8")
+        _v4_event(db, "tmp/fixture-01", 5, "dispatch-result", "completed-pass",
+                  "me-agent", plan5["plan_sha"], sha_file(_me5), sha_file(freeze5),
+                  str(_me5), "verdict=PROCEED;ratification=provisional")
+        _diag5 = check_reports(5, s5dir / "reports", freeze5, db=db,
+                               doc_id="tmp/fixture-01", require_dispatch=True)
+        if _diag5:
+            print("SELF-TEST FAIL: step5 三对抗合法 provenance 被判红", _diag5[:3])
+            return 1
+        # 负例：UNSOUND 却 HARD=0（自相矛盾）必须被拦。
+        _badcc = s5dir / "reports" / "code-correctness.md"
+        _goodcc = _badcc.read_text(encoding="utf-8")
+        _badcc.write_text(_goodcc.replace("VERDICT: SOUND", "VERDICT: UNSOUND"),
+                          encoding="utf-8")
+        if not any("自相矛盾" in e for e in check_reports(
+                5, s5dir / "reports", freeze5, db=db, doc_id="tmp/fixture-01")):
+            print("SELF-TEST FAIL: UNSOUND+HARD=0 未被拦")
+            return 1
+        _badcc.write_text(_goodcc, encoding="utf-8")
+        # step6 沿用：aggregate 未变 → 三对抗报告可沿用 step5（reports 目录只放 design-review）。
+        freeze6 = runs / "tmp__fixture-01" / "step-06" / "code-freeze.json"
+        agg6 = json.loads(freeze6.read_text(encoding="utf-8"))["aggregate_sha"]
+        if agg6 != agg5:
+            print("SELF-TEST FAIL: 夹具前提不成立（step5/6 aggregate 不一致）")
+            return 1
+        s6dir = root / "trio-fixture-6"
+        s6dir.mkdir(exist_ok=True)
+        if cmd_dispatch_plan(_ns(db=str(db), doc="fixture-01", stage="tmp", step=6,
+                                 out=str(s6dir), artifact=str(freeze6))) != 0:
+            print("SELF-TEST FAIL: dispatch-plan step6")
+            return 1
+        plan6 = json.loads((s6dir / "plan.json").read_text(encoding="utf-8"))
+        if set(plan6["roles"]) != {"design-review", *ROLE_CODE}:
+            print("SELF-TEST FAIL: step6 plan 角色集合不符")
+            return 1
+        _dri = plan6["roles"]["design-review"]
+        _code_abs = str(root / "code.rs")
+        _drtxt = (f"DOC: fixture-01\nCHAPTER: 6\nCODE-SHA256: {agg6}\n"
+                  f"REVIEWER-MODEL: x\nISOLATION: fresh-context\nMUST-ITEMS: 8/8\n"
+                  f"HARD-REJECTIONS: 0\nDESIGN-VERDICT: SOUND\nVERDICT: SOUND\n"
+                  f"DISPATCH-ID: {plan6['plan_sha']}\nPROMPT-SHA: {_dri['prompt_sha']}\n"
+                  + "".join(f"CE-0{i}: PASS | evidence: [boot]({_code_abs})\n"
+                            for i in range(1, 9))
+                  + "## 发现\n" + "\n".join(f"§1.{i} design-review 实质发现叙述，足够长以复核。" * 2
+                                            for i in range(1, 4))
+                  + "\n" + "说明段落。" * 130 + "\n")
+        (s6dir / "reports").mkdir(exist_ok=True)
+        (s6dir / "reports" / "design-review.md").write_text(_drtxt, encoding="utf-8")
+        _tf6 = s6dir / "transcripts" / "design-review.txt"
+        _tf6.parent.mkdir(exist_ok=True)
+        _tf6.write_text(f"# harness transcript\nPLAN-SHA: {plan6['plan_sha']}\n"
+                        f"TOKENS-IN: 100\nTOKENS-OUT: 20\n" + ("会话输出片段。" * 30) + "\n",
+                        encoding="utf-8")
+        if cmd_dispatch_result(_ns(db=str(db), plan=str(s6dir / "plan.json"),
+                                   role="design-review",
+                                   report=str(s6dir / "reports" / "design-review.md"),
+                                   task_id="dr-6", transcript=str(_tf6),
+                                   tokens_in="100", tokens_out="20")) != 0:
+            print("SELF-TEST FAIL: step6 dispatch-result design-review")
+            return 1
+        _me6 = s6dir / "me-06.md"
+        _me6.write_text("# me\nverdict=PROCEED\n", encoding="utf-8")
+        _v4_event(db, "tmp/fixture-01", 6, "dispatch-result", "completed-pass",
+                  "me-agent", plan6["plan_sha"], sha_file(_me6), sha_file(freeze6),
+                  str(_me6), "verdict=PROCEED;ratification=provisional")
+        _diag6 = check_reports(6, s6dir / "reports", freeze6, db=db,
+                               doc_id="tmp/fixture-01", require_dispatch=True)
+        if _diag6:
+            print("SELF-TEST FAIL: step6 沿用 step5 三对抗报告被判红", _diag6[:4])
+            return 1
+        # 变异：收敛期改代码 → aggregate 变 → 沿用失效，必须重派。
+        (root / "code.rs").write_text("pub fn boot() {}\npub fn extra() {}\n",
+                                      encoding="utf-8")
+        cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp", runs=str(runs),
+                            step=6, code_file=[str(root / "code.rs")]))
+        _diag6b = check_reports(6, s6dir / "reports", freeze6, db=db,
+                                doc_id="tmp/fixture-01", require_dispatch=True)
+        if not any("缺报告" in e for e in _diag6b):
+            print("SELF-TEST FAIL: 代码变更后沿用未失效（缺报告未报）", _diag6b[:3])
+            return 1
+        (root / "code.rs").write_text("pub fn boot() {}\n", encoding="utf-8")
+        cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp", runs=str(runs),
+                            step=6, code_file=[str(root / "code.rs")]))
     # ---- D-136：author-pass 终态门 ----
         adb = root / "author-db"
         subprocess.run([sys.executable, str(LEDGER), "--db", str(adb), "init", "--force"],

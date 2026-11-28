@@ -43,8 +43,14 @@ ROLE_PROBES: dict[str, dict[str, str]] = {
     "reference": {"field": "缺数字", "need": "数字", "hint": "常量/数值与查法"},
     "instructional": {"field": "未落地前置", "need": "术语", "hint": "术语与该给在哪节"},
     "g18": {"field": "会困惑", "need": "ChN.M", "hint": "一句困惑"},
+    # w4-code-review：代码步三对抗角色（与文档六探针互斥）。
+    "code-correctness": {"field": "反例", "need": "ChN.M", "hint": "触发条件+后果+锚点"},
+    "test-audit": {"field": "变异", "need": "ChN.M", "hint": "该测试抓住的生产变异/实测演练"},
+    "design-subtraction": {"field": "删法", "need": "ChN.M", "hint": "具体替代方案"},
 }
 DEFAULT_ROLES = tuple(ROLE_PROBES)
+# w4-code-review：step6 的三对抗角色可沿用 step5 的同 aggregate 报告（代码未变）。
+CODE_ROLES = ("code-correctness", "test-audit", "design-subtraction")
 
 HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
@@ -114,6 +120,62 @@ def _parse_notes(notes: str) -> dict[str, str]:
     return out
 
 
+def _carried_evidence(doc_id: str, role: str, events: list[dict[str, str]],
+                      artifact: Path | None):
+    """step6 三对抗角色的沿用证据：返回 (report_path, plan_sha, plan_mtime, result_event)。
+
+    与 workflow-run.py carried_code_report 同判据（改动须两处同步）：
+      · 当前冻结产物带 aggregate_sha，且与 step5 plan 指向冻结产物的 aggregate 相等；
+      · step5 有该角色 completed-pass 派发，报告文件仍在且 sha 与登记一致；
+      · step6 尚无该角色 completed-pass 派发（已真派发即不存在「沿用」）。
+    """
+    import hashlib
+    if artifact is None or not artifact.is_file():
+        return None
+    try:
+        agg_now = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
+    except Exception:
+        return None
+    if not agg_now:
+        return None
+    if any(e.get("review_type") == "dispatch-result" and e.get("doc_id") == doc_id
+           and str(e.get("seq")) == "6" and e.get("reviewer") == role
+           and e.get("status") == "completed-pass" for e in events):
+        return None
+    plans5 = [e for e in events if e.get("review_type") == "dispatch-plan"
+              and e.get("reviewer") != "me-agent" and e.get("doc_id") == doc_id
+              and str(e.get("seq")) == "5"]
+    if not plans5:
+        return None
+    p5_path = Path(plans5[-1].get("report_path", ""))
+    if not p5_path.is_file():
+        return None
+    try:
+        p5 = json.loads(p5_path.read_text(encoding="utf-8"))
+        art5 = Path(str(p5.get("artifact", "")))
+        agg5 = str(json.loads(art5.read_text(encoding="utf-8")).get("aggregate_sha", "")) \
+            if art5.is_file() else ""
+    except Exception:
+        return None
+    if not agg5 or agg5 != agg_now:
+        return None
+    plan5_sha = str(plans5[-1].get("unit_ids", "") or "")
+    for e in events:
+        if (e.get("review_type") == "dispatch-result" and e.get("doc_id") == doc_id
+                and str(e.get("seq")) == "5" and e.get("reviewer") == role
+                and e.get("status") == "completed-pass"
+                and str(e.get("unit_ids", "") or "") == plan5_sha):
+            raw = str(e.get("report_path", "")).strip()
+            if not raw:
+                continue
+            rp = Path(raw)
+            if not rp.is_absolute():
+                rp = ROOT / rp
+            if rp.is_file() and e.get("unit_sha", "") == hashlib.sha256(rp.read_bytes()).hexdigest():
+                return rp, plan5_sha, p5_path.stat().st_mtime, e
+    return None
+
+
 def check(doc_id: str, step: int, reports: Path, db: Path,
           roles: list[str], artifact: Path | None = None,
           baseline: Path | None = None) -> list[str]:
@@ -156,17 +218,25 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
 
     for role in roles:
         report = reports / f"{role}.md"
+        ev: dict[str, str] | None = None
+        role_plan_sha, role_plan_mtime = plan_sha, plan_mtime
+        # w4-code-review：step6 三对抗角色沿用 step5 同 aggregate 报告（代码未变）。
+        if step == 6 and role in CODE_ROLES and not report.is_file():
+            carried = _carried_evidence(doc_id, role, events, artifact)
+            if carried is not None:
+                report, role_plan_sha, role_plan_mtime, ev = carried
         if not report.is_file():
             errs.append(f"[FAIL] 缺报告：{role}.md")
             continue
         text = report.read_text(encoding="utf-8", errors="replace")
 
         # (1) 派发结果事件绑定：plan_sha + report_sha 双绑定。
-        ev = results.get(role)
+        if ev is None:
+            ev = results.get(role)
         if ev is None:
             errs.append(f"[FAIL] 缺 dispatch-result 事件：{role}（未真派发）")
         else:
-            if ev.get("unit_ids") != plan_sha:
+            if ev.get("unit_ids") != role_plan_sha:
                 errs.append(f"[FAIL] {role} dispatch-result 的 plan_sha 与当前 plan 不符")
             import hashlib
             actual_sha = hashlib.sha256(report.read_bytes()).hexdigest()
@@ -174,8 +244,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                 errs.append(f"[FAIL] {role} dispatch-result 的 report_sha 与报告不符")
 
         # (2) 报告头必须回引派发标识（由 plan 生成，主 agent 不知道内容则写不出）。
-        if not re.search(rf"DISPATCH-ID\s*[:：]\s*{re.escape(plan_sha)}", text):
-            errs.append(f"[FAIL] {role}.md 缺 DISPATCH-ID: {plan_sha[:12]}...")
+        if not re.search(rf"DISPATCH-ID\s*[:：]\s*{re.escape(role_plan_sha)}", text):
+            errs.append(f"[FAIL] {role}.md 缺 DISPATCH-ID: {role_plan_sha[:12]}...")
 
         # W-R3：step14 接缝审查只查衔接、不逐行重审冻结章，套章级探针/节号发现会违反
         # 「SEAM-ONLY」并触碰冻结章（me-agent 裁决）。按 step 分流判据。
@@ -209,8 +279,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                 elif probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1)):
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
-        # (5) 时间序：plan < 报告 < result recorded_at。
-        if plan_mtime and report.stat().st_mtime < plan_mtime - 1:
+        # (5) 时间序：plan < 报告 < result recorded_at（沿用报告对齐其原 plan）。
+        if role_plan_mtime and report.stat().st_mtime < role_plan_mtime - 1:
             errs.append(f"[FAIL] {role}.md mtime 早于 plan（疑似先写报告后补派发）")
         if ev:
             ra = _parse_notes(ev.get("notes", "")).get("recorded_at", "")
@@ -360,7 +430,9 @@ def self_test() -> int:
                         "report_sha": "", "status": "planned", "seq": "14", "unit_sha": "",
                         "notes": ""})
         seam_topics = {"beginner-me": "术语定义", "g18": "困惑点", "editor": "冗余句",
-                       "navigator": "跳读路径", "reference": "缺数值", "instructional": "前置概念"}
+                       "navigator": "跳读路径", "reference": "缺数值", "instructional": "前置概念",
+                       "code-correctness": "前提", "test-audit": "主张",
+                       "design-subtraction": "抽象"}
         for i, role in enumerate(DEFAULT_ROLES):
             seam_body = ("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 + "\nSCOPE: SEAM-ONLY\n"
                          "DISPATCH-ID: " + psha14 + "\nHARD-REJECTIONS: 0\nVERDICT: PASS\n## 接缝\n"

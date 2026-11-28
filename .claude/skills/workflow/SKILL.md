@@ -57,8 +57,15 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   未批准 defer 拒绝冻结；`new_info_hit=yes/partial` 必须带可复核的
   `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，
   阻断下一步，只能 `--reopen --reason` 继续。
-- 第 6 步另注入 `code-excellence`，`--reports` 只收 `design-review`（`MUST-ITEMS: 8/8`、
-  `DESIGN-VERDICT: SOUND`），产物是 `freeze-code` 生成的 `code-freeze.json`。
+- 第 5 步（代码撰写）与第 6 步（代码+测试收敛）是代码审查步：产物都是 `freeze-code`
+  生成的 `code-freeze.json`（复用声明经 `--reuse-decl` 声明，带 reason+anchor）。
+  第 5 步派发三对抗角色（`code-correctness`/`test-audit`/`design-subtraction`，brief
+  在 `prompt/briefs/`）；第 6 步派发 `design-review`（`MUST-ITEMS: 8/8`、
+  `DESIGN-VERDICT: SOUND`）+ 三对抗角色——aggregate_sha 与 step5 一致时可沿用
+  step5 报告（账本可见），收敛期改了代码则必须重派。三角色报告写
+  `CODE-ACTION: new|reuse` 与各自探针（`反例:`/`变异:`/`删法:`）；复用步以复用
+  模式审「复用代码凭什么适配本篇契约」。cargo test/clippy 只是 hygiene 门，
+  不构成设计通过的证据。
 - 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
   「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
@@ -77,7 +84,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   `veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
-- **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/6/7/8/
+- **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/5/6/7/8/
   9/10/11/12/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
   子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，再逐个
   `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`

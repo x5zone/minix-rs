@@ -17,3 +17,9 @@ D-CH5	MUST	step10	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-CH5 
 D-CH6	MUST	step12	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-CH6 -->	cmd	python3 tools/ch6-repro-check.py {artifact} --strict	Ch6 命令
 D-SIX	MUST	step14	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-SIX -->	report	(?m)^SCOPE:\s*SEAM-ONLY$	六角色报告
 D-DP	MUST	publication	doc-review	prompt/review-rules/triggers/publication.md	<!-- must: D-DP -->	cmd	python3 tools/doc-publication-check.py --gate	DP-1..6
+CR-01	MUST	step5:code-correctness	code-review	prompt/briefs/code-correctness.md	<!-- must: CR-01 -->	report	(?m)^反例:\s*\S	反例探针（触发条件+后果+锚点）
+CR-02	MUST	step6:code-correctness	code-review	prompt/briefs/code-correctness.md	<!-- must: CR-02 -->	report	(?m)^反例:\s*\S	反例探针（step6 重派时同判据）
+TA-01	MUST	step5:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-01 -->	report	(?m)^变异:\s*\S	变异探针（抓住的生产变异/实测演练）
+TA-02	MUST	step6:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-02 -->	report	(?m)^变异:\s*\S	变异探针（step6 重派时同判据）
+DS-01	MUST	step5:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-01 -->	report	(?m)^删法:\s*\S	删法探针（具体替代方案）
+DS-02	MUST	step6:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-02 -->	report	(?m)^删法:\s*\S	删法探针（step6 重派时同判据）

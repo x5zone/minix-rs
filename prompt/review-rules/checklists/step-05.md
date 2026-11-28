@@ -11,3 +11,4 @@
 - [ ] S05-4 测试与实现同轮，不是事后补丁 | 结论： | 证据： | 位置：
 - [ ] S05-5 新增 pub 项/机制带五元组契约（`@semantic` / `@c-anchor` / `@owner` / `@failure` / `@test`）；不可失败点写明理由；无 unsafe 洁癖但 SAFETY 须指出不变量由谁建立 | 结论： | 证据： | 位置：
 - [ ] S05-6 正向质量棘轮 `python3 tools/code-quality-ratchet.py --check --doc-id <本篇 doc_id>` 通过：成本计数器只降、能力计数器只升；文件集由 doc_id 动态派生，不得写死篇名 | 结论： | 证据： | 位置：
+- [ ] S05-7 本步冻结 `freeze-code --step 5`（复用声明经 `--reuse-decl` 声明，带 reason+anchor）；三对抗报告（code-correctness/test-audit/design-subtraction）真派发齐备且绑定本步 aggregate_sha；复用步的报告以复用模式审「复用代码凭什么适配本篇契约」 | 结论： | 证据： | 位置：
