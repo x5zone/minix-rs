@@ -547,17 +547,24 @@ def cmd_check(db: Path) -> int:
             # D-06c（loop3 交叉评审）：代码产物不做「纯润色」豁免——
             # assertion-set 对 .rs 新增整函数无感，追加 backdoor 也能洗白。
             # 直接比 sha；文本产物才保留断言集合豁免。
+            # 作用域：漂移是该 (doc,step) 的运营状态（status 已显 [DRIFT]、
+            # 终态门按 doc 硬拦），在本全局 check 里降为 WARN——若计硬错，
+            # 一个篇的漂移会卡住所有其他篇的 complete（与 skip-audit 的
+            # 全局告警死锁同病）。
+            warn = (f"完成步 artifact 已变（须 re-open 重冻）：{doc_id} step {step}")
             if p.suffix in (".rs", ".c", ".h"):
-                errs.append(f"代码 artifact 已变（绕过 invalidate）：{doc_id} step {step}")
-                continue
-            # 纯润色使文件 sha 变化但断言集合不变：不算绕过 invalidate。
-            cur_asha = ""
-            r = subprocess.run(["python3", str(ROOT / "tools/assertion-set.py"),
-                                "--sha", str(p)], cwd=ROOT, capture_output=True, text=True)
-            if r.returncode == 0:
-                cur_asha = r.stdout.strip()
-            if not (asha and cur_asha == asha):
-                errs.append(f"完成步 artifact 已变（绕过 invalidate）：{doc_id} step {step}")
+                warn = (f"代码 artifact 已变（绕过 invalidate）：{doc_id} step {step}")
+            else:
+                cur_asha = ""
+                r = subprocess.run(["python3", str(ROOT / "tools/assertion-set.py"),
+                                    "--sha", str(p)], cwd=ROOT, capture_output=True,
+                                   text=True)
+                if r.returncode == 0:
+                    cur_asha = r.stdout.strip()
+                if asha and cur_asha == asha:
+                    warn = ""
+            if warn:
+                print(f"WARN {warn}", file=sys.stderr)
 
     bad_supersede = con.execute(
         "SELECT decision_id FROM decision WHERE status = 'superseded' AND "
