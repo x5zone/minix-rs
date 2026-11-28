@@ -950,8 +950,10 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                     ev = m.group(1)
                     # 接缝行本身是「类别|坐标|坐标|证据」：坐标在 group(2)/group(3)，
                     # 第 4 字段是自然语言描述，不要求 path:symbol。
-                    if len(ev.strip()) < 8 or not re.search(r"[A-Za-z][A-Za-z0-9_]*|\d", ev):
-                        errs.append(f"{role}.md 接缝发现证据不可复核：{ev[:40]}")
+                    # 坐标已在 SEAM_FINDING_RE 中校验；第4字段是自然语言描述，
+                    # 不要求必须含 ASCII/数字，只要求具体长度（模板句由 seam_ok 拦）。
+                    if len(ev.strip()) < 8:
+                        errs.append(f"{role}.md 接缝发现证据不可复核（过短）：{ev[:40]}")
                 if not SEAM_FINDING_RE.search(text):
                     errs.append(f"{role}.md 缺五类接缝发现行（类别 | ChN.M | ChM.K | 证据）")
 
@@ -3581,7 +3583,7 @@ def self_test() -> int:
                    f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
                    f"HARD-REJECTIONS: 1\nVERDICT: FAIL\n## 衔接\n"
                    f"SEAM-FINDINGS: 1\n"
-                   f"术语漂移 | Ch1.1 | Ch2.1 | 见正文中的相关讨论段落\n"
+                   f"术语漂移 | Ch1.1 | Ch2.1 | 未发现问题\n"
                    + "空话。\n" * 80)
         for role in ROLE6:
             (rep14 / f"{role}.md").write_text(badfind, encoding="utf-8")
