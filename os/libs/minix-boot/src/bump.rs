@@ -168,6 +168,9 @@ mod tests {
         assert!(!BumpRegion::resumed(0x1000_0000, 0x1000_1001, 0x1000_2000).is_consistent());
         assert!(!BumpRegion::new(0x1000_0000, 0x1000_3001).is_consistent());
         assert!(BumpRegion::new(0x1000_0000, 0x1000_3000).is_consistent());
+        // The uninitialized (0,0,0) state must fail: alloc() builds a region
+        // from atomics and must not hand out a page from an unset allocator.
+        assert!(!BumpRegion::new(0, 0).is_consistent());
     }
 
     #[test]
