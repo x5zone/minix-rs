@@ -12,7 +12,7 @@
 | 4 | completed-waived | 3 | 四门 rc=0 | 六视角×2 轮（plan 23b07 + c7096） | PROCEED | 30 SHOULD 发现逐条处置 |
 | 5 | in-progress(r2) | 3 | CE+pattern+clippy ratchet PASS | 三对抗×2轮（plan 117125 + d6cf5b） | 待 me | 对齐修复真提交 35ebfc592 |
 | 5 | completed-waived | 3 | CE+clippy PASS | 三对抗×3轮 plan 117125/d6cf5b/52ef90 | PROCEED | commit 8f034feae |
-| 6 | in-progress(r2) | 2 | CE+clippy PASS | design-review+三对抗 r2 plan 07da28d3 | 待 me | commit 029451d86 |
+| 6 | completed-waived | 2 | CE+clippy PASS | design-review+三对抗 r2 plan 07da28d3 | PROCEED | commit 029451d86 |
 
 ### step4 发现处置（夜六铁律实证）
 - 第 1 轮六视角（plan 23b07）发现 23 条，其中 instructional-1 发现 step3 大纲不变量与正文
