@@ -41,3 +41,31 @@
 ## 五、阶段 A 修复记录
 
 （待本篇 14 步收敛后以本文件为输入执行）
+
+---
+
+## 六、HY4 第 6 夜（2026-12-02）：legacy-frozen 步重跑为完成态
+
+D01 14/14 已转 DONE（`next=DONE`），顺序门放行 D02。本篇 step1/2/5/13 原为 legacy-frozen，
+按同一合法路径重跑；复用 D01 阶段 A 已修的 C2/C3/C5/C6，避免重复踩坑。
+
+### step1/2
+- step1 首轮：`new-info-evidence` 指向不存在的 `reverify-evidence.md`（rc=1）——
+  D02 运行目录只有 `newinfo.md`。新建 `night-rerun-evidence.md`（含 FINDING: 本轮 ID）后 FROZEN。
+- step2：因 step1 未完成被顺序门拒一次（rc=2），属正常顺序；step1 FROZEN 后重跑通过 → FROZEN。
+- 证据：`scope-check` / `anchor-zero-check` / scope↔fact 对账均 rc=0。
+- 缺陷 C7（新）：不同篇运行目录的文件名不一致（`reverify-evidence.md` vs `newinfo.md`），
+  主对话凭 D01 经验猜路径会失败。阶段 A 候选：dispatch-plan/start 输出本轮建议证据路径。
+
+### step5（进行中）
+- `freeze-code --step 5` 两条 reuse 声明（anchor=D-001）；`dispatch-plan` plan_sha=73f6d4002419…，
+  required_headers 已由 C3 修复自动写入 plan.json。三对抗角色真派发中。
+- gap（承接 D01）：D-001 在正式文档不存在（仅评审用例），me r1 已判属可裁契约偏离。
+
+### step13（进行中）
+- `dispatch-plan` plan_sha=0abc938510e5…；mapping-auditor 真派发中。
+
+### 阶段 A（本夜输入 = 本节）
+- C7（P2/G3）：证据文件名跨篇不一致导致 start/complete 重试；修法方向：start 打印本轮
+  建议 evidence 路径（若存在则列出，否则提示新建），不放松门。
+- 其余 C1–C6 由 D01 阶段 A 修复覆盖，本篇直接受益，未重复出现。

@@ -1545,6 +1545,13 @@ def cmd_start(args) -> int:
     elif args.reopen and cp.read_text(encoding="utf-8") == template.read_text(encoding="utf-8"):
         # 只有仍是空白模板时才重写；已填的「结论/证据/位置」在重开时保留。
         cp.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    # C7（轨迹 02-higher-half-kernel §六 step1）：各篇运行目录的证据文件名不一致
+    # （D01 用 reverify-evidence.md，D02 只有 newinfo.md），主对话凭上一篇经验
+    # 猜路径会 complete 失败。把本轮真实存在的候选路径打印出来——只提示，不放松门。
+    _ev = sorted(rd.glob("*evidence*.md")) + sorted(rd.glob("newinfo*.md"))
+    if _ev:
+        print(f"  evidence: 本轮建议 --new-info-evidence "
+              f"{_ev[0].relative_to(ROOT) if _ev[0].is_absolute() else _ev[0]}")
     # 重开：下游 stale
     if args.reopen:
         inv = affected(db, None, doc_id, step)
