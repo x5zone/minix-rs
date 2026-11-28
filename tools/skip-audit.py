@@ -53,6 +53,14 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+# X 口径分类（模块级，audit 与 main 共用）：
+#   INFORMATIONAL_CATS = legacy 历史事件 + 运营信息（显示 [INFO]，永不阻断）；
+#   其余（me_override_open_p0/dispatch_without_report_binding/deferred_unapproved/
+#   me_report_tampered）= 结构性硬错（计入 total_alarms，阻断 eligibility/publish）。
+INFORMATIONAL_CATS = ("skip_gates", "dispatch_tokens_zero", "doc_sha_drift",
+                      "legacy_no_ratify", "delegated_ratio", "rushed_freeze")
+
+
 def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
     """返回各项计数与明细。每一项都是「非零即异常」。"""
     ev = _rows(db / "review_event.csv")
@@ -132,16 +140,17 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
             tampered.append({"report": raw, "why": "rewritten"})
 
     out = {
-        "skip_gates": {"count": len(skips),
+        "skip_gates": {"count": len(skips),  # legacy 历史事件（X 下信息段）
                        "detail": [e.get("review_id", "") for e in skips[:20]]},
         "me_override_open_p0": {"count": len(override_open),
                                 "detail": [f.get("finding_id") for f in override_open[:20]]},
         "dispatch_without_report_binding": {"count": len(disp_noreport),
                                            "detail": [e.get("review_id", "") for e in disp_noreport[:20]]},
-        "dispatch_tokens_zero": {"count": len(disp_notoken),
+        "dispatch_tokens_zero": {"count": len(disp_notoken),  # legacy 历史事件
                                  "detail": [e.get("review_id", "") for e in disp_notoken[:20]]},
         "doc_sha_drift": {"count": len(drift), "detail": drift[:20]},
-        "frozen_without_ratify": {
+        # X 口径：无追认义务——ratify 覆盖缺失降为历史信息（作者看不看是自由）。
+        "legacy_no_ratify": {
             "count": len(missing_ratify),
             "detail": [f"{m['doc_id']} step {m['step']} ({m['status']})"
                        for m in missing_ratify[:20]]},
@@ -188,10 +197,15 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
     # loop3 交叉评审 M-07：代签是合法无人值守路径、rushed 是事后统计——
     # 两者是 advisory（作者早上看），计入 total_alarms 会让 rc=1 永久化、
     # 作者亲签也消不了警，反而训练「对报警脱敏」。
-    advisory = ("delegated_ratio", "rushed_freeze")
+    # X 口径：total_alarms 只算结构性硬错；legacy 历史（skip_gates/tokens_zero）
+    # 与运营信息（drift/ratify 缺失/delegated/rushed）降为 informational——
+    # 它们不该阻塞 author-read/publish（裁决 ⑧⑨：作者不被逼迫，出版看证据链）。
     out["total_alarms"] = sum(v["count"] for k, v in out.items()
                               if not k.startswith("_") and isinstance(v, dict)
-                              and k not in advisory)
+                              and k not in INFORMATIONAL_CATS)
+    out["_informational"] = {k: v["count"] for k, v in out.items()
+                             if not k.startswith("_") and isinstance(v, dict)
+                             and k in INFORMATIONAL_CATS}
     return out
 
 
@@ -312,7 +326,11 @@ def main() -> int:
         for k, v in res.items():
             if k.startswith("_") or not isinstance(v, dict):
                 continue
-            mark = "OK  " if v.get("count", 0) == 0 else "ALARM"
+            # X 口径：informational/legacy 段显示 [INFO]（不训练告警脱敏，
+            # 也不把历史欠账伪装成「必须现在处理」）。
+            is_info = k in INFORMATIONAL_CATS
+            mark = ("OK  " if v.get("count", 0) == 0 else
+                    "INFO " if is_info else "ALARM")
             print(f"[{mark}] {k}: {v.get('count', 0)}")
             if v.get("count") and v.get("detail"):
                 for d in v["detail"][:5]:

@@ -264,6 +264,10 @@ def run(docs: list[Path], baseline: Path, gate: bool = False,
         else:
             print(f"doc-publication-check: {len(new_hits)} 处**新增**违规（基线内 {known_count} 处）")
         return 1
+    if not require_author_read:
+        n_pass = sum(1 for d in docs if author_read_pass(d, db))
+        print(f"[INFO] author-read PASS：{n_pass}/{len(docs)}（X 口径：作者阅读可选，"
+              "不阻断出版；--require-author-read 显式要求时才强制）")
     if require_author_read:
         missing = [d for d in docs if not author_read_pass(d, db)]
         if missing:
@@ -514,7 +518,9 @@ def main() -> int:
     if args.self_test:
         return self_test()
     docs = [Path(f) for f in args.files] if args.files else iter_formal_docs()
-    require_read = bool(args.require_author_read or args.gate)
+    # X 口径（裁决 ⑧⑨）：出版门槛 = 证据链（verified receipts + open=0 + 机械门），
+    # author-read 是作者的可选阅读（--require-author-read 显式要求时才强制）。
+    require_read = bool(args.require_author_read)
     return run(docs, Path(args.baseline), gate=args.gate,
                require_author_read=require_read, db=args.db)
 

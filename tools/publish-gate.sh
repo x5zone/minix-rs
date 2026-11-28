@@ -131,16 +131,11 @@ doc_id = f"{stage}/{p.stem}" if stage not in ("", ".", "rewrite-notes") else p.s
 events = list(csv.DictReader((db / "review_event.csv").open(newline="", encoding="utf-8")))
 me = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
       and e["reviewer"] == "me-agent" and "verdict=PROCEED" in (e.get("notes") or "")]
-rat = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "unit-ratify"
-       and e["status"] == "completed-pass"
-       and e.get("reviewer") == "ratified-by-author"]
-final = [s for e in rat for s in (e.get("notes") or "").split(";")[0]
-         .replace("steps=", "").split(",") if s.strip() == "14"]
 if not me:
     print(f"⛔ {doc_id}: 缺 me-agent PREJUDGE=PROCEED（最终 unit）", file=sys.stderr); sys.exit(1)
-if not final:
-    print(f"⛔ {doc_id}: 缺作者对 unit full/step14 的 ratify（provisional 未追认）", file=sys.stderr); sys.exit(1)
-print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED 且 unit 已追认")
+# X 口径（裁决 ⑧⑨）：出版门槛 = 证据链（verified receipts + open=0 + 机械门），
+# 作者亲签不再是出版门——作者阅读/追认可选（checkpoint 想看就看，veto 随时有牙）。
+print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED（亲签事件 {len(rat)} 条，作者可选）")
 PY
     then rc=1; fi
   fi

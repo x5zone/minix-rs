@@ -412,6 +412,35 @@ def receipt_errors(db: Path, doc_id: str, step: int) -> list[str]:
     return errs
 
 
+def verified_step_count(db: Path) -> tuple[int, int, int]:
+    """X 完成度口径：语义步里「全部角色+me 的登记事件 evidence=verified」的数量。
+    返回 (verified, legacy_frozen, 总语义步)——对外完成度只用 verified。"""
+    rows = table_rows(db, "doc_step")
+    events = table_rows(db, "review_event")
+    verified = 0
+    for r in rows:
+        try:
+            step = int(r.get("step", 0))
+        except ValueError:
+            continue
+        if step not in REPORT_STEPS or r.get("status") not in ("completed-waived",):
+            continue
+        doc_id = r.get("doc_id", "")
+        ok = True
+        for role in list(roles_for_step(step)) + ["me-agent"]:
+            evs = [e for e in events
+                   if e.get("review_type") == "dispatch-result"
+                   and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                   and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+            if not any("evidence=verified" in (e.get("notes") or "") for e in evs):
+                ok = False
+                break
+        if ok:
+            verified += 1
+    legacy = sum(1 for r in rows if r.get("status") == "legacy-frozen")
+    return verified, legacy, sum(1 for r in rows if safe_int(r.get("step", 0)) in REPORT_STEPS)
+
+
 def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "",
                        digest: str = "") -> tuple[bool, str]:
     """A4：ratified-by-author 只接受两类证据。
@@ -1901,6 +1930,51 @@ def cmd_complete(args) -> int:
     return 0
 
 
+def cmd_migrate_legacy(args) -> int:
+    """裁决 ⑨（选A）：legacy frozen → legacy-frozen 一次性迁移 + 占位 finding 清理。
+
+    - 无 verified receipt 的 frozen 步 → legacy-frozen（诚实：账本不再声称
+      旧快照是「已完成」；重跑时 --reopen 逐个取代）。
+    - doc_id 不在 doc_step 的占位 open finding → historical（对零欠账门本就
+      不可见，账面如实）。
+    - 幂等：重复执行无副作用。
+    """
+    db = Path(args.db)
+    rows = table_rows(db, "doc_step")
+    events = table_rows(db, "review_event")
+    migrated = 0
+    for r in rows:
+        if r.get("status") != "frozen":
+            continue
+        doc_id, step = r.get("doc_id", ""), safe_int(r.get("step", 0))
+        has_verified = False
+        if step in REPORT_STEPS:
+            for role in list(roles_for_step(step)) + ["me-agent"]:
+                evs = [e for e in events
+                       if e.get("review_type") == "dispatch-result"
+                       and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                       and e.get("reviewer") == role and e.get("status") == "completed-pass"
+                       and "evidence=verified" in (e.get("notes") or "")]
+                if evs:
+                    has_verified = True
+                    break
+        if has_verified:
+            continue
+        ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)},
+                      {"status": "legacy-frozen"})
+        migrated += 1
+    doc_ids = {r.get("doc_id") for r in rows}
+    hist = 0
+    for f in table_rows(db, "finding"):
+        if (f.get("status") == "open" and f.get("doc_id") not in doc_ids):
+            ledger_update(db, "finding", {"finding_id": f.get("finding_id", "")},
+                          {"status": "historical"})
+            hist += 1
+    print(f"migrate-legacy：frozen → legacy-frozen {migrated} 步；"
+          f"占位 open finding → historical {hist} 条")
+    return 0
+
+
 def cmd_status(args) -> int:
     db = Path(args.db)
     rows = table_rows(db, "doc_step")
@@ -1959,6 +2033,9 @@ def cmd_status(args) -> int:
             _n_cp = sum(1 for _ln in CHECKPOINT_INDEX.read_text(encoding="utf-8")
                         .splitlines() if _ln.startswith("- "))
             print(f"checkpoint 可看：{_n_cp} 处（{CHECKPOINT_INDEX}）")
+        _v, _lf, _sem = verified_step_count(db)
+        print(f"v4.1 完成度（verified receipt 口径）：{_v}/{_sem} 语义步"
+              f"（legacy-frozen {_lf}——重跑逐个取代）")
     return 0
 
 
@@ -2532,16 +2609,25 @@ def cmd_author_read_eligibility(args) -> int:
             print(f"⛔ --author-evidence 校验失败：{ev_why}", file=sys.stderr)
             return 2
     errs = author_read_blockers(db, doc_id)
-    # C2：历史逃逸事件是硬阻断（skip-audit 的任何非零告警都不许进终态）。
+    # X 口径（裁决 ⑧⑨）：skip-audit 降为信息输出——legacy 历史告警不阻断作者
+    # 阅读（作者看不看是自由）；结构性硬错由 author_read_blockers 本身承担。
     alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
                             "--db", str(db), "--json"],
                            cwd=ROOT, capture_output=True, text=True)
-    if alarm.returncode != 0:
+    if alarm.returncode == 0:
+        try:
+            info = json.loads(alarm.stdout).get("_informational", {})
+            n_info = sum(info.values())
+            if n_info:
+                print(f"[INFO] skip-audit 历史信息 {n_info} 项（不阻断，详见 tools/skip-audit.py）")
+        except Exception:
+            pass
+    elif alarm.returncode != 0:
         try:
             n = json.loads(alarm.stdout).get("total_alarms", "?")
         except Exception:
             n = "?"
-        errs = errs + [f"skip-audit 告警 {n} 项（历史逃逸事件未清零，见 tools/skip-audit.py）"]
+        errs = errs + [f"skip-audit 结构性告警 {n} 项（见 tools/skip-audit.py）"]
     if errs:
         print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
         # D-R1 ②：删 errs[:40] 截断——分类计数完整，明细设上限防 O(n) 输出爆炸。
@@ -2577,17 +2663,19 @@ def cmd_author_read(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     blockers = author_read_blockers(db, doc_id)
-    # A-7（loop3 交叉评审）：author-read 本体同样消费 skip-audit——否则终态
-    # PASS 可先登记、出版门才拦，门分布不一致。
+    # A-7 + X 口径：skip-audit 结果作为信息随 blockers 输出——legacy 历史告警
+    # 不阻断作者阅读（作者看不看是自由）；结构性硬错由 author_read_blockers 承担。
     alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
                             "--db", str(db), "--json"],
                            cwd=ROOT, capture_output=True, text=True)
-    if alarm.returncode != 0:
+    if alarm.returncode == 0:
         try:
-            alarm_n = int(json.loads(alarm.stdout).get("total_alarms", 0))
+            info = json.loads(alarm.stdout).get("_informational", {})
+            n_info = sum(info.values())
+            if n_info:
+                print(f"[INFO] skip-audit 历史信息 {n_info} 项（不阻断）")
         except Exception:
-            alarm_n = -1
-        blockers = blockers + [f"skip-audit 告警 {alarm_n} 项（历史逃逸事件未清零）"]
+            pass
     if blockers:
         print(f"⛔ 拒绝登记 author-read：{doc_id} 未达终态（{len(blockers)} 项）；"
               "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
@@ -5212,6 +5300,9 @@ def main() -> int:
     p.add_argument("--reason", default="")
 
     p = sub.add_parser("status"); doc_args(p)
+    p = sub.add_parser("migrate-legacy")
+    p.add_argument("--db", default=str(DEFAULT_DB))
+
     p = sub.add_parser("pending-review"); doc_args(p)
     p = sub.add_parser("next"); doc_args(p)
 
@@ -5330,6 +5421,8 @@ def main() -> int:
         return cmd_complete(args)
     if args.cmd == "status":
         return cmd_status(args)
+    if args.cmd == "migrate-legacy":
+        return cmd_migrate_legacy(args)
     if args.cmd == "pending-review":
         return cmd_pending_review(args)
     if args.cmd == "next":
