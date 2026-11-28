@@ -945,8 +945,13 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                         errs.append(f"{role}.md SEAM-JUSTIFICATION 缺具体锚点或术语引用")
             else:
                 for m in SEAM_FINDING_RE.finditer(text):
-                    if not evidence_ok(m.group(1)):
-                        errs.append(f"{role}.md 接缝发现证据不可复核：{m.group(1)[:40]}")
+                    # 接缝证据是章/节坐标（SEAM-ONLY），不是代码符号；
+                    # 原判据只认 path:symbol，把合法接缝发现误判为不可复核。
+                    ev = m.group(1)
+                    # 接缝行本身是「类别|坐标|坐标|证据」：坐标在 group(2)/group(3)，
+                    # 第 4 字段是自然语言描述，不要求 path:symbol。
+                    if len(ev.strip()) < 8 or not re.search(r"[A-Za-z][A-Za-z0-9_]*|\d", ev):
+                        errs.append(f"{role}.md 接缝发现证据不可复核：{ev[:40]}")
                 if not SEAM_FINDING_RE.search(text):
                     errs.append(f"{role}.md 缺五类接缝发现行（类别 | ChN.M | ChM.K | 证据）")
 
