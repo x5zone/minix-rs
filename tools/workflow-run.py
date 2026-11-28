@@ -4997,9 +4997,11 @@ def self_test() -> int:
         con_rt = _sq3.connect(str(_rt_db))
         con_rt.execute("CREATE TABLE turn_usage (session_id TEXT, turn_id TEXT, "
                        "input_tokens INTEGER, output_tokens INTEGER, started_at INTEGER)")
-        con_rt.execute("INSERT INTO turn_usage VALUES ('sess_subagent_fixture_1', "
-                       "'t1', 100, 20, ?)",
-                       (int(datetime.now(timezone.utc).timestamp() * 1000),))
+        for _i in (1, 2, 3):
+            con_rt.execute(
+                "INSERT INTO turn_usage VALUES (?, ?, 100, 20, ?)",
+                (f"sess_subagent_fixture_{_i}", f"t{_i}",
+                 int(datetime.now(timezone.utc).timestamp() * 1000)))
         con_rt.commit()
         con_rt.close()
         _RECEIPT_DB_OVERRIDE = _rt_db
@@ -5052,7 +5054,8 @@ def self_test() -> int:
                                        role=_role, report=str(_rp2),
                                        task_id=f"trio2-{_role}", transcript=str(_tf),
                                        tokens_in="100", tokens_out="20",
-                                       session_id="sess_subagent_fixture_1")) != 0:
+                                       session_id=f"sess_subagent_fixture_"
+                                                  f"{1 + ROLE_CODE.index(_role)}")) != 0:
                 print(f"SELF-TEST FAIL: step5 verified dispatch-result {_role}")
                 return 1
         # me 预审走 cmd_me_case/cmd_me_result（receipt 与三对抗同规格）。
