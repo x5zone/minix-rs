@@ -23,6 +23,10 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 - 状态机里的 bool/String/哨兵值残留（异质心智模型残留）：给 enum 化替代。
 - [ARCH] 三处一致：与 C 语义的偏离是否在文档/设计/代码三处都有 `[ARCH: ...]`
   且口径一致；只在代码里标的，判 FAIL。
+- 设计意图轴（v3 双轴承接）：本轮 diff 是否偏离设计契约/decision 表的对应决策；
+  **Rewrite 底线 = 外部行为保持**——任何可观察行为变化没有 `[ARCH]` 标注，
+  直接 FAIL（这不是风格问题，是 Rewrite/Refactor/Architectural Evolution
+  三档分类被绕过）。
 - 教学概念账：本篇为读者引入的新概念清单——每项是否必要；能用既有概念
   表达却引入新词的，给替代写法。
 - 减法棘轮对账：`## SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数量；
