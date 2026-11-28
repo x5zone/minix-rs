@@ -43,16 +43,16 @@ python3 tools/workflow-run.py finding --doc ... --step N --id <finding_id> \
 # ——me-result 机械校验，缺一拒绝登记。ESCALATE 的边界只认 me.md「我不允许代裁的范围」一节
 # （me-case 会把该节逐字注入案件卷）；被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
 # 或按该节改判 PROCEED/BLOCK。
-# 二选一：--author-evidence <gpg:…|session:…>（作者亲签）或 --delegated（代签）
+# 二选一：--author-evidence <session:…>（作者亲签）或 --delegated（代签）
 python3 tools/workflow-run.py ratify --doc ... --unit <unit> \
-    [--author-evidence <gpg:<commit>|session:<message-id>> | --delegated] \
+    [--author-evidence <session:<message-id>> | --delegated] \
     [--override-block --reason <理由>]
 # 亲签/代签都落 completed-waived；亲签额外记 ratified-by-author 事件
 # （作者签过以事件为准：亲签步骤从追认队列出队、skip-audit 消警）。
 # --override-block 只能走亲签通道（BLOCK/ESCALATE 不得代签放行）。
 # author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
 python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
-    --result pass|veto|not-read --author-evidence <gpg:<commit>|session:<message-id>> \
+    --result pass|veto|not-read --author-evidence <session:<message-id>> \
     --note <读者记录文件>
 ```
 
@@ -76,9 +76,8 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
   「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
   `ratify --delegated`（落 `delegated-by-me-agent`，进 `tmp/delegated-review/`
-  追认队列）；作者亲签用 `ratify --author-evidence <gpg:<commit>|session:<message-id>>`
-  （账本记 `ratified-by-author` 事件；`gpg:` 走 `git verify-commit`，
-  `session:` 须命中本地会话库的真实用户消息，查无即拒 fail-closed）。
+  追认队列）；作者亲签用 `ratify --author-evidence <session:<message-id>>`
+  （账本记 `ratified-by-author` 事件；`session:` 须命中本地会话库真实用户消息且正文含本次操作摘要串，查无即拒 fail-closed）。
   两者都保留全部机械门，只改变「谁验收」。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
@@ -92,7 +91,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
 - **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/5/6/7/8/
-  9/10/11/12/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
+  9/10/11/12/13/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
   子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，再逐个
   `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
   校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
