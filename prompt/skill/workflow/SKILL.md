@@ -26,13 +26,17 @@ python3 tools/workflow-run.py invalidate --code-path <path>
 python3 tools/workflow-run.py dispatch-plan --doc ... --step N --out <dir> [--artifact <path>]
 python3 tools/workflow-run.py dispatch-result --plan <dir>/plan.json --role <role> \
     --report <dir>/reports/<role>.md --task-id <harness-task-id> \
+    --session-id <subagent 的运行时 session id> \
     --transcript <harness 落盘的会话记录>
 # dispatch-result 的 --transcript 必填：须含 PLAN-SHA 与 TOKENS-IN/OUT，缺则登记无效。
+# 裁决 ②A：--session-id 必填于语义步——工具反查运行时库（真实 token/时间窗），
+# 通过 → evidence=verified；语义步 complete 只认 verified（缺 session-id 上限 weak）。
 # 顺序：me-case 生成案件卷与 me-plan → me-agent 冷启动写 me-NN.md（含 PREJUDGE + 逐项决策）
 #       → me-result 登记：
 python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports <dir>] [--artifact <path>]
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
     --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> \
+    --session-id <me-agent 的运行时 session id> \
     --transcript <me-agent 会话记录>
 # 登记/关闭/降级 finding：关闭与降级须「署名 + 实质证据」两个半边——
 # 证据 ≥20 字符的复核依据（复跑命令/锚点/实测输出），「已修复/没问题」类

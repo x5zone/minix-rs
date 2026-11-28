@@ -69,7 +69,7 @@ OUTLINE_STEPS = {3, 7, 9, 11}
 # step 4/8/10/12/13 只审对应章；14 才审全文。
 STEP_CHAPTERS = {4: (1, 2), 8: (3, 4), 10: (5,), 12: (6,), 13: (7,)}
 SLICE_TOOL = ROOT / "tools/extract-chapter-slice.py"
-REPORT_STEPS = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}
+REPORT_STEPS = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
 CODE_STEPS = {5, 6}
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
 ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
@@ -2022,11 +2022,11 @@ def cmd_status(args) -> int:
         # w4-ev2：完成语义按事件口径显示——「作者签过」数 unit-ratify.reviewer=
         # ratified-by-author 的事件覆盖，不再维护 verified 状态。
         n_wai = sum(1 for r in rows if r.get("status") == "completed-waived")
-        n_old = sum(1 for r in rows if r.get("status") == "frozen")
+        n_old = sum(1 for r in rows if r.get("status") in ("frozen", "legacy-frozen"))
         n_prov = sum(1 for r in rows if r.get("status") == "provisional-frozen")
         n_signed = sum(1 for e in d_ev if e.get("review_type") == "unit-ratify"
                        and e.get("reviewer") == "ratified-by-author")
-        print(f"完成语义：waived={n_wai} legacy-frozen={n_old} "
+        print(f"完成语义：waived={n_wai} legacy={n_old} "
               f"provisional={n_prov} author-signed-events={n_signed}"
               + ("（亲签以事件为准）" if n_wai else ""))
         if CHECKPOINT_INDEX.is_file():
@@ -2064,7 +2064,8 @@ def cmd_pending_review(args) -> int:
         print("PENDING-REVIEW: 无（没有 provisional-frozen / completed-waived 的步骤）")
         return 0
     pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
-    print(f"PENDING-REVIEW: {len(pend)} 个步骤待作者追认")
+    print(f"PENDING-REVIEW: {len(pend)} 步代签放行记录（可查阅/可推翻/可无视；"
+          "作者阅读自由——checkpoint 想看就看）")
     print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} {'代码':7s} 产物")
     by_unit: dict[tuple[str, str], list[dict]] = {}
     n_reuse = 0
@@ -2100,7 +2101,7 @@ def cmd_pending_review(args) -> int:
             f"{r['step']}:{r.get('sha', '')}" for r in sorted(rs, key=lambda x: x["step"]))
         if all(str(x.get("status")) == "completed-waived" for x in rs):
             # F1-E：waived 只能由作者亲签升级，不能再用 --delegated。
-            print(f"  {doc_id} unit {unit}（step {steps}）【已代签，待作者追认】")
+            print(f"  {doc_id} unit {unit}（step {steps}）【代签放行记录——作者可查阅/可推翻】")
             print(f"    作者确认后：workflow-run ratify --doc {doc_id} --stage "
                   f"{doc_id.split('/')[0]} --unit {unit} "
                   f"--author-evidence 'session:<msg-id>'（须含本次操作摘要串）")
@@ -3510,7 +3511,7 @@ def cmd_ratify(args) -> int:
     """按 unit 批量追认：provisional-frozen → completed-waived。
 
     A2/A4：两条互斥通道，账本上可区分——
-      · 作者亲签：须 --author-evidence（gpg 签名 commit 或会话确认引用），记 ratified-by-author（best-effort）；
+      · 作者亲签：须 --author-evidence（session:<msg-id>，正文含本次操作摘要串），记 ratified-by-author；
       · 代签（作者明确授权的刚需）：无需证据，记 delegated-by-me-agent，
         并强制进入追认队列（delegated-review/<doc>-<unit>.md）供作者早上逐条处理。
     「代签」与「亲签」在账本用不同 reviewer 值，绝不写成同一个 author=xzhao。
