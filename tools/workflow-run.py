@@ -952,6 +952,30 @@ def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120,
     return errs
 
 
+def rerun_has_fresh_gate_evidence(args, db: Path, doc_id: str, step: int) -> bool:
+    """C1（轨迹 D01 §七 / D02 §六 / D03 §五，出现 6 次）：重跑已收敛的步骤时，
+    本轮重新真跑过的机械门（evidence-log 中 finished_at >= 本轮 started 且 exit=0）
+    本身就是可复核的新信息——v4.1 重新验收是新结论。原先只认「新增 finding/ref/
+    decision」或「派发证据+closed finding」，非语义步没有派发，逼主对话手工补一条
+    装饰性 closed finding 才能过门，既费轮次又诱发造假动机。这里把真门重跑计入。"""
+    row = row_for(table_rows(db, "doc_step"), doc_id, step)
+    started = ""
+    if row:
+        sm = re.search(r"started\s+([\dT:+\-]+)", str(row.get("notes", "")))
+        started = sm.group(1) if sm else ""
+    if not started:
+        return False
+    log = run_dir(args, doc_id, step) / "evidence-log.json"
+    if not log.is_file():
+        return False
+    try:
+        recs = json.loads(log.read_text(encoding="utf-8")).get("records", [])
+    except Exception:
+        return False
+    return any(str(r.get("finished_at", "")) >= started and int(r.get("exit", 1)) == 0
+               for r in recs)
+
+
 def check_required_evidence(step: int, evidences: list[str],
                             artifact: Path | None = None) -> list[str]:
     """checklist 证据必须覆盖本步 Gate 命令，且命令指向当前产物。"""
@@ -1830,9 +1854,11 @@ def cmd_complete(args) -> int:
             if cf <= bf and cr <= br and cd <= bd:
                 # D-R2 重跑死循环修复：真派发证据（绑当前 sha 的 dispatch/me 事件）
                 # + finding closed 处置留痕，也算本轮新增，但不放松零欠账门。
-                if not rerun_has_dispatch_evidence(db, doc_id, step):
+                if not (rerun_has_dispatch_evidence(db, doc_id, step)
+                        or rerun_has_fresh_gate_evidence(args, db, doc_id, step)):
                     print("⛔ 本轮没有新增 finding/doc_code_ref/decision，"
-                          "也无真派发证据+处置留痕；hit=yes/partial 不成立", file=sys.stderr)
+                          "也无真派发证据/本轮真跑的门输出；hit=yes/partial 不成立",
+                          file=sys.stderr)
                     return 1
     if args.new_info_hit == "no":
         print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
@@ -3249,8 +3275,9 @@ def cmd_me_case(args) -> int:
     # 允许在 start 之前生成，subagent 真做完、me-result 也成功登记，直到
     # ratify 才静默失败「缺 me 预审记录」，白跑一整轮。把检查前移到案件卷入口。
     _cur = row_for(table_rows(db, "doc_step"), doc_id, step)
-    if not getattr(args, GATE_STUB_ATTR, False) and (not _cur or _cur.get("status") != "in-progress"):
-        print(f"⛔ {doc_id} step {step} 未处于 in-progress；先 `start` 再 me-case"
+    _ok_status = ("in-progress", "frozen")  # frozen = 作者要求的 uniform-waived 再验收
+    if not getattr(args, GATE_STUB_ATTR, False) and (not _cur or _cur.get("status") not in _ok_status):
+        print(f"⛔ {doc_id} step {step} 状态须 in-progress/frozen 才能 me-case"
               "（me 判决须晚于本轮 started，否则 ratify 会拒绝）", file=sys.stderr)
         return 2
     out = Path(args.out) if getattr(args, "out", "") else run_dir(args, doc_id, step)
@@ -3751,14 +3778,17 @@ def cmd_ratify(args) -> int:
               file=sys.stderr)
         return 2
     rows = table_rows(db, "doc_step")
+    # C12：作者要求 14 步全为 completed-waived。非语义步（1/2）原先 complete 直接
+    # 落 frozen、ratify 不认，导致它们永远到不了 waived。这里让 ratify 也接受
+    # frozen（须同样有绑定当前 sha 的 me 预审），统一走代签通道。
     hits = [r for r in rows if r.get("doc_id") == doc_id and r.get("unit") == unit
-            and r.get("status") in ("provisional-frozen", "completed-waived")]
+            and r.get("status") in ("provisional-frozen", "completed-waived", "frozen")]
     if not hits:
-        print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen / completed-waived 步骤",
+        print(f"⛔ {doc_id} unit {unit} 无 provisional-frozen / frozen / completed-waived 步骤",
               file=sys.stderr)
         return 2
     waived = [r for r in hits if r.get("status") == "completed-waived"]
-    fresh = [r for r in hits if r.get("status") == "provisional-frozen"]
+    fresh = [r for r in hits if r.get("status") in ("provisional-frozen", "frozen")]
     # 同一 unit 可有多步：已 waived 的步骤保持原状，新 provisional 的步骤
     # 仍应能继续 delegated ratify。旧实现见 waived 就整批拒绝，导致
     # 同 unit 的第二步（如 D01 ch12 的 step4）永远无法完成。
