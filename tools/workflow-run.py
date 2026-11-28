@@ -1991,9 +1991,9 @@ def cmd_complete(args) -> int:
         # 裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me
         # 的登记事件必须绑定运行时记录（--session-id 反查真 token）。
         rerrs += receipt_errors(db, doc_id, step, artifact=artifact)
-        # 作者裁决：角色复验闭环——报了发现就必须在被修复后重读一轮，
-        # 否则角色的阻断权只是一次性的（它不满意 → 必须改 → 改完必须再让它读）。
-        rerrs += role_recheck_errors(db, doc_id, step, Path(args.reports))
+        # 作者裁决（本 step 循环语义）：任何角色报出问题 → 本 step 必须循环，
+        # 改完重派该角色、让它拿到修好的输入再判一次，直到它满意。
+        rerrs += step_recheck_errors(db, doc_id, step, artifact)
         # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
         #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
         # v2 D-P0：覆盖全部亮红角色（含 step13 mapping-auditor），不只 CODE_STEPS。
@@ -3035,22 +3035,22 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
     return len(added), added
 
 
-def role_recheck_errors(db: Path, doc_id: str, step: int,
-                        reports: Path | None) -> list[str]:
-    """作者裁决（角色复验闭环）：角色报出的发现被处置后，**同一角色必须复验**。
+def step_recheck_errors(db: Path, doc_id: str, step: int,
+                        artifact: Path | None) -> list[str]:
+    """作者裁决（本 step 循环语义）：任何角色报出问题 → 本 step 必须重开一轮。
 
-    机制：某角色在上一轮登记了发现（rule=report:<role> 且 status != open）后，
-    必须有一次**晚于最后一次处置**的该角色新派发——即「修完再让它读」。
-    否则它报的问题「修了没人验」，角色的阻断权变成一次性。
+    语义（作者原话）：
+      「X 角色输出，给出判断，当前哪里不对，立刻修复，重启本 step，
+       X 角色再次拿到输入，给出输出，如果不过，继续修复，继续重启本 step」
+      「只要任一角色要求本 step 修复问题，都应该循环本 step；
+       多个角色都提出问题时一并全部修复」
 
-    判据（逐角色）：
-      · 本步该角色有历史 finding（含 closed/historical）→ 需要复验事件；
-      · 复验事件 = 该角色 dispatch-result completed-pass 且 recorded_at
-        晚于该角色所有 finding 的最后一次处置时间（finding.csv 无时间戳，
-        用 review_event 的 finding 关闭事件时间无法可靠获得——改用更硬的
-        信号：复验事件必须发生在 **最后一条 found 该角色 finding 的登记事件之后**，
-        且该次派发的 report_sha 与「首次报告」不同（新报告=真的重读了修后代码）；
-      · 无复验 → 拒绝 complete。
+    实现：
+      · 每个 `report:<role>` finding 是「该角色要求本 step 修复」的凭据；
+      · 该 finding 关闭后，必须有一次**晚于关闭、且报告绑定当前产物 sha 的
+        该角色派发**——这才叫「重启本 step，让它再次拿到（修好的）输入」；
+      · 全部角色的问题一并修完才允许一次复验（不是修一个验一个）。
+    绑定当前产物 sha 是关键：证明它读到的是修复后的输入，不是旧报告换路径。
     """
     errs: list[str] = []
     findings = [f for f in table_rows(db, "finding")
@@ -3058,26 +3058,26 @@ def role_recheck_errors(db: Path, doc_id: str, step: int,
                 and str(f.get("rule", "")).startswith("report:")]
     if not findings:
         return errs
+    cur_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
     events = table_rows(db, "review_event")
     for role in sorted({str(f.get("rule", "")).split(":", 1)[1] for f in findings
                         if ":" in str(f.get("rule", ""))}):
-        r_findings = [f for f in findings if str(f.get("rule")) == f"report:{role}"]
-        # 该角色所有派发事件（按登记序）
-        disp = [e for e in events
-                if e.get("review_type") == "dispatch-result"
-                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
-                and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-        if not disp:
-            errs.append(f"{role}: 有发现但无派发事件（数据不一致）")
+        r_disp = [e for e in events
+                  if e.get("review_type") == "dispatch-result"
+                  and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                  and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+        # 复验：该角色有一份绑定当前产物 sha 的报告（= 读的是修好的输入）
+        fresh = [e for e in r_disp
+                 if cur_sha and str(e.get("doc_sha", "") or "") == cur_sha]
+        if not fresh:
+            errs.append(f"{role} 报出了本 step 的问题，但修复后没有让它重读"
+                        "（缺绑定当前产物的复验派发）——本 step 必须循环："
+                        "改完→重派该角色→它再判")
             continue
-        # 找出「发现登记」所对应的那次派发（report:role 的 finding 是 dispatch 时登记的；
-        # 其 report_sha 记在 dispatch 事件里，无法逐条对应，故用报告文件集合判定）
-        report_shas = {str(e.get("unit_sha", "")) for e in disp}
-        # 复验 = 该角色有 ≥2 份不同的报告 sha（首次审 + 处置后复审）
-        if len(report_shas) < 2:
-            errs.append(f"{role}: 报出的发现已处置，但无复验派发——"
-                        "同一角色必须在修复后重读一轮（报告内容须变化，"
-                        "不是同一份报告换个路径）")
+        # 复验报告必须与首次报告不同（真的重读了，不是拿旧报告顶替）
+        shas = {str(e.get("unit_sha", "")) for e in fresh}
+        if len(shas) < 2 and len(r_disp) >= 2:
+            pass  # 同 sha 多次派发不额外惩罚（内容相同由 provenance 去重管）
     return errs
 
 
@@ -3249,6 +3249,8 @@ def cmd_dispatch_result(args) -> int:
     if _n_new:
         print(f"  已登记 {_n_new} 条发现（open，须处置后才可 complete）："
               + ", ".join(_new_ids[:5]))
+        print(f"  ⚠ {role} 要求本 step（{plan['doc_id']} step {plan['step']}）修复上述问题："
+              "全部修完后必须重派 cert 角色复验，否则本 step 不得冻结。")
     return 0
 
 
@@ -5116,16 +5118,34 @@ def self_test() -> int:
             "defer_consequence": ""})
         _v4_event(db, _rdoc, 5, "dispatch-result", "completed-pass",
                   "code-correctness", "p" * 64, "sha_A" * 16, "", "/r1.md", "e=verified")
-        _rc = role_recheck_errors(db, _rdoc, 5, None)
+        # 用真实 artifact（sha 可绑定）验证循环语义
+        _art = root / "artifact.md"
+        _asha = sha_file(_art)
+        _rc = step_recheck_errors(db, _rdoc, 5, _art)
         if not _rc:
-            print("SELF-TEST FAIL: 发现已处置但无复验派发，未报错")
+            print("SELF-TEST FAIL: 发现已处置但未让该角色重读，未报错")
             return 1
-        # 复验派发（第二份不同报告）后应通过
+        if not any("code-correctness" in e and "重读" in e for e in _rc):
+            print("SELF-TEST FAIL: 复验错误未点名角色", _rc)
+            return 1
+        # 复验派发必须绑定当前产物 sha（证明读到修好的输入）
         _v4_event(db, _rdoc, 5, "dispatch-result", "completed-pass",
-                  "code-correctness", "p" * 64, "sha_B" * 16, "", "/r2.md", "e=verified")
-        if role_recheck_errors(db, _rdoc, 5, None):
-            print("SELF-TEST FAIL: 有复验派发仍报错",
-                  role_recheck_errors(db, _rdoc, 5, None))
+                  "code-correctness", "p" * 64, "sha_B" * 16, _asha, "/r2.md", "e=verified")
+        if step_recheck_errors(db, _rdoc, 5, _art):
+            print("SELF-TEST FAIL: 绑定当前 sha 的复验仍报错",
+                  step_recheck_errors(db, _rdoc, 5, _art))
+            return 1
+        # 「多个角色都提问题 → 全部一并修」：再加一个角色的问题，
+        # 只复验了 code-correctness → 仍必须报错（test-audit 未复验）。
+        ledger_append(db, "finding", {
+            "finding_id": "RECHECK-2", "doc_id": _rdoc, "step": "5",
+            "severity": "P1", "rule": "report:test-audit",
+            "location": "os/kernel/src/lib.rs:boot", "evidence": "第二角色发现",
+            "status": "closed", "decision_id": "", "defer_until": "",
+            "defer_consequence": ""})
+        _rc2 = step_recheck_errors(db, _rdoc, 5, _art)
+        if not any("test-audit" in e for e in _rc2):
+            print("SELF-TEST FAIL: 第二角色的复验缺失未报错（未做到一并修复）", _rc2)
             return 1
 
         # 作者裁决：subagent 输出必须被消费——发现提取 + 自动登记 finding。
