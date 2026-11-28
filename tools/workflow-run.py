@@ -233,6 +233,8 @@ _SELFTEST = False
 # 自测注入：session: 证据的存在性校验所查的会话库路径。生产路径恒查真实
 # 会话库；本开关只在本进程的 self_test() 里赋值，CLI 无法传入。
 _SESSION_DB_OVERRIDE: Path | None = None
+# 自测注入：receipt 反查所用的运行时库路径（生产 = ZCODE_SESSION_DB，opencode 兜底）。
+_RUNTIME_DB_OVERRIDE: Path | None = None
 # session: 证据的真值来源（与 tools/harness-transcript.py 同一先例）。
 ZCODE_SESSION_DB = Path.home() / ".zcode" / "cli" / "db" / "db.sqlite"
 
@@ -305,6 +307,104 @@ def _session_message_ok(mid: str, digest: str = "") -> tuple[bool, str]:
                            f"待签摘要串：{digest[:60]}…；泛泛的旧消息不能绑定本次操作")
     return True, (f"作者会话确认引用 {mid[:24]}…（存在性与操作摘要已核验，"
                   "事后可审计）")
+
+
+OPENCODE_SESSION_DB = Path.home() / ".local/share/opencode/opencode.db"
+# 自测注入：receipt 反查所用的运行时库（zcode turn_usage schema）。
+_RUNTIME_DB_OVERRIDE: Path | None = None
+
+
+def runtime_session_record(session_id: str) -> dict | None:
+    """裁决 ②A：从运行时库反查 subagent 会话的真实用量记录。
+
+    双源：zcode turn_usage（Task 子代理记为 sess_subagent_agent_*）与
+    opencode session_v2。返回 {session_id, tokens_in, tokens_out, started_at}；
+    查无返回 None。 receipt 不可伪造——没有真实派发就没有这条记录。
+    """
+    import sqlite3
+    sid = str(session_id or "").strip()
+    if not sid:
+        return None
+    cands = [sid]
+    if sid.startswith("agent_"):
+        cands += [f"sess_subagent_{sid}", f"sess_subagent_agent_{sid[len('agent_'):]}"]
+    seen: set[str] = set()
+    cands = [c for c in cands if not (c in seen or seen.add(c))]
+    zdb = _RECEIPT_DB_OVERRIDE or ZCODE_SESSION_DB
+
+    def _query_zcode(path: Path):
+        if not path.is_file():
+            return None
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return con.execute(
+                "SELECT SUM(input_tokens), SUM(output_tokens), MIN(started_at) "
+                "FROM turn_usage WHERE session_id = ?", (sid,)).fetchone()
+        except Exception:
+            return None
+        finally:
+            con.close()
+
+    def _query_opencode(path: Path):
+        if not path.is_file():
+            return None
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            for c in cands:
+                row = con.execute(
+                    "SELECT tokens_input, tokens_output, time_created FROM session_v2 "
+                    "WHERE id = ?", (c,)).fetchone()
+                if row:
+                    return row
+            return None
+        except Exception:
+            return None
+        finally:
+            con.close()
+
+    row = _query_zcode(zdb)
+    source = "zcode"
+    if row is None:
+        row = _query_opencode(OPENCODE_SESSION_DB)
+        source = "opencode"
+    if row is None:
+        return None
+    tin, tout, started = row
+    started_s = (started / 1000) if isinstance(started, int) and started > 10**12 else started
+    return {"session_id": sid, "tokens_in": int(tin or 0),
+            "tokens_out": int(tout or 0), "started_at": started_s, "source": source}
+
+
+def runtime_receipt_ok(session_id: str, plan_mtime: float) -> tuple[bool, str]:
+    """裁决 ②A：receipt 反查——session 真实存在、真消耗 token、时间窗在 plan 之后。
+    任一不成立即 False（evidence 上限 weak，语义步 complete 不认）。"""
+    rec = runtime_session_record(session_id)
+    if rec is None:
+        return False, f"运行时库查无该 session（{session_id[:24]}…）——没有真实派发就没有这条记录"
+    if rec["tokens_in"] + rec["tokens_out"] <= 0:
+        return False, "session 零 token（未真实执行）"
+    if rec["started_at"] and plan_mtime and rec["started_at"] < plan_mtime - 5:
+        return False, "session 时间早于 dispatch-plan（先写报告后补派发）"
+    return True, (f"session {rec['session_id'][:28]}… tokens={rec['tokens_in']}/"
+                  f"{rec['tokens_out']}（{rec['source']}）")
+
+
+def receipt_errors(db: Path, doc_id: str, step: int) -> list[str]:
+    """裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me 的
+    登记事件必须绑定运行时记录（dispatch-result/me-result 传 --session-id 反查）。
+    没有 verified receipt = 无法证明真实派发，拒绝冻结。"""
+    errs: list[str] = []
+    events = table_rows(db, "review_event")
+    for role in list(roles_for_step(step)) + ["me-agent"]:
+        evs = [e for e in events
+               if e.get("review_type") == "dispatch-result"
+               and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+               and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+        if not evs:
+            errs.append(f"{role} 缺 dispatch-result 事件")
+        elif not any("evidence=verified" in (e.get("notes") or "") for e in evs):
+            errs.append(f"{role} 缺 verified receipt（登记时须 --session-id 绑定运行时记录）")
+    return errs
 
 
 def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "",
@@ -1679,6 +1779,9 @@ def cmd_complete(args) -> int:
         # 这一层堵的是「POLISH sha 同步时直接改报告头」与「手改 plan.artifact_sha」。
         rerrs += report_binding_errors(step, Path(args.reports), artifact,
                                        db=db, doc_id=doc_id)
+        # 裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me
+        # 的登记事件必须绑定运行时记录（--session-id 反查真 token）。
+        rerrs += receipt_errors(db, doc_id, step)
         # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
         #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
         if step in CODE_STEPS:
@@ -1754,6 +1857,19 @@ def cmd_complete(args) -> int:
         return 1
     review_event(db, doc_id, step, "complete", final_status,
                  str(cp), sha_file(cp), sha)
+    if final_status == "provisional-frozen" and not _SELFTEST:
+        # 裁决 ⑦：作者 checkpoint——案件卷+报告指针落索引，作者想看时一眼可及。
+        # 反馈通道 = 既有 finding 子命令（author 权威，进零欠账门）。
+        _case = run_dir(args, doc_id, step) / f"case-{step:02d}.md"
+        _cp_dir = run_dir(args, doc_id, step) / "reports"
+        CHECKPOINT_INDEX.parent.mkdir(parents=True, exist_ok=True)
+        _first = not CHECKPOINT_INDEX.is_file()
+        with CHECKPOINT_INDEX.open("a", encoding="utf-8") as _f:
+            if _first:
+                _f.write("# 作者 checkpoint 索引（想看时一眼可及；不看无成本；"
+                         "反馈：workflow-run finding --author-evidence <session:…>）\n")
+            _f.write(f"- {stamp} | {doc_id} step {step}（{STEP_NAMES.get(step, '')}）"
+                     f"| 案件卷：{_case} | 报告目录：{_cp_dir}\n")
     label = {"stopped": "STOPPED", "provisional-frozen": "PROVISIONAL-FROZEN"}.get(
         final_status, "FROZEN")
     print(f"{label} {doc_id} step {step} — {STEP_NAMES.get(step, '')} "
@@ -1814,7 +1930,11 @@ def cmd_status(args) -> int:
                        and e.get("reviewer") == "ratified-by-author")
         print(f"完成语义：waived={n_wai} legacy-frozen={n_old} "
               f"provisional={n_prov} author-signed-events={n_signed}"
-              + ("（waived 待作者追认；亲签以事件为准）" if n_wai else ""))
+              + ("（亲签以事件为准）" if n_wai else ""))
+        if CHECKPOINT_INDEX.is_file():
+            _n_cp = sum(1 for _ln in CHECKPOINT_INDEX.read_text(encoding="utf-8")
+                        .splitlines() if _ln.startswith("- "))
+            print(f"checkpoint 可看：{_n_cp} 处（{CHECKPOINT_INDEX}）")
     return 0
 
 
@@ -2723,6 +2843,7 @@ def cmd_dispatch_result(args) -> int:
     # F2-A：派发真实性必须有 transcript 文件。tokens 不再由 CLI 自报，
     # 必须从 transcript 的 TOKENS-IN/TOKENS-OUT 行解析，且 transcript 必须
     # 回引本 plan 的 plan_sha（证明它在该 plan 之后产生）。
+    invalid_receipt = ""
     transcript = getattr(args, "transcript", "") or ""
     tpath = Path(transcript) if transcript else None
     invalid_reason = ""
@@ -2746,6 +2867,17 @@ def cmd_dispatch_result(args) -> int:
     if not invalid_reason and tpath is not None and \
             plan_path.stat().st_mtime <= tpath.stat().st_mtime <= report.stat().st_mtime + 60:
         strength = "strong"
+    # 裁决 ②A：receipt 反查——--session-id 提供时验证运行时记录（真 token、时间窗），
+    # 通过 → evidence=verified（语义步 complete 只认 verified）；失败/缺省 → 上限
+    # strong/weak（complete 拒）。receipt 不可伪造：没有真实派发就没有库记录。
+    session_id = str(getattr(args, "session_id", "") or "").strip()
+    if not invalid_reason and session_id:
+        r_ok, r_why = runtime_receipt_ok(session_id, plan_path.stat().st_mtime)
+        if r_ok:
+            strength = "verified"
+        else:
+            strength = "weak"
+            invalid_receipt = r_why
     rsha = sha_file(report)
     if invalid_reason:
         notes = (f"recorded_at={now()};evidence=invalid;task_id={args.task_id};"
@@ -2758,6 +2890,10 @@ def cmd_dispatch_result(args) -> int:
         return 1
     notes = (f"recorded_at={now()};evidence={strength};task_id={args.task_id};"
              f"tokens={tin}/{tout};transcript={tpath}")
+    if session_id:
+        notes += f";session={session_id}"
+        if strength != "verified":
+            notes += f";receipt_reject={invalid_receipt}"
     if not _v4_event(db, plan["doc_id"], int(plan["step"]), "dispatch-result",
                      "completed-pass", role, plan_sha, rsha,
                      plan.get("artifact_sha", ""), str(report), notes):
@@ -3104,8 +3240,18 @@ def cmd_me_result(args) -> int:
         return 1
     status = "completed-pass" if verdict == "PROCEED" else "completed-fail"
     rsha = sha_file(report)
-    notes = (f"recorded_at={now()};verdict={verdict};"
+    # 裁决 ②A：me 预审同样绑定运行时 receipt（语义步 complete 只认 verified）。
+    session_id = str(getattr(args, "session_id", "") or "").strip()
+    me_ev = "weak"
+    if session_id:
+        r_ok, r_why = runtime_receipt_ok(session_id, plan_path.stat().st_mtime)
+        me_ev = "verified" if r_ok else "weak"
+    notes = (f"recorded_at={now()};verdict={verdict};evidence={me_ev};"
              f"ratification=provisional;task_id={args.task_id};report_sha={rsha}")
+    if session_id:
+        notes += f";session={session_id}"
+        if me_ev != "verified":
+            notes += ";receipt_reject=runtime-lookup-failed"
     if not _v4_event(db, doc_id, step, "dispatch-result", status, "me-agent",
                      plan["plan_sha"], sha_file(report),
                      plan.get("artifact_sha", ""), str(report), notes):
@@ -3393,6 +3539,9 @@ def cmd_ratify(args) -> int:
 
 
 DELEGATED_DIR = ROOT / "tmp" / "delegated-review"
+# 裁决 ⑦：作者 checkpoint 索引——非阻断、不请求、不看无成本。
+# 每语义步 provisional-frozen 后追加一行（案件卷+报告指针），作者想看时一眼可及。
+CHECKPOINT_INDEX = ROOT / "tmp" / "author-checkpoints" / "index.md"
 
 
 def _delegated_queue_path(doc_id: str, unit: str, db: Path | None = None) -> Path:
@@ -3515,7 +3664,7 @@ def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
 
 
 def self_test() -> int:
-    global _AUTH_SELFTEST, _SELFTEST, _SESSION_DB_OVERRIDE
+    global _AUTH_SELFTEST, _SELFTEST, _SESSION_DB_OVERRIDE, _RECEIPT_DB_OVERRIDE
     _AUTH_SELFTEST = True
     _SELFTEST = True
     # F1-A：不再通过环境变量开豁免；夹具全部在本进程内完成。
@@ -4683,6 +4832,19 @@ def self_test() -> int:
             print("SELF-TEST FAIL: step5 plan 角色集合与 ROLE_CODE 不符")
             return 1
         agg5 = json.loads(freeze5.read_text(encoding="utf-8"))["aggregate_sha"]
+        # runtime stub：receipt 反查的库（zcode turn_usage schema）。
+        # started_at 刷新到 dispatch-plan 之后（receipt 的时间窗判据要求
+        # session 晚于 plan——先写报告后补派发必须被拒）。
+        _rt_db = root / "runtime-db.sqlite"
+        con_rt = _sq3.connect(str(_rt_db))
+        con_rt.execute("CREATE TABLE turn_usage (session_id TEXT, turn_id TEXT, "
+                       "input_tokens INTEGER, output_tokens INTEGER, started_at INTEGER)")
+        con_rt.execute("INSERT INTO turn_usage VALUES ('sess_subagent_fixture_1', "
+                       "'t1', 1000, 200, ?)",
+                       (int(datetime.now(timezone.utc).timestamp() * 1000),))
+        con_rt.commit()
+        con_rt.close()
+        _RECEIPT_DB_OVERRIDE = _rt_db
         for _role, _ri in plan5["roles"].items():
             _probe = PROBE_FIELDS[_role]
             _txt = (f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
@@ -4707,12 +4869,71 @@ def self_test() -> int:
                                        tokens_in="100", tokens_out="20")) != 0:
                 print(f"SELF-TEST FAIL: step5 dispatch-result {_role}")
                 return 1
-        _me5 = s5dir / "me-05.md"
-        _me5.write_text("# me\nverdict=PROCEED\n", encoding="utf-8")
-        _v4_event(db, "tmp/fixture-01", 5, "dispatch-result", "completed-pass",
-                  "me-agent", plan5["plan_sha"], sha_file(_me5), sha_file(freeze5),
-                  str(_me5), "verdict=PROCEED;ratification=provisional")
-        _diag5 = check_reports(5, s5dir / "reports", freeze5, db=db,
+        # 裁决 ②A 负例：无 session-id（evidence=strong）→ complete 层的
+        # receipt_errors 必须逐一点名（未绑定运行时记录 = 未证明真实执行）。
+        _miss = receipt_errors(db, "tmp/fixture-01", 5)
+        for _role in ROLE_CODE:
+            if not any(_role in e and "verified receipt" in e for e in _miss):
+                print(f"SELF-TEST FAIL: receipt_errors 未点名 {_role}", _miss[:3])
+                return 1
+        # 正例：传 --session-id（runtime stub 已建）→ evidence=verified。
+        for _role, _ri in plan5["roles"].items():
+            _probe = PROBE_FIELDS[_role]
+            _rp2 = s5dir / "reports2" / f"{_role}.md"
+            _rp2.parent.mkdir(exist_ok=True)
+            _rp2.write_text(
+                f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
+                f"REVIEWER-MODEL: x\nISOLATION: fresh-context\nHARD-REJECTIONS: 0\n"
+                f"VERDICT: SOUND\nDISPATCH-ID: {plan5['plan_sha']}\n"
+                f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
+                f"{_probe}: §1.1 {_role} 的探针内容，具体且可复核。\n"
+                + "\n".join(f"§1.{i + 1} {_role} 第二次登记的实质发现与取证说明，"
+                            "足够长以通过信息量门。" * 2 for i in range(3))
+                + "\n" + "说明段落。" * 130 + "\n", encoding="utf-8")
+            if cmd_dispatch_result(_ns(db=str(db), plan=str(s5dir / "plan.json"),
+                                       role=_role, report=str(_rp2),
+                                       task_id=f"trio2-{_role}", transcript=str(_tf),
+                                       tokens_in="100", tokens_out="20",
+                                       session_id="sess_subagent_fixture_1")) != 0:
+                print(f"SELF-TEST FAIL: step5 verified dispatch-result {_role}")
+                return 1
+        # me 预审走 cmd_me_case/cmd_me_result（receipt 与三对抗同规格）。
+        if cmd_me_case(_ns(db=str(db), doc="fixture-01", stage="tmp", step=5,
+                           out=str(s5dir / "me-05"), artifact=str(freeze5),
+                           reports=str(s5dir / "reports"))) != 0:
+            print("SELF-TEST FAIL: me-case step5 trio")
+            return 1
+        # me-case 之后刷新 stub session 的 started_at（receipt 时间窗判据：
+        # session 须晚于 plan——先有 plan 才有派发）。
+        con_rt2 = _sq3.connect(str(_rt_db))
+        con_rt2.execute("UPDATE turn_usage SET started_at = ? WHERE session_id = ?",
+                        (int(datetime.now(timezone.utc).timestamp() * 1000) + 2000,
+                         "sess_subagent_fixture_1"))
+        con_rt2.commit()
+        con_rt2.close()
+        plan5m = json.loads((s5dir / "me-05" / "me-plan-05.json").read_text(encoding="utf-8"))
+        _me5 = s5dir / "me-05" / "me-05.md"
+        _me5.write_text(
+            "PREJUDGE: PROCEED\nPLAN-SHA: " + plan5m["plan_sha"] + "\n"
+            + "\n".join(f"§1.{i} me 实质审查叙述 {i}，长度足以通过信息量门。" * 8
+                        for i in range(1, 5)) + "\n" + "说明段落。" * 130 + "\n",
+            encoding="utf-8")
+        _tf5m = s5dir / "me-05" / "transcript-05.txt"
+        _tf5m.write_text("# me transcript\nPLAN-SHA: " + plan5m["plan_sha"] +
+                         "\nTOKENS-IN: 100\nTOKENS-OUT: 20\n" + "会话输出片段。" * 30,
+                         encoding="utf-8")
+        if cmd_me_result(_ns(db=str(db), doc="fixture-01", stage="tmp", step=5,
+                             out=str(s5dir / "me-05"), verdict="PROCEED",
+                             report=str(_me5), task_id="trio-me",
+                             transcript=str(_tf5m),
+                             session_id="sess_subagent_fixture_1")) != 0:
+            print("SELF-TEST FAIL: step5 me-result verified")
+            return 1
+        if receipt_errors(db, "tmp/fixture-01", 5):
+            print("SELF-TEST FAIL: verified 后 receipt_errors 仍报红",
+                  receipt_errors(db, "tmp/fixture-01", 5)[:3])
+            return 1
+        _diag5 = check_reports(5, s5dir / "reports2", freeze5, db=db,
                                doc_id="tmp/fixture-01", require_dispatch=True)
         if _diag5:
             print("SELF-TEST FAIL: step5 三对抗合法 provenance 被判红", _diag5[:3])
@@ -5034,6 +5255,8 @@ def main() -> int:
     p.add_argument("--transcript", default="")
     p.add_argument("--tokens-in", default="0")
     p.add_argument("--tokens-out", default="0")
+    p.add_argument("--session-id", default="",
+                   help="subagent 的运行时 session id（反查真实用量 → evidence=verified）")
 
     p = sub.add_parser("me-case"); doc_args(p)
     p.add_argument("--step", type=int, required=True)
@@ -5049,6 +5272,8 @@ def main() -> int:
     p.add_argument("--task-id", default="")
     p.add_argument("--transcript", default="",
                    help="me-agent 会话记录（含 PLAN-SHA 与 TOKENS-IN/OUT）")
+    p.add_argument("--session-id", default="",
+                   help="me-agent 的运行时 session id（反查真实用量 → evidence=verified）")
 
     p = sub.add_parser("ratify"); doc_args(p)
     p.add_argument("--unit", required=True)
