@@ -239,7 +239,10 @@ _SELFTEST = False
 # 会话库；本开关只在本进程的 self_test() 里赋值，CLI 无法传入。
 _SESSION_DB_OVERRIDE: Path | None = None
 # 自测注入：receipt 反查所用的运行时库路径（生产 = ZCODE_SESSION_DB，opencode 兜底）。
+# （loop-C P0-1：原名 _RECEIPT_DB_OVERRIDE 只在 self_test 赋值、生产 NameError——
+#   统一为本名并在模块级声明。）
 _RUNTIME_DB_OVERRIDE: Path | None = None
+_RECEIPT_DB_OVERRIDE: Path | None = None
 # session: 证据的真值来源（与 tools/harness-transcript.py 同一先例）。
 ZCODE_SESSION_DB = Path.home() / ".zcode" / "cli" / "db" / "db.sqlite"
 
@@ -315,8 +318,6 @@ def _session_message_ok(mid: str, digest: str = "") -> tuple[bool, str]:
 
 
 OPENCODE_SESSION_DB = Path.home() / ".local/share/opencode/opencode.db"
-# 自测注入：receipt 反查所用的运行时库（zcode turn_usage schema）。
-_RUNTIME_DB_OVERRIDE: Path | None = None
 
 
 def runtime_session_record(session_id: str) -> dict | None:
@@ -1058,6 +1059,11 @@ def carried_code_report(db: Path, doc_id: str, role: str,
         return None
     plan5_path = Path(plans5[-1].get("report_path", ""))
     if not plan5_path.is_file():
+        return None
+    # P0-2（loop-C）：plan 事件在登记时记下的 artifact sha 必须与当前文件一致——
+    # 原地重 freeze 会覆盖 plan 文件里的 aggregate（agg5==agg6 洗白），但事件里的
+    # doc_sha 是登记时的真值，与当前文件 sha 比对即穿帮。
+    if str(plans5[-1].get("doc_sha", "") or "") != sha_file(artifact):
         return None
     try:
         plan5 = json.loads(plan5_path.read_text(encoding="utf-8"))
@@ -2986,8 +2992,34 @@ def cmd_dispatch_result(args) -> int:
     # 通过 → evidence=verified（语义步 complete 只认 verified）；失败/缺省 → 上限
     # strong/weak（complete 拒）。receipt 不可伪造：没有真实派发就没有库记录。
     session_id = str(getattr(args, "session_id", "") or "").strip()
+    rec_tokens = (0, 0)
     if not invalid_reason and session_id:
+        rec = runtime_session_record(session_id)
+        if rec:
+            rec_tokens = (rec["tokens_in"], rec["tokens_out"])
         r_ok, r_why = runtime_receipt_ok(session_id, plan_path.stat().st_mtime)
+        # P1-1（loop-C）：transcript 声称的 token 必须与运行时记录一致——
+        # 手写 transcript 的自填 token 与真库对不上即穿帮。
+        if r_ok:
+            try:
+                t_in_c, t_out_c = int(tin), int(tout)
+            except ValueError:
+                r_ok, r_why = False, "transcript token 非整数"
+            else:
+                if t_in_c != rec_tokens[0] or t_out_c != rec_tokens[1]:
+                    r_ok = False
+                    r_why = (f"transcript token 与运行时记录不符"
+                             f"（声称 {t_in_c}/{t_out_c}，库 {rec_tokens[0]}/{rec_tokens[1]}）")
+        # session 一次性消费：一个 session 只能 verified 一份报告（防一号多用）。
+        if r_ok:
+            used = [e for e in table_rows(db, "review_event")
+                    if e.get("review_type") == "dispatch-result"
+                    and f";session={session_id}" in (e.get("notes") or "")
+                    and "evidence=verified" in (e.get("notes") or "")]
+            if used:
+                r_ok = False
+                r_why = (f"session 已被其他报告消费（{used[0].get('doc_id')} "
+                         f"step {used[0].get('seq')}）")
         if r_ok:
             strength = "verified"
         else:
@@ -3300,6 +3332,17 @@ def cmd_me_result(args) -> int:
     verdict = args.verdict.upper()
     if verdict not in ("PROCEED", "BLOCK", "ESCALATE"):
         print("⛔ --verdict 必须是 PROCEED|BLOCK|ESCALATE", file=sys.stderr)
+        return 2
+    # P1-2（loop-C）：me-plan 的 plan_sha 必须有对应的 me-case dispatch-plan 事件
+    #（手改 me-plan 文件的 plan_sha/内容 → 无事件即穿帮）。
+    me_plan_sha = str(plan.get("plan_sha", "") or "")
+    me_plan_ev = [e for e in table_rows(db, "review_event")
+                  if e.get("review_type") == "dispatch-plan"
+                  and e.get("reviewer") == "me-agent"
+                  and e.get("unit_ids") == me_plan_sha]
+    if not me_plan_ev:
+        print("⛔ me-plan 的 plan_sha 无对应的 me-case 事件（plan 文件被手改）",
+              file=sys.stderr)
         return 2
     report = Path(args.report) if getattr(args, "report", "") else out / f"me-{step:02d}.md"
     if not report.is_file():
@@ -5379,6 +5422,7 @@ def main() -> int:
     p = sub.add_parser("me-case"); doc_args(p)
     p.add_argument("--step", type=int, required=True)
     p.add_argument("--out", default="")
+    p.add_argument("--runs", default="")
     p.add_argument("--reports", default="")
     p.add_argument("--artifact", default="")
 
@@ -5387,6 +5431,7 @@ def main() -> int:
     p.add_argument("--verdict", required=True)
     p.add_argument("--report", default="")
     p.add_argument("--out", default="")
+    p.add_argument("--runs", default="")
     p.add_argument("--task-id", default="")
     p.add_argument("--transcript", default="",
                    help="me-agent 会话记录（含 PLAN-SHA 与 TOKENS-IN/OUT）")

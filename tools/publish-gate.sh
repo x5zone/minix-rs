@@ -135,7 +135,7 @@ if not me:
     print(f"⛔ {doc_id}: 缺 me-agent PREJUDGE=PROCEED（最终 unit）", file=sys.stderr); sys.exit(1)
 # X 口径（裁决 ⑧⑨）：出版门槛 = 证据链（verified receipts + open=0 + 机械门），
 # 作者亲签不再是出版门——作者阅读/追认可选（checkpoint 想看就看，veto 随时有牙）。
-print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED（亲签事件 {len(rat)} 条，作者可选）")
+print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED（X：作者阅读可选）")
 PY
     then rc=1; fi
   fi
