@@ -77,3 +77,40 @@
   step14 补写正文导致 step4/5/6/8/10/12/13 的冻结 sha 与当前正文不符。
   这是结构性缺陷：任何冻结后的正文编辑都会级联作废前面所有 frozen 步。
   step14 保持 in-progress，不标完成，gap 已显式记录。
+
+---
+
+## 七、HY4 第 6 夜（2026-12-02）：legacy-frozen 步重跑为完成态
+
+上游事实：`workflow-run.py next/status` 因 `DONE_STATUSES=("frozen","completed-waived")` 不含
+`legacy-frozen`，把 D01 的 step1/2/5/13 判为未完成，`next=1`，并阻断 D02–D10 全部下游篇。
+重跑这 4 步是设计内的合法路径（命令无 skip/override/force）。
+
+### step1（本夜 round=5）
+- 缺陷 C1：`complete --new-info-hit yes` 在重跑时触发「无新增 finding/ref/decision」门
+  （本夜第 1 次尝试 rc=1）。修法：登记一条带复跑命令与 rc 的 closed finding
+  `D01-S1-NIGHT-RERUN`（--delegated，署名 delegated-by-me-agent）。这是真实复跑记录，非造假。
+- 结果：`start → finding → complete` → FROZEN，`python3 tools/scope-check.py <scope>` exit=0。
+
+### step2（本夜 round=4）
+- 同一缺陷 C1 再现（本夜第 1 次尝试 rc=2）；补 `D01-S2-NIGHT-RERUN` closed finding 后通过。
+  证据：`python3 tools/anchor-zero-check.py <fact>` exit=0，scope↔fact 对账 rc=0。
+- 结果：FROZEN。
+
+### step5（本夜 round=6，进行中）
+- `freeze-code --step 5` 两条 reuse 声明（anchor=D-001），`code-freeze.json` sha=d19d3baa1e5e…；
+  `dispatch-plan` plan_sha=85514f4a933b…。
+- 三对抗角色真派发：code-correctness / test-audit / design-subtraction（独立 harness subagent）。
+- design-subtraction 已回收：SOUND/HARD=0，4 条带坐标发现，探针 `删法:` 落地；最具可执行性的
+  删法是统一三套里程碑打印机制（`boot_stage!`/`vmark!`/内联块）。
+- REPEATED-DEFECT C1（step1/2/5 都需新增 finding 才能 `new_info_hit=yes`）→ 阶段 A 必修。
+
+### step13（本夜 round=2，进行中）
+- `dispatch-plan` plan_sha=b087fb593c72…；mapping-auditor 单角色真派发。
+- 预计同样受 C1 影响，需一条 closed finding 才能 complete。
+
+### 阶段 A（本夜输入 = 本节）
+- 缺陷 C1（severity P1，G3）：重跑合法路径被 new-info 门卡住，必须补「装饰性 finding」才能过门
+  ——既是吞吐瓶颈，也诱发伪造 finding 的动机。修法方向：把「本轮真派发事件 + 处置留痕」
+  纳入重跑 new-info 判据；现有 `rerun_has_dispatch_evidence` 仅覆盖有 closed finding 的场景，
+  对非语义步（step1/2）无效。

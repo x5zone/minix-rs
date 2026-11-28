@@ -57,7 +57,10 @@ CODE_STEPS = {5, 6}
 # 代码步报告的发现坐标额外接受事实/契约条目号形态（Ch2.I4、01.Ch3.P-8）：
 # 与 workflow-run.py:_report_body_chars(code=True) 同口径（改动须两处同步）。
 # 收紧为全大写 ID（loop3 冷读 P2-a：宽字符版连 "Ch1.Rust" 都算坐标）。
-CODE_COORD_RE = re.compile(r"Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?")
+# C2（轨迹 01-boot-shim-bootstrap §七 step5）：与 workflow-run.py:2856 同口径——
+# 代码步发现的真实坐标是 `path:symbol`，只认 ChN.ID 会逼 subagent 伪造假坐标。
+CODE_COORD_RE = re.compile(
+    r"Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?|[A-Za-z0-9_./-]+\.(?:rs|md):[A-Za-z_][A-Za-z0-9_:]*")
 
 HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")

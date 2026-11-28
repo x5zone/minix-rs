@@ -2859,7 +2859,12 @@ def _report_body_chars(text: str, code: bool = False) -> tuple[int, int]:
     事实台账条目与 path:symbol，强造 §N.M 小节号只会催生假坐标。"""
     # 条目号收紧为全大写 ID 形态（Ch2.I4 / Ch3.P-8）：宽字符版连 "Ch1.Rust"
     # 都算坐标，≥3 门可凑数（loop3 冷读 P2-a）。
-    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?)") if code \
+    # C2（轨迹 01-boot-shim-bootstrap §七 step5）：代码步发现的自然坐标是
+    # `path:symbol`，本函数注释早已声明接受它，但正则里漏了——真派发的三份
+    # 代码报告各带 4 条 `os/kernel/src/....rs:Symbol` 发现却被判「0 条节号发现」，
+    # 逼 subagent 伪造 `Ch2.I4` 式假坐标。补上 path:symbol 分支，与注释对齐。
+    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?"
+             r"|[A-Za-z0-9_./-]+\.(?:rs|md):[A-Za-z_][A-Za-z0-9_:]*)") if code \
         else r"(?:Ch\d+\.\d+|§\d+\.\d+)"
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
