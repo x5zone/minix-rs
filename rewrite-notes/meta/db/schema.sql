@@ -30,7 +30,12 @@ CREATE TABLE code_file (
     frozen_at           VARCHAR,
     test_frozen_at      VARCHAR,
     doc_id              VARCHAR,
-    step                INTEGER
+    step                INTEGER,
+    -- w4-reuse：复用声明在冻结时落账（freeze-code 校验后写入），C1 对账以
+    -- 账本为准——手改 code-freeze.json 无法伪造本记录。
+    code_action         VARCHAR,
+    reuse_reason        VARCHAR,
+    reuse_anchor        VARCHAR
 );
 
 CREATE TABLE doc_code_ref (

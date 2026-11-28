@@ -37,7 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "rewrite-notes" / "meta" / "db"
 BASELINE = ROOT / "rewrite-notes" / "meta" / "db" / "ratchet" / "skip-audit-baseline.json"
 
-REPORT_STEPS = {3, 4, 6, 7, 8, 9, 10, 11, 12, 14}
+# 与 workflow-run.py 的 REPORT_STEPS 同步（w4-code-review 起 step5 是语义步；
+# 漏 5 则 step5 可未经作者追认直达 author-pass——loop3 冷读 P1-3）。
+REPORT_STEPS = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -101,7 +103,10 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
         for e in ratifies:
             if e.get("doc_id") != doc_id:
                 continue
-            steps = set(str(e.get("notes", "")).replace("steps=", "").split(","))
+            # 只取 notes 首段（";" 之前）作 steps 表——堵自由文本尾巴里
+            # 混入的 "steps=…" 被解析成亲签覆盖（loop3 冷读 P1-4）。
+            steps = set(str(e.get("notes", "")).split(";")[0]
+                        .replace("steps=", "").split(","))
             if step not in steps:
                 continue
             if e.get("reviewer") == "ratified-by-author":

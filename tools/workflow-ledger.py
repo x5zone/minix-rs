@@ -47,7 +47,10 @@ SCHEMAS: dict[str, list[str]] = {
     "doc_step": ["doc_id", "stage", "doc", "step", "unit", "status", "frozen_at", "sha",
                  "artifact_path", "assertion_set_sha", "expected_new_info", "new_info_proxy",
                  "new_info_hit", "round", "notes", "code_action", "code_action_reason"],
-    "code_file": ["path", "sha", "frozen_at", "test_frozen_at", "doc_id", "step"],
+    "code_file": ["path", "sha", "frozen_at", "test_frozen_at", "doc_id", "step",
+                  # w4-reuse：复用声明在冻结时落账（freeze-code 校验后写入），
+                  # C1 对账以账本为准——手改 code-freeze.json 无法伪造本记录。
+                  "code_action", "reuse_reason", "reuse_anchor"],
     "doc_code_ref": ["doc_id", "step", "code_path", "symbol", "relation"],
     "review_event": ["review_id", "doc_id", "edition", "round", "review_type", "unit_ids",
                      "reviewer", "target_commit", "doc_sha", "report_path", "report_sha",

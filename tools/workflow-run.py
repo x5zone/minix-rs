@@ -208,9 +208,18 @@ SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现
 # author-read 读者记录的空洞模板句：整条 note 只由这些短语构成即拒（配合 ≥30 字符下限）。
 AUTHOR_NOTE_EMPTY_RE = re.compile(
     r"^(?:已读|已阅|看过了?|没问题|无问题|OK|Ok|ok|LGTM|lgtm|通过|确认|收到)[\s!！.。、,，]*$")
-# finding 关闭/降级的空洞证据：整条 evidence 只由这些短语构成即拒（配合 ≥20 字符下限）。
+# finding 关闭/降级的空洞证据：整条 evidence 只由这些短语构成即拒。
 FINDING_CLOSE_EMPTY_RE = re.compile(
     r"^(?:已修复|已解决|已处理|已关闭|无问题|没问题|fixed|done|ok|通过|确认)[\s!！.。、,，]*$")
+# 关闭证据的正向判据（loop3 冷读 P1-6：20 个句号/「已修复，已验证。」式空话
+# 能过长度门）——须含可复核形态之一：path:symbol、Gate 命令、节号坐标、
+# sha/对象名、decision/finding 引用。
+FINDING_CLOSE_EVIDENCE_RE = re.compile(
+    r"(?:[\w./-]+\.(?:rs|c|h|md|py|sh|json|csv)\s*[:：]\s*(?:\d+|[A-Za-z_])"
+    r"|(?:python3|bash|cargo|rg|git|docker|make)\s+\S"
+    r"|(?:Ch\d+\.\d+|§\d+\.\d+)"
+    r"|[0-9a-f]{8,64}"
+    r"|\b[A-Z]{1,3}-\d{1,4}\b)")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
     r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([\w./-]+\.(?:rs|c|h)\)"
@@ -247,8 +256,8 @@ def _session_message_ok(mid: str) -> tuple[bool, str]:
     """session: 证据的存在性校验：引用必须是会话库里真实存在的「用户消息」。
 
     不宣称证明「作者打字」（AI 与作者同机同权限，区分打字者是安全剧场）；
-    只保证引用不是编造的——查无此消息即拒（fail-closed）。伪造引用属于
-    伪造证据，性质更重且会被本校验当场拦住。
+    只保证引用不是编造的——查无此消息即拒（fail-closed）。注意：同账号进程
+    仍可写会话库（A4 已声明同权限边界），本校验是审计性屏障不是对抗性屏障。
     """
     db_path = _SESSION_DB_OVERRIDE or ZCODE_SESSION_DB
     if not db_path.is_file():
@@ -285,6 +294,10 @@ def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple
         return False, "缺作者证据"
     if ev.startswith(AUTHOR_EVIDENCE_GPG):
         commit = ev[len(AUTHOR_EVIDENCE_GPG):].strip()
+        # 对象名白名单：堵参数注入（loop3 冷读实测 'gpg:--help' 经 verify-commit
+        # exit 0 被判真，零签名获得亲签事件）。只接受十六进制对象名。
+        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+            return False, f"gpg 证据不是 commit 对象名（限十六进制）：{commit[:24]}"
         ok = subprocess.run(["git", "verify-commit", commit], cwd=ROOT,
                             capture_output=True).returncode == 0
         return (True, f"GPG 签名 commit {commit[:12]}") if ok else (False, f"GPG 校验失败: {commit}")
@@ -1408,6 +1421,13 @@ def cmd_complete(args) -> int:
             else:
                 code_action = "new"
         else:
+            # P1-5（loop3 冷读）：冻结完整性对账。堵「收敛期改了代码还拿 step5
+            # 旧冻结当 step6 产物、三报告走 carried」的通道。
+            ierrs = freeze_integrity_errors(artifact)
+            if ierrs:
+                for e in ierrs:
+                    print(f"[FAIL] {e}", file=sys.stderr)
+                return 1
             cpaths = [str(f.get("path", "")) for f in fdata]
             c1errs, code_action, code_action_reason = code_step_evidence(
                 db, doc_id, step, cpaths, artifact)
@@ -1761,7 +1781,8 @@ def cmd_pending_review(args) -> int:
               for e in table_rows(db, "review_event")
               if e.get("review_type") == "unit-ratify"
               and e.get("reviewer") == "ratified-by-author"
-              for s in str(e.get("notes", "")).replace("steps=", "").split(",")}
+              for s in str(e.get("notes", "")).split(";")[0]
+              .replace("steps=", "").split(",")}
     pend = [r for r in rows if r.get("status") in want
             and (r.get("doc_id", ""), str(r.get("step", ""))) not in signed]
     if args.doc:
@@ -1875,6 +1896,34 @@ def cmd_invalidate(args) -> int:
     return 0
 
 
+def freeze_integrity_errors(artifact: Path | None) -> list[str]:
+    """P1-5（loop3 冷读）：code-freeze.json 完整性对账——aggregate 可由条目
+    重算、每个条目的 sha 与磁盘当前内容一致。堵「冻结文件被手改」与
+    「收敛期改了代码还拿旧冻结当本步产物（三报告走 carried）」两条通道。"""
+    errs: list[str] = []
+    if artifact is None or not artifact.is_file():
+        return errs
+    try:
+        data = json.loads(artifact.read_text(encoding="utf-8"))
+    except Exception as e:
+        return [f"C1：冻结产物非法 JSON：{e}"]
+    files = data.get("files", [])
+    agg_calc = hashlib.sha256("\n".join(
+        f"{f.get('path', '')}\t{f.get('sha', '')}"
+        for f in sorted(files, key=lambda x: str(x.get("path", "")))
+    ).encode("utf-8")).hexdigest() if files else ""
+    if files and agg_calc != str(data.get("aggregate_sha", "")):
+        errs.append("C1：code-freeze.json 的 aggregate_sha 与条目重算不符"
+                    "（冻结文件被手改）")
+    for f in files:
+        fp = Path(str(f.get("path", "")))
+        if not fp.is_absolute():
+            fp = ROOT / fp
+        if not fp.is_file() or sha_file(fp) != str(f.get("sha", "")):
+            errs.append(f"C1：冻结条目与磁盘不符：{f.get('path', '')}；先重跑 freeze-code")
+    return errs
+
+
 def reuse_anchor_ok(anchor: str, db: Path) -> tuple[bool, str]:
     """复用声明锚点：须指向真实 decision id，或仓库内可解析的 [symbol](path)。
 
@@ -1969,6 +2018,17 @@ def code_step_evidence(db: Path, doc_id: str, step: int,
                     if not a_ok:
                         errs.append(f"C1：{rel} 的复用声明缺有效锚点：{a_why}")
                         continue
+                    # P0-1（loop3 冷读）：声明须与冻结时落账的 code_file 行一致——
+                    # 手改冻结 JSON 无法伪造账本记录（声明只能经 freeze-code 校验写入）。
+                    cf = next((r for r in table_rows(db, "code_file")
+                               if r.get("path") == raw and r.get("doc_id") == doc_id), {})
+                    if (str(cf.get("code_action", "") or "") != "reuse"
+                            or str(cf.get("reuse_anchor", "") or "") != anchor
+                            or str(cf.get("reuse_reason", "") or "") != reason):
+                        errs.append(f"C1：{rel} 的复用声明与冻结时账本记录不符"
+                                    "（手改 code-freeze.json 无效；声明须经 "
+                                    "freeze-code --reuse-decl 声明）")
+                        continue
                     any_reuse = True
                     if not action_reason:
                         action_reason = reason
@@ -2057,13 +2117,18 @@ def cmd_freeze_code(args) -> int:
             entry["reuse_reason"] = str(reuse_decl[raw].get("reason", "")).strip()
             entry["reuse_anchor"] = str(reuse_decl[raw].get("anchor", "")).strip()
         frozen_files.append(entry)
+        decl_cols = ({ "code_action": "reuse",
+                       "reuse_reason": str(reuse_decl[raw].get("reason", "")).strip(),
+                       "reuse_anchor": str(reuse_decl[raw].get("anchor", "")).strip()}
+                     if raw in reuse_decl else {})
         if (raw, doc_id) in existing:
             ledger_update(db, "code_file", {"path": raw, "doc_id": doc_id},
-                          {"sha": sha, "frozen_at": ts, "test_frozen_at": ts})
+                          {"sha": sha, "frozen_at": ts, "test_frozen_at": ts,
+                           **decl_cols})
         else:
             ledger_append(db, "code_file", {
                 "path": raw, "sha": sha, "frozen_at": ts, "test_frozen_at": ts,
-                "doc_id": doc_id, "step": str(step)})
+                "doc_id": doc_id, "step": str(step), **decl_cols})
         n += 1
     frozen_files.sort(key=lambda x: x["path"])
     agg = hashlib.sha256(
@@ -2137,10 +2202,13 @@ def cmd_finding(args) -> int:
     if privileged:
         # w4-ev3：关闭/降级须「署名 + 证据」两个半边——F1-C 已有署名，这里补证据：
         # ≥20 字符的复核依据（命令输出/锚点/实测），拒空话模板句。
-        ev_txt = re.sub(r"\s+", "", str(args.evidence or ""))
-        if len(ev_txt) < 20 or FINDING_CLOSE_EMPTY_RE.search(str(args.evidence or "").strip()):
-            print("⛔ 关闭/降级 finding 需实质证据：≥20 字符的复核依据"
-                  "（复跑命令/锚点/实测输出）；「已修复/没问题」类空话无效", file=sys.stderr)
+        ev_raw = str(args.evidence or "").strip()
+        ev_txt = re.sub(r"\s+", "", ev_raw)
+        if (len(ev_txt) < 20 or FINDING_CLOSE_EMPTY_RE.search(ev_raw)
+                or not FINDING_CLOSE_EVIDENCE_RE.search(ev_raw)):
+            print("⛔ 关闭/降级 finding 需实质证据：≥20 字符且含可复核形态之一"
+                  "（path:symbol / 复跑命令 / 节号坐标 / sha / decision 引用）；"
+                  "「已修复/没问题」与纯标点填充无效", file=sys.stderr)
             return 2
         if not delegated_close:
             digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
@@ -2377,7 +2445,9 @@ def _report_body_chars(text: str, code: bool = False) -> tuple[int, int]:
     """正文信息量计数。code=True（代码步报告）时发现坐标除 ChN.M/§N.M 外，
     还接受事实/契约条目号形态（Ch2.I4、01.Ch3.P-8）——代码发现的自然坐标是
     事实台账条目与 path:symbol，强造 §N.M 小节号只会催生假坐标。"""
-    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Za-z][\w-]*)") if code \
+    # 条目号收紧为全大写 ID 形态（Ch2.I4 / Ch3.P-8）：宽字符版连 "Ch1.Rust"
+    # 都算坐标，≥3 门可凑数（loop3 冷读 P2-a）。
+    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?)") if code \
         else r"(?:Ch\d+\.\d+|§\d+\.\d+)"
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
@@ -4060,6 +4130,39 @@ def self_test() -> int:
                                            ["tools/workflow-run.py"], _bad_freeze)
         if not rerr:
             print("SELF-TEST FAIL: 缺锚点的复用声明未过 C1（手改冻结产物仍可行）")
+            return 1
+        _bad_freeze.write_text(_good_freeze, encoding="utf-8")
+        # 负例 3b（P0-1）：手改冻结 JSON 补上「完整合法」的声明（锚点换成另一个
+        # 真实 decision），但账本 code_file 行记的还是原锚点 → C1 必须拒。
+        ledger_append(db, "decision", {"decision_id": "SELFTEST-D-2", "date": now(),
+                                       "scope": "selftest", "ruling": "第二个锚点夹具",
+                                       "evidence": "fixture", "source": "self-test",
+                                       "status": "open", "superseded_by": ""})
+        _forged = json.loads(_good_freeze)
+        _forged["files"][0]["reuse_anchor"] = "SELFTEST-D-2"
+        _forged_path = runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json"
+        _forged_path.write_text(json.dumps(_forged, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+        rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
+                                           ["tools/workflow-run.py"], _forged_path)
+        if not any("与冻结时账本记录不符" in e for e in rerr):
+            print("SELF-TEST FAIL: 手改声明（账本锚点不匹配）未过 C1（P0-1 未闭合）")
+            return 1
+        # 负例 3c（P1-5）：冻结条目 sha 与磁盘不符 → freeze_integrity_errors 拒。
+        _forged["files"][0]["reuse_anchor"] = "SELFTEST-D-1"
+        _forged["files"][0]["sha"] = "0" * 64
+        _forged_path.write_text(json.dumps(_forged, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+        if not any("与磁盘不符" in e for e in freeze_integrity_errors(_forged_path)):
+            print("SELF-TEST FAIL: 冻结条目与磁盘不符未被拦（P1-5 未闭合）")
+            return 1
+        # 负例 3d（P0-2）：gpg 证据参数注入——'gpg:--help' 经 verify-commit exit 0
+        # 曾被判真（零签名获得亲签事件），对象名白名单后必须拒。
+        if author_evidence_ok("gpg:--help")[0]:
+            print("SELF-TEST FAIL: gpg:--help 参数注入未被拒（P0-2 未闭合）")
+            return 1
+        if author_evidence_ok("gpg:some-branch-name")[0]:
+            print("SELF-TEST FAIL: gpg 非对象名参数未被拒（P0-2 未闭合）")
             return 1
         _bad_freeze.write_text(_good_freeze, encoding="utf-8")
         # ---- w4-ev3：finding 关闭须「署名 + 实质证据」两个半边 ----
