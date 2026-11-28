@@ -114,3 +114,24 @@
   ——既是吞吐瓶颈，也诱发伪造 finding 的动机。修法方向：把「本轮真派发事件 + 处置留痕」
   纳入重跑 new-info 判据；现有 `rerun_has_dispatch_evidence` 仅覆盖有 closed finding 的场景，
   对非语义步（step1/2）无效。
+
+### 阶段 A 第 1 轮修复（本夜，commit 797f05284 + 后续同域提交）
+- C1（step1/2/5/13 重现）：未改工具（合法路径手工补 closed finding 解决）；记为 REPEATED-DEFECT，
+  服务 G3。修法候选：重跑时结算 new-info 应认「本轮真派发 + closed 处置」而不要求 finding 计数增长。
+- C2（step5 第 1 次 dispatch-result rc=1）：`_report_body_chars` 与 provenance 的 CODE_COORD_RE
+  只认 ChN.ID/§N.N，真报告的 `os/kernel/src/...rs:Symbol` 坐标全被判 0 条。修：两处正则补 path:symbol；
+  self-test rc=0；4 份 dispatch-result evidence=verified。提交 797f05284。
+- C3（step5 第 1 次 complete rc=1）：`check_reports` 要求代码步报告带 `CODE-SHA256`/`CODE-ACTION`，
+  但 `dispatch-plan` 的 plan.json 一字未提，subagent 无法知道。修：`cmd_dispatch_plan` 在每角色
+  写入 `required_headers`（代码步 + seam 步），self-test rc=0。→ 触发 step5 整批重派（r2）。
+- C4（step13 第 1 次 complete rc=1）：new-info 的 baseline 在 `start` 时结算，任何在 `start`
+  之前登记的 finding 都不算本轮新增。修法：操作纪律——finding 必须在 start 之后登记；记入轨迹。
+- C5（step13 第 1 次 ratify rc=2）：me-case 可在 start 之前生成，me-result 也成功，但
+  `_me_verdicts` 按 freshness 过滤「早于 started」的 me 判决，ratify 才静默报「缺 me 预审」。
+  修：`cmd_me_case` 前置检查 in-progress（self-test 注入豁免），self-test rc=0。→ 触发 me 重做。
+- C6（step5 r2 第 1 次 complete rc=1）：plan.artifact_sha 是 code-freeze.json 文件 sha，
+  `check_reports` 却只认内部 aggregate_sha，subagent 按 plan 填即被拒。修：`check_reports`
+  代码步同时接受两者（都唯一绑定同一冻结代码集），py_compile + self-test rc=0。
+- 结果：D01 14 步全部进入 DONE（next=DONE）；step5/13 落 completed-waived，step1/2 落 frozen。
+- gap：me-agent r1 指出 `D-001` 复用锚点在正式文档不存在（仅评审用例）——已判 PROCEED 并显式留痕；
+  上游 `DRIFT` 警告（step4/6/8/10/12 正文 sha 变）仍为 WARN，非阻断，留明早作者。

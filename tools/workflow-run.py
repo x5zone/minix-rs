@@ -1194,6 +1194,12 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
     elif step in REPORT_STEPS and artifact is not None and artifact.is_file():
         want_sha = sha_file(artifact)
     slice_shas = chapter_slice_shas(artifact, step) if step in STEP_CHAPTERS else set()
+    # C6（轨迹 01-boot-shim-bootstrap §七 step5 第 3 次 complete）：dispatch-plan
+    # 交给 subagent 的 `artifact_sha` 是 code-freeze.json 的文件 sha，而这里只认
+    # 内部的 aggregate_sha——两者都由同一份冻结清单派生、都能唯一绑定同一代码集，
+    # 但 subagent 按 plan 填就会被拒。接受两者，保持计划→派发→登记一条链自洽。
+    want_sha_alt = (sha_file(artifact) if step in CODE_STEPS and artifact is not None
+                    and artifact.is_file() else "")
     errs: list[str] = []
     allowed: set[str] | None = None
     if step in CODE_STEPS and artifact is not None and artifact.is_file():
@@ -1233,8 +1239,11 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
         if sha_key not in text:
             errs.append(f"{role}.md 缺 {sha_key}")
         elif want_sha and not re.search(rf"{sha_key}\s*[:：]\s*{re.escape(want_sha)}", text):
+            # 代码步：plan.artifact_sha（冻结清单文件 sha）同样绑定同一代码集。
+            if want_sha_alt and re.search(rf"{sha_key}\s*[:：]\s*{re.escape(want_sha_alt)}", text):
+                pass
             # 章级步骤：brief 要求章切片 sha，故同时接受任一章切片/合并切片 sha。
-            if not (slice_shas and any(
+            elif not (slice_shas and any(
                     re.search(rf"{sha_key}\s*[:：]\s*{re.escape(s)}", text)
                     for s in slice_shas)):
                 errs.append(f"{role}.md {sha_key} 与当前正文/章切片 sha 不符")
@@ -2956,10 +2965,22 @@ def cmd_dispatch_plan(args) -> int:
         basis = "|".join([doc_id, str(step), role, nonce, artifact_sha,
                           json.dumps(slices, sort_keys=True, ensure_ascii=False)])
         psha = hashlib.sha256(basis.encode("utf-8")).hexdigest()
+        # C3（轨迹 01-boot-shim-bootstrap §七 step5 第 2 次 complete）：
+        # 代码步报告还必带 CODE-SHA256 / CODE-ACTION 两个头，step14 必带
+        # SCOPE: SEAM-ONLY。这些义务原先只散落在 check_reports 实现里，
+        # dispatch-plan 输出的 plan.json 一字不提，主 agent 派发时无法转告
+        # subagent，导致真报告被 complete 拒、只能整批重派。把义务直接写进
+        # 派发计划，让「计划→派发→登记」一条链自洽。
+        extra_headers: list[str] = []
+        if step in CODE_STEPS:
+            extra_headers += ["CODE-SHA256: <artifact_sha>", "CODE-ACTION: new|reuse"]
+        if step in SEAM_ONLY_STEPS:
+            extra_headers.append("SCOPE: SEAM-ONLY")
         role_entries[role] = {
             "prompt_sha": psha,
             "out_path": str(out / "reports" / f"{role}.md"),
             "role_probe": PROBE_FIELDS.get(role, ""),
+            "required_headers": extra_headers,
         }
     plan: dict = {"doc_id": doc_id, "step": step, "nonce": nonce,
                   "artifact": str(artifact) if artifact else "",
@@ -3192,6 +3213,15 @@ def cmd_me_case(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     step = args.step
+    # C5（轨迹 01-boot-shim-bootstrap §七 step13）：me 判决必须晚于本轮
+    # `start` 的 started 时间戳（`_me_verdicts` 的 me 新鲜度门）。原先 me-case
+    # 允许在 start 之前生成，subagent 真做完、me-result 也成功登记，直到
+    # ratify 才静默失败「缺 me 预审记录」，白跑一整轮。把检查前移到案件卷入口。
+    _cur = row_for(table_rows(db, "doc_step"), doc_id, step)
+    if not getattr(args, GATE_STUB_ATTR, False) and (not _cur or _cur.get("status") != "in-progress"):
+        print(f"⛔ {doc_id} step {step} 未处于 in-progress；先 `start` 再 me-case"
+              "（me 判决须晚于本轮 started，否则 ratify 会拒绝）", file=sys.stderr)
+        return 2
     out = Path(args.out) if getattr(args, "out", "") else run_dir(args, doc_id, step)
     # fail closed：裁决边界的唯一真源是 me.md，取不到或不完整就不生成案件卷。
     esc_errs = me_esc_block_errors()
