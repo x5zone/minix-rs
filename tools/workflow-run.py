@@ -1287,8 +1287,12 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
         elif role == "design-review":
             if not re.search(r"DESIGN-VERDICT\s*[:：]\s*SOUND", text):
                 errs.append("design-review.md DESIGN-VERDICT 不是 SOUND")
-            if not re.search(r"MUST-ITEMS\s*[:：]\s*8/8", text):
-                errs.append("design-review.md MUST-ITEMS 不是 8/8")
+            # 作者裁决：8/8 不得是自报——必须由 8 行 CE 实体支撑
+            #（CE_LINE_RE 已在下方逐条核 evidence；这里只保证计数来自实体）。
+            _ce_found = len({m.group(1) for m in CE_LINE_RE.finditer(text)})
+            if _ce_found != 8:
+                errs.append(f"design-review.md CE 实体行只有 {_ce_found}/8"
+                            "（MUST-ITEMS 8/8 不得自报）")
         elif role == "mapping-auditor":
             # 裁决 ④：映射对账员亮红（v2 D-P0：不在亮红集时 UNSOUND 落通用分支被拒）。
             if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
@@ -1987,6 +1991,9 @@ def cmd_complete(args) -> int:
         # 裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me
         # 的登记事件必须绑定运行时记录（--session-id 反查真 token）。
         rerrs += receipt_errors(db, doc_id, step, artifact=artifact)
+        # 作者裁决：角色复验闭环——报了发现就必须在被修复后重读一轮，
+        # 否则角色的阻断权只是一次性的（它不满意 → 必须改 → 改完必须再让它读）。
+        rerrs += role_recheck_errors(db, doc_id, step, Path(args.reports))
         # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
         #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
         # v2 D-P0：覆盖全部亮红角色（含 step13 mapping-auditor），不只 CODE_STEPS。
@@ -2225,9 +2232,8 @@ def cmd_pending_review(args) -> int:
     pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
     print(f"PENDING-REVIEW: {len(pend)} 步代签放行记录（可查阅/可推翻/可无视；"
           "作者阅读自由——checkpoint 想看就看）")
-    print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} {'代码':7s} 产物")
+    print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} 产物")
     by_unit: dict[tuple[str, str], list[dict]] = {}
-    n_reuse = 0  # reuse 已删除；保留计数变量以便旧账本行显示（不阻断）
     for r in pend:
         doc_id = r.get("doc_id", "")
         step = str(r.get("step", ""))
@@ -2239,19 +2245,10 @@ def cmd_pending_review(args) -> int:
         else:
             v = "(缺)"
         art = r.get("artifact_path", "")
-        ca = str(r.get("code_action", "") or "")
-        if ca == "reuse":
-            n_reuse += 1
         print(f"{doc_id[:38]:38s} {step:>3s} {str(r.get('unit','')):6s} "
-              f"{str(r.get('status','')):18s} {v:9s} {ca or '-':7s} "
+              f"{str(r.get('status','')):18s} {v:9s} "
               f"{Path(art).name if art else '-'}")
-        if ca == "reuse":
-            print(f"{'':52s}↳ 旧账 reuse 声明（判据已删除，该步不可作为新完成态）")
         by_unit.setdefault((doc_id, str(r.get("unit", ""))), []).append(r)
-    print()
-    if n_reuse:
-        print(f"其中 {n_reuse} 步为旧账 reuse 声明（判据已删除）——"
-              "这些步骤在重跑时必须有窗口内真实提交，否则不可完成。")
     print("按 unit 追认（一条命令一批）：")
     for (doc_id, unit), rs in sorted(by_unit.items()):
         steps = ",".join(str(x.get("step")) for x in rs)
@@ -3038,6 +3035,52 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
     return len(added), added
 
 
+def role_recheck_errors(db: Path, doc_id: str, step: int,
+                        reports: Path | None) -> list[str]:
+    """作者裁决（角色复验闭环）：角色报出的发现被处置后，**同一角色必须复验**。
+
+    机制：某角色在上一轮登记了发现（rule=report:<role> 且 status != open）后，
+    必须有一次**晚于最后一次处置**的该角色新派发——即「修完再让它读」。
+    否则它报的问题「修了没人验」，角色的阻断权变成一次性。
+
+    判据（逐角色）：
+      · 本步该角色有历史 finding（含 closed/historical）→ 需要复验事件；
+      · 复验事件 = 该角色 dispatch-result completed-pass 且 recorded_at
+        晚于该角色所有 finding 的最后一次处置时间（finding.csv 无时间戳，
+        用 review_event 的 finding 关闭事件时间无法可靠获得——改用更硬的
+        信号：复验事件必须发生在 **最后一条 found 该角色 finding 的登记事件之后**，
+        且该次派发的 report_sha 与「首次报告」不同（新报告=真的重读了修后代码）；
+      · 无复验 → 拒绝 complete。
+    """
+    errs: list[str] = []
+    findings = [f for f in table_rows(db, "finding")
+                if f.get("doc_id") == doc_id and str(f.get("step")) == str(step)
+                and str(f.get("rule", "")).startswith("report:")]
+    if not findings:
+        return errs
+    events = table_rows(db, "review_event")
+    for role in sorted({str(f.get("rule", "")).split(":", 1)[1] for f in findings
+                        if ":" in str(f.get("rule", ""))}):
+        r_findings = [f for f in findings if str(f.get("rule")) == f"report:{role}"]
+        # 该角色所有派发事件（按登记序）
+        disp = [e for e in events
+                if e.get("review_type") == "dispatch-result"
+                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+        if not disp:
+            errs.append(f"{role}: 有发现但无派发事件（数据不一致）")
+            continue
+        # 找出「发现登记」所对应的那次派发（report:role 的 finding 是 dispatch 时登记的；
+        # 其 report_sha 记在 dispatch 事件里，无法逐条对应，故用报告文件集合判定）
+        report_shas = {str(e.get("unit_sha", "")) for e in disp}
+        # 复验 = 该角色有 ≥2 份不同的报告 sha（首次审 + 处置后复审）
+        if len(report_shas) < 2:
+            errs.append(f"{role}: 报出的发现已处置，但无复验派发——"
+                        "同一角色必须在修复后重读一轮（报告内容须变化，"
+                        "不是同一份报告换个路径）")
+    return errs
+
+
 def cmd_dispatch_result(args) -> int:
     """登记一份独立审查结果（plan_sha + report_sha 双绑定）。"""
     db = Path(args.db)
@@ -3209,6 +3252,34 @@ def cmd_dispatch_result(args) -> int:
     return 0
 
 
+def ce_audit_block(db: Path, doc_id: str, step: int, reports: Path | None) -> list[str]:
+    """作者裁决（SOUND 下发必须严肃）：把 design-review 的 CE-01..08 逐条
+    塞进 me 案件卷，要求 me 逐条核——不能靠报告自报 `MUST-ITEMS: 8/8`。
+
+    me 的职责从「读摘要给个 verdict」升级为「逐条核 CE：
+    这条 PASS 的证据是否真的成立」。核不过是 me 的 BLOCK 来源之一。
+    """
+    if step != 6 or reports is None:
+        return []
+    dr = reports / "design-review.md"
+    if not dr.is_file():
+        return []
+    text = dr.read_text(encoding="utf-8", errors="replace")
+    rows = {m.group(1): (m.group(2), m.group(3))
+            for m in CE_LINE_RE.finditer(text)}
+    out = ["", "## CE-01..08 逐条核对（me 必须逐条判：报告的证据是否真的成立）"]
+    out.append("| CE | 报告判词 | 报告给的证据 | me 判决 |")
+    out.append("|---|---|---|---|")
+    for cid in CE_IDS:
+        v, ev = rows.get(cid, ("(缺)", "(缺)"))
+        out.append(f"| {cid} | {v} | {ev[:120]} | |")
+    out.append("")
+    out.append("每行「me 判决」必须填 CONFIRM 或 REJECT + 一句理由"
+               "（REJECT 即在报告里写明，并给出你重跑/重读得到的反证）。")
+    out.append("任何一行 REJECT → PREJUDGE 必须是 BLOCK（不是 SOUND）。")
+    return out
+
+
 def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) -> str:
     rows = table_rows(db, "doc_step")
     r = row_for(rows, doc_id, step) or {}
@@ -3240,6 +3311,11 @@ def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) 
             lines.append(f"- {role}: " + (" / ".join(picks) if picks else "<无节号发现>"))
     else:
         lines.append("- <未提供 --reports，仅有机械门输出>")
+    # 作者裁决（SOUND 下发必须严肃）：step6 的 CE-01..08 逐条塞进案件卷，
+    # me 必须逐条 CONFIRM/REJECT——不能靠 design-review 自报 8/8。
+    _ce_blk = ce_audit_block(db, doc_id, step, reports)
+    if _ce_blk:
+        lines += _ce_blk
     lines += ["", f"## 裁决边界（以下逐字引自 prompt/me.md 的「{ESC_SECTION.lstrip('# ')}」一节；"
                    "节内的「本文」指 prompt/me.md。工具里不另存一份边界。）",
               me_esc_block(),
@@ -5024,6 +5100,34 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
             return 1
     # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
+        # 作者裁决：角色复验闭环——报了发现→必须处置→同一角色必须重读。
+        _rdoc = "tmp/fixture-recheck"
+        ledger_append(db, "doc_step", {
+            "doc_id": _rdoc, "stage": "tmp", "doc": "fixture-recheck",
+            "step": "5", "unit": "code", "status": "provisional-frozen",
+            "frozen_at": "", "sha": "", "artifact_path": "",
+            "assertion_set_sha": "", "expected_new_info": "", "new_info_proxy": "",
+            "new_info_hit": "", "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        ledger_append(db, "finding", {
+            "finding_id": "RECHECK-1", "doc_id": _rdoc, "step": "5",
+            "severity": "P1", "rule": "report:code-correctness",
+            "location": "os/kernel/src/lib.rs:kmain", "evidence": "夹具发现",
+            "status": "closed", "decision_id": "", "defer_until": "",
+            "defer_consequence": ""})
+        _v4_event(db, _rdoc, 5, "dispatch-result", "completed-pass",
+                  "code-correctness", "p" * 64, "sha_A" * 16, "", "/r1.md", "e=verified")
+        _rc = role_recheck_errors(db, _rdoc, 5, None)
+        if not _rc:
+            print("SELF-TEST FAIL: 发现已处置但无复验派发，未报错")
+            return 1
+        # 复验派发（第二份不同报告）后应通过
+        _v4_event(db, _rdoc, 5, "dispatch-result", "completed-pass",
+                  "code-correctness", "p" * 64, "sha_B" * 16, "", "/r2.md", "e=verified")
+        if role_recheck_errors(db, _rdoc, 5, None):
+            print("SELF-TEST FAIL: 有复验派发仍报错",
+                  role_recheck_errors(db, _rdoc, 5, None))
+            return 1
+
         # 作者裁决：subagent 输出必须被消费——发现提取 + 自动登记 finding。
         _rep = ("DOC: d\nCODE-ACTION: new\nHARD-REJECTIONS: 0\nVERDICT: SOUND\n"
                 "## 发现\n"

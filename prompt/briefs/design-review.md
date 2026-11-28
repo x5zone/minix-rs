@@ -7,7 +7,7 @@ CHAPTER: 6
 CODE-SHA256: <code-freeze.json 的 aggregate_sha>
 REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
-MUST-ITEMS: <判定数>/8
+MUST-ITEMS: <判定数>/8   # 必须是 8 条 CE 实体行的计数，不得自报——工具按 CE-01..08 实体行核对
 HARD-REJECTIONS: <n>
 DESIGN-VERDICT: SOUND|UNSOUND
 VERDICT: SOUND|UNSOUND
@@ -27,6 +27,9 @@ CE-08: PASS | evidence: <test 表或 [symbol](path)>
 - 每条证据必须是可复核的命令输出或具体 `[symbol](path)`；只写「均 PASS」无效。
 - 机械层可引用 `python3 tools/code-excellence-check.py --freeze <json> --strict` 输出；
   CE-05/06/08 由你读代码与设计契约判，必须给具体 `[symbol](path)`。
+- **SOUND 的代价（作者裁决）**：me-agent 会在案件卷里逐条核对你的 CE 证据
+  （`ce_audit_block`），任何一条 REJECT → me 判 BLOCK → 本步不得冻结。
+  写 SOUND 前请自问：这条 evidence 我自己重跑一遍能复现吗？不能就不要写 PASS。
 - **机械硬约束（C13，轨迹 03-kmain-cstart §七 step6）**：evidence 只允许两种形态，
   缺一即被 `evidence_ok` 判 FAIL 并阻断冻结——①命令必须以 `python3 ` 或 `bash ` 或
   `cargo ` 开头（裸 `code-excellence-check.py …` 不算）；②`[symbol](path)` 或 `path:symbol`
