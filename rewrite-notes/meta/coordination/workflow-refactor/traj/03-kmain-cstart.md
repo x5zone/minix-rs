@@ -63,3 +63,10 @@
   dispatch-plan 只给 role_probe 字段名、不给 need，subagent 按计划写即 rc=1
   （g18/editor 两条探针被拒）。按代码角色既有豁免理由放宽：发现行坐标达标时
   不再要求探针行坐标；self-test rc=0；provenance PASS。
+- 阶段 A C11：must-items D-SL12 用 full-doc 跑 doc-style-lint，但 step4 只验收
+  Ch1/Ch2（四门都跑章切片）；Ch3 之后的 6 个 SL-12 词挡住本章收敛。修 `cmd_complete`
+  让章节步 must-cmd 也指向章切片；self-test rc=0；step4 PROVISIONAL-FROZEN。
+- 结果：step4 → completed-waived（六视角 READABLE、me PROCEED），`next=5`。
+- **gap（DRIFT）**：step4 冻结后对 Ch3–Ch7 做文风润色（6 处禁词：腿→通路、射程→
+  适用范围），step4 的冻结 sha 已与当前正文不符。`ledger status` 报 DRIFT WARN（非阻断）。
+  语义未变，明早作者可决定是否重做 step4 以对齐指纹。
