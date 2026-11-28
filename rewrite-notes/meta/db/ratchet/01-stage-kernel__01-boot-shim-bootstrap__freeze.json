@@ -1,0 +1,23 @@
+{
+  "doc_id": "01-stage-kernel/01-boot-shim-bootstrap",
+  "author_sign": "xzhao",
+  "source": "freeze",
+  "files": [
+    "os/libs/minix-boot/src/bump.rs"
+  ],
+  "metrics": {
+    "pub_items": 10,
+    "traits": 0,
+    "unsafe_blocks": 0,
+    "safety_missing": 0,
+    "safety_placeholder": 0,
+    "long_fn_100": 0,
+    "long_fn_60": 0,
+    "unfinished": 0,
+    "test_fns": 5,
+    "assert_calls": 20,
+    "doc_coverage_pct": 100.0,
+    "contract_items": 0
+  },
+  "recipe": "code-quality-ratchet.py docstring"
+}
