@@ -1679,7 +1679,26 @@ def cmd_complete(args) -> int:
         print(f"⛔ step {step} 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
               file=sys.stderr)
         return 1
-    cerrs = run_must_cmd_checks(step, artifact,
+    # C11（轨迹 03-kmain-cstart §五 step4）：must-items 的 D-SL12 用
+    # `bash tools/doc-style-lint.sh --diff-file {artifact}` 审整篇，但 step4 只
+    # 验收 Ch1/Ch2（四门都跑章切片）。Ch3 之后的 P2 文风词不该挡住本章收敛。
+    # 与四门同口径：章节步的 must-cmd 也指向章切片；不改词表、不放宽严重级。
+    must_artifact = artifact
+    if step in STEP_CHAPTERS and artifact is not None and artifact.is_file():
+        _rd = run_dir(args, doc_id, step)
+        _rd.mkdir(parents=True, exist_ok=True)
+        _sf = _rd / "chapter-slice.md"
+        _parts: list[bytes] = []
+        for _ch in STEP_CHAPTERS[step]:
+            _r = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                                 "--chapter", str(_ch), "--stdout"],
+                                cwd=ROOT, capture_output=True)
+            if _r.returncode == 0:
+                _parts.append(_r.stdout)
+        if _parts:
+            _sf.write_bytes(b"".join(_parts))
+            must_artifact = _sf
+    cerrs = run_must_cmd_checks(step, must_artifact,
                                 stub=bool(getattr(args, GATE_STUB_ATTR, False)))
     if cerrs:
         for e in cerrs:

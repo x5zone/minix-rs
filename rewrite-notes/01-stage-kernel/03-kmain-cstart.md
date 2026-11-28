@@ -1077,7 +1077,7 @@ C 的 `cstart` 把四次调用放在一个函数里；Rust 按"哪一步之后�
 
 两个里程碑的次序不可交换，理由落在"中断源"而不是"中断处理"：`init_clock_and_interrupts` 里控制器初始化结束时全部中断线是屏蔽的，次序的意义在于保护结构必须先就绪，这样控制器编程期间的总线异常也有可用的栈与门。可复现读数：`rg -n "fn mask_all" os/plat/src` 命中三架构实现；`rg -n "intr.init\\(\\)" os/kernel/src/lib.rs` 命中 `init_clock_and_interrupts` 的调用点（其注释写明 `mask_all()` 在 `init` 内部）。
 
-**把 `init_clock_and_interrupts` 提到 `init_protection` 之前会怎样**：控制器编程期间若发生异常或 NMI（可屏蔽中断被 IF=0 挡在门外），CPU 会按尚未装载的 IDTR 递送：IDTR 仍是引导方的值，门指向固件代码，而表体所在内存在 `ExitBootServices` 后不再受保护。这是一个场景，不是两个——`KERN_CS_SELECTOR` 与 GDT 不匹配是 §3.2 的反事实（门表已换、段表未换），不在本处射程。依据：`lib.rs` 的 [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的"must be the very first thing called in kmain"注释（指 阶段 B 层级）与 `:fn init_clock_and_interrupts` 里 `intr.init()` 的全屏蔽语义；`init_protection` 的注释与函数体已同步，§5.3 记录的是同步后的状态。
+**把 `init_clock_and_interrupts` 提到 `init_protection` 之前会怎样**：控制器编程期间若发生异常或 NMI（可屏蔽中断被 IF=0 挡在门外），CPU 会按尚未装载的 IDTR 递送：IDTR 仍是引导方的值，门指向固件代码，而表体所在内存在 `ExitBootServices` 后不再受保护。这是一个场景，不是两个——`KERN_CS_SELECTOR` 与 GDT 不匹配是 §3.2 的反事实（门表已换、段表未换），不在本处适用范围。依据：`lib.rs` 的 [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的"must be the very first thing called in kmain"注释（指 阶段 B 层级）与 `:fn init_clock_and_interrupts` 里 `intr.init()` 的全屏蔽语义；`init_protection` 的注释与函数体已同步，§5.3 记录的是同步后的状态。
 
 ### 3.7 门在第一次 load 之前就有真入口（→§2.5）
 
@@ -1384,7 +1384,7 @@ pub(crate) fn set_entry_stack_base(base: VirBytes) {
 }
 ```
 
-`sscratch` 是用户陷阱的交换寄存器（进入内核时第一条指令 `csrrw sp, sscratch, sp` 把用户 sp 存进去、内核栈换出来），用户陷阱进入内核后它保存的是用户 sp；`TrapReturnArch::prepare_user_return` 在每次用户返回前把调度方传入的 `stack_top` 重新写进本 hart 的 `sscratch`，下一次进入时再交换。状态只存在 per-hart CSR 里，没有共享单元——共享标量曾被 SMP bring-up 的 AP `init_ap` 覆盖，源码注释与 `os/arch/tests/riscv64_percpu_trap_stack_pin.rs` 都禁止它回归。`ProtectionArch::load` 在 riscv64 上没有需要执行的步骤（CSR 写入即生效）；异常入口由 `TrapEntryArch::load` 写 `stvec` 承载——Direct 模式（低两位为 0），实现里在两只入口腿（源码注释把内核与用户两套入口都称作 "leg"，这里沿用译为"腿"：**内核腿**/**用户腿**）之间切换 `stvec`，用户腿第一条指令无条件交换 `sscratch`（不按 `SPP` 判定；`SPP` 只在返回侧重锚 `stvec` 时被读），随后由软件按 `scause` 分派。
+`sscratch` 是用户陷阱的交换寄存器（进入内核时第一条指令 `csrrw sp, sscratch, sp` 把用户 sp 存进去、内核栈换出来），用户陷阱进入内核后它保存的是用户 sp；`TrapReturnArch::prepare_user_return` 在每次用户返回前把调度方传入的 `stack_top` 重新写进本 hart 的 `sscratch`，下一次进入时再交换。状态只存在 per-hart CSR 里，没有共享单元——共享标量曾被 SMP bring-up 的 AP `init_ap` 覆盖，源码注释与 `os/arch/tests/riscv64_percpu_trap_stack_pin.rs` 都禁止它回归。`ProtectionArch::load` 在 riscv64 上没有需要执行的步骤（CSR 写入即生效）；异常入口由 `TrapEntryArch::load` 写 `stvec` 承载——Direct 模式（低两位为 0），实现里在两只入口通路（源码注释把内核与用户两套入口都称作 "leg"，这里沿用译为"通路"：**内核通路**/**用户通路**）之间切换 `stvec`，用户通路第一条指令无条件交换 `sscratch`（不按 `SPP` 判定；`SPP` 只在返回侧重锚 `stvec` 时被读），随后由软件按 `scause` 分派。
 
 两条路径的**触发指令**在各体系结构里是固定的一条：aarch64 用 `svc`（[`trap_stub.rs`](os/arch/src/arm64/trap_stub.rs) 的文件注释写明 `svc` **会**把返回地址推进到下一条指令），riscv64 用 `ecall`（[`trap_stub.rs`](os/arch/src/riscv64/trap_stub.rs) 的文件注释写明 `ecall` **不**推进 `sepc`——这一点与 x86 的 `int`、arm64 的 `svc` 相反，返回地址的修正因此落在内核的 trap 入口体自己身上）。用户态执行到那条指令时才发生特权级切换与入口跳转；本篇只到"门与入口已经就位"，完整的"用户 → 内核 → 用户"往返（谁保存寄存器、谁切换栈、哪条指令把特权级降回去）归异常与中断篇（`14-exception-interrupt.md`）。
 
@@ -1395,7 +1395,7 @@ pub(crate) fn set_entry_stack_base(base: VirBytes) {
 | 四类入口 | x86-64 | aarch64 | riscv64 |
 |---|---|---|---|
 | 当前特权级 | GDT DPL + CS.RPL | EL0/EL1 | U/S mode |
-| 异常/中断入口 | IDT 41 门（16 字节门） | `VBAR_EL1` 的 16 槽向量表 | `stvec` 的内核腿/用户腿 |
+| 异常/中断入口 | IDT 41 门（16 字节门） | `VBAR_EL1` 的 16 槽向量表 | `stvec` 的内核通路/用户通路 |
 | 系统调用入口 | SYSCALL/SYSRET + `LSTAR`（不是 IDT 门） | `svc` 经 `VBAR_EL1` | `ecall` 经 `stvec` |
 | 陷入内核用哪根栈 | TSS.sp0 + IST + GS 区 | SP_EL1 + `TPIDR_EL1` | `sscratch` + `prepare_user_return` |
 
@@ -1416,7 +1416,7 @@ pub(crate) fn set_entry_stack_base(base: VirBytes) {
 | `prot_init_done` 标志 | x86-64：全局 `Option` + `with_protection`/`with_trap_entry` 的 panic 契约；aarch64/riscv64：寄存器状态不进入全局；protection 保留 ZST 静态占位，trap accessor 按调用造哑实例 | 改型（x86 限定） | 未初始化在 x86 是确定失败点；non-x86 不进入全局 |
 | `gate_table_*` 39 条门 | [`const STUB_VECTORS`](os/arch/src/x86_64/trap_stub.rs:const STUB_VECTORS) 41 项 + `:fn install_idt_handlers` | 改型 | 长模式保留 9/15、增加 LAPIC/调度向量（PIC 对照；APIC 路径另加 IOAPIC 门） |
 
-本篇做完之后，系统处在这样一个状态：三张表都已装载生效、门里有真入口（§3.7）；**中断控制器尚未初始化**（`intr.init()` 属于 `init_clock_and_interrupts`，不在本篇射程），**也没有任何中断源被放行**（IF=0 一直保持）；进程与用户态都还没有。下一件事是 阶段 B 的剩余部分——时钟与中断控制器初始化（`lib.rs` 的 [`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)），它才调用 `intr.init()` 编程 LAPIC/IOAPIC；其次序与内部拆分是 `05-clock-interrupt-init.md` 的主题。
+本篇做完之后，系统处在这样一个状态：三张表都已装载生效、门里有真入口（§3.7）；**中断控制器尚未初始化**（`intr.init()` 属于 `init_clock_and_interrupts`，不在本篇适用范围），**也没有任何中断源被放行**（IF=0 一直保持）；进程与用户态都还没有。下一件事是 阶段 B 的剩余部分——时钟与中断控制器初始化（`lib.rs` 的 [`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)），它才调用 `intr.init()` 编程 LAPIC/IOAPIC；其次序与内部拆分是 `05-clock-interrupt-init.md` 的主题。
 
 ---
 
@@ -1490,7 +1490,7 @@ x86_64 的 16 个保护测试里与本篇直接相关的几类：TSS 布局（`t
 
 四条启动顺序源码钉在 `os/kernel/tests/init_protection_order_pin.rs`：`store_protection → refresh_descriptors → load → program_entry_base`、`install_trap_stubs → trap.load`、`smp_init` 的 `set_kernel_stack → boot_ap`，以及 BSP 逻辑号只来自 `elected_bsp_hw_id`（`bsp_identity_has_one_source`）。宿主不能执行 `lgdt`/`ltr`/`lidt`，源码序是这里诚实的仪器；顺序反排即红。
 
-aarch64 与 riscv64 侧的数字对应的是浅测试：两份 `protection.rs` 在 `cpu_count` 自证测试删除后没有宿主测试（状态是 ZST，由静态 accessor 与真机载体覆盖）、两份 `trap_entry.rs` 各 1 条 trait 边界断言（`aarch64_trap_entry_arch_impl_satisfies_trait_bound` 与 `riscv64_trap_entry_arch_impl_satisfies_trait_bound`）。两份 `trap_stub.rs` 各 3 与 6 条（`grep` 的 7 含一条注释命中），覆盖向量表布局与入口腿的静态断言。它们证明的是枚举往返、结构体字段与表布局，不覆盖 §4.6 的寄存器语义——那部分只能在真机上读（§5.2）。
+aarch64 与 riscv64 侧的数字对应的是浅测试：两份 `protection.rs` 在 `cpu_count` 自证测试删除后没有宿主测试（状态是 ZST，由静态 accessor 与真机载体覆盖）、两份 `trap_entry.rs` 各 1 条 trait 边界断言（`aarch64_trap_entry_arch_impl_satisfies_trait_bound` 与 `riscv64_trap_entry_arch_impl_satisfies_trait_bound`）。两份 `trap_stub.rs` 各 3 与 6 条（`grep` 的 7 含一条注释命中），覆盖向量表布局与入口通路的静态断言。它们证明的是枚举往返、结构体字段与表布局，不覆盖 §4.6 的寄存器语义——那部分只能在真机上读（§5.2）。
 
 宿主覆盖不到的部分需要说清：`lgdt`/`lidt`/`ltr` 真正执行后的 CPU 状态、CPL3→CPL0 转场的实际栈切换、AP 上 MSR 的实际写入、`isb`/`csrw` 之后的可见性——这些只能在真机上读寄存器。
 
@@ -1607,7 +1607,7 @@ $ qemu-system-x86_64 ... -d int,cpu_reset -D /tmp/qemu_int.log
 | LAPIC/显存访问缺页，故障地址是物理地址本身 | 恒等窗口消失（C 侧重启路径；Rust 侧建表遗漏） | C 侧核 `pg_identity` 是否在重建段里；Rust 侧核 `arch_boot_impl` 的建表 Step |
 | 重启（监控程序第二次进入内核）后异常跳进旧地址、GDT/IDT 槽内容疑似上一轮残留 | 表项残留——§2.3 的 `memset` 清零或 §2.6 的 `pg_clear`/重建被跳过 | 读 `gdtr`/`idtr` 指向的表内容与门表行数；核 `prot_init` 的两行 `memset` 与页表重建段是否在场（§2.3、§2.6 的反例） |
 | aarch64 启动即同步异常，PC 落在 `TPIDR_EL1`/`SP_EL1` 相关代码 | `SPSel=1` 下写了 `SP_EL1` | 核 [`fn init`](os/arch/src/arm64/protection.rs:fn init) 是否走了 `set_entry_sp` 分支 |
-| riscv64 首次用户陷阱返回后取到错的内核栈，或 `sscratch` 读数与预期不符 | 返回路径未在 `prepare_user_return` 里重写本 hart 的 `sscratch`，或 `stvec` 未按运行模式切回内核腿 | 读 `sscratch`/`stvec` 与前一次读数比较；核 [`fn set_entry_stack_base`](os/arch/src/riscv64/protection.rs:fn set_entry_stack_base) 与 §4.6 的入口腿说明 |
+| riscv64 首次用户陷阱返回后取到错的内核栈，或 `sscratch` 读数与预期不符 | 返回路径未在 `prepare_user_return` 里重写本 hart 的 `sscratch`，或 `stvec` 未按运行模式切回内核通路 | 读 `sscratch`/`stvec` 与前一次读数比较；核 [`fn set_entry_stack_base`](os/arch/src/riscv64/protection.rs:fn set_entry_stack_base) 与 §4.6 的入口通路说明 |
 
 ### 6.2 可复制命令
 
