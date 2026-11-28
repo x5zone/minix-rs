@@ -695,7 +695,7 @@ x86_64 的 `kern_virt_base` 不是 `KERNEL_HIGH_BASE` 本身：首段 VMA 是 `K
 
 ### 3.2 ELF 解析器自建
 
-C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清零，这些都是 ELF 程序头里的字段；C 侧外部 multiboot 装载器（如 GRUB）读它们，树内 boot monitor 走 `LOADADDR(p_vaddr)` 的低 27 位，内核自己一行解析代码都没有。Rust 侧把 C 内联在引导器里的这段解析搬到独立 boot-shim：boot-shim 与内核镜像分属两个可执行体，装载发生在 shim 内、由 shim 自己按 `p_paddr` 摆放（§3.1 的表把 shim 记为装载方）。因此这些字段由 shim 用本节的共享解析器读，内核侧一行解析代码也没有；与 C 的差别不在“有没有外部装载者”，而在装载者是本仓代码、与内核共用同一份解析器。需要的字段只有几个：`p_paddr`、`p_vaddr`、`p_offset`、`p_filesz`、`p_memsz`、`p_flags`（`p_flags` 在装载内核镜像时用不到，在装载用户 ELF 时要用，见本节末的处置表）。符号表、重定位、section header 都不在射程内。
+C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清零，这些都是 ELF 程序头里的字段；C 侧外部 multiboot 装载器（如 GRUB）读它们，树内 boot monitor 走 `LOADADDR(p_vaddr)` 的低 27 位，内核自己一行解析代码都没有。Rust 侧把 C 内联在引导器里的这段解析搬到独立 boot-shim：boot-shim 与内核镜像分属两个可执行体，装载发生在 shim 内、由 shim 自己按 `p_paddr` 摆放（§3.1 的表把 shim 记为装载方）。因此这些字段由 shim 用本节的共享解析器读，内核侧一行解析代码也没有；与 C 的差别不在“有没有外部装载者”，而在装载者是本仓代码、与内核共用同一份解析器。需要的字段只有几个：`p_paddr`、`p_vaddr`、`p_offset`、`p_filesz`、`p_memsz`、`p_flags`（`p_flags` 在装载内核镜像时用不到，在装载用户 ELF 时要用，见本节末的处置表）。符号表、重定位、section header 都不在适用范围内。
 
 解析器放在 `os/libs/minix-elf`，是一个独立 crate，被五个 crate 依赖（复算：`grep -rl 'minix-elf =' os/*/Cargo.toml os/*/*/Cargo.toml` 输出 `os/arch/Cargo.toml`、`os/boot-shim/Cargo.toml`、`os/servers/vfs/Cargo.toml`、`os/servers/vm/Cargo.toml`、`os/servers/rs/Cargo.toml` 五行）。用途按调用点分五类：boot-shim 用它装载**内核镜像**（按 `p_paddr` 逐段摆放），并用 `elf_file_end` 把模块 ELF 修剪到最后一个 `PT_LOAD` 的文件尾后整块拷贝（只修剪到最后一个 `PT_LOAD` 文件尾，不重定位、不逐段映射）；`boot.rs` 的 [`fn load_vm_elf`](os/arch/src/arch/boot.rs:fn load_vm_elf) 用它把用户 ELF 逐页映射进进程地址空间；[`trap_api.rs`](os/servers/rs/src/trap_api.rs) 的 exec 路径用它读段与入口点；[`vm_server.rs`](os/servers/vm/src/vm_server.rs) 的 bootstrap 装载用 `entry_point` 与 `segment_iter` 取入口与段表。vfs 的 exec 路径只在常量上借用它（`ET_EXEC`/`PT_LOAD`），表头解析是 [`exec_worker.rs`](os/servers/vfs/src/exec_worker.rs) 自带的 `ElfHead`。同一份"段迭代"语义被多个调用方共用，是它成为共享 crate 而不是某个模块内部实现的理由。
 
@@ -1073,7 +1073,7 @@ pub trait HigherHalf {
 
 ---
 
-失败现场如下：
+### 失败现场：
 
 如果把生产镜像的 `AT()` 脚本直接套到测试载体上，载体的链接地址与装载地址会同时被改写，而载体没有外部装载器去读 `p_paddr`；结果是“脚本看起来更统一，运行时却按错误地址取指”。三种形态必须按“谁摆放”选择，不能按“看起来是否整齐”选择。
 
@@ -1793,12 +1793,12 @@ $ grep -n 'fn jump_to_kmain' os/kernel/src/boot/higher_half.rs
 
 四条不变量的证据分布如下（小节号是本章的入口，不代表一一对应）：
 
-| 不变量 | 主要证据 |
-|---|---|
-| J1 平移一致 | §5.1 的解析/布局测试；§5.2 的 L4（Rust 生产镜像）；C 侧分组静态阅读见 §2.1 |
-| J2 跨距与粒度 | §5.2 的 L5/L9、L7；§5.4 的 M10/M12 |
-| J3 映射先于进入 | §4.3 的 Step 1→2→3 次序（代码审查）；§5.3 的启动链到达 `kmain`（隐含映射已完成）；**没有“映射先于进入”的独立断言** |
-| J4 换栈与跳转 | §5.3 的 SP/PC/FP；§5.4 的 M8/M13 |
+| 不变量 | 机制 | 测试 | 主要证据 |
+|---|---|---|---|
+| J1 平移一致 | 链接脚本双基址与 `_kern_offset` 平移量 | §5.1 解析/布局测试；§5.2 L4（Rust 生产镜像） | C 侧分组静态阅读见 §2.1 |
+| J2 跨距与粒度 | 细表与粗档的区间判交叠及页面取整 | §5.2 的 L5/L9、L7；§5.4 的 M10/M12 | 边界异常由测试覆盖 |
+| J3 映射先于进入 | `enable()` 前建根、建 DM，再跳高半 | §4.3 Step 1→2→3 次序；§5.3 启动链到达 `kmain` | **没有“映射先于进入”的独立断言**（隐含完成） |
+| J4 换栈与跳转 | 接收侧换栈到镜像尾、按架构入口跳 `kmain` | §5.3 的 SP/PC/FP；§5.4 的 M8/M13 | 真机门链分架构覆盖 |
 
 阅读本节前需要以下基础：
 
@@ -1807,7 +1807,7 @@ $ grep -n 'fn jump_to_kmain' os/kernel/src/boot/higher_half.rs
 
 ### 5.1 宿主：解析器、装载器与建表
 
-§4.2 那条链里，解析、布局与缓冲区语义的每个环节都有宿主测试，分属两个 crate；按 `p_paddr` 写物理地址那一步不在这批测试的射程内，只由真机链证明（见本节末段）。
+§4.2 那条链里，解析、布局与缓冲区语义的每个环节都有宿主测试，分属两个 crate；按 `p_paddr` 写物理地址那一步不在这批测试的适用范围内，只由真机链证明（见本节末段）。
 
 `os/libs/minix-elf` 的 27 个测试（复算：`grep -c '    fn test_' os/libs/minix-elf/src/lib.rs` 输出 27；运行：`cd os && cargo test -p minix-elf`）按对象分四族：
 

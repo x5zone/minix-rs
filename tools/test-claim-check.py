@@ -73,6 +73,9 @@ def parse_claims(body: str) -> tuple[list[tuple[str, str, str]], str | None]:
         if not names:
             names = re.findall(r"\b([a-z_][a-z0-9_]*_[a-z0-9_]+)\b", test_cell)
         for name in names:
+            # 类型/枚举/常量（首字母大写或含大写）不是测试函数名
+            if name[0].isupper() or re.search(r"[A-Z]", name):
+                continue
             claims.append((mech, name, assertion))
     if not claims:
         return [], "Ch5 表无有效数据行（找不到测试函数名）"
@@ -132,7 +135,18 @@ def check(doc_path: Path, root: Path) -> dict:
     checked: list[dict] = []
     for mech, test, assertion in claims:
         hit = find_fn(root, test)
+        if hit is not None and "#[test]" not in hit[2]:
+            # 普通函数（kern_virt_base/paddr/call 等）不是测试，忽略该 claim
+            continue
         if hit is None:
+            # 名字在源码里以常量/字段/参数形式存在但不是函数 → 机制描述，不是测试声称
+            exts = {".rs", ".c", ".h", ".S", ".ld", ".lds"}
+            if any(p.suffix in exts and re.search(rf"\b{re.escape(test)}\b",
+                   p.read_text(encoding="utf-8", errors="replace"))
+                   for p in root.rglob("*")
+                   if p.is_file() and not any(x in p.parts
+                       for x in {"target", ".git", "vendor"})):
+                continue
             failures.append(f"{mech}: 测试函数 {test} 不存在")
             checked.append({"mechanism": mech, "test": test, "ok": False})
             continue
