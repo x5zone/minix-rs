@@ -213,6 +213,25 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
   精确锚定 + 每步 grep 验证。三轮回归的机械化（heredoc 断言 + grep）本身也会
   静默失败，最终以独立 subagent 扫描兜底。
 
+### Loop C（对抗回归，两轮）
+
+- C-1（全量攻击者）：2 P0 + 3 P1 全部修复——P0-1 receipt 反查的生产 NameError
+  （_RECEIPT_DB_OVERRIDE 只在 self_test 赋值，生产 CLI 崩溃）；P0-2 carried 洗旧
+  （原地重 freeze 覆盖 plan 文件 aggregate → agg5==agg6 洗白；修：plan 事件登记时
+  的 doc_sha 与当前冻结文件比对）；P1-1 receipt 无内容绑定（修：transcript 声称
+  token 与运行时记录交叉核对 + session 一次性消费）；P1-2 me-plan 手改绕防分裂
+  （修：plan_sha 必须有对应 me-case 事件）；P1-3 落地门 fail-open（修：git 历史
+  存在过 = 被删 = FAIL，从未入库 = WARN）。P2：INFORMATIONAL_CATS 自测钉住、
+  role-scope 死代码复发检测（rule-inject --check）、me-case/me-result 补 --runs。
+- C-2（补充面攻击者，被额度掐断但留下关键遗产）：**ReDoS**——EVIDENCE_RE 的
+  `^.*(...)$` 包裹在长行上 O(n²) 回溯（n=20k→1.2s、n=200k→挂死 complete）。
+  三段修复：去包裹 → containment 后前导贪婪类仍平方 → 终解 = 负向后行断言
+  `(?<![\w./-])` + 贪婪类（回溯只在词元起点一次，其余起点 O(1) 跳过；
+  n=1M → 0.024s，语义三例全对，路径捕获从词元起点开始更正确）。
+  同修 CE_PATH/CE_LINK/FINDING_CLOSE_EVIDENCE/SEAM_ANCHOR/provenance ANCHOR
+  五个扫报告文本的正则。教训：原子组只断指数、断不了逐位重扫——
+  「修了还想当然线性」被复测打脸，量化必须跑到底。
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
