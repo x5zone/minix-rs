@@ -8,7 +8,7 @@ decision 表；不读整篇文档、其他章、历史评审。
 DOC: <文档名>
 CHAPTER: 5|6
 CODE-SHA256: <code-freeze.json 的 aggregate_sha>
-CODE-ACTION: new|reuse
+CODE-ACTION: new
 REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
@@ -47,9 +47,6 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 - 没有具体反例的疑虑一律记 SHOULD，不进门。
 - 不判设计抽象是否多余（那是 design-subtraction 的轴）、不判测试充分性
   （那是 test-audit 的轴）；但可以引用其发现佐证反例。
-- 复用模式（CODE-ACTION: reuse）：复审对象变为「复用代码凭什么继续适配
-  本篇契约」——本篇的 C 语义对位、执行模型前提、errno 面有没有因为复用
-  而被隐式跳过；覆盖了就 FAIL。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA（取自 plan.json），
 并给出角色探针 `反例: <坐标（条目号或 path:symbol 锚点）+ 一句反例>`（与其他角色探针互斥）；

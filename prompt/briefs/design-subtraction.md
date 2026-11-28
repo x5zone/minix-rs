@@ -8,7 +8,7 @@
 DOC: <文档名>
 CHAPTER: 5|6
 CODE-SHA256: <code-freeze.json 的 aggregate_sha>
-CODE-ACTION: new|reuse
+CODE-ACTION: new
 REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
@@ -44,9 +44,6 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
   覆盖为何不减。
 - 「感觉可以更优雅」给不出替代方案的，一律记 SHOULD，不进门。
 - 不判 unsafe 前提（code-correctness 轴）、不判测试有效性（test-audit 轴）。
-- 复用模式（CODE-ACTION: reuse）：复审对象为复用代码与本篇契约的适配——
-  本篇为接入复用代码而新加的胶水/包装层是否有更直接写法；教学概念账有没有
-  因为复用而多出「本可以不引入」的概念。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA，并给出角色
 探针 `删法: <具体替代一行（配锚点）>`（与其他角色探针互斥）；缺此报告无效

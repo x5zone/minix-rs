@@ -8,7 +8,7 @@
 DOC: <文档名>
 CHAPTER: 5|6
 CODE-SHA256: <code-freeze.json 的 aggregate_sha>
-CODE-ACTION: new|reuse
+CODE-ACTION: new
 REVIEWER-MODEL: <模型/provider；同模型也如实写>
 ISOLATION: fresh-context|same-context|manual-fallback
 HARD-REJECTIONS: <n>
@@ -45,9 +45,6 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 - FAIL 判据：只有给出**具体反例**（断言原文 / 复现命令 / 对账结果）才计
   HARD-REJECTIONS 并置 `VERDICT: UNSOUND`（此时 HARD 必须 ≥1）。
 - 「覆盖还可以更全」但给不出具体缺口反例的，记 SHOULD，不进门。
-- 复用模式（CODE-ACTION: reuse）：复审对象为复用代码的既有测试与本篇
-  契约的适配——本篇新增的机制/不变量有没有因为复用而没有任何测试主张；
-  Ch5 将要声称的测试此刻是否存在。
 - 不判 unsafe 前提与 errno 对位（那是 code-correctness 的轴）。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA，并给出角色
