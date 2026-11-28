@@ -27,4 +27,8 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/02-higher-half-kernel,3,minix3/minix/kernel/arch/i386/pre_init.c,pre_init,artifact
 01-stage-kernel/02-higher-half-kernel,4,minix3/minix/kernel/arch/i386/pg_utils.c,pg_mapkernel,artifact
 01-stage-kernel/02-higher-half-kernel,5,os/kernel-image/src/main.rs,,reads
-01-stage-kernel/02-higher-half-kernel,5,os/kernel-image/src/bootface.rs,"",reads
+01-stage-kernel/02-higher-half-kernel,5,os/kernel-image/src/bootface.rs,,reads
+01-stage-kernel/02-higher-half-kernel,7,os/boot-shim/src/loader.rs,load_segments_into_phys_memory,artifact
+01-stage-kernel/02-higher-half-kernel,8,minix3/minix/kernel/arch/i386/pg_utils.c,pg_mapkernel,artifact
+01-stage-kernel/02-higher-half-kernel,9,os/boot-shim/src/loader.rs,fn,artifact
+01-stage-kernel/02-higher-half-kernel,10,minix3/minix/kernel/arch/i386/pg_utils.c,pg_mapkernel,artifact
