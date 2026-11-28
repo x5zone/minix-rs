@@ -232,6 +232,20 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
   五个扫报告文本的正则。教训：原子组只断指数、断不了逐位重扫——
   「修了还想当然线性」被复测打脸，量化必须跑到底。
 
+### Loop C-2（恢复后的补充攻击，新供应商额度下完成）
+
+四条攻击面实测完毕（/tmp/sec2 副本，真实账本零改动）：
+- P1×2 修复：MUST 正则列不设防（恒真 `.*` 空转门 + 嵌套量词 ReDoS 挂死
+  complete → unsafe_must_rx 双端同判据）；migrate TOCTOU（竞态覆写
+  provisional-frozen → where 条件更新）。P2：checkpoint 索引清理后提示。
+- 确认守住：me-plan 三重伪造（A4 边界，workflow-run.py 如实标注）；
+  carried 新 doc_sha 绑定（合法放行/洗白全拦/报告改写 fail-closed）；
+  digest 挪用（跨 doc 摘要不匹配即拒）；gpg 全仓清零（拒绝信息如实）；
+  三态显示不误导（旧 ESCALATE 显示「旧判决需重派」，sticky BLOCK 不受影响）。
+- 方法论脚注：C-2 是被额度掐断一次后用 SendMessage 原上下文恢复的——
+  恢复时收窄范围（已修面不重复攻击）+ 要求先 git log 对齐 HEAD，
+  避免攻击已移动的代码。
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
