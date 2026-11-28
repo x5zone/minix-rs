@@ -123,6 +123,63 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
 - 门适配三处（真派发暴露）：代码步发现坐标接受事实/契约条目号（§01.Ch2.I4 形态，两门同步）；
   代码角色探针只须一句实质内容（坐标义务归发现行）；me A3 坐标集接受「判决-N」连字形态。
 
+## 交叉评审（四份外部模型评审，tmp/workflow-cross-review-20261128/）
+
+四份评审（Iceman/HungerG/HY/deepseekv4.1f）对本轮 14 提交的对抗审计，采纳/反驳记录：
+
+**已闭合（四轮 fix commit 705be50ba..cc44c990 区域）**
+- M-01/deepseek-D-01（P0，我们引入的生产回归）：SCHEMAS 加列未迁移真实 CSV，
+  check rc=2 且 complete 的 ledger_check 前置形成鸡生蛋死锁 → migrate_headers。
+- D-06/deepseek（P0，我的设计失误）：trio 的 UNSOUND+HARD≥1 被「缺 HARD: 0」判为
+  格式非法——合法亮红的输出空间是空集。修：亮红 first-class（格式合法）+ complete 层
+  UNSOUND 阻断门 + HARD 行首锚定。我此前误把「拒得对」当正确。
+- Iceman-D-07 同上源；P1 评级不接受（阻断结果相同），按 P2 语义分层采纳。
+- D-01/HY-D-01（P0）：session: 裸存在性可被任意旧消息满足 → digest 绑定
+  （消息正文须含本次操作摘要串，三亲签口全部绑定；工具生成消息无法充当亲签）。
+- HungerG-M-03（P1）：证据重放走 bash -c，`bash -c <token> 参数` 空转 → 黑名单。
+- HungerG-M-08（P1）：code_file 声明列不保护 + re-freeze 残留 → 保护集 + 清列。
+- HungerG-M-05（P1）：completed-invalid 毒化 check → 入枚举。
+- HungerG-M-07（P1）：delegated_ratio/rushed 计入 total_alarms → advisory 降级。
+- HY-A-02（P1，我的死代码）：must_report_checks 漏 step 前缀，六条 MUST 从未执行 → 修。
+- HY-A-4（P0）：ledger check 三查询硬编码 frozen，waived 行逃检 → 扩两完成态。
+- HY-A-5：publish-gate steps= 注入（c74562fda 漏的消费者）→ 首段加固。
+- HY-A-7：author-read 本体补 skip-audit 消费（PASS 不得先登记）。
+- deepseek-D-08（P0）：doc-publication-check 仍接受 author:<git-user>（176 次事故的
+  原始自填手法）→ 删除，只认 ratified-by-author。
+- deepseek-D-06c（P0）：ledger check 对代码产物做 assertion-set 豁免（.rs 新增
+  backdoor 漂移不可见）→ 代码产物直接比 sha；freeze-code 加未提交改动拒绝。
+- deepseek-D-09（P1）：「没有豁免开关」与两条存量基线矛盾 → process.md 如实列出。
+- deepseek-D-06（P0，与 Iceman 同源）：见上 D-06。
+
+**反驳/不接受**
+- HungerG 硬拒（HARD-REJECT）与「装置只提高伪造成本没有改变信任根」的定性：
+  A4 裁定（作者亲笔）明确同账号即同权限、审计屏障不是对抗屏障——四份评审的
+  「harness 签名 receipt」方向一致且正确，但那是信任模型升级（成本：高），
+  不是本轮四条线的缺陷。已在裁定中如实分级，不冒充「不可伪造」。
+- HungerG-D-02「收敛规则迫使制造发现」：零欠账（全严重级 open=0）与
+  「零新增有效结论即停」是作者亲笔裁定，不是缺陷；其「converged-frozen」建议
+  与作者哲学冲突，不采纳（干净首轮的可达性由「真派发+处置留痕也算新增」保障）。
+- Iceman-D-07 评级（见上）；HY-A-3「CODE_COORD 两工具口径不一致」：实测已一致
+  （loop3c 同步收紧），评审引用的是旧状态。
+
+**待作者裁决清单（真实缺口，按影响排序；不在本轮擅断）**
+1. deepseek-D-06c 后半：freeze 前置提交改变了操作顺序（冻结=已提交指纹），
+   现行 D01–D12 的操作习惯需确认。
+2. Iceman-D-01/HungerG-D-01/deepseek-D-06b：dispatch receipt 升级为 harness
+   运行时身份绑定（sess_subagent_agent_* 用量记录已在库中，可反查）——成本高，
+   是信任模型的下一级台阶。
+3. deepseek-D-10 后半：gpg: 只验「有签名」不验「签名者=作者」→ 作者公钥集合
+   白名单（需作者配钥）。
+4. deepseek-D-10c：step13 无审查门（REPORT_STEPS 不含 13，roles_for_step(13)
+   定义了却没人消费）→ 加 13 或删六视角定义，二选一。
+5. deepseek-D-03：大纲构件声明（小结=需要）→ 正文落地无门（可机械化）。
+6. deepseek-D-05：pending-review 对被新鲜度过滤的旧 me 判决显示「(旧判决，需重派)」
+   而非「(缺)」（D01 s3 / D02 s8 两条假阴性）。
+7. Iceman-D-05：step4/8/12 的非阻断 author checkpoint（不叫 PASS/VETO）。
+8. Iceman-D-06：waived 的运营 badge（待追认 vs 已亲签）在 status 强分列。
+9. 147 frozen 的 legacy 迁移/视图方案（四份评审一致指出，涉及 389 篇的完成度口径）。
+10. me A3 的「判决-N」放宽后空心报告可注水（HY route5）→ 判决行须带锚点的收紧。
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
