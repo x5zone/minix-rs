@@ -55,7 +55,9 @@ CREATE TABLE review_event (
     report_sha          VARCHAR,
     status              VARCHAR,
     seq                 VARCHAR,
-    unit_sha            VARCHAR
+    unit_sha            VARCHAR,
+    -- 与 workflow-ledger.py SCHEMAS 对齐（实测漂移：本文件此前缺 notes 列）。
+    notes               VARCHAR
 );
 
 CREATE TABLE finding (

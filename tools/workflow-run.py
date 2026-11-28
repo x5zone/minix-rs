@@ -208,6 +208,9 @@ SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现
 # author-read 读者记录的空洞模板句：整条 note 只由这些短语构成即拒（配合 ≥30 字符下限）。
 AUTHOR_NOTE_EMPTY_RE = re.compile(
     r"^(?:已读|已阅|看过了?|没问题|无问题|OK|Ok|ok|LGTM|lgtm|通过|确认|收到)[\s!！.。、,，]*$")
+# finding 关闭/降级的空洞证据：整条 evidence 只由这些短语构成即拒（配合 ≥20 字符下限）。
+FINDING_CLOSE_EMPTY_RE = re.compile(
+    r"^(?:已修复|已解决|已处理|已关闭|无问题|没问题|fixed|done|ok|通过|确认)[\s!！.。、,，]*$")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
     r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([\w./-]+\.(?:rs|c|h)\)"
@@ -2131,14 +2134,22 @@ def cmd_finding(args) -> int:
                       or (existing[0].get("severity") in ("P0", "P1")
                           and args.severity not in ("P0", "P1"))))
     delegated_close = bool(getattr(args, "delegated", False))
-    if privileged and not delegated_close:
-        digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
-        token = getattr(args, "author_evidence", "") or ""
-        ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""))
-        if not ev_ok:
-            print(f"⛔ 关闭/降级 finding 需作者证据（{ev_why}），或 --delegated"
-                  f"（me-agent 代裁关闭，诚实标注）。摘要串：{digest_src}", file=sys.stderr)
+    if privileged:
+        # w4-ev3：关闭/降级须「署名 + 证据」两个半边——F1-C 已有署名，这里补证据：
+        # ≥20 字符的复核依据（命令输出/锚点/实测），拒空话模板句。
+        ev_txt = re.sub(r"\s+", "", str(args.evidence or ""))
+        if len(ev_txt) < 20 or FINDING_CLOSE_EMPTY_RE.search(str(args.evidence or "").strip()):
+            print("⛔ 关闭/降级 finding 需实质证据：≥20 字符的复核依据"
+                  "（复跑命令/锚点/实测输出）；「已修复/没问题」类空话无效", file=sys.stderr)
             return 2
+        if not delegated_close:
+            digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
+            token = getattr(args, "author_evidence", "") or ""
+            ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""))
+            if not ev_ok:
+                print(f"⛔ 关闭/降级 finding 需作者证据（{ev_why}），或 --delegated"
+                      f"（me-agent 代裁关闭，诚实标注）。摘要串：{digest_src}", file=sys.stderr)
+                return 2
     if delegated_close:
         # 作者已授予 me-agent 全裁决权；夜间代裁关闭必须诚实标注，
         # skip-audit 事后统计 delegated 比例供作者早上过目。
@@ -4044,6 +4055,26 @@ def self_test() -> int:
             print("SELF-TEST FAIL: 缺锚点的复用声明未过 C1（手改冻结产物仍可行）")
             return 1
         _bad_freeze.write_text(_good_freeze, encoding="utf-8")
+        # ---- w4-ev3：finding 关闭须「署名 + 实质证据」两个半边 ----
+        ledger_append(db, "finding", {
+            "finding_id": "SELFTEST-CLOSE-EV", "doc_id": "tmp/fixture-01", "step": "5",
+            "severity": "P2", "rule": "fixture", "location": "§1",
+            "evidence": "fixture", "status": "open", "decision_id": "",
+            "defer_until": "", "defer_consequence": ""})
+        _fkw = dict(severity="P2", rule="fixture", location="§1",
+                    decision_id="", defer_until="", defer_consequence="")
+        if cmd_finding(_ns(db=str(db), doc="fixture-01", stage="tmp", step=5,
+                           id="SELFTEST-CLOSE-EV", status="closed",
+                           evidence="已修复", delegated=True, **_fkw)) != 2:
+            print("SELF-TEST FAIL: 空话证据关闭 finding 未被拒")
+            return 1
+        if cmd_finding(_ns(db=str(db), doc="fixture-01", stage="tmp", step=5,
+                           id="SELFTEST-CLOSE-EV", status="closed",
+                           evidence="cargo test -p minix-kernel 全绿；"
+                                    "复跑命令与输出见 evidence-log（exit 0）",
+                           delegated=True, **_fkw)) != 0:
+            print("SELF-TEST FAIL: 实质证据的代签关闭被误拒")
+            return 1
         # 正例：合法声明 → C1 判 reuse（started 在未来，历史提交不算本步产出）。
         rerr, ract, rwhy = code_step_evidence(
             db, "tmp/fixture-reuse", 5, ["tools/workflow-run.py"],
