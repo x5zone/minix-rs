@@ -134,8 +134,8 @@ me = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispat
 rat = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "unit-ratify"
        and e["status"] == "completed-pass"
        and e.get("reviewer") == "ratified-by-author"]
-final = [s for e in rat for s in (e.get("notes") or "").replace("steps=", "").split(",")
-         if s.strip() == "14"]
+final = [s for e in rat for s in (e.get("notes") or "").split(";")[0]
+         .replace("steps=", "").split(",") if s.strip() == "14"]
 if not me:
     print(f"⛔ {doc_id}: 缺 me-agent PREJUDGE=PROCEED（最终 unit）", file=sys.stderr); sys.exit(1)
 if not final:

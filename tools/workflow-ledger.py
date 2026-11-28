@@ -518,7 +518,8 @@ def cmd_check(db: Path) -> int:
     frozen_bad = con.execute(
         "SELECT f.finding_id FROM finding f JOIN doc_step d "
         " ON f.doc_id = d.doc_id AND TRY_CAST(f.step AS INTEGER) = TRY_CAST(d.step AS INTEGER) "
-        " WHERE f.status = 'deferred-unapproved' AND d.status = 'frozen'"
+        " WHERE f.status = 'deferred-unapproved' "
+        " AND d.status IN ('frozen', 'completed-waived')"
     ).fetchall()
     for row in frozen_bad:
         errs.append(f"deferred-unapproved 却冻结：{row[0]}")
@@ -526,10 +527,10 @@ def cmd_check(db: Path) -> int:
     open_p0 = con.execute(
         "SELECT DISTINCT f.doc_id FROM finding f JOIN doc_step d "
         " ON f.doc_id = d.doc_id WHERE f.status = 'open' AND f.severity = 'P0' "
-        " AND d.status = 'frozen'"
+        " AND d.status IN ('frozen', 'completed-waived')"
     ).fetchall()
     for row in open_p0:
-        errs.append(f"open P0 与 frozen 并存：{row[0]}")
+        errs.append(f"open P0 与完成态并存：{row[0]}")
 
     # 冻结行必须有产物与指纹；artifact 变了说明绕过 invalidate。
     for doc_id, step, apath, sha, asha, _ in con.execute(

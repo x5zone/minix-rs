@@ -252,12 +252,14 @@ def author_sign_ok(sign: str) -> bool:
     return bool(sign.strip()) and _AUTH_SELFTEST
 
 
-def _session_message_ok(mid: str) -> tuple[bool, str]:
-    """session: 证据的存在性校验：引用必须是会话库里真实存在的「用户消息」。
+def _session_message_ok(mid: str, digest: str = "") -> tuple[bool, str]:
+    """session: 证据的核验：引用必须是会话库里真实存在的「用户消息」，
+    且（给出 digest 时）消息正文必须包含本次操作摘要串——把签名绑到操作上，
+    堵「任意旧用户消息 ID 给任意 doc/unit 自签」（loop3 交叉评审 D-01）。
 
     不宣称证明「作者打字」（AI 与作者同机同权限，区分打字者是安全剧场）；
-    只保证引用不是编造的——查无此消息即拒（fail-closed）。注意：同账号进程
-    仍可写会话库（A4 已声明同权限边界），本校验是审计性屏障不是对抗性屏障。
+    只保证引用不是编造的、且指向对本次操作的确认。伪造引用/挪用旧消息属于
+    伪造证据，性质更重且会被本校验当场拦住。
     """
     db_path = _SESSION_DB_OVERRIDE or ZCODE_SESSION_DB
     if not db_path.is_file():
@@ -279,14 +281,40 @@ def _session_message_ok(mid: str) -> tuple[bool, str]:
         role = ""
     if role != "user":
         return False, f"引用消息 role={role or '?'}≠user（作者确认须是用户消息）"
-    return True, f"作者会话确认引用 {mid[:24]}…（存在性已核验，事后可审计）"
+    if digest:
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                parts = con.execute(
+                    "SELECT p.data FROM part p JOIN message m ON p.message_id = m.id "
+                    "WHERE m.id = ?", (mid,)).fetchall()
+            finally:
+                con.close()
+        except Exception as exc:  # noqa: BLE001
+            return False, f"会话库正文查询失败：{exc}"
+        texts = []
+        for (pdata,) in parts:
+            try:
+                d = json.loads(pdata)
+                if d.get("type") == "text" and d.get("text"):
+                    texts.append(str(d["text"]))
+            except Exception:
+                continue
+        body = "\n".join(texts)
+        if digest not in body:
+            return False, ("消息正文不含本次操作摘要（digest）——作者确认须引用"
+                           f"待签摘要串：{digest[:60]}…；泛泛的旧消息不能绑定本次操作")
+    return True, (f"作者会话确认引用 {mid[:24]}…（存在性与操作摘要已核验，"
+                  "事后可审计）")
 
 
-def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple[bool, str]:
+def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "",
+                       digest: str = "") -> tuple[bool, str]:
     """A4：ratified-by-author 只接受两类证据。
       a. gpg:<commit> —— git verify-commit 通过（唯一有密码学意义）；
-      b. session:<message-id> —— 会话库中作者明确确认的用户消息，存在性
-         核验 fail-closed（查无此消息即拒），登记引用供事后审计。
+      b. session:<message-id> —— 会话库中作者明确确认的用户消息：存在性核验
+         fail-closed，且（给出 digest 时）消息正文必须包含本次操作摘要串，
+         把签名绑到具体操作上（loop3 交叉评审 D-01：裸存在性可被任意旧消息满足）。
     证据不足 → 只能记 delegated，不允许冒充作者亲签。
     """
     ev = str(evidence or "").strip()
@@ -305,7 +333,7 @@ def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple
         mid = ev[len(AUTHOR_EVIDENCE_SESSION):].strip()
         if not mid:
             return False, "session 证据缺消息 ID"
-        return _session_message_ok(mid)
+        return _session_message_ok(mid, digest)
     return False, "证据类型须为 gpg:<commit> 或 session:<message-id>"
 
 
@@ -1022,7 +1050,18 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
                     and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
                 errs.append(f"{role}.md VERDICT=UNSOUND 但 HARD-REJECTIONS: 0（自相矛盾）")
-            for item, rx in must_report_checks(f"{step}:{role}"):
+            # D-06（loop3 交叉评审）：报告 CODE-ACTION 与账本 code_action 交叉
+            # 对账——报告写 new 而账本记 reuse（或反之）即沉默漂移。
+            if db is not None and doc_id:
+                row_ca = str((row_for(table_rows(db, "doc_step"), doc_id, step) or {})
+                             .get("code_action", "") or "")
+                m_ca = re.search(r"CODE-ACTION\s*[:：]\s*(new|reuse)", text)
+                if m_ca and row_ca and m_ca.group(1) != row_ca:
+                    errs.append(f"{role}.md CODE-ACTION={m_ca.group(1)} 与账本 "
+                                f"code_action={row_ca} 不一致")
+            # A-02（loop3 交叉评审）：scope 须带 step 前缀与 TSV 一致——
+            # 漏前缀时六条 CR/TA/DS MUST 静默变成死代码。
+            for item, rx in must_report_checks(f"step{step}:{role}"):
                 if not re.search(rx, text):
                     errs.append(f"{role}.md 缺 {item} 行")
         elif not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|READY|SOUND)", text):
@@ -2220,7 +2259,8 @@ def cmd_finding(args) -> int:
         if not delegated_close:
             digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
             token = getattr(args, "author_evidence", "") or ""
-            ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""))
+            ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""),
+                                               digest=digest_src)
             if not ev_ok:
                 print(f"⛔ 关闭/降级 finding 需作者证据（{ev_why}），或 --delegated"
                       f"（me-agent 代裁关闭，诚实标注）。摘要串：{digest_src}", file=sys.stderr)
@@ -2369,6 +2409,17 @@ def cmd_author_read(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     blockers = author_read_blockers(db, doc_id)
+    # A-7（loop3 交叉评审）：author-read 本体同样消费 skip-audit——否则终态
+    # PASS 可先登记、出版门才拦，门分布不一致。
+    alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
+                            "--db", str(db), "--json"],
+                           cwd=ROOT, capture_output=True, text=True)
+    if alarm.returncode != 0:
+        try:
+            alarm_n = int(json.loads(alarm.stdout).get("total_alarms", 0))
+        except Exception:
+            alarm_n = -1
+        blockers = blockers + [f"skip-audit 告警 {alarm_n} 项（历史逃逸事件未清零）"]
     if blockers:
         print(f"⛔ 拒绝登记 author-read：{doc_id} 未达终态（{len(blockers)} 项）；"
               "作者只在 14 步收敛、报告齐备后才阅读", file=sys.stderr)
@@ -2381,7 +2432,8 @@ def cmd_author_read(args) -> int:
               file=sys.stderr)
         return 2
     digest_src = f"{doc_id}|author-read|{args.result}"
-    ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, str(args.result))
+    ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, str(args.result),
+                                       digest=digest_src)
     if not ev_ok:
         print(f"⛔ --author-evidence 校验失败：{ev_why}"
               "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
@@ -3248,7 +3300,8 @@ def cmd_ratify(args) -> int:
     if author_evidence:
         digest_src = f"{doc_id}|{unit}|" + ",".join(
             f"{r['step']}:{r.get('sha', '')}" for r in sorted(hits, key=lambda x: x["step"]))
-        ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, unit)
+        ev_ok, ev_why = author_evidence_ok(author_evidence, doc_id, unit,
+                                           digest=digest_src)
         if not ev_ok:
             print(f"⛔ --author-evidence 校验失败：{ev_why}"
                   "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
@@ -3275,6 +3328,9 @@ def cmd_ratify(args) -> int:
                 "status": "open", "decision_id": "", "defer_until": "", "defer_consequence": "",
             })
     ratify_notes = f"steps={','.join(r['step'] for r in targets)}"
+    if author_evidence and author_evidence.startswith("session:"):
+        # D-01：亲签摘要串落事件，事后可对 session 消息正文逐条核对。
+        ratify_notes += f";digest={digest_src}"
     if blocking and override:
         ratify_notes += ";override=" + ",".join(f"{s}:{v}" for s, v in blocking)
     if not _v4_event(db, doc_id, 0, "unit-ratify", "completed-pass", signer,
@@ -3429,12 +3485,36 @@ def self_test() -> int:
     import sqlite3 as _sq3
     scon = _sq3.connect(str(sdb))
     scon.execute("CREATE TABLE message (id TEXT PRIMARY KEY, data TEXT)")
+    scon.execute("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)")
     scon.execute("INSERT INTO message VALUES ('msg_selftest_user_0001', ?)",
                  (json.dumps({"role": "user", "text": "作者确认"}),))
     scon.execute("INSERT INTO message VALUES ('msg_selftest_asst_0001', ?)",
                  (json.dumps({"role": "assistant", "text": "代答"}),))
     scon.commit()
     scon.close()
+    # D-01：session: 证据的正文摘要绑定——作者确认消息必须包含本次操作摘要串。
+    # 夹具经 _stub_sign_part 为每次亲签补一条含当前摘要的 part（与真实库同 schema）。
+    _sign_seq = [0]
+    def _stub_sign_part(digest: str) -> None:
+        _sign_seq[0] += 1
+        con2 = _sq3.connect(str(sdb))
+        con2.execute(
+            "INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) "
+            "VALUES (?, 'msg_selftest_user_0001', 'sess_stub', 0, 0, ?)",
+            (f"part-selftest-{_sign_seq[0]}",
+             json.dumps({"type": "text", "text": f"作者确认 {digest}"})))
+        con2.commit()
+        con2.close()
+
+    def _stub_sign_rows(sign_db: Path, doc: str, unit: str) -> None:
+        """按 cmd_ratify 的 digest 口径（该 unit 全部 provisional/waived 步）补摘要。"""
+        rows_u = [r for r in table_rows(sign_db, "doc_step")
+                  if r.get("doc_id") == doc and r.get("unit") == unit
+                  and r.get("status") in ("provisional-frozen", "completed-waived")]
+        digest = f"{doc}|{unit}|" + ",".join(
+            f"{r['step']}:{r.get('sha', '')}"
+            for r in sorted(rows_u, key=lambda x: str(x["step"])))  # 字符串序：与 cmd_ratify 的 digest 排序逐字一致
+        _stub_sign_part(digest)
     _SESSION_DB_OVERRIDE = sdb
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -3701,6 +3781,7 @@ def self_test() -> int:
                     return 1
                 # F1-E：同一 unit 的后续步骤走作者亲签通道（stub 会话库的真实用户消息），
                 # 代签闭环由后段专项夹具验证。
+                _stub_sign_rows(db, "tmp/fixture-01", STEP_TO_UNIT[step])
                 if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
                                   unit=STEP_TO_UNIT[step], delegated=False,
                                   author_evidence="session:msg_selftest_user_0001",
@@ -4440,6 +4521,7 @@ def self_test() -> int:
             print("SELF-TEST FAIL: override 缺 reason 未拒绝")
             return 1
         rarg.reason = "作者确认该 BLOCK 为误报，实测证据见 tmp/x"
+        _stub_sign_rows(rdb, "tmp/fixture-ratify", "ch12")
         if cmd_ratify(rarg) != 0:
             print("SELF-TEST FAIL: 作者显式 override 未放行")
             return 1
@@ -4692,6 +4774,11 @@ def self_test() -> int:
             print("SELF-TEST FAIL: 齐备终态证据仍被拦", errs[:3])
             return 1
         # C1 正路径：stub 用户消息亲签 + 实质读者记录 → author-read PASS 落账。
+        _stub_sign_part("tmp/author-read|author-read|pass")
+        # A-7 后 author-read 消费 skip-audit：夹具先补齐亲签覆盖（免追认告警）。
+        _v4_event(adb, adoc, 0, "unit-ratify", "completed-pass", "ratified-by-author",
+                  "u", "", "", "",
+                  "steps=" + ",".join(str(n) for n in range(1, 15)))
         aok = _ns(db=str(adb), doc="author-read", stage="tmp", result="pass",
                   author_evidence="session:msg_selftest_user_0001",
                   author_sign="SELF-TEST", note=str(anote))
