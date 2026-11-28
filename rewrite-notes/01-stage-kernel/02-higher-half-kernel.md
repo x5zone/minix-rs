@@ -1,7 +1,7 @@
 # 02 · 内核镜像：链接布局、装载摆放、运行期映射与进入高半
 
 > 本篇的轴是**镜像这个二进制**：它的符号值从哪来、段体被放到哪里、运行期哪些地址可用、控制流怎样从低地址进入高半。
-> 交接载荷（`KernelInfo`、内存账、bootstrap 资源、校验与发送侧）归 01 篇；本篇只在接缝处给一句指针。
+> 交接载荷（`KernelInfo`、内存账、bootstrap 资源、校验与发送侧）归 01 篇；本篇只在衔接处给一句指针。
 
 ## 1. 概述
 
@@ -46,7 +46,7 @@
 
 J1 与 J2 是静态布局的性质，镜像还没运行就能检查；其中 J1 对 C 侧要按组读，J2 的 2 MiB 收口只对 Rust 生产镜像成立。J3 与 J4 是运行期性质，只能在真机链上观测。第 5 章开头给一张 J1–J4 → 具体小节的映射表；不把“宿主测试通过”当成“真机也通过”。
 
-### 1.3 范围与接缝
+### 1.3 范围与衔接
 
 本篇覆盖“从镜像文件到高半 `kmain`”这一段。以下内容不在本篇展开：
 
@@ -57,10 +57,10 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；其中 J1 
 | 页表多级结构的完整定义 | `02-stage-vm/07-pagetable-struct.md` |
 | 平台描述符解析、时钟与中断控制器 | `04-platform-discovery.md`、`05-clock-interrupt-init.md` |
 
-**接缝**（与 01 篇的 1.3 节 同一套语义）：
+**衔接**（与 01 篇的 1.3 节 同一套语义）：
 
 - 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、摆放、映射、进入”。
-- `pre_init` 是接缝函数：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步属 02。
+- `pre_init` 是衔接函数：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步属 02。
 - `head.S` 有两次跳转：第一次是 `load_stack_start → pre_init`（属 01），第二次是 `k_initial_stktop → kmain`（属 02）。
 - L0–L10 的权威清单只在本篇 §5.2；五条生产腿的计数只在 01 篇。
 - 栈顶名字拆开：`load_stack_start`、`user_sp` 归 01；`k_initial_stktop`、`kernel_boot_stack_top`、`kern_stack_top` 归 02。
