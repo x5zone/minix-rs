@@ -163,6 +163,8 @@ mod tests {
         // must be rejected before the kernel's unsafe zero-fill trusts it.
         assert!(!BumpRegion::new(0x1000_0001, 0x1000_3001).is_consistent());
         assert!(!BumpRegion::resumed(0x1000_0000, 0x1000_1001, 0x1000_2000).is_consistent());
+        assert!(!BumpRegion::new(0x1000_0000, 0x1000_3001).is_consistent());
+        assert!(BumpRegion::new(0x1000_0000, 0x1000_3000).is_consistent());
     }
 
     #[test]
