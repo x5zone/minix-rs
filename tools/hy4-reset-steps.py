@@ -78,7 +78,13 @@ def main():
     ap.add_argument("--apply", action="store_true", help="真正写入（默认 dry-run）")
     ap.add_argument("--keep-evidence", action="store_true",
                     help="只重置 doc_step.status，不删评审事件/产物")
+    ap.add_argument("--docs", nargs="+", default=None,
+                    help="目标篇 basename（默认 D01-D03）；如 02-higher-half-kernel 04-platform-discovery")
     args = ap.parse_args()
+
+    global DOCS
+    if args.docs:
+        DOCS = {"01-stage-kernel/" + d for d in args.docs}
 
     mod = ledger_mod()
     apply = args.apply
@@ -104,7 +110,7 @@ def main():
                     print(f"  [ERR] {doc} step{step}: {msg}", file=sys.stderr)
             else:
                 n_reset += 1
-    print(f"[1] doc_step -> pending: {n_reset}/42")
+    print(f"[1] doc_step -> pending: {n_reset}/{len(DOCS) * 14}")
 
     # 2) 删除评审事件/产物（这些是「评审发生过」的证据）
     if not args.keep_evidence:
@@ -121,9 +127,9 @@ def main():
 
         # 3) ratchet 基线
         n_rat = 0
+        slugs = sorted({d.split("/")[-1] for d in DOCS})
         for f in (DB / "ratchet").glob("*.json"):
-            if any(slug in f.name for slug in (
-                    "01-boot-shim-bootstrap", "02-higher-half-kernel", "03-kmain-cstart")):
+            if any(slug in f.name for slug in slugs):
                 if apply:
                     f.unlink()
                 n_rat += 1
@@ -143,8 +149,7 @@ def main():
         dq = ROOT / "tmp" / "delegated-review"
         n_dq = 0
         for f in dq.glob("*.md"):
-            if any(slug in f.name for slug in (
-                    "01-boot-shim-bootstrap", "02-higher-half-kernel", "03-kmain-cstart")):
+            if any(slug in f.name for slug in slugs):
                 if apply:
                     f.unlink()
                 n_dq += 1
