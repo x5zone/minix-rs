@@ -82,3 +82,24 @@
    `rerun_has_fresh_gate_evidence` 把本轮真跑的门（`finished_at>=started`、exit=0）计入
    new-info。此后重跑不再手工补 finding。
 3. 继续推进，不停。
+
+## 七、D03 step5/6（2026-12-02，作者第二轮后）
+
+### step5（completed-waived）
+- 前一夜因 ratchet 基线不存在停住（「须 --update-baseline --author-sign，不能自填」）。
+  作者裁定「应该做就做」：`--author-sign` 只是 git 身份机械校验（`git config user.name`=xzhao），
+  不是审批签名；建基线只记录当前指标、无裁量。建立 `ratchet/...__freeze.json`（files=2），
+  RATCHET PASS。前夜把它误当作者裁决边界，是误判，与「completed-waived 是合法终态」同型。
+- 三对抗真派发（plan e9b129595d84）全部 verified；me PROCEED；waived。
+
+### step6（进行中）
+- 代码门 CE strict rc=0 / pattern-gate PASS / clippy-ratchet PASS；
+  code-freeze 同 step5 aggregate（6345dc…），三对抗沿用 step5，design-review 真派发中。
+- gap（显式）：checklist 的 S05/S06 证据原写 `cargo check`，与 REQUIRED_EVIDENCE 要求的
+  `cargo test + cargo clippy` 不符；已按真跑命令改写 checklist（cargo test 10 passed rc=0、
+  cargo clippy rc=0）。这属产物修复，未改门。
+- C13（step6，重派 1 次）：design-review 的 CE 行 evidence 写成裸 `code-excellence-check.py …`
+  与冻结集外 `path`，`evidence_ok` 要求 `python3 ` 前缀或冻结集内 path:symbol → 5 条 CE
+  FAIL。修法：不改门（保持 Gate 命令/冻结集口径），重派时 prompt 明确 CE evidence 格式。
+  这是「brief/prompt 指引不清→反复重派」型缺陷，阶段 A 候选：在 BRIEFS_FOR_STEP[6] 注入
+  CE evidence 格式要求。

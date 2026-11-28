@@ -27,6 +27,12 @@ CE-08: PASS | evidence: <test 表或 [symbol](path)>
 - 每条证据必须是可复核的命令输出或具体 `[symbol](path)`；只写「均 PASS」无效。
 - 机械层可引用 `python3 tools/code-excellence-check.py --freeze <json> --strict` 输出；
   CE-05/06/08 由你读代码与设计契约判，必须给具体 `[symbol](path)`。
+- **机械硬约束（C13，轨迹 03-kmain-cstart §七 step6）**：evidence 只允许两种形态，
+  缺一即被 `evidence_ok` 判 FAIL 并阻断冻结——①命令必须以 `python3 ` 或 `bash ` 或
+  `cargo ` 开头（裸 `code-excellence-check.py …` 不算）；②`[symbol](path)` 或 `path:symbol`
+  的 path 必须**恰好是冻结清单里的文件**（本步仅那两个文件），符号须真在该文件中。
+  引用冻结集外的 path（如 errno.rs）当 evidence 不算，只能写进正文说明。
+  这条不再在重派时靠 prompt 临时补——它是 brief 的硬格式。
 - FAIL 计入 `HARD-REJECTIONS`；8 条全 PASS 且 HARD=0 才 `DESIGN-VERDICT: SOUND`。
 - 不判文档可读性、不判 Ch5 测试主张；那由 step 10/Ch5 brief 负责。
 
