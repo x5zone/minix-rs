@@ -952,8 +952,8 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                     # 第 4 字段是自然语言描述，不要求 path:symbol。
                     # 坐标已在 SEAM_FINDING_RE 中校验；第4字段是自然语言描述，
                     # 不要求必须含 ASCII/数字，只要求具体长度（模板句由 seam_ok 拦）。
-                    if len(ev.strip()) < 8:
-                        errs.append(f"{role}.md 接缝发现证据不可复核（过短）：{ev[:40]}")
+                    if len(ev.strip()) < 8 or SEAM_TEMPLATE_RE.search(ev):
+                        errs.append(f"{role}.md 接缝发现证据不可复核（过短或模板句）：{ev[:40]}")
                 if not SEAM_FINDING_RE.search(text):
                     errs.append(f"{role}.md 缺五类接缝发现行（类别 | ChN.M | ChM.K | 证据）")
 
@@ -2766,8 +2766,8 @@ def me_integrity_errors(db: Path, doc_id: str, step: str, want_sha: str = "") ->
         m = re.search(r"recorded_at=([\dT:+\-]+)", r.get("notes", ""))
         if m:
             return m.group(1)
-        m2 = re.search(r"(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)", r.get("review_id", ""))
-        return m2.group(1) if m2 else ""
+        m2 = re.search(r"(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)", r.get("review_id", ""))
+        return f"{m2.group(1)}:{m2.group(2)}:{m2.group(3)}" if m2 else ""
     latest: dict[str, dict] = {}
     if rows:
         last = max(rows, key=_at)
@@ -3583,7 +3583,7 @@ def self_test() -> int:
                    f"REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
                    f"HARD-REJECTIONS: 1\nVERDICT: FAIL\n## 衔接\n"
                    f"SEAM-FINDINGS: 1\n"
-                   f"术语漂移 | Ch1.1 | Ch2.1 | 未发现问题\n"
+                   f"术语漂移 | Ch1.1 | Ch2.1 | 未发现问题，衔接自然\n"
                    + "空话。\n" * 80)
         for role in ROLE6:
             (rep14 / f"{role}.md").write_text(badfind, encoding="utf-8")
