@@ -87,9 +87,9 @@ impl BumpRegion {
         self.start < self.end
             && self.start <= self.next
             && self.next <= self.end
-            && self.start % BUMP_PAGE_SIZE == 0
-            && self.next % BUMP_PAGE_SIZE == 0
-            && self.end % BUMP_PAGE_SIZE == 0
+            && self.start.is_multiple_of(BUMP_PAGE_SIZE)
+            && self.next.is_multiple_of(BUMP_PAGE_SIZE)
+            && self.end.is_multiple_of(BUMP_PAGE_SIZE)
     }
 
     /// Allocate `num_pages` contiguous pages and return the range's start.
