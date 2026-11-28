@@ -180,6 +180,25 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
 9. 147 frozen 的 legacy 迁移/视图方案（四份评审一致指出，涉及 389 篇的完成度口径）。
 10. me A3 的「判决-N」放宽后空心报告可注水（HY route5）→ 判决行须带锚点的收紧。
 
+## 九条裁决的落地（作者逐条裁决，2026-11-28）
+
+| # | 裁决 | 实现 |
+|---|---|---|
+| ① | 提交先于冻结（选A） | freeze-code 脏树守卫（未跟踪新文件/夹具豁免）；作者确认 worktree 机制是早期并发时代的产物，重跑从 D01 开始即自然迁移 |
+| ② | receipt 升级（选A 窄版） | dispatch-result/me-result 增 --session-id：反查运行时库（zcode turn_usage / opencode session_v2 双源）→ evidence=verified；语义步 complete 只认 verified；runtime stub 走 _RECEIPT_DB_OVERRIDE |
+| ③ | 删 gpg: 密码学分支 | A4 之下同账号即同钥权限，密码学身份不在目标内；亲签唯一 = session:<msg-id> + 操作摘要绑定；deepseek-D-10 的造钥实验作为删除依据 |
+| ④ | step13 = mapping-auditor（单角色） | REPORT_STEPS += 13；STEP_CHAPTERS[13]=(7,)；probe「对账:」；六视角对查找表无的放矢（作者：Ch7 从未认真读过，一扫而过） |
+| ⑤ | 构件三件套（选A） | 声明逐章表格化 + 落地门（outline-landing-check，step4/8/10/12）+ editor/instructional 功能级清单；「需要→落地」机械，「不需要→不保留」语义 |
+| ⑥ | me 三态 + 防分裂 | pending-review 三态显示（PROCEED/旧判决需重派/缺）；me-result 注册时校验 me-plan 的 artifact_sha == 当前步骤 sha |
+| ⑦ | checkpoint（A+B） | 案件卷指针索引 + status 可见行；反馈走 author finding（有牙）；不请求不阻断不看无成本 |
+| ⑧ | X 分叉（记录制） | skip-audit 拆 STRUCTURAL（total_alarms）/INFORMATIONAL（legacy+运营）；eligibility/author-read 的 skip-audit 降为信息；badge 措辞去逼迫化 |
+| ⑨ | legacy 迁移（选A） | migrate-legacy：147 frozen → legacy-frozen（无 verified receipt 者）；38 条占位 open finding → historical；完成度口径 = verified receipt 步数；出版门删亲签要求 |
+
+②B（harness 运行时签名 receipt）与 gpg 公钥白名单不采纳：A4 之下同账号即同钥权限，
+密码学身份区分不出「作者签」与「AI 签」；信任根 = 真实留存的输入输出与运行时记录
+（receipt），不是密码学。作者原话：「subagent 的输入是什么，输出是什么，发生在哪篇
+文档哪个步骤的第几次迭代，对应的 commit 版本号，甚至可以复现现场——这才是最强的证据。」
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
