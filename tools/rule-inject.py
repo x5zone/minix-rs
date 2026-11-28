@@ -152,12 +152,18 @@ def check_must() -> int:
         # workflow-run.py 真实消费的角色（PROBE_FIELDS/roles_for_step 的字面量）——
         # 否则该 MUST 行静默变死代码（loop-B A-02 的同型复发检测）。
         scope = str(r.get("scope", "") or "")
-        if re.fullmatch(r"step\d+:[a-z0-9-]+", scope):
-            role = scope.split(":", 1)[1]
-            wr_src = (ROOT / "tools" / "workflow-run.py").read_text(encoding="utf-8")
-            if f'"{role}"' not in wr_src:
+        m_sc = re.fullmatch(r"step(\d+):([a-z0-9-]+)", scope)
+        if m_sc:
+            # v2 deepseek-D2/HungerG-10：字符串存在性可绕（源码里 kebab 串很多，
+            # 如 author-read）——必须 ∈ roles_for_step(该步) 真集。
+            import importlib.util as _ilu
+            _spec_w = _ilu.spec_from_file_location("_wr_inj", ROOT / "tools" / "workflow-run.py")
+            _wr_inj = _ilu.module_from_spec(_spec_w)
+            _spec_w.loader.exec_module(_wr_inj)
+            step_n, role = int(m_sc.group(1)), m_sc.group(2)
+            if role not in _wr_inj.roles_for_step(step_n):
                 errs.append(f"{r.get('item_id')}: scope 的 role {role} 不在 "
-                            "workflow-run.py（死代码 MUST）")
+                            f"step{step_n} 的角色集合（死代码 MUST）")
         if r.get("marker") and r.get("file"):
             try:
                 text = fp.read_text(encoding="utf-8", errors="replace")

@@ -70,6 +70,13 @@ def landing_errors(table: dict[str, dict[str, str]], chapter: int,
             after = [ln for ln in lines[hit + 1:] if SUBSTANTIVE.match(ln.strip())]
             if len(after) < 3:
                 errs.append(f"{ch} 小结标题后实质内容不足 3 行（{len(after)}）")
+            # v2 deepseek-B1：3 行纯废话=「功能不在但检测中」。锚点纪律的机械
+            # 代理：小结须引用 ≥1 个本篇事实（数字或 path:symbol）。
+            # 语义质量仍由 editor/instructional 兜底（机械门不判小结写得好不好）。
+            if after and not any(
+                    re.search(r"\d|\.(?:rs|c|h)\b|\.(?:rs|c|h):", ln) for ln in after[:5]):
+                errs.append(f"{ch} 小结无任何数字/代码锚点引用"
+                            "（机械代理：小结应引用本篇事实而非空话）")
     # 术语候选 → 每个术语的「词」出现在切片文本
     terms = row.get("术语候选", "无")
     if terms != "无":
@@ -110,7 +117,7 @@ def self_test() -> int:
         # 正例：小结在后 40% + 术语出现 + 失败对照节存在
         slice_ok = ("## 3.1 设计\n\n异常与中断的对照设计。\n" + "正文。\n" * 30
                     + "## 3.2 失败对照\n\n" + "实质内容一行。\n" * 5
-                    + "## 3.3 小结\n\n" + "本章小结实质内容。\n" * 5)
+                    + "## 3.3 小结\n\n" + "本章 3 类数据与 4 条不变量。\n" * 5)
         slice_file = Path(td) / "ch3.md"
         slice_file.write_text(slice_ok, encoding="utf-8")
         if landing_errors(table, 3, slice_file.read_text(encoding="utf-8")):

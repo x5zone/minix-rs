@@ -234,8 +234,10 @@ def check_decl_table(bs: list[tuple[str, str]]) -> list[str]:
     body = decl[0][1]
     rows = [ln for ln in body.splitlines() if ln.strip().startswith("|")]
     rows = [r for r in rows if not re.match(r"^\|[\s:|-]+\|$", r)]
-    parsed = [list(_csv.reader([r]))[0] for r in rows]
-    table, terrs = parse_decl_table(parsed)
+    # v2 双 P0（Iceman-B / HungerG-2）：csv.reader 按逗号切不开管道行——
+    # 整行成单 cell，照模板写的合法逐章表在自己门口 FAIL（死锁）。
+    # 原始管道行直接交 parse_decl_table（其管道切分 + 归一 + 表头注解兼容）。
+    table, terrs = parse_decl_table(rows)
     errs: list[str] = list(terrs)
     if terrs:
         return errs
@@ -250,30 +252,30 @@ def check_decl_table(bs: list[tuple[str, str]]) -> list[str]:
     for ch, vals in sorted(table.items(), key=lambda x: int(x[0][2:])):
         first = re.sub(r"\s", "", vals.get("章首第一句", ""))
         if len(first) < 10:
-            errs.append(f"构件声明 Ch{ch}「章首第一句」过短（须一句散文，≤2 句）")
+            errs.append(f"构件声明 {ch}「章首第一句」过短（须一句散文，≤2 句）")
         xj = vals.get("小结", "")
         if not re.match(r"^(需要|不需要)", xj):
-            errs.append(f"构件声明 Ch{ch}「小结」须以「需要」或「不需要」开头 + 一句理由")
+            errs.append(f"构件声明 {ch}「小结」须以「需要」或「不需要」开头 + 一句理由")
         elif len(re.sub(r"[——\s：:（）()]", "", xj)) < 6:
-            errs.append(f"构件声明 Ch{ch}「小结」理由过短")
+            errs.append(f"构件声明 {ch}「小结」理由过短")
         terms = vals.get("术语候选", "")
         if terms != "无":
             n = len([x for x in re.split(r"[；;\n]", terms) if x.strip()])
             if n > 4:
-                errs.append(f"构件声明 Ch{ch}「术语候选」超过 4 条（逐章口径，实测 {n}）")
+                errs.append(f"构件声明 {ch}「术语候选」超过 4 条（逐章口径，实测 {n}）")
             for x in re.split(r"[；;\n]", terms):
                 if x.strip() and x.strip() != "无" and "：" not in x and ":" not in x:
-                    errs.append(f"构件声明 Ch{ch} 术语候选须为「词：为何」形态：{x[:30]}")
+                    errs.append(f"构件声明 {ch} 术语候选须为「词：为何」形态：{x[:30]}")
                     break
         fail = vals.get("失败对照", "")
         if fail != "无":
             m = re.search(r"(?:Ch|§)(\d+)(?:\.\d+)?", fail)
             if not m:
-                errs.append(f"构件声明 Ch{ch}「失败对照」须为 ChN.M / §N.M 或「无」")
+                errs.append(f"构件声明 {ch}「失败对照」须为 ChN.M / §N.M 或「无」")
             elif m.group(1) != "3":
-                errs.append(f"构件声明 Ch{ch}「失败对照」只允许 Ch3（失败对照只在设计章）")
+                errs.append(f"构件声明 {ch}「失败对照」只允许 Ch3（失败对照只在设计章）")
             elif "3" not in chapters:
-                errs.append(f"构件声明 Ch{ch}「失败对照」指向 Ch3，但本大纲无 Ch3 节")
+                errs.append(f"构件声明 {ch}「失败对照」指向 Ch3，但本大纲无 Ch3 节")
     return errs
 
 

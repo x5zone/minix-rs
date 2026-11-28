@@ -47,6 +47,8 @@ ROLE_PROBES: dict[str, dict[str, str]] = {
     "code-correctness": {"field": "反例", "need": "ChN.M", "hint": "触发条件+后果+锚点"},
     "test-audit": {"field": "变异", "need": "ChN.M", "hint": "该测试抓住的生产变异/实测演练"},
     "design-subtraction": {"field": "删法", "need": "ChN.M", "hint": "具体替代方案"},
+    # 裁决 ④：Ch7 映射对账员（v2 Iceman-P1：探针互斥覆盖缺 13）。
+    "mapping-auditor": {"field": "对账", "need": "ChN.M", "hint": "双侧坐标+一句结论"},
 }
 DEFAULT_ROLES = tuple(ROLE_PROBES)
 # w4-code-review：step6 的三对抗角色可沿用 step5 的同 aggregate 报告（代码未变）。
@@ -290,7 +292,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                 m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
                 if not m or not m.group(1).strip():
                     errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
-                elif role in CODE_ROLES and len(m.group(1).strip()) < 12:
+                elif ((role in CODE_ROLES or role == "mapping-auditor")
+                      and len(m.group(1).strip()) < 12):
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」过于敷衍"
                                 "（<12 字符，须一句实质"
                                 f"{probe['hint']}）")
@@ -451,7 +454,8 @@ def self_test() -> int:
         seam_topics = {"beginner-me": "术语定义", "g18": "困惑点", "editor": "冗余句",
                        "navigator": "跳读路径", "reference": "缺数值", "instructional": "前置概念",
                        "code-correctness": "前提", "test-audit": "主张",
-                       "design-subtraction": "抽象"}
+                       "design-subtraction": "抽象",
+                       "mapping-auditor": "映射条目"}
         for i, role in enumerate(DEFAULT_ROLES):
             seam_body = ("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 + "\nSCOPE: SEAM-ONLY\n"
                          "DISPATCH-ID: " + psha14 + "\nHARD-REJECTIONS: 0\nVERDICT: PASS\n## 接缝\n"

@@ -76,8 +76,13 @@ ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
 # w4-code-review：代码步三对抗角色（正确性/测试有效性/减法教学）。
 # 与文档六视角同构：互斥探针、独立 FAIL 权、每条 FAIL 须具体反例或替代方案。
 ROLE_CODE = ("code-correctness", "test-audit", "design-subtraction")
+# 亮红 first-class 角色全集（UNSOUND+HARD≥1 是合法格式，complete 层阻断）：
+# 三对抗 + mapping-auditor。新亮红角色必须进本集，否则落通用分支
+# 「缺 HARD-REJECTIONS: 0」——合法红灯不可表达（v2 交叉评审 D-P0 实测）。
+ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {"mapping-auditor"}
 EXTRA_TASKS = {5: ("code-excellence", "test-audit"), 6: ("code-excellence", "test-audit")}
-BRIEFS_FOR_STEP = {5: ROLE_CODE, 6: ("design-review",) + ROLE_CODE, 14: ("seam-review",)}
+BRIEFS_FOR_STEP = {5: ROLE_CODE, 6: ("design-review",) + ROLE_CODE,
+                   13: ("mapping-auditor",), 14: ("seam-review",)}
 CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
 MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
 PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
@@ -345,13 +350,17 @@ def runtime_session_record(session_id: str) -> dict | None:
     zdb = _RECEIPT_DB_OVERRIDE or ZCODE_SESSION_DB
 
     def _query_zcode(path: Path):
+        # v2 HY4-P0：SUM 聚合对无匹配行返回 (None,None,None) 而非 None——
+        # 不归一会让 opencode 兜底永远死代码（真实 opencode 子代理的 receipt
+        # 拿不到 verified，生产阻断）。无匹配/全空必须返回 None。
         if not path.is_file():
             return None
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
-            return con.execute(
+            row = con.execute(
                 "SELECT SUM(input_tokens), SUM(output_tokens), MIN(started_at) "
                 "FROM turn_usage WHERE session_id = ?", (sid,)).fetchone()
+            return None if (row is None or row[0] is None) else row
         except Exception:
             return None
         finally:
@@ -401,10 +410,31 @@ def runtime_receipt_ok(session_id: str, plan_mtime: float) -> tuple[bool, str]:
                   f"{rec['tokens_out']}（{rec['source']}）")
 
 
-def receipt_errors(db: Path, doc_id: str, step: int) -> list[str]:
+def _receipt_event_verified(e: dict) -> tuple[bool, str]:
+    """回验一条登记事件：notes 里的 session= 必须能在运行时库反查到真实记录
+    （v2 四家评审一致 P0：只匹配 evidence=verified 字符串 = 手写 7 行 CSV 即绕，
+    登记门与消费门判据分裂）。返回 (ok, 原因)。"""
+    notes = e.get("notes") or ""
+    if "evidence=verified" not in notes:
+        return False, "非 verified"
+    m = re.search(r";session=([^;]+)", notes)
+    if not m:
+        return False, "verified 但无 session 引用"
+    rec = runtime_session_record(m.group(1))
+    if rec is None:
+        return False, "session 运行时反查失败（登记后库记录消失/伪造）"
+    if rec["tokens_in"] + rec["tokens_out"] <= 0:
+        return False, "session 零 token"
+    return True, ""
+
+
+def receipt_errors(db: Path, doc_id: str, step: int,
+                   artifact: Path | None = None) -> list[str]:
     """裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me 的
-    登记事件必须绑定运行时记录（dispatch-result/me-result 传 --session-id 反查）。
-    没有 verified receipt = 无法证明真实派发，拒绝冻结。"""
+    登记事件必须绑定运行时记录，且 complete 时**回验**（重查运行时库），
+    不信任 CSV 字符串（v2 交叉评审 P0：手写 CSV 行即可满足旧判据）。
+    step6 三对抗可沿用 step5 的 verified receipt（carried 通道：
+    carried_code_report 成立 ⇒ 审过的代码未变 ⇒ step5 的真实派发即本步证据）。"""
     errs: list[str] = []
     events = table_rows(db, "review_event")
     for role in list(roles_for_step(step)) + ["me-agent"]:
@@ -412,17 +442,31 @@ def receipt_errors(db: Path, doc_id: str, step: int) -> list[str]:
                if e.get("review_type") == "dispatch-result"
                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
                and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-        if not evs:
-            errs.append(f"{role} 缺 dispatch-result 事件")
-        elif not any("evidence=verified" in (e.get("notes") or "") for e in evs):
-            errs.append(f"{role} 缺 verified receipt（登记时须 --session-id 绑定运行时记录）")
+        satisfied = any(_receipt_event_verified(e)[0] for e in evs)
+        carried = (step == 6 and role in ROLE_CODE
+                   and carried_code_report(db, doc_id, role, artifact) is not None)
+        if not satisfied and carried:
+            evs5 = [e for e in events
+                    if e.get("review_type") == "dispatch-result"
+                    and e.get("doc_id") == doc_id and str(e.get("seq")) == "5"
+                    and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+            satisfied = any(_receipt_event_verified(e)[0] for e in evs5)
+        if not satisfied:
+            if not evs and not carried:
+                errs.append(f"{role} 缺 dispatch-result 事件")
+            else:
+                errs.append(f"{role} 缺 verified receipt（登记时须 --session-id 绑定"
+                            "运行时记录，且 complete 回验通过）")
     return errs
 
 
-def verified_step_count(db: Path) -> tuple[int, int, int]:
-    """X 完成度口径：语义步里「全部角色+me 的登记事件 evidence=verified」的数量。
-    返回 (verified, legacy_frozen, 总语义步)——对外完成度只用 verified。"""
-    rows = table_rows(db, "doc_step")
+def verified_step_count(db: Path, doc_id: str = "") -> tuple[int, int, int]:
+    """X 完成度口径：语义步里「全部角色+me 的登记事件回验 verified」的数量。
+    返回 (verified, legacy_frozen, 总语义步)——对外完成度只用 verified。
+    doc_id 给定时只统计该篇（status --doc 的口径；v2 HungerG：全局 0/144
+    混进单篇显示是口径失真）。回验判据与 receipt_errors 一致（不信任字符串）。"""
+    rows = [r for r in table_rows(db, "doc_step")
+            if not doc_id or r.get("doc_id") == doc_id]
     events = table_rows(db, "review_event")
     verified = 0
     for r in rows:
@@ -432,14 +476,14 @@ def verified_step_count(db: Path) -> tuple[int, int, int]:
             continue
         if step not in REPORT_STEPS or r.get("status") not in ("completed-waived",):
             continue
-        doc_id = r.get("doc_id", "")
+        rid = r.get("doc_id", "")
         ok = True
         for role in list(roles_for_step(step)) + ["me-agent"]:
             evs = [e for e in events
                    if e.get("review_type") == "dispatch-result"
-                   and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                   and e.get("doc_id") == rid and str(e.get("seq")) == str(step)
                    and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-            if not any("evidence=verified" in (e.get("notes") or "") for e in evs):
+            if not any(_receipt_event_verified(e)[0] for e in evs):
                 ok = False
                 break
         if ok:
@@ -450,7 +494,7 @@ def verified_step_count(db: Path) -> tuple[int, int, int]:
 
 def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "",
                        digest: str = "") -> tuple[bool, str]:
-    """A4：ratified-by-author 只接受两类证据。
+    """A4：ratified-by-author 只接受一种证据。
       session:<message-id> —— 会话库中作者明确确认的用户消息：存在性核验
       fail-closed（查无此消息即拒），且消息正文必须包含本次操作摘要串，
       把签名绑到具体操作上（loop3 交叉评审 D-01）。
@@ -1194,8 +1238,8 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                     re.search(rf"{sha_key}\s*[:：]\s*{re.escape(s)}", text)
                     for s in slice_shas)):
                 errs.append(f"{role}.md {sha_key} 与当前正文/章切片 sha 不符")
-        if role in ROLE_CODE:
-            # D-06（loop3 交叉评审）：亮红是 first-class——trio 的 UNSOUND+HARD≥1
+        if role in ROLE_BRIGHT_RED:
+            # D-06（loop3 交叉评审）：亮红是 first-class——UNSound+HARD≥1
             # 是合法格式（complete 层另有亮红阻断门），只要求行首整数。
             if not re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*\d+\s*$", text):
                 errs.append(f"{role}.md 缺行首 HARD-REJECTIONS: <整数>")
@@ -1212,6 +1256,13 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                 errs.append("design-review.md DESIGN-VERDICT 不是 SOUND")
             if not re.search(r"MUST-ITEMS\s*[:：]\s*8/8", text):
                 errs.append("design-review.md MUST-ITEMS 不是 8/8")
+        elif role == "mapping-auditor":
+            # 裁决 ④：映射对账员亮红（v2 D-P0：不在亮红集时 UNSOUND 落通用分支被拒）。
+            if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
+                errs.append(f"{role}.md VERDICT 不是 SOUND|UNSOUND")
+            if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append(f"{role}.md VERDICT=UNSOUND 但 HARD-REJECTIONS: 0（自相矛盾）")
         elif role in ROLE_CODE:
             # 三对抗角色：UNSOUND 是合法亮红 verdict（HARD 必须同步 >0）。
             if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
@@ -1873,17 +1924,17 @@ def cmd_complete(args) -> int:
                                        db=db, doc_id=doc_id)
         # 裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me
         # 的登记事件必须绑定运行时记录（--session-id 反查真 token）。
-        rerrs += receipt_errors(db, doc_id, step)
+        rerrs += receipt_errors(db, doc_id, step, artifact=artifact)
         # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
         #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
-        if step in CODE_STEPS:
-            for _tr in ROLE_CODE:
-                _trp = Path(args.reports) / f"{_tr}.md"
-                if _trp.is_file() and re.search(
-                        r"(?m)^VERDICT\s*[:：]\s*UNSOUND\s*$", _trp.read_text(
-                            encoding="utf-8", errors="replace")):
-                    rerrs.append(f"{_tr}.md 亮红未处置（VERDICT: UNSOUND）："
-                                 "修对应问题后重派该角色")
+        # v2 D-P0：覆盖全部亮红角色（含 step13 mapping-auditor），不只 CODE_STEPS。
+        for _br in [r for r in roles_for_step(step) if r in ROLE_BRIGHT_RED]:
+            _trp = Path(args.reports) / f"{_br}.md"
+            if _trp.is_file() and re.search(
+                    r"(?m)^VERDICT\s*[:：]\s*UNSOUND\s*$", _trp.read_text(
+                        encoding="utf-8", errors="replace")):
+                rerrs.append(f"{_br}.md 亮红未处置（VERDICT: UNSOUND）："
+                             "修对应问题后重派该角色")
         if rerrs:
             for e in rerrs:
                 print(f"[FAIL] {e}", file=sys.stderr)
@@ -2079,7 +2130,7 @@ def cmd_status(args) -> int:
         elif any(safe_int(r.get("step", 0)) in REPORT_STEPS for r in rows):
             # C-2 P2：tmp/ 被整目录清理后审计链静默丢失——至少说一声。
             print("checkpoint 索引不存在（tmp/ 可能已被清理；既往索引不可恢复）")
-        _v, _lf, _sem = verified_step_count(db)
+        _v, _lf, _sem = verified_step_count(db, doc_id)
         print(f"v4.1 完成度（verified receipt 口径）：{_v}/{_sem} 语义步"
               f"（legacy-frozen {_lf}——重跑逐个取代）")
     return 0
@@ -2661,20 +2712,17 @@ def cmd_author_read_eligibility(args) -> int:
     alarm = subprocess.run([sys.executable, str(ROOT / "tools" / "skip-audit.py"),
                             "--db", str(db), "--json"],
                            cwd=ROOT, capture_output=True, text=True)
+    # v2 HungerG-8 收口：X 口径下作者阅读是自由——skip-audit 全部输出
+    #（含结构性 legacy 欠账）只是信息；结构性消费面 = publish-gate（有 baseline 豁免）。
     if alarm.returncode == 0:
         try:
-            info = json.loads(alarm.stdout).get("_informational", {})
-            n_info = sum(info.values())
-            if n_info:
-                print(f"[INFO] skip-audit 历史信息 {n_info} 项（不阻断，详见 tools/skip-audit.py）")
+            res = json.loads(alarm.stdout)
+            n_all = res.get("total_alarms", 0) + sum(res.get("_informational", {}).values())
+            if n_all:
+                print(f"[INFO] skip-audit 告警 {n_all} 项（X：作者阅读自由，不阻断；"
+                      "结构性项在 publish-gate 消费）")
         except Exception:
             pass
-    elif alarm.returncode != 0:
-        try:
-            n = json.loads(alarm.stdout).get("total_alarms", "?")
-        except Exception:
-            n = "?"
-        errs = errs + [f"skip-audit 结构性告警 {n} 项（见 tools/skip-audit.py）"]
     if errs:
         print(f"⛔ {doc_id} 未达作者阅读终态（{len(errs)} 项）")
         # D-R1 ②：删 errs[:40] 截断——分类计数完整，明细设上限防 O(n) 输出爆炸。
@@ -3443,6 +3491,27 @@ def cmd_me_result(args) -> int:
     me_ev = "weak"
     if session_id:
         r_ok, r_why = runtime_receipt_ok(session_id, plan_path.stat().st_mtime)
+        # v2 Iceman-P1：me receipt 与 dispatch 同规格——token 交叉核对 +
+        # 一次性消费（transcript 声称值 vs 运行库记录；一号不能两用）。
+        if r_ok:
+            rec = runtime_session_record(session_id)
+            mi = re.search(r"TOKENS-IN\s*[:：]\s*(\d+)", tp.read_text(encoding="utf-8", errors="replace"))
+            mo = re.search(r"TOKENS-OUT\s*[:：]\s*(\d+)", tp.read_text(encoding="utf-8", errors="replace"))
+            if mi and mo and (int(mi.group(1)) != rec["tokens_in"]
+                              or int(mo.group(1)) != rec["tokens_out"]):
+                r_ok = False
+                r_why = (f"transcript token 与运行时记录不符"
+                         f"（{mi.group(1)}/{mo.group(1)} vs "
+                         f"{rec['tokens_in']}/{rec['tokens_out']}）")
+            if r_ok:
+                used = [e for e in table_rows(db, "review_event")
+                        if e.get("review_type") == "dispatch-result"
+                        and e.get("reviewer") == "me-agent"
+                        and f";session={session_id}" in (e.get("notes") or "")
+                        and "evidence=verified" in (e.get("notes") or "")]
+                if used:
+                    r_ok = False
+                    r_why = f"session 已被其他预审消费（{used[0].get('doc_id')} step {used[0].get('seq')}）"
         me_ev = "verified" if r_ok else "weak"
     notes = (f"recorded_at={now()};verdict={verdict};evidence={me_ev};"
              f"ratification=provisional;task_id={args.task_id};report_sha={rsha}")

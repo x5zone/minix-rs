@@ -123,19 +123,34 @@ for d in "${DOCS[@]}"; do
   doc_sha="$(sha256sum "$d" | awk '{print $1}')"
   if [ "$REQUIRE_ME" -eq 1 ]; then
     if ! python3 - "$d" "$DB" <<'PY'
-import csv, sys, pathlib
+import sys, pathlib, hashlib, importlib.util
 doc, db = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 p = doc.resolve()
 stage = p.parent.name
 doc_id = f"{stage}/{p.stem}" if stage not in ("", ".", "rewrite-notes") else p.stem
+# v2 四家一致 P1：纯子串判据（任意历史 PROCEED 即过）是出版门最松的一环。
+# 复用 workflow-run 的 sticky 口径：me verdict 绑定当前 doc sha、无 sticky
+# BLOCK/ESCALATE、且该 fresh PROCEED 回验 verified receipt。
+spec = importlib.util.spec_from_file_location("_wr_pg", pathlib.Path(__file__).parent / "workflow-run.py")
+wr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wr)
+doc_sha = hashlib.sha256(p.read_bytes()).hexdigest()
+verdicts = wr._me_verdicts(db, doc_id, "14", doc_sha)
+if not verdicts:
+    print(f"⛔ {doc_id}: 缺绑定当前 doc_sha 的 step14 me 预审（X 口径：verdict 须绑定产物）", file=sys.stderr); sys.exit(1)
+sticky = next((v for v in reversed(verdicts) if v in ("BLOCK", "ESCALATE")), "")
+if sticky:
+    print(f"⛔ {doc_id}: step14 me verdict={sticky}（sticky，未解除）", file=sys.stderr); sys.exit(1)
 events = list(csv.DictReader((db / "review_event.csv").open(newline="", encoding="utf-8")))
-me = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
-      and e["reviewer"] == "me-agent" and "verdict=PROCEED" in (e.get("notes") or "")]
-if not me:
-    print(f"⛔ {doc_id}: 缺 me-agent PREJUDGE=PROCEED（最终 unit）", file=sys.stderr); sys.exit(1)
+me_fresh = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
+            and e["reviewer"] == "me-agent" and e.get("doc_sha") == doc_sha
+            and e.get("status") == "completed-pass" and "verdict=PROCEED" in (e.get("notes") or "")]
+ok_verified = any(wr._receipt_event_verified(e)[0] for e in me_fresh)
+if not ok_verified:
+    print(f"⛔ {doc_id}: step14 me PROCEED 未经 verified receipt 回验", file=sys.stderr); sys.exit(1)
 # X 口径（裁决 ⑧⑨）：出版门槛 = 证据链（verified receipts + open=0 + 机械门），
 # 作者亲签不再是出版门——作者阅读/追认可选（checkpoint 想看就看，veto 随时有牙）。
-print(f"me-pass OK {doc_id}: PREJUDGE=PROCEED（X：作者阅读可选）")
+print(f"me-pass OK {doc_id}: step14 me PROCEED（绑定当前 doc_sha，verified 回验通过）")
 PY
     then rc=1; fi
   fi

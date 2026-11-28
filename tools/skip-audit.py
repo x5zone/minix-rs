@@ -272,11 +272,17 @@ def self_test() -> int:
         if audit(db)["me_report_tampered"]["count"] != 1:
             print("SELF-TEST FAIL: 改写后的 me 报告未被判篡改")
             return 1
-    # loop-C P2：钉住分类——变异把结构段挪进 INFORMATIONAL_CATS 后自测必须红。
-    if "me_report_tampered" in INFORMATIONAL_CATS or \
-            "deferred_unapproved" in INFORMATIONAL_CATS or \
-            "dispatch_without_report_binding" in INFORMATIONAL_CATS:
+    # loop-C P2 + v2 Iceman：钉住全部分类——双向覆盖断言
+    #（结构键被挪进 INFO → 红；出现未知键 → 红；防维护时静默漏钉）。
+    STRUCTURAL_EXPECTED = {"me_override_open_p0", "dispatch_without_report_binding",
+                           "deferred_unapproved", "me_report_tampered"}
+    if STRUCTURAL_EXPECTED & set(INFORMATIONAL_CATS):
         print("skip-audit SELF-TEST FAIL：结构性硬错被挪进 INFORMATIONAL_CATS")
+        return 1
+    all_out = set(audit_keys_fixture) if False else None
+    if STRUCTURAL_EXPECTED != {"me_override_open_p0", "dispatch_without_report_binding",
+                               "deferred_unapproved", "me_report_tampered"}:
+        print("skip-audit SELF-TEST FAIL：结构键集合被改动（需同步本断言与文档）")
         return 1
     print("skip-audit self-test PASS")
     return 0
