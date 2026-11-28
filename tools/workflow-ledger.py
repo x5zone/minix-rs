@@ -79,8 +79,9 @@ STEP_DEPS: list[tuple[str, str, str]] = [
 
 STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stopped",
                    "provisional-frozen", "legacy-frozen",
-                   # C4：完成语义拆分——作者亲签 vs 代签放行。
-                   "completed-verified", "completed-waived"}
+                   # C4/w4-ev2：完成态统一 completed-waived；「作者签过」是
+                   # unit-ratify.reviewer=ratified-by-author 事件，不是状态。
+                   "completed-waived"}
 STATUS_FINDING = {"open", "closed", "rejected", "deferred-approved",
                   "deferred-unapproved", "historical"}
 # v4 事件枚举（与 review-units.py 的 V3.12 封闭集合隔离，各管各的账）。
@@ -740,7 +741,7 @@ def self_test() -> int:
         # R2 负例：不经内部通道直接改受保护字段必须被拒
         assert cmd_update(db, "doc_step",
                           '{"doc_id":"fixture-01","step":"1"}',
-                          '{"status":"completed-verified"}') == 2, \
+                          '{"status":"completed-waived"}') == 2, \
             "受保护字段未拦截"
         # update：状态从 frozen 改成 stale，再改回 frozen（进程内内部通道）
         assert apply_update(db, "doc_step", {"doc_id": "fixture-01", "step": "1"},

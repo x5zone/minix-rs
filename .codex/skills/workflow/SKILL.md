@@ -42,7 +42,8 @@ python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLO
 python3 tools/workflow-run.py ratify --doc ... --unit <unit> \
     [--author-evidence <gpg:<commit>|session:<message-id>> | --delegated] \
     [--override-block --reason <理由>]
-# 亲签 → completed-verified；代签 → completed-waived + 进追认队列。
+# 亲签/代签都落 completed-waived；亲签额外记 ratified-by-author 事件
+# （作者签过以事件为准：亲签步骤从追认队列出队、skip-audit 消警）。
 # --override-block 只能走亲签通道（BLOCK/ESCALATE 不得代签放行）。
 # author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
 python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
@@ -79,7 +80,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   或带 `--author-evidence <…>`（作者亲签）通过，才允许
   `author-read --result pass|veto|not-read --author-evidence <…> --note <读者记录>`；
   未达终态时该命令机械拒绝
-  （14 步全部处于完成态：frozen / completed-verified / completed-waived；全严重级 open=0；
+  （14 步全部处于完成态：frozen / completed-waived；全严重级 open=0；
   各语义步 dispatch-result + me 预审齐备）。
   `veto` 追加 open P0。
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
@@ -92,7 +93,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   自报字段不再是独立性证据。
 - me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`）；完成落
   `provisional-frozen`，按 unit `ratify` 后才转完成态（`--delegated`→`completed-waived`，
-  `--author-evidence`→`completed-verified`），下游才放行。
+  `--author-evidence`→亲签事件），下游才放行。
   `ratify` 对 me 判 `BLOCK`/`ESCALATE` 会拒绝，除非 `--override-block --reason`（留 open P0，
   且只能走亲签通道）；缺 me 预审记录也 fail closed。me 的 verdict 本身不是冻结门，但能拦住作者注意力。
 - 出版门 `--require-me-pass` 要求最终 unit 已追认且 me PREJUDGE=PROCEED。

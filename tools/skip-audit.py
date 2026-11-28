@@ -88,11 +88,12 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
         if p.is_file() and _sha(p) != want:
             drift.append({"doc_id": r.get("doc_id"), "step": r.get("step")})
     semantic_frozen = [r for r in ds
-                       if r.get("status") in ("frozen", "completed-verified", "completed-waived")
+                       if r.get("status") in ("frozen", "completed-waived")
                        and str(r.get("step")) in {str(s) for s in REPORT_STEPS}]
     ratifies = [e for e in ev if e.get("review_type") == "unit-ratify"]
     # F2-E：逐 (doc, step) 核对追认事件；一条无关 ratify 不能再清掉全部告警。
-    # delegated 只算「已代签待作者追认」，必须继续报警直到作者亲签升级。
+    # w4-ev2：消警口径统一为「ratified-by-author 事件覆盖该 (doc, step)」——
+    # 状态只是账面（frozen/waived 都可能是代签或存量），事件才是「作者签过」。
     missing_ratify = []
     for r in semantic_frozen:
         doc_id, step, st = r.get("doc_id", ""), str(r.get("step")), r.get("status")
@@ -103,13 +104,7 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
             steps = set(str(e.get("notes", "")).replace("steps=", "").split(","))
             if step not in steps:
                 continue
-            if st == "completed-verified" and e.get("reviewer") == "ratified-by-author":
-                ok = True
-                break
-            if st == "completed-waived":
-                ok = False  # 待作者亲签升级
-                continue
-            if st == "frozen" and e.get("reviewer") == "ratified-by-author":
+            if e.get("reviewer") == "ratified-by-author":
                 ok = True
                 break
         if not ok:
@@ -156,9 +151,9 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
     rushed = []
     for r in ds:
         notes = str(r.get("notes", ""))
-        if r.get("status") not in ("frozen", "completed-verified", "completed-waived"):
+        if r.get("status") not in ("frozen", "completed-waived"):
             continue
-        m = re.search(r"started ([\dT+\-:]+).*?(?:frozen|completed-verified|completed-waived) ([\dT+\-:]+)", notes)
+        m = re.search(r"started ([\dT+\-:]+).*?(?:frozen|completed-waived) ([\dT+\-:]+)", notes)
         if m:
             try:
                 from datetime import datetime

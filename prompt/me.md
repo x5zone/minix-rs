@@ -73,14 +73,15 @@ ESCALATE 是把判断推进到边界，只留下一小块确实需要作者的�
 - **PROCEED 不是已追认的 PASS**：它只表示「本次预审未发现阻断项」，不构成冻结依据，
   不得单独当作下游 gate。这与上文「未追认的代裁只是 provisional」一致。
 - **冻结语义**：语义步完成后先落 `provisional-frozen`（它不在完成态集合内，下游 step 自然阻断）。
-  按 unit 追认后才算完成——账本落 `completed-waived` 或 `completed-verified`，
-  下游 step 才认。两条互斥通道（账本用不同 reviewer 值，绝不混写）：
+  按 unit 追认后才算完成——账本落 `completed-waived`，下游 step 才认。
+  两条互斥通道（账本用不同 reviewer 值，绝不混写）：
   - **代签**（作者明确授权的常态，无人值守时用）：`ratify --unit <unit> --delegated`，
     记 `delegated-by-me-agent`，状态落 `completed-waived`，并进追认队列
     `delegated-review/<doc>-<unit>.md` 供作者事后逐条读 me 摘要处理。
   - **作者亲签**：`ratify --unit <unit> --author-evidence <gpg:…|session:…>`，
-    记 `ratified-by-author`（best-effort），状态落 `completed-verified`。
-  `completed-waived` 不计作「14/14 已验证完成」——它表示经代签放行、待作者复核。
+    记 `ratified-by-author`（best-effort），状态同为 `completed-waived`——
+    「作者签过」以事件为准（亲签的步骤从追认队列出队、skip-audit 消警）。
+  `completed-waived` 表示经代签放行；是否已被作者亲签追认看事件，不看状态。
 - **ESCALATE / BLOCK 的机械后果（作者裁定 3，收紧口径）**：`ratify` 与终态门按当前产物
   绑定做 **sticky BLOCK** 判定——同 sha 下任一 `BLOCK`/`ESCALATE` 即拦，后写 `PROCEED`
   不能覆盖；`PROCEED` 正常放行；`BLOCK`/`ESCALATE` 会**拒绝追认**，除非作者显式

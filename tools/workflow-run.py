@@ -84,9 +84,12 @@ PROVENANCE = ROOT / "tools" / "report-provenance-check.py"
 SEAM_ONLY_STEPS = {14}
 # B4：空断言集的 sha（sha256 of ""）。空集恒等于空集，不能作为「纯润色」的依据。
 EMPTY_ASSERTION_SHA = hashlib.sha256(b"").hexdigest()
-# C4：完成态集合。frozen 是旧值（存量），completed-* 是新一轮拆分后的值。
+# C4：完成态集合。frozen 是旧值（存量），completed-waived 是统一完成态。
 # 「下游只认完成」的判定统一用 DONE_STATUSES，不再写死 == "frozen"。
-DONE_STATUSES = ("frozen", "completed-verified", "completed-waived")
+# w4-ev2：completed-verified 已删除——「作者签过」是 unit-ratify.reviewer=
+# ratified-by-author 事件，不是状态；verified/waived 两态在所有门上等价，
+# 只在 publish-gate 造成两套口径，删除后事件成为唯一口径。
+DONE_STATUSES = ("frozen", "completed-waived")
 # 自测专用依赖注入开关。只在本进程的 Namespace 上存在，CLI 无法传入
 # （argparse 未声明该参数，命令行给 --_selftest-gate-stub 会报 unrecognized）。
 # 生产路径 gates 无条件真跑；这份开关只为 self-test 夹具提供确定性。
@@ -1728,14 +1731,16 @@ def cmd_status(args) -> int:
         n_me = sum(1 for e in d_ev if e.get("reviewer") == "me-agent")
         print(f"终态证据：open finding={n_open} dispatch-result={n_disp} me-agent={n_me}"
               "（author-read 须 14 步完成 + open=0 + 派发/me 齐备）")
-        # C4：把「作者亲签完成」与「代签放行」分开显示，避免 waived 冒充 14/14。
-        n_ver = sum(1 for r in rows if r.get("status") == "completed-verified")
+        # w4-ev2：完成语义按事件口径显示——「作者签过」数 unit-ratify.reviewer=
+        # ratified-by-author 的事件覆盖，不再维护 verified 状态。
         n_wai = sum(1 for r in rows if r.get("status") == "completed-waived")
         n_old = sum(1 for r in rows if r.get("status") == "frozen")
         n_prov = sum(1 for r in rows if r.get("status") == "provisional-frozen")
-        print(f"完成语义：verified={n_ver} waived={n_wai} legacy-frozen={n_old} "
-              f"provisional={n_prov}"
-              + ("（waived 待作者追认，不计入已验证完成）" if n_wai else ""))
+        n_signed = sum(1 for e in d_ev if e.get("review_type") == "unit-ratify"
+                       and e.get("reviewer") == "ratified-by-author")
+        print(f"完成语义：waived={n_wai} legacy-frozen={n_old} "
+              f"provisional={n_prov} author-signed-events={n_signed}"
+              + ("（waived 待作者追认；亲签以事件为准）" if n_wai else ""))
     return 0
 
 
@@ -1747,7 +1752,15 @@ def cmd_pending_review(args) -> int:
     db = Path(args.db)
     rows = table_rows(db, "doc_step")
     want = {"provisional-frozen", "completed-waived"}
-    pend = [r for r in rows if r.get("status") in want]
+    # w4-ev2：已被作者亲签事件覆盖的步骤出队（状态可仍是 waived——状态是账面，
+    # 「作者签过」以 ratified-by-author 事件为准）。
+    signed = {(e.get("doc_id", ""), s.strip())
+              for e in table_rows(db, "review_event")
+              if e.get("review_type") == "unit-ratify"
+              and e.get("reviewer") == "ratified-by-author"
+              for s in str(e.get("notes", "")).replace("steps=", "").split(",")}
+    pend = [r for r in rows if r.get("status") in want
+            and (r.get("doc_id", ""), str(r.get("step", ""))) not in signed]
     if args.doc:
         _, _, doc_id = doc_identity(args, db)
         pend = [r for r in pend if r.get("doc_id") == doc_id]
@@ -2160,8 +2173,8 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
         if not r:
             errs.append(f"step {n} 无记录")
         elif r.get("status") not in DONE_STATUSES:
-            errs.append(f"step {n} 状态={r.get('status')}（须 frozen / completed-verified / "
-                        f"completed-waived；provisional-frozen=未追认）")
+            errs.append(f"step {n} 状态={r.get('status')}（须 frozen / completed-waived；"
+                        f"provisional-frozen=未追认）")
     for f in table_rows(db, "finding"):
         if f.get("doc_id") != doc_id:
             continue
@@ -3148,7 +3161,9 @@ def cmd_ratify(args) -> int:
     signer = "ratified-by-author" if author_evidence else "delegated-by-me-agent"
     # C4：完成语义拆分。作者亲签 → completed-verified；代签 → completed-waived。
     # waived 表示「经代签放行、待作者复核」，不得计作 14/14 已验证完成。
-    new_status = "completed-verified" if author_evidence else "completed-waived"
+    # w4-ev2：完成态统一 completed-waived；「作者亲签」由本事件的 reviewer=
+    # ratified-by-author 留痕（skip-audit 与 pending-review 按事件消警/出队）。
+    new_status = "completed-waived"
     for r in targets:
         notes = (r.get("notes", "") + " | " if r.get("notes", "") else "") + \
                 f"{signer} {now()}"
