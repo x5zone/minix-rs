@@ -1435,7 +1435,9 @@ def report_binding_errors(step: int, reports: Path, artifact: Path | None,
              and e.get("reviewer") != "me-agent" and e.get("doc_id") == doc_id
              and str(e.get("seq")) == str(step)]
     if not plans:
-        return errs   # 缺 plan 由 provenance/check_reports 报，不重复
+        # 无 dispatch-plan = 本步从未派发。不能静默返回「无绑定错误」——
+        # 那等于「没派发也算绑定通过」（fail-open；作者要求不留这种口子）。
+        return [f"B1：step {step} 无 dispatch-plan 事件（从未派发，绑定无从校验）"]
     plan_path = Path(plans[-1].get("report_path", ""))
     if not plan_path.is_file():
         errs.append(f"B1：dispatch-plan 记录的 plan.json 不存在（{plan_path}）")
@@ -2336,8 +2338,10 @@ def freeze_integrity_errors(artifact: Path | None) -> list[str]:
     重算、每个条目的 sha 与磁盘当前内容一致。堵「冻结文件被手改」与
     「收敛期改了代码还拿旧冻结当本步产物（三报告走 carried）」两条通道。"""
     errs: list[str] = []
-    if artifact is None or not artifact.is_file():
-        return errs
+    if artifact is None:
+        return ["C1：无冻结产物（无法校验完整性）"]
+    if not artifact.is_file():
+        return [f"C1：冻结产物不存在：{artifact}"]
     try:
         data = json.loads(artifact.read_text(encoding="utf-8"))
     except Exception as e:
