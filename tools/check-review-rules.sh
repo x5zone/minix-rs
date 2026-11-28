@@ -19,7 +19,7 @@ check_root() { # <root> <skip_tools 0|1>
   local root="$1" skip="${2:-0}"
   [[ -f "$root/prompt/VERSION" ]] || fail "缺 prompt/VERSION"
   if [[ -f "$root/prompt/VERSION" ]]; then
-    [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION")" == "4.0" ]] \
+    [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION")" == "4.1" ]] \
       || fail "prompt/VERSION 不是 4.0"
   fi
   if [[ "$skip" != "1" ]]; then
@@ -89,7 +89,7 @@ self_test() {
   mkdir -p "$t/prompt/review-rules/triggers" "$t/prompt/review-rules/checklists" \
            "$t/prompt/briefs" "$t/prompt/skill/foo" "$t/tools" \
            "$t/.trae/skills/foo" "$t/.codex/skills/foo" "$t/.claude/skills/foo" "$t/.agents/skills"
-  echo 4.0 > "$t/prompt/VERSION"
+  echo 4.1 > "$t/prompt/VERSION"
   printf '# L0\n' > "$t/prompt/review-rules/L0.md"
   for f in doc-review code-review test-audit outline-review style process outline-template code-excellence; do
     printf '# %s\n' "$f" > "$t/prompt/review-rules/$f.md"

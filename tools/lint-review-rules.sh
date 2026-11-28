@@ -2,7 +2,7 @@
 # lint-review-rules.sh — Workflow v4 规则树形状检查（P3 重写）
 #
 # 检查：
-#   - prompt/VERSION = 4.0
+#   - prompt/VERSION = 4.1
 #   - L0 五条 + ≤600 token（rule-inject --check）
 #   - L1/L2/checklists/outline 模板齐备，规则文件有标题
 #   - forbidden-words.tsv 两列、≥4 条
@@ -19,7 +19,7 @@ ok()   { printf '  OK: %s\n' "$1"; }
 check_root() { # <root> <skip_tools 0|1>
   local root="$1" skip="${2:-0}"
   [[ -f "$root/prompt/VERSION" ]] || fail "缺 prompt/VERSION"
-  [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION" 2>/dev/null)" == "4.0" ]] \
+  [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION" 2>/dev/null)" == "4.1" ]] \
     || fail "prompt/VERSION 不是 4.0"
   if [[ "$skip" != "1" ]]; then
     python3 "$root/tools/rule-inject.py" --check >/dev/null 2>&1 \
@@ -72,7 +72,7 @@ self_test() {
   local t; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
   mkdir -p "$t/prompt/review-rules/triggers" "$t/prompt/review-rules/checklists" \
            "$t/prompt/briefs" "$t/prompt/skill/foo" "$t/tools"
-  echo 4.0 > "$t/prompt/VERSION"
+  echo 4.1 > "$t/prompt/VERSION"
   { echo '# L0'; for i in 1 2 3 4 5; do echo "$i. 条款"; done; } > "$t/prompt/review-rules/L0.md"
   for f in doc-review code-review test-audit outline-review style process outline-template code-excellence; do
     printf '# %s\n' "$f" > "$t/prompt/review-rules/$f.md"

@@ -4345,8 +4345,11 @@ def self_test() -> int:
             return 1
     # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
         # 角色集合冻结断言：删角色即红（变异自测——「装置没接」的最后一道）。
-        if roles_for_step(5) != ROLE_CODE or \
-                roles_for_step(6) != ("design-review",) + ROLE_CODE:
+        # 刻意用字面量而非 ROLE_CODE 常量：与常量互比是同义反复，删常量成员仍绿
+        # （本变异演练实测抓到过）。角色集合变更必须显式改这里 + 改 brief/must-items。
+        if roles_for_step(5) != ("code-correctness", "test-audit", "design-subtraction") or \
+                roles_for_step(6) != ("design-review", "code-correctness", "test-audit",
+                                      "design-subtraction"):
             print("SELF-TEST FAIL: roles_for_step 代码步角色集合被改动")
             return 1
         freeze5 = runs / "tmp__fixture-01" / "step-05" / "code-freeze.json"
