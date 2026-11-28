@@ -1028,7 +1028,12 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                     re.search(rf"{sha_key}\s*[:：]\s*{re.escape(s)}", text)
                     for s in slice_shas)):
                 errs.append(f"{role}.md {sha_key} 与当前正文/章切片 sha 不符")
-        if not re.search(r"HARD-REJECTIONS?\s*[:：]\s*0\b", text):
+        if role in ROLE_CODE:
+            # D-06（loop3 交叉评审）：亮红是 first-class——trio 的 UNSOUND+HARD≥1
+            # 是合法格式（complete 层另有亮红阻断门），只要求行首整数。
+            if not re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*\d+\s*$", text):
+                errs.append(f"{role}.md 缺行首 HARD-REJECTIONS: <整数>")
+        elif not re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*0\b", text):
             errs.append(f"{role}.md 缺 HARD-REJECTIONS: 0")
         if role == "reader-b":
             if not re.search(r"VERDICT\s*[:：]\s*PASS", text):
@@ -1681,6 +1686,16 @@ def cmd_complete(args) -> int:
         # 这一层堵的是「POLISH sha 同步时直接改报告头」与「手改 plan.artifact_sha」。
         rerrs += report_binding_errors(step, Path(args.reports), artifact,
                                        db=db, doc_id=doc_id)
+        # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
+        #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
+        if step in CODE_STEPS:
+            for _tr in ROLE_CODE:
+                _trp = Path(args.reports) / f"{_tr}.md"
+                if _trp.is_file() and re.search(
+                        r"(?m)^VERDICT\s*[:：]\s*UNSOUND\s*$", _trp.read_text(
+                            encoding="utf-8", errors="replace")):
+                    rerrs.append(f"{_tr}.md 亮红未处置（VERDICT: UNSOUND）："
+                                 "修对应问题后重派该角色")
         if rerrs:
             for e in rerrs:
                 print(f"[FAIL] {e}", file=sys.stderr)
@@ -2150,6 +2165,17 @@ def cmd_freeze_code(args) -> int:
         if not p.is_file():
             print(f"⛔ 代码文件不存在：{raw}", file=sys.stderr)
             return 2
+        # D-06c（loop3 交叉评审）：冻结须在提交之后——已跟踪文件有未提交改动
+        # 即拒（否则「改代码→重跑 freeze-code」可洗白漂移）。未跟踪文件
+        # （新文件/self-test 夹具）不受此约束。
+        if subprocess.run(["git", "ls-files", "--error-unmatch", raw],
+                          cwd=ROOT, capture_output=True).returncode == 0:
+            st = subprocess.run(["git", "status", "--porcelain", "--", raw],
+                                cwd=ROOT, capture_output=True, text=True).stdout.strip()
+            if st:
+                print(f"⛔ freeze-code：{raw} 有未提交改动；先提交再冻结"
+                      "（冻结是已提交状态的指纹，不是工作树的）", file=sys.stderr)
+                return 2
         sha = sha_file(p)
         # C1：记录该文件最后一次提交，供「复用而非本步产出」的声明核对。
         lastc = subprocess.run(["git", "log", "--format=%H", "-1", "--", raw],
@@ -4176,12 +4202,12 @@ def self_test() -> int:
             "expected_new_info": "x", "new_info_proxy": "", "new_info_hit": "",
             "round": "1", "notes": "started 2099-01-01T00:00:00"})
         declf = root / "reuse-decl.json"
-        declf.write_text(json.dumps({"tools/workflow-run.py": {
+        declf.write_text(json.dumps({"minix3/minix/kernel/main.c": {
             "reason": "夹具复用声明：本文件早已存在", "anchor": "SELFTEST-D-1"}}),
             encoding="utf-8")
         if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
                                runs=str(runs), step=5,
-                               code_file=["tools/workflow-run.py"],
+                               code_file=["minix3/minix/kernel/main.c"],
                                reuse_decl=str(declf))) != 0:
             print("SELF-TEST FAIL: 合法复用声明被 freeze-code 拒绝")
             return 1
@@ -4196,16 +4222,16 @@ def self_test() -> int:
                          encoding="utf-8")
         if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
                                runs=str(runs), step=5,
-                               code_file=["tools/workflow-run.py"],
+                               code_file=["minix3/minix/kernel/main.c"],
                                reuse_decl=str(declf))) == 0:
             print("SELF-TEST FAIL: reuse-decl 未拒未知路径")
             return 1
         # 负例 2：缺锚点 → 拒（「复用」不许是无法对账的空话）。
-        declf.write_text(json.dumps({"tools/workflow-run.py": {"reason": "x"}}),
+        declf.write_text(json.dumps({"minix3/minix/kernel/main.c": {"reason": "x"}}),
                          encoding="utf-8")
         if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
                                runs=str(runs), step=5,
-                               code_file=["tools/workflow-run.py"],
+                               code_file=["minix3/minix/kernel/main.c"],
                                reuse_decl=str(declf))) == 0:
             print("SELF-TEST FAIL: reuse-decl 未拒缺锚点")
             return 1
@@ -4215,7 +4241,7 @@ def self_test() -> int:
         _bad_freeze.write_text(_good_freeze.replace('"reuse_anchor"', '"reuse_anchor_x"'),
                                encoding="utf-8")
         rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
-                                           ["tools/workflow-run.py"], _bad_freeze)
+                                           ["minix3/minix/kernel/main.c"], _bad_freeze)
         if not rerr:
             print("SELF-TEST FAIL: 缺锚点的复用声明未过 C1（手改冻结产物仍可行）")
             return 1
@@ -4232,7 +4258,7 @@ def self_test() -> int:
         _forged_path.write_text(json.dumps(_forged, ensure_ascii=False, indent=2),
                                 encoding="utf-8")
         rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
-                                           ["tools/workflow-run.py"], _forged_path)
+                                           ["minix3/minix/kernel/main.c"], _forged_path)
         if not any("与冻结时账本记录不符" in e for e in rerr):
             print("SELF-TEST FAIL: 手改声明（账本锚点不匹配）未过 C1（P0-1 未闭合）")
             return 1
@@ -4275,7 +4301,7 @@ def self_test() -> int:
             return 1
         # 正例：合法声明 → C1 判 reuse（started 在未来，历史提交不算本步产出）。
         rerr, ract, rwhy = code_step_evidence(
-            db, "tmp/fixture-reuse", 5, ["tools/workflow-run.py"],
+            db, "tmp/fixture-reuse", 5, ["minix3/minix/kernel/main.c"],
             runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json")
         if rerr or ract != "reuse":
             print("SELF-TEST FAIL: 合法复用声明未过 C1", rerr[:2], ract)
@@ -4284,11 +4310,11 @@ def self_test() -> int:
         # 会因账本行已无 code_action 被拒（残留声明不能再「恰好匹配」）。
         if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
                                runs=str(runs), step=5,
-                               code_file=["tools/workflow-run.py"])) != 0:
+                               code_file=["minix3/minix/kernel/main.c"])) != 0:
             print("SELF-TEST FAIL: 无声明 re-freeze 失败")
             return 1
         _row = next((r for r in table_rows(db, "code_file")
-                     if r.get("path") == "tools/workflow-run.py"
+                     if r.get("path") == "minix3/minix/kernel/main.c"
                      and r.get("doc_id") == "tmp/fixture-reuse"), {})
         if str(_row.get("code_action", "") or ""):
             print("SELF-TEST FAIL: 无声明 re-freeze 未清残留声明列（M-08b 未闭合）")
@@ -4299,7 +4325,7 @@ def self_test() -> int:
         _forged_path.write_text(json.dumps(_forged, ensure_ascii=False, indent=2),
                                 encoding="utf-8")
         rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
-                                           ["tools/workflow-run.py"], _forged_path)
+                                           ["minix3/minix/kernel/main.c"], _forged_path)
         if not any("与冻结时账本记录不符" in e for e in rerr):
             print("SELF-TEST FAIL: 残留声明被清后手改 JSON 仍过 C1（M-08b 漏洞）")
             return 1
@@ -4628,6 +4654,14 @@ def self_test() -> int:
         if not any("自相矛盾" in e for e in check_reports(
                 5, s5dir / "reports", freeze5, db=db, doc_id="tmp/fixture-01")):
             print("SELF-TEST FAIL: UNSOUND+HARD=0 未被拦")
+            return 1
+        _badcc.write_text(_goodcc, encoding="utf-8")
+        # D-06 正例：UNSOUND+HARD=1 是合法格式（亮红阻断在 complete 层，非格式错误）。
+        _badcc.write_text(_goodcc.replace("VERDICT: SOUND", "VERDICT: UNSOUND").replace(
+            "HARD-REJECTIONS: 0", "HARD-REJECTIONS: 1"), encoding="utf-8")
+        if any("自相矛盾" in e or "缺 HARD" in e for e in check_reports(
+                5, s5dir / "reports", freeze5, db=db, doc_id="tmp/fixture-01")):
+            print("SELF-TEST FAIL: UNSOUND+HARD=1 仍被判格式非法（D-06 未生效）")
             return 1
         _badcc.write_text(_goodcc, encoding="utf-8")
         # step6 沿用：aggregate 未变 → 三对抗报告可沿用 step5（reports 目录只放 design-review）。

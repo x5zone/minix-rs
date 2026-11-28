@@ -194,7 +194,9 @@ def author_read_pass(doc: Path, db: Path = DEFAULT_DB) -> bool:
     if last is None or last.get("status") != "PASS":
         return False
     # F1-D：亲签事件 reviewer 为 ratified-by-author（不再用可自填的 author:<name>）。
-    if last.get("reviewer", "") not in ("ratified-by-author", f"author:{author}"):
+    # D-08（loop3 交叉评审）：author:<name> 正是 176 次事故的原始自填手法，
+    # 三套「作者签过」口径中最宽的一套必须删除——只认 ratified-by-author 事件。
+    if last.get("reviewer", "") != "ratified-by-author":
         return False
     rp, rs = last.get("report_path", ""), last.get("report_sha", "")
     if not rp or not rs:
@@ -420,7 +422,7 @@ def self_test() -> int:
             _test_ledger_append(db, "review_event", {
                                 "review_id": "FIX-AUTHOR", "doc_id": doc_id,
                                 "edition": "workflow-v4", "round": "", "review_type": "author-read",
-                                "unit_ids": "", "reviewer": f"author:{git_author}",
+                                "unit_ids": "", "reviewer": "ratified-by-author",
                                 "target_commit": "", "doc_sha": sha, "report_path": str(note),
                                 "report_sha": nsha, "status": author_read_status,
                                 "seq": "post-14", "unit_sha": "", "notes": ""})

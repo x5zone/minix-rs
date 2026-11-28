@@ -535,15 +535,21 @@ def cmd_check(db: Path) -> int:
     # 冻结行必须有产物与指纹；artifact 变了说明绕过 invalidate。
     for doc_id, step, apath, sha, asha, _ in con.execute(
         "SELECT doc_id, step, artifact_path, sha, assertion_set_sha, status "
-        "FROM doc_step WHERE status = 'frozen'"
+        "FROM doc_step WHERE status IN ('frozen', 'completed-waived')"
     ).fetchall():
         if not apath:
-            errs.append(f"frozen 缺 artifact_path：{doc_id} step {step}")
+            errs.append(f"完成步缺 artifact_path：{doc_id} step {step}")
             continue
         p = Path(apath) if Path(apath).is_absolute() else ROOT / apath
         if not p.is_file():
-            errs.append(f"frozen artifact 不存在：{doc_id} step {step} -> {apath}")
+            errs.append(f"完成步 artifact 不存在：{doc_id} step {step} -> {apath}")
         elif sha and sha != hashlib.sha256(p.read_bytes()).hexdigest():
+            # D-06c（loop3 交叉评审）：代码产物不做「纯润色」豁免——
+            # assertion-set 对 .rs 新增整函数无感，追加 backdoor 也能洗白。
+            # 直接比 sha；文本产物才保留断言集合豁免。
+            if p.suffix in (".rs", ".c", ".h"):
+                errs.append(f"代码 artifact 已变（绕过 invalidate）：{doc_id} step {step}")
+                continue
             # 纯润色使文件 sha 变化但断言集合不变：不算绕过 invalidate。
             cur_asha = ""
             r = subprocess.run(["python3", str(ROOT / "tools/assertion-set.py"),
@@ -551,7 +557,7 @@ def cmd_check(db: Path) -> int:
             if r.returncode == 0:
                 cur_asha = r.stdout.strip()
             if not (asha and cur_asha == asha):
-                errs.append(f"frozen artifact 已变（绕过 invalidate）：{doc_id} step {step}")
+                errs.append(f"完成步 artifact 已变（绕过 invalidate）：{doc_id} step {step}")
 
     bad_supersede = con.execute(
         "SELECT decision_id FROM decision WHERE status = 'superseded' AND "
