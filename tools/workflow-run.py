@@ -932,8 +932,30 @@ def check_required_evidence(step: int, evidences: list[str],
     return errs
 
 
+def unsafe_must_rx(rx: str) -> str:
+    r"""C-2 遗产：must-items 的 check 正则设防（rule-inject --check 同判据，改动两处同步）。
+
+    must-items.tsv 与代码同写权限，但它是「A-02 死代码」事故的同一张表——
+    正则列不设防就是同型缺口：
+      · 恒真嫌疑：去掉 ^$.*+?\s()[]|{} 与转义后无任何字面字符（如 `.*`）；
+      · 危险量词：量词紧跟量词 / 组后直接量词（`(a+)+$` 指数回溯，
+        实测 45 字符输入 >300s 挂死 complete）。
+    返回拒绝原因；空串 = 通过。
+    """
+    stripped = re.sub(r"[\^\$\.\*\+\?\\s()\[\]|{}]", "", rx)
+    if not stripped:
+        return "恒真正则（无任何字面字符）"
+    if re.search(r"[+*{]\s*[+*{]", rx) or re.search(r"\)\s*[+*]", rx):
+        return "嵌套量词（ReDoS：指数回溯）"
+    return ""
+
+
 def must_report_checks(scope: str) -> list[tuple[str, str]]:
-    """读取 must-items.tsv 的 report 类 check（正则是唯一真源）。"""
+    """读取 must-items.tsv 的 report 类 check（正则是唯一真源）。
+
+    不安全正则的行**跳过并 stderr 警告**（fail-visible：静默消费恒真/危险
+    正则就是 A-02 的同型缺口；入口侧由 rule-inject --check 用同判据阻断）。
+    """
     if not MUST_ITEMS.is_file():
         return []
     lines = MUST_ITEMS.read_text(encoding="utf-8").splitlines()
@@ -945,6 +967,11 @@ def must_report_checks(scope: str) -> list[tuple[str, str]]:
         vals = line.split("\t")
         row = dict(zip(header, vals))
         if row.get("check_kind") == "report" and row.get("scope") == scope:
+            bad = unsafe_must_rx(row.get("check", ""))
+            if bad:
+                print(f"[WARN] must-items {row.get('item_id', '')} 的 check 不安全"
+                      f"（{bad}），该行未消费", file=sys.stderr)
+                continue
             out.append((row.get("item_id", ""), row.get("check", "")))
     return out
 
@@ -1972,8 +1999,12 @@ def cmd_migrate_legacy(args) -> int:
                     break
         if has_verified:
             continue
-        ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)},
-                      {"status": "legacy-frozen"})
+        # C-2 P1（TOCTOU）：快照读 frozen 后，另一 agent 可能已把该行推进到
+        # provisional-frozen——where 带 status 前置做条件更新，无匹配即不写。
+        if ledger_update(db, "doc_step",
+                         {"doc_id": doc_id, "step": str(step), "status": "frozen"},
+                         {"status": "legacy-frozen"}) != 0:
+            continue
         migrated += 1
     doc_ids = {r.get("doc_id") for r in rows}
     hist = 0
@@ -2045,6 +2076,9 @@ def cmd_status(args) -> int:
             _n_cp = sum(1 for _ln in CHECKPOINT_INDEX.read_text(encoding="utf-8")
                         .splitlines() if _ln.startswith("- "))
             print(f"checkpoint 可看：{_n_cp} 处（{CHECKPOINT_INDEX}）")
+        elif any(safe_int(r.get("step", 0)) in REPORT_STEPS for r in rows):
+            # C-2 P2：tmp/ 被整目录清理后审计链静默丢失——至少说一声。
+            print("checkpoint 索引不存在（tmp/ 可能已被清理；既往索引不可恢复）")
         _v, _lf, _sem = verified_step_count(db)
         print(f"v4.1 完成度（verified receipt 口径）：{_v}/{_sem} 语义步"
               f"（legacy-frozen {_lf}——重跑逐个取代）")
@@ -4976,6 +5010,16 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
             return 1
     # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
+        # C-2 遗产：MUST 正则设防断言（恒真/嵌套量词拒，安全正则过）。
+        if not unsafe_must_rx(".*"):
+            print("SELF-TEST FAIL: 恒真正则 .* 未被拒")
+            return 1
+        if not unsafe_must_rx("(a+)+$"):
+            print("SELF-TEST FAIL: 嵌套量词 (a+)+$ 未被拒")
+            return 1
+        if unsafe_must_rx("(?m)^反例:\\s*\\S"):
+            print("SELF-TEST FAIL: 安全正则被误拒")
+            return 1
         # 角色集合冻结断言：删角色即红（变异自测——「装置没接」的最后一道）。
         # 刻意用字面量而非 ROLE_CODE 常量：与常量互比是同义反复，删常量成员仍绿
         # （本变异演练实测抓到过）。角色集合变更必须显式改这里 + 改 brief/must-items。

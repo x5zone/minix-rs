@@ -136,6 +136,15 @@ def check_must() -> int:
                 re.compile(r["check"])
             except re.error as e:
                 errs.append(f"{r.get('item_id')}: report check 不是合法正则（{e}）")
+            # C-2 遗产：正则列设防（与 workflow-run.unsafe_must_rx 同判据，改动两处同步）
+            # ——恒真正则让门「看似执法实则空转」，嵌套量词 ReDoS 挂死 complete。
+            import importlib.util as _ilu
+            _spec_w = _ilu.spec_from_file_location("_wr_inj", ROOT / "tools" / "workflow-run.py")
+            _wr_inj = _ilu.module_from_spec(_spec_w)
+            _spec_w.loader.exec_module(_wr_inj)
+            bad = _wr_inj.unsafe_must_rx(str(r.get("check", "")))
+            if bad:
+                errs.append(f"{r.get('item_id')}: report check 不安全（{bad}）")
         fp = ROOT / r.get("file", "")
         if not fp.is_file():
             errs.append(f"{r.get('item_id')}: file 不存在 {r.get('file')}")
