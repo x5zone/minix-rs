@@ -28,7 +28,8 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 - 减法棘轮对账：`## SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数量；
   占位行与漏记判 FAIL。
 
-发现行格式（每条一处坐标，全篇 ≥3 条）：
+发现行格式（每条一处坐标，全篇 ≥3 条；坐标可用契约/事实台账条目号
+（如 §3.2、Ch2.I4、01.Ch3.P-8），配锚点）：
 
 ```
 §N.M | <现有形态> | <具体替代（删 X 后的写法，语义覆盖不减）> | [symbol](path)

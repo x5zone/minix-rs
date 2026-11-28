@@ -51,6 +51,10 @@ ROLE_PROBES: dict[str, dict[str, str]] = {
 DEFAULT_ROLES = tuple(ROLE_PROBES)
 # w4-code-review：step6 的三对抗角色可沿用 step5 的同 aggregate 报告（代码未变）。
 CODE_ROLES = ("code-correctness", "test-audit", "design-subtraction")
+CODE_STEPS = {5, 6}
+# 代码步报告的发现坐标额外接受事实/契约条目号形态（Ch2.I4、01.Ch3.P-8）：
+# 与 workflow-run.py:_report_body_chars(code=True) 同口径（改动须两处同步）。
+CODE_COORD_RE = re.compile(r"Ch\d+\.[A-Za-z][\w-]*")
 
 HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
@@ -263,7 +267,9 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
             # (3) 正文信息量下限（只量正文，不量头——修 workflow-run.py:674 的失效点）。
             lines = body_lines(text)
             body_chars = len(re.sub(r"\s+", "", "".join(lines)))
-            sec_findings = [ln for ln in lines if SECTION_RE.search(ln)]
+            # 代码步报告的发现坐标额外接受条目号形态（与 workflow-run 同口径）。
+            sec_findings = [ln for ln in lines if SECTION_RE.search(ln)
+                            or (step in CODE_STEPS and CODE_COORD_RE.search(ln))]
             if body_chars < MIN_BODY_CHARS:
                 errs.append(f"[FAIL] {role}.md 正文 {body_chars} 字符 < {MIN_BODY_CHARS}（疑似只写头）")
             if len(sec_findings) < MIN_SECTION_FINDINGS:
@@ -276,7 +282,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                 m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
                 if not m or not m.group(1).strip():
                     errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
-                elif probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1)):
+                elif (probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1))
+                      and not (role in CODE_ROLES and CODE_COORD_RE.search(m.group(1)))):
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
         # (5) 时间序：plan < 报告 < result recorded_at（沿用报告对齐其原 plan）。

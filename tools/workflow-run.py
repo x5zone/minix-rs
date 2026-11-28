@@ -2373,12 +2373,17 @@ PROBE_FIELDS = {
 }
 
 
-def _report_body_chars(text: str) -> tuple[int, int]:
+def _report_body_chars(text: str, code: bool = False) -> tuple[int, int]:
+    """正文信息量计数。code=True（代码步报告）时发现坐标除 ChN.M/§N.M 外，
+    还接受事实/契约条目号形态（Ch2.I4、01.Ch3.P-8）——代码发现的自然坐标是
+    事实台账条目与 path:symbol，强造 §N.M 小节号只会催生假坐标。"""
+    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Za-z][\w-]*)") if code \
+        else r"(?:Ch\d+\.\d+|§\d+\.\d+)"
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
              and not ln.lstrip().startswith("#")]
     chars = len(re.sub(r"\s+", "", "".join(lines)))
-    findings = sum(1 for ln in lines if re.search(r"(?:Ch\d+\.\d+|§\d+\.\d+)", ln))
+    findings = sum(1 for ln in lines if re.search(coord, ln))
     return chars, findings
 
 
@@ -2536,7 +2541,7 @@ def cmd_dispatch_result(args) -> int:
         probe = PROBE_FIELDS.get(role)
         if probe and not re.search(rf"{probe}\s*[:：]\s*\S", text):
             errs.append(f"报告缺角色探针「{probe}:」或值为空")
-        chars, findings = _report_body_chars(text)
+        chars, findings = _report_body_chars(text, code=(step in CODE_STEPS))
         if chars < 600:
             errs.append(f"报告正文 {chars} 字符 < 600")
         if findings < 3:
