@@ -196,6 +196,9 @@ SEAM_FINDING_RE = re.compile(
     r"(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(\S.{5,})$")
 SEAM_JUST_RE = re.compile(r"(?m)^\s*SEAM-JUSTIFICATION\s*[:：]\s*(.+)$")
 SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
+# author-read 读者记录的空洞模板句：整条 note 只由这些短语构成即拒（配合 ≥30 字符下限）。
+AUTHOR_NOTE_EMPTY_RE = re.compile(
+    r"^(?:已读|已阅|看过了?|没问题|无问题|OK|Ok|ok|LGTM|lgtm|通过|确认|收到)[\s!！.。、,，]*$")
 SEAM_DETAIL_RE = re.compile(r"术语|指针|摘要|引用|锚点|节序|重复|矛盾|漂移|代码")
 SEAM_ANCHOR_RE = re.compile(
     r"\[[A-Za-z_][A-Za-z0-9_:]*\]\([\w./-]+\.(?:rs|c|h)\)"
@@ -206,6 +209,11 @@ SEAM_ANCHOR_RE = re.compile(
 # 任何 CLI 调用者（即使带 WORKFLOW_SELF_TEST=1）都无法打开它。
 _AUTH_SELFTEST = False
 _SELFTEST = False
+# 自测注入：session: 证据的存在性校验所查的会话库路径。生产路径恒查真实
+# 会话库；本开关只在本进程的 self_test() 里赋值，CLI 无法传入。
+_SESSION_DB_OVERRIDE: Path | None = None
+# session: 证据的真值来源（与 tools/harness-transcript.py 同一先例）。
+ZCODE_SESSION_DB = Path.home() / ".zcode" / "cli" / "db" / "db.sqlite"
 
 
 # A4：作者亲签不再追求密码学认证。AI 与作者同权限，本机文件/字符串校验
@@ -223,11 +231,41 @@ def author_sign_ok(sign: str) -> bool:
     return bool(sign.strip()) and _AUTH_SELFTEST
 
 
+def _session_message_ok(mid: str) -> tuple[bool, str]:
+    """session: 证据的存在性校验：引用必须是会话库里真实存在的「用户消息」。
+
+    不宣称证明「作者打字」（AI 与作者同机同权限，区分打字者是安全剧场）；
+    只保证引用不是编造的——查无此消息即拒（fail-closed）。伪造引用属于
+    伪造证据，性质更重且会被本校验当场拦住。
+    """
+    db_path = _SESSION_DB_OVERRIDE or ZCODE_SESSION_DB
+    if not db_path.is_file():
+        return False, f"会话库不存在：{db_path}（session: 证据无法核验，fail-closed）"
+    try:
+        import sqlite3
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            row = con.execute("SELECT data FROM message WHERE id = ?", (mid,)).fetchone()
+        finally:
+            con.close()
+    except Exception as exc:  # noqa: BLE001 — 库损坏/锁死都按证据不可核验处理
+        return False, f"会话库查询失败：{exc}"
+    if not row:
+        return False, f"会话库无此消息：{mid[:24]}…（引用必须指向真实用户消息）"
+    try:
+        role = str(json.loads(row[0]).get("role", ""))
+    except Exception:  # noqa: BLE001 — data 非 JSON 视为不可核验
+        role = ""
+    if role != "user":
+        return False, f"引用消息 role={role or '?'}≠user（作者确认须是用户消息）"
+    return True, f"作者会话确认引用 {mid[:24]}…（存在性已核验，事后可审计）"
+
+
 def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple[bool, str]:
-    """A4：ratified-by-author 只接受两类证据，均 best-effort。
+    """A4：ratified-by-author 只接受两类证据。
       a. gpg:<commit> —— git verify-commit 通过（唯一有密码学意义）；
-      b. session:<message-id> —— 会话库中作者明确确认消息，登记引用，
-         不做机器验证（AI 改库属伪造证据，性质更重且易被事后审计发现）。
+      b. session:<message-id> —— 会话库中作者明确确认的用户消息，存在性
+         核验 fail-closed（查无此消息即拒），登记引用供事后审计。
     证据不足 → 只能记 delegated，不允许冒充作者亲签。
     """
     ev = str(evidence or "").strip()
@@ -240,9 +278,9 @@ def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "") -> tuple
         return (True, f"GPG 签名 commit {commit[:12]}") if ok else (False, f"GPG 校验失败: {commit}")
     if ev.startswith(AUTHOR_EVIDENCE_SESSION):
         mid = ev[len(AUTHOR_EVIDENCE_SESSION):].strip()
-        if len(mid) >= 8:
-            return True, f"作者会话确认引用 {mid}（best-effort，事后审计）"
-        return False, "session 消息 ID 过短"
+        if not mid:
+            return False, "session 证据缺消息 ID"
+        return _session_message_ok(mid)
     return False, "证据类型须为 gpg:<commit> 或 session:<message-id>"
 
 
@@ -2075,6 +2113,13 @@ def cmd_author_read(args) -> int:
     if note and not note.read_text(encoding="utf-8", errors="replace").strip():
         print(f"⛔ note 为空：{note}", file=sys.stderr)
         return 2
+    if note:
+        note_text = note.read_text(encoding="utf-8", errors="replace")
+        # 「作者读了」的证据是读者记录本身：拒模板句与空洞串（SEAM 模板句同款教训）。
+        if len(re.sub(r"\s+", "", note_text)) < 30 or AUTHOR_NOTE_EMPTY_RE.search(note_text):
+            print("⛔ note 不构成读者记录：须 ≥30 字符的实质阅读记录，"
+                  "不得只有「已读/没问题」类模板句", file=sys.stderr)
+            return 2
     note_sha = sha_file(note) if note else ""
     ts = now()
     ledger_append(db, "review_event", {
@@ -2770,7 +2815,10 @@ def me_integrity_errors(db: Path, doc_id: str, step: str, want_sha: str = "") ->
         return f"{m2.group(1)}:{m2.group(2)}:{m2.group(3)}" if m2 else ""
     latest: dict[str, dict] = {}
     if rows:
-        last = max(rows, key=_at)
+        # now() 只有秒级分辨率：同秒并列时按账本插入序取后者（后登记的
+        # me-XX-rereview.md 取代先登记的报告）。否则 max 取先出现者，会把
+        # 已被取代的旧报告当「最新」而误判篡改（同秒三连注册即触发）。
+        last = max(enumerate(rows), key=lambda t: (_at(t[1]), t[0]))[1]
         raw0 = str(last.get("report_path", "")).strip()
         if raw0:
             latest[raw0] = last
@@ -3067,13 +3115,27 @@ def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
 
 
 def self_test() -> int:
-    global _AUTH_SELFTEST, _SELFTEST
+    global _AUTH_SELFTEST, _SELFTEST, _SESSION_DB_OVERRIDE
     _AUTH_SELFTEST = True
     _SELFTEST = True
     # F1-A：不再通过环境变量开豁免；夹具全部在本进程内完成。
     # 夹具的追认队列不得写进真实 tmp/delegated-review（作者早上的清单）
     _delegated_tmp = tempfile.mkdtemp(prefix="wf-delegated-")
     os.environ.setdefault("WORKFLOW_DELEGATED_DIR", _delegated_tmp)
+    # C1：session: 证据的存在性核验查 stub 会话库（真实库同 schema：message.id + data.role）。
+    # 全程指向 stub，夹具的亲签证据一律引用其中的真实用户消息。
+    _session_tmp = tempfile.mkdtemp(prefix="wf-session-")
+    sdb = Path(_session_tmp) / "session-db.sqlite"
+    import sqlite3 as _sq3
+    scon = _sq3.connect(str(sdb))
+    scon.execute("CREATE TABLE message (id TEXT PRIMARY KEY, data TEXT)")
+    scon.execute("INSERT INTO message VALUES ('msg_selftest_user_0001', ?)",
+                 (json.dumps({"role": "user", "text": "作者确认"}),))
+    scon.execute("INSERT INTO message VALUES ('msg_selftest_asst_0001', ?)",
+                 (json.dumps({"role": "assistant", "text": "代答"}),))
+    scon.commit()
+    scon.close()
+    _SESSION_DB_OVERRIDE = sdb
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         db = root / "db"
@@ -3329,11 +3391,12 @@ def self_test() -> int:
                                      transcript=str(me_tf))) != 0:
                     print(f"SELF-TEST FAIL: me-result step {step}")
                     return 1
-                # F1-E：同一 unit 的后续步骤走作者亲签通道（合法格式的会话证据），
+                # F1-E：同一 unit 的后续步骤走作者亲签通道（stub 会话库的真实用户消息），
                 # 代签闭环由后段专项夹具验证。
                 if cmd_ratify(_ns(db=str(db), doc="fixture-01", stage="tmp",
                                   unit=STEP_TO_UNIT[step], delegated=False,
-                                  author_evidence="session:selftest-0001", author_sign="")) != 0:
+                                  author_evidence="session:msg_selftest_user_0001",
+                                  author_sign="")) != 0:
                     print(f"SELF-TEST FAIL: ratify step {step}")
                     return 1
             elif st not in (*DONE_STATUSES, "provisional-frozen"):
@@ -3884,7 +3947,7 @@ def self_test() -> int:
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: 无效作者证据未被拒绝（A4）")
             return 1
-        rarg.author_evidence = "session:selftest-0001"
+        rarg.author_evidence = "session:msg_selftest_user_0001"
         if cmd_ratify(rarg) != 2:
             print("SELF-TEST FAIL: 改写 me 报告后仍被放行（B2 未生效）")
             return 1
@@ -3959,7 +4022,23 @@ def self_test() -> int:
                 "doc_id": adoc, "stage": "tmp", "doc": "author-read", "step": str(n),
                 "unit": "u", "status": "frozen", "sha": asha, "artifact_path": str(root / "artifact.md")})
         anote = root / "author-note.md"
-        anote.write_text("终态读者记录\n", encoding="utf-8")
+        anote.write_text("终态读者记录：全篇读完，接缝一致，术语稳定，锚点全部可解析；"
+                         "两处措辞批注已记入 marginalia。\n", encoding="utf-8")
+        # C1：session: 证据变异断言（stub 会话库已在 self_test 开头挂好）。
+        if not author_evidence_ok("session:msg_selftest_user_0001")[0]:
+            print("SELF-TEST FAIL: stub 用户消息未被接受")
+            return 1
+        for bad_ev in ("session:abc12345", "session:msg_selftest_asst_0001",
+                       "session:msg_missing000001"):
+            ok, why = author_evidence_ok(bad_ev)
+            if ok:
+                print(f"SELF-TEST FAIL: session 证据未拒伪造引用（{bad_ev}）：{why}")
+                return 1
+        _SESSION_DB_OVERRIDE = root / "no-such-session-db.sqlite"
+        if author_evidence_ok("session:msg_selftest_user_0001")[0]:
+            print("SELF-TEST FAIL: 会话库缺失未 fail-closed")
+            return 1
+        _SESSION_DB_OVERRIDE = sdb
         # A4：证据校验必须在终态/阻断检查之前，且任意字符串不得冒充亲签。
         for bad_ev in ("self-test-token", "gpg:" + "0" * 40, "session:short"):
             if cmd_author_read_eligibility(
@@ -4011,6 +4090,23 @@ def self_test() -> int:
         if errs:
             print("SELF-TEST FAIL: 齐备终态证据仍被拦", errs[:3])
             return 1
+        # C1 正路径：stub 用户消息亲签 + 实质读者记录 → author-read PASS 落账。
+        aok = _ns(db=str(adb), doc="author-read", stage="tmp", result="pass",
+                  author_evidence="session:msg_selftest_user_0001",
+                  author_sign="SELF-TEST", note=str(anote))
+        if cmd_author_read(aok) != 0:
+            print("SELF-TEST FAIL: 合法亲签 author-read 未放行")
+            return 1
+        # 模板句 note 不得冒充读者记录。
+        emptynote = root / "author-note-empty.md"
+        emptynote.write_text("已读，没问题。", encoding="utf-8")
+        aempty = _ns(db=str(adb), doc="author-read", stage="tmp", result="pass",
+                     author_evidence="session:msg_selftest_user_0001",
+                     author_sign="SELF-TEST", note=str(emptynote))
+        if cmd_author_read(aempty) != 2:
+            print("SELF-TEST FAIL: 模板句/空洞 note 被当成读者记录")
+            return 1
+        _SESSION_DB_OVERRIDE = None
         # A4：author-read 本身也要拒无效证据（不能靠前面的阻断检查兜底）。
         aarg.author_evidence = "self-test-token"
         if cmd_author_read(aarg) != 2:
