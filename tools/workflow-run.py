@@ -1991,9 +1991,6 @@ def cmd_complete(args) -> int:
         # 裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me
         # 的登记事件必须绑定运行时记录（--session-id 反查真 token）。
         rerrs += receipt_errors(db, doc_id, step, artifact=artifact)
-        # 作者裁决（本 step 循环语义）：任何角色报出问题 → 本 step 必须循环，
-        # 改完重派该角色、让它拿到修好的输入再判一次，直到它满意。
-        rerrs += step_recheck_errors(db, doc_id, step, artifact)
         # D-06：亮红 first-class——格式合法的 UNSOUND 报告在此阻断冻结
         #（而不是被当「缺 HARD: 0」的格式错误），处置路径 = 修复后重派该角色。
         # v2 D-P0：覆盖全部亮红角色（含 step13 mapping-auditor），不只 CODE_STEPS。
@@ -2004,6 +2001,16 @@ def cmd_complete(args) -> int:
                         encoding="utf-8", errors="replace")):
                 rerrs.append(f"{_br}.md 亮红未处置（VERDICT: UNSOUND）："
                              "修对应问题后重派该角色")
+    # 作者裁决（循环语义 · 无条件执行）：这两道门不依赖 --reports，也不受
+    # GATE_STUB 豁免——它们只查账本事实（finding/事件），自测必须覆盖。
+    if step in REPORT_STEPS:
+        _loop_errs = step_recheck_errors(db, doc_id, step, artifact)
+        _loop_errs += stale_role_reports(db, doc_id, step, artifact)
+        if _loop_errs:
+            for e in _loop_errs:
+                print(f"[FAIL] {e}", file=sys.stderr)
+            return 1
+    if args.reports and not getattr(args, GATE_STUB_ATTR, False):
         if rerrs:
             for e in rerrs:
                 print(f"[FAIL] {e}", file=sys.stderr)
@@ -3078,6 +3085,54 @@ def step_recheck_errors(db: Path, doc_id: str, step: int,
         shas = {str(e.get("unit_sha", "")) for e in fresh}
         if len(shas) < 2 and len(r_disp) >= 2:
             pass  # 同 sha 多次派发不额外惩罚（内容相同由 provenance 去重管）
+    return errs
+
+
+def stale_role_reports(db: Path, doc_id: str, step: int,
+                       artifact: Path | None) -> list[str]:
+    """GPT 第 2 条 / 作者裁定：**PASS 不是永久通行证**。
+
+    修改了被审对象，就不能拿修改前的 PASS 充当修改后的 PASS。
+    即使某角色上一轮就写了「CODE-SHA256: <当前 sha>」——若该角色报告的登记
+    时间早于本步最后一次产物变更，它就**没有审查过当前版本**（它写下的 sha
+    是当时那一版；后来的修改可能引入它负责领域的新问题）。
+
+    判据：对每个必需角色，取它最后一次 completed-pass 派发的 recorded_at，
+    必须晚于「本步产物最后一次变更时间」。产物变更时间取：
+      · artifact 文件的 mtime（freeze-code/正文写入均刷新）；
+      · 若本步有 finding 被关闭，取最后一条 finding 关闭之后的派发也必须存在
+        （step_recheck_errors 已按角色核查，此处不重复）。
+    报告缺失/时间无法判定 → 视为陈旧（fail-closed，宁可多跑一轮）。
+    """
+    errs: list[str] = []
+    if artifact is None or not artifact.is_file():
+        return errs
+    art_mtime = artifact.stat().st_mtime
+    events = table_rows(db, "review_event")
+    for role in roles_for_step(step):
+        disp = [e for e in events
+                if e.get("review_type") == "dispatch-result"
+                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                and e.get("reviewer") == role and e.get("status") == "completed-pass"]
+        if not disp:
+            continue   # 缺报告由 check_reports 报
+        stamps = []
+        for e in disp:
+            m = re.search(r"recorded_at=([\dT:+\-]+)", e.get("notes", "") or "")
+            if m:
+                stamps.append(m.group(1))
+        if not stamps:
+            errs.append(f"{role}: 派发事件无 recorded_at，无法判定是否审过当前版本")
+            continue
+        last = max(stamps)
+        # ISO 秒级比较：产物 mtime 转 ISO
+        from datetime import datetime, timezone
+        art_iso = datetime.fromtimestamp(art_mtime, tz=timezone.utc).isoformat(
+            timespec="seconds")
+        if last < art_iso:
+            errs.append(f"{role}: 最后一次审查（{last}）早于当前产物版本"
+                        f"（{art_iso}）——修改后必须重新审查该角色负责的领域，"
+                        "旧 PASS 不是永久通行证")
     return errs
 
 
@@ -5102,6 +5157,43 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
             return 1
     # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
+        # 接线断言（变异自测）：这两道门必须真的挂在 cmd_complete 路径上——
+        # 只测函数本身等于「装置造了没接上」（本轮实测：删掉调用，自测仍绿）。
+        _src = Path(__file__).read_text(encoding="utf-8")
+        import re as _re
+        for _pat in (r"_loop_errs\s*=\s*step_recheck_errors\s*\(",
+                     r"_loop_errs\s*\+=\s*stale_role_reports\s*\("):
+            if not _re.search(_pat, _src):
+                print(f"SELF-TEST FAIL: complete 未接该门：{_pat}")
+                return 1
+
+        # GPT 第 2 条：修改被审对象后，旧 PASS 失效（所有必需角色须重审）。
+        _sdoc = "tmp/fixture-stale"
+        _sart = root / "artifact.md"
+        import os as _os, time as _time
+        ledger_append(db, "doc_step", {
+            "doc_id": _sdoc, "stage": "tmp", "doc": "fixture-stale",
+            "step": "4", "unit": "ch12", "status": "provisional-frozen",
+            "frozen_at": "", "sha": "", "artifact_path": str(_sart),
+            "assertion_set_sha": "", "expected_new_info": "", "new_info_proxy": "",
+            "new_info_hit": "", "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        # 派发时间设成很久以前 → 必判陈旧
+        _v4_event(db, _sdoc, 4, "dispatch-result", "completed-pass",
+                  "editor", "p" * 64, "u" * 64, "",
+                  str(root / "old.md"), "recorded_at=2000-01-01T00:00:00+00:00")
+        if not any("editor" in e and "永久通行证" in e
+                   for e in stale_role_reports(db, _sdoc, 4, _sart)):
+            print("SELF-TEST FAIL: 旧 PASS 未被判陈旧")
+            return 1
+        # 派发时间设为未来 → 通过
+        _v4_event(db, _sdoc, 4, "dispatch-result", "completed-pass",
+                  "editor", "p" * 64, "v" * 64, "",
+                  str(root / "new.md"), "recorded_at=2099-06-01T00:00:00+00:00")
+        if any("editor" in e and "永久通行证" in e
+               for e in stale_role_reports(db, _sdoc, 4, _sart)):
+            print("SELF-TEST FAIL: 新 PASS 仍被判陈旧")
+            return 1
+
         # 作者裁决：角色复验闭环——报了发现→必须处置→同一角色必须重读。
         _rdoc = "tmp/fixture-recheck"
         ledger_append(db, "doc_step", {
