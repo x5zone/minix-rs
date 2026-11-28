@@ -48,5 +48,5 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 - 不判 unsafe 前提与 errno 对位（那是 code-correctness 的轴）。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA，并给出角色
-探针 `变异: <该测试抓住的生产变异 / 实测演练一行>`（与其他角色探针互斥）；
+探针 `变异: <变异说明（配条目号或 path:symbol 锚点）>`（与其他角色探针互斥）；
 缺此报告无效（provenance 门校验）。

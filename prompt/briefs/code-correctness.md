@@ -44,5 +44,5 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
   而被隐式跳过；覆盖了就 FAIL。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA（取自 plan.json），
-并给出角色探针 `反例: <§坐标 + 一句反例>`（与其他角色探针互斥）；
+并给出角色探针 `反例: <坐标（条目号或 path:symbol 锚点）+ 一句反例>`（与其他角色探针互斥）；
 缺此报告无效（provenance 门校验）。

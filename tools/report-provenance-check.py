@@ -58,6 +58,9 @@ CODE_COORD_RE = re.compile(r"Ch\d+\.[A-Za-z][\w-]*")
 
 HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
+# path:symbol 或 [symbol](path) 锚点（代码步探针/发现的合法坐标形态）。
+ANCHOR_RE = re.compile(
+    r"[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*|\[[\w:]+\]\([\w./-]+\.(?:rs|c|h)\)")
 PUNCT_RE = re.compile(r"[\s，。！？；：、,.!?;:()（）\[\]《》`*_#]+")
 
 MIN_BODY_CHARS = 600
@@ -283,7 +286,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                 if not m or not m.group(1).strip():
                     errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
                 elif (probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1))
-                      and not (role in CODE_ROLES and CODE_COORD_RE.search(m.group(1)))):
+                      and not (role in CODE_ROLES and (CODE_COORD_RE.search(m.group(1))
+                                                       or ANCHOR_RE.search(m.group(1))))):
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
         # (5) 时间序：plan < 报告 < result recorded_at（沿用报告对齐其原 plan）。

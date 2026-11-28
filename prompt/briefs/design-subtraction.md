@@ -45,5 +45,5 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
   因为复用而多出「本可以不引入」的概念。
 
 派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA，并给出角色
-探针 `删法: <具体替代一行>`（与其他角色探针互斥）；缺此报告无效
+探针 `删法: <具体替代一行（配锚点）>`（与其他角色探针互斥）；缺此报告无效
 （provenance 门校验）。
