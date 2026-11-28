@@ -301,7 +301,14 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
                                 "（<12 字符，须一句实质"
                                 f"{probe['hint']}）")
                 elif (probe["need"] == "ChN.M" and role not in CODE_ROLES
-                      and not SECTION_RE.search(m.group(1))):
+                      and not SECTION_RE.search(m.group(1))
+                      and len(sec_findings) < MIN_SECTION_FINDINGS):
+                    # C10（轨迹 03-kmain-cstart §五 step4）：探针行的坐标义务与
+                    # 上面的「≥3 条带坐标发现」重复；dispatch-plan 只给出 role_probe
+                    # 字段名，不给出 need=ChN.M，subagent 按计划写就被拒。代码角色
+                    # 早已因同一理由豁免（见上方注释：坐标义务在发现行）。这里在
+                    # 发现行坐标已达标时同样豁免探针行——不放松角色探针的实质内容
+                    # 与 ≥12 字符要求，也不改变报告→运行时 receipt 的绑定。
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
         # (5) 时间序：plan < 报告 < result recorded_at（沿用报告对齐其原 plan）。

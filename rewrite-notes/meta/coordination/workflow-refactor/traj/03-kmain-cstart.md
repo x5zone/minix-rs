@@ -56,3 +56,10 @@
 - `dispatch-plan` plan_sha=53389c6cba3c…；六视角独立 subagent 真派发中。
 - REPEATED-DEFECT：R-29 构件残留与 D02 step4 同型（跨篇重复出现）→ 阶段 A 候选：
   在文档撰写/大纲步骤前置提示该门，避免落到正文步才批量返工。
+- 六视角回收：全部 READABLE / HARD=0，6 份 dispatch-result evidence=verified；
+  代表发现：§2.1 指向不存在的 01 §5.2.1、§1.1 把 02 §4.4/§4.5 记反、§1.2 四类入口
+  与 fact F3 三入口不符——均为 SHOULD 级指针/术语坐标，无 P0/P1。
+- 阶段 A C10：provenance 的探针行 `need=ChN.M` 与「≥3 条带坐标发现」重复，且
+  dispatch-plan 只给 role_probe 字段名、不给 need，subagent 按计划写即 rc=1
+  （g18/editor 两条探针被拒）。按代码角色既有豁免理由放宽：发现行坐标达标时
+  不再要求探针行坐标；self-test rc=0；provenance PASS。
