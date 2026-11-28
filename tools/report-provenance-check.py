@@ -281,14 +281,20 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
             all_findings[role] = {finding_key(ln) for ln in sec_findings}
 
             # (4) 角色专有探针（答案类型互斥，值非空）。
+            # 代码角色探针只要求一句实质内容（≥12 字符）：坐标义务在发现行，
+            # 逼探针凑坐标会催生装饰性锚点（loop3 真派发实测：删法探针是
+            # 完整替代方案、自然落在模块名上而非 path:symbol）。
             probe = ROLE_PROBES.get(role)
             if probe:
                 m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
                 if not m or not m.group(1).strip():
                     errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
-                elif (probe["need"] == "ChN.M" and not SECTION_RE.search(m.group(1))
-                      and not (role in CODE_ROLES and (CODE_COORD_RE.search(m.group(1))
-                                                       or ANCHOR_RE.search(m.group(1))))):
+                elif role in CODE_ROLES and len(m.group(1).strip()) < 12:
+                    errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」过于敷衍"
+                                "（<12 字符，须一句实质"
+                                f"{probe['hint']}）")
+                elif (probe["need"] == "ChN.M" and role not in CODE_ROLES
+                      and not SECTION_RE.search(m.group(1))):
                     errs.append(f"[FAIL] {role}.md 探针「{probe['field']}」缺 ChN.M 节号")
 
         # (5) 时间序：plan < 报告 < result recorded_at（沿用报告对齐其原 plan）。
