@@ -46,7 +46,7 @@ DEFAULT_DB = ROOT / "rewrite-notes" / "meta" / "db"
 SCHEMAS: dict[str, list[str]] = {
     "doc_step": ["doc_id", "stage", "doc", "step", "unit", "status", "frozen_at", "sha",
                  "artifact_path", "assertion_set_sha", "expected_new_info", "new_info_proxy",
-                 "new_info_hit", "round", "notes"],
+                 "new_info_hit", "round", "notes", "code_action", "code_action_reason"],
     "code_file": ["path", "sha", "frozen_at", "test_frozen_at", "doc_id", "step"],
     "doc_code_ref": ["doc_id", "step", "code_path", "symbol", "relation"],
     "review_event": ["review_id", "doc_id", "edition", "round", "review_type", "unit_ids",
@@ -228,7 +228,8 @@ def _finding_shape_errors(row: dict) -> list[str]:
 # 环境变量不是安全边界（同一账户的调用者可设置），因此彻底移除 env 后门。
 PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
     "doc_step": {"status", "sha", "artifact_path", "assertion_set_sha",
-                 "frozen_at", "round", "unit", "notes"},
+                 "frozen_at", "round", "unit", "notes", "code_action",
+                 "code_action_reason"},
     "finding": {"status", "severity", "doc_id", "step"},
     "code_file": {"sha", "frozen_at", "test_frozen_at"},
     "review_event": {"*"},   # 整表不可 update
@@ -294,6 +295,12 @@ def apply_update(db: Path, table: str, where: dict, sets: dict,
     con = duckdb.connect()
     try:
         con.execute(f"CREATE TEMP TABLE t AS SELECT * FROM read_csv('{q(p)}', all_varchar=true, header=true)")
+        # 惰性列迁移：SCHEMAS 新增列后，旧 CSV 头缺列会让 UPDATE 直接失败。
+        # 缺列补成空 VARCHAR 并随本次写回，旧数据不变（新列旧行为空 = 未声明）。
+        have = {d[0] for d in con.execute("SELECT * FROM t LIMIT 0").description}
+        for c in SCHEMAS[table]:
+            if c not in have:
+                con.execute(f'ALTER TABLE t ADD COLUMN "{c}" VARCHAR')
         cond = " AND ".join(f"{k} = ?" for k in where)
         n = con.execute(f"SELECT count(*) FROM t WHERE {cond}", list(where.values())).fetchone()[0]
         if n == 0:
@@ -742,6 +749,24 @@ def self_test() -> int:
         assert con.execute("SELECT status FROM doc_step WHERE doc_id='fixture-01'").fetchone()[0] == "stale"
         assert apply_update(db, "doc_step", {"doc_id": "fixture-01", "step": "1"},
                             {"status": "frozen"}, internal=True)[0] == 0
+        # w4-reuse：旧 CSV（无新列）的惰性列迁移——在独立库构造旧头 CSV，
+        # update 补列写回，既有值不变（不污染主夹具库）。
+        legacy_db = Path(td) / "legacy-db"
+        assert cmd_init(legacy_db, True) == 0
+        legacy = table_path(legacy_db, "doc_step")
+        legacy.write_text(
+            "doc_id,stage,doc,step,unit,status,frozen_at,sha,artifact_path,"
+            "assertion_set_sha,expected_new_info,new_info_proxy,new_info_hit,round,notes\n"
+            "legacy-doc,tmp,legacy-doc,5,code,frozen,2026-11-01,abc,/tmp/a.md,,,,,1,n\n",
+            encoding="utf-8")
+        assert apply_update(legacy_db, "doc_step", {"doc_id": "legacy-doc", "step": "5"},
+                            {"code_action": "reuse", "code_action_reason": "迁移夹具"},
+                            internal=True)[0] == 0
+        con = connect(legacy_db)
+        _r = con.execute("SELECT code_action, code_action_reason, status FROM doc_step "
+                         "WHERE doc_id='legacy-doc'").fetchone()
+        assert _r == ("reuse", "迁移夹具", "frozen"), _r
+        con.close()
         # F1-B：review_event 整表禁止 update，append 也不允许授权事件
         assert apply_update(db, "review_event", {}, {"status": "X"})[0] == 2
         assert apply_append(db, "review_event", {"review_type": "unit-ratify"})[0] == 2

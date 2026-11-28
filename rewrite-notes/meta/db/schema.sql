@@ -17,7 +17,11 @@ CREATE TABLE doc_step (
     new_info_proxy      VARCHAR,
     new_info_hit        VARCHAR,
     round               VARCHAR,
-    notes               VARCHAR
+    notes               VARCHAR,
+    -- w4-reuse：本步代码动作（''=未声明/存量；new=窗口内有真实提交；reuse=显式复用声明）。
+    code_action         VARCHAR,
+    -- w4-reuse：复用理由摘要（code_action=reuse 时非空；完整声明与锚点在 code-freeze.json）。
+    code_action_reason  VARCHAR
 );
 
 CREATE TABLE code_file (

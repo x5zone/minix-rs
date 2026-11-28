@@ -1288,8 +1288,8 @@ def cmd_complete(args) -> int:
     if not artifact.is_file():
         print(f"⛔ 产物不存在：{artifact}", file=sys.stderr)
         return 1
-    if step == 6 and artifact.name != "code-freeze.json":
-        print("⛔ step 6 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
+    if step in CODE_STEPS and artifact.name != "code-freeze.json":
+        print(f"⛔ step {step} 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
               file=sys.stderr)
         return 1
     cerrs = run_must_cmd_checks(step, artifact,
@@ -1300,22 +1300,28 @@ def cmd_complete(args) -> int:
         return 1
     # C1：代码步必须有真实改动或明确的复用声明（禁止「登记即产出」）。
     # self-test 夹具的代码文件在临时目录、不在 git 里，故注入时跳过（CLI 无此开关）。
-    if step in (5, 6) and not getattr(args, GATE_STUB_ATTR, False):
-        if step == 5:
-            cpaths = [str(r.get("path", "")) for r in table_rows(db, "code_file")
-                      if r.get("doc_id") == doc_id]
+    code_action = code_action_reason = ""
+    if step in (5, 6):
+        try:
+            fdata = json.loads(artifact.read_text(encoding="utf-8")).get("files", [])
+        except Exception:
+            fdata = []
+        decls = [f for f in fdata if str(f.get("code_step_action", "")) == "reuse"]
+        if getattr(args, GATE_STUB_ATTR, False):
+            # self-test：C1 被注入跳过，动作按冻结声明面派生（声明进过 freeze-code 校验）。
+            if decls:
+                code_action = "reuse"
+                code_action_reason = str(decls[0].get("reuse_reason", "") or "")[:120]
+            else:
+                code_action = "new"
         else:
-            try:
-                cpaths = [str(f.get("path", "")) for f in
-                          json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
-            except Exception:
-                cpaths = []
-        c1errs = code_step_evidence(db, doc_id, step, cpaths,
-                                    artifact if step == 6 else None)
-        if c1errs:
-            for e in c1errs:
-                print(f"[FAIL] {e}", file=sys.stderr)
-            return 1
+            cpaths = [str(f.get("path", "")) for f in fdata]
+            c1errs, code_action, code_action_reason = code_step_evidence(
+                db, doc_id, step, cpaths, artifact)
+            if c1errs:
+                for e in c1errs:
+                    print(f"[FAIL] {e}", file=sys.stderr)
+                return 1
     # 正向质量棘轮（doc 动态作用域：doc_id 决定文件集，绝不硬编码篇名）。
     # Step 5 用 doc_code_ref 全集；Step 6 用 code-freeze.json 冻结集。
     if step in (5, 6):
@@ -1571,6 +1577,11 @@ def cmd_complete(args) -> int:
             "artifact_path": str(artifact) if artifact else "",
             "assertion_set_sha": asha, "new_info_hit": args.new_info_hit,
             "notes": notes}
+    if step in (5, 6):
+        # w4-reuse：本步代码动作落账，让「零代码改动」在账本上不可隐藏
+        # （pending-review 与 status 都可见）。复用步的完整声明与锚点在冻结产物里。
+        sets["code_action"] = code_action
+        sets["code_action_reason"] = code_action_reason
     if final_status == "frozen":
         sets["frozen_at"] = stamp
     else:
@@ -1658,18 +1669,28 @@ def cmd_pending_review(args) -> int:
         return 0
     pend.sort(key=lambda r: (r.get("doc_id", ""), safe_int(r.get("step"))))
     print(f"PENDING-REVIEW: {len(pend)} 个步骤待作者追认")
-    print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} 产物")
+    print(f"{'doc':38s} {'st':>3s} {'unit':6s} {'状态':18s} {'me':9s} {'代码':7s} 产物")
     by_unit: dict[tuple[str, str], list[dict]] = {}
+    n_reuse = 0
     for r in pend:
         doc_id = r.get("doc_id", "")
         step = str(r.get("step", ""))
         vs = _me_verdicts(db, doc_id, step, str(r.get("sha", "") or ""))
         v = vs[-1] if vs else "(缺)"
         art = r.get("artifact_path", "")
+        ca = str(r.get("code_action", "") or "")
+        if ca == "reuse":
+            n_reuse += 1
         print(f"{doc_id[:38]:38s} {step:>3s} {str(r.get('unit','')):6s} "
-              f"{str(r.get('status','')):18s} {v:9s} {Path(art).name if art else '-'}")
+              f"{str(r.get('status','')):18s} {v:9s} {ca or '-':7s} "
+              f"{Path(art).name if art else '-'}")
+        if ca == "reuse" and str(r.get("code_action_reason", "") or "").strip():
+            print(f"{'':52s}↳ 复用：{str(r.get('code_action_reason','')).strip()[:60]}")
         by_unit.setdefault((doc_id, str(r.get("unit", ""))), []).append(r)
     print()
+    if n_reuse:
+        print(f"其中 {n_reuse} 步为复用（code_action=reuse，零代码改动）："
+              "三对抗报告以复用模式审「复用代码凭什么继续适配本篇契约」，请重点过目。")
     print("按 unit 追认（一条命令一批）：")
     for (doc_id, unit), rs in sorted(by_unit.items()):
         steps = ",".join(str(x.get("step")) for x in rs)
@@ -1751,8 +1772,30 @@ def cmd_invalidate(args) -> int:
     return 0
 
 
+def reuse_anchor_ok(anchor: str, db: Path) -> tuple[bool, str]:
+    """复用声明锚点：须指向真实 decision id，或仓库内可解析的 [symbol](path)。
+
+    「零代码改动」可以被承认，但必须挂在本篇已有的事实/决策上——否则
+    复用声明就是一句无法对账的空话。
+    """
+    a = str(anchor or "").strip()
+    if not a:
+        return False, "复用声明缺 reuse_anchor（须为真实 decision id 或 [symbol](path)）"
+    if any(r.get("decision_id", "") == a for r in table_rows(db, "decision")):
+        return True, f"decision:{a}"
+    refs = list(ce_path_refs(a))
+    if refs:
+        raw, sym = refs[0]
+        p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
+        if p.is_file() and sym in p.read_text(encoding="utf-8", errors="replace"):
+            return True, f"{raw}:{sym}"
+        return False, f"reuse_anchor {a!r} 不可解析（文件或符号不存在）"
+    return False, f"reuse_anchor {a!r} 不是已知 decision id，也不是 [symbol](path)"
+
+
 def code_step_evidence(db: Path, doc_id: str, step: int,
-                       paths: list[str], artifact: Path | None = None) -> list[str]:
+                       paths: list[str], artifact: Path | None = None
+                       ) -> tuple[list[str], str, str]:
     """C1：代码步必须有「真实改动」或「明确的复用声明」。
 
     实测：D02–D12 的 step5 中位耗时 1 秒、step5→step6 间隔中位数 −10 秒，
@@ -1760,44 +1803,45 @@ def code_step_evidence(db: Path, doc_id: str, step: int,
 
     判据（任一条成立即可）：
       · 窗口内有提交：`git log --since=<本步 started> -- <path>` 非空；
-      · 复用声明：`code-freeze.json` 里该文件带 `last_commit` 且该 commit 真实存在
-        且该 commit 确实触及该文件（说明是「复用已有实现」而非「本步产出」）。
+      · 复用声明：冻结条目带 `code_step_action=reuse` + `reuse_reason` +
+        `reuse_anchor`（须解析到真实 decision id 或 [symbol](path)），且该条目
+        的 `last_commit` 真实存在且确实触及该文件。声明本身是 freeze-code 的
+        输入（--reuse-decl），不是冻结后可手改的自由字段。
     两者都不成立 → 拒绝。
+
+    返回 (errs, code_action, code_action_reason)：任一文件有窗口提交 → "new"；
+    全部命中复用声明 → "reuse"（reason 取声明原文）。混合时按 "new" 记
+    （有真实产出即如实记产出，复用部分在冻结条目里仍逐文件可见）。
     """
     errs: list[str] = []
+    action, action_reason = "", ""
     if not paths:
-        return errs
+        return errs, action, action_reason
     rows = table_rows(db, "doc_step")
     row = row_for(rows, doc_id, step) or {}
     m = re.search(r"started\s+([\dT:+\-]+)", str(row.get("notes", "")))
     started = m.group(1) if m else ""
     freeze: dict[str, dict] = {}
-    freeze_file = artifact
-    # step5 不传 --artifact code-freeze.json：自动从本篇 step6 的运行目录读取，
-    # 否则「代码已存在、本步无变更」的合法声明永远无法满足 C1。
-    if step == 5 and (freeze_file is None or not freeze_file.is_file()):
-        doc_id_row = str(row.get("doc_id", "") or "")
-        cand = ROOT / "tmp/workflow-refactor/runs" / doc_id_row.replace("/", "__") / \
-            "step-06/code-freeze.json"
-        if cand.is_file():
-            freeze_file = cand
-    if freeze_file is not None and freeze_file.is_file():
+    if artifact is not None and artifact.is_file():
         try:
-            for f in json.loads(freeze_file.read_text(encoding="utf-8")).get("files", []):
+            for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", []):
                 freeze[str(f.get("path", ""))] = f
         except Exception:
             freeze = {}
     if not started:
         # 没有 started 就无法界定「本步窗口」；此时任何历史提交都会被误算成本步产出。
         # fail closed：要求先有 start 记录。
-        return ["C1：缺本步 started 时间（doc_step.notes），无法界定代码改动窗口"]
+        return ["C1：缺本步 started 时间（doc_step.notes），无法界定代码改动窗口"], "", ""
+    any_new = False
+    any_reuse = False
     for raw in paths:
         p = Path(raw) if Path(raw).is_absolute() else ROOT / raw
         rel = str(p.relative_to(ROOT)) if ROOT in p.resolve().parents else str(p)
         cmd = ["git", "log", "--oneline", "-1", f"--since={started}", "--", rel]
         out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True).stdout.strip()
         if out:
-            continue   # 窗口内有提交 → 是本步真实产出
+            any_new = True   # 窗口内有提交 → 是本步真实产出
+            continue
         entry = freeze.get(raw, {})
         last = str(entry.get("last_commit", "") or "")
         if last:
@@ -1811,26 +1855,41 @@ def code_step_evidence(db: Path, doc_id: str, step: int,
                 # F2-D：复用声明必须在时间窗内，或显式声明 code_step_action=reuse。
                 cdate = subprocess.run(["git", "log", "-1", "--format=%cI", last],
                                        cwd=ROOT, capture_output=True, text=True).stdout.strip()
-                action = str(entry.get("code_step_action", "") or "")
+                action_f = str(entry.get("code_step_action", "") or "")
                 reason = str(entry.get("reuse_reason", "") or "").strip()
+                anchor = str(entry.get("reuse_anchor", "") or "").strip()
                 if started and cdate and cdate[:19].replace("T", " ") >= started[:19].replace("T", " "):
+                    any_new = True
                     continue
-                if action == "reuse" and reason:
-                    continue   # 显式复用声明，须在 pending-review 中可见
+                if action_f == "reuse" and reason:
+                    a_ok, a_why = reuse_anchor_ok(anchor, db)
+                    if not a_ok:
+                        errs.append(f"C1：{rel} 的复用声明缺有效锚点：{a_why}")
+                        continue
+                    any_reuse = True
+                    if not action_reason:
+                        action_reason = reason
+                    continue
                 errs.append(f"C1：{rel} 的 last_commit={last!r} 早于本步 started；"
-                            f"若要声明复用须写 code_step_action=reuse + reuse_reason")
+                            f"若要声明复用须写 code_step_action=reuse + reuse_reason "
+                            f"+ reuse_anchor（经 freeze-code --reuse-decl 声明）")
                 continue
             errs.append(f"C1：{rel} 的 last_commit={last!r} 不存在或未触及该文件（复用声明无效）")
         else:
             errs.append(f"C1：{rel} 在本步窗口内无提交，且 code-freeze.json 未声明 "
                         f"last_commit（禁止「登记即产出」）")
 
-    return errs
+    if any_new:
+        action = "new"
+    elif any_reuse:
+        action = "reuse"
+    return errs, action, action_reason
 
 
 def cmd_freeze_code(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
+    step = int(getattr(args, "step", 0) or 6)
     paths: list[str] = list(args.code_file)
     if args.related_code:
         rf = Path(args.related_code)
@@ -1846,6 +1905,35 @@ def cmd_freeze_code(args) -> int:
     if not paths:
         print("⛔ freeze-code 需要 --code-file 或 --related-code", file=sys.stderr)
         return 2
+    # w4-reuse：复用声明是 freeze-code 的输入（--reuse-decl <json>），不是冻结后
+    # 可手改的自由字段——手改冻结产物正是 D02 的实际来路，必须在结构上关掉。
+    # 格式：{"<path>": {"reason": "...", "anchor": "D-61 | [symbol](path)"}}
+    reuse_decl: dict[str, dict] = {}
+    rd_arg = str(getattr(args, "reuse_decl", "") or "")
+    if rd_arg:
+        rp = Path(rd_arg) if Path(rd_arg).is_absolute() else ROOT / rd_arg
+        if not rp.is_file():
+            print(f"⛔ --reuse-decl 文件不存在：{rp}", file=sys.stderr)
+            return 2
+        try:
+            reuse_decl = {str(k): dict(v) for k, v in
+                          json.loads(rp.read_text(encoding="utf-8")).items()}
+        except (json.JSONDecodeError, TypeError, ValueError) as e:
+            print(f"⛔ --reuse-decl 不是合法 JSON 对象：{e}", file=sys.stderr)
+            return 2
+        unknown = set(reuse_decl) - set(paths)
+        if unknown:
+            print(f"⛔ --reuse-decl 声明了不在 --code-file 集合里的路径：{sorted(unknown)}",
+                  file=sys.stderr)
+            return 2
+        for rpath, decl in reuse_decl.items():
+            if not str(decl.get("reason", "") or "").strip():
+                print(f"⛔ --reuse-decl[{rpath}] 缺 reason", file=sys.stderr)
+                return 2
+            a_ok, a_why = reuse_anchor_ok(str(decl.get("anchor", "") or ""), db)
+            if not a_ok:
+                print(f"⛔ --reuse-decl[{rpath}] 锚点无效：{a_why}", file=sys.stderr)
+                return 2
     ts = now()
     # 修复：code_file 唯一键为 (path, doc_id)，多篇可共用同一代码文件而各自冻结。
     existing = {(r["path"], r.get("doc_id", "")): r for r in table_rows(db, "code_file")}
@@ -1860,25 +1948,32 @@ def cmd_freeze_code(args) -> int:
         # C1：记录该文件最后一次提交，供「复用而非本步产出」的声明核对。
         lastc = subprocess.run(["git", "log", "--format=%H", "-1", "--", raw],
                                cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        frozen_files.append({"path": raw, "sha": sha, "last_commit": lastc})
+        entry: dict[str, str] = {"path": raw, "sha": sha, "last_commit": lastc}
+        if raw in reuse_decl:
+            entry["code_step_action"] = "reuse"
+            entry["reuse_reason"] = str(reuse_decl[raw].get("reason", "")).strip()
+            entry["reuse_anchor"] = str(reuse_decl[raw].get("anchor", "")).strip()
+        frozen_files.append(entry)
         if (raw, doc_id) in existing:
             ledger_update(db, "code_file", {"path": raw, "doc_id": doc_id},
                           {"sha": sha, "frozen_at": ts, "test_frozen_at": ts})
         else:
             ledger_append(db, "code_file", {
                 "path": raw, "sha": sha, "frozen_at": ts, "test_frozen_at": ts,
-                "doc_id": doc_id, "step": "6"})
+                "doc_id": doc_id, "step": str(step)})
         n += 1
     frozen_files.sort(key=lambda x: x["path"])
     agg = hashlib.sha256(
         "\n".join(f"{x['path']}\t{x['sha']}" for x in frozen_files).encode("utf-8")
     ).hexdigest()
-    rd = run_dir(args, doc_id, 6)
+    rd = run_dir(args, doc_id, step)
     rd.mkdir(parents=True, exist_ok=True)
     (rd / "code-freeze.json").write_text(json.dumps({
         "doc_id": doc_id, "files": frozen_files, "aggregate_sha": agg,
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"FREEZE-CODE {doc_id}: {n} files → {rd / 'code-freeze.json'}")
+    n_reuse = sum(1 for x in frozen_files if x.get("code_step_action") == "reuse")
+    print(f"FREEZE-CODE {doc_id} step {step}: {n} files "
+          f"(reuse={n_reuse}) → {rd / 'code-freeze.json'}")
     return 0
 
 
@@ -3173,14 +3268,15 @@ def self_test() -> int:
                 print(f"SELF-TEST FAIL: start step {step}")
                 return 1
             step_art = root / "artifact.md"
-            if step == 6:
+            if step in (5, 6):
+                # w4-reuse：代码步自产冻结（step5 冻结供三角色报告绑定 aggregate_sha；
+                # step6 收敛冻结。C1 的窗口/复用判据由 GATE_STUB 注入跳过，另有专项用例）。
                 if cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp",
-                                       runs=str(runs),
+                                       runs=str(runs), step=step,
                                        code_file=[str(root / "code.rs")])) != 0:
                     print("SELF-TEST FAIL: freeze-code")
                     return 1
-                # step 6 的 artifact 必须是 freeze-code 产出的 code-freeze.json
-                step_art = runs / "tmp__fixture-01" / "step-06" / "code-freeze.json"
+                step_art = runs / "tmp__fixture-01" / f"step-{step:02d}" / "code-freeze.json"
             # 夹具要走到 frozen 才能验顺序：给每步一条真实台账行（finding）
             # + 与之匹配的根因证据，走 hit=yes 的真实分支（不绕过 new-info 门）。
             fid = f"F-FIXTURE-{step:02d}"
@@ -3201,6 +3297,13 @@ def self_test() -> int:
             if cmd_complete(args) != 0:
                 print(f"SELF-TEST FAIL: complete step {step}")
                 return 1
+            if step in (5, 6):
+                # w4-reuse 落账断言：代码步的 code_action 必须真写进行（空值不许发生）。
+                rowc = row_for(table_rows(db, "doc_step"), "tmp/fixture-01", step) or {}
+                if str(rowc.get("code_action", "") or "") != "new":
+                    print(f"SELF-TEST FAIL: step {step} 的 code_action 未落账"
+                          f"（{rowc.get('code_action')!r}）")
+                    return 1
             # A1/A2 后的正确语义：语义步落 provisional-frozen，须经 ratify 才 frozen。
             # 夹具用 delegated 通道（无作者令牌）验证代签链路，而不是伪装作者亲签。
             st = row_for(table_rows(db, "doc_step"), "tmp/fixture-01", step)["status"]
@@ -3747,8 +3850,71 @@ def self_test() -> int:
         # C1 负例：窗口内无提交且无 last_commit 声明的代码文件必须被判红
         _c1 = code_step_evidence(db, "no-standing-start-record", 5,
                                  ["os/kernel/src/lib.rs"])
-        if not any("C1" in e for e in _c1):
+        if not any("C1" in e for e in _c1[0]):
             print("SELF-TEST FAIL: 「登记即产出」未被 C1 拦截")
+            return 1
+        # ---- w4-reuse：复用声明是 freeze-code 的输入，锚点必须可对账 ----
+        ledger_append(db, "decision", {"decision_id": "SELFTEST-D-1", "date": now(),
+                                       "scope": "selftest", "ruling": "复用声明锚点夹具",
+                                       "evidence": "fixture", "source": "self-test",
+                                       "status": "open", "superseded_by": ""})
+        ledger_append(db, "doc_step", {
+            "doc_id": "tmp/fixture-reuse", "stage": "tmp", "doc": "fixture-reuse",
+            "step": "5", "unit": "code", "status": "in-progress", "frozen_at": "",
+            "sha": "", "artifact_path": "", "assertion_set_sha": "",
+            "expected_new_info": "x", "new_info_proxy": "", "new_info_hit": "",
+            "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        declf = root / "reuse-decl.json"
+        declf.write_text(json.dumps({"tools/workflow-run.py": {
+            "reason": "夹具复用声明：本文件早已存在", "anchor": "SELFTEST-D-1"}}),
+            encoding="utf-8")
+        if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
+                               runs=str(runs), step=5,
+                               code_file=["tools/workflow-run.py"],
+                               reuse_decl=str(declf))) != 0:
+            print("SELF-TEST FAIL: 合法复用声明被 freeze-code 拒绝")
+            return 1
+        _fz = json.loads((runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json")
+                         .read_text(encoding="utf-8"))
+        if (_fz["files"][0].get("code_step_action") != "reuse"
+                or not _fz["files"][0].get("reuse_anchor")):
+            print("SELF-TEST FAIL: 复用声明未写入冻结条目")
+            return 1
+        # 负例 1：声明不在 --code-file 集合里的路径 → 拒。
+        declf.write_text(json.dumps({"no/such.rs": {"reason": "x", "anchor": "SELFTEST-D-1"}}),
+                         encoding="utf-8")
+        if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
+                               runs=str(runs), step=5,
+                               code_file=["tools/workflow-run.py"],
+                               reuse_decl=str(declf))) == 0:
+            print("SELF-TEST FAIL: reuse-decl 未拒未知路径")
+            return 1
+        # 负例 2：缺锚点 → 拒（「复用」不许是无法对账的空话）。
+        declf.write_text(json.dumps({"tools/workflow-run.py": {"reason": "x"}}),
+                         encoding="utf-8")
+        if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
+                               runs=str(runs), step=5,
+                               code_file=["tools/workflow-run.py"],
+                               reuse_decl=str(declf))) == 0:
+            print("SELF-TEST FAIL: reuse-decl 未拒缺锚点")
+            return 1
+        # 负例 3：手写冻结条目带 reuse 但无锚点（绕过 freeze-code 的旧手法）→ C1 拒。
+        _bad_freeze = runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json"
+        _good_freeze = _bad_freeze.read_text(encoding="utf-8")
+        _bad_freeze.write_text(_good_freeze.replace('"reuse_anchor"', '"reuse_anchor_x"'),
+                               encoding="utf-8")
+        rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
+                                           ["tools/workflow-run.py"], _bad_freeze)
+        if not rerr:
+            print("SELF-TEST FAIL: 缺锚点的复用声明未过 C1（手改冻结产物仍可行）")
+            return 1
+        _bad_freeze.write_text(_good_freeze, encoding="utf-8")
+        # 正例：合法声明 → C1 判 reuse（started 在未来，历史提交不算本步产出）。
+        rerr, ract, rwhy = code_step_evidence(
+            db, "tmp/fixture-reuse", 5, ["tools/workflow-run.py"],
+            runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json")
+        if rerr or ract != "reuse":
+            print("SELF-TEST FAIL: 合法复用声明未过 C1", rerr[:2], ract)
             return 1
         # C1 正例：文件在 git 里被真实提交过（用 repo 内既有文件 + 宽松 since）
         _c1ok = subprocess.run(
@@ -4181,8 +4347,11 @@ def main() -> int:
     p.add_argument("--force", action="store_true")
 
     p = sub.add_parser("freeze-code"); doc_args(p)
+    p.add_argument("--step", type=int, default=6)
     p.add_argument("--code-file", action="append", default=[])
     p.add_argument("--related-code", default="")
+    p.add_argument("--reuse-decl", default="",
+                   help="复用声明 JSON：{path: {reason, anchor}}；声明经校验后写入冻结条目")
     p.add_argument("--runs", default=str(DEFAULT_RUNS))
 
     p = sub.add_parser("author-read-eligibility"); doc_args(p)
