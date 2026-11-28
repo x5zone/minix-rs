@@ -79,7 +79,17 @@ impl BumpRegion {
     /// out pages outside the declared region (and the DM-coverage
     /// registration would receive an inverted range).
     pub const fn is_consistent(&self) -> bool {
-        self.start < self.end && self.start <= self.next && self.next <= self.end
+        // Ordering alone is not enough: `alloc_pages` hands out `next` and the
+        // kernel boot allocator uses it as a 4 KiB-aligned physical address in
+        // an `unsafe` zero-fill whose SAFETY comment asserts that alignment.
+        // Requiring all three bounds to be page-aligned here makes that claim
+        // hold for values that crossed an image boundary (the wire payload).
+        self.start < self.end
+            && self.start <= self.next
+            && self.next <= self.end
+            && self.start % BUMP_PAGE_SIZE == 0
+            && self.next % BUMP_PAGE_SIZE == 0
+            && self.end % BUMP_PAGE_SIZE == 0
     }
 
     /// Allocate `num_pages` contiguous pages and return the range's start.
@@ -149,6 +159,10 @@ mod tests {
         assert!(!BumpRegion::resumed(0x5000_0000, 0x4fff_f000, 0x5000_1000).is_consistent());
         // Cursor past the end.
         assert!(!BumpRegion::resumed(0x5000_0000, 0x5000_2000, 0x5000_1000).is_consistent());
+        // 4 KiB alignment is part of consistency: an unaligned wire payload
+        // must be rejected before the kernel's unsafe zero-fill trusts it.
+        assert!(!BumpRegion::new(0x1000_0001, 0x1000_3001).is_consistent());
+        assert!(!BumpRegion::resumed(0x1000_0000, 0x1000_1001, 0x1000_2000).is_consistent());
     }
 
     #[test]
