@@ -47,8 +47,8 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 | 2 | C 源码事实（fact） | `meta/fact/<stage>/<doc>.md` |
 | 3 | Ch1&&Ch2 大纲 | `meta/outline/<stage>/<doc>-ch12.md` |
 | 4 | Ch1&&Ch2 正文 | 正式文档 Ch1–Ch2 |
-| 5 | Rust 代码撰写 | `os/` |
-| 6 | Rust 代码+测试收敛 | `os/` |
+| 5 | Rust 代码撰写 | `os/` + `code-freeze.json`（step5 冻结）+ 三对抗报告 |
+| 6 | Rust 代码+测试收敛 | `code-freeze.json` + design-review + 三对抗复核 |
 | 7 | Ch3&&Ch4 大纲 | `meta/outline/<stage>/<doc>-ch34.md` |
 | 8 | Ch3&&Ch4 正文 | 正式文档 Ch3–Ch4 |
 | 9 | Ch5 大纲 | `meta/outline/<stage>/<doc>-ch5.md` |
@@ -87,7 +87,7 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 - **中文惯用法**：禁用直译/生造词（腿、接缝、射程、关在低地址）；
   词表 `prompt/review-rules/forbidden-words.tsv`，SL-12 error；词表外的新词由 editor brief 兜底。
 - `minix3/` 是 C 源真值，禁止修改。重构期间不顺手改 `os/`。
-- 规则版本轴：`prompt/VERSION`（4.0）；旧版本号只在 `_archive-v3/`。
+- 规则版本轴：`prompt/VERSION`（4.1）；旧版本号只在 `_archive-v3/`。
 
 ## 审查与证据
 
@@ -147,7 +147,7 @@ tmp/                 — 会话产物与取证（整域不入库）
 
 ## 版本与归档
 
-- 当前 workflow 版本：`prompt/VERSION` = 4.0。
+- 当前 workflow 版本：`prompt/VERSION` = 4.1。
 - 旧规则、旧 skill、旧 README、三份旧过程文档、三端运行时副本在 `prompt/_archive-v3/`；
   只作素材，不参与现行判定。
 - 本次重构的输入与台账：`prompt/WORKFLOW-REFACTOR-*.md`；执行记录在
