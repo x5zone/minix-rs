@@ -242,7 +242,6 @@ ZCODE_SESSION_DB = Path.home() / ".zcode" / "cli" / "db" / "db.sqlite"
 # 两种事件类型必须可区分：
 #   delegated-by-me-agent —— 默认，夜间无人值守，无需签名，诚实标注；
 #   ratified-by-author —— 需作者本人动作，best-effort 证据，事后可审计。
-AUTHOR_EVIDENCE_GPG = "gpg:"
 AUTHOR_EVIDENCE_SESSION = "session:"
 
 
@@ -311,30 +310,24 @@ def _session_message_ok(mid: str, digest: str = "") -> tuple[bool, str]:
 def author_evidence_ok(evidence: str, doc_id: str = "", unit: str = "",
                        digest: str = "") -> tuple[bool, str]:
     """A4：ratified-by-author 只接受两类证据。
-      a. gpg:<commit> —— git verify-commit 通过（唯一有密码学意义）；
-      b. session:<message-id> —— 会话库中作者明确确认的用户消息：存在性核验
-         fail-closed，且（给出 digest 时）消息正文必须包含本次操作摘要串，
-         把签名绑到具体操作上（loop3 交叉评审 D-01：裸存在性可被任意旧消息满足）。
+      session:<message-id> —— 会话库中作者明确确认的用户消息：存在性核验
+      fail-closed（查无此消息即拒），且消息正文必须包含本次操作摘要串，
+      把签名绑到具体操作上（loop3 交叉评审 D-01）。
+    裁定 ③（2026-11-28）：gpg: 分支删除——A4 之下同账号即同钥权限，
+    密码学签名区分不出「作者签」与「AI 签」（deepseek-D-10 实测三分钟造钥），
+    「looks strong, is weak」比如实标注弱更危险。亲签唯一形态 = session:。
+    信任根 = 运行时留存记录（②A receipt），不是密码学身份。
     证据不足 → 只能记 delegated，不允许冒充作者亲签。
     """
     ev = str(evidence or "").strip()
     if not ev:
         return False, "缺作者证据"
-    if ev.startswith(AUTHOR_EVIDENCE_GPG):
-        commit = ev[len(AUTHOR_EVIDENCE_GPG):].strip()
-        # 对象名白名单：堵参数注入（loop3 冷读实测 'gpg:--help' 经 verify-commit
-        # exit 0 被判真，零签名获得亲签事件）。只接受十六进制对象名。
-        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
-            return False, f"gpg 证据不是 commit 对象名（限十六进制）：{commit[:24]}"
-        ok = subprocess.run(["git", "verify-commit", commit], cwd=ROOT,
-                            capture_output=True).returncode == 0
-        return (True, f"GPG 签名 commit {commit[:12]}") if ok else (False, f"GPG 校验失败: {commit}")
     if ev.startswith(AUTHOR_EVIDENCE_SESSION):
         mid = ev[len(AUTHOR_EVIDENCE_SESSION):].strip()
         if not mid:
             return False, "session 证据缺消息 ID"
         return _session_message_ok(mid, digest)
-    return False, "证据类型须为 gpg:<commit> 或 session:<message-id>"
+    return False, "证据类型须为 session:<message-id>（作者会话确认引用）"
 
 
 def artifact_symbol(artifact: Path | None) -> tuple[str, str] | None:
@@ -1884,7 +1877,7 @@ def cmd_pending_review(args) -> int:
             print(f"  {doc_id} unit {unit}（step {steps}）【已代签，待作者追认】")
             print(f"    作者确认后：workflow-run ratify --doc {doc_id} --stage "
                   f"{doc_id.split('/')[0]} --unit {unit} "
-                  f"--author-evidence 'gpg:<signed-commit>' 或 'session:<msg-id>'")
+                  f"--author-evidence 'session:<msg-id>'（须含本次操作摘要串）")
             print(f"    （本夜摘要串，供事后审计：{digest_src}）")
         else:
             print(f"  {doc_id} unit {unit}（step {steps}）【待 me 代签推进】")
@@ -2454,7 +2447,7 @@ def cmd_author_read(args) -> int:
     # A4：作者亲签须 best-effort 证据；git config 字符串不再接受。
     author_evidence = (getattr(args, "author_evidence", "") or "").strip()
     if not author_evidence:
-        print("⛔ author-read 需要 --author-evidence（gpg:<commit> 或 session:<message-id>）",
+        print("⛔ author-read 需要 --author-evidence（session:<message-id>，须含本次操作摘要串）",
               file=sys.stderr)
         return 2
     digest_src = f"{doc_id}|author-read|{args.result}"
@@ -2462,7 +2455,7 @@ def cmd_author_read(args) -> int:
                                        digest=digest_src)
     if not ev_ok:
         print(f"⛔ --author-evidence 校验失败：{ev_why}"
-              "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
+              "（需有效作者证据：session:<message-id>，须含本次操作摘要串）", file=sys.stderr)
         return 2
     if args.result in ("pass", "veto") and not str(args.note).strip():
         print("⛔ author-read pass/veto 必须带非空 --note（读者记录）", file=sys.stderr)
@@ -3243,7 +3236,7 @@ def cmd_ratify(args) -> int:
     author_evidence = (getattr(args, "author_evidence", "") or "").strip()
     delegated = bool(getattr(args, "delegated", False))
     if not author_evidence and not delegated:
-        print("⛔ ratify 需要二选一：--author-evidence <gpg:commit 或 session:msgid>（亲签）或 "
+        print("⛔ ratify 需要二选一：--author-evidence <session:msgid>（亲签）或 "
               "--delegated（me-agent 代签，进追认队列）", file=sys.stderr)
         return 2
     if author_evidence and delegated:
@@ -3330,7 +3323,7 @@ def cmd_ratify(args) -> int:
                                            digest=digest_src)
         if not ev_ok:
             print(f"⛔ --author-evidence 校验失败：{ev_why}"
-                  "（需有效作者证据：gpg:<commit> 或 session:<message-id>）", file=sys.stderr)
+                  "（需有效作者证据：session:<message-id>，须含本次操作摘要串）", file=sys.stderr)
             return 2
 
     signer = "ratified-by-author" if author_evidence else "delegated-by-me-agent"
@@ -4982,7 +4975,7 @@ def main() -> int:
     p = sub.add_parser("ratify"); doc_args(p)
     p.add_argument("--unit", required=True)
     p.add_argument("--author-evidence", default="",
-                   help="作者亲签证据（gpg:<commit> 或 session:<message-id>，best-effort）")
+                   help="作者亲签证据（session:<message-id>，须含本次操作摘要串）")
     p.add_argument("--delegated", action="store_true",
                    help="me-agent 代签（进追认队列，账本记 delegated-by-me-agent）")
     p.add_argument("--author-sign", default="", help=argparse.SUPPRESS)

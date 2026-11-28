@@ -79,13 +79,14 @@ ESCALATE 是把判断推进到边界，只留下一小块确实需要作者的�
   - **代签**（作者明确授权的常态，无人值守时用）：`ratify --unit <unit> --delegated`，
     记 `delegated-by-me-agent`，状态落 `completed-waived`，并进追认队列
     `tmp/delegated-review/<doc>-<unit>.md` 供作者事后逐条读 me 摘要处理。
-  - **作者亲签**：`ratify --unit <unit> --author-evidence <gpg:…|session:…>`，
+  - **作者亲签**：`ratify --unit <unit> --author-evidence <session:…>`，
     记 `ratified-by-author`，状态同为 `completed-waived`——
     「作者签过」以事件为准（亲签的步骤从追认队列出队、skip-audit 消警）。
-    亲签证据口径：`gpg:<commit>` 须 `git verify-commit` 通过；
+    亲签证据口径（裁定 ③：密码学签名退出，唯一形态 = session:）：
     `session:<message-id>` 须命中本地会话库中真实存在的**用户消息**（role=user，
-    按 harness-transcript.py 同款查询），查无即拒（fail-closed）——不宣称证明
-    「作者打字」，只保证引用不是编造的。
+    按 harness-transcript.py 同款查询），查无即拒（fail-closed）；且消息正文
+    必须包含本次操作摘要串（`doc|unit|steps:sha`，pending-review 已打印）——
+    不宣称证明「作者打字」，只保证引用真实且绑定本次操作。
   `completed-waived` 表示经代签放行；是否已被作者亲签追认看事件，不看状态。
 - **ESCALATE / BLOCK 的机械后果（作者裁定 3，收紧口径）**：`ratify` 与终态门按当前产物
   绑定做 **sticky BLOCK** 判定——同 sha 下任一 `BLOCK`/`ESCALATE` 即拦，后写 `PROCEED`
