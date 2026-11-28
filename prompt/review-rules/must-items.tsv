@@ -23,3 +23,5 @@ TA-01	MUST	step5:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: T
 TA-02	MUST	step6:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-02 -->	report	(?m)^变异:\s*\S	变异探针（step6 重派时同判据）
 DS-01	MUST	step5:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-01 -->	report	(?m)^删法:\s*\S	删法探针（具体替代方案）
 DS-02	MUST	step6:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-02 -->	report	(?m)^删法:\s*\S	删法探针（step6 重派时同判据）
+MA-01	MUST	step13:mapping-auditor	doc-review	prompt/briefs/mapping-auditor.md	<!-- must: MA-01 -->	report	(?m)^对账:\s*\S	对账探针（双侧坐标 + 一句结论）
+MA-02	MUST	step13:mapping-auditor	doc-review	prompt/briefs/mapping-auditor.md	<!-- must: MA-02 -->	report	(?m)^VERDICT:\s*(SOUND|UNSOUND)	映射对账 verdict（SOUND|UNSOUND）

@@ -38,6 +38,7 @@ ASSERTION = ROOT / "tools" / "assertion-set.py"
 SCOPE = ROOT / "tools" / "scope-check.py"
 ANCHORZERO = ROOT / "tools" / "anchor-zero-check.py"
 OUTLINE = ROOT / "tools" / "outline-contract-check.py"
+OUTLINE_LANDING = ROOT / "tools" / "outline-landing-check.py"
 TESTCLAIM = ROOT / "tools" / "test-claim-check.py"
 CH6 = ROOT / "tools" / "ch6-repro-check.py"
 FINALVIEW = ROOT / "tools" / "final-view-check.py"
@@ -153,6 +154,10 @@ def roles_for_step(step: int) -> tuple[str, ...]:
         return ("design-review",) + ROLE_CODE
     if step == 10:
         return ROLE6 + ("ch5-test-claims",)
+    if step == 13:
+        # 裁决 ④：Ch7 参见章的语义验收 = 映射对账员（双向对账，非六视角——
+        # 查找表没有读者视角的靶子，deepseek-D-10c）。
+        return ("mapping-auditor",)
     return ROLE6  # 3/4/7/8/9/11/12/14
 
 # checklist 的「证据」不能拿任意一条白名单命令顶替：每步至少命中这些 Gate 命令。
@@ -1157,11 +1162,6 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                 if m_ca and row_ca and m_ca.group(1) != row_ca:
                     errs.append(f"{role}.md CODE-ACTION={m_ca.group(1)} 与账本 "
                                 f"code_action={row_ca} 不一致")
-            # A-02（loop3 交叉评审）：scope 须带 step 前缀与 TSV 一致——
-            # 漏前缀时六条 CR/TA/DS MUST 静默变成死代码。
-            for item, rx in must_report_checks(f"step{step}:{role}"):
-                if not re.search(rx, text):
-                    errs.append(f"{role}.md 缺 {item} 行")
         elif not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|READY|SOUND)", text):
             errs.append(f"{role}.md VERDICT 不合格")
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
@@ -1191,6 +1191,11 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             errs.append(f"{role}.md 正文 {body_chars} 字符 < 300 或无 `##`/NO-FINDINGS（疑似只写头）")
         if not EVIDENCE_RE.search(text):
             errs.append(f"{role}.md 缺带位置的证据（ChN.M/§N.M/path:line/CE-xx）")
+        # 裁决 ④：per-role MUST（scope=stepN:role）——有 role 后缀的 MUST 行按
+        # 角色精确匹配（CR/TA/DS/MA），无后缀的（step6→design-review）走原路径。
+        for item, rx in must_report_checks(f"step{step}:{role}"):
+            if not re.search(rx, text):
+                errs.append(f"{role}.md 缺 {item} 行")
         if step == 6 and role == "design-review":
             matches = list(CE_LINE_RE.finditer(text))
             found = {m.group(1): (m.group(2), m.group(3)) for m in matches}
@@ -1733,6 +1738,25 @@ def cmd_complete(args) -> int:
             for cmd in gates:
                 if run_gate(args, cmd) != 0:
                     print(f"⛔ step {step}（章切片）文档门未过：{cmd[1] if len(cmd) > 1 else cmd[0]}",
+                          file=sys.stderr)
+                    return 1
+            # 裁决 ⑤：构件落地门——大纲声明「需要」的构件，正文必须有功能形态
+            #（legacy 大纲无逐章表 → WARN 跳过）。
+            _stage, _base = doc_id.split("/", 1)
+            _outline = (ROOT / "rewrite-notes" / "meta" / "outline" / _stage /
+                        f"{_base}-{STEP_TO_UNIT[step]}.md")
+            for _ch in STEP_CHAPTERS[step]:
+                _ch_slice = rd / f"landing-ch{_ch}.md"
+                _r = subprocess.run([sys.executable, str(SLICE_TOOL), str(artifact),
+                                     "--chapter", str(_ch), "--stdout"],
+                                    cwd=ROOT, capture_output=True)
+                _ch_slice.write_text(_r.stdout.decode("utf-8", errors="replace"))
+                _land = subprocess.run(
+                    [sys.executable, str(OUTLINE_LANDING), "--outline", str(_outline),
+                     "--chapter", str(_ch), "--slice", str(_ch_slice)],
+                    cwd=ROOT, capture_output=True, text=True)
+                if _land.returncode != 0:
+                    print(f"⛔ step {step} Ch{_ch} 构件落地门未过：{_land.stdout[:300]}",
                           file=sys.stderr)
                     return 1
             # 记录各章切片 sha，便于下游按章失效传播。
@@ -2641,6 +2665,8 @@ PROBE_FIELDS = {
     "reference": "缺数字", "instructional": "未落地前置", "g18": "会困惑",
     # w4-code-review：三对抗角色探针（与文档六探针互斥）。
     "code-correctness": "反例", "test-audit": "变异", "design-subtraction": "删法",
+    # 裁决 ④：Ch7 映射对账员（与六视角/三对抗互斥）。
+    "mapping-auditor": "对账",
 }
 
 

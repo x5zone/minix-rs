@@ -126,12 +126,57 @@ def check_section(title: str, body: str, parent: str) -> list[str]:
     return missing
 
 
+def parse_decl_table(rows: list[list[str] | str]) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """裁决 ⑤：构件声明逐章表格解析。返回 ({ChN: {列: 值}}, 错误)。
+
+    rows 元素可以是原始管道行（str，markdown 表格行）或已分 cell 的 list。"""
+    errs: list[str] = []
+    out: dict[str, dict[str, str]] = {}
+    if not rows:
+        return out, ["构件声明表无数据行"]
+    # 归一：管道行按 | 切分；去首尾空 cell（外沿管道产生）与空白。
+    # （csv.reader 默认逗号切不开管道行——整行会变成单 cell。）
+    norm = []
+    for row in rows:
+        cells = ([c.strip() for c in row.split("|")] if isinstance(row, str)
+                 else [c.strip() for c in row])
+        while cells and not cells[0]:
+            cells.pop(0)
+        while cells and not cells[-1]:
+            cells.pop()
+        if cells:
+            norm.append(cells)
+    if not norm:
+        return out, ["构件声明表无数据行"]
+    header = norm[0]
+    want = ["Ch", "章首第一句", "小结", "术语候选", "失败对照"]
+    if header[:len(want)] != want:
+        return out, [f"构件声明表头须为 {' | '.join(want)}（实测 {' | '.join(header[:5])}）"]
+    for row in norm[1:]:
+        vals = list(row)
+        while len(vals) < len(want):
+            vals.append("")
+        ch = vals[0]
+        if not re.fullmatch(r"Ch\d+", ch):
+            errs.append(f"构件声明行 Ch 列非法：{ch!r}")
+            continue
+        if ch in out:
+            errs.append(f"构件声明表 {ch} 重复行")
+            continue
+        out[ch] = dict(zip(want[1:], vals[1:]))
+    return out, errs
+
+
 def check_declarations(bs: list[tuple[str, str]]) -> list[str]:
-    """构件前移：全篇级声明四项，缺一不可；只核声明存在与形式，不核章内小标题。"""
+    """构件前移：逐章表格（裁决 ⑤），缺一不可；只核声明存在与形式，不核章内小标题。"""
+    import csv as _csv
     decl = [(t, b) for t, b in bs if any(k in t for k in DECL_KEYS)]
     if not decl:
-        return ["缺全篇级「构件声明」块（章首第一句/小结声明/术语候选/失败对照位置）"]
+        return ["缺全篇级「构件声明」表（Ch | 章首第一句 | 小结 | 术语候选 | 失败对照）"]
     body = decl[0][1]
+    rows = [ln for ln in body.splitlines() if ln.strip().startswith("|")]
+    rows = [r for r in rows if not re.match(r"^\|[\s:|-]+\|$", r)]
+    parsed = [list(_csv.reader([r]))[0] for r in rows]
     out: list[str] = []
     vals: dict[str, str] = {}
     for name, keys in DECL_FIELDS.items():
@@ -173,6 +218,62 @@ def check_declarations(bs: list[tuple[str, str]]) -> list[str]:
     return out
 
 
+def check_decl_table(bs: list[tuple[str, str]]) -> list[str]:
+    """裁决 ⑤：构件声明逐章表格（Ch | 章首第一句 | 小结 | 术语候选 | 失败对照）。
+
+    取代全篇级四字段：逐章表达是 HungerG-D-04 的核心缺口（一份声明管两章
+    表达不了「Ch1 要、Ch2 不要」）。表格存在时全篇级四字段不再要求。
+    """
+    import csv as _csv
+    decl = [(t, b) for t, b in bs if any(k in t for k in DECL_KEYS)]
+    if not decl:
+        return ["缺全篇级「构件声明」表（Ch | 章首第一句 | 小结 | 术语候选 | 失败对照）"]
+    body = decl[0][1]
+    rows = [ln for ln in body.splitlines() if ln.strip().startswith("|")]
+    rows = [r for r in rows if not re.match(r"^\|[\s:|-]+\|$", r)]
+    parsed = [list(_csv.reader([r]))[0] for r in rows]
+    table, terrs = parse_decl_table(parsed)
+    errs: list[str] = list(terrs)
+    if terrs:
+        return errs
+
+    chapters = set()
+    for t_, _ in bs:
+        chapters.update(re.findall(r"Ch(\d+)", t_))
+    for ch in sorted(chapters, key=int):
+        if f"Ch{ch}" not in table:
+            errs.append(f"构件声明缺 Ch{ch} 行（逐章表格必须覆盖大纲的每个章）")
+
+    for ch, vals in sorted(table.items(), key=lambda x: int(x[0][2:])):
+        first = re.sub(r"\s", "", vals.get("章首第一句", ""))
+        if len(first) < 10:
+            errs.append(f"构件声明 Ch{ch}「章首第一句」过短（须一句散文，≤2 句）")
+        xj = vals.get("小结", "")
+        if not re.match(r"^(需要|不需要)", xj):
+            errs.append(f"构件声明 Ch{ch}「小结」须以「需要」或「不需要」开头 + 一句理由")
+        elif len(re.sub(r"[——\s：:（）()]", "", xj)) < 6:
+            errs.append(f"构件声明 Ch{ch}「小结」理由过短")
+        terms = vals.get("术语候选", "")
+        if terms != "无":
+            n = len([x for x in re.split(r"[；;\n]", terms) if x.strip()])
+            if n > 4:
+                errs.append(f"构件声明 Ch{ch}「术语候选」超过 4 条（逐章口径，实测 {n}）")
+            for x in re.split(r"[；;\n]", terms):
+                if x.strip() and x.strip() != "无" and "：" not in x and ":" not in x:
+                    errs.append(f"构件声明 Ch{ch} 术语候选须为「词：为何」形态：{x[:30]}")
+                    break
+        fail = vals.get("失败对照", "")
+        if fail != "无":
+            m = re.search(r"(?:Ch|§)(\d+)(?:\.\d+)?", fail)
+            if not m:
+                errs.append(f"构件声明 Ch{ch}「失败对照」须为 ChN.M / §N.M 或「无」")
+            elif m.group(1) != "3":
+                errs.append(f"构件声明 Ch{ch}「失败对照」只允许 Ch3（失败对照只在设计章）")
+            elif "3" not in chapters:
+                errs.append(f"构件声明 Ch{ch}「失败对照」指向 Ch3，但本大纲无 Ch3 节")
+    return errs
+
+
 def check_text(text: str) -> list[str]:
     bs = blocks(text)
     essence = [(t, b) for t, b in bs if any(k in t for k in ESSENCE_KEYS)]
@@ -181,7 +282,14 @@ def check_text(text: str) -> list[str]:
         missing.append("缺全篇级「本质 / 大纲原则 / 主线」块")
     elif not essence[0][1].strip():
         missing.append("「本质 / 大纲原则」块为空")
-    missing.extend(check_declarations(bs))
+    # 裁决 ⑤：构件声明优先逐章表格（有表格行走表格校验，否则旧全篇级字段）。
+    decl_body = next((b for t, b in bs if any(k in t for k in DECL_KEYS)), None)
+    if decl_body is not None and any(
+            ln.strip().startswith("|") and re.search(r"^\|\s*Ch\d+", ln.strip())
+            for ln in decl_body.splitlines()):
+        missing.extend(check_decl_table(bs))
+    else:
+        missing.extend(check_declarations(bs))
     section_count = 0
     for t, b in bs:
         if any(k in t for k in ESSENCE_KEYS):

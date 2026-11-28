@@ -91,7 +91,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - 代码冻结：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
 - **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/5/6/7/8/
-  9/10/11/12/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
+  9/10/11/12/13/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
   子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，再逐个
   `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
   校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
