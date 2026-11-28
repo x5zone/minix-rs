@@ -7,7 +7,8 @@
 | 1 | frozen | 2 | `scope-check` exit=0；首轮 B4 空断言集 rc=1 | 非语义步 | — | scope 补 `main.c:cstart/kmain` 可核对锚点 |
 | 2 | frozen | 2 | `anchor-zero-check` exit=0；scope↔fact 对账 rc=0 | 非语义步 | — | fact 沿用 |
 | 3 | in-progress | 2 | 大纲三视角真派发中 | 3 视角（instructional/editor-outline/reader-b） | — | ch12 大纲 |
-| 4–14 | legacy-frozen / stale(step4) | — | — | — | — | — |
+| 4 | in-progress | 2 | Ch1/Ch2 切片四门 rc=0（density 修前 6 FAIL） | 六视角真派发中 | — | 正文 R-29 构件标题修复 |
+| 5–14 | legacy-frozen | — | — | — | — | — |
 
 ## 二、每步循环历史
 
@@ -44,3 +45,14 @@
 - C9（P2/G2）：legacy 中间产物（scope/fact）缺可核对锚点，到重跑时才被 B4 挡住。
   修法候选：在 `migrate-legacy` 时或 `status` 中提前扫描并完成度旁标注「断言集空」，
   避免推进到 complete 才发现。本篇已用内容修复解决，工具未改。
+
+### step4（进行中）
+- 第 1 轮前置：Ch1/Ch2 切片 `doc-code-density-check` 报 6 FAIL（R-29 构件：每章
+  `前置概念/最小示例/失败对照` + `§1.4 本篇范围`）。按 D02 已验证的内容修法批量处理：
+  18 处构件标题改为正文引导句（「阅读本节前需要以下基础：」「可用以下命令复算：」
+  「失败现场如下：」），代码节选与说明全部保留；`§1.4 本篇范围与…` 改为
+  `§1.4 内容边界与可以安全跳过的内容`。修后四门 rc=0（density 0 FAIL/1 WARN、
+  style error=0、rubric 0 WARN、citation failed=0）。这是真实内容修复，不是改门。
+- `dispatch-plan` plan_sha=53389c6cba3c…；六视角独立 subagent 真派发中。
+- REPEATED-DEFECT：R-29 构件残留与 D02 step4 同型（跨篇重复出现）→ 阶段 A 候选：
+  在文档撰写/大纲步骤前置提示该门，避免落到正文步才批量返工。
