@@ -1851,7 +1851,12 @@ def cmd_pending_review(args) -> int:
         doc_id = r.get("doc_id", "")
         step = str(r.get("step", ""))
         vs = _me_verdicts(db, doc_id, step, str(r.get("sha", "") or ""))
-        v = vs[-1] if vs else "(缺)"
+        if vs:
+            v = vs[-1]
+        elif _me_verdict_history(db, doc_id, step):
+            v = "(旧判决，需重派)"
+        else:
+            v = "(缺)"
         art = r.get("artifact_path", "")
         ca = str(r.get("code_action", "") or "")
         if ca == "reuse":
@@ -3031,6 +3036,16 @@ def cmd_me_result(args) -> int:
         print(f"⛔ me-plan 属于 {plan.get('doc_id')} step {plan.get('step')}，"
               f"与本次 {doc_id} step {step} 不符", file=sys.stderr)
         return 2
+    # 裁决 ⑥（B，防分裂）：案件卷捕获的产物 sha 必须与当前步骤登记 sha 一致——
+    # 不一致即「me 预审跑在旧产物上」，登记后必然 sha 分裂、终态门判 (缺)。
+    plan_asha = str(plan.get("artifact_sha", "") or "")
+    cur_row = row_for(table_rows(db, "doc_step"), doc_id, step) or {}
+    cur_sha = str(cur_row.get("sha", "") or "")
+    if plan_asha and cur_sha and plan_asha != cur_sha:
+        print(f"⛔ me-plan 的 artifact_sha 与当前步骤产物不符（{plan_asha[:12]}… ≠ "
+              f"{cur_sha[:12]}…）：产物在 me-case 之后已变，先重跑 me-case",
+              file=sys.stderr)
+        return 2
     verdict = args.verdict.upper()
     if verdict not in ("PROCEED", "BLOCK", "ESCALATE"):
         print("⛔ --verdict 必须是 PROCEED|BLOCK|ESCALATE", file=sys.stderr)
@@ -3154,6 +3169,16 @@ def _me_verdicts(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[s
         if v in ("BLOCK", "ESCALATE") or _fresh_report_event(r, want_sha):
             out.append(v)
     return out
+
+
+def _me_verdict_history(db: Path, doc_id: str, step: str) -> bool:
+    """该步是否有过任何 me 判决事件（不论 sha/新鲜度）——区分「从未跑过」与
+    「判决存在但被 sha/时间过滤」（deepseek-D-05：2/20 假阴性显示）。"""
+    return any(e.get("review_type") == "dispatch-result"
+               and e.get("reviewer") == "me-agent"
+               and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+               and re.search(r"verdict=(\w+)", e.get("notes") or "")
+               for e in table_rows(db, "review_event"))
 
 
 def me_integrity_errors(db: Path, doc_id: str, step: str, want_sha: str = "") -> list[str]:
@@ -4183,6 +4208,59 @@ def self_test() -> int:
         if not any("C1" in e for e in _c1[0]):
             print("SELF-TEST FAIL: 「登记即产出」未被 C1 拦截")
             return 1
+        # ---- 裁决 ⑥：me-result 防分裂 + pending-review 三态显示 ----
+        ledger_append(db, "doc_step", {
+            "doc_id": "tmp/fixture-me6", "stage": "tmp", "doc": "fixture-me6",
+            "step": "4", "unit": "ch12", "status": "provisional-frozen", "frozen_at": "",
+            "sha": sha_file(root / "artifact.md"), "artifact_path": str(root / "artifact.md"),
+            "assertion_set_sha": "", "expected_new_info": "x", "new_info_proxy": "",
+            "new_info_hit": "", "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        me6_out = root / "me6-fixture"
+        if cmd_me_case(_ns(db=str(db), doc="fixture-me6", stage="tmp", step=4,
+                           out=str(me6_out), artifact=str(root / "artifact.md"))) != 0:
+            print("SELF-TEST FAIL: me-case fixture-me6")
+            return 1
+        plan6m = json.loads((me6_out / "me-plan-04.json").read_text(encoding="utf-8"))
+        me6_rep = me6_out / "me-04.md"
+        me6_rep.write_text(
+            "PREJUDGE: PROCEED\nPLAN-SHA: " + plan6m["plan_sha"] + "\n"
+            + "\n".join(f"§1.{i} 实质审查叙述 {i}，长度足以通过信息量门。" * 8
+                        for i in range(1, 5)) + "\n" + "说明段落。" * 130 + "\n",
+            encoding="utf-8")
+        _tf6m = me6_out / "transcript-04.txt"
+        _tf6m.write_text("# me transcript\nPLAN-SHA: " + plan6m["plan_sha"] +
+                         "\nTOKENS-IN: 100\nTOKENS-OUT: 20\n" + "会话输出片段。" * 30,
+                         encoding="utf-8")
+        # 防分裂：me-case 之后产物 sha 变了 → me-result 必须拒（否则登记即分裂）。
+        _real_sha = sha_file(root / "artifact.md")
+        ledger_update(db, "doc_step", {"doc_id": "tmp/fixture-me6", "step": "4"},
+                      {"sha": "2" * 64})
+        if cmd_me_result(_ns(db=str(db), doc="fixture-me6", stage="tmp", step=4,
+                             out=str(me6_out), verdict="PROCEED", report=str(me6_rep),
+                             task_id="me6", transcript=str(_tf6m))) != 2:
+            print("SELF-TEST FAIL: me-result 防分裂未被拒（裁决 ⑥）")
+            return 1
+        ledger_update(db, "doc_step", {"doc_id": "tmp/fixture-me6", "step": "4"},
+                      {"sha": _real_sha})
+        # 三态显示：me 事件绑定错 sha → 「(旧判决，需重派)」而非「(缺)」。
+        if cmd_me_result(_ns(db=str(db), doc="fixture-me6", stage="tmp", step=4,
+                             out=str(me6_out), verdict="PROCEED", report=str(me6_rep),
+                             task_id="me6b", transcript=str(_tf6m))) != 0:
+            print("SELF-TEST FAIL: 修复 sha 后 me-result 未放行")
+            return 1
+        ledger_update(db, "doc_step", {"doc_id": "tmp/fixture-me6", "step": "4"},
+                      {"sha": "3" * 64})
+        import io as _io6
+        import contextlib as _ctx6
+        _buf6 = _io6.StringIO()
+        with _ctx6.redirect_stdout(_buf6):
+            cmd_pending_review(_ns(db=str(db)))
+        _pout = _buf6.getvalue()
+        if "(旧判决，需重派)" not in _pout:
+            print("SELF-TEST FAIL: 旧判决未按三态显示", _pout[:200])
+            return 1
+        ledger_update(db, "doc_step", {"doc_id": "tmp/fixture-me6", "step": "4"},
+                      {"sha": _real_sha})
         # ---- w4-reuse：复用声明是 freeze-code 的输入，锚点必须可对账 ----
         ledger_append(db, "decision", {"decision_id": "SELFTEST-D-1", "date": now(),
                                        "scope": "selftest", "ruling": "复用声明锚点夹具",
