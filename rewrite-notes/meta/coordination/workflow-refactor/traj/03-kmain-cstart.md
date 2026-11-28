@@ -1,0 +1,46 @@
+# 03-kmain-cstart 轨迹（HY4 第 6 夜，2026-12-02）
+
+## 一、14 步逐行（进行中）
+
+| 步 | status | 轮次 | 门（命令+输出摘要） | 派发 | me 判词 | 产物 |
+|---|---|---|---|---|---|---|
+| 1 | frozen | 2 | `scope-check` exit=0；首轮 B4 空断言集 rc=1 | 非语义步 | — | scope 补 `main.c:cstart/kmain` 可核对锚点 |
+| 2 | frozen | 2 | `anchor-zero-check` exit=0；scope↔fact 对账 rc=0 | 非语义步 | — | fact 沿用 |
+| 3 | in-progress | 2 | 大纲三视角真派发中 | 3 视角（instructional/editor-outline/reader-b） | — | ch12 大纲 |
+| 4–14 | legacy-frozen / stale(step4) | — | — | — | — | — |
+
+## 二、每步循环历史
+
+### step1（2 轮）
+- 第 1 轮：`complete` rc=1 —— `产物断言集合为空（e3b0c442…）`，B4 拒绝。
+  这是真实内容缺陷：legacy scope 只有 ML-1/2/3 文字，没有任何 `path:symbol` 锚点，
+  无法支持下游失效传播。
+- 修复（修内容，不修门）：在 scope 末尾加「可核对锚点」行，
+  `minix3/minix/kernel/main.c:cstart` 与 `:kmain`，行号不手写。
+- 第 2 轮：FROZEN，sha=405029a8df62…。
+
+### step2
+- 首轮即通过：anchor-zero exit=0，scope↔fact 对账 rc=0。
+- 按 C4 教训，finding 在 `start` 之后登记（`D03-S2-NIGHT-RERUN`）。
+
+### step3（进行中）
+- `dispatch-plan` plan_sha=99c88c68433a…；三视角独立 subagent 真派发中。
+
+## 三、REPEATED-DEFECT
+
+| 缺陷 | 出现在 | 表现 | 阶段 A 是否修复 |
+|---|---|---|---|
+| 非语义步重跑需 closed finding 才能 `new_info_hit=yes` | D01/D02/D03 step1/2 | 每篇每步都要手工补一条 | 未修（C1），已记 D01 traj §七 |
+| legacy scope 无锚点触发 B4 | D03 step1 | 空断言集 | 本篇内容已修；工具层前置提示待阶段 A |
+
+## 四、gaps
+
+| 步 | gap | 严重度 | 处置 |
+|---|---|---|---|
+| 1 | scope 锚点为新增（原 legacy 无），属内容补强而非机制变更 | 记录项 | 显式留痕，明早作者可复核 |
+
+## 五、阶段 A（本夜输入 = 本文件）
+
+- C9（P2/G2）：legacy 中间产物（scope/fact）缺可核对锚点，到重跑时才被 B4 挡住。
+  修法候选：在 `migrate-legacy` 时或 `status` 中提前扫描并完成度旁标注「断言集空」，
+  避免推进到 complete 才发现。本篇已用内容修复解决，工具未改。
