@@ -152,6 +152,7 @@ jobs:
           run_self python3 tools/review-units.py --self-test
           run_self python3 tools/review-cost.py --self-test
           run_self python3 tools/rule-inject.py --self-test
+          run_self python3 tools/report-provenance-check.py --self-test
           run_self python3 tools/workflow-ledger.py --self-test
           run_self python3 tools/workflow-run.py --self-test
           run_self python3 tools/assertion-set.py --self-test

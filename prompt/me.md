@@ -60,8 +60,9 @@ ESCALATE 是把判断推进到边界，只留下一小块确实需要作者的�
 
 ### 每步预审（PREJUDGE）与按 unit 追认（workflow v4）
 
-- **触发**：每个语义步（3/4/6/7/8/9/10/11/12/14）由编排器生成案件卷
-  `case-NN.md`（scope/主线、章切片、六视角摘要、机械门输出、open findings、未决冲突）。
+- **触发**：每个语义步（3/4/5/6/7/8/9/10/11/12/14）由编排器生成案件卷
+  `case-NN.md`（scope/主线、章切片、审查摘要——文档步为六视角、代码步为
+  design-review+三对抗、机械门输出、open findings、未决冲突）。
   主 agent 必须用 harness Task **冷启动** me-agent：派发输入只有本文 + 案件卷，
   不得把主对话上下文喂给它。**「冷启动」指输入不带主对话上下文，不是不许取证**——
   取证阶段按下文「可读且应当读」自己读源码与判例。
@@ -77,10 +78,14 @@ ESCALATE 是把判断推进到边界，只留下一小块确实需要作者的�
   两条互斥通道（账本用不同 reviewer 值，绝不混写）：
   - **代签**（作者明确授权的常态，无人值守时用）：`ratify --unit <unit> --delegated`，
     记 `delegated-by-me-agent`，状态落 `completed-waived`，并进追认队列
-    `delegated-review/<doc>-<unit>.md` 供作者事后逐条读 me 摘要处理。
+    `tmp/delegated-review/<doc>-<unit>.md` 供作者事后逐条读 me 摘要处理。
   - **作者亲签**：`ratify --unit <unit> --author-evidence <gpg:…|session:…>`，
-    记 `ratified-by-author`（best-effort），状态同为 `completed-waived`——
+    记 `ratified-by-author`，状态同为 `completed-waived`——
     「作者签过」以事件为准（亲签的步骤从追认队列出队、skip-audit 消警）。
+    亲签证据口径：`gpg:<commit>` 须 `git verify-commit` 通过；
+    `session:<message-id>` 须命中本地会话库中真实存在的**用户消息**（role=user，
+    按 harness-transcript.py 同款查询），查无即拒（fail-closed）——不宣称证明
+    「作者打字」，只保证引用不是编造的。
   `completed-waived` 表示经代签放行；是否已被作者亲签追认看事件，不看状态。
 - **ESCALATE / BLOCK 的机械后果（作者裁定 3，收紧口径）**：`ratify` 与终态门按当前产物
   绑定做 **sticky BLOCK** 判定——同 sha 下任一 `BLOCK`/`ESCALATE` 即拦，后写 `PROCEED`

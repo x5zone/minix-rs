@@ -2624,7 +2624,10 @@ def _case_dossier(args, db: Path, doc_id: str, step: int, reports: Path | None) 
     lines += [f"## 未决 findings（{len(opens)}）"]
     for f in opens[:20]:
         lines.append(f"- [{f.get('severity')}] {f.get('rule')} @ {f.get('location')}: {f.get('evidence', '')[:120]}")
-    lines += ["", "## 六视角摘要（每角色取前 3 条带节号发现）"]
+    _summ_title = ("三对抗摘要" if step in CODE_STEPS and step == 5
+                   else "design-review + 三对抗摘要" if step == 6
+                   else "六视角摘要")
+    lines += ["", f"## {_summ_title}（每角色取前 3 条带节号发现）"]
     if reports and reports.is_dir():
         for role in roles_for_step(step):
             p = reports / f"{role}.md"
@@ -3066,7 +3069,7 @@ def _me_verdict(db: Path, doc_id: str, step: str, want_sha: str = "") -> str:
 
 
 def cmd_ratify(args) -> int:
-    """按 unit 批量追认：provisional-frozen → frozen。
+    """按 unit 批量追认：provisional-frozen → completed-waived。
 
     A2/A4：两条互斥通道，账本上可区分——
       · 作者亲签：须 --author-evidence（gpg 签名 commit 或会话确认引用），记 ratified-by-author（best-effort）；
@@ -3170,7 +3173,6 @@ def cmd_ratify(args) -> int:
             return 2
 
     signer = "ratified-by-author" if author_evidence else "delegated-by-me-agent"
-    # C4：完成语义拆分。作者亲签 → completed-verified；代签 → completed-waived。
     # waived 表示「经代签放行、待作者复核」，不得计作 14/14 已验证完成。
     # w4-ev2：完成态统一 completed-waived；「作者亲签」由本事件的 reviewer=
     # ratified-by-author 留痕（skip-audit 与 pending-review 按事件消警/出队）。

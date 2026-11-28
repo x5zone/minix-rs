@@ -20,7 +20,7 @@ check_root() { # <root> <skip_tools 0|1>
   [[ -f "$root/prompt/VERSION" ]] || fail "缺 prompt/VERSION"
   if [[ -f "$root/prompt/VERSION" ]]; then
     [[ "$(tr -d '[:space:]' < "$root/prompt/VERSION")" == "4.1" ]] \
-      || fail "prompt/VERSION 不是 4.0"
+      || fail "prompt/VERSION 不是 4.1"
   fi
   if [[ "$skip" != "1" ]]; then
     python3 "$root/tools/rule-inject.py" --check >/dev/null 2>&1 \

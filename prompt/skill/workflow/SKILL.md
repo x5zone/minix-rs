@@ -34,6 +34,11 @@ python3 tools/workflow-run.py me-case --doc ... --step N --out <dir> [--reports 
 python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLOCK|ESCALATE \
     --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> \
     --transcript <me-agent 会话记录>
+# 登记/关闭/降级 finding：关闭与降级须「署名 + 实质证据」两个半边——
+# 证据 ≥20 字符的复核依据（复跑命令/锚点/实测输出），「已修复/没问题」类
+# 空话被拒；带 --delegated 时同样受实质证据约束。
+python3 tools/workflow-run.py finding --doc ... --step N --id <finding_id> \
+    --status closed --evidence "<复核依据>" [--delegated | --author-evidence <…>]
 # me 判 ESCALATE 时，me-NN.md 必含四个行内标签（逐字）：我的倾向： / 不判的原因： / 还缺的证据： / 已完成：
 # ——me-result 机械校验，缺一拒绝登记。ESCALATE 的边界只认 me.md「我不允许代裁的范围」一节
 # （me-case 会把该节逐字注入案件卷）；被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
@@ -72,7 +77,8 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
   `ratify --delegated`（落 `delegated-by-me-agent`，进 `tmp/delegated-review/`
   追认队列）；作者亲签用 `ratify --author-evidence <gpg:<commit>|session:<message-id>>`
-  （best-effort 证据，账本记 `ratified-by-author`）。
+  （账本记 `ratified-by-author` 事件；`gpg:` 走 `git verify-commit`，
+  `session:` 须命中本地会话库的真实用户消息，查无即拒 fail-closed）。
   两者都保留全部机械门，只改变「谁验收」。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
