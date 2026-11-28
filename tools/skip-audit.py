@@ -185,8 +185,13 @@ def audit(db: Path, since: str = "", baseline: dict | None = None) -> dict:
                 out[k]["count"] = 0
                 out[k]["detail"] = []
         out["_baseline_applied"] = True
+    # loop3 交叉评审 M-07：代签是合法无人值守路径、rushed 是事后统计——
+    # 两者是 advisory（作者早上看），计入 total_alarms 会让 rc=1 永久化、
+    # 作者亲签也消不了警，反而训练「对报警脱敏」。
+    advisory = ("delegated_ratio", "rushed_freeze")
     out["total_alarms"] = sum(v["count"] for k, v in out.items()
-                              if not k.startswith("_") and isinstance(v, dict))
+                              if not k.startswith("_") and isinstance(v, dict)
+                              and k not in advisory)
     return out
 
 

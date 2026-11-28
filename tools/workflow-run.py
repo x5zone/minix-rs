@@ -601,12 +601,16 @@ def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
 
 
 _UNSAFE_EVIDENCE = re.compile(
-    r"(python3?\s+-c\b|;\s*true\b|\|\|\s*true\b|&&\s*true\b|"
-    r"`|\$\(|\$\?|;\s*exit\s+0\b)")
+    r"(python3?\s+-c\b|bash\s+-c\b|;\s*true\b|\|\|\s*true\b|&&\s*true\b|"
+    r"`|\$\(|\$\?|;\s*exit\s+0\b|(?:^|\s):(?:\s|$))")
 
 
 def unsafe_evidence_command(cmd: str) -> bool:
-    """F2-C：证据命令不得含惰性/吞错构造（python -c、`; true`、`|| true` 等）。"""
+    """F2-C：证据命令不得含惰性/吞错构造（python -c、`; true`、`|| true` 等）。
+
+    loop3 交叉评审 M-03：`bash -c '<gate token>' 其余参数` 与 `:` 空转能让
+    Gate token 只当参数而命令不执行、exit=0——bash -c 包装与孤立冒号一并
+    入黑名单；证据必须是直接命令调用。"""
     return bool(_UNSAFE_EVIDENCE.search(cmd))
 
 
@@ -2117,10 +2121,13 @@ def cmd_freeze_code(args) -> int:
             entry["reuse_reason"] = str(reuse_decl[raw].get("reason", "")).strip()
             entry["reuse_anchor"] = str(reuse_decl[raw].get("anchor", "")).strip()
         frozen_files.append(entry)
+        # M-08b（loop3 交叉评审）：无声明的 re-freeze 必须清掉旧声明列——
+        # 残留的 code_action=reuse 会让后续手改 JSON 与账本「恰好匹配」。
         decl_cols = ({ "code_action": "reuse",
                        "reuse_reason": str(reuse_decl[raw].get("reason", "")).strip(),
                        "reuse_anchor": str(reuse_decl[raw].get("anchor", "")).strip()}
-                     if raw in reuse_decl else {})
+                     if raw in reuse_decl else
+                     {"code_action": "", "reuse_reason": "", "reuse_anchor": ""})
         if (raw, doc_id) in existing:
             ledger_update(db, "code_file", {"path": raw, "doc_id": doc_id},
                           {"sha": sha, "frozen_at": ts, "test_frozen_at": ts,
@@ -4191,6 +4198,29 @@ def self_test() -> int:
             runs / "tmp__fixture-reuse" / "step-05" / "code-freeze.json")
         if rerr or ract != "reuse":
             print("SELF-TEST FAIL: 合法复用声明未过 C1", rerr[:2], ract)
+            return 1
+        # M-08b：无声明 re-freeze 清掉账本残留声明列——之后手改 JSON 补声明
+        # 会因账本行已无 code_action 被拒（残留声明不能再「恰好匹配」）。
+        if cmd_freeze_code(_ns(db=str(db), doc="fixture-reuse", stage="tmp",
+                               runs=str(runs), step=5,
+                               code_file=["tools/workflow-run.py"])) != 0:
+            print("SELF-TEST FAIL: 无声明 re-freeze 失败")
+            return 1
+        _row = next((r for r in table_rows(db, "code_file")
+                     if r.get("path") == "tools/workflow-run.py"
+                     and r.get("doc_id") == "tmp/fixture-reuse"), {})
+        if str(_row.get("code_action", "") or ""):
+            print("SELF-TEST FAIL: 无声明 re-freeze 未清残留声明列（M-08b 未闭合）")
+            return 1
+        _forged["files"][0]["code_step_action"] = "reuse"
+        _forged["files"][0]["reuse_reason"] = "夹具复用声明：本文件早已存在"
+        _forged["files"][0]["reuse_anchor"] = "SELFTEST-D-1"
+        _forged_path.write_text(json.dumps(_forged, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
+        rerr, ract, _ = code_step_evidence(db, "tmp/fixture-reuse", 5,
+                                           ["tools/workflow-run.py"], _forged_path)
+        if not any("与冻结时账本记录不符" in e for e in rerr):
+            print("SELF-TEST FAIL: 残留声明被清后手改 JSON 仍过 C1（M-08b 漏洞）")
             return 1
         # C1 正例：文件在 git 里被真实提交过（用 repo 内既有文件 + 宽松 since）
         _c1ok = subprocess.run(

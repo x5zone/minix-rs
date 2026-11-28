@@ -95,8 +95,10 @@ EVENT_TYPES_V4 = {
     "T1-chapter", "T2-section", "full", "confirmation", "student-cold-read",
     "chinese-edit", "chapter-review", "summary-faithful", "chapter-freeze",
 }
-# 只覆盖 v4 新事件实际写入的三种状态；旧账的 FAIL/PASS/VETO 等仍在原账自管。
-EVENT_STATUS_V4 = {"planned", "completed-pass", "completed-fail"}
+# 只覆盖 v4 新事件实际写入的状态；旧账的 FAIL/PASS/VETO 等仍在原账自管。
+# completed-invalid 是合法状态：transcript 缺失等诚实失败会登记为它（F2-A），
+# 必须入枚举——否则一次诚实失败永久毒化 check（loop3 交叉评审 M-05 实测）。
+EVENT_STATUS_V4 = {"planned", "completed-pass", "completed-fail", "completed-invalid"}
 
 NEW_DECISIONS = [
     ("WORKFLOW-v4-SL-12", "2026-11-25", "workflow",
@@ -235,7 +237,9 @@ PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
                  "frozen_at", "round", "unit", "notes", "code_action",
                  "code_action_reason"},
     "finding": {"status", "severity", "doc_id", "step"},
-    "code_file": {"sha", "frozen_at", "test_frozen_at"},
+    # w4-reuse：声明列只能由 freeze-code 写（loop3 交叉评审 M-08：公开口可伪造声明）。
+    "code_file": {"sha", "frozen_at", "test_frozen_at", "code_action",
+                  "reuse_reason", "reuse_anchor"},
     "review_event": {"*"},   # 整表不可 update
 }
 
@@ -255,6 +259,10 @@ def apply_append(db: Path, table: str, row: dict, internal: bool = False) -> tup
                 or not str(row.get("reviewer", "")).startswith("author:")):
             return 2, ("review_event 的授权事件（unit-ratify/author-read/"
                        "dispatch-result 等）只能由 workflow-run 写入")
+    if (table == "code_file" and not internal
+            and {"code_action", "reuse_reason", "reuse_anchor"} & set(row)):
+        return 2, ("code_file 的复用声明列只能由 workflow-run 的 freeze-code "
+                   "--reuse-decl 写入")
     if table == "finding":
         errs = _finding_shape_errors(row)
         if errs:
@@ -403,8 +411,42 @@ def _read_header(p: Path) -> list[str]:
         return next(csv.reader(f), [])
 
 
+def migrate_headers(db: Path) -> list[str]:
+    """表头惰性迁移：SCHEMAS 新增列后，旧 CSV 头缺列会卡住 check/complete
+    （迁移只发生在首次 update——鸡生蛋死锁，loop3 交叉评审 M-01 实测）。
+    缺列补空列写回（既有数据不变，语义同 apply_update 的回填）；
+    未知列不迁移、报人工处理。"""
+    msgs: list[str] = []
+    for table, cols in SCHEMAS.items():
+        p = table_path(db, table)
+        if not p.is_file():
+            continue
+        header = _read_header(p)
+        missing = [c for c in cols if c not in header]
+        unknown = [c for c in header if c not in cols]
+        if unknown:
+            msgs.append(f"{table} 表头含未知列 {unknown}（不迁移，需人工处理）")
+            continue
+        if not missing:
+            continue
+        con = duckdb.connect()
+        try:
+            con.execute(
+                f"CREATE TEMP TABLE t AS SELECT * FROM read_csv('{q(p)}', "
+                f"all_varchar=true, header=true)")
+            for c in missing:
+                con.execute(f'ALTER TABLE t ADD COLUMN "{c}" VARCHAR')
+            con.execute(f"COPY (SELECT * FROM t) TO '{q(p)}' (HEADER, DELIMITER ',')")
+        finally:
+            con.close()
+        msgs.append(f"{table} 迁移：补列 {missing}")
+    return msgs
+
+
 def cmd_check(db: Path) -> int:
     errs: list[str] = []
+    for msg in migrate_headers(db):
+        print(f"MIGRATE {msg}", file=sys.stderr)
     for table, cols in SCHEMAS.items():
         p = table_path(db, table)
         if not p.is_file():
