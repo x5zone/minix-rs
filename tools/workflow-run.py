@@ -1721,7 +1721,12 @@ def cmd_complete(args) -> int:
     if step in (5, 6):
         ratchet = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
                    "--check", "--doc-id", doc_id, "--db", str(db)]
-        if step == 6 and artifact is not None:
+        # C8（轨迹 02-higher-half-kernel §六 step5）：step5 的 ratchet 基线是
+        # freeze 作用域（只含本步冻结的代码文件），完令却用 db 作用域（doc_code_ref
+        # 全集——跨篇引用会把 D01 的 boot-shim/kernel 文件算进来），造成虚假回归
+        # （safety_missing 4→54）把合法 reuse 重跑卡死。与 step6 同口径，按本步
+        # 冻结清单测量；基线文件同作用域，不放松任何质量门。
+        if step in (5, 6) and artifact is not None:
             ratchet += ["--source", "freeze", "--freeze", str(artifact)]
         rres = (None if getattr(args, GATE_STUB_ATTR, False)
                 else subprocess.run(ratchet, cwd=ROOT, capture_output=True, text=True))
