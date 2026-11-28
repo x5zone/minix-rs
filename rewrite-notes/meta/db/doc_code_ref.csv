@@ -25,3 +25,6 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/01-boot-shim-bootstrap,1,minix3/minix/kernel/main.c,cstart,artifact
 01-stage-kernel/02-higher-half-kernel,1,minix3/minix/kernel/main.c,kmain,artifact
 01-stage-kernel/02-higher-half-kernel,3,minix3/minix/kernel/arch/i386/pre_init.c,pre_init,artifact
+01-stage-kernel/02-higher-half-kernel,4,minix3/minix/kernel/arch/i386/pg_utils.c,pg_mapkernel,artifact
+01-stage-kernel/02-higher-half-kernel,5,os/kernel-image/src/main.rs,,reads
+01-stage-kernel/02-higher-half-kernel,5,os/kernel-image/src/bootface.rs,"",reads

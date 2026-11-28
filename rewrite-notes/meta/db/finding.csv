@@ -201,4 +201,6 @@ D01-S13-LINKS-R2,01-stage-kernel/01-boot-shim-bootstrap,13,P2,notes-link,rewrite
 D01-S14-CASCADE,01-stage-kernel/01-boot-shim-bootstrap,14,P2,seam-review,rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md,[delegated-by-me-agent] 级联重做：step13 已按新正文重冻，六视角 r4 报告仍绑定当前 sha,closed,,,
 D02-S1-SCOPE,01-stage-kernel/02-higher-half-kernel,1,P2,scope-check,rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md,[delegated-by-me-agent] 新信任模型重跑：scope-check reranks=1 failures=0,closed,,,
 D02-S2-FACT,01-stage-kernel/02-higher-half-kernel,2,P2,anchor-zero-check,rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md,[delegated-by-me-agent] 新信任模型重跑：anchor-zero 4节/锚点3/失败0,closed,,,
-D02-S3-OUTLINE,01-stage-kernel/02-higher-half-kernel,3,P2,outline-review,rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md,[delegated-by-me-agent] 三视角 HARD=0，provenance/outline-contract PASS，me PROCEED,closed,"","",""
+D02-S3-OUTLINE,01-stage-kernel/02-higher-half-kernel,3,P2,outline-review,rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md,[delegated-by-me-agent] 三视角 HARD=0，provenance/outline-contract PASS，me PROCEED,closed,,,
+D02-S4-BODY,01-stage-kernel/02-higher-half-kernel,4,P2,doc-review,rewrite-notes/01-stage-kernel/02-higher-half-kernel.md,[delegated-by-me-agent] R-29 组件标题迁移+禁词清除后四门 rc=0；六视角 HARD=0；provenance PASS；me PROCEED,closed,,,
+D02-S5-CODE-EXISTS,01-stage-kernel/02-higher-half-kernel,5,P2,code-step,os/kernel-image/src/main.rs,[delegated-by-me-agent] 代码已存在：last_commit 声明 + cargo test/clippy 实跑,closed,"","",""
