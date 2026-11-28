@@ -68,12 +68,12 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，
   阻断下一步，只能 `--reopen --reason` 继续。
 - 第 5 步（代码撰写）与第 6 步（代码+测试收敛）是代码审查步：产物都是 `freeze-code`
-  生成的 `code-freeze.json`（复用声明经 `--reuse-decl` 声明，带 reason+anchor）。
+  生成的 `code-freeze.json`（本步必须有窗口内真实提交，reuse 已删除）。
   第 5 步派发三对抗角色（`code-correctness`/`test-audit`/`design-subtraction`，brief
   在 `prompt/briefs/`）；第 6 步派发 `design-review`（`MUST-ITEMS: 8/8`、
   `DESIGN-VERDICT: SOUND`）+ 三对抗角色——aggregate_sha 与 step5 一致时可沿用
   step5 报告（账本可见），收敛期改了代码则必须重派。三角色报告写
-  `CODE-ACTION: new|reuse` 与各自探针（`反例:`/`变异:`/`删法:`）；复用步以复用
+  `CODE-ACTION: new` 与各自探针（`反例:`/`变异:`/`删法:`）；复用步以复用
   模式审「复用代码凭什么适配本篇契约」。cargo test/clippy 只是 hygiene 门，
   不构成设计通过的证据。
 - 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。

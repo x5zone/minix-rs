@@ -39,3 +39,6 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
 
 派发证据（subagent P0）：报告必须回引上面两个字段（取自 plan.json），
 缺此二行报告无效（provenance 门校验）。
+
+角色探针（派发证据）：报告必须给出 `盲重建分歧: <ChN.M 坐标 + 一句实质内容>`——
+与其他角色探针互斥；缺此报告无效（provenance 门校验）。

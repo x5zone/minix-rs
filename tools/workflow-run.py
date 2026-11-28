@@ -1793,7 +1793,8 @@ def cmd_complete(args) -> int:
         # post-14（出版/终态后）finding 不该挡住 step1——旧实现让 7 条历史
         # post-14 finding 把整篇 14 步全部卡死，真实使用一暴露就死锁。
         fs = str(f.get("step", "")).strip()
-        applies = (f.get("doc_id") == doc_id and fs not in ("", "post-14")
+        # 空 step 不是合法豁免：只有显式 "post-14" 才豁免（脏数据必须被看见）。
+        applies = (f.get("doc_id") == doc_id and fs != "post-14"
                    and safe_int(fs) <= step)
         if (applies and f.get("status") == "deferred-unapproved"):
             print(f"⛔ 未批准延期：{f.get('finding_id')}；不得冻结", file=sys.stderr)
@@ -2808,6 +2809,9 @@ PROBE_FIELDS = {
     "code-correctness": "反例", "test-audit": "变异", "design-subtraction": "删法",
     # 裁决 ④：Ch7 映射对账员（与六视角/三对抗互斥）。
     "mapping-auditor": "对账",
+    # 本轮审计：此前零探针的 4 个角色补齐（与 report-provenance-check 同字段）。
+    "ch5-test-claims": "失效主张", "instructional-outline": "前置缺口",
+    "editor-outline": "结构冗余", "reader-b": "盲重建分歧",
 }
 
 

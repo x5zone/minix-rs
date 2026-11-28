@@ -49,6 +49,16 @@ ROLE_PROBES: dict[str, dict[str, str]] = {
     "design-subtraction": {"field": "删法", "need": "ChN.M", "hint": "具体替代方案"},
     # 裁决 ④：Ch7 映射对账员（v2 Iceman-P1：探针互斥覆盖缺 13）。
     "mapping-auditor": {"field": "对账", "need": "ChN.M", "hint": "双侧坐标+一句结论"},
+    # 本轮审计（作者：「所有 subagent 输出必须用到」）：此前 4 个角色零探针——
+    # 连「角色专有答案类型」都不查，报告内容对机器完全不可辨。
+    "ch5-test-claims": {"field": "失效主张", "need": "ChN.M",
+                        "hint": "哪条测试主张是假的/无断言支撑"},
+    "instructional-outline": {"field": "前置缺口", "need": "ChN.M",
+                              "hint": "依赖倒置或未教先用的概念"},
+    "editor-outline": {"field": "结构冗余", "need": "ChN.M",
+                       "hint": "可删/可并的节与理由"},
+    "reader-b": {"field": "盲重建分歧", "need": "ChN.M",
+                 "hint": "盲读后与节序推断不一致处"},
 }
 DEFAULT_ROLES = tuple(ROLE_PROBES)
 # w4-code-review：step6 的三对抗角色可沿用 step5 的同 aggregate 报告（代码未变）。
@@ -465,7 +475,9 @@ def self_test() -> int:
                        "navigator": "跳读路径", "reference": "缺数值", "instructional": "前置概念",
                        "code-correctness": "前提", "test-audit": "主张",
                        "design-subtraction": "抽象",
-                       "mapping-auditor": "映射条目"}
+                       "mapping-auditor": "映射条目",
+                       "ch5-test-claims": "测试主张", "instructional-outline": "前置",
+                       "editor-outline": "结构", "reader-b": "重建"}
         for i, role in enumerate(DEFAULT_ROLES):
             seam_body = ("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 + "\nSCOPE: SEAM-ONLY\n"
                          "DISPATCH-ID: " + psha14 + "\nHARD-REJECTIONS: 0\nVERDICT: PASS\n## 接缝\n"
