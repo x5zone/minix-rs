@@ -2750,13 +2750,28 @@ def me_integrity_errors(db: Path, doc_id: str, step: str, want_sha: str = "") ->
             if r.get("doc_id") == doc_id and r.get("reviewer") == "me-agent"
             and r.get("review_type") == "dispatch-result" and r.get("seq") == str(step)
             and (not want_sha or str(r.get("doc_sha", "") or "") == want_sha)]
-    # 每个报告文件只查它最近一次登记：被改写的旧文件可被新文件
-    # （me-XX-rereview.md）取代，篡改记录仍留账本可追溯，但不永久阻断该 step。
+    # 与 _me_verdicts 同口径：只看本轮 started 之后登记的 me 事件。
+    # 旧轮被改写的 me-10.md 不应阻断本轮的 me-10-rereview.md。
+    step_row = row_for(table_rows(db, "doc_step"), doc_id, int(step))
+    mstart = re.search(r"started\s+([\dT:+\-]+)", str((step_row or {}).get("notes", "")))
+    if mstart:
+        rows = [r for r in rows
+                if (lambda m: m and m.group(1) >= mstart.group(1))(
+                    re.search(r"recorded_at=([\dT:+\-]+)", r.get("notes", "")))]
+    # 只看本步最后一次登记的 me 报告：被改写/被取代的旧文件不应永久阻断该 step，
+    # 篡改事实仍留在账本里供事后审计（me-XX-rereview.md 是合法取代路径）。
+    def _at(r):
+        m = re.search(r"recorded_at=([\dT:+\-]+)", r.get("notes", ""))
+        if m:
+            return m.group(1)
+        m2 = re.search(r"(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)", r.get("review_id", ""))
+        return m2.group(1) if m2 else ""
     latest: dict[str, dict] = {}
-    for r in rows:
-        raw0 = str(r.get("report_path", "")).strip()
+    if rows:
+        last = max(rows, key=_at)
+        raw0 = str(last.get("report_path", "")).strip()
         if raw0:
-            latest[raw0] = r
+            latest[raw0] = last
     for raw, r in latest.items():
         m = re.search(r"verdict=(\w+)", r.get("notes", ""))
         if not m:
