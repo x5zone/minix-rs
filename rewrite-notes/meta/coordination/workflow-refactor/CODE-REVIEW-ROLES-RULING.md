@@ -88,6 +88,44 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
 - session: 核验：`_SESSION_DB_OVERRIDE` 之外无旁路；回退需恢复旧 len>=8 分支（不建议）。
 - verified 删除：状态值不再被产生；若需恢复，从 unit-ratify 事件重算即可（事件是全量真值）。
 
-## 回归记录（三轮，改完即补）
+## 回归记录（三轮，全部在真实数据/副本账本上进行）
 
-（待三轮回归 review 完成后回填）
+### Loop 1 机械回归（自跑）
+- 十项门禁全绿：workflow-run / workflow-ledger / provenance / skip-audit / rule-inject --check /
+  ratchet / rule-citation / check-review-rules / lint-review-rules / 派生副本 --check。
+- 变异演练抓到**本轮回归自身的真 bug**：roles_for_step(5) 与 ROLE_CODE 常量互比是同义反复
+  （删常量成员两边一起变、自测仍绿）——改为字面量期望元组，复测确认还原绿/删角色红/删探针红。
+  即「删掉门调用自测仍绿」的同型失效，在自测自身上发生并被演练程序抓住。
+- 版本轴升 4.1 后两个 lint 的硬编码断言未跟（同型：门改了自测没跟）→ 修复。
+- 真实账本 smoke：status/pending-review/skip-audit 按新口径工作（119 语义步如实报警待追认）。
+
+### Loop 2 一致性回归（派 1 独立 subagent，8 项全覆盖）
+- 0 P0；3 P1（me.md 语义步清单缺 5 / finding 证据规则零文档 / AGENTS.md 派发段口径）+
+  8 P2（注释 verified 残留、案件卷标题硬编码六视角、CI 缺 provenance 自测等）——全部修复提交。
+- 结论：装置层自洽，问题集中在文档面滞后于装置——「规则写了装置没接」的反向同型。
+
+### Loop 3 对抗回归（派 4 个真派发 subagent + 1 冷读 subagent）
+- **三对抗角色真派发（D02 真实冻结代码，副本账本）**：三份报告全部 UNSOUND 亮红——
+  code-correctness HARD=1（`place_modules` 源侧镜像跨距 disjointness 门缺失），
+  test-audit HARD=1（ImageBump 分配契约全仓零断言主张 + 宿主 `cargo test -p kernel-image`
+  空转绿；真变异演练 ×2 先红后还原），design-subtraction HARD=3（`say_hex` 22 行双份拷贝
+  可收编等）。**「跑绿了但设计差」第一次由流程抓住，而非人工抽样。**
+- 三报告全过 provenance 链（DISPATCH-ID/PROMPT-SHA/探针/真 transcript 来自 zcode 用量库，
+  sess_subagent_agent_* 口径）→ me-case → **me-agent 真预审判 BLOCK**（ImageBump 零断言、
+  place_modules 缺源侧门给修法；say_hex 判无证据重开已记录决定）→ me-result → 终态门
+  残余恰为 3 亮红 HARD，ratify 被 sticky BLOCK 拦——作者注意力被正确吸引。
+- **冷读 diff（P0-2/P1-x）**：2 P0 全闭合——
+  P0-1 reuse 声明手改冻结 JSON 仍过 C1（声明面无完整性对账）→ code_file 加三列落账 +
+  C1 账本对账；**用 D02 当年真实通过旧门的手改 JSON 复测：现被拒**。
+  P0-2 `gpg:--help` 经 verify-commit exit 0 判真（零签名获亲签事件）→ 对象名十六进制白名单。
+  4 P1（skip-audit 漏 5 / steps= notes 注入 / 陈旧冻结当 step6 产物 / finding 证据黑名单空话）
+  + 2 P2（坐标收紧、session docstring 口径）全闭合。
+- 门适配三处（真派发暴露）：代码步发现坐标接受事实/契约条目号（§01.Ch2.I4 形态，两门同步）；
+  代码角色探针只须一句实质内容（坐标义务归发现行）；me A3 坐标集接受「判决-N」连字形态。
+
+### 终态
+- 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
+- dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
+- 已知边界：freeze_integrity_errors 的条目-sha 分支无独立自测（逻辑内联于 complete，
+  由 P1-5 手改场景的正/负例间接覆盖）；Task 子代理的 transcript 依赖
+  sess_subagent_agent_* 会话记录在 zcode 库中存在（本机实测可用，跨环境需验证）。
