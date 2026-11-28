@@ -1139,7 +1139,7 @@ mod tests {
             kind: SourceKind::Memory,
             origin: SourceOrigin::MemoryNode { node: 0, reg: 0 },
             range: SourceRange::new(0, 0x1000),
-            input_object: InputObjectId::DtbBootInput,
+            input_object: crate::memmap_source::InputObjectId::DtbBootInput,
             local_source: 0,
             snapshot_id: 0,
             attribute: 0,
