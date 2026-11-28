@@ -72,12 +72,15 @@ impl BumpRegion {
         self.next.saturating_sub(self.start)
     }
 
-    /// `start < end && start <= next <= end`.
+    /// `start < end && start <= next <= end`, with all three bounds 4 KiB-aligned.
     ///
     /// This is the predicate for values that crossed an image boundary: an
     /// inverted or out-of-range triple would let [`Self::alloc_pages`] hand
     /// out pages outside the declared region (and the DM-coverage
-    /// registration would receive an inverted range).
+    /// registration would receive an inverted range). Alignment is required
+    /// because the kernel's boot allocator feeds `next` into an `unsafe`
+    /// zero-fill whose SAFETY contract is a page-aligned physical address;
+    /// rejecting unaligned triples here is what makes that contract hold.
     pub const fn is_consistent(&self) -> bool {
         // Ordering alone is not enough: `alloc_pages` hands out `next` and the
         // kernel boot allocator uses it as a 4 KiB-aligned physical address in
