@@ -272,6 +272,12 @@ def self_test() -> int:
         if audit(db)["me_report_tampered"]["count"] != 1:
             print("SELF-TEST FAIL: 改写后的 me 报告未被判篡改")
             return 1
+    # loop-C P2：钉住分类——变异把结构段挪进 INFORMATIONAL_CATS 后自测必须红。
+    if "me_report_tampered" in INFORMATIONAL_CATS or \
+            "deferred_unapproved" in INFORMATIONAL_CATS or \
+            "dispatch_without_report_binding" in INFORMATIONAL_CATS:
+        print("skip-audit SELF-TEST FAIL：结构性硬错被挪进 INFORMATIONAL_CATS")
+        return 1
     print("skip-audit self-test PASS")
     return 0
 

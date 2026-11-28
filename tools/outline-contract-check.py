@@ -149,8 +149,11 @@ def parse_decl_table(rows: list[list[str] | str]) -> tuple[dict[str, dict[str, s
     if not norm:
         return out, ["构件声明表无数据行"]
     header = norm[0]
+    # 表头归一：模板的列名带注解（「章首第一句（≤2 句角色）」）——去注解后比对，
+    # 否则照模板写的大纲在自己门口 FAIL（loop-B P0-3）。
     want = ["Ch", "章首第一句", "小结", "术语候选", "失败对照"]
-    if header[:len(want)] != want:
+    header_canon = [re.sub(r"（[^）]*）", "", c) for c in header[:len(want)]]
+    if header_canon != want:
         return out, [f"构件声明表头须为 {' | '.join(want)}（实测 {' | '.join(header[:5])}）"]
     for row in norm[1:]:
         vals = list(row)

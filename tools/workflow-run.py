@@ -4955,7 +4955,7 @@ def self_test() -> int:
         con_rt.execute("CREATE TABLE turn_usage (session_id TEXT, turn_id TEXT, "
                        "input_tokens INTEGER, output_tokens INTEGER, started_at INTEGER)")
         con_rt.execute("INSERT INTO turn_usage VALUES ('sess_subagent_fixture_1', "
-                       "'t1', 1000, 200, ?)",
+                       "'t1', 100, 20, ?)",
                        (int(datetime.now(timezone.utc).timestamp() * 1000),))
         con_rt.commit()
         con_rt.close()

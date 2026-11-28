@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -144,7 +145,14 @@ def main() -> int:
         return 2
     opath = Path(args.outline)
     if not opath.is_file():
-        print("[WARN] outline-landing-check: 大纲不存在，构件落地门跳过（无大纲的流程/夹具）")
+        # P1-3（loop-C）：大纲被删 ≠ legacy 跳过——git 历史里存在过 = 被删 = 拒
+        #（防「删大纲文件静默跳过落地门」）；从未入库 = WARN（无大纲的流程/夹具）。
+        hist = subprocess.run(["git", "log", "--oneline", "--", args.outline],
+                              capture_output=True, text=True)
+        if hist.returncode == 0 and hist.stdout.strip():
+            print(f"[FAIL] 大纲文件被删除（git 历史存在）：{args.outline}——落地门不可跳过")
+            return 1
+        print("[WARN] outline-landing-check: 大纲不存在（从未入库），构件落地门跳过")
         return 0
     text = opath.read_text(encoding="utf-8")
     table, terrs = parse_outline_table(text)

@@ -139,6 +139,16 @@ def check_must() -> int:
         fp = ROOT / r.get("file", "")
         if not fp.is_file():
             errs.append(f"{r.get('item_id')}: file 不存在 {r.get('file')}")
+        # 裁决 ④/A-02 复发检测：role-scope（stepN:role）的 role 必须是
+        # workflow-run.py 真实消费的角色（PROBE_FIELDS/roles_for_step 的字面量）——
+        # 否则该 MUST 行静默变死代码（loop-B A-02 的同型复发检测）。
+        scope = str(r.get("scope", "") or "")
+        if re.fullmatch(r"step\d+:[a-z0-9-]+", scope):
+            role = scope.split(":", 1)[1]
+            wr_src = (ROOT / "tools" / "workflow-run.py").read_text(encoding="utf-8")
+            if f'"{role}"' not in wr_src:
+                errs.append(f"{r.get('item_id')}: scope 的 role {role} 不在 "
+                            "workflow-run.py（死代码 MUST）")
         if r.get("marker") and r.get("file"):
             try:
                 text = fp.read_text(encoding="utf-8", errors="replace")
