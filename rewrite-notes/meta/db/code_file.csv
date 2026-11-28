@@ -3,8 +3,8 @@ os/kernel/src/lib.rs,b3f02dec72d69fd518eb24f083b94cecc2d55607643a89b6f6801a9dc9f
 os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-28T16:46:39+00:00,2026-11-28T16:46:39+00:00,01-stage-kernel/01-boot-shim-bootstrap,6,reuse,D01 boot 分配器代码在更已完备；本步零新增变更，复用既有实现,D-001
 os/kernel-image/src/main.rs,52c347aa52e7129af4f936d48cdeccb0b00d892ac1569cf624b3d80ab5808432,2026-11-28T16:59:43+00:00,2026-11-28T16:59:43+00:00,01-stage-kernel/02-higher-half-kernel,6,reuse,D02 内核镜像入口已承载 C→Rust 交接语义；本步零新增变更,D-001
 os/kernel-image/src/bootface.rs,2ab51ea80ab3bea70ca92aa5be4ebf2c424c11bf594bc414dbef937ccae698d5,2026-11-28T16:59:43+00:00,2026-11-28T16:59:43+00:00,01-stage-kernel/02-higher-half-kernel,6,reuse,D02 内核镜像引导面代码在更已完备；本步零新增变更，复用既有实现,D-001
-os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T21:42:25+00:00,2026-11-26T21:42:25+00:00,01-stage-kernel/03-kmain-cstart,6,,,
-os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-26T21:42:25+00:00,2026-11-26T21:42:25+00:00,01-stage-kernel/03-kmain-cstart,6,,,
+os/kernel/src/lib.rs,b3f02dec72d69fd518eb24f083b94cecc2d55607643a89b6f6801a9dc9f2a966,2026-11-28T17:42:01+00:00,2026-11-28T17:42:01+00:00,01-stage-kernel/03-kmain-cstart,6,reuse,D03 kmain/cstart 保护结构代码已由既有实现承载；本步零新增变更,D-001
+os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-28T17:42:01+00:00,2026-11-28T17:42:01+00:00,01-stage-kernel/03-kmain-cstart,6,reuse,D03 保护结构初始化所需的 boot 分配器已在更早已完备；本步零新增变更,D-001
 os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T22:34:13+00:00,2026-11-26T22:34:13+00:00,01-stage-kernel/04-platform-discovery,6,,,
 os/kernel/src/boot_alloc.rs,b2d2bdda09438b6a3969b9b2a2ad6cd87da1a8dcb1523f42c89299a9b39903c2,2026-11-26T22:34:13+00:00,2026-11-26T22:34:13+00:00,01-stage-kernel/04-platform-discovery,6,,,
 os/kernel/src/lib.rs,24349629083dd5c25395796b6d52b71c2b94ca01470591c51c6d06db0cfd0fc8,2026-11-26T23:34:25+00:00,2026-11-26T23:34:25+00:00,01-stage-kernel/05-clock-interrupt-init,6,,,

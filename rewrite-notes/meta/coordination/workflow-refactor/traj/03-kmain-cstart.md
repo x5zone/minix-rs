@@ -67,6 +67,18 @@
   Ch1/Ch2（四门都跑章切片）；Ch3 之后的 6 个 SL-12 词挡住本章收敛。修 `cmd_complete`
   让章节步 must-cmd 也指向章切片；self-test rc=0；step4 PROVISIONAL-FROZEN。
 - 结果：step4 → completed-waived（六视角 READABLE、me PROCEED），`next=5`。
-- **gap（DRIFT）**：step4 冻结后对 Ch3–Ch7 做文风润色（6 处禁词：腿→通路、射程→
-  适用范围），step4 的冻结 sha 已与当前正文不符。`ledger status` 报 DRIFT WARN（非阻断）。
-  语义未变，明早作者可决定是否重做 step4 以对齐指纹。
+- **gap（DRIFT）→ 已修复**：step4 冻结后对 Ch3–Ch7 做文风润色（6 处禁词）曾产生 DRIFT
+  WARN。作者裁定「应该做就做」：reopen step4（reason=冻后文风润色改 sha），以新 artifact
+  sha=0f166a85… 重派六视角（plan 05307a84aa7b，全部 verified）→ me PROCEED →
+  complete + ratify --delegated → waived。DRIFT 消除，step4 指纹与当前正文一致。
+
+## 六、作者裁定（2026-12-02 第二轮）
+
+1. **14 步全部 completed-waived**：非语义步 1/2 原落 frozen，作者要求统一 waived。
+   阶段 A C12：`ratify` 接受 frozen（须绑定 me 预审），`me-case` 允许 frozen 再验收。
+   D01/D02/D03 三篇的 step1/2 各经独立 me-agent PROCEED + `ratify --delegated` →
+   completed-waived。三篇 14/14 全 waived（D03 尚有 step5–14 待推进）。
+2. **结构性缺陷直接修，不列为停止理由**：C1（重跑须补装饰性 closed finding）已修——
+   `rerun_has_fresh_gate_evidence` 把本轮真跑的门（`finished_at>=started`、exit=0）计入
+   new-info。此后重跑不再手工补 finding。
+3. 继续推进，不停。
