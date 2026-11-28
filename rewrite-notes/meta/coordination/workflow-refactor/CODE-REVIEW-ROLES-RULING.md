@@ -246,6 +246,42 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
   恢复时收窄范围（已修面不重复攻击）+ 要求先 git log 对齐 HEAD，
   避免攻击已移动的代码。
 
+### v2 交叉评审（四模型定向 bagging，tmp/workflow-cross-review-v2/）
+
+九裁决落地批（fdae05722..HEAD）的四份独立评审（Iceman/HungerG/HY4/deepseekv4.1f），
+四家一致 P0 与多数 P1 已修（一个采纳批 commit）：
+
+- **receipt 消费门判据分裂**（四家一致 P0）：complete 只匹配字符串，
+  手写 7 行 CSV 即绕。修：_receipt_event_verified 回验（session 运行时反查，
+  非密码学——与作者反密码学的立场一致：真实的留存记录 + 可重放，不是密钥）。
+  同时解除 carried 死锁（step6 三对抗接受 step5 verified）。
+- **mapping-auditor 亮红不可表达**（Iceman D-P0）：D-06 在新角色复发——
+  ROLE_BRIGHT_RED 全集化，complete 阻断泛化。教训：每加一个亮红角色，
+  必须同时改四处（roles/PROBE/provenance/亮红集），已在 brief 注释钉住。
+- **构件声明表 csv 预切死锁**（Iceman/HungerG 双 P0）：照模板写的表在自己
+  门口 FAIL——端到端复测解除。
+- **zcode 聚合行非 None**（HY4-P0）：opencode 兜底死代码——多 harness
+  支持的关键 bug（主会话 30 亿 token 记录能 verified、opencode 子代理反而
+  拿不到，方向完全反了）。
+- **publish-gate me-pass 纯子串**（四家一致）：改 sticky 口径 + 绑当前
+  doc_sha + verified 回验。
+- 其余：me-result receipt 同规格、eligibility X 收口、provenance 探针补 13、
+  me.md 清单补 13、skip-audit 双向钉住、role-scope 真集校验、注释纪律消费、
+  landing 小结锚点代理。
+
+**反驳/不采纳**：
+- Iceman「carried 绑定错对象」：aggregate 相等即「审过的代码未变」的定义本身；
+  其 /tmp 复现（改 plan5 JSON）不改变 aggregate，不构成绕过。plan_integrity
+  加固记录为可选加固，未做。
+- deepseek P0-C1「drift 无阻断」：X 口径设计使然。代码漂移在 step≥7 start
+  已硬拦 + invalidate 传播；complete 注册即当前 sha（own-drift 不存在）；
+  文档漂移消费面 = status 显示 + 作者 checkpoint。非缺陷。
+- HungerG 总判 HARD-REJECT：其 P1-7 竞态已被条件更新修复（其探针构造的
+  frozen 行在窗口内变 provisional 时条件更新 no-op，无丢失）；P1-6 大纲
+  未注入 editor 属 brief 路径问题（已补路径模板）。
+- HY4 P2-2「--author-sign 与 X 矛盾」（Iceman 同）：--author-sign 是出版者
+  身份元数据（谁跑了门），不是 author-pass。保留。
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
