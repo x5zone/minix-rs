@@ -199,6 +199,20 @@ verified=0 步使用、与 waived 在全部门上等价。删除后：
 （receipt），不是密码学。作者原话：「subagent 的输入是什么，输出是什么，发生在哪篇
 文档哪个步骤的第几次迭代，对应的 commit 版本号，甚至可以复现现场——这才是最强的证据。」
 
+### Loop B 一致性回归（九裁决落地后，派独立 subagent）
+
+- P0×3 全修：REPORT_STEPS 漏 13（I5 heredoc 部分应用——STEP_CHAPTERS 已加但
+  REPORT_STEPS 漏，mapping-auditor 定义了没人消费）；publish-gate --require-me-pass
+  的 rat NameError（X 编辑删了 rat 行留了引用，永不通过）；parse_decl_table 表头
+  带注解即 FAIL（照模板写的大纲在自己门口死锁）。
+- P1×4 全修：verified receipt 口径入 SKILL.md 命令模板；S05-7 冻结前提交措辞；
+  pending-review 逼迫性措辞收尾；cmd_ratify docstring 的 gpg 残留。
+- P2×4：status 的 legacy 计数口径；EXECUTION 裁决计数 9；INFORMATIONAL_CATS
+  入 process.md；裁定文档锚点勘误（outline-contract-check.py 而非 workflow-ledger.py）。
+- 教训：heredoc 大段替换在断言失败时静默留下半应用状态——后续补丁用 Edit 工具
+  精确锚定 + 每步 grep 验证。三轮回归的机械化（heredoc 断言 + grep）本身也会
+  静默失败，最终以独立 subagent 扫描兜底。
+
 ### 终态
 - 全部提交落 workflow-refactor-v4 分支（7f71429f2 起共 14 个提交）；六套自测 + 十项门禁全绿。
 - dry-run 产物（三报告、me 卷、transcript、副本账本）在 tmp/loop3/，不入库。
