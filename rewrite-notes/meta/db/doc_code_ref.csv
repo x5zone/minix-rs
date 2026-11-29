@@ -43,3 +43,4 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/04-platform-discovery,8,minix3/minix/kernel/arch/i386/apic.c,acpi_get_ioapics,artifact
 01-stage-kernel/04-platform-discovery,9,os/libs/minix-boot/src/boot_storage.rs,struct,artifact
 01-stage-kernel/04-platform-discovery,10,minix3/minix/kernel/arch/i386/apic.c,acpi_get_ioapics,artifact
+01-stage-kernel/04-platform-discovery,11,os/kernel/src/lib.rs,fn,artifact
