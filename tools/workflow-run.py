@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -100,6 +101,66 @@ DONE_STATUSES = ("frozen", "completed-waived")
 # （argparse 未声明该参数，命令行给 --_selftest-gate-stub 会报 unrecognized）。
 # 生产路径 gates 无条件真跑；这份开关只为 self-test 夹具提供确定性。
 GATE_STUB_ATTR = "_selftest_gate_stub"
+
+# ---------------------------------------------------------------------------
+# 接线断言声明表（me-decision-001 判决 1–3）
+# ---------------------------------------------------------------------------
+# 判据（判决 2）：以错误列表/returncode 直接决定命令失败的判据函数，都是
+# 「门」。返回 bool 的凭证/重跑/代理谓词不在此表（已有命令级或函数级专项
+# 用例），但入口新增调用仍必须显式归类。每道门必须在 WIRE_GATES 登记；
+# 入口函数新增模块函数调用而未分类，_wiring_discovery_errors() 判红——
+# 新增门不填表即红。
+#
+# self_test 的接线段按这张表做三件事：
+#   liveness：从命令入口（不是直接调函数）真的执行到该门的调用点；
+#   potency ：把该门换成「返回一条错误」，命令必须失败且错误可见；
+#   symbol  ：run_gate 的命令门按 payload 逐个点名（删掉某个门 → 该符号消失）。
+WIRE_GATES = (
+    "validate_checklist", "check_required_evidence", "run_evidence_logged",
+    "evidence_log_errors", "run_must_cmd_checks", "freeze_integrity_errors",
+    "code_step_evidence", "ledger_check", "check_reports",
+    "report_binding_errors", "receipt_errors", "step_recheck_errors",
+    "stale_role_reports", "run_gate", "replay_evidence", "plan_integrity_errors",
+    "me_integrity_errors",
+)
+# run_gate 的命令门：cmd_complete 里以 str(常量) 出现；SCOPE 带 --fact 单列。
+WIRE_GATE_SYMBOLS = (
+    "OUTLINE", "TESTCLAIM", "CH6", "CODE_EXCELLENCE", "SCOPE", "SCOPE--fact",
+    "ANCHORZERO", "CITATION", "FINALVIEW",
+)
+# 入口函数里合法的非门调用。判据：不以错误列表/returncode 直接决定命令失败；
+# 它们各自已有命令级或函数级专项用例（见每行理由），不重复做门级断言。
+# 新增函数若落进这里，等于显式声明「它不是错误列表门」——必须在这一行给出理由。
+WIRE_NON_GATES = frozenset({
+    "_artifact",                 # 取产物路径
+    "_delegated_queue_path",     # 追认队列路径
+    "_me_verdicts",              # me 判决读取（sticky BLOCK 已有专项用例）
+    "_report_body_chars",        # 报告信息量计算
+    "_v4_event",                 # 事件记账
+    "_write_delegated_queue",    # 追认队列写入
+    "artifact_symbol",           # 产物锚点解析（path_symbol 代理已有专项）
+    "author_evidence_ok",        # 作者凭证校验（A4 专项）
+    "ce_evidence_commands",      # CE 命令解析（replay 前的纯解析）
+    "checklist_path",            # 路径拼接
+    "doc_identity",              # 文档身份解析
+    "ledger_append",             # 账本写入
+    "ledger_counts",             # 账本计数
+    "ledger_update",             # 账本更新
+    "now",                       # 时间戳
+    "proxy_ok",                  # new-info 代理判定（path_symbol 等专项）
+    "register_report_findings",  # 发现登记（幂等专项）
+    "rerun_has_dispatch_evidence",    # D-R2 重跑判据（专项）
+    "rerun_has_fresh_gate_evidence",  # D-R2 重跑判据（专项）
+    "review_event",              # 审计事件写入
+    "roles_for_step",            # 角色集合
+    "row_for",                   # 行查找
+    "run_dir",                   # 目录拼接
+    "runtime_receipt_ok",        # 运行时凭证（receipt 专项）
+    "runtime_session_record",    # 运行时会话读取（receipt 专项）
+    "safe_int",                  # 整型解析
+    "sha_file",                  # 文件哈希
+    "table_rows",                # 表格读取
+})
 
 
 def run_gate(args, cmd: list[str], cwd: Path | None = None,
@@ -1105,6 +1166,11 @@ def ce_evidence_commands(text: str) -> list[str]:
     out: list[str] = []
     for m in CE_LINE_RE.finditer(text):
         ev = m.group(3).strip().strip("`")
+        # P1-A修复（轨迹 02-higher-half-kernel step6）：brief 允许「命令输出摘要」
+        # 写在证据后（如 `python3 ... --strict → rows[0].CE-01=PASS`），但 replay
+        # 把整行当 shell 跑，尾部中文注解致 exit=2、冻结被卡。只截取命令本体
+        # （第一个 → / <- / 箭头 / 逗号空格处止），仍真跑同一条命令，门不放宽。
+        ev = re.split(r"\s*(?:→|=>|<-)", ev, maxsplit=1)[0].strip()
         if (ev.startswith(CE_CMD_PREFIXES) and "#" not in ev
                 and "--self-test" not in ev and CE_CMD_RE.search(ev)):
             out.append(ev)
@@ -2340,40 +2406,16 @@ def cmd_invalidate(args) -> int:
 def freeze_integrity_errors(artifact: Path | None) -> list[str]:
     """P1-5（loop3 冷读）：code-freeze.json 完整性对账——aggregate 可由条目
     重算、每个条目的 sha 与磁盘当前内容一致。堵「冻结文件被手改」与
-    「收敛期改了代码还拿旧冻结当本步产物（三报告走 carried）」两条通道。"""
+    「收敛期改了代码还拿旧冻结当本步产物（三报告走 carried）」两条通道。
+
+    注意：本函数曾被同名旧版（fail-open：产物缺失返回空错误）静默覆盖，
+    7769027cc 的 fail-closed 修复实际未生效。删除重复定义后此处是唯一真源；
+    self-test 直接断言 None/缺失产物必须报错，并扫描模块级重复定义。"""
     errs: list[str] = []
     if artifact is None:
         return ["C1：无冻结产物（无法校验完整性）"]
     if not artifact.is_file():
         return [f"C1：冻结产物不存在：{artifact}"]
-    try:
-        data = json.loads(artifact.read_text(encoding="utf-8"))
-    except Exception as e:
-        return [f"C1：冻结产物非法 JSON：{e}"]
-    files = data.get("files", [])
-    agg_calc = hashlib.sha256("\n".join(
-        f"{f.get('path', '')}\t{f.get('sha', '')}"
-        for f in sorted(files, key=lambda x: str(x.get("path", "")))
-    ).encode("utf-8")).hexdigest() if files else ""
-    if files and agg_calc != str(data.get("aggregate_sha", "")):
-        errs.append("C1：code-freeze.json 的 aggregate_sha 与条目重算不符"
-                    "（冻结文件被手改）")
-    for f in files:
-        fp = Path(str(f.get("path", "")))
-        if not fp.is_absolute():
-            fp = ROOT / fp
-        if not fp.is_file() or sha_file(fp) != str(f.get("sha", "")):
-            errs.append(f"C1：冻结条目与磁盘不符：{f.get('path', '')}；先重跑 freeze-code")
-    return errs
-
-
-def freeze_integrity_errors(artifact: Path | None) -> list[str]:
-    """P1-5（loop3 冷读）：code-freeze.json 完整性对账——aggregate 可由条目
-    重算、每个条目的 sha 与磁盘当前内容一致。堵「冻结文件被手改」与
-    「收敛期改了代码还拿旧冻结当本步产物（三报告走 carried）」两条通道。"""
-    errs: list[str] = []
-    if artifact is None or not artifact.is_file():
-        return errs
     try:
         data = json.loads(artifact.read_text(encoding="utf-8"))
     except Exception as e:
@@ -4147,6 +4189,458 @@ def _fix_ck(ck_templates: dict, ck_dir: Path, runs: Path, doc: str, step: int,
     cp.write_text(ck_templates[step].replace("{ARTIFACT}", str(art)), encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------
+# 接线段：声明表驱动的 liveness + potency（me-decision-001）
+# ---------------------------------------------------------------------------
+WIRE_MARKER = "WIRE-INJECT"
+_WIRE_HITS: dict[str, int] = {}
+
+
+def _wire_hit(name: str) -> None:
+    _WIRE_HITS[name] = _WIRE_HITS.get(name, 0) + 1
+
+
+def _wire_gate_symbols(cmd) -> list[str]:
+    """从 run_gate 的 argv 里认出命令门；SCOPE 带 --fact 记作 SCOPE--fact。"""
+    vals = [str(x) for x in (cmd or [])]
+    out: list[str] = []
+    for sym, path in (("OUTLINE", OUTLINE), ("TESTCLAIM", TESTCLAIM),
+                      ("CH6", CH6), ("CODE_EXCELLENCE", CODE_EXCELLENCE),
+                      ("SCOPE", SCOPE), ("ANCHORZERO", ANCHORZERO),
+                      ("CITATION", CITATION), ("FINALVIEW", FINALVIEW)):
+        if str(path) not in vals:
+            continue
+        out.append("SCOPE--fact" if sym == "SCOPE" and "--fact" in vals else sym)
+    return out
+
+
+def _wire_benign(name: str):
+    """与门真实返回类型一致的放行值；让流程能继续走到后面的门。"""
+    if name == "validate_checklist":
+        return [], []
+    if name == "code_step_evidence":
+        return [], "new", ""
+    if name in ("ledger_check", "run_gate"):
+        return 0
+    return []
+
+
+def _wire_benign_wrap(name: str):
+    def inner(*_a, **_kw):
+        _wire_hit(name)
+        if name == "run_gate":
+            cmd = _a[1] if len(_a) > 1 else _kw.get("cmd", [])
+            for sym in _wire_gate_symbols(cmd):
+                _wire_hit("run_gate:" + sym)
+        return _wire_benign(name)
+    inner.__name__ = f"wire_{name}"
+    return inner
+
+
+def _wire_inject_wrap(name: str):
+    def inner(*_a, **_kw):
+        _wire_hit(name)
+        print(f"{WIRE_MARKER}:{name}", file=sys.stderr)
+        val = _wire_benign(name)
+        if isinstance(val, tuple):
+            return [f"{WIRE_MARKER}:{name}"], *val[1:]
+        if isinstance(val, int):
+            return 1
+        return [f"{WIRE_MARKER}:{name}"]
+    inner.__name__ = f"wire_inject_{name}"
+    return inner
+
+
+def _wire_symbol_inject(sym: str):
+    def inner(*_a, **_kw):
+        cmd = _a[1] if len(_a) > 1 else _kw.get("cmd", [])
+        _wire_hit("run_gate")
+        syms = _wire_gate_symbols(cmd)
+        for s in syms:
+            _wire_hit("run_gate:" + s)
+        if sym in syms:
+            print(f"{WIRE_MARKER}:{sym}", file=sys.stderr)
+            return 1
+        return 0
+    inner.__name__ = f"wire_run_gate_{sym}"
+    return inner
+
+
+def _wire_overrides(inject: str = "", symbol: str = "") -> dict:
+    out: dict = {}
+    for name in WIRE_GATES:
+        if symbol and name == "run_gate":
+            out[name] = _wire_symbol_inject(symbol)
+        elif inject == name:
+            out[name] = _wire_inject_wrap(name)
+        else:
+            out[name] = _wire_benign_wrap(name)
+    return out
+
+
+def _wire_apply(overrides: dict) -> dict:
+    old: dict = {}
+    for name, fn in overrides.items():
+        old[name] = globals().get(name)
+        globals()[name] = fn
+    return old
+
+
+def _wire_restore(old: dict) -> None:
+    for name, fn in old.items():
+        globals()[name] = fn
+
+
+class _WireRc:
+    returncode = 0
+    stdout = ""
+    stderr = ""
+
+
+def _wire_subprocess_guard():
+    """只拦重门/演示门；切片与 assertion-set 必须真跑。"""
+    orig = subprocess.run
+
+    def run(cmd, *a, **kw):
+        text = (" ".join(str(x) for x in cmd)
+                if isinstance(cmd, (list, tuple)) else str(cmd))
+        if any(t in text for t in ("code-quality-ratchet.py",
+                                   "outline-landing-check.py",
+                                   "code-publication-check.py")):
+            return _WireRc()
+        return orig(cmd, *a, **kw)
+    return orig, run
+
+
+def _wiring_discovery_errors() -> list[str]:
+    """新增门不填表即红：入口函数新增模块函数调用必须分类。"""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    fns = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    mod_fns = set(fns)
+    errs: list[str] = []
+    # 同名模块级函数重复定义 = 后一个静默覆盖前一个。7769027cc 的
+    # freeze_integrity_errors fail-closed 修复就是这样被旧版覆盖的。
+    seen_defs: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        if node.name in seen_defs:
+            errs.append(f"模块级函数 {node.name} 重复定义（行 {node.lineno}）："
+                        "后一个会静默覆盖前一个，必须删除其中一个")
+        seen_defs.add(node.name)
+    for entry in ("cmd_complete", "cmd_dispatch_result", "cmd_ratify"):
+        node = fns.get(entry)
+        if node is None:
+            errs.append(f"接线断言：入口 {entry} 不存在")
+            continue
+        called = {c.func.id for c in ast.walk(node)
+                  if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+        for name in sorted((called & mod_fns) - set(WIRE_GATES) - WIRE_NON_GATES):
+            errs.append(f"{entry} 调用了未分类的模块函数 {name}：若它以错误"
+                        "列表/returncode 直接决定命令失败，必须登记 WIRE_GATES "
+                        "并补 liveness/potency；否则登记 WIRE_NON_GATES 并写理由")
+    node = fns.get("cmd_complete")
+    found: set[str] = set()
+    if node is not None:
+        for c in ast.walk(node):
+            if (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                    and c.func.id == "run_gate"):
+                for arg in c.args[1:]:
+                    for n in ast.walk(arg):
+                        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                                and n.func.id == "str" and n.args
+                                and isinstance(n.args[0], ast.Name)):
+                            # 只认工具路径常量（ROOT/artifact/sc 等变量不是门）。
+                            val = globals().get(n.args[0].id)
+                            if isinstance(val, Path) and val.parent == ROOT / "tools":
+                                found.add(n.args[0].id)
+    want = {s.replace("--fact", "") for s in WIRE_GATE_SYMBOLS}
+    if found != want:
+        errs.append(f"cmd_complete 的 run_gate 命令门与声明表不符："
+                    f"缺 {sorted(want - found)}，多 {sorted(found - want)}")
+    return errs
+
+
+def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
+    """声明表驱动的接线自测：命令入口是否真的走到门，门是否有否决力。"""
+    import contextlib
+    import io
+
+    doc = "tmp/wire-fixture"
+    art = root / "artifact.md"
+    reports = root / "wire-reports"
+    reports.mkdir(exist_ok=True)
+    manifest = reports / "manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    freeze_dir = root / "wire-freeze"
+    freeze_dir.mkdir(exist_ok=True)
+    freeze_art = freeze_dir / "code-freeze.json"
+    freeze_art.write_text(json.dumps({"aggregate_sha": "", "files": []}),
+                          encoding="utf-8")
+    # step6 的 CE 证据重放门要有可解析的命令；liveness 只记调用点，
+    # potency 注入错误后 complete 必须失败。
+    (reports / "design-review.md").write_text(
+        f"CE-01: PASS | evidence: python3 tools/code-excellence-check.py "
+        f"--freeze {freeze_art}\n", encoding="utf-8")
+
+    def _ensure(step: int, status: str = "in-progress", artifact: Path = art,
+                unit: str = "") -> None:
+        ckf = runs / doc.replace("/", "__") / f"step-{step:02d}" / "checklist.md"
+        ckf.parent.mkdir(parents=True, exist_ok=True)
+        ckf.write_text(
+            f"- [x] S{step:02d}-1 | 结论：ok | 证据：python3 tools/scope-check.py "
+            f"{artifact} | 位置：§1\n", encoding="utf-8")
+        vals = {"doc_id": doc, "stage": "tmp", "doc": "wire-fixture",
+                "step": str(step), "unit": unit or STEP_TO_UNIT[step],
+                "status": status, "artifact_path": str(artifact),
+                "sha": sha_file(artifact) if artifact.is_file() else "",
+                "frozen_at": "", "assertion_set_sha": "",
+                "expected_new_info": "x", "new_info_proxy": "", "new_info_hit": "",
+                "round": "1", "notes": "started 2099-01-01T00:00:00"}
+        if row_for(table_rows(db, "doc_step"), doc, step):
+            sets = {k: v for k, v in vals.items() if k not in ("doc_id", "step")}
+            ledger_update(db, "doc_step", {"doc_id": doc, "step": str(step)}, sets)
+        else:
+            ledger_append(db, "doc_step", vals)
+
+    def _args(step: int, stub: bool, report_dir: Path | None,
+              artifact: Path):
+        a = _ns(db=str(db), doc="wire-fixture", stage="tmp", step=step,
+                runs=str(runs), artifact=str(artifact),
+                reports=str(report_dir) if report_dir else "",
+                manifest=str(manifest) if report_dir else "",
+                new_info_hit="no")
+        a.__dict__[GATE_STUB_ATTR] = stub
+        return a
+
+    def _run_complete(step: int, *, stub: bool, report_dir: Path | None = None,
+                      artifact: Path = art, inject: str = "",
+                      symbol: str = ""):
+        _ensure(step, artifact=artifact)
+        if step == 2:
+            _ensure(1, status="frozen", artifact=art, unit="scope")
+        orig_sub = subprocess.run
+        subprocess.run = _wire_subprocess_guard()[1]
+        old = _wire_apply(_wire_overrides(inject=inject, symbol=symbol))
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = cmd_complete(_args(step, stub, report_dir, artifact))
+        finally:
+            _wire_restore(old)
+            subprocess.run = orig_sub
+        return rc, err.getvalue()
+
+    def _fail(msg: str) -> int:
+        print(f"SELF-TEST FAIL: {msg}")
+        return 1
+
+    disc = _wiring_discovery_errors()
+    if disc:
+        return _fail("接线声明表未覆盖入口调用：" + "；".join(disc))
+    missing_defs = [n for n in WIRE_GATES if not callable(globals().get(n))]
+    if missing_defs:
+        return _fail(f"WIRE_GATES 登记了不存在的门：{missing_defs}")
+
+    seen: set[str] = set()
+
+    # Phase 1：stub 形态（--reports 缺省）。事故四的原始形态（把门重新嵌回
+    # `args.reports and not GATE_STUB`）会让这些命中归零，因此必须走这条路径。
+    _WIRE_HITS.clear()
+    for step, artifact in ((1, art), (2, art), (3, art), (6, freeze_art),
+                           (10, art), (12, art), (13, art), (14, art)):
+        rc, err = _run_complete(step, stub=True, artifact=artifact)
+        if rc != 0:
+            return _fail(f"接线段 phase1 step {step} rc={rc}：{err[-500:]}")
+    p1 = dict(_WIRE_HITS)
+    for name in ("validate_checklist", "check_required_evidence",
+                 "run_evidence_logged", "evidence_log_errors",
+                 "run_must_cmd_checks", "ledger_check", "step_recheck_errors",
+                 "stale_role_reports", "run_gate"):
+        if not p1.get(name):
+            return _fail(f"phase1（stub 形态）没有执行到门 {name}：装置没接上")
+        seen.add(name)
+    for sym in ("OUTLINE", "TESTCLAIM", "CH6", "CODE_EXCELLENCE", "SCOPE",
+                "ANCHORZERO", "SCOPE--fact"):
+        if not p1.get("run_gate:" + sym):
+            return _fail(f"phase1 没有执行到命令门 {sym}：门被摘掉或条件被短路")
+        seen.add("run_gate:" + sym)
+
+    # Phase 2：--reports 分支（report 门与 CITATION/FINALVIEW）。
+    _WIRE_HITS.clear()
+    rc, err = _run_complete(14, stub=False, report_dir=reports)
+    if rc != 0:
+        return _fail(f"接线段 phase2（report 分支）rc={rc}：{err[-500:]}")
+    p2 = dict(_WIRE_HITS)
+    for name in ("check_reports", "report_binding_errors", "receipt_errors"):
+        if not p2.get(name):
+            return _fail(f"phase2 没有执行到门 {name}：报告分支没接上")
+        seen.add(name)
+    for sym in ("CITATION", "FINALVIEW"):
+        if not p2.get("run_gate:" + sym):
+            return _fail(f"phase2 没有执行到命令门 {sym}")
+        seen.add("run_gate:" + sym)
+
+    # Phase 3：代码步的冻结完整性/代码窗口门（stub 形态会跳过它们）。
+    _WIRE_HITS.clear()
+    rc, err = _run_complete(6, stub=False, report_dir=reports, artifact=freeze_art)
+    if rc != 0:
+        return _fail(f"接线段 phase3（step6）rc={rc}：{err[-500:]}")
+    p3 = dict(_WIRE_HITS)
+    for name in ("freeze_integrity_errors", "code_step_evidence",
+                 "replay_evidence"):
+        if not p3.get(name):
+            return _fail(f"phase3 没有执行到门 {name}")
+        seen.add(name)
+
+    # 直接执行 freeze_integrity_errors 的函数体：它此前在自测里是死线
+    # （gate-liveness 探针实测 0 次），死线等于没有回归防护。
+    code = root / "wire-code.rs"
+    code.write_text("pub fn wire() {}\n", encoding="utf-8")
+    files = [{"path": str(code), "sha": sha_file(code)}]
+    agg = hashlib.sha256("\n".join(
+        f"{f['path']}\t{f['sha']}" for f in sorted(
+            files, key=lambda x: x["path"])).encode("utf-8")).hexdigest()
+    good_freeze = root / "wire-freeze-good" / "code-freeze.json"
+    good_freeze.parent.mkdir(exist_ok=True)
+    good_freeze.write_text(json.dumps({"aggregate_sha": agg, "files": files}),
+                           encoding="utf-8")
+    if freeze_integrity_errors(good_freeze):
+        return _fail("freeze_integrity_errors 对合法冻结判红")
+    bad_freeze = root / "wire-freeze-bad" / "code-freeze.json"
+    bad_freeze.parent.mkdir(exist_ok=True)
+    bad_freeze.write_text(json.dumps({"aggregate_sha": "f" * 64, "files": files}),
+                          encoding="utf-8")
+    if not freeze_integrity_errors(bad_freeze):
+        return _fail("freeze_integrity_errors 未拦住被手改的 aggregate_sha")
+    # fail-closed：产物缺失不能静默返回「无错误」（7769027cc 的修复曾被
+    # 同名旧版覆盖；这里直接钉住，防止再次回归）。
+    if not freeze_integrity_errors(None):
+        return _fail("freeze_integrity_errors 对 None 产物 fail-open")
+    if not freeze_integrity_errors(root / "wire-no-such-freeze.json"):
+        return _fail("freeze_integrity_errors 对缺失产物 fail-open")
+
+    # Phase 4：dispatch-result 的 plan_integrity_errors。
+    _WIRE_HITS.clear()
+    plan_path = root / "wire-plan.json"
+    plan_path.write_text(json.dumps({
+        "doc_id": doc, "step": 4, "plan_sha": "p" * 64,
+        "roles": {"editor": {"prompt_sha": "s" * 64}}}), encoding="utf-8")
+    wire_report = root / "wire-report.md"
+    wire_report.write_text("x", encoding="utf-8")
+    old = _wire_apply({"plan_integrity_errors":
+                       _wire_benign_wrap("plan_integrity_errors")})
+    try:
+        cmd_dispatch_result(_ns(db=str(db), plan=str(plan_path), role="editor",
+                                report=str(wire_report), task_id="wire",
+                                transcript="", tokens_in="1", tokens_out="1"))
+    finally:
+        _wire_restore(old)
+    if not _WIRE_HITS.get("plan_integrity_errors"):
+        return _fail("dispatch-result 没有执行到 plan_integrity_errors")
+    seen.add("plan_integrity_errors")
+
+    # Phase 5：ratify 的 me_integrity_errors（sticky BLOCK 已有专项用例）。
+    _WIRE_HITS.clear()
+    rdoc = "tmp/wire-ratify"
+    if not row_for(table_rows(db, "doc_step"), rdoc, 4):
+        ledger_append(db, "doc_step", {
+            "doc_id": rdoc, "stage": "tmp", "doc": "wire-ratify", "step": "4",
+            "unit": "ch12", "status": "provisional-frozen",
+            "artifact_path": str(art), "sha": sha_file(art)})
+    old = _wire_apply({
+        "me_integrity_errors": _wire_benign_wrap("me_integrity_errors"),
+        "_me_verdicts": lambda *_a, **_kw: ["PROCEED"],
+    })
+    try:
+        cmd_ratify(_ns(db=str(db), doc="wire-ratify", stage="tmp", unit="ch12",
+                       delegated=True, author_evidence="", author_sign="",
+                       note="", reason="", override_block=False))
+    finally:
+        _wire_restore(old)
+    if not _WIRE_HITS.get("me_integrity_errors"):
+        return _fail("ratify 没有执行到 me_integrity_errors")
+    seen.add("me_integrity_errors")
+
+    unseen = set(WIRE_GATES) - seen
+    if unseen:
+        return _fail(f"声明表里的门没有被任何 liveness 夹具覆盖：{sorted(unseen)}")
+
+    # Potency：逐门注入一条错误，命令必须失败且错误可见。
+    def _pot(name: str, step: int, *, stub: bool,
+             report_dir: Path | None = None, artifact: Path = art) -> int:
+        rc, err = _run_complete(step, stub=stub, report_dir=report_dir,
+                                artifact=artifact, inject=name)
+        if rc == 0 or f"{WIRE_MARKER}:{name}" not in err:
+            return _fail(f"门 {name} 没有否决力（rc={rc}，未见注入错误）："
+                         f"{err[-300:]}")
+        return 0
+
+    for name in ("validate_checklist", "check_required_evidence",
+                 "run_evidence_logged", "evidence_log_errors",
+                 "run_must_cmd_checks", "ledger_check"):
+        if _pot(name, 1, stub=True):
+            return 1
+    for name in ("step_recheck_errors", "stale_role_reports"):
+        if _pot(name, 14, stub=True):
+            return 1
+    for name in ("freeze_integrity_errors", "code_step_evidence",
+                 "replay_evidence"):
+        if _pot(name, 6, stub=False, report_dir=reports, artifact=freeze_art):
+            return 1
+    for name in ("check_reports", "report_binding_errors", "receipt_errors"):
+        if _pot(name, 14, stub=False, report_dir=reports):
+            return 1
+
+    def _pot_symbol(sym: str, step: int, *, stub: bool,
+                    report_dir: Path | None = None,
+                    artifact: Path = art) -> int:
+        rc, err = _run_complete(step, stub=stub, report_dir=report_dir,
+                                artifact=artifact, symbol=sym)
+        if rc == 0 or f"{WIRE_MARKER}:{sym}" not in err:
+            return _fail(f"命令门 {sym} 没有否决力（rc={rc}）：{err[-300:]}")
+        return 0
+
+    for sym, step, stub, art_ in (
+            ("SCOPE", 1, True, art), ("ANCHORZERO", 2, True, art),
+            ("SCOPE--fact", 2, True, art), ("OUTLINE", 3, True, art),
+            ("CODE_EXCELLENCE", 6, True, freeze_art),
+            ("TESTCLAIM", 10, True, art), ("CH6", 12, True, art)):
+        if _pot_symbol(sym, step, stub=stub, artifact=art_):
+            return 1
+    for sym in ("CITATION", "FINALVIEW"):
+        if _pot_symbol(sym, 14, stub=False, report_dir=reports):
+            return 1
+
+    # plan_integrity_errors / me_integrity_errors 的 potency。
+    old = _wire_apply({"plan_integrity_errors":
+                       _wire_inject_wrap("plan_integrity_errors")})
+    try:
+        rc = cmd_dispatch_result(_ns(db=str(db), plan=str(plan_path), role="editor",
+                                     report=str(wire_report), task_id="wire",
+                                     transcript="", tokens_in="1", tokens_out="1"))
+    finally:
+        _wire_restore(old)
+    if rc == 0:
+        return _fail("plan_integrity_errors 注入错误后 dispatch-result 仍成功")
+    old = _wire_apply({"me_integrity_errors":
+                       _wire_inject_wrap("me_integrity_errors"),
+                       "_me_verdicts": lambda *_a, **_kw: ["PROCEED"]})
+    try:
+        rc = cmd_ratify(_ns(db=str(db), doc="wire-ratify", stage="tmp",
+                            unit="ch12", delegated=True, author_evidence="",
+                            author_sign="", note="", reason="",
+                            override_block=False))
+    finally:
+        _wire_restore(old)
+    if rc == 0:
+        return _fail("me_integrity_errors 注入错误后 ratify 仍成功")
+
+    print(f"WIRING OK: {len(WIRE_GATES)} gates, {len(WIRE_GATE_SYMBOLS)} symbols "
+          f"（liveness + potency）")
+    return 0
+
+
 def self_test() -> int:
     global _AUTH_SELFTEST, _SELFTEST, _SESSION_DB_OVERRIDE, _RECEIPT_DB_OVERRIDE
     _AUTH_SELFTEST = True
@@ -5157,15 +5651,8 @@ def self_test() -> int:
             print(f"SELF-TEST FAIL: 代签队列未累积同 unit 两步：{heads}")
             return 1
     # ---- w4-code-review：step5 三对抗派发 + step6 沿用/重派 ----
-        # 接线断言（变异自测）：这两道门必须真的挂在 cmd_complete 路径上——
-        # 只测函数本身等于「装置造了没接上」（本轮实测：删掉调用，自测仍绿）。
-        _src = Path(__file__).read_text(encoding="utf-8")
-        import re as _re
-        for _pat in (r"_loop_errs\s*=\s*step_recheck_errors\s*\(",
-                     r"_loop_errs\s*\+=\s*stale_role_reports\s*\("):
-            if not _re.search(_pat, _src):
-                print(f"SELF-TEST FAIL: complete 未接该门：{_pat}")
-                return 1
+        # 接线断言已升级为行为级（me-decision-001）：见 _wiring_selftest。
+        # 旧的「源码片段存在」正则只挡字面删除，挡不住 re-nesting（M2 实证），已删除。
 
         # GPT 第 2 条：修改被审对象后，旧 PASS 失效（所有必需角色须重审）。
         _sdoc = "tmp/fixture-stale"
@@ -5618,6 +6105,10 @@ def self_test() -> int:
         if "finding=1" not in cbuf.getvalue() or "派发=1" not in cbuf.getvalue() \
                 or "me=1" not in cbuf.getvalue():
             print("SELF-TEST FAIL: blocker 分类计数错误", cbuf.getvalue())
+            return 1
+        # me-decision-001：声明表驱动的接线 liveness + potency。
+        # 必须放在临时目录仍有效时执行（夹具要写 db/runs/产物）。
+        if _wiring_selftest(db, root, runs) != 0:
             return 1
     print("SELF-TEST OK workflow-run")
     return 0
