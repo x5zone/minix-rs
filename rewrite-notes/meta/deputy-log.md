@@ -828,3 +828,54 @@
 不是作者亲笔。同批代裁关闭遗留 P2 finding `D02-PROSE-VMO-CLIPPY`。
 证据：`RATCHET BASELINE .../02-higher-half-kernel__db.json files=2`；
 `cargo test -p kernel-image` / `cargo clippy -p kernel-image` 均 rc=0。
+
+---
+
+## CASE WIRE-01 — BLOCK（2026-11-29，作者授权代裁，provisional）
+
+- **判决**：A（推广接线断言），但**机制必须更换**：从「源码片段存在」改为
+  行为级 liveness（自测必须真的进入门函数体）+ potency（门返回错误则 complete 必须失败）。
+- **依据**：作者 2026-11-29「这个由 me-agent 代我决策吧……如果它说修，那就修」；
+  me.md:305（有具体缺陷且修法可回退 → BLOCK）、me.md:275（判别命令改前红改后绿）、
+  me.md:202（等价方案必须比较）；既有注释 `tools/workflow-run.py:5160-5161` 已把
+  「只测函数本身 = 装置没接上」定为作者标准。
+- **决定性证据**：把本轮新加的 `step_recheck_errors`/`stale_role_reports` 调用原文
+  一字不改、只把整块重新嵌回 `args.reports and not GATE_STUB_ATTR` 分支——即事故四的
+  原始形态——自测仍 `SELF-TEST OK`，且既有两条接线正则仍全部匹配。**本轮修复修不掉
+  它声称要修的 bug 形态。** 14 个调用点逐点变异，14/14 可静默摘除；`setprofile` 实测
+  `freeze_integrity_errors` 在自测中命中 0 次（死线，表格未列）。
+- **表格低估**：`cmd_complete` 内共 43 条非零 return / 18 个门区域；
+  `ledger_check`、`run_must_cmd_checks`、`check_required_evidence`、
+  `evidence_log_errors` 变异后自测亦全绿。
+- **反方最强论据**：四次事故都是新装置没接上，给 14 个久经使用的老门补测试是在为
+  不会复发的类别付钱。回应：B 的唯一替代是「立规则让新门自带断言」，而靠规则约束
+  没有检查器正是第五次复发；M2 已证明没有行为级检查器时连刚写的断言也拦不住。
+- **回退动作**：作者不认同范围 → 收缩到本判决枚举的否决点；仍不认同 → 保留两点并
+  接受 M2 型再犯，标 `author-veto` 开 P0；不删已写检查器，只调声明表。
+- **证据**：`tmp/me-decision/me-decision.md`、`tmp/me-decision/evidence/wiring-gate.sh`
+  （14 点变异矩阵，改前 exit=1）、`gate-liveness.py`、`matrix-console.txt`。
+- **追认状态**：代裁 provisional，待作者追认后转 `DECISIONS.md`。
+
+### 执行记录（2026-11-29，provisional）
+
+- **机制**：`WIRE_GATES` 17 道门（含 `replay_evidence`）+
+  `WIRE_GATE_SYMBOLS` 9 个命令门；self_test 分 phase 1–5 做行为级 liveness
+  （stub 形态 / report 分支 / step6 / dispatch-result / ratify），逐门 potency
+  注入；AST 扫描入口未分类调用与同名重复定义。
+- **判别命令**：`bash tmp/me-decision/evidence/wiring-gate.sh`
+  改前 0/14 红（14/14 可静默摘除）→ 修后 **14/14 红**
+  （`matrix-console-final.txt`）。`gate-liveness.py`：dead=[]
+  （`gate-liveness-postfix.log`）。`workflow-run.py --self-test`：
+  `WIRING OK: 17 gates, 9 symbols` + `SELF-TEST OK`（`final-self-test.log`）。
+- **M2 再验**：把 OUTLINE 的 `run_gate` 调用原文保留、整块重新嵌回
+  `args.reports and not GATE_STUB` 分支 → 自测 rc=1，
+  `SELF-TEST FAIL: phase1 没有执行到命令门 OUTLINE`；还原后绿。
+- **回归门**：`pattern-gate`、`check-command-boundary`、`check-review-rules`、
+  `generate-derived-skills --check`、`workflow-ledger --self-test` 及 19 项
+  tool self-test 全部 rc=0（`regression-gates.log`）。
+- **回归 review 追加发现**：`freeze_integrity_errors` 有两个同名定义，后一个旧版
+  （产物缺失返回空错误）静默覆盖 7769027cc 的 fail-closed 修复。已删除重复定义，
+  并在自测中钉住 `None`/缺失产物必须报错 + 模块级重复定义 AST 判红。
+- **规则同步**：`prompt/skill/workflow/SKILL.md` 增「新增/删除门必须同步声明表」；
+  三端派生已重生成并通过 `generate-derived-skills --check` / `check-review-rules.sh`。
+- **追认状态不变**：仍为代裁 provisional；本执行记录不构成作者追认。

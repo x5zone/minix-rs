@@ -2018,6 +2018,7 @@ $ gdb-multiarch os/target/riscv64gc-unknown-none-elf/release/test-higher-half-ri
 #           都应当是高半地址；x86_64/aarch64 测试载体内联形态下是垫片镜像里的低地址，riscv64 测试载体是高半 VMA 但等于 `nm` 值加 `delta`，见下一条汇总与 §4.4 的第三种形态）；
 #           $sp（x86_64 用 $rsp）落在该架构的 kern_virt_base 之上（x86_64 是 0xffff8000… 一段；aarch64 是 0xffff8000… 一段（`aarch64.ld` 的 `KERNEL_VIRT_BASE = 0xFFFF800000000000`；`0xffff7fffbfe00000` 是 L4 平移量，不是栈地址）；riscv64 是 0xffffffc0… 一段），即 §4.4 的"切栈已生效"。
 ```
+预期: LOAD
 
 五组命令的预期输出：
 
@@ -2041,6 +2042,7 @@ $ bash os/kernel-image/check-layout.sh all
 # 单个工件的段头：对照 p_vaddr / p_paddr / memsz（§6.2）
 $ readelf -lW os/target/x86_64-unknown-none/release/kernel
 ```
+预期: PASS
 
 第一条给出布局级结论，第二条给出单段读数；先静态、后动态，能避免把映射问题误判成链接问题。
 

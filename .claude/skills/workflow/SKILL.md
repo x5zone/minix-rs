@@ -67,14 +67,12 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   未批准 defer 拒绝冻结；`new_info_hit=yes/partial` 必须带可复核的
   `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，
   阻断下一步，只能 `--reopen --reason` 继续。
-- 第 5 步（代码撰写）与第 6 步（代码+测试收敛）是代码审查步：产物都是 `freeze-code`
-  生成的 `code-freeze.json`（本步必须有窗口内真实提交，reuse 已删除）。
-  第 5 步派发三对抗角色（`code-correctness`/`test-audit`/`design-subtraction`，brief
-  在 `prompt/briefs/`）；第 6 步派发 `design-review`（`MUST-ITEMS: 8/8`、
-  `DESIGN-VERDICT: SOUND`）+ 三对抗角色——aggregate_sha 与 step5 一致时可沿用
-  step5 报告（账本可见），收敛期改了代码则必须重派。三角色报告写
-  `CODE-ACTION: new` 与各自探针（`反例:`/`变异:`/`删法:`）；复用步以复用
-  模式审「复用代码凭什么适配本篇契约」。cargo test/clippy 只是 hygiene 门，
+- 第 5 步（代码撰写 + 审查收敛）是唯一代码步：产物是 `freeze-code` 生成的
+  `code-freeze.json`，本步必须有窗口内真实提交（reuse 已删除）。同一步派发
+  `design-review`（`MUST-ITEMS: 8/8`、`DESIGN-VERDICT: SOUND`）+ 三对抗角色
+  （`code-correctness`/`test-audit`/`design-subtraction`）。**step6 已合并入 step5，
+  不再单独开工；没有“沿用 step5 报告”的路径。** 三角色报告写 `CODE-ACTION: new`
+  与各自探针（`反例:`/`变异:`/`删法:`）；cargo test/clippy 只是 hygiene 门，
   不构成设计通过的证据。
 - 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
@@ -83,6 +81,14 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   追认队列）；作者亲签用 `ratify --author-evidence <session:<message-id>>`
   （账本记 `ratified-by-author` 事件；`session:` 须命中本地会话库真实用户消息且正文含本次操作摘要串，查无即拒 fail-closed）。
   两者都保留全部机械门，只改变「谁验收」。
+- **新增/删除门必须同步声明表。** `complete` / `dispatch-result` / `ratify` 里
+  以错误列表/returncode 直接决定命令失败的判据函数登记在
+  `tools/workflow-run.py` 的 `WIRE_GATES`；不以错误列表直接决定失败的辅助函数
+  列入 `WIRE_NON_GATES` 并注明理由（它们须已有命令级或函数级专项用例）。
+  `--self-test` 对每道门做行为级 liveness（命令入口真的走到调用点）与
+  potency（注入一条错误，命令必须失败）。入口新增未分类的模块函数直接判红。
+  「源码里还有这段文字」不算接线——只挡字面删除，挡不住把整块重新嵌回
+  `args.reports and not GATE_STUB` 分支（实测形态）。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
   `workflow-run author-read-eligibility --doc ... --stage ... --delegated`（只读自查）

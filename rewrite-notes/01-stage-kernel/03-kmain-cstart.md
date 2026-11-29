@@ -1496,7 +1496,7 @@ os/arch/src/riscv64/trap_stub.rs: 7
 
 这 9 个文件是与本篇直接相关的子集（按 `#[test]` 属性统计，不是按锚点去重）；arch crate 全量 `src/**/*.rs` 按 `#[test]` 属性口径是 376 个/52 文件，`cargo test -p minix-arch --lib -- --list` 实际列出 266 个可运行测试（默认形态 266/0），`cargo test -p minix-arch -- --list` 含 `os/arch/tests` 共 355 个；`os/arch/tests/*.rs` 严格口径 86 个/21 文件。静态属性数高于 `--list` 是因为部分测试被 `#[cfg]` 门住或属于门内 inventory，实际可运行数以 `--list` 为准。
 
-x86_64 的 16 个保护测试里与本篇直接相关的几类：TSS 布局（`tss64_size_is_104_bytes`、`tss64_offsets_correct`）、描述符位组合（`gdt_descriptors_have_correct_dpl`、`gdt_descriptors_are_flat_mode`、`tss_descriptor_is_64bit`）、描述符与结构体地址的一致性（`tss_descriptor_high_half_carries_base_above_4gib`、`init_creates_tss_descriptor_in_gdt`）、`sp0` 算术（`set_kernel_stack_updates_sp0`、`init_sets_tss_sp0_below_reserved_area`）。13 个 trap 测试 = 9 条门表测试（1 条 `init` 全占位 + 1 条保留向量 + 7 条 `install_idt_handlers` 后的 DPL/IST/类型）+ 2 条 `set_handler` + 2 条结构布局；`install_idt_handlers` 在生产路径上对 41 条门逐门断言 DPL/IST/类型，并核对 gate presence 与 stub 覆盖相等；`user_accessible` 的谓词与 DPL 另有 `test_user_accessible_gate_set` 与 `set_handler_sets_dpl_correctly` 两条直接断言。系统调用门（向量 33，0x21）由 `install_trap_stubs` 装 stub；IPC 门是向量 32（0x20）。不再单列门测试。12 个 trap_stub 测试里的覆盖检查改为先调 `install_idt_handlers` 再对 `STUB_VECTORS` 与 gate presence 核验。
+x86_64 的 16 个保护测试里与本篇直接相关的几类：TSS 布局（`tss64_size_is_104_bytes`、`tss64_offsets_correct`）、描述符位组合（`gdt_descriptors_have_correct_dpl`、`gdt_descriptors_are_flat_mode`、`tss_descriptor_is_64bit`）、描述符与结构体地址的一致性（`tss_descriptor_high_half_carries_base_above_4gib`、`init_creates_tss_descriptor_in_gdt`）、`sp0` 算术（`set_kernel_stack_updates_sp0`、`init_sets_tss_sp0_below_reserved_area`）。13 个 trap 测试 = 9 条门表测试（1 条 `init` 全占位 + 1 条保留向量 + 7 条 `install_idt_handlers` 后的 DPL/IST/类型）+ 2 条 `set_handler` + 2 条结构布局；`install_idt_handlers` 在生产路径上对 41 条门逐门断言 DPL/IST/类型，并核对 gate presence 与 stub 覆盖相等；`user_accessible` 的谓词与 DPL 另有 `test_user_accessible_gate_set` 与 `set_handler_sets_dpl_correctly` 两条直接断言。系统调用门（向量 32，0x20）由 `install_trap_stubs` 装 stub；IPC 门是向量 33（0x21）——C 真值见 [`interrupt.h`](minix3/minix/include/arch/i386/include/interrupt.h) 的 `KERN_CALL_VECTOR_ORIG`/`IPC_VECTOR_ORIG`，Rust 侧 [`install_sets_syscall_ipc_vectors`](os/arch/src/x86_64/trap_entry.rs:fn install_sets_syscall_ipc_vectors) 逐字复述同一映射。不再单列门测试。12 个 trap_stub 测试里的覆盖检查改为先调 `install_idt_handlers` 再对 `STUB_VECTORS` 与 gate presence 核验。
 
 四条启动顺序源码钉在 `os/kernel/tests/init_protection_order_pin.rs`：`store_protection → refresh_descriptors → load → program_entry_base`、`install_trap_stubs → trap.load`、`smp_init` 的 `set_kernel_stack → boot_ap`，以及 BSP 逻辑号只来自 `elected_bsp_hw_id`（`bsp_identity_has_one_source`）。宿主不能执行 `lgdt`/`ltr`/`lidt`，源码序是这里诚实的仪器；顺序反排即红。
 
@@ -1582,7 +1582,9 @@ $ grep -n 'pub fn init_protection' os/kernel/src/lib.rs
 $ grep -n 'fn load_with_tss' os/arch/src/x86_64/protection.rs
 # QEMU 异常追踪：故障向量与地址（§6.1）
 $ qemu-system-x86_64 ... -d int,cpu_reset -D /tmp/qemu_int.log
+# 预期：前两条打印 pub fn init_protection 与 fn load_with_tss 的文件:行；第三条日志含 INT 行可读出故障向量
 ```
+预期：两条 `grep` 打印 `init_protection`/`load_with_tss` 的文件:行；QEMU 日志含可读出故障向量的 INT 行。
 
 前两条给出代码落点，第三条给出异常现场；先静态、后动态，避免把装载次序问题误判成描述符位问题。
 
@@ -1666,6 +1668,7 @@ $ gdb os/target/x86_64-unknown-none/release/kernel
 #           IDT 基址变为 IDT 数组地址。不要用单条 `next` 代替 `finish`——IDT 装载隔着一串调用，
 #           且 release 构建下步进粒度受内联影响。
 ```
+预期：前两组 `grep` 打印门表常量与九个文件的测试数；第三组两条 monitor 输出给出 GDT/IDT 基址与限长，IDT 基址等于数组地址。
 
 ---
 

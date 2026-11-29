@@ -47,8 +47,8 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 | 2 | C 源码事实（fact） | `meta/fact/<stage>/<doc>.md` |
 | 3 | Ch1&&Ch2 大纲 | `meta/outline/<stage>/<doc>-ch12.md` |
 | 4 | Ch1&&Ch2 正文 | 正式文档 Ch1–Ch2 |
-| 5 | Rust 代码撰写 | `os/` + `code-freeze.json`（step5 冻结）+ 三对抗报告 |
-| 6 | Rust 代码+测试收敛 | `code-freeze.json` + design-review + 三对抗复核 |
+| 5 | Rust 代码撰写 + 审查收敛 | `os/` + `code-freeze.json` + design-review + 三对抗 |
+| 6 | （已合并入 step5，不再单独开工） | — |
 | 7 | Ch3&&Ch4 大纲 | `meta/outline/<stage>/<doc>-ch34.md` |
 | 8 | Ch3&&Ch4 正文 | 正式文档 Ch3–Ch4 |
 | 9 | Ch5 大纲 | `meta/outline/<stage>/<doc>-ch5.md` |

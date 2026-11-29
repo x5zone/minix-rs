@@ -50,7 +50,8 @@ DOCCITE = ROOT / "tools" / "doc-citation-check.py"
 
 STEP_NAMES = {
     1: "划定知识范围", 2: "C 源码事实（fact）", 3: "Ch1&&Ch2 大纲", 4: "Ch1&&Ch2 正文",
-    5: "Rust 代码撰写", 6: "Rust 代码+测试收敛", 7: "Ch3&&Ch4 大纲", 8: "Ch3&&Ch4 正文",
+    5: "Rust 代码撰写 + 审查收敛", 6: "（已合并入 step5，不再单独开工）",
+    7: "Ch3&&Ch4 大纲", 8: "Ch3&&Ch4 正文",
     9: "Ch5 大纲", 10: "Ch5 正文", 11: "Ch6 大纲", 12: "Ch6 正文", 13: "Ch7 参见",
     14: "全篇 review",
 }
@@ -70,8 +71,8 @@ OUTLINE_STEPS = {3, 7, 9, 11}
 # step 4/8/10/12/13 只审对应章；14 才审全文。
 STEP_CHAPTERS = {4: (1, 2), 8: (3, 4), 10: (5,), 12: (6,), 13: (7,)}
 SLICE_TOOL = ROOT / "tools/extract-chapter-slice.py"
-REPORT_STEPS = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}
-CODE_STEPS = {5, 6}
+REPORT_STEPS = {3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14}
+CODE_STEPS = {5, 6}   # 6 仅保留旧报告格式兼容；start/complete 已拒绝 step6
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
 ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
 # w4-code-review：代码步三对抗角色（正确性/测试有效性/减法教学）。
@@ -80,9 +81,10 @@ ROLE_CODE = ("code-correctness", "test-audit", "design-subtraction")
 # 亮红 first-class 角色全集（UNSOUND+HARD≥1 是合法格式，complete 层阻断）：
 # 三对抗 + mapping-auditor。新亮红角色必须进本集，否则落通用分支
 # 「缺 HARD-REJECTIONS: 0」——合法红灯不可表达（v2 交叉评审 D-P0 实测）。
-ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {"mapping-auditor"}
+ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {"mapping-auditor", "ch5-test-claims"}
 EXTRA_TASKS = {5: ("code-excellence", "test-audit"), 6: ("code-excellence", "test-audit")}
-BRIEFS_FOR_STEP = {5: ROLE_CODE, 6: ("design-review",) + ROLE_CODE,
+BRIEFS_FOR_STEP = {5: ("design-review",) + ROLE_CODE,
+                   6: ("design-review",) + ROLE_CODE,
                    13: ("mapping-auditor",), 14: ("seam-review",)}
 CODE_EXCELLENCE = ROOT / "tools" / "code-excellence-check.py"
 MUST_ITEMS = ROOT / "prompt" / "review-rules" / "must-items.tsv"
@@ -121,7 +123,7 @@ WIRE_GATES = (
     "code_step_evidence", "ledger_check", "check_reports",
     "report_binding_errors", "receipt_errors", "step_recheck_errors",
     "stale_role_reports", "run_gate", "replay_evidence", "plan_integrity_errors",
-    "me_integrity_errors",
+    "report_finding_errors", "me_integrity_errors",
 )
 # run_gate 的命令门：cmd_complete 里以 str(常量) 出现；SCOPE 带 --fact 单列。
 WIRE_GATE_SYMBOLS = (
@@ -139,6 +141,7 @@ WIRE_NON_GATES = frozenset({
     "_v4_event",                 # 事件记账
     "_write_delegated_queue",    # 追认队列写入
     "artifact_symbol",           # 产物锚点解析（path_symbol 代理已有专项）
+    "finding_resolved",          # finding 状态谓词（closed/author-deferred）
     "author_evidence_ok",        # 作者凭证校验（A4 专项）
     "ce_evidence_commands",      # CE 命令解析（replay 前的纯解析）
     "checklist_path",            # 路径拼接
@@ -159,6 +162,7 @@ WIRE_NON_GATES = frozenset({
     "runtime_session_record",    # 运行时会话读取（receipt 专项）
     "safe_int",                  # 整型解析
     "sha_file",                  # 文件哈希
+    "step_artifact_path",        # 本步约定产物路径
     "table_rows",                # 表格读取
 })
 
@@ -214,9 +218,10 @@ def roles_for_step(step: int) -> tuple[str, ...]:
     if step in OUTLINE_STEPS:
         return ROLE_OUTLINE
     if step == 5:
-        return ROLE_CODE
+        # step5 合并原 step6：代码撰写 + design-review + 三对抗同一闭环。
+        return ("design-review",) + ROLE_CODE
     if step == 6:
-        # design-review 判 CE-01..08 合规；三对抗角色找错（互斥轴，不合并）。
+        # 兼容旧报告/自测；step6 不再独立开工。
         return ("design-review",) + ROLE_CODE
     if step == 10:
         return ROLE6 + ("ch5-test-claims",)
@@ -494,8 +499,7 @@ def receipt_errors(db: Path, doc_id: str, step: int,
     """裁决 ②A：语义步 complete 只认 verified receipt——每个审查角色与 me 的
     登记事件必须绑定运行时记录，且 complete 时**回验**（重查运行时库），
     不信任 CSV 字符串（v2 交叉评审 P0：手写 CSV 行即可满足旧判据）。
-    step6 三对抗可沿用 step5 的 verified receipt（carried 通道：
-    carried_code_report 成立 ⇒ 审过的代码未变 ⇒ step5 的真实派发即本步证据）。"""
+    报告沿用已删除：step6 每个角色都必须在本步重新派发并取得 verified receipt。"""
     errs: list[str] = []
     events = table_rows(db, "review_event")
     for role in list(roles_for_step(step)) + ["me-agent"]:
@@ -503,17 +507,8 @@ def receipt_errors(db: Path, doc_id: str, step: int,
                if e.get("review_type") == "dispatch-result"
                and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
                and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-        satisfied = any(_receipt_event_verified(e)[0] for e in evs)
-        carried = (step == 6 and role in ROLE_CODE
-                   and carried_code_report(db, doc_id, role, artifact) is not None)
-        if not satisfied and carried:
-            evs5 = [e for e in events
-                    if e.get("review_type") == "dispatch-result"
-                    and e.get("doc_id") == doc_id and str(e.get("seq")) == "5"
-                    and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-            satisfied = any(_receipt_event_verified(e)[0] for e in evs5)
-        if not satisfied:
-            if not evs and not carried:
+        if not any(_receipt_event_verified(e)[0] for e in evs):
+            if not evs:
                 errs.append(f"{role} 缺 dispatch-result 事件")
             else:
                 errs.append(f"{role} 缺 verified receipt（登记时须 --session-id 绑定"
@@ -671,7 +666,7 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
         # 自报数字必须与棘轮实测的 test_fns 增量一致，不接受任意文本。
         cmd = [sys.executable, str(ROOT / "tools" / "code-quality-ratchet.py"),
                "--delta", "--doc-id", doc_id, "--db", str(db), "--json"]
-        if step == 6 and artifact is not None:
+        if step in (5, 6) and artifact is not None:
             cmd += ["--source", "freeze", "--freeze", str(artifact)]
         res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         if res.returncode != 0:
@@ -688,7 +683,7 @@ def proxy_ok(proxy: str, blob: str, db: Path, doc_id: str, step: int,
                 for p in (evidence_paths or [])):
             return False
         # 报告必须绑定到本步冻结产物：step 6 用 brief 规定的 CODE-SHA256（= aggregate_sha）。
-        if step == 6 and artifact is not None and artifact.is_file():
+        if step in (5, 6) and artifact is not None and artifact.is_file():
             try:
                 agg = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
             except Exception:
@@ -715,6 +710,21 @@ def ledger_counts(db: Path, doc_id: str, step: int) -> tuple[int, int, int]:
              if r.get("doc_id") == doc_id and safe_int(r.get("step")) == step)
     nd = sum(1 for r in table_rows(db, "decision") if doc_id in str(r.get("scope", "")))
     return nf, nr, nd
+
+
+def finding_resolved(f: dict) -> bool:
+    """简化状态机唯一出口：closed（已修）或 author-deferred（作者亲签豁免）。
+
+    旧账的 rejected/historical/deferred-approved 一律不算解决；delegated 前缀的
+    author-deferred 也不算——只有当前作者亲签的豁免才有资格放行。
+    """
+    st = str(f.get("status", "") or "")
+    ev = str(f.get("evidence", "") or "")
+    if st == "closed":
+        return True
+    if st == "author-deferred" and not ev.startswith("[delegated-by-me-agent]"):
+        return True
+    return False
 
 
 def q(path: Path | str) -> str:
@@ -854,6 +864,22 @@ def checklist_path(args, doc_id: str, step: int) -> Path:
     return run_dir(args, doc_id, step) / "checklist.md"
 
 
+def step_artifact_path(doc_id: str, step: int) -> Path | None:
+    """本步约定产物路径。step5/6 是 freeze-code 产物，返回 None（由 C1 管）。"""
+    if step == 1:
+        return ROOT / "rewrite-notes" / "meta" / "scope" / f"{doc_id}.md"
+    if step == 2:
+        return ROOT / "rewrite-notes" / "meta" / "fact" / f"{doc_id}.md"
+    suffix = {3: "ch12", 7: "ch34", 9: "ch5", 11: "ch6"}.get(step)
+    if suffix:
+        stage, base = doc_id.split("/", 1)
+        return (ROOT / "rewrite-notes" / "meta" / "outline" / stage /
+                f"{base}-{suffix}.md")
+    if step in (5, 6):
+        return None
+    return ROOT / "rewrite-notes" / f"{doc_id}.md"
+
+
 def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
                  report_path: str = "", report_sha: str = "", doc_sha: str = "") -> None:
     ts = now()
@@ -869,7 +895,8 @@ def review_event(db: Path, doc_id: str, step: int, kind: str, status: str,
 
 _UNSAFE_EVIDENCE = re.compile(
     r"(python3?\s+-c\b|bash\s+-c\b|;\s*true\b|\|\|\s*true\b|&&\s*true\b|"
-    r"`|\$\(|\$\?|;\s*exit\s+0\b|(?:^|\s):(?:\s|$))")
+    r"`|\$\(|\$\?|;\s*exit\s+0\b|(?:^|\s):(?:\s|$)|"
+    r"(?:^|\s)(?:--help|-h|--version|--dry-run)(?:\s|$))")
 
 
 def unsafe_evidence_command(cmd: str) -> bool:
@@ -1000,8 +1027,8 @@ def replay_evidence(evidences: list[str], cwd: Path, timeout: int = 120,
     if not cmds:
         return ["--replay 要求至少一条以 python3/bash/cargo/rg/git/./ 开头的证据命令"]
     for c in cmds:
-        if "#" in c or "--self-test" in c:
-            errs.append(f"证据命令含注释或 --self-test，拒绝重放：{c[:80]}")
+        if "#" in c or "--self-test" in c or unsafe_evidence_command(c):
+            errs.append(f"证据命令含注释/--self-test/空转参数/惰性构造，拒绝重放：{c[:80]}")
             continue
         if stub:
             continue
@@ -1041,9 +1068,11 @@ def check_required_evidence(step: int, evidences: list[str],
                             artifact: Path | None = None) -> list[str]:
     """checklist 证据必须覆盖本步 Gate 命令，且命令指向当前产物。"""
     errs: list[str] = []
-    bad = [e for e in evidences if "#" in e or "--self-test" in e]
+    bad = [e for e in evidences
+           if "#" in e or "--self-test" in e or unsafe_evidence_command(e)]
     if bad:
-        errs.append("证据命令不得含 `#` 注释或 `--self-test`：" + "；".join(bad[:3]))
+        errs.append("证据命令不得含 `#` 注释、`--self-test`、`--help/--version/"
+                    "--dry-run` 空转参数或惰性构造：" + "；".join(bad[:3]))
     toks: list[list[str]] = []
     for e in evidences:
         try:
@@ -1194,63 +1223,6 @@ def _report_file_fresh(e: dict) -> bool:
     return p.is_file() and sha_file(p) == str(e.get("unit_sha", ""))
 
 
-def carried_code_report(db: Path, doc_id: str, role: str,
-                        artifact: Path | None) -> Path | None:
-    """step6 的三对抗角色可沿用 step5 的同 sha 报告（aggregate_sha 相等 ⇒ 代码未变）。
-
-    「沿用」的全部判据（任一不满足即不成立，返回 None）：
-      · 当前冻结产物存在且带 aggregate_sha；
-      · step5 存在该角色 completed-pass 的派发，绑定报告文件仍在且 sha 未变；
-      · step5 的 dispatch-plan 指向的冻结产物 aggregate_sha == 当前 aggregate_sha；
-      · step6 尚无该角色的 completed-pass 派发（已真派发就不存在「沿用」）。
-    绑定轴是 aggregate_sha 而不是冻结文件 sha：声明字段变化会改文件 sha，
-    但代码未变时 aggregate 不变——沿用语义钉在「审过的代码」上。
-    """
-    if artifact is None or not artifact.is_file() or db is None:
-        return None
-    try:
-        agg = str(json.loads(artifact.read_text(encoding="utf-8")).get("aggregate_sha", ""))
-    except Exception:
-        return None
-    if not agg:
-        return None
-    events = table_rows(db, "review_event")
-    if any(e.get("review_type") == "dispatch-result" and str(e.get("seq")) == "6"
-           and e.get("reviewer") == role and e.get("status") == "completed-pass"
-           for e in events):
-        return None
-    plans5 = [e for e in events if e.get("review_type") == "dispatch-plan"
-              and e.get("reviewer") != "me-agent" and e.get("doc_id") == doc_id
-              and str(e.get("seq")) == "5"]
-    if not plans5:
-        return None
-    plan5_path = Path(plans5[-1].get("report_path", ""))
-    if not plan5_path.is_file():
-        return None
-    # P0-2（loop-C）：plan 事件在登记时记下的 artifact sha 必须与当前文件一致——
-    # 原地重 freeze 会覆盖 plan 文件里的 aggregate（agg5==agg6 洗白），但事件里的
-    # doc_sha 是登记时的真值，与当前文件 sha 比对即穿帮。
-    if str(plans5[-1].get("doc_sha", "") or "") != sha_file(artifact):
-        return None
-    try:
-        plan5 = json.loads(plan5_path.read_text(encoding="utf-8"))
-        art5 = Path(str(plan5.get("artifact", "")))
-        agg5 = str(json.loads(art5.read_text(encoding="utf-8")).get("aggregate_sha", "")) \
-            if art5.is_file() else ""
-    except Exception:
-        return None
-    if not agg5 or agg5 != agg:
-        return None
-    plan5_sha = str(plans5[-1].get("unit_ids", "") or "")
-    for e in events:
-        if (e.get("review_type") == "dispatch-result" and str(e.get("seq")) == "5"
-                and e.get("reviewer") == role and e.get("status") == "completed-pass"
-                and str(e.get("unit_ids", "") or "") == plan5_sha
-                and _report_file_fresh(e)):
-            return Path(str(e.get("report_path", "")))
-    return None
-
-
 def check_reports(step: int, reports: Path, artifact: Path | None = None,
                   db: Path | None = None, doc_id: str = "",
                   require_dispatch: bool = False) -> list[str]:
@@ -1306,10 +1278,6 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             allowed = None
     for role in roles:
         p = reports / f"{role}.md"
-        if step == 6 and role in ROLE_CODE and not p.is_file():
-            # w4-code-review：三对抗角色沿用 step5 同 sha 报告（aggregate 未变 ⇒ 代码未变）。
-            if carried_code_report(db, doc_id, role, artifact) is not None:
-                continue
         if not p.is_file():
             errs.append(f"缺报告：{role}.md")
             continue
@@ -1319,7 +1287,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                 "DISPATCH-ID", "PROMPT-SHA"]
         if step == 14:
             uniq.append("SCOPE")
-        if step == 6:
+        if step in (5, 6):
             uniq += ["DESIGN-VERDICT", "MUST-ITEMS"]
         if step in CODE_STEPS:
             uniq += ["CODE-ACTION"]
@@ -1359,8 +1327,10 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             if _ce_found != 8:
                 errs.append(f"design-review.md CE 实体行只有 {_ce_found}/8"
                             "（MUST-ITEMS 8/8 不得自报）")
-        elif role == "mapping-auditor":
+        elif role in ("mapping-auditor", "ch5-test-claims"):
             # 裁决 ④：映射对账员亮红（v2 D-P0：不在亮红集时 UNSOUND 落通用分支被拒）。
+            # 2026-11-29：ch5-test-claims 是「失效主张」角色，必须能亮红；
+            # 否则 D04 step10 三条测试有效性缺陷只能写成 HARD=0/READABLE。
             if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
                 errs.append(f"{role}.md VERDICT 不是 SOUND|UNSOUND")
             if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
@@ -1426,7 +1396,7 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
         for item, rx in must_report_checks(f"step{step}:{role}"):
             if not re.search(rx, text):
                 errs.append(f"{role}.md 缺 {item} 行")
-        if step == 6 and role == "design-review":
+        if step in (5, 6) and role == "design-review":
             matches = list(CE_LINE_RE.finditer(text))
             found = {m.group(1): (m.group(2), m.group(3)) for m in matches}
             if len(matches) != len(found):
@@ -1562,6 +1532,10 @@ def cmd_start(args) -> int:
     db = Path(args.db)
     stage, doc, doc_id = doc_identity(args, db)
     step = args.step
+    if step == 6:
+        print("⛔ step6 已合并入 step5（代码撰写+审查收敛）；请跑 step5，"
+              "step6 不再单独开工", file=sys.stderr)
+        return 2
     rows = table_rows(db, "doc_step")
     cur = row_for(rows, doc_id, step)
     if cur and cur.get("status") in (*DONE_STATUSES, "provisional-frozen", "stopped") \
@@ -1580,11 +1554,12 @@ def cmd_start(args) -> int:
         if not doc.startswith("00"):
             print("⛔ --d00 只用于 00- 概览篇", file=sys.stderr)
             return 2
-    # R-4：14 步线性顺序；step N 的 N-1 必须已冻结
+    # R-4：线性顺序；step6 已合并入 step5，step7 的前置是 step5。
     if step > 1:
-        prev = row_for(rows, doc_id, step - 1)
+        prev_step = 5 if step == 7 else step - 1
+        prev = row_for(rows, doc_id, prev_step)
         if not prev or prev.get("status") not in DONE_STATUSES:
-            print(f"⛔ 上一步未冻结：step {step - 1}（{doc_id}）；14 步不允许跳步",
+            print(f"⛔ 上一步未冻结：step {prev_step}（{doc_id}）；不允许跳步",
                   file=sys.stderr)
             return 2
     # R-4：只有「更早的篇」未完成才挡住当前篇。
@@ -1595,12 +1570,16 @@ def cmd_start(args) -> int:
         earlier = {r["doc_id"] for r in rows if r.get("doc_id") < doc_id}
         for od in sorted(earlier):
             frozen = {safe_int(r["step"]) for r in rows
-                      if r.get("doc_id") == od and r.get("status") in DONE_STATUSES}
+                      if r.get("doc_id") == od
+                      and (r.get("status") in DONE_STATUSES
+                           or (str(r.get("step")) == "6"
+                               and r.get("status") == "merged"))}
             if len(frozen) < 14:
                 print(f"⛔ 前序篇未完成：{od}（frozen {len(frozen)}/14）；"
                       f"一篇未完成不开下一篇", file=sys.stderr)
                 return 2
-    for up in sorted(upstream_steps(db, doc_id, step)):
+    for up in sorted({5 if u == 6 else u
+                      for u in upstream_steps(db, doc_id, step)}):
         r = row_for(rows, doc_id, up)
         if not r or r.get("status") not in DONE_STATUSES:
             print(f"⛔ 上游未冻结：step {up}（{doc_id}）", file=sys.stderr)
@@ -1666,6 +1645,10 @@ def cmd_start(args) -> int:
     round_no = safe_int(cur.get("round") if cur else 0) + 1 if (cur or args.reopen) else 1
     unit = STEP_TO_UNIT.get(step, "")
     bf, br, bd = ledger_counts(db, doc_id, step)
+    # 本步开始时产物的 sha。hit=yes/partial 必须证明产物相对此刻发生变化；
+    # step5/6 由 C1 提交窗口管。
+    start_art = step_artifact_path(doc_id, step)
+    start_sha = sha_file(start_art) if start_art and start_art.is_file() else ""
     fields = {
         "unit": unit, "status": "in-progress", "frozen_at": "", "sha": "",
         "artifact_path": "", "assertion_set_sha": "",
@@ -1673,7 +1656,8 @@ def cmd_start(args) -> int:
         "new_info_proxy": ";".join(proxies), "new_info_hit": "",
         "round": str(round_no),
         "notes": (f"started {now()}; baseline_findings={bf}; "
-                  f"baseline_refs={br}; baseline_decisions={bd}"
+                  f"baseline_refs={br}; baseline_decisions={bd}; "
+                  f"start_sha={start_sha}"
                   + (f"; reopen: {args.reason}" if args.reopen else "")),
     }
     if cur:
@@ -1736,6 +1720,10 @@ def cmd_complete(args) -> int:
     db = Path(args.db)
     _, _, doc_id = doc_identity(args, db)
     step = args.step
+    if step == 6:
+        print("⛔ step6 已合并入 step5（代码撰写+审查收敛）；step6 不再单独完成",
+              file=sys.stderr)
+        return 2
     # 语义步必须带派发出处证据（无旁路：F1 见 fix-regression-r1 §A1）。
     require_dispatch = bool(step in REPORT_STEPS)
     rows = table_rows(db, "doc_step")
@@ -1783,6 +1771,13 @@ def cmd_complete(args) -> int:
         print(f"⛔ step {step} 的 --artifact 必须是 freeze-code 生成的 code-freeze.json",
               file=sys.stderr)
         return 1
+    if (not _SELFTEST and step not in CODE_STEPS
+            and db.resolve() == DEFAULT_DB.resolve()):
+        want = step_artifact_path(doc_id, step)
+        if want is None or artifact.resolve() != want.resolve():
+            print(f"⛔ 本步 --artifact 必须是约定产物 {want}（实际 {artifact}）；"
+                  "不得用其它文件冒充本步产物", file=sys.stderr)
+            return 1
     # C11（轨迹 03-kmain-cstart §五 step4）：must-items 的 D-SL12 用
     # `bash tools/doc-style-lint.sh --diff-file {artifact}` 审整篇，但 step4 只
     # 验收 Ch1/Ch2（四门都跑章切片）。Ch3 之后的 P2 文风词不该挡住本章收敛。
@@ -1851,8 +1846,8 @@ def cmd_complete(args) -> int:
             print(rres.stdout.strip())
             print(rres.stderr.strip(), file=sys.stderr)
             errs.append("code-quality-ratchet 未过（Step 5/6 正向质量棘轮）")
-    # Step 6：未完成归零接出版门；文件集同样来自冻结清单，不扫全仓。
-    if step == 6 and artifact is not None:
+    # 代码步（step5 已合并原 step6）：未完成归零接出版门。
+    if step in (5, 6) and artifact is not None:
         try:
             cfiles = [str(f.get("path", ""))
                       for f in json.loads(artifact.read_text(encoding="utf-8")).get("files", [])]
@@ -1877,15 +1872,9 @@ def cmd_complete(args) -> int:
         # 空 step 不是合法豁免：只有显式 "post-14" 才豁免（脏数据必须被看见）。
         applies = (f.get("doc_id") == doc_id and fs != "post-14"
                    and safe_int(fs) <= step)
-        if (applies and f.get("status") == "deferred-unapproved"):
-            print(f"⛔ 未批准延期：{f.get('finding_id')}；不得冻结", file=sys.stderr)
-            return 1
-        if (applies and f.get("status") == "open" and f.get("severity") == "P0"):
-            print(f"⛔ 仍有 open P0：{f.get('finding_id')}；不得冻结", file=sys.stderr)
-            return 1
-        if (applies and f.get("status") == "open"):
-            print(f"⛔ 仍有 open finding（全严重级，含 P1/P2）：{f.get('finding_id')}；"
-                  "不得冻结（代码 todo 不许挂账）", file=sys.stderr)
+        if applies and not finding_resolved(f):
+            print(f"⛔ finding 未解决（{f.get('status')}）：{f.get('finding_id')}；"
+                  "只能修复后 closed，或作者亲签 author-deferred", file=sys.stderr)
             return 1
     if args.new_info_hit == "yes" and not str(cur.get("new_info_proxy", "")).strip():
         print("⛔ new_info_hit=yes 必须事前登记至少一条 new_info_proxy", file=sys.stderr)
@@ -1938,6 +1927,23 @@ def cmd_complete(args) -> int:
     if args.new_info_hit == "no":
         print("STOP: new_info_hit=no（本轮零新增有效结论；冻结后不再跑下一轮）",
               file=sys.stderr)
+    if args.new_info_hit in ("yes", "partial") and step not in (5, 6):
+        # 简化状态机：hit=yes/partial 必须证明产物相对本步开始真的变了。
+        # 旧账没有 start_sha → fail closed（重开本步）；sha 相同 → 没干活。
+        m0 = re.search(r"start_sha=([0-9a-f]*)", str(cur.get("notes", "")))
+        start_sha = m0.group(1) if m0 else None
+        now_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
+        if start_sha is None:
+            print("⛔ 本步缺 start_sha（旧账或未按 start 记录）：无法证明产物相对"
+                  "本步开始发生变化；请 --reopen 重开本步再跑", file=sys.stderr)
+            return 1
+        if not now_sha:
+            print("⛔ 本步产物不存在或为空：hit=yes/partial 不成立", file=sys.stderr)
+            return 1
+        if now_sha == start_sha:
+            print("⛔ 本步产物 sha 与开始时完全相同：没有产生任何文档/产物修改；"
+                  "hit=yes/partial 不成立（改完再来，或 hit=no 停止）", file=sys.stderr)
+            return 1
     if ledger_check(db) != 0:
         print("⛔ 账本 check 未过，拒绝冻结", file=sys.stderr)
         return 1
@@ -1955,7 +1961,7 @@ def cmd_complete(args) -> int:
             if run_gate(args, [sys.executable, str(CH6), str(artifact), "--strict"]) != 0:
                 print("⛔ ch6-repro-check --strict 未过", file=sys.stderr)
                 return 1
-        if step == 6:
+        if step in (5, 6):
             if run_gate(args, [sys.executable, str(CODE_EXCELLENCE), "--freeze", str(artifact),
                                "--strict"]) != 0:
                 print("⛔ code-excellence-check --strict 未过（CE-01/03/04/07）",
@@ -2090,7 +2096,7 @@ def cmd_complete(args) -> int:
             for e in rerrs:
                 print(f"[FAIL] {e}", file=sys.stderr)
             return 1
-        if step == 6:
+        if step in (5, 6):
             dr = Path(args.reports) / "design-review.md"
             if dr.is_file():
                 cmds = ce_evidence_commands(
@@ -2149,6 +2155,23 @@ def cmd_complete(args) -> int:
         sets["frozen_at"] = ""   # stopped 不写冻结时间（与 process.md 一致）
     if ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)}, sets) != 0:
         return 1
+    if step == 5:
+        # step6 已合并入 step5：只留一行 merged 标记，供状态/作者终态门识别。
+        _st, _d = (doc_id.split("/", 1) + [""])[:2]
+        _m6 = row_for(table_rows(db, "doc_step"), doc_id, 6)
+        _m6vals = {"doc_id": doc_id, "stage": _st, "doc": _d, "step": "6",
+                   "unit": "code", "status": "merged", "frozen_at": "",
+                   "sha": sha, "artifact_path": str(artifact) if artifact else "",
+                   "assertion_set_sha": asha, "expected_new_info": "",
+                   "new_info_proxy": "", "new_info_hit": "",
+                   "round": cur.get("round", "") if cur else "",
+                   "notes": f"merged into step5 {stamp}"}
+        if _m6:
+            ledger_update(db, "doc_step", {"doc_id": doc_id, "step": "6"},
+                          {k: v for k, v in _m6vals.items()
+                           if k not in ("doc_id", "step")})
+        else:
+            ledger_append(db, "doc_step", _m6vals)
     review_event(db, doc_id, step, "complete", final_status,
                  str(cp), sha_file(cp), sha)
     if final_status == "provisional-frozen" and not _SELFTEST:
@@ -2603,42 +2626,59 @@ def cmd_finding(args) -> int:
             print(f"⛔ {e}", file=sys.stderr)
         return 2
     existing = [r for r in table_rows(db, "finding") if r.get("finding_id") == args.id]
-    # F1-C：普通执行者只能新增 open finding；关闭/降级/历史化必须作者亲签证据。
-    privileged = (not existing and args.status != "open") or (
-        existing and (args.status in ("closed", "historical", "deferred-approved", "deferred")
-                      or (existing[0].get("severity") in ("P0", "P1")
-                          and args.severity not in ("P0", "P1"))))
-    delegated_close = bool(getattr(args, "delegated", False))
-    if privileged:
-        # w4-ev3：关闭/降级须「署名 + 证据」两个半边——F1-C 已有署名，这里补证据：
-        # ≥20 字符的复核依据（命令输出/锚点/实测），拒空话模板句。
-        ev_raw = str(args.evidence or "").strip()
+    status = str(args.status or "open")
+    if status not in ("open", "closed", "author-deferred"):
+        print("⛔ finding 状态只有 open / closed / author-deferred；"
+              "rejected/historical/deferred-*/delegated 已删除", file=sys.stderr)
+        return 2
+    if bool(getattr(args, "delegated", False)):
+        print("⛔ finding 不接受 --delegated；delegated 关闭/豁免已删除。"
+              "关闭必须原角色在新 artifact sha 上复验；豁免必须作者亲签。",
+              file=sys.stderr)
+        return 2
+    sev = str(args.severity or (existing[0].get("severity") if existing else "P2"))
+    if (existing and args.severity
+            and str(args.severity) != str(existing[0].get("severity", ""))
+            and status != "author-deferred"):
+        print("⛔ severity 不能借 open/closed 修改；降级只能作者 author-deferred",
+              file=sys.stderr)
+        return 2
+    ev_raw = str(args.evidence or "").strip()
+    if status == "closed":
         ev_txt = re.sub(r"\s+", "", ev_raw)
         if (len(ev_txt) < 20 or FINDING_CLOSE_EMPTY_RE.search(ev_raw)
-                or not FINDING_CLOSE_EVIDENCE_RE.search(ev_raw)):
-            print("⛔ 关闭/降级 finding 需实质证据：≥20 字符且含可复核形态之一"
-                  "（path:symbol / 复跑命令 / 节号坐标 / sha / decision 引用）；"
-                  "「已修复/没问题」与纯标点填充无效", file=sys.stderr)
+                or not FINDING_CLOSE_EVIDENCE_RE.search(ev_raw)
+                or not re.search(r"(?:fixed_sha|commit)\s*[:=]\s*[0-9a-f]{7,64}",
+                                 ev_raw, re.I)):
+            print("⛔ closed 需实质修复证据：≥20 字符、含可复核形态，且带 "
+                  "fixed_sha=<新产物 sha> 或 commit:<hash>", file=sys.stderr)
             return 2
-        if not delegated_close:
-            digest_src = (f"{args.id}|{doc_id}|{args.step}|{args.status}|{args.severity}")
-            token = getattr(args, "author_evidence", "") or ""
-            ev_ok, ev_why = author_evidence_ok(token, doc_id, str(args.step or ""),
-                                               digest=digest_src)
-            if not ev_ok:
-                print(f"⛔ 关闭/降级 finding 需作者证据（{ev_why}），或 --delegated"
-                      f"（me-agent 代裁关闭，诚实标注）。摘要串：{digest_src}", file=sys.stderr)
-                return 2
-    if delegated_close:
-        # 作者已授予 me-agent 全裁决权；夜间代裁关闭必须诚实标注，
-        # skip-audit 事后统计 delegated 比例供作者早上过目。
-        args.evidence = f"[delegated-by-me-agent] {args.evidence}"
+    elif status == "author-deferred":
+        ev_txt = re.sub(r"\s+", "", ev_raw)
+        if len(ev_txt) < 20 or not str(args.defer_until or "").strip() \
+                or not str(args.defer_consequence or "").strip():
+            print("⛔ author-deferred 需 ≥20 字符理由 + defer-until + "
+                  "defer-consequence", file=sys.stderr)
+            return 2
+        digest_src = f"{args.id}|{doc_id}|{args.step}|author-deferred|{sev}"
+        ev_ok, ev_why = author_evidence_ok(
+            getattr(args, "author_evidence", "") or "", doc_id,
+            str(args.step or ""), digest=digest_src)
+        if not ev_ok:
+            print(f"⛔ author-deferred 只有作者亲签能授权（{ev_why}）；"
+                  f"摘要串：{digest_src}", file=sys.stderr)
+            return 2
+    elif existing and not ev_raw:
+        ev_raw = str(existing[0].get("evidence", "") or "")
     row = {
         "finding_id": args.id, "doc_id": doc_id, "step": str(args.step or ""),
-        "severity": args.severity, "rule": args.rule, "location": args.location,
-        "evidence": args.evidence, "status": args.status,
-        "decision_id": args.decision_id, "defer_until": args.defer_until,
-        "defer_consequence": args.defer_consequence,
+        "severity": sev, "rule": args.rule, "location": args.location,
+        "evidence": ev_raw,
+        "status": status,
+        "decision_id": args.decision_id or "",
+        "defer_until": (args.defer_until or "") if status == "author-deferred" else "",
+        "defer_consequence": ((args.defer_consequence or "")
+                              if status == "author-deferred" else ""),
     }
     if existing:
         if ledger_update(db, "finding", {"finding_id": args.id}, row) != 0:
@@ -2662,16 +2702,16 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
         r = by_step.get(n)
         if not r:
             errs.append(f"step {n} 无记录")
-        elif r.get("status") not in DONE_STATUSES:
+        elif r.get("status") not in DONE_STATUSES and not (
+                n == 6 and r.get("status") == "merged"):
             errs.append(f"step {n} 状态={r.get('status')}（须 frozen / completed-waived；"
                         f"provisional-frozen=未追认）")
     for f in table_rows(db, "finding"):
         if f.get("doc_id") != doc_id:
             continue
-        if f.get("status") == "open":
-            errs.append(f"open finding（全严重级）{f.get('severity')}：{f.get('finding_id')}")
-        if f.get("status") == "deferred-unapproved":
-            errs.append(f"未批准延期：{f.get('finding_id')}")
+        if not finding_resolved(f):
+            errs.append(f"未解决 finding（{f.get('status')}）"
+                        f"{f.get('severity')}：{f.get('finding_id')}")
     events = [r for r in table_rows(db, "review_event") if r.get("doc_id") == doc_id]
     # F1-D：作者 VETO sticky——同 doc_sha 下最后一条 author-read 为 VETO 即拦。
     doc_path = ROOT / "rewrite-notes" / f"{doc_id}.md"
@@ -2701,12 +2741,6 @@ def author_read_blockers(db: Path, doc_id: str) -> list[str]:
                      and e.get("status") == "completed-pass"
                      and _fresh_report_event(e, step_sha)
                      for e in events)
-            if not ok and n == 6 and role in ROLE_CODE:
-                # w4-code-review：step6 三对抗角色可沿用 step5 的同 aggregate 报告。
-                art6 = str(by_step.get(6, {}).get("artifact_path", "") or "")
-                ok = bool(art6) and carried_code_report(
-                    db, doc_id, role,
-                    Path(art6) if Path(art6).is_absolute() else ROOT / art6) is not None
             if not ok:
                 errs.append(f"step {n} 角色 {role} 缺绑定当前产物的真实派发回报")
     return errs
@@ -3067,6 +3101,31 @@ def extract_findings(text: str) -> list[dict[str, str]]:
     return out
 
 
+def report_finding_errors(text: str) -> list[str]:
+    """报告「## 发现」节里每条编号/管道发现都必须有锚点；无锚点 = 不可处置，拒收。
+
+    旧实现直接丢弃无锚点行——subagent 写了问题但没写位置，等于输出被吞。
+    """
+    errs: list[str] = []
+    in_find = False
+    for ln in text.splitlines():
+        if re.match(r"^\s*##\s*发现\b", ln):
+            in_find = True
+            continue
+        if in_find and re.match(r"^\s*##\s", ln):
+            break
+        if not in_find:
+            continue
+        s = ln.strip()
+        if not s:
+            continue
+        if (re.match(r"^(?:[-*+]\s+)?\d+[.、)]", s)
+                or s.startswith("§") or s.startswith("Ch")):
+            if not FINDING_ANCHOR_RE.search(s):
+                errs.append(f"发现行缺锚点（无法处置）：{s[:90]}")
+    return errs
+
+
 def register_report_findings(db: Path, doc_id: str, step: int, role: str,
                              text: str, report_sha: str) -> tuple[int, list[str]]:
     """把报告发现登记为 finding（作者裁决：subagent 输出必须进入处置链）。
@@ -3076,20 +3135,35 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
     P1 已足够阻断 complete：零欠账门对全严重级 open 都阻断）。
     """
     rows = table_rows(db, "finding")
-    seen = {(str(r.get("doc_id", "")), str(r.get("step", "")), str(r.get("rule", "")),
-             str(r.get("location", ""))[:80])
-            for r in rows}
+    seen: dict[tuple, dict] = {}
+    for r in rows:
+        key = (str(r.get("doc_id", "")), str(r.get("step", "")),
+               str(r.get("rule", "")), str(r.get("location", ""))[:80])
+        seen[key] = r
     added: list[str] = []
     for f in extract_findings(text):
         key = (doc_id, str(step), f"report:{role}", f["location"][:80])
-        if key in seen:
+        old = seen.get(key)
+        if old:
+            # 角色在复验里再次报同一问题：不能因为旧行已 closed 就吞掉。
+            # 重新打开，重新进入零欠账门——这正是「不满意就继续循环」。
+            if str(old.get("status", "")) != "open":
+                if ledger_update(db, "finding", {"finding_id": old["finding_id"]}, {
+                        "status": "open",
+                        "evidence": f"RE-RAISED@{report_sha[:12]}: {f['title'][:240]}",
+                        "decision_id": "", "defer_until": "",
+                        "defer_consequence": ""}) == 0:
+                    added.append(old["finding_id"])
             continue
-        fid = f"{doc_id.split('/')[-1][:20].upper()}-S{step}-{role[:12].upper()}-{len(added)+1}"
-        fid = fid.replace("_", "-")[:80]
+        suffix = hashlib.sha256(
+            f"{f['location']}|{f['title']}".encode("utf-8")).hexdigest()[:6]
+        fid = (f"{doc_id.split('/')[-1][:20].upper()}-S{step}-"
+               f"{role[:12].upper()}-{suffix}").replace("_", "-")[:80]
         if ledger_append(db, "finding", {
                 "finding_id": fid, "doc_id": doc_id, "step": str(step),
                 "severity": "P1", "rule": f"report:{role}",
-                "location": f["location"], "evidence": f["title"][:300],
+                "location": f["location"],
+                "evidence": f"[found:{report_sha[:12]}] {f['title'][:280]}",
                 "status": "open", "decision_id": "", "defer_until": "",
                 "defer_consequence": ""}) == 0:
             added.append(fid)
@@ -3116,29 +3190,43 @@ def step_recheck_errors(db: Path, doc_id: str, step: int,
     errs: list[str] = []
     findings = [f for f in table_rows(db, "finding")
                 if f.get("doc_id") == doc_id and str(f.get("step")) == str(step)
-                and str(f.get("rule", "")).startswith("report:")]
+                and str(f.get("rule", "")).startswith("report:")
+                and not (str(f.get("status", "")) == "author-deferred"
+                         and finding_resolved(f))]
     if not findings:
         return errs
     cur_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
     events = table_rows(db, "review_event")
+
+    def _rec(e: dict) -> str:
+        m = re.search(r"recorded_at=([\dT:+\-]+)", e.get("notes", "") or "")
+        return m.group(1) if m else ""
+
     for role in sorted({str(f.get("rule", "")).split(":", 1)[1] for f in findings
                         if ":" in str(f.get("rule", ""))}):
         r_disp = [e for e in events
                   if e.get("review_type") == "dispatch-result"
                   and e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
                   and e.get("reviewer") == role and e.get("status") == "completed-pass"]
-        # 复验：该角色有一份绑定当前产物 sha 的报告（= 读的是修好的输入）
-        fresh = [e for e in r_disp
-                 if cur_sha and str(e.get("doc_sha", "") or "") == cur_sha]
-        if not fresh:
-            errs.append(f"{role} 报出了本 step 的问题，但修复后没有让它重读"
-                        "（缺绑定当前产物的复验派发）——本 step 必须循环："
-                        "改完→重派该角色→它再判")
+        if not r_disp:
+            errs.append(f"{role} 报出了本 step 的问题，但账本里没有它的派发记录"
+                        "（无法证明修复后重读）")
             continue
-        # 复验报告必须与首次报告不同（真的重读了，不是拿旧报告顶替）
-        shas = {str(e.get("unit_sha", "")) for e in fresh}
-        if len(shas) < 2 and len(r_disp) >= 2:
-            pass  # 同 sha 多次派发不额外惩罚（内容相同由 provenance 去重管）
+        r_disp = sorted(r_disp, key=_rec)
+        source = r_disp[0]
+        src_sha = str(source.get("doc_sha", "") or "")
+        src_ts = _rec(source)
+        # 唯一出口：原角色在「与源派发不同的产物 sha」上重读，且复验晚于源派发。
+        # 同一 sha 的 r2 只是重读同一版，不算修复后复验（D01 step4 的实测形态）。
+        fresh = [e for e in r_disp[1:]
+                 if cur_sha and str(e.get("doc_sha", "") or "") == cur_sha
+                 and str(e.get("doc_sha", "") or "") != src_sha
+                 and (not src_ts or _rec(e) > src_ts)]
+        if not fresh:
+            errs.append(f"{role} 报出了本 step 的问题，但修复后没有在新版本上重读"
+                        f"（源派发 sha={src_sha[:12] or '?'}，当前 sha="
+                        f"{cur_sha[:12] or '?'}；唯一合法路径：产物变化后重派该角色，"
+                        "它读到新 sha 并重新判断）——本 step 必须循环")
     return errs
 
 
@@ -3217,6 +3305,11 @@ def cmd_dispatch_result(args) -> int:
         print(f"⛔ 缺报告：{report}", file=sys.stderr)
         return 2
     text = report.read_text(encoding="utf-8", errors="replace")
+    _ferrs = report_finding_errors(text)
+    if _ferrs:
+        for e in _ferrs:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 1
     plan_sha = plan["plan_sha"]
     psha = plan["roles"][role]["prompt_sha"]
     errs: list[str] = []
@@ -3705,6 +3798,11 @@ def cmd_me_result(args) -> int:
         print(f"⛔ 缺 me 预审报告：{report}", file=sys.stderr)
         return 2
     text = report.read_text(encoding="utf-8", errors="replace")
+    _ferrs = report_finding_errors(text)
+    if _ferrs:
+        for e in _ferrs:
+            print(f"⛔ {e}", file=sys.stderr)
+        return 1
     if not re.search(rf"PREJUDGE\s*[:：]\s*{verdict}", text):
         print(f"⛔ 报告缺 PREJUDGE: {verdict}", file=sys.stderr)
         return 1
@@ -3791,6 +3889,12 @@ def cmd_me_result(args) -> int:
                      plan["plan_sha"], sha_file(report),
                      plan.get("artifact_sha", ""), str(report), notes):
         return 1
+    # 输出必须被消费：me 报告里的发现也进 finding 表（open 会挡 ratify/后续 complete）。
+    _n_me, _new_me = register_report_findings(
+        db, doc_id, step, "me-agent", text, rsha)
+    if _n_me:
+        print(f"  已登记 {_n_me} 条 me 发现（open，须处置后才可 ratify）："
+              + ", ".join(_new_me[:5]))
     print(f"ME-RESULT {doc_id} step {step}: PREJUDGE={verdict}（provisional，待作者按 unit 追认）")
     return 0
 
@@ -3976,6 +4080,38 @@ def cmd_ratify(args) -> int:
             r.get("status") == "provisional-frozen" for r in hits):
         print("⛔ 无可追认步骤", file=sys.stderr)
         return 2
+
+    # 简化状态机：该 unit 仍有未关闭 finding → 不得 ratify。
+    # deferred-approved 只有作者亲签才算关闭；带 delegated 前缀的旧豁免视为未关闭。
+    unit_steps = {str(r["step"]) for r in hits}
+
+    def _resolved_finding(f: dict) -> bool:
+        return finding_resolved(f)
+
+    open_f = [f for f in table_rows(db, "finding")
+              if f.get("doc_id") == doc_id
+              and str(f.get("step")) in unit_steps and not _resolved_finding(f)]
+    if open_f:
+        print("⛔ 该 unit 仍有未关闭 finding：" + ", ".join(
+            f"{f.get('finding_id')}({f.get('status')})" for f in open_f[:8])
+            + "；先修复并由原角色在新版本上复验，或作者亲签豁免", file=sys.stderr)
+        return 2
+
+    # 旧账里的 closed 不能直接当已验收：每个 report finding 必须能在
+    # 「与源派发不同的 artifact sha」上找到原角色的复验派发。
+    for r in hits:
+        raw = str(r.get("artifact_path", "") or "")
+        art = Path(raw) if raw else None
+        if art is not None and not art.is_absolute():
+            art = ROOT / art
+        serrs = step_recheck_errors(
+            db, doc_id, int(r["step"]),
+            art if art is not None and art.is_file() else None)
+        if serrs:
+            print(f"⛔ unit 内 step {r['step']} 的 finding 没有在新版本上复验："
+                  + "；".join(serrs[:3]) + "；先 --reopen 修复并重派原角色",
+                  file=sys.stderr)
+            return 2
 
     # 收紧口径（作者裁定 3）：me-agent 的 BLOCK/ESCALATE 必须有机械后果。
     # 正常 PROCEED 直接放行；BLOCK/ESCALATE 必须作者显式 --override-block --reason，
@@ -4459,7 +4595,7 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
     # Phase 1：stub 形态（--reports 缺省）。事故四的原始形态（把门重新嵌回
     # `args.reports and not GATE_STUB`）会让这些命中归零，因此必须走这条路径。
     _WIRE_HITS.clear()
-    for step, artifact in ((1, art), (2, art), (3, art), (6, freeze_art),
+    for step, artifact in ((1, art), (2, art), (3, art), (5, freeze_art),
                            (10, art), (12, art), (13, art), (14, art)):
         rc, err = _run_complete(step, stub=True, artifact=artifact)
         if rc != 0:
@@ -4495,9 +4631,9 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
 
     # Phase 3：代码步的冻结完整性/代码窗口门（stub 形态会跳过它们）。
     _WIRE_HITS.clear()
-    rc, err = _run_complete(6, stub=False, report_dir=reports, artifact=freeze_art)
+    rc, err = _run_complete(5, stub=False, report_dir=reports, artifact=freeze_art)
     if rc != 0:
-        return _fail(f"接线段 phase3（step6）rc={rc}：{err[-500:]}")
+        return _fail(f"接线段 phase3（step5）rc={rc}：{err[-500:]}")
     p3 = dict(_WIRE_HITS)
     for name in ("freeze_integrity_errors", "code_step_evidence",
                  "replay_evidence"):
@@ -4540,8 +4676,7 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
         "roles": {"editor": {"prompt_sha": "s" * 64}}}), encoding="utf-8")
     wire_report = root / "wire-report.md"
     wire_report.write_text("x", encoding="utf-8")
-    old = _wire_apply({"plan_integrity_errors":
-                       _wire_benign_wrap("plan_integrity_errors")})
+    old = _wire_apply(_wire_overrides())
     try:
         cmd_dispatch_result(_ns(db=str(db), plan=str(plan_path), role="editor",
                                 report=str(wire_report), task_id="wire",
@@ -4551,6 +4686,9 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
     if not _WIRE_HITS.get("plan_integrity_errors"):
         return _fail("dispatch-result 没有执行到 plan_integrity_errors")
     seen.add("plan_integrity_errors")
+    if not _WIRE_HITS.get("report_finding_errors"):
+        return _fail("dispatch-result 没有执行到 report_finding_errors")
+    seen.add("report_finding_errors")
 
     # Phase 5：ratify 的 me_integrity_errors（sticky BLOCK 已有专项用例）。
     _WIRE_HITS.clear()
@@ -4598,7 +4736,7 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
             return 1
     for name in ("freeze_integrity_errors", "code_step_evidence",
                  "replay_evidence"):
-        if _pot(name, 6, stub=False, report_dir=reports, artifact=freeze_art):
+        if _pot(name, 5, stub=False, report_dir=reports, artifact=freeze_art):
             return 1
     for name in ("check_reports", "report_binding_errors", "receipt_errors"):
         if _pot(name, 14, stub=False, report_dir=reports):
@@ -4616,7 +4754,7 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
     for sym, step, stub, art_ in (
             ("SCOPE", 1, True, art), ("ANCHORZERO", 2, True, art),
             ("SCOPE--fact", 2, True, art), ("OUTLINE", 3, True, art),
-            ("CODE_EXCELLENCE", 6, True, freeze_art),
+            ("CODE_EXCELLENCE", 5, True, freeze_art),
             ("TESTCLAIM", 10, True, art), ("CH6", 12, True, art)):
         if _pot_symbol(sym, step, stub=stub, artifact=art_):
             return 1
@@ -4635,6 +4773,17 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
         _wire_restore(old)
     if rc == 0:
         return _fail("plan_integrity_errors 注入错误后 dispatch-result 仍成功")
+    old = _wire_apply({
+        "report_finding_errors": _wire_inject_wrap("report_finding_errors"),
+        "plan_integrity_errors": _wire_benign_wrap("plan_integrity_errors")})
+    try:
+        rc = cmd_dispatch_result(_ns(db=str(db), plan=str(plan_path), role="editor",
+                                     report=str(wire_report), task_id="wire",
+                                     transcript="", tokens_in="1", tokens_out="1"))
+    finally:
+        _wire_restore(old)
+    if rc == 0:
+        return _fail("report_finding_errors 注入错误后 dispatch-result 仍成功")
     old = _wire_apply({"me_integrity_errors":
                        _wire_inject_wrap("me_integrity_errors"),
                        "_me_verdicts": lambda *_a, **_kw: ["PROCEED"]})
@@ -4729,6 +4878,8 @@ def self_test() -> int:
             # start 需要模板存在；先写一份占位，complete 前再用 ck_templates 重建
             (ck / f"step-{step:02d}.md").write_text(ck_templates[step], encoding="utf-8")
         for step in range(1, 15):
+            if step == 6:
+                continue   # 已合并入 step5；step5 complete 会写 merged 标记
             args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-01",
                        stage="tmp", step=step, expected_new_info="x")
             # 第 1 步写清单时还不知道 step6 的产物，此处按步替换占位符
@@ -4975,7 +5126,10 @@ def self_test() -> int:
                 print(f"SELF-TEST FAIL: 非语义步 {step} 状态异常（{st}）")
                 return 1
         rows = [r for r in table_rows(db, "doc_step") if r["doc_id"] == "tmp/fixture-01"]
-        if len(rows) != 14 or any(r["status"] not in DONE_STATUSES for r in rows):
+        if len(rows) != 14 or any(
+                r["status"] not in DONE_STATUSES
+                and not (str(r["step"]) == "6" and r["status"] == "merged")
+                for r in rows):
             print(f"SELF-TEST FAIL: 14 步未全部 frozen："
                   f"{[(r['step'], r['status']) for r in rows]}")
             return 1
@@ -4985,12 +5139,12 @@ def self_test() -> int:
         if any("/briefs/" in p and not p.endswith("seam-review.md") for p in paths14):
             print(f"SELF-TEST FAIL: step14 仍注入章级 brief：{paths14}")
             return 1
-        inj6 = json.loads((runs / "tmp__fixture-01" / "step-06" / "injection.json")
+        inj6 = json.loads((runs / "tmp__fixture-01" / "step-05" / "injection.json")
                           .read_text(encoding="utf-8"))
         paths6 = [f["path"] for f in inj6.get("files", [])]
         for need in ("code-excellence.md", "test-audit.md", "design-review.md"):
             if not any(p.endswith(need) for p in paths6):
-                print(f"SELF-TEST FAIL: step6 注入缺 {need}")
+                print(f"SELF-TEST FAIL: step5（合并后）注入缺 {need}")
                 return 1
         # w4-code-review：step5 注入必须含三对抗 brief；step6 必须含三份（design-review+trio）。
         inj5 = json.loads((runs / "tmp__fixture-01" / "step-05" / "injection.json")
@@ -5128,6 +5282,25 @@ def self_test() -> int:
                             doc="fixture-07", stage="tmp", step=1, new_info_hit="yes",
                             artifact=str(scope_ok), new_info_evidence=[str(ev)])) == 0:
             print("SELF-TEST FAIL: 本轮零新增台账仍接受 hit=yes")
+            return 1
+        # start_sha：产物与开始时完全相同 → hit=yes 必须被拒（禁止零改动过步）。
+        _nddoc = "fixture-nodelta"
+        _nd = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc=_nddoc,
+                  stage="tmp", step=1, expected_new_info="x",
+                  new_info_proxy=["root_cause"], allow_parallel=True)
+        if cmd_start(_nd) != 0:
+            print("SELF-TEST FAIL: nodelta start")
+            return 1
+        _fix_ck(ck_templates, ck, runs, f"tmp/{_nddoc}", 1, root / "artifact.md")
+        ledger_update(db, "doc_step", {"doc_id": f"tmp/{_nddoc}", "step": "1"},
+                      {"notes": "started 2099-01-01T00:00:00; "
+                                f"start_sha={sha_file(root / 'artifact.md')}"})
+        _ndc = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc=_nddoc,
+                   stage="tmp", step=1, new_info_hit="yes",
+                   artifact=str(root / "artifact.md"),
+                   new_info_evidence=[str(ev)])
+        if cmd_complete(_ndc) == 0:
+            print("SELF-TEST FAIL: 零改动 step 仍以 hit=yes 通过")
             return 1
         # check_reports：合法六视角通过；HARD>0、缺位置证据、sha 不符被拦
         doc14 = root / "doc14.md"
@@ -5268,7 +5441,15 @@ def self_test() -> int:
                 1, ["python3 tools/scope-check.py --self-test"], root / "artifact.md"):
             print("SELF-TEST FAIL: --self-test 冒充证据未被拦")
             return 1
-        if replay_evidence(["cargo --version"], ROOT):
+        if not check_required_evidence(
+                1, [f"python3 tools/scope-check.py {root / 'artifact.md'} --help"],
+                root / "artifact.md"):
+            print("SELF-TEST FAIL: --help 空转证据未被拦")
+            return 1
+        if not replay_evidence(["cargo --version"], ROOT):
+            print("SELF-TEST FAIL: --version 空转证据未被拒")
+            return 1
+        if replay_evidence(["cargo locate-project --message-format plain"], ROOT):
             print("SELF-TEST FAIL: cargo 证据未在 os/ 下执行")
             return 1
         # B3：checklist 里写了命令但执行记录里没有 → 必须判红
@@ -5628,6 +5809,24 @@ def self_test() -> int:
         if not p0:
             print("SELF-TEST FAIL: me override 未留 open P0")
             return 1
+        # 简化状态机：该 unit 仍有 open finding → ratify 必须拒绝。
+        _ordoc = "tmp/fixture-ratify-open"
+        ledger_append(db, "doc_step", {
+            "doc_id": _ordoc, "stage": "tmp", "doc": "fixture-ratify-open",
+            "step": "4", "unit": "ch12", "status": "provisional-frozen",
+            "artifact_path": str(root / "artifact.md"), "sha": sha_file(root / "artifact.md")})
+        ledger_append(db, "finding", {
+            "finding_id": "OPEN-RATIFY-1", "doc_id": _ordoc, "step": "4",
+            "severity": "P1", "rule": "report:test-audit",
+            "location": "os/x.rs:foo", "evidence": "real defect",
+            "status": "open", "decision_id": "", "defer_until": "",
+            "defer_consequence": ""})
+        if cmd_ratify(_ns(db=str(db), doc="fixture-ratify-open", stage="tmp",
+                          unit="ch12", delegated=True, author_evidence="",
+                          author_sign="", note="", reason="",
+                          override_block=False)) != 2:
+            print("SELF-TEST FAIL: unit 仍有 open finding 却放行 ratify")
+            return 1
     # ---- 代签队列：同一 unit 多次代签必须累积，后一次不能覆盖早先步骤 ----
         qdb = root / "queue-db"
         subprocess.run([sys.executable, str(LEDGER), "--db", str(qdb), "init", "--force"],
@@ -5738,16 +5937,92 @@ def self_test() -> int:
         if not any("test-audit" in e for e in _rc2):
             print("SELF-TEST FAIL: 第二角色的复验缺失未报错（未做到一并修复）", _rc2)
             return 1
+        # 同一 sha 的 r2 只是重读同一版，不算修复后复验。
+        _ssdoc = "tmp/fixture-samesha"
+        ledger_append(db, "doc_step", {
+            "doc_id": _ssdoc, "stage": "tmp", "doc": "fixture-samesha",
+            "step": "4", "unit": "ch12", "status": "provisional-frozen",
+            "frozen_at": "", "sha": "", "artifact_path": "",
+            "assertion_set_sha": "", "expected_new_info": "", "new_info_proxy": "",
+            "new_info_hit": "", "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        ledger_append(db, "finding", {
+            "finding_id": "SS-1", "doc_id": _ssdoc, "step": "4",
+            "severity": "P1", "rule": "report:editor", "location": "§1.1",
+            "evidence": "同 sha 复读", "status": "closed", "decision_id": "",
+            "defer_until": "", "defer_consequence": ""})
+        _v4_event(db, _ssdoc, 4, "dispatch-result", "completed-pass", "editor",
+                  "p" * 64, "u1" * 32, _asha, "/ss1.md",
+                  "recorded_at=2099-01-01T00:00:00+00:00")
+        _v4_event(db, _ssdoc, 4, "dispatch-result", "completed-pass", "editor",
+                  "p" * 64, "u2" * 32, _asha, "/ss2.md",
+                  "recorded_at=2099-01-02T00:00:00+00:00")
+        if not any("editor" in e and "新版本" in e
+                   for e in step_recheck_errors(db, _ssdoc, 4, _art)):
+            print("SELF-TEST FAIL: 同一 sha 的 r2 被当成修复后复验")
+            return 1
+
+        # 简化状态机：delegated 不能关闭/豁免；closed 必须 fixed_sha；
+        # rejected/deferred/historical 只能作者亲签。
+        _smdoc = "tmp/fixture-state"
+        ledger_append(db, "doc_step", {
+            "doc_id": _smdoc, "stage": "tmp", "doc": "fixture-state",
+            "step": "4", "unit": "ch12", "status": "in-progress",
+            "frozen_at": "", "sha": "", "artifact_path": "",
+            "assertion_set_sha": "", "expected_new_info": "", "new_info_proxy": "",
+            "new_info_hit": "", "round": "1", "notes": "started 2099-01-01T00:00:00"})
+        ledger_append(db, "finding", {
+            "finding_id": "SM-1", "doc_id": _smdoc, "step": "4",
+            "severity": "P1", "rule": "report:test-audit",
+            "location": "os/x.rs:foo", "evidence": "real defect",
+            "status": "open", "decision_id": "", "defer_until": "",
+            "defer_consequence": ""})
+
+        def _sm(**kw):
+            a = _ns(db=str(db), doc="fixture-state", stage="tmp", step=4,
+                    id="SM-1", severity="P1", rule="report:test-audit",
+                    location="os/x.rs:foo", evidence="", status="open",
+                    decision_id="", defer_until="", defer_consequence="",
+                    author_evidence="", delegated=False)
+            for k, v in kw.items():
+                setattr(a, k, v)
+            return cmd_finding(a)
+
+        if _sm(status="closed", delegated=True,
+               evidence="fixed_sha=" + "a" * 64 + "；§1.1") != 2:
+            print("SELF-TEST FAIL: delegated 仍能关闭 finding")
+            return 1
+        if _sm(status="rejected",
+               evidence="§1.1 复核命令 python3 tools/x.py") != 2:
+            print("SELF-TEST FAIL: rejected 无需作者证据")
+            return 1
+        if _sm(status="deferred-approved", delegated=True,
+               evidence="§1.1 复核命令 python3 tools/x.py",
+               defer_until="2099-01-01", defer_consequence="x") != 2:
+            print("SELF-TEST FAIL: delegated 仍能批准 defer")
+            return 1
+        if _sm(status="closed",
+               evidence="§1.1 已修复；复跑命令 python3 tools/x.py") != 2:
+            print("SELF-TEST FAIL: closed 无 fixed_sha 仍被接受")
+            return 1
+        if _sm(status="closed",
+               evidence="§1.1 已修复；fixed_sha=" + "a" * 64
+                        + "；复跑命令 python3 tools/x.py") != 0:
+            print("SELF-TEST FAIL: 带 fixed_sha 的 closed 被误拒")
+            return 1
 
         # 作者裁决：subagent 输出必须被消费——发现提取 + 自动登记 finding。
         _rep = ("DOC: d\nCODE-ACTION: new\nHARD-REJECTIONS: 0\nVERDICT: SOUND\n"
                 "## 发现\n"
                 "1. **标题甲** (`os/kernel/src/lib.rs:kmain`): 现象。\n"
                 "2. **标题乙** (`os/kernel/src/lib.rs:boot`): 现象。\n"
+                "## 总评\n"
                 "3. 无锚点的总体评价，不应算发现。\n")
         _fs = extract_findings(_rep)
         if len(_fs) != 2:
             print(f"SELF-TEST FAIL: 发现提取应为 2（有锚点），实得 {len(_fs)}")
+            return 1
+        if not report_finding_errors("## 发现\n1. **无锚点缺陷**：现象。\n"):
+            print("SELF-TEST FAIL: 「## 发现」里的无锚点行未被拒收")
             return 1
         if not all(f["location"] for f in _fs):
             print("SELF-TEST FAIL: 提取的发现缺 location")
@@ -5773,6 +6048,18 @@ def self_test() -> int:
         if not all(f.get("severity") == "P1" for f in _open):
             print("SELF-TEST FAIL: 发现默认 severity 应为 P1")
             return 1
+        # 角色在复验里再次报同一问题：不能因为旧行 closed 就吞掉，必须重新打开。
+        _reopen_id = _ids1[0]
+        ledger_update(db, "finding", {"finding_id": _reopen_id},
+                      {"status": "closed",
+                       "evidence": "fixed_sha=" + "a" * 64 + "；§1.1"})
+        _n3, _ids3 = register_report_findings(
+            db, _fdoc, 5, "code-correctness", _rep, "y")
+        _after = [f for f in table_rows(db, "finding")
+                  if f.get("finding_id") == _reopen_id]
+        if _n3 != 1 or not _after or _after[0].get("status") != "open":
+            print("SELF-TEST FAIL: 复验再次报告同一问题未重新打开 finding")
+            return 1
 
         # C-2 遗产：MUST 正则设防断言（恒真/嵌套量词拒，安全正则过）。
         if not unsafe_must_rx(".*"):
@@ -5787,7 +6074,8 @@ def self_test() -> int:
         # 角色集合冻结断言：删角色即红（变异自测——「装置没接」的最后一道）。
         # 刻意用字面量而非 ROLE_CODE 常量：与常量互比是同义反复，删常量成员仍绿
         # （本变异演练实测抓到过）。角色集合变更必须显式改这里 + 改 brief/must-items。
-        if roles_for_step(5) != ("code-correctness", "test-audit", "design-subtraction") or \
+        if roles_for_step(5) != ("design-review", "code-correctness", "test-audit",
+                                 "design-subtraction") or \
                 roles_for_step(6) != ("design-review", "code-correctness", "test-audit",
                                       "design-subtraction"):
             print("SELF-TEST FAIL: roles_for_step 代码步角色集合被改动")
@@ -5800,8 +6088,8 @@ def self_test() -> int:
             print("SELF-TEST FAIL: dispatch-plan step5")
             return 1
         plan5 = json.loads((s5dir / "plan.json").read_text(encoding="utf-8"))
-        if set(plan5["roles"]) != set(ROLE_CODE):
-            print("SELF-TEST FAIL: step5 plan 角色集合与 ROLE_CODE 不符")
+        if set(plan5["roles"]) != {"design-review", *ROLE_CODE}:
+            print("SELF-TEST FAIL: step5 plan 角色集合与合并后的四角色不符")
             return 1
         agg5 = json.loads(freeze5.read_text(encoding="utf-8"))["aggregate_sha"]
         # runtime stub：receipt 反查的库（zcode turn_usage schema）。
@@ -5811,7 +6099,7 @@ def self_test() -> int:
         con_rt = _sq3.connect(str(_rt_db))
         con_rt.execute("CREATE TABLE turn_usage (session_id TEXT, turn_id TEXT, "
                        "input_tokens INTEGER, output_tokens INTEGER, started_at INTEGER)")
-        for _i in (1, 2, 3):
+        for _i in (1, 2, 3, 4):
             con_rt.execute(
                 "INSERT INTO turn_usage VALUES (?, ?, 100, 20, ?)",
                 (f"sess_subagent_fixture_{_i}", f"t{_i}",
@@ -5819,16 +6107,34 @@ def self_test() -> int:
         con_rt.commit()
         con_rt.close()
         _RECEIPT_DB_OVERRIDE = _rt_db
-        for _role, _ri in plan5["roles"].items():
-            _probe = PROBE_FIELDS[_role]
-            _txt = (f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
+        _code5 = str(root / "code.rs")
+
+        def _role_text(role: str, ri: dict, tag: str) -> str:
+            if role == "design-review":
+                return (f"DOC: fixture-01\nCHAPTER: 5\nCODE-SHA256: {agg5}\n"
+                        f"REVIEWER-MODEL: x\nISOLATION: fresh-context\n"
+                        f"MUST-ITEMS: 8/8\nHARD-REJECTIONS: 0\n"
+                        f"DESIGN-VERDICT: SOUND\nVERDICT: SOUND\n"
+                        f"DISPATCH-ID: {plan5['plan_sha']}\n"
+                        f"PROMPT-SHA: {ri['prompt_sha']}\n"
+                        + "".join(f"CE-0{i}: PASS | evidence: [boot]({_code5})\n"
+                                  for i in range(1, 9))
+                        + "## 发现\n"
+                        + "\n".join(f"§1.{i} design-review {tag} 实质发现，足够长。"
+                                    * 2 for i in range(1, 4))
+                        + "\n" + "说明段落。" * 130 + "\n")
+            _probe = PROBE_FIELDS[role]
+            return (f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
                     f"REVIEWER-MODEL: x\nISOLATION: fresh-context\nHARD-REJECTIONS: 0\n"
                     f"VERDICT: SOUND\nDISPATCH-ID: {plan5['plan_sha']}\n"
-                    f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
-                    f"{_probe}: §1.1 {_role} 的探针内容，具体且可复核。\n"
-                    + "\n".join(f"§1.{i + 1} {_role} 第{i}条实质发现与取证说明，"
+                    f"PROMPT-SHA: {ri['prompt_sha']}\n## 发现\n"
+                    f"{_probe}: §1.1 {role} 的探针内容，具体且可复核。\n"
+                    + "\n".join(f"§1.{i + 1} {role} {tag} 第{i}条实质发现与取证说明，"
                                 "足够长以通过信息量门。" * 2 for i in range(3))
                     + "\n" + "说明段落。" * 130 + "\n")
+
+        for _role, _ri in plan5["roles"].items():
+            _txt = _role_text(_role, _ri, "step5")
             _rp = s5dir / "reports" / f"{_role}.md"
             _rp.parent.mkdir(exist_ok=True)
             _rp.write_text(_txt, encoding="utf-8")
@@ -5851,25 +6157,17 @@ def self_test() -> int:
                 print(f"SELF-TEST FAIL: receipt_errors 未点名 {_role}", _miss[:3])
                 return 1
         # 正例：传 --session-id（runtime stub 已建）→ evidence=verified。
+        _sess = {r: f"sess_subagent_fixture_{i + 1}"
+                 for i, r in enumerate(plan5["roles"])}
         for _role, _ri in plan5["roles"].items():
-            _probe = PROBE_FIELDS[_role]
             _rp2 = s5dir / "reports2" / f"{_role}.md"
             _rp2.parent.mkdir(exist_ok=True)
-            _rp2.write_text(
-                f"DOC: fixture-01\nCODE-SHA256: {agg5}\nCODE-ACTION: new\n"
-                f"REVIEWER-MODEL: x\nISOLATION: fresh-context\nHARD-REJECTIONS: 0\n"
-                f"VERDICT: SOUND\nDISPATCH-ID: {plan5['plan_sha']}\n"
-                f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
-                f"{_probe}: §1.1 {_role} 的探针内容，具体且可复核。\n"
-                + "\n".join(f"§1.{i + 1} {_role} 第二次登记的实质发现与取证说明，"
-                            "足够长以通过信息量门。" * 2 for i in range(3))
-                + "\n" + "说明段落。" * 130 + "\n", encoding="utf-8")
+            _rp2.write_text(_role_text(_role, _ri, "step5r2"), encoding="utf-8")
             if cmd_dispatch_result(_ns(db=str(db), plan=str(s5dir / "plan.json"),
                                        role=_role, report=str(_rp2),
                                        task_id=f"trio2-{_role}", transcript=str(_tf),
                                        tokens_in="100", tokens_out="20",
-                                       session_id=f"sess_subagent_fixture_"
-                                                  f"{1 + ROLE_CODE.index(_role)}")) != 0:
+                                       session_id=_sess[_role])) != 0:
                 print(f"SELF-TEST FAIL: step5 verified dispatch-result {_role}")
                 return 1
         # me 预审走 cmd_me_case/cmd_me_result（receipt 与三对抗同规格）。
@@ -5932,7 +6230,8 @@ def self_test() -> int:
             return 1
         _badcc.write_text(_goodcc, encoding="utf-8")
         # step6 沿用：aggregate 未变 → 三对抗报告可沿用 step5（reports 目录只放 design-review）。
-        freeze6 = runs / "tmp__fixture-01" / "step-06" / "code-freeze.json"
+        # step6 合并后，最终 code freeze 就是 step5 的产物。
+        freeze6 = runs / "tmp__fixture-01" / "step-05" / "code-freeze.json"
         agg6 = json.loads(freeze6.read_text(encoding="utf-8"))["aggregate_sha"]
         if agg6 != agg5:
             print("SELF-TEST FAIL: 夹具前提不成立（step5/6 aggregate 不一致）")
@@ -5979,22 +6278,51 @@ def self_test() -> int:
                   str(_me6), "verdict=PROCEED;ratification=provisional")
         _diag6 = check_reports(6, s6dir / "reports", freeze6, db=db,
                                doc_id="tmp/fixture-01", require_dispatch=True)
-        if _diag6:
-            print("SELF-TEST FAIL: step6 沿用 step5 三对抗报告被判红", _diag6[:4])
+        if not any("缺报告" in e for e in _diag6):
+            print("SELF-TEST FAIL: step6 未重派三对抗却未报缺报告", _diag6[:4])
             return 1
-        # 变异：收敛期改代码 → aggregate 变 → 沿用失效，必须重派。
+        # 报告沿用已删除：step6 必须像 step5 一样重新派发三对抗。
+        for _role in ROLE_CODE:
+            _ri = plan6["roles"][_role]
+            _txt6 = (f"DOC: fixture-01\nCHAPTER: 6\nCODE-SHA256: {agg6}\n"
+                     f"CODE-ACTION: new\nREVIEWER-MODEL: x\nISOLATION: fresh-context\n"
+                     f"HARD-REJECTIONS: 0\nVERDICT: SOUND\n"
+                     f"DISPATCH-ID: {plan6['plan_sha']}\n"
+                     f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
+                     f"{PROBE_FIELDS[_role]}: §1.1 {_role} 探针，具体可复核。\n"
+                     + "\n".join(f"§1.{i + 1} {_role} step6 复验发现，"
+                                 "足够长以通过信息量门。" * 2 for i in range(3))
+                     + "\n" + "说明段落。" * 130 + "\n")
+            _rp6 = s6dir / "reports" / f"{_role}.md"
+            _rp6.write_text(_txt6, encoding="utf-8")
+            _tf6r = s6dir / "transcripts" / f"{_role}.txt"
+            _tf6r.write_text(f"# harness transcript\nPLAN-SHA: {plan6['plan_sha']}\n"
+                             f"TOKENS-IN: 100\nTOKENS-OUT: 20\n"
+                             + ("会话输出片段。" * 30) + "\n", encoding="utf-8")
+            if cmd_dispatch_result(_ns(
+                    db=str(db), plan=str(s6dir / "plan.json"), role=_role,
+                    report=str(_rp6), task_id=f"s6-{_role}", transcript=str(_tf6r),
+                    tokens_in="100", tokens_out="20")) != 0:
+                print(f"SELF-TEST FAIL: step6 重派 {_role}")
+                return 1
+        _diag6 = check_reports(6, s6dir / "reports", freeze6, db=db,
+                               doc_id="tmp/fixture-01", require_dispatch=True)
+        if _diag6:
+            print("SELF-TEST FAIL: step6 重派三对抗后仍判红", _diag6[:4])
+            return 1
+        # 变异：收敛期改代码 → aggregate 变 → 旧报告失效，必须重派。
         (root / "code.rs").write_text("pub fn boot() {}\npub fn extra() {}\n",
                                       encoding="utf-8")
         cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp", runs=str(runs),
-                            step=6, code_file=[str(root / "code.rs")]))
+                            step=5, code_file=[str(root / "code.rs")]))
         _diag6b = check_reports(6, s6dir / "reports", freeze6, db=db,
                                 doc_id="tmp/fixture-01", require_dispatch=True)
-        if not any("缺报告" in e for e in _diag6b):
-            print("SELF-TEST FAIL: 代码变更后沿用未失效（缺报告未报）", _diag6b[:3])
+        if not any(("CODE-SHA" in e or "缺报告" in e) for e in _diag6b):
+            print("SELF-TEST FAIL: 代码变更后旧报告未失效", _diag6b[:3])
             return 1
         (root / "code.rs").write_text("pub fn boot() {}\n", encoding="utf-8")
         cmd_freeze_code(_ns(db=str(db), doc="fixture-01", stage="tmp", runs=str(runs),
-                            step=6, code_file=[str(root / "code.rs")]))
+                            step=5, code_file=[str(root / "code.rs")]))
     # ---- D-136：author-pass 终态门 ----
         adb = root / "author-db"
         subprocess.run([sys.executable, str(LEDGER), "--db", str(adb), "init", "--force"],
@@ -6201,13 +6529,12 @@ def main() -> int:
     p = sub.add_parser("finding"); doc_args(p)
     p.add_argument("--step", type=int)
     p.add_argument("--id", required=True)
-    p.add_argument("--severity", default="P2")
+    p.add_argument("--severity", default="", help="省略则沿用已有 severity；新 finding 默认 P2")
     p.add_argument("--rule", default="")
     p.add_argument("--location", default="")
     p.add_argument("--evidence", default="")
     p.add_argument("--status", default="open",
-                   choices=["open", "closed", "rejected", "deferred-approved",
-                            "deferred-unapproved", "historical"])
+                   choices=["open", "closed", "author-deferred"])
     p.add_argument("--decision-id", default="")
     p.add_argument("--defer-until", default="")
     p.add_argument("--defer-consequence", default="")

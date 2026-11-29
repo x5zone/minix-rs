@@ -82,10 +82,14 @@ STEP_DEPS: list[tuple[str, str, str]] = [
 
 STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stopped",
                    "provisional-frozen", "legacy-frozen",
+                   # step6 合并入 step5 后只留 merged 标记行。
+                   "merged",
                    # C4/w4-ev2：完成态统一 completed-waived；「作者签过」是
                    # unit-ratify.reviewer=ratified-by-author 事件，不是状态。
                    "completed-waived"}
-STATUS_FINDING = {"open", "closed", "rejected", "deferred-approved",
+STATUS_FINDING = {"open", "closed", "author-deferred",
+                  # 旧账兼容；新入口只写 open/closed/author-deferred。
+                  "rejected", "deferred-approved",
                   "deferred-unapproved", "historical"}
 # v4 事件枚举（与 review-units.py 的 V3.12 封闭集合隔离，各管各的账）。
 EVENT_TYPES_V4 = {
