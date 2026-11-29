@@ -1,0 +1,23 @@
+{
+  "doc_id": "01-stage-kernel/05-clock-interrupt-init",
+  "author_sign": "xzhao",
+  "source": "freeze",
+  "files": [
+    "os/kernel/src/clock.rs"
+  ],
+  "metrics": {
+    "pub_items": 50,
+    "traits": 0,
+    "unsafe_blocks": 11,
+    "safety_missing": 9,
+    "safety_placeholder": 0,
+    "long_fn_100": 0,
+    "long_fn_60": 2,
+    "unfinished": 0,
+    "test_fns": 48,
+    "assert_calls": 141,
+    "doc_coverage_pct": 96.0,
+    "contract_items": 0
+  },
+  "recipe": "code-quality-ratchet.py docstring"
+}

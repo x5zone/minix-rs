@@ -1,0 +1,23 @@
+{
+  "doc_id": "01-stage-kernel/04-platform-discovery",
+  "author_sign": "xzhao",
+  "source": "freeze",
+  "files": [
+    "os/libs/minix-platform/src/device_tree.rs"
+  ],
+  "metrics": {
+    "pub_items": 4,
+    "traits": 0,
+    "unsafe_blocks": 1,
+    "safety_missing": 0,
+    "safety_placeholder": 0,
+    "long_fn_100": 1,
+    "long_fn_60": 1,
+    "unfinished": 0,
+    "test_fns": 5,
+    "assert_calls": 14,
+    "doc_coverage_pct": 100.0,
+    "contract_items": 0
+  },
+  "recipe": "code-quality-ratchet.py docstring"
+}
