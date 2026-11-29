@@ -550,10 +550,17 @@ mod tests {
             DtParseError::PlicRegMissing,
             DtParseError::ClintNotFound,
             DtParseError::ClintRegMissing,
+            DtParseError::ClintRegOverflow,
             DtParseError::TimebaseFreqMissing,
             DtParseError::GicNotFound,
             DtParseError::GicRegMissing,
+            DtParseError::TimerNotFound,
         ];
+        // The overflow variant must surface a diagnostic, not a generic error.
+        assert_eq!(
+            DtParseError::ClintRegOverflow.to_string(),
+            "CLINT reg base overflows timer offsets"
+        );
         // All variants must be distinct.
         for i in 0..errs.len() {
             for j in (i + 1)..errs.len() {
