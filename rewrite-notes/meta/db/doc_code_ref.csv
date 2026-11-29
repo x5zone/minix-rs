@@ -55,3 +55,4 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/05-clock-interrupt-init,8,minix3/minix/kernel/main.c,cstart,artifact
 01-stage-kernel/05-clock-interrupt-init,9,os/kernel/src/lib.rs,fn,artifact
 01-stage-kernel/05-clock-interrupt-init,10,minix3/minix/kernel/main.c,cstart,artifact
+01-stage-kernel/05-clock-interrupt-init,11,os/kernel/src/lib.rs,fn,artifact
