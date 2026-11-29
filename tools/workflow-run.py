@@ -3166,6 +3166,10 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
         seen[key] = r
     added: list[str] = []
     for f in extract_findings(text):
+        # PASS 报告里的 CONFIRMED 条目是“已修复确认”，不是新问题；不得登记为 open。
+        if "CONFIRMED" in str(f.get("title", "")).upper() or \
+                "确认已修复" in str(f.get("title", "")):
+            continue
         key = (doc_id, str(step), f"report:{role}", f["location"][:80])
         old = seen.get(key)
         if old:
