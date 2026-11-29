@@ -371,5 +371,8 @@ mod tests {
         alloc.init(0xA000_0000, 0xA000_2000);
         alloc.next.store(0xA000_3000, core::sync::atomic::Ordering::Relaxed);
         assert!(alloc.alloc().is_err());
+        // Fail-closed must not advance the cursor: a rejected allocation
+        // leaves the allocator state untouched for a later successful call.
+        assert_eq!(alloc.next(), 0xA000_3000);
     }
 }
