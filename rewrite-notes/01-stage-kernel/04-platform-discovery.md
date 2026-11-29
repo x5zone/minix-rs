@@ -4,6 +4,7 @@
 
 > **C 真值源**：`minix3/minix/kernel/arch/i386/acpi.c`、`minix3/minix/kernel/arch/i386/acpi.h`、`minix3/minix/kernel/arch/i386/arch_system.c`、`minix3/minix/kernel/arch/i386/apic.c`、`minix3/minix/kernel/arch/i386/apic.h`、`minix3/minix/kernel/arch/i386/arch_smp.c`、`minix3/minix/kernel/arch/i386/memory.c`、`minix3/minix/kernel/arch/i386/i8259.c`、`minix3/minix/kernel/arch/i386/Makefile.inc`、`minix3/minix/kernel/main.c`、`minix3/minix/kernel/clock.c`、`minix3/minix/kernel/glo.h`、`minix3/minix/kernel/arch/i386/arch_clock.c`、`minix3/minix/kernel/arch/earm/arch_system.c`、`minix3/minix/kernel/arch/earm/pre_init.c`、`minix3/minix/kernel/arch/earm/arch_clock.c`、`minix3/minix/kernel/arch/earm/bsp/ti/{omap_init,omap_intr,omap_timer}.c`、`minix3/minix/kernel/usermapped_data.c`、`minix3/minix/kernel/system/do_getinfo.c`、`minix3/minix/drivers/power/acpi/acpi.c`、`minix3/minix/include/minix/{type.h,board.h}`、`minix3/minix/include/arch/i386/include/interrupt.h`
 > **Rust 实现**：`os/libs/minix-boot/src/{platform,kernel_info}.rs`、`os/libs/minix-platform/src/{lib,desc,kind,global,acpi,device_tree,qemu_virt}.rs`、`os/libs/minix-platform/src/arch/{mod,x86_64,aarch64,riscv64}.rs`、`os/libs/minix-types/src/types/{cell,address}.rs`、`os/boot-shim/src/{uefi_helpers,opensbi_helpers}.rs`、`os/kernel/src/{lib,misc,smp,trap_dispatch}.rs`、`os/arch/src/{riscv64,arm64}/smp.rs`、`os/arch/src/arch/{clock,arch_init}.rs`、`os/arch/src/{x86_64,arm64,riscv64}/clock.rs`、`os/arch/src/x86_64/arch_init.rs`、`os/plat/src/{lib,interrupt,early_console}.rs`、`os/plat/src/{x86_64,arm64,riscv64}/interrupt.rs`、`os/servers/sched/src/sef.rs`、`os/qemu-tests/run_all.sh`、`os/qemu-tests/test-kernels/kernel/bootstrap/test-smp-topo{,-aarch64,-riscv64}/src/main.rs`
+> **本篇范围**：平台发现的四组问题、三固件答法与 C/Rust 两侧证据；交接/镜像/初始化总纲归前三篇。
 > **本篇主题**：内核怎么知道自己跑在哪块板子上——把固件给的描述（设备树 / ACPI 表 / QEMU 假定值）变成可用的硬件描述。
 > **目标读者**：熟悉操作系统基本概念（固件引导、分页、MMIO、中断控制器大意）与 C 语言的开发者；Rust 一侧读到 trait、`no_std` 静态全局与 `unsafe` 契约大意即可。
 > **前置知识**：启动信息已由 boot-shim 交接给内核（含 `KernelInfo.platform_sources`）、高半地址空间已建立、**最小启动恒等窗口**已注册（不是低 4GB 全铺，见 §4.5）、保护结构已装好（01–03 篇的出口）；`kmain` 的 阶段 A.5 是本篇的第一条主线。
@@ -28,12 +29,12 @@
 - 分清三种平台描述来源（ACPI、DTB、QEMU virt 兜底）与它们的优先级。
 - 解释“及时发现”为什么必须排在保护结构与时钟中断之前。
 
-#### 前置概念
+#### 阅读前提
 
 - 03 篇的保护结构与 `kmain` 阶段顺序；知道 `KernelInfo.platform_sources` 从哪里来。
 - ACPI 表/设备树的基本直觉：固件用一张表描述中断控制器、定时器与 CPU 拓扑。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # Rust 侧的发现入口；平台上下文在这里建立（§1.2）
@@ -44,7 +45,7 @@ $ grep -n 'void cstart' minix3/minix/kernel/main.c
 
 第一条给出发现的发生位置，第二条给出 C 侧调用序；四组问题与三种来源都围绕这两处读。
 
-#### 失败对照
+#### 错因辨析
 
 如果发现排在 `init_protection` 之后，保护结构读取平台参数时会命中 `Frozen::get before freeze`：表已经要装，参数却还没发布。发现必须早于所有消费者，不是“越早越好”的风格问题，而是 `Frozen` 的发布顺序约束。
 
@@ -82,7 +83,7 @@ $ grep -n 'void cstart' minix3/minix/kernel/main.c
 | CPU 拓扑 | ACPI 的 MADT LAPIC 记录 | 是 |
 | 早期控制台 | 常量（COM1 的三个端口宏 `COM1_LCR`/`COM1_DLL`/`COM1_DLM`） | 否 |
 
-LAPIC 那一格是空的：MADT 的表头里明明有一个 `local_apic_address` 字段，C 从头到尾没读过它（§2.5 给出全部检索证据）。上表是 **C 侧（i386/earm 两棵 arch 树里 i386 这一支）的答案**：四组里真正走固件发现的只有中断控制器地址与 CPU 拓扑两组，且"中断控制器"这一组自己也只发现了半格——IOAPIC 地址来自表、LAPIC 基址仍是常量；定时器与控制台两组完全由编译期常量回答。§1.2 的三架构表会显示 Rust/ARM/RISC-V 侧走固件的形式更多，两表射程不同，不要互相套用。
+LAPIC 那一格是空的：MADT 的表头里明明有一个 `local_apic_address` 字段，C 从头到尾没读过它（§2.5 给出全部检索证据）。上表是 **C 侧（i386/earm 两棵 arch 树里 i386 这一支）的答案**：四组里真正走固件发现的只有中断控制器地址与 CPU 拓扑两组，且"中断控制器"这一组自己也只发现了半格——IOAPIC 地址来自表、LAPIC 基址仍是常量；定时器与控制台两组完全由编译期常量回答。§1.2 的三架构表会显示 Rust/ARM/RISC-V 侧走固件的形式更多，两表适用范围不同，不要互相套用。
 
 把这一格写死会坏在哪，可以落到一个具体地址上：`minix3/minix/kernel/arch/i386/apic.h` 定义 `LOCAL_APIC_DEF_ADDR` 为 `0xfee00000`，`minix3/minix/kernel/arch/i386/apic.c:apic_single_cpu_init` 无条件采用它。同一台机器的 IOAPIC 地址却是从表里读出来的——若固件把 LAPIC 窗口重定位，LAPIC 的读写会持续落在 `0xFEE0_0000` 这一片不再被解码的物理地址上，而 IOAPIC 的编程看起来一切正常：一个通、一个不通，故障现象是"IPI 发不出去但 IOAPIC 初始化成功"。
 
@@ -177,7 +178,7 @@ UEFI 侧还有一条更早的边界：系统表与配置表在 `exit_boot_servic
 
 把第 ④ 段（保存为只读全局）省掉、让每个消费者各自去读一遍会坏在哪：C 侧约束会放大：`acpi_phys2vir` 的 `vm_running` 检查让「每个消费者自己读」的写法必须整体赶在 VM 起来之前完成（§1.3），而消费者（`apic_single_cpu_init`、`discover_cpus`）分散在启动序列的不同位置（SMP 构建下第二处跟在更晚的 `smp_init` 里）——至于是否真有消费者运行在 `vm_running` 置位之后，本篇未取证，成立的只是约束放大本身；Rust 侧同一错排的失败点不是时钟初始化自己——阶段 A.5 的 `init_from_kinfo` 在 `init_clock_and_interrupts` **之前**就无条件调 `init_protection` 读 `platform_desc()`，断言在那里就触发（§4.1/§6.1 的排错记录）；时钟/中断的消费者反而永远到不了。
 
-### 1.5 本篇范围与可以安全跳过的内容
+### 边界与跳读
 
 发现与编程的职责边界：
 
@@ -235,12 +236,12 @@ Minix3 的 C 树定义了平台发现的真值：`cstart` 在哪一步问、ACPI
 - 说出 i386 的 RSDP→RSDT→MADT 路径与 earm 的板级常量/参数路径；分清 C 侧事实与 Rust 侧新增的 DTB 解析。
 - 对照 i386 与 earm 的差异，理解 Rust 三架构为什么新增 DTB/riscv64 路径。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 1 章的四组问题与三种来源。
 - 能读 C 的结构体指针与表遍历；不要求记住每个 ACPI 字段。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # C 的发现调用点；cstart 第四步 arch_init() 内的一步（§2.1）
@@ -251,7 +252,7 @@ $ grep -n 'fn parse' os/libs/minix-platform/src/acpi.rs
 
 第一条给出 C 侧发现的位置，第二条给出 Rust 侧解析器的对应入口；四组问题的 C 消费者都在本章逐段展开。
 
-#### 失败对照
+#### 错因辨析
 
 如果 C 把发现排到 `apic_single_cpu_init`/`discover_cpus` 之后，这两个真实消费者会读到 `machine.acpi_rsdp == 0`：APIC 存在性检查失败或 CPU 拓扑为空。`arch_clock` 不读 ACPI（i386 用 `TIMER_FREQ` 与端口常量；earm 用 `machine.board_id` 分支），不要把它算进消费者。Rust 侧的顺序错误表现为 `Frozen::get` panic。
 
@@ -879,7 +880,7 @@ static int acpi_get_ioapics(struct io_apic * ioa, unsigned * nioa, unsigned max)
 
 把引脚数也当成表里的数据（例如取 `global_int_base` 当作线数）会坏在哪：`ioa[n].pins` 被 `ioapic_set_irq()`（`minix3/minix/kernel/arch/i386/apic.c:1203-1225`）用来判断某个 GSI 属于哪颗 IOAPIC、对应哪个引脚；用错量级会让若干根真实存在的 IRQ 线永远保持 masked（设备中断收不到），而系统不报任何错。表给的是"从第几号 GSI 开始"，与"有几根线"是两个不同的量。
 
-Rust 侧目前没有复刻这段两级发现：`ApicDesc` 只表示**首个** IOAPIC（`os/libs/minix-platform/src/arch/x86_64.rs:struct ApicDesc`），`nr_irqs` 是 IDT/IRQ 向量容量（常量 64），IOAPIC 引脚数由 `IOAPIC_NUM_PINS = 24` 常量给出（`os/plat/src/x86_64/interrupt.rs:const IOAPIC_NUM_PINS`）。多 IOAPIC 服务器不在当前射程（登记为 缺口10）；单控制器机器上，"表给基址、硬件给规模"这条结论仍然成立。
+Rust 侧目前没有复刻这段两级发现：`ApicDesc` 只表示**首个** IOAPIC（`os/libs/minix-platform/src/arch/x86_64.rs:struct ApicDesc`），`nr_irqs` 是 IDT/IRQ 向量容量（常量 64），IOAPIC 引脚数由 `IOAPIC_NUM_PINS = 24` 常量给出（`os/plat/src/x86_64/interrupt.rs:const IOAPIC_NUM_PINS`）。多 IOAPIC 服务器不在当前适用范围（登记为 缺口10）；单控制器机器上，"表给基址、硬件给规模"这条结论仍然成立。
 
 ### 2.7 acpi_init 的调用点在配置之间怎么选
 
