@@ -7,3 +7,5 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/01-boot-shim-bootstrap,8,minix3/sys/arch/i386/stand/boot/boot2.c,command_load_mods,artifact
 01-stage-kernel/01-boot-shim-bootstrap,9,os/libs/minix-boot/src/kernel_info.rs,KernelInfo,artifact
 01-stage-kernel/01-boot-shim-bootstrap,10,minix3/sys/arch/i386/stand/boot/boot2.c,command_load_mods,artifact
+01-stage-kernel/01-boot-shim-bootstrap,11,minix3/minix/kernel/main.c,cstart,artifact
+01-stage-kernel/01-boot-shim-bootstrap,12,minix3/sys/arch/i386/stand/boot/boot2.c,command_load_mods,artifact

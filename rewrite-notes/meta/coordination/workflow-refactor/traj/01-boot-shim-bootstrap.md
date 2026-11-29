@@ -16,6 +16,8 @@
 | 8 | completed-waived | 2 | 四门 rc=0 | 六视角 plan 40667027 | PROCEED | 18 发现处置 |
 | 9 | completed-waived | 1 | outline-contract PASS | 3视角 plan 4e553659 | PROCEED | 9 SHOULD 处置 |
 | 10 | completed-waived | 2 | 五门 rc=0 | 七视角 plan 5047828b | PROCEED | 21 发现处置,无虚构测试 |
+| 11 | completed-waived | 1 | outline-contract PASS | 3视角 plan 75bd308d | PROCEED | 9 SHOULD 处置 |
+| 12 | completed-waived | 1 | 五门 rc=0 | 六视角 plan 65bc8bc2 | PROCEED | 18 发现处置 |
 
 ### step4 发现处置（夜六铁律实证）
 - 第 1 轮六视角（plan 23b07）发现 23 条，其中 instructional-1 发现 step3 大纲不变量与正文
