@@ -14,6 +14,8 @@
 | 6 | completed-waived | 2 | CE+clippy PASS | design-review+三对抗 r2 plan 07da28d3 | PROCEED | commit 029451d86 |
 | 7 | completed-waived | 2 | outline-contract PASS | 3视角 r2 plan 7d9ae319 | PROCEED | §3.8 对齐正文 I1/I2/I4 |
 | 8 | completed-waived | 2 | 四门 rc=0 | 六视角 plan 40667027 | PROCEED | 18 发现处置 |
+| 9 | completed-waived | 1 | outline-contract PASS | 3视角 plan 4e553659 | PROCEED | 9 SHOULD 处置 |
+| 10 | completed-waived | 2 | 五门 rc=0 | 七视角 plan 5047828b | PROCEED | 21 发现处置,无虚构测试 |
 
 ### step4 发现处置（夜六铁律实证）
 - 第 1 轮六视角（plan 23b07）发现 23 条，其中 instructional-1 发现 step3 大纲不变量与正文
