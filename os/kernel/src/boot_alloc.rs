@@ -145,6 +145,12 @@ impl BootAlloc {
             self.next.load(Ordering::Acquire),
             self.end.load(Ordering::Acquire),
         );
+        // Fail-closed: init/resume/region all validate consistency, but alloc
+        // rebuilt the region from atomics and could otherwise hand out a page
+        // from a corrupted cross-image cursor before the unsafe zero-fill.
+        if !region.is_consistent() {
+            return Err(PageTableError::AllocationFailed);
+        }
         let Some(pa) = region.alloc_pages(1) else {
             return Err(PageTableError::AllocationFailed);
         };
@@ -355,5 +361,15 @@ mod tests {
     fn test_region_rejects_inverted_init() {
         let alloc = BootAlloc::new();
         alloc.init(0x9000_0000, 0x8000_0000);
+    }
+
+    #[test]
+    fn test_alloc_fails_closed_on_corrupted_cursor() {
+        // A cross-image payload patch that leaves next > end must not hand out
+        // a page (which would be used by the unsafe zero-fill in production).
+        let alloc = BootAlloc::new();
+        alloc.init(0xA000_0000, 0xA000_2000);
+        alloc.next.store(0xA000_3000, core::sync::atomic::Ordering::Relaxed);
+        assert!(alloc.alloc().is_err());
     }
 }
