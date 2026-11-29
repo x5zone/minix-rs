@@ -1,3 +1,4 @@
+
 # 05 · 时钟与中断初始化：让时间开始流动，同时先别接收中断
 
 > 路径与标注约定（`[ARCH: …]` 等记号的解码处）全局只说一次：见 [README.md](../README.md) 的「全局阅读约定」。
@@ -14,6 +15,8 @@
 
 ---
 
+> **本篇范围**：时钟源切换与定时器中断初始化；交接/镜像/发现总纲归前四篇。
+
 ## 1. 概述
 
 时钟与中断初始化回答三个根本问题：操作系统怎样获得时间粒度、设备怎样异步通知 CPU，以及哪些架构特定状态必须在此阶段就绪。
@@ -29,12 +32,12 @@
 - 解释“有门可走”与“有源放行”的区别，以及为什么控制器必须先建立确定状态。
 - 把三样东西对应到 `init_clock_and_interrupts` 的三段，而不是把它们当成一次混合初始化。
 
-#### 前置概念
+#### 阅读前提
 
 - 03 篇的保护结构与 `kmain` 阶段顺序；知道门表已经装载、中断线全部屏蔽。
 - 时钟 tick 与中断控制器的基本直觉：定时器产生边沿，控制器把边沿送到门。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # Rust 侧的三样东西在同一入口汇合（§1.2）
@@ -45,7 +48,7 @@ $ grep -n 'intr_init' minix3/minix/kernel/main.c
 
 第一条给出 Rust 的汇合点，第二条给出 C 的调用序；本章三样东西都围绕这两处读。
 
-#### 失败对照
+#### 错因辨析
 
 如果只把门装好、不给控制器建立“全屏蔽”的确定状态，第一次 `unmask` 就可能放开一条固件仍视为有效的线；tick 会在处理函数尚未注册时到达，`uptime` 要么飞涨要么停在 0。缺的不是门，而是“源的状态”。
 
@@ -156,7 +159,7 @@ CPU 侧的"意外"分两类，本篇只需要其中一类能用的判据：
 
 **把 RISC-V 的定时器当成 PLIC 上的普通设备线来管会怎样**：PLIC 的屏蔽与放行改的是它自己的 enable 位图，而这条线的中断由 `mtime >= mtimecmp` 比较与 `sie.STIE` 使能位决定——对 PLIC 位图的操作既不能阻止、也不能允许这次中断，等于一次没有效果的屏蔽。同时那条被占用的位在 PLIC 的位图里仍然记在名下，会对后续注册在这个编号上的真实设备产生误导：它看起来"已经被某个所有者使能了"。落到对象：PLIC 的 enable 位图、`sie.STIE` 位、定时器的 `mtimecmp` 比较器。定时器因此需要一个与设备线号分开的"分发身份"，这就是 §4.9 的保留伪向量要解决的问题。
 
-### 1.4 本篇范围与可以安全跳过的内容
+### 边界与跳读
 
 本篇的终点是一个可以被证实的状态：定时器已编程、它的处理函数已注册、投递门已打开。越过这个终点之后的事情不属于本篇：
 
@@ -191,12 +194,12 @@ Minix3 的 C 实现把这三件事拆在 cstart 的后半段；读源码时只�
 - 说出 8259A 的 ICW 序列、软件时钟的状态来源，以及放行与注册的先后关系。
 - 对照 i386 与 earm 的差异，指出哪些动作是通用的、哪些是板级实现。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 1 章的三样东西与“确定屏蔽态”。
 - x86 的 8259A/IOAPIC 与 ARM 的 GIC 的基本角色；不要求记住每个寄存器。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # cstart 的三段调用；时钟与中断控制器的位置（§2.1）
@@ -207,7 +210,7 @@ $ grep -n 'int intr_init' minix3/minix/kernel/arch/i386/i8259.c
 
 第一条给出 C 的调用序，第二条给出 ICW 序列的实现位置；三样东西的 C 侧依据都在本章逐段展开。
 
-#### 失败对照
+#### 错因辨析
 
 如果 `intr_init` 的 ICW 序列把主片第 5 次写改写为全屏蔽，从片的 INT 输出（接主片 IRQ2）就被切断：从片上的 8 条线即使逐个 `unmask` 也永远不到 CPU。症状是“放行了但 tick 不来”，根因在控制器级联，不在定时器。
 
@@ -812,12 +815,12 @@ Rust 侧不照搬 C 的调用顺序，而是按职责把时钟、中断控制器
 - 解释 `DEFAULT_HZ` 为什么只保留一份权威定义，以及 kernel 如何 re-export。
 - 把 `TimerIrqGate`、`ArchMiscDesc` 与三架构差异对到具体 trait。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 2 章的 C 侧时钟/控制器调用序。
 - Rust 的 trait 与 `static` 基本语义；不要求读懂所有位操作。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 软件时钟状态的结构（§3.1）
@@ -1194,12 +1197,12 @@ Minix3 只覆盖 x86-32 与 ARM-32 两种架构，本篇实现面对的是 x86-6
 - 说出 x86 的 PIC/IOAPIC、aarch64 的 GIC/CNTP、riscv64 的 PLIC/CLINT 在实现上的差异。
 - 解释 tick 重挂与 EOI 的次序，以及 `mask_all` 在三架构的口径差异。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 3 章的 `ClockState`/`ClockArch`/`TimerIrqGate` 分工。
 - 能读 Rust 的 `unsafe` 与 MMIO/CSR 操作；不要求会写控制器寄存器。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 三样东西的逐步实现（§4.1）
@@ -1210,7 +1213,7 @@ $ grep -n 'pub fn boot_init_timer' os/kernel/src/lib.rs
 
 第一条给出总入口，第二条给出硬件编程的位置；本章的每一步都可以在这两处之间定位。
 
-#### 失败对照
+#### 错因辨析
 
 如果 aarch64 的 `CNTP_CTL_EL0` 在 `CVAL` 还是复位值时就把 Enable 置 1，定时器会立刻产生中断：`mtimecmp`/`CVAL` 为 0 意味着“已经到期”，CPU 会陷入中断风暴。正确次序是先写比较值、再开使能；`mask_all` 的确定屏蔽态是这条次序的起点。
 
@@ -2105,6 +2108,17 @@ CLOCK_STATE not initialized — init_clock_and_interrupts must run first
 
 这一章只回答哪些结论有证据支撑，以及哪些结论测试根本不能证明；证据边界比测试清单本身更重要。
 
+下表给出「机制 → 测试函数 → 断言关键词」索引，便于从一条时钟/中断契约反查到具名断言：
+
+| 机制 | 测试函数 | 断言 |
+|---|---|---|
+| 时钟中断递送闹钟通知 | `test_clock_irq_handler_delivers_alarm_notification` | `assert!` |
+| 时钟钩子注册进管理器 | `test_clock_hook_registered_in_manager` | `assert!` |
+| 每 CPU 状态分桶统计 | `test_classify_cpu_state_buckets` | `assert_eq!` |
+
+三条都来自 `os/kernel/src/clock.rs` 的宿主测试，断言的是具体状态与通知语义。
+
+
 
 ### 5.0 本章导读
 
@@ -2116,12 +2130,12 @@ CLOCK_STATE not initialized — init_clock_and_interrupts must run first
 - 把 `test-timer-irq` 三架构真机门与宿主测试分开读，不把一种证据套到另一种。
 - 复算测试计数，指出位级真值与真机时序的缺口。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 4 章的初始化与重挂路径。
 - 会读 `cargo test` 的通过计数与 QEMU 载体的 `TEST_RESULT` 判定。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 软件时钟与 IRQ 管理的宿主测试（§5.1）
@@ -2132,7 +2146,7 @@ $ grep -n 'test-timer-irq' os/qemu-tests/run_all.sh
 
 第一条验证软件状态与分派，第二条给出真机载体的注册位置；两类证据回答不同层面的问题。
 
-#### 失败对照
+#### 错因辨析
 
 如果宿主测试通过就宣称“8259A/GIC/PLIC 的位级序列已被证明”，会把“结构体字段与编码函数”当成“硬件写入后的状态”：真正的 ICW/MMIO 序列只有在真机上才能读回。缺口表里的位级真值必须保留。
 
@@ -2318,12 +2332,12 @@ os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-time
 - 用 `grep`/源码读数与 QEMU 日志区分“线没放行”“源没编程”“门没开”。
 - 复现 §6.2 的可复制命令，不把 QEMU 的默认值当成固件读数。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 1–5 章的三样东西、三架构控制器差异与测试证据边界。
 - 会读 QEMU 串口日志与源码读数。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 放行路径：首个处理者注册时 unmask（§6.1）
@@ -2331,10 +2345,11 @@ $ grep -n 'fn register_hook_at_slot' os/kernel/src/irq_manager.rs
 # 控制器初始化入口（§6.1）
 $ grep -n 'pub fn boot_init_timer' os/kernel/src/lib.rs
 ```
+预期：`grep` 打印 `fn register_hook_at_slot` 与 `boot_init_timer` 的文件:行，分别对应放行条件与控制器初始化入口。
 
 第一条给出“线为什么会被放行”，第二条给出“控制器何时初始化”；四类症状都围绕这两处读。
 
-#### 失败对照
+#### 错因辨析
 
 如果看到 `uptime` 为 0 就直接改定时器编程，会改错层：tick 不到 CPU 可能因为线没放行（`register_hook` 的 unmask 未执行）或引脚映射错（ISA IRQ0↔pin2），此时定时器本身可能已经在计数。先读控制器屏蔽位与钩子注册，再怀疑定时器。
 
@@ -2403,6 +2418,7 @@ grep -n -A1 'only unmask interrupts after registering' minix3/minix/kernel/arch/
 #       （钩子完成后的重新放行）。irq_handle 末尾（155 行）与 rm_irq_handler（104 行）写的是
 #       hw_intr_unmask(irq)，实参是裸 irq，不匹配本模式。第二条两行（注释 + bsp_irq_unmask 调用）。
 ```
+预期：函数体只有 `memset`/`env_get`/`atoi`/范围判断四类语句，无端口访问；第二条 `outb` 计数按已注明的口径核对。
 
 第二组：Rust 侧的结构与常量（在 `os/` 目录运行）。
 
@@ -2429,6 +2445,7 @@ cargo test -p minix-arch --features runtime-window --lib -- --list | grep -c '^a
 # 预期：47 与 3（静态 grep 口径见 §5.1；minix-arch 的 --list 目前受 offset_of 绊线挡住，
 #       该 3 不能当作已实跑；两边都以 x86_64 宿主编译为准）。
 ```
+预期：`rg` 只打印一行——`kernel/src/lib.rs` 的 `boot_init_timer` 内调用 `clock_arch.init_timer(DEFAULT_HZ, …)`。
 
 第三组：真机载体（需要先构建工件；命令与预期见 §5.2，三架构实跑结果见下）。
 
@@ -2441,6 +2458,7 @@ os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-time
 #       （test-protection 一类），test-timer-irq 系列没有。
 # 三架构载体已实跑；关键行取自载体源码与实际串口日志。
 ```
+预期：三架构串口日志各有一行 `### TEST_RESULT: PASS test-timer-irq ###`；失败则无 PASS 横幅。
 
 ---
 
