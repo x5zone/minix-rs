@@ -112,7 +112,7 @@ pub(crate) fn table_magic_ok(pa: u64) -> bool {
     // A `read_volatile::<u64>` needs an aligned address; the DTB property is
     // only bounds-checked by the callers, not alignment-checked. A
     // misaligned read may trap on RISC-V, so reject it before dereferencing.
-    if pa % 8 != 0 {
+    if !pa.is_multiple_of(8) {
         return false;
     }
     // SAFETY: the caller guarantees the whole `BootFileTable` (including
