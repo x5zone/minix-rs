@@ -425,10 +425,15 @@ def runtime_session_record(session_id: str) -> dict | None:
             return None
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
-            row = con.execute(
-                "SELECT SUM(input_tokens), SUM(output_tokens), MIN(started_at) "
-                "FROM turn_usage WHERE session_id = ?", (sid,)).fetchone()
-            return None if (row is None or row[0] is None) else row
+            # agent_<uuid> 在 ZCode 里落为 sess_subagent_agent_<uuid>，
+            # 必须按 cands 逐个查；只查原 sid 会让真实子代理永远拿不到 receipt。
+            for c in cands:
+                row = con.execute(
+                    "SELECT SUM(input_tokens), SUM(output_tokens), MIN(started_at) "
+                    "FROM turn_usage WHERE session_id = ?", (c,)).fetchone()
+                if row is not None and row[0] is not None:
+                    return row
+            return None
         except Exception:
             return None
         finally:
