@@ -342,7 +342,8 @@ impl DeviceTreeDesc {
 
     /// Derive MTIME / MTIMECMP addresses from a CLINT base, failing closed on
     /// overflow. Pure and host-testable even though `parse_clint` itself is
-    /// RISC-V-only.
+    /// RISC-V-only; on non-RISC-V hosts it exists only under `cfg(test)`.
+    #[cfg(any(target_arch = "riscv64", test))]
     fn clint_timer_addrs(base: usize) -> Option<(usize, usize)> {
         let mtime = base.checked_add(0xBFF8)?;
         let mtimecmp = base.checked_add(0x4000)?;
