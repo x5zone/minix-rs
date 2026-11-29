@@ -107,7 +107,9 @@ pub(crate) fn in_memmap_range(memmap: &[MemoryRegion], pa: u64, len: u64) -> boo
 }
 
 /// Magic gate: read one aligned `u64` at `pa` and compare it with the
-/// `BootFileTable` signature.
+/// `BootFileTable` signature. Alignment uses `is_multiple_of(8)`, the
+/// clippy-clean equivalent of `pa % 8 == 0`; the no-trap precondition on
+/// RISC-V is preserved.
 pub(crate) fn table_magic_ok(pa: u64) -> bool {
     // A `read_volatile::<u64>` needs an aligned address; the DTB property is
     // only bounds-checked by the callers, not alignment-checked. A
