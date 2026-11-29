@@ -2554,7 +2554,7 @@ x86-64 的"消费"有一处限制：描述符的 LAPIC/IOAPIC 物理地址在 `i
 
 | 机制 | 测试函数 | 断言 |
 |---|---|---|
-| ACPI 坏 RSDP 校验和被拒绝 | `test_parse_rejects_bad_rsdp_checksum` | `assert_eq!` |
+| ACPI 坏 RSDP 校验和被拒绝 | `test_parse_rejects_bad_rsdp_checksum` | `assert!` |
 | RISC-V QEMU virt DTB 解析出平台描述 | `test_parse_riscv64_qemu_virt_dtb` | `assert_eq!` |
 | QEMU virt 来源经枚举分派到平台描述 | `test_qemu_virt_dispatch_via_enum` | `assert_eq!` |
 
