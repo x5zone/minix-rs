@@ -158,7 +158,11 @@ pub fn ms_to_cpu_time(ms: u32) -> u64 {
     } else {
         tsc_per_ms
     };
-    ms as u64 * factor
+    // A firmware-supplied TSC calibration can be huge; a plain multiply
+    // would wrap in release builds and hand a tiny deadline to the caller.
+    // Saturate instead so the deadline can only ever be too long, never
+    // spuriously immediate.
+    (ms as u64).saturating_mul(factor)
 }
 
 /// Convert CPU time cycles to milliseconds (inverse of `ms_to_cpu_time`).
@@ -1871,6 +1875,15 @@ mod tests {
 
         let clock = ClockState::with_hz(50001);
         assert_eq!(clock.hz(), DEFAULT_HZ); // too high, falls back
+    }
+
+    #[test]
+    fn test_ms_to_cpu_time_saturates_on_overflow() {
+        // With a hostile calibration factor, a large ms value must saturate
+        // rather than wrap to a short (spuriously-immediate) deadline.
+        TSC_PER_MS.store(u64::MAX, core::sync::atomic::Ordering::Relaxed);
+        assert_eq!(ms_to_cpu_time(u32::MAX), u64::MAX);
+        TSC_PER_MS.store(0, core::sync::atomic::Ordering::Relaxed);
     }
 
     #[test]
