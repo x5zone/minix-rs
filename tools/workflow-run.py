@@ -1366,6 +1366,11 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
                     and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
                 errs.append(f"{role}.md VERDICT=UNSOUND 但 HARD-REJECTIONS: 0（自相矛盾）")
+            # P1-A修复（轨迹 02 阶段A一致性审查 P1-6）：反向也须一致——SOUND 却写
+            # HARD>0 可绕过 complete 亮红阻断（其只查 ^VERDICT: UNSOUND$）。
+            if (re.search(r"(?m)^VERDICT\s*[:：]\s*SOUND\s*$", text)
+                    and re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*[1-9]\s*$", text)):
+                errs.append(f"{role}.md VERDICT=SOUND 但 HARD-REJECTIONS>0（自相矛盾/绕过亮红）")
         elif role in ROLE_CODE:
             # 三对抗角色：UNSOUND 是合法亮红 verdict（HARD 必须同步 >0）。
             if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
@@ -1375,6 +1380,10 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
             if (re.search(r"VERDICT\s*[:：]\s*UNSOUND", text)
                     and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
                 errs.append(f"{role}.md VERDICT=UNSOUND 但 HARD-REJECTIONS: 0（自相矛盾）")
+            # P1-A：SOUND 却 HARD>0 为自相矛盾，且可绕过亮红阻断，一并拒绝。
+            if (re.search(r"(?m)^VERDICT\s*[:：]\s*SOUND\s*$", text)
+                    and re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*[1-9]\s*$", text)):
+                errs.append(f"{role}.md VERDICT=SOUND 但 HARD-REJECTIONS>0（自相矛盾/绕过亮红）")
             # D-06（loop3 交叉评审）：报告 CODE-ACTION 与账本 code_action 交叉
             # 对账——报告写 new 而账本记 reuse（或反之）即沉默漂移。
             if db is not None and doc_id:
@@ -2391,7 +2400,10 @@ def cmd_invalidate(args) -> int:
     ts = now()
     for doc_id, step in sorted(set(pairs)):
         row = row_for(table_rows(db, "doc_step"), doc_id, step)
-        if row and row.get("status") in (*DONE_STATUSES, "in-progress"):
+        # P1-A修复（轨迹 02-higher-half-kernel 阶段A一致性审查 P1-2）：provisional-frozen
+        # 处于 complete 与 ratify 之间，原先不在 invalidate 范围——代码/产物在这条窗口
+        # 变动时该步不会被 stale，ratify 直接放行。纳入失效范围，gate 更严不放宽。
+        if row and row.get("status") in (*DONE_STATUSES, "in-progress", "provisional-frozen"):
             ledger_update(db, "doc_step", {"doc_id": doc_id, "step": str(step)},
                           {"status": "stale", "notes": f"invalidated {ts}"})
     if args.code_path:
