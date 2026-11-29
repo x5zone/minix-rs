@@ -36,3 +36,13 @@
 - 它的调用点在 `cstart` 之外，因此「有门可走」与「有源放行」是两个不同阶段。
 
 覆盖: ML-1, ML-2
+
+## F6 C 侧没有可复用的时钟/中断 trait 抽象
+
+- C 的 `init_clock`/`intr_init`/`arch_init` 是三处直接调用，没有统一的能力接口；
+  `minix3/minix/kernel/arch/i386/arch_system.c:arch_init` 与
+  `minix3/minix/kernel/arch/earm/arch_system.c:arch_init` 是两份各自实现的答法。
+- 这是 Rust 侧引入 `ClockArch` / `InterruptRouter` 等 trait 的 C 侧事实依据（外部行为不变，
+  属 Rewrite/Refactor，不是新增外部语义）。
+
+覆盖: ML-3
