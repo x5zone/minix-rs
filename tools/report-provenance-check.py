@@ -87,18 +87,27 @@ MIN_SECTION_FINDINGS = 3
 SEAM_ONLY_STEPS = {14}
 # 与 workflow-run.py SEAM_CATS / SEAM_FINDING_RE 同口径：五类限定 + 证据≥6字。
 SEAM_CATS = ("跨章重复定义", "术语漂移", "章间过渡", "指针落空", "摘要↔原文不一致")
+# P1-A：接受多级坐标（§3.2.2.1 / Ch3.2.1），不只 §N.N——正文真实节号常是多级。
+_SEAM_COORD = r"(?:Ch\d+(?:\.\d+)+|§\d+(?:\.\d+)+)"
 SEAM_FINDING_RE = re.compile(
     r"(?m)^\s*(?:" + "|".join(SEAM_CATS) + r")\s*\|\s*"
-    r"(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*(\S.{5,})")
-SEAM_CH_COORD_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
+    + _SEAM_COORD + r"\s*\|\s*" + _SEAM_COORD + r"\s*\|\s*(\S.{5,})")
+SEAM_CH_COORD_RE = re.compile(_SEAM_COORD)
 # 与 workflow-run.py SEAM_TEMPLATE_RE 同口径：模板句不算实质理由。
 SEAM_TEMPLATE_RE = re.compile(r"无需改动|衔接自然|结构合理|未发现问题|整体一致|没有问题")
 
 
 def seam_ok(text: str) -> bool:
     """step14 接缝判据：至少一条「类别|ChN.M|ChM.K|证据」，或
-    SEAM-FINDINGS:0 + 两章坐标 + 实质理由（非模板句）+ 具体锚点（复用 workflow-run.py:720-741）。"""
-    fm = SEAM_FINDING_RE.search(text)
+    SEAM-FINDINGS:0 + 两章坐标 + 实质理由（非模板句）+ 具体锚点（复用 workflow-run.py:720-741）。
+
+    P1-A修复（轨迹 01-boot-shim-bootstrap §五b，三方审查一致）：接缝判据曾因
+    「行首带 `1. ` 列表符」或「坐标为 §N.N.N 多级」把格式正确的接缝发现判红，
+    step14 因此重派 4 轮。这里先做版面归一化（去行首列表符、接受多级坐标），
+    不改变五类限定、坐标数、证据≥6字、非模板句等语义判据。
+    """
+    norm = re.sub(r"(?m)^\s*\d+[.)、]\s*", "", text)  # 去行首列表编号
+    fm = SEAM_FINDING_RE.search(norm)
     if fm and not SEAM_TEMPLATE_RE.search(fm.group(0)):
         return True
     if re.search(r"(?mi)^\s*SEAM-FINDINGS\s*[:：]\s*0\b", text):
