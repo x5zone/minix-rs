@@ -1730,7 +1730,7 @@ Rust 侧的五段链（与 §1.4 的概念图对照，看哪些段换了承载�
    → ⑤ 三个 new(desc) 把值搬进实例字段
 ```
 
-Rust 把发现前移的理由不是"把 C 的顺序反过来"，而是消费者变多了：C 侧消费 ACPI 结果的入口只有少数几处——APIC 初始化（`apic_single_cpu_init`，非 SMP 构建；SMP 构建下并入 `smp_init` 路径，§2.1）、CPU 拓扑发现（`discover_cpus`，§2.4）与 FACP 电源表读取（`acpi_init_poweroff`，§1.4 ⑤ 已列），外加用户态 ACPI 驱动经 `machine.acpi_rsdp` 的一处（§2.8）；Rust 的时钟、中断控制器、架构初始化三者的 `new(desc)` 全都要读描述符。四组问题在 Rust 侧的消费者：
+Rust 把发现前移的理由不是"把 C 的顺序反过来"，而是消费者变多了：C 侧消费 ACPI 结果的入口只有四处——APIC 初始化（`apic_single_cpu_init`，非 SMP 构建；SMP 构建下并入 `smp_init` 路径，§2.1）、CPU 拓扑发现（`discover_cpus`，§2.4）与 FACP 电源表读取（`acpi_init_poweroff`，§1.4 ⑤ 已列），外加用户态 ACPI 驱动经 `machine.acpi_rsdp` 的一处（§2.8）；Rust 的时钟、中断控制器、架构初始化三者的 `new(desc)` 全都要读描述符。四组问题在 Rust 侧的消费者：
 
 | 要问的问题 | Rust 侧谁问 | 在哪一步 |
 |---|---|---|
@@ -1916,7 +1916,7 @@ $ rg -n 'Ok\(PlatformDescEnum::' os/libs/minix-platform/src/kind.rs
 校验策略与 C 对齐，而不是"只认签名"：
 
 - RSDP：8 字节签名 + 前 20 字节校验和（对应 C `acpi_rsdp_test` 的两道闸）。
-- 根表：签名必须是 `"XSDT"` 或 `"RSDT"`；声明长度必须落在 `36 + MAX_ROOT_ENTRIES × 表项宽` 之内（`MAX_ROOT_ENTRIES = 35`，对应 C `MAX_RSDT` 的 176 字节容量闸）；表体校验和必须为零。
+- 根表：签名必须是 `"XSDT"` 或 `"RSDT"`；声明长度必须落在 `36 + MAX_ROOT_ENTRIES × 表项宽` 之内（`MAX_ROOT_ENTRIES = 35`，对应 C `MAX_RSDT` 的 176 字节容量闸；表项宽 RSDT=4、XSDT=8，故 XSDT 分支上限为 `36 + 35×8 = 316` 字节）；表体校验和必须为零。
 - MADT：签名必须是 `"APIC"`；长度不小于 44 且不超过 64 KiB；表体校验和必须为零。
 
 根表/MADT 的闸分别报 `BadRsdpChecksum` / `BadRootSignature` / `RootTableMalformed` / `BadChecksum` / `BadMadtSignature` / `MadtTooLong`；`AcpiParseError` 的其余变体是 `BadRsdpSignature` / `NoXsdtPointer` / `MadtNotFound` / `MadtTooShort` 与 GIC 决策表的 `GicdNotFound` / `GicrNotFound` / `GicVersionUnsupported`（`os/libs/minix-platform/src/acpi.rs:enum AcpiParseError`）。C 的 `acpi_read_sdt_at` 同样有签名/容量/校验和三道闸；差别只在 C 只读 RSDT、且不校验 RSDP 扩展校验和——后者 Rust 也没有（保持 C 的 20 字节口径）。
@@ -2264,7 +2264,7 @@ pub unsafe fn init_from_kinfo(kinfo: &KernelInfo) {
 
 失败分支里的注释写着"开发构建记录失败"——但这一支的实际动作只是继续下一个来源，没有任何输出（§3.5 的兜底路径同样不打日志）。
 
-读取侧是 `PlatformContext` 的八次转发：
+读取侧是 `PlatformContext` 的七次转发（五个必需方法 + `sswi_setip_base` / `psci_conduit` 两个带默认值的能力方法）：
 
 ```rust
 // os/libs/minix-platform/src/global.rs（`impl PlatformDesc for PlatformContext`） —— 节选（前两个方法与 source）
@@ -2521,7 +2521,7 @@ C 行为到 Rust 重表达的四类汇总：
 | 类别 | 项 |
 |---|---|
 | 保留 | 四组硬件参数的概念划分；"发现必须早于消费"这条时序；多来源顺序尝试的**动机形状**可上溯 C（`acpi_get_table_base` 的按签名顺序查找）——机制本身（有序切片、失败续源）为新增（§1.6） |
-| 改型 | 发现结果的发布结构：从 `machine` 的单一字段改为一个描述符（八个方法，其中六个必需 + 两个可选能力）；CPU 拓扑从两个数（`ncpus` + `bsp_id`）扩展为带 `hw_id` 的定长数组；"来源"从隐式变成显式的 `source()` |
+| 改型 | 发现结果的发布结构：从 `machine` 的单一字段改为一个描述符（七个方法，其中五个必需 + 两个带默认值的能力方法）；CPU 拓扑从两个数（`ncpus` + `bsp_id`）扩展为带 `hw_id` 的定长数组；"来源"从隐式变成显式的 `source()` |
 | 淘汰 | `padding` / `board_id` 两个字段的语义（位置保留、值恒 0）；C 的"发现跑两次"（Rust 只解析一次，见 §4.1） |
 | 新增 | 有序多来源切片 `platform_sources`；不透明 kind 标签；`Frozen` 的冻结协议；`CpuInfo` 的 `hw_id`；`sswi_setip_base()` 与 `psci_conduit()` 两个可选能力；`MAX_CPUS` 定长数组（`no_std` 无堆） |
 
