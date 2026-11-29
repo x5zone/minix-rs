@@ -5,3 +5,4 @@ os/kernel/src/ipc.rs,1b6d37ea6ba5974691253abeb1f7dfd91fab0ea57029c9af2722bfe6b39
 os/kernel/src/proc.rs,ba7f4c675cec90ef8d07606c25350d8ee74bd997014b52b4a58b36590c44567f,2026-11-27T07:05:31+00:00,2026-11-27T07:05:31+00:00,01-stage-kernel/12-ipc-core,6,,,
 os/kernel/src/syscall.rs,360a11c641bcc431e4778ebdc751ac82ace00175518ca160451f55be398d3e2e,2026-11-27T07:05:45+00:00,2026-11-27T07:05:45+00:00,01-stage-kernel/12-ipc-core,6,,,
 os/libs/minix-boot/src/bump.rs,cf9e90f6be8ae81300b8da4c16d56588e75cb7137c077b7dc0f7df2c6156581a,2026-11-28T23:23:18+00:00,2026-11-28T23:23:18+00:00,01-stage-kernel/01-boot-shim-bootstrap,5,,,
+os/kernel-image/src/bootface_common.rs,27efe1df57bdd1ed1b6e03e0597eac2f6a2a884dcac7fef2554cb4d2015154f6,2026-11-29T01:32:38+00:00,2026-11-29T01:32:38+00:00,01-stage-kernel/02-higher-half-kernel,5,,,
