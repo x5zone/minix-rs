@@ -81,7 +81,9 @@ ROLE_CODE = ("code-correctness", "test-audit", "design-subtraction")
 # 亮红 first-class 角色全集（UNSOUND+HARD≥1 是合法格式，complete 层阻断）：
 # 三对抗 + mapping-auditor。新亮红角色必须进本集，否则落通用分支
 # 「缺 HARD-REJECTIONS: 0」——合法红灯不可表达（v2 交叉评审 D-P0 实测）。
-ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {"mapping-auditor", "ch5-test-claims"}
+ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {
+    "mapping-auditor", "ch5-test-claims", "reader-b",
+    "instructional-outline", "editor-outline"}
 EXTRA_TASKS = {5: ("code-excellence", "test-audit"), 6: ("code-excellence", "test-audit")}
 BRIEFS_FOR_STEP = {5: ("design-review",) + ROLE_CODE,
                    6: ("design-review",) + ROLE_CODE,
@@ -1313,11 +1315,27 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
         elif not re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*0\b", text):
             errs.append(f"{role}.md 缺 HARD-REJECTIONS: 0")
         if role == "reader-b":
-            if not re.search(r"VERDICT\s*[:：]\s*PASS", text):
-                errs.append("reader-b.md VERDICT 不是 PASS")
+            if not re.search(r"VERDICT\s*[:：]\s*(PASS|FAIL)", text):
+                errs.append("reader-b.md VERDICT 不是 PASS|FAIL")
+            if (re.search(r"VERDICT\s*[:：]\s*FAIL", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append("reader-b.md VERDICT=FAIL 但 HARD-REJECTIONS: 0（自相矛盾）")
+            if (re.search(r"VERDICT\s*[:：]\s*PASS", text)
+                    and re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*[1-9]\s*$", text)):
+                errs.append("reader-b.md VERDICT=PASS 但 HARD-REJECTIONS>0（自相矛盾）")
         elif role in ("instructional-outline", "editor-outline"):
-            if not re.search(r"STRUCTURE-VERDICT\s*[:：]\s*SOUND", text):
-                errs.append(f"{role}.md STRUCTURE-VERDICT 不是 SOUND")
+            if not re.search(r"STRUCTURE-VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
+                errs.append(f"{role}.md STRUCTURE-VERDICT 不是 SOUND|UNSOUND")
+            if not re.search(r"VERDICT\s*[:：]\s*(PASS|FAIL)", text):
+                errs.append(f"{role}.md VERDICT 不是 PASS|FAIL")
+            if (re.search(r"STRUCTURE-VERDICT\s*[:：]\s*UNSOUND", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append(f"{role}.md STRUCTURE-VERDICT=UNSOUND 但 "
+                            "HARD-REJECTIONS: 0（自相矛盾）")
+            if (re.search(r"STRUCTURE-VERDICT\s*[:：]\s*SOUND", text)
+                    and re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*[1-9]\s*$", text)):
+                errs.append(f"{role}.md STRUCTURE-VERDICT=SOUND 但 "
+                            "HARD-REJECTIONS>0（自相矛盾）")
         elif role == "design-review":
             if not re.search(r"DESIGN-VERDICT\s*[:：]\s*SOUND", text):
                 errs.append("design-review.md DESIGN-VERDICT 不是 SOUND")
@@ -2078,9 +2096,10 @@ def cmd_complete(args) -> int:
         for _br in [r for r in roles_for_step(step) if r in ROLE_BRIGHT_RED]:
             _trp = Path(args.reports) / f"{_br}.md"
             if _trp.is_file() and re.search(
-                    r"(?m)^VERDICT\s*[:：]\s*UNSOUND\s*$", _trp.read_text(
-                        encoding="utf-8", errors="replace")):
-                rerrs.append(f"{_br}.md 亮红未处置（VERDICT: UNSOUND）："
+                    r"(?m)^(?:VERDICT\s*[:：]\s*(?:UNSOUND|FAIL)"
+                    r"|STRUCTURE-VERDICT\s*[:：]\s*UNSOUND)\s*$",
+                    _trp.read_text(encoding="utf-8", errors="replace")):
+                rerrs.append(f"{_br}.md 亮红未处置（UNSOUND/FAIL）："
                              "修对应问题后重派该角色")
     # 作者裁决（循环语义 · 无条件执行）：这两道门不依赖 --reports，也不受
     # GATE_STUB 豁免——它们只查账本事实（finding/事件），自测必须覆盖。
