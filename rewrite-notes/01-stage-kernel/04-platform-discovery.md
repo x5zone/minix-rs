@@ -2834,12 +2834,12 @@ $ rg -o 'platform_sources:\s*&\[\]' os/ --type rust -g '*.rs' | wc -l
 - 用 `source()`、调用栈与 panic 文本判断故障落在哪一层。
 - 复现 §6.2 的可复制命令，不把 QEMU virt 的值当成真实固件读数。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 1–5 章的四组问题、三种来源与测试证据边界。
 - 会读 `Frozen::get` 的 panic 栈与 `PlatformSource` 的取值。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 平台上下文的读取入口；source() 能区分兜底与真实来源（§6.1）
@@ -2851,7 +2851,7 @@ $ grep -n 'Frozen::get before freeze' os/libs/minix-types/src/types/cell.rs
 
 第一条给出运行时来源判定，第二条给出顺序错误的现场；三类症状都围绕这两处读。
 
-#### 失败对照
+#### 错因辨析
 
 如果看到 `PlatformSource::QemuVirt` 就去改解析器，会改错层：兜底只在开发构建、且 `platform_sources` 为空或全部解析失败时出现；先检查 `KernelInfo.platform_sources` 是否为空、来源地址是否可读，再怀疑 ACPI/DTB 解析。症状相同，层级不同。
 
