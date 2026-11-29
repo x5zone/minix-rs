@@ -179,11 +179,11 @@ pub fn cpu_time_to_ms(cycles: u64) -> u32 {
     } else {
         tsc_per_ms
     };
-    // SAFETY: `cycles / factor` yields milliseconds. Used for
-    // per-quantum `time_in_queue` accounting (notify_scheduler), which is bounded
-    // well below u32::MAX (~49 days) in practice; no hard proof against overflow
-    // for pathological multi-day accumulated cycle counts.
-    (cycles / factor) as u32
+    // `cycles / factor` yields milliseconds. Per-quantum `time_in_queue`
+    // accounting is bounded well below u32::MAX in practice, but a
+    // pathological multi-day count must not wrap into a tiny report; clamp
+    // to u32::MAX instead.
+    (cycles / factor).min(u64::from(u32::MAX)) as u32
 }
 
 /// Get the current CPU id.
@@ -1883,6 +1883,13 @@ mod tests {
         // rather than wrap to a short (spuriously-immediate) deadline.
         TSC_PER_MS.store(u64::MAX, core::sync::atomic::Ordering::Relaxed);
         assert_eq!(ms_to_cpu_time(u32::MAX), u64::MAX);
+        TSC_PER_MS.store(0, core::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn test_cpu_time_to_ms_clamps_to_u32() {
+        TSC_PER_MS.store(1, core::sync::atomic::Ordering::Relaxed);
+        assert_eq!(cpu_time_to_ms(u64::from(u32::MAX) + 1), u32::MAX);
         TSC_PER_MS.store(0, core::sync::atomic::Ordering::Relaxed);
     }
 
