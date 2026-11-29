@@ -1148,12 +1148,12 @@ C 章末尾把 C 的做法收束成三个结构性问题：发现该放在哪一
 - 解释为什么 boot-shim 只定位、kernel 自己解析，以及为什么用 `Frozen<T>` 而不是可变全局。
 - 把七项实现层决策索引对到 §4 的具体落点。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 2 章的 C 发现链与三种来源。
 - Rust 的 trait 对象、`static` 与一次性发布的基本语义。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 发现入口的签名；解析职责切分的落点（§3.1）
@@ -1164,7 +1164,7 @@ $ grep -n 'pub struct Frozen' os/libs/minix-types/src/types/cell.rs
 
 第一条给出“kernel 自己解析”的入口，第二条给出“一次性发布”的类型；八项决策都围绕这两处展开。
 
-#### 失败对照
+#### 错因辨析
 
 如果把平台上下文做成可变全局，AP 上线后多个 CPU 会并发读写同一份参数：一个 CPU 正在读 GIC 地址，另一个 CPU 可能在改写它，症状是随机地址或偶发 panic。`Frozen<T>` 用“发布后只读”把这类竞争从运行期移到类型/断言层。
 
@@ -1656,12 +1656,12 @@ pub fn platform_desc() -> &'static dyn PlatformDesc {
 - 说出 x86 的 MADT、aarch64 的 ACPI/DTB 双路径、riscv64 的 DTB 路径各自落在哪。
 - 对照 C 的函数落点，指出 Rust 侧哪些职责被合并、哪些被保留。
 
-#### 前置概念
+#### 阅读前提
 
 - 第 3 章的八项设计决策与 `Frozen<T>` 发布契约。
 - 能读 Rust 的 trait 对象与 `static`；不要求记住每个 ACPI/DTB 字段。
 
-#### 最小示例
+#### 一个小例子
 
 ```bash
 # 发现的实现入口；阶段 A.5 的落点（§4.1）
@@ -1672,7 +1672,7 @@ $ grep -n 'fn test_parse_synthetic_acpi' os/libs/minix-platform/src/acpi.rs
 
 第一条给出实现入口，第二条给出解析链的最小证据；本章的每一步都可以在这两处之间定位。
 
-#### 失败对照
+#### 错因辨析
 
 如果 `table_chain_windows` 自己不做根表/MADT 长度上限检查，才会建越界窗口；如果 `find_madt` 不做检查，才会读越界指针。当前实现里 `table_chain_windows` 根表越界返回 0、MADT 越界取 8，`find_madt`/`parse_madt` 则返回错误；缺的是把这条前提写成可重放断言，而不是依赖实现里的静默截断。
 
