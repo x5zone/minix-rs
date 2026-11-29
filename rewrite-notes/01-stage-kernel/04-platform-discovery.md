@@ -1164,7 +1164,7 @@ $ grep -n 'pub struct Frozen' os/libs/minix-types/src/types/cell.rs
 
 第一条给出“kernel 自己解析”的入口，第二条给出“一次性发布”的类型；八项决策都围绕这两处展开。
 
-#### 错因辨析
+#### 失败对照
 
 如果把平台上下文做成可变全局，AP 上线后多个 CPU 会并发读写同一份参数：一个 CPU 正在读 GIC 地址，另一个 CPU 可能在改写它，症状是随机地址或偶发 panic。`Frozen<T>` 用“发布后只读”把这类竞争从运行期移到类型/断言层。
 
