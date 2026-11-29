@@ -31,3 +31,4 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/03-kmain-cstart,8,os/kernel/src/lib.rs,fn,artifact
 01-stage-kernel/03-kmain-cstart,9,os/kernel/src/lib.rs,fn,artifact
 01-stage-kernel/03-kmain-cstart,10,os/kernel/src/lib.rs,fn,artifact
+01-stage-kernel/03-kmain-cstart,11,os/kernel/src/lib.rs,fn,artifact
