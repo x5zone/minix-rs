@@ -27,3 +27,5 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/03-kmain-cstart,2,minix3/minix/kernel/main.c,cstart,artifact
 01-stage-kernel/03-kmain-cstart,3,minix3/minix/kernel/main.c,kmain,artifact
 01-stage-kernel/03-kmain-cstart,4,os/kernel/src/lib.rs,fn,artifact
+01-stage-kernel/03-kmain-cstart,7,os/kernel/src/lib.rs,fn,artifact
+01-stage-kernel/03-kmain-cstart,8,os/kernel/src/lib.rs,fn,artifact
