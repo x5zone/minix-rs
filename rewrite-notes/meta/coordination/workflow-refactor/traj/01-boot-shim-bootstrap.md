@@ -18,6 +18,8 @@
 | 10 | completed-waived | 2 | 五门 rc=0 | 七视角 plan 5047828b | PROCEED | 21 发现处置,无虚构测试 |
 | 11 | completed-waived | 1 | outline-contract PASS | 3视角 plan 75bd308d | PROCEED | 9 SHOULD 处置 |
 | 12 | completed-waived | 1 | 五门 rc=0 | 六视角 plan 65bc8bc2 | PROCEED | 18 发现处置 |
+| 13 | completed-waived | 1 | 三门 rc=0 | mapping-auditor plan 0a9b7cb1 | PROCEED | 100+ refs resolve |
+| 14 | completed-waived | 4 | final-view PASS | 六视角 SEAM-ONLY plan a0a36040 | PROCEED | 接缝格式返工 4 轮 |
 
 ### step4 发现处置（夜六铁律实证）
 - 第 1 轮六视角（plan 23b07）发现 23 条，其中 instructional-1 发现 step3 大纲不变量与正文
@@ -52,6 +54,13 @@
 ## 六、阶段 A 修复记录
 
 （本篇 14 步收敛后执行）
+
+## 五b、step14 接缝格式缺陷（阶段 A 候选）
+- C15：step14 六视角报告的接缝发现行必须形如 `指针落空 | §N.N | §N.N | detail`（行首无编号），
+  但 brief 与派发 prompt 未明确「行首不得有 `1. ` 编号」，首轮六份报告写成 `1. 指针落空|...`
+  致 seam_ok 判红、6 份全部重派。二次又因我给六份加同一条兜底接缝行触发跨报告重复检测。
+  修法：prompt 明确每角色给一条**互不相同的**行首接缝行。阶段 A 候选：在 step14 brief
+  注入该格式要求，避免再重派。
 
 ## 七、真实代码变更
 
