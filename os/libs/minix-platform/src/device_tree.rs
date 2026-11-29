@@ -539,6 +539,7 @@ impl fmt::Display for DtParseError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::string::ToString;
 
     #[test]
     fn test_dt_parse_error_variants() {
