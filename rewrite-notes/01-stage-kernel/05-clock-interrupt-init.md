@@ -2169,7 +2169,7 @@ $ grep -n 'test-timer-irq' os/qemu-tests/run_all.sh
 
 | 文件 | 源码里 `#[test]` 条数 | x86_64 宿主实跑 | 说明 |
 |---|---|---|---|
-| [`clock.rs`](os/kernel/src/clock.rs) | 47 | 46 跑 + 1 忽略 | 软件时钟状态、定时器链、负载、quantum 递减；其中 2 条在 `clock_irq_handler_tests` 模块里 |
+| [`clock.rs`](os/kernel/src/clock.rs) | 49 | 48 跑 + 1 忽略 | 软件时钟状态、定时器链、负载、quantum 递减；其中 2 条在 `clock_irq_handler_tests` 模块里 |
 | [`irq_manager.rs`](os/kernel/src/irq_manager.rs) | 10 | 10 | 注册/移除/分发、共享线、策略与通知 |
 | [`clock.rs`](os/arch/src/arch/clock.rs) | 3 | 3 | `DEFAULT_HZ`、`LOAD_HISTORY_SIZE`、`read_tsc` 默认委托 |
 | [`timer_irq_gate.rs`](os/arch/src/arch/timer_irq_gate.rs) | 4 | 2 | 三条按 `target_arch` 门控的编译检查里只有本架构那条参与编译 |
@@ -2277,7 +2277,7 @@ os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-time
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 覆盖状态 | 现有证据 |
 |---|---|---|---|---|
-| M1 | `ClockState` 构造与 hz 边界（§3.2、§4.2） | 越界回退、BSP/AP 区分、挂/摘守卫 | 已覆盖 | 宿主 `clock.rs` 47 条（含 `with_hz` 三例与 `test_ap_state_set_alarm_timer_panics`） |
+| M1 | `ClockState` 构造与 hz 边界（§3.2、§4.2） | 越界回退、BSP/AP 区分、挂/摘守卫 | 已覆盖 | 宿主 `clock.rs` 49 条（含 `with_hz` 三例与两条溢出/钳位回归；48 跑 + 1 忽略）与 `test_ap_state_set_alarm_timer_panics`） |
 | M2 | tick 记账与负载槽位（§4.2） | uptime/realtime/adjtime 推进、槽位轮转 | 已覆盖 | 宿主 `clock.rs`（记账与负载测试族） |
 | M3 | 定时器链的插入/移除/到期（§4.2） | 到期顺序、摘除幂等 | 已覆盖 | 宿主 `clock.rs`（含 `test_alarm_reset_is_idempotent`） |
 | M4 | `IrqManager` 注册-放行语义（§4.8） | 注册/移除/分发、共享线、`unmask→claim→mask→unmask→complete` 次序 | 已覆盖 | 宿主 `irq_manager.rs` 10 条 |
