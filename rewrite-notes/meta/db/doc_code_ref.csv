@@ -52,3 +52,4 @@ doc_id,step,code_path,symbol,relation
 01-stage-kernel/05-clock-interrupt-init,3,os/kernel/src/irq_manager.rs,fn,artifact
 01-stage-kernel/05-clock-interrupt-init,4,minix3/minix/kernel/main.c,cstart,artifact
 01-stage-kernel/05-clock-interrupt-init,7,os/arch/src/arch/clock.rs,trait,artifact
+01-stage-kernel/05-clock-interrupt-init,8,minix3/minix/kernel/main.c,cstart,artifact
