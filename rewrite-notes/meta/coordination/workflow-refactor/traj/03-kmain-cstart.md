@@ -64,7 +64,17 @@
 
 ## 六、阶段 A 修复记录
 
-（本夜 D03 阶段 A 审查见下方记录；待三方报告落盘后回填。）
+### 第 1 轮（三方审查，只读写本轨迹 + workflow-run.py 门）
+- 缺陷猎手 P1：判决窗口内改被审产物（step10 7 派发作废）；strict/REQUIRED_EVIDENCE
+  漏填（step6/10 complete 返工）；ch5-test-claims 探针名错（用「断言边界」而非「失效主张」）；
+  报告注册后被改写（step12 r2 触发整批重派）；test-claim-check tmp/花括号两处已修。
+- 成本审计：约 20 次浪费派发；最高杠杆是「产物不可变登记」（同一修复覆盖改正文与改报告）。
+- 一致性审查 P1：`DONE_STATUSES` 含 `frozen`，`completed-waived` 并非门的 14 步完成不变量；
+  `ratify --delegated` 无需作者证据；证据门只 token+exit 可被 `--help` 欺骗（属既有 wf 域，
+  本夜未改，PENDING）。步 6 允许 carried 三对抗报告，轨迹未区分真派发与沿用（fail-closed）。
+- **本夜已落机械修复**（前序）：`test-claim-check.py` 排除 tmp 克隆 + 字符串感知花括号
+  （D03 §七）；`workflow-run.py` 的 invalidate 纳入 provisional-frozen、SOUND+HARD>0 拒绝
+  （D02 §六）。其余 PENDING 项需作者/wf owner 裁决，不在此夜改门语义。
 
 ## 七、真实代码变更
 
