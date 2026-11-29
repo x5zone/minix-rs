@@ -83,8 +83,11 @@ def parse_claims(body: str) -> tuple[list[tuple[str, str, str]], str | None]:
 
 
 def find_fn(root: Path, name: str) -> tuple[Path, int, str] | None:
+    # tmp/ 里可能有跨评审克隆的旧版源码；若参与扫描，find_fn 会命中过期副本
+    # （无断言）而误判当前源码的测试声称。只校验仓库真实源码（相对 root 判 tmp）。
     for p in root.rglob("*.rs"):
-        if any(part in {"target", ".git", "vendor"} for part in p.parts):
+        rel = p.relative_to(root).parts if p.is_relative_to(root) else p.parts
+        if any(part in {"target", ".git", "vendor", "tmp"} for part in rel):
             continue
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -97,16 +100,43 @@ def find_fn(root: Path, name: str) -> tuple[Path, int, str] | None:
         brace = text.find("{", m.end())
         if brace < 0:
             continue
+        # 朴素的花括号计数会把字符串字面量里的 `{`（如断言消息中引用的
+        # `fn foo() {`）当成函数体的括号，导致永远配不平、函数体被截成只有签名，
+        # 进而误报「函数体内无断言」。跳过字符串/字符/注释后再计数。
         depth = 0
         end = brace
-        for i in range(brace, len(text)):
-            if text[i] == "{":
-                depth += 1
-            elif text[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    end = i + 1
+        i = brace
+        n = len(text)
+        while i < n:
+            c = text[i]
+            if c == '"':
+                i += 1
+                while i < n and text[i] != '"':
+                    i += 2 if text[i] == "\\" else 1
+                i += 1  # 越过闭合引号，否则下一轮会把闭合引号当新串开头
+            elif c == "'":
+                i += 1
+                while i < n and text[i] != "'":
+                    i += 2 if text[i] == "\\" else 1
+                i += 1
+            elif c == "/" and i + 1 < n and text[i + 1] == "/":
+                i = text.find("\n", i)
+                if i < 0:
                     break
+            elif c == "/" and i + 1 < n and text[i + 1] == "*":
+                close = text.find("*/", i + 2)
+                i = n if close < 0 else close + 2
+            elif c == "{":
+                depth += 1
+                i += 1
+            elif c == "}":
+                depth -= 1
+                i += 1
+                if depth == 0:
+                    end = i
+                    break
+            else:
+                i += 1
         # 只取紧邻 fn 的属性/注释块，不能把上一个函数的断言带进来
         attr: list[str] = []
         for line in reversed(text[:start].splitlines()):
@@ -144,8 +174,9 @@ def check(doc_path: Path, root: Path) -> dict:
             if any(p.suffix in exts and re.search(rf"\b{re.escape(test)}\b",
                    p.read_text(encoding="utf-8", errors="replace"))
                    for p in root.rglob("*")
-                   if p.is_file() and not any(x in p.parts
-                       for x in {"target", ".git", "vendor"})):
+                   if p.is_file() and not any(
+                       x in (p.relative_to(root).parts if p.is_relative_to(root) else p.parts)
+                       for x in {"target", ".git", "vendor", "tmp"})):
                 continue
             failures.append(f"{mech}: 测试函数 {test} 不存在")
             checked.append({"mechanism": mech, "test": test, "ok": False})

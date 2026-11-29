@@ -1424,6 +1424,16 @@ pub(crate) fn set_entry_stack_base(base: VirBytes) {
 
 初始化正确性不能只靠“跑过”，要靠宿主单测、trait 契约测试与真机门链三层分别证明。本章把每条顺序不变量映射到具体可执行证据，并说明每层能证明与不能证明的边界。
 
+下表先给出「机制 → 测试函数 → 断言关键词」的直接索引，便于从一条顺序不变量反查到具体断言，再由 §5.4 的机制表看它在三层证据中的覆盖状态：
+
+| 机制 | 测试函数 | 断言 |
+|---|---|---|
+| 保护实例先存、再刷新、再装载、最后编程入口 | `protection_store_refresh_load_entry_base_order` | `refresh_descriptors` |
+| 真门在 IDT `load()` 之前装齐 | `trap_stubs_installed_before_idt_load` | `install_trap_stubs` |
+| AP 的 `sp0`/戳记在 SIPI 之前写入 | `ap_stack_programmed_before_sipi` | `set_kernel_stack` |
+
+三条都来自 `os/kernel/tests/init_protection_order_pin.rs`，断言的是函数体内的**先后次序**而非“函数被调用过”；名字里的 `order`/`before` 与断言中的字符串关键词共同抓住“把两行调换顺序”这一变异。
+
 ### 5.0 本章导读
 
 #### 学习目标
@@ -1518,7 +1528,7 @@ x86_64 版（[`main.rs`](os/qemu-tests/test-kernels/kernel/bootstrap/test-protec
 
 | 缺口 | 现状 | 补法 | 去向 |
 |---|---|---|---|
-| `init/load` 顺序不变量的负向验证 | 无负向测试；正向顺序钉见 `os/kernel/tests/init_protection_order_pin.rs` | 构造"先 load 后装门"的测试载体；需要新增装载前守卫（在 `load()` 之前显式断言 `gate_present` 覆盖全部向量），守卫失败即为负向证据 | **缺口1** |
+| `init/load` 顺序不变量的负向验证 | 无负向测试；正向顺序钉见本章开头索引所列的三条次序测试 | 构造"先 load 后装门"的测试载体；需要新增装载前守卫（在 `load()` 之前显式断言 `gate_present` 覆盖全部向量），守卫失败即为负向证据 | **缺口1** |
 | 门覆盖的负向验证 | 只有正向覆盖检查（`STUB_VECTORS` 与门表对齐）；漏掉一个向量时正向测试会红，但"漏掉后真机行为"没有载体 | 与上一条同族：在门表里人为留一个空向量，断言新增的装载前守卫拒绝 | **缺口1** |
 | `refresh_descriptors` 的后果 | 无宿主测试（需要真实地址）；`test-user-trap` 走生产 `init_protection` 后以 CPL3 进入，覆盖了首次用户态进入 | 由 `test-user-trap` 的首次用户态进入间接覆盖 | **缺口2** |
 | aarch64 `set_kernel_stack` 为 no-op 的行为 | API 层无可观察行为，只有文档说明 | 由返回用户态路径的真机载体覆盖（属异常/返回主题） | **缺口4**（跨篇） |
