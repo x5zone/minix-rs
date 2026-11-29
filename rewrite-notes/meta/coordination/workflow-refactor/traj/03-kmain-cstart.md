@@ -15,7 +15,11 @@
 | 7 | completed-waived | 1 | outline-contract PASS | 3视角 plan cf8c2eb7 | PROCEED | 9 SHOULD 处置 |
 | 8 | completed-waived | 1 | 四门 rc=0 | 六视角 plan 4b3c8a41 | PROCEED | 18 SHOULD 处置 |
 | 9 | completed-waived | 1 | outline-contract PASS | 3视角 plan e00d45de | PROCEED | 9 SHOULD 处置 |
-| 10 | in-progress（r2） | 2 | test-claim claims=7 failures=0 + 四门 rc=0 | 七视角 plan 8b05f807 | 待 me | r1 因改正文作废 |
+| 10 | completed-waived | 2 | test-claim claims=7 failures=0 + 四门 rc=0 | 七视角 plan 8b05f807 | PROCEED | r1 因改正文作废 |
+| 11 | completed-waived | 1 | outline-contract PASS | 3视角 plan 186d3d16 | PROCEED | 9 SHOULD 处置 |
+| 12 | completed-waived | 3 | ch6-repro --strict commands=2 failures=0 | 六视角 plan 31b864ea | PROCEED | r1 缺 EXPECT / r2 报告被改写 |
+| 13 | completed-waived | 1 | doc-code-map/anchor-resolve/notes-link rc=0 | mapping-auditor plan cc1f23d5 | PROCEED | 8 跨篇指针+26C+23Rust 全解析 |
+| 14 | completed-waived | 1 | final-view PASS | 六视角 SEAM-ONLY plan 5c69d67b | PROCEED | 接缝 |
 
 ## 二、每步循环历史
 
@@ -60,7 +64,7 @@
 
 ## 六、阶段 A 修复记录
 
-（三方审查后填写；本夜 D03 尚未做阶段 A。）
+（本夜 D03 阶段 A 审查见下方记录；待三方报告落盘后回填。）
 
 ## 七、真实代码变更
 

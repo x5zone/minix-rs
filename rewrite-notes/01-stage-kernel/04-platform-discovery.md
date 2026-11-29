@@ -2550,6 +2550,16 @@ x86-64 的"消费"有一处限制：描述符的 LAPIC/IOAPIC 物理地址在 `i
 
 平台发现的正确性不能只靠“跑过”，要靠宿主单测、来源分类测试与真机门链分别证明。本章把每条发现契约映射到具体证据，并说明每层能证明与不能证明的边界。
 
+下表先给出「机制 → 测试函数 → 断言关键词」索引，便于从一条发现契约反查到具体断言；覆盖状态在 §5.4 逐项展开：
+
+| 机制 | 测试函数 | 断言 |
+|---|---|---|
+| ACPI 坏 RSDP 校验和被拒绝 | `test_parse_rejects_bad_rsdp_checksum` | `assert_eq!` |
+| RISC-V QEMU virt DTB 解析出平台描述 | `test_parse_riscv64_qemu_virt_dtb` | `assert_eq!` |
+| QEMU virt 来源经枚举分派到平台描述 | `test_qemu_virt_dispatch_via_enum` | `assert_eq!` |
+
+三条都来自 `minix-platform` 的宿主测试，断言的是解析结果与枚举分派的具体值，不是“函数被调用过”。
+
 ### 5.0 本章导读
 
 #### 学习目标
@@ -2836,6 +2846,7 @@ $ grep -n 'fn platform_desc' os/libs/minix-platform/src/global.rs
 # Frozen 的 get/freeze 断言；发现顺序错误的 panic 点（§6.1）
 $ grep -n 'Frozen::get before freeze' os/libs/minix-types/src/types/cell.rs
 ```
+预期：`grep` 分别打印 `fn platform_desc` 与 `Frozen::get before freeze` 的文件:行，二者是平台来源判定与顺序 panic 的两处落点。
 
 第一条给出运行时来源判定，第二条给出顺序错误的现场；三类症状都围绕这两处读。
 
@@ -2920,6 +2931,7 @@ $ wc -l minix3/minix/kernel/arch/i386/acpi.c
 $ grep -c 'define ACPI_MADT_TYPE' minix3/minix/kernel/arch/i386/acpi.h
 11
 ```
+预期：八条命令依次给出 22、逐文件构造点数、宿主测试总数 27、各文件分布、C 侧调用点 3、MADT 读取点 1、解析器规模与声明数 11，口径差异见下段。
 
 第 1 条与第 2 条的口径必须分开看：第 1 条用 `rg -o | wc -l` 数**匹配条数**；第 2 条用 `rg -c` 数**含匹配的行数**，注释里的分派表也占行——`kind.rs` 那 4 行里有 2 行是文档注释（§4.3 已注明），代码里的构造表达式只有 2 条。第 1 条的 22 是 `Self::…` 匹配的条数：七个转发方法的 19 条（6 个三分支方法各 3 条 + `psci_conduit` 1 条）加 `Debug` 实现的三条（§3.2 的分解表即此口径，不含变体构造点）。`psci_conduit()` 的 `_ => None` 兜底臂两条命令都数不到（它不是一个 `Self::` 模式），它的分布见 §4.7。
 
