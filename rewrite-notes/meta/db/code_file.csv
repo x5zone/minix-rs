@@ -7,3 +7,4 @@ os/kernel/src/syscall.rs,360a11c641bcc431e4778ebdc751ac82ace00175518ca160451f55b
 os/libs/minix-boot/src/bump.rs,cf9e90f6be8ae81300b8da4c16d56588e75cb7137c077b7dc0f7df2c6156581a,2026-11-28T23:23:18+00:00,2026-11-28T23:23:18+00:00,01-stage-kernel/01-boot-shim-bootstrap,5,,,
 os/kernel-image/src/bootface_common.rs,27efe1df57bdd1ed1b6e03e0597eac2f6a2a884dcac7fef2554cb4d2015154f6,2026-11-29T01:32:38+00:00,2026-11-29T01:32:38+00:00,01-stage-kernel/02-higher-half-kernel,5,,,
 os/kernel/src/boot_alloc.rs,60582557b0bfe566ddd9fa65426fe4a43cdc4a933e0083aeb6d3d390276d9b09,2026-11-29T03:21:30+00:00,2026-11-29T03:21:30+00:00,01-stage-kernel/03-kmain-cstart,5,,,
+os/libs/minix-platform/src/device_tree.rs,f5a2c4137db51ea6c0a8a755faf2db4f17645773444a4ec5e8cdd07c875276dd,2026-11-29T05:21:06+00:00,2026-11-29T05:21:06+00:00,01-stage-kernel/04-platform-discovery,5,,,
