@@ -322,9 +322,11 @@ impl DeviceTreeDesc {
             .map(|r| r.starting_address as usize)
             .ok_or(DtParseError::ClintRegMissing)?;
 
-        // Standard SiFive CLINT offsets.
-        let mtimecmp_base = clint_base + 0x4000;
-        let mtime_addr = clint_base + 0xBFF8;
+        // Standard SiFive CLINT offsets. A firmware-provided `reg` base near
+        // usize::MAX must be rejected, not wrapped into a plausible-looking
+        // MMIO address by release-mode arithmetic.
+        let (mtime_addr, mtimecmp_base) =
+            Self::clint_timer_addrs(clint_base).ok_or(DtParseError::ClintRegOverflow)?;
         let mtimecmp_stride = 8usize;
 
         // Timebase frequency: `/cpus/timebase-frequency`.
@@ -336,6 +338,15 @@ impl DeviceTreeDesc {
             mtimecmp_stride,
             freq,
         })
+    }
+
+    /// Derive MTIME / MTIMECMP addresses from a CLINT base, failing closed on
+    /// overflow. Pure and host-testable even though `parse_clint` itself is
+    /// RISC-V-only.
+    fn clint_timer_addrs(base: usize) -> Option<(usize, usize)> {
+        let mtime = base.checked_add(0xBFF8)?;
+        let mtimecmp = base.checked_add(0x4000)?;
+        Some((mtime, mtimecmp))
     }
 
     /// RISC-V: ACLINT MTIMER fallback — the timer half of QEMU virt's
@@ -495,6 +506,8 @@ pub enum DtParseError {
     ClintNotFound,
     /// CLINT `reg` property missing or malformed.
     ClintRegMissing,
+    /// CLINT `reg` base plus a standard timer offset overflowed `usize`.
+    ClintRegOverflow,
     /// `/cpus/timebase-frequency` missing (RISC-V).
     TimebaseFreqMissing,
     /// GIC node not found (ARM64).
@@ -514,6 +527,7 @@ impl fmt::Display for DtParseError {
             Self::PlicRegMissing => write!(f, "PLIC node missing `reg` property"),
             Self::ClintNotFound => write!(f, "CLINT node not found in DTB"),
             Self::ClintRegMissing => write!(f, "CLINT node missing `reg` property"),
+            Self::ClintRegOverflow => write!(f, "CLINT reg base overflows timer offsets"),
             Self::TimebaseFreqMissing => write!(f, "`/cpus/timebase-frequency` not found"),
             Self::GicNotFound => write!(f, "GICv3 node not found in DTB"),
             Self::GicRegMissing => write!(f, "GIC node missing `reg` property"),
@@ -595,6 +609,17 @@ mod tests {
         // CPU topology: at least 1 CPU.
         let topo = desc.cpu_topology();
         assert!(topo.nr_cpus >= 1, "should find at least 1 CPU");
+    }
+
+    #[test]
+    fn test_clint_timer_addrs_checked() {
+        assert_eq!(
+            DeviceTreeDesc::clint_timer_addrs(0x200_0000),
+            Some((0x200_BFF8, 0x200_4000))
+        );
+        // A bogus firmware base near usize::MAX must fail closed instead of
+        // wrapping into a low, plausible MMIO address.
+        assert_eq!(DeviceTreeDesc::clint_timer_addrs(usize::MAX - 0x100), None);
     }
 
     #[cfg(not(any(target_arch = "riscv64", target_arch = "aarch64")))]
