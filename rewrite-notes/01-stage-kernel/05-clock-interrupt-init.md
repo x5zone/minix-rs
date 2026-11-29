@@ -2277,7 +2277,7 @@ os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-time
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 覆盖状态 | 现有证据 |
 |---|---|---|---|---|
-| M1 | `ClockState` 构造与 hz 边界（§3.2、§4.2） | 越界回退、BSP/AP 区分、挂/摘守卫 | 已覆盖 | 宿主 `clock.rs` 49 条（含 `with_hz` 三例与两条溢出/钳位回归；48 跑 + 1 忽略）与 `test_ap_state_set_alarm_timer_panics`） |
+| M1 | `ClockState` 构造与 hz 边界（§3.2、§4.2） | 越界回退、BSP/AP 区分、挂/摘守卫 | 已覆盖 | 宿主 `clock.rs` 49 条（含 `with_hz` 三例与两条溢出/钳位回归、48 跑 + 1 忽略，含 `test_ap_state_set_alarm_timer_panics`） |
 | M2 | tick 记账与负载槽位（§4.2） | uptime/realtime/adjtime 推进、槽位轮转 | 已覆盖 | 宿主 `clock.rs`（记账与负载测试族） |
 | M3 | 定时器链的插入/移除/到期（§4.2） | 到期顺序、摘除幂等 | 已覆盖 | 宿主 `clock.rs`（含 `test_alarm_reset_is_idempotent`） |
 | M4 | `IrqManager` 注册-放行语义（§4.8） | 注册/移除/分发、共享线、`unmask→claim→mask→unmask→complete` 次序 | 已覆盖 | 宿主 `irq_manager.rs` 10 条 |
