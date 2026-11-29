@@ -4,23 +4,33 @@
 
 ## F1 交接载荷的接收形状
 
-- `minix3/minix/kernel/main.c:kmain` 以 `kinfo_t *local_cbi` 接收引导器交接块；入口先
-  `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 复制到全局 `kinfo`，再
+- `minix3/minix/kernel/arch/i386/head.S:multiboot_init` 先调 `pre_init`，把返回值交给
+  `kmain`；`minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 返回内核 `.unpaged_bss`
+  的暂存 `kinfo`（`return &kinfo`），并把 `cbi->kmess` 指向内核 `.usermapped` 的
+  `kmessages`（`cbi->kmess = &kmess`）。
+- `minix3/minix/kernel/main.c:kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`；入口先
+  `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 复制到全局 `.usermapped` `kinfo`，再
   `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`。`param.h` 的字段名是
   `kmessages`，`minix3/minix/kernel/glo.h` 用 `#define kmess kmessages` 做别名。
+  `kmessages`/`kmess` 是内核 BSS 缓冲，不是 loader 载荷。
 - `kinfo_t` 的定义在 `minix3/minix/include/minix/param.h`：含 `mbi`、
   `module_list`、`param_buf`（`env_get` 的键值串）、`memmap`、`mem_high_phys`、
   `mmap_size`、`boot_procs`、`nr_procs`、`nr_tasks` 等字段。接收侧消费的就是这份
   结构，而不是重新解析引导器私有格式。
 - `image` 的定义在 `minix3/minix/kernel/table.c:image`，声明在
   `minix3/minix/kernel/glo.h`；`kinfo.boot_procs` 与它同元素类型。
+- `image[]` 是内核自带进程镜像表，不是 loader 载荷；`kmain` 在 `assert` 后用
+  `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))` 覆盖 loader 带来的
+  `boot_procs`。`param_buf` 由 `pre_init` 的 `mb_set_param` 写入，是 `env_get`
+  的键值串。
 
 覆盖: ML-1
 
 ## F2 接收侧的四条不变量
 
 - 复制先于使用：`kmain` 在 `cstart()` 之前完成 `kinfo`/`kmess` 复制
-  （`minix3/minix/kernel/main.c:kmain`）。
+  （`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 的 `.unpaged_bss`
+  暂存 `kinfo`，目标是 `.usermapped` 全局 `kinfo`；不是“loader 内存被归还”问题。
 - 形状一致：`assert(sizeof(kinfo.boot_procs) == sizeof(image))`，随后
   `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
 - 下游顺序：`cstart()` 在复制之后、`BKL_LOCK`/`proc_init` 之前；`cstart` 内部初始化

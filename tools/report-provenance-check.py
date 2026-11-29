@@ -59,6 +59,12 @@ ROLE_PROBES: dict[str, dict[str, str]] = {
                        "hint": "可删/可并的节与理由"},
     "reader-b": {"field": "盲重建分歧", "need": "ChN.M",
                  "hint": "盲读后与节序推断不一致处"},
+    # step1/2 语义步（作者 2026-11-29）：scope/fact 的事实错误会被 step3/4
+    # 原样继承；此前这两步只有机械门，没有角色核对真假。
+    "scope-auditor": {"field": "越界项", "need": "§",
+                      "hint": "范围外内容或漏纳入的主线"},
+    "fact-auditor": {"field": "事实错误", "need": "path:symbol",
+                     "hint": "与 C 源不符的断言（附源码锚点）"},
 }
 DEFAULT_ROLES = tuple(ROLE_PROBES)
 # w4-code-review：step6 的三对抗角色可沿用 step5 的同 aggregate 报告（代码未变）。
@@ -311,7 +317,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
             # 完整替代方案、自然落在模块名上而非 path:symbol）。
             probe = ROLE_PROBES.get(role)
             if probe:
-                m = re.search(rf"{probe['field']}\s*[:：]\s*(.+)", text)
+                # 报告常把探针写成 `**盲重建分歧**: …`；`**` 不算探针缺失。
+                m = re.search(rf"\**{re.escape(probe['field'])}\**\s*[:：]\s*(.+)", text)
                 if not m or not m.group(1).strip():
                     errs.append(f"[FAIL] {role}.md 缺角色探针「{probe['field']}:」或值为空")
                 elif ((role in CODE_ROLES or role == "mapping-auditor")

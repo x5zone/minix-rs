@@ -73,15 +73,33 @@ STEP_CHAPTERS = {4: (1, 2), 8: (3, 4), 10: (5,), 12: (6,), 13: (7,)}
 SLICE_TOOL = ROOT / "tools/extract-chapter-slice.py"
 REPORT_STEPS = {3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14}
 CODE_STEPS = {5, 6}   # 6 仅保留旧报告格式兼容；start/complete 已拒绝 step6
+# step1/2 的审计角色（作者 2026-11-29）：不并入 REPORT_STEPS 的 me/ratify 长链，
+# 只要求「一次真派发 + 绑定当前 sha 的报告 + 无 open 发现」。
+# 理由：scope/fact 的错误会被 step3/4 原样继承（D01 实测 scope ML-1 两次写错、
+# fact I4 写反、image[] 误归 loader），而这两步此前只有机械门。
+AUDIT_ROLE_FOR_STEP = {1: "scope-auditor", 2: "fact-auditor"}
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
 ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")
+# step1/2 升级为语义步（作者 2026-11-29）：scope/fact 的错误会被 step3/4
+# 原样继承——D01 实测 scope ML-1 两次写错、fact I4 写反、image[] 误归 loader，
+# 而 step1/2 当时只有机械门（锚点存在/主线覆盖），没有任何角色核对事实真假。
+ROLE_SCOPE = ("scope-auditor",)
+ROLE_FACT = ("fact-auditor",)
+# 作者 2026-11-29：所有角色的发现必须显式分级；写进 plan.json 由主 agent
+# 原样转给 subagent（报告缺分级 = 无效，登记前就被 report_finding_errors 拒收）。
+FINDING_FORMAT_HINT = (
+    "`## 发现` 下每条一行，固定形态："
+    "`N. [HARD] **标题** (§x.y 或 path:symbol)：现象/后果/最小修法` 或 "
+    "`N. [SHOULD] ...`。"
+    "`[HARD]` = 本步不可冻结；`[SHOULD]` = 记欠账、不阻断。"
+    "缺锚点或缺分级 → 报告无效。")
 # w4-code-review：代码步三对抗角色（正确性/测试有效性/减法教学）。
 # 与文档六视角同构：互斥探针、独立 FAIL 权、每条 FAIL 须具体反例或替代方案。
 ROLE_CODE = ("code-correctness", "test-audit", "design-subtraction")
 # 亮红 first-class 角色全集（UNSOUND+HARD≥1 是合法格式，complete 层阻断）：
 # 三对抗 + mapping-auditor。新亮红角色必须进本集，否则落通用分支
 # 「缺 HARD-REJECTIONS: 0」——合法红灯不可表达（v2 交叉评审 D-P0 实测）。
-ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | {
+ROLE_BRIGHT_RED = frozenset(ROLE_CODE) | set(ROLE6) | set(ROLE_SCOPE) | set(ROLE_FACT) | {
     "mapping-auditor", "ch5-test-claims", "reader-b",
     "instructional-outline", "editor-outline"}
 EXTRA_TASKS = {5: ("code-excellence", "test-audit"), 6: ("code-excellence", "test-audit")}
@@ -144,6 +162,7 @@ WIRE_NON_GATES = frozenset({
     "_write_delegated_queue",    # 追认队列写入
     "artifact_symbol",           # 产物锚点解析（path_symbol 代理已有专项）
     "finding_resolved",          # finding 状态谓词（closed/author-deferred）
+    "_fresh_report_event",       # 报告新鲜度谓词（报告仍在且 sha 未变）
     "author_evidence_ok",        # 作者凭证校验（A4 专项）
     "ce_evidence_commands",      # CE 命令解析（replay 前的纯解析）
     "checklist_path",            # 路径拼接
@@ -217,6 +236,8 @@ def rerun_has_dispatch_evidence(db: Path, doc_id: str, step: int) -> bool:
 
 def roles_for_step(step: int) -> tuple[str, ...]:
     """本步必需的独立审查角色（派发计划与报告门共用同一集合）。"""
+    if step in AUDIT_ROLE_FOR_STEP:
+        return (AUDIT_ROLE_FOR_STEP[step],)
     if step in OUTLINE_STEPS:
         return ROLE_OUTLINE
     if step == 5:
@@ -1385,6 +1406,17 @@ def check_reports(step: int, reports: Path, artifact: Path | None = None,
                 m_ca = re.search(r"CODE-ACTION\s*[:：]\s*(new|reuse)", text)
                 if m_ca and m_ca.group(1) == "reuse":
                     errs.append(f"{role}.md CODE-ACTION=reuse 已不合法（reuse 已删除）")
+        elif role in ROLE6:
+            if not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|FAIL|UNSOUND)", text):
+                errs.append(f"{role}.md VERDICT 不是 PASS|READABLE|FAIL|UNSOUND")
+            if (re.search(r"VERDICT\s*[:：]\s*(FAIL|UNSOUND)", text)
+                    and not re.search(r"HARD-REJECTIONS?\s*[:：]\s*[1-9]", text)):
+                errs.append(f"{role}.md VERDICT=FAIL/UNSOUND 但 HARD-REJECTIONS: 0"
+                            "（自相矛盾）")
+            if (re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE)", text)
+                    and re.search(r"(?m)^HARD-REJECTIONS?\s*[:：]\s*[1-9]\s*$", text)):
+                errs.append(f"{role}.md VERDICT=PASS/READABLE 但 HARD-REJECTIONS>0"
+                            "（自相矛盾）")
         elif not re.search(r"VERDICT\s*[:：]\s*(PASS|READABLE|READY|SOUND)", text):
             errs.append(f"{role}.md VERDICT 不合格")
         if step == 14 and not re.search(r"SCOPE\s*[:：]\s*SEAM-ONLY", text):
@@ -1887,6 +1919,20 @@ def cmd_complete(args) -> int:
                 errs.append("code-publication-check --gate 未过（Step 6 未完成归零）")
     if errs:
         return 1
+    # 作者 2026-11-29：step1/2 必须有本步审计角色的派发结果，且报告绑定
+    # 当前产物 sha；缺派发或缺报告 = 拒绝冻结（不许「机械门过了就当已审」）。
+    _audit_role = AUDIT_ROLE_FOR_STEP.get(step)
+    if _audit_role:
+        _art_sha = sha_file(artifact) if artifact and artifact.is_file() else ""
+        _disp = [e for e in table_rows(db, "review_event")
+                 if e.get("doc_id") == doc_id and str(e.get("seq")) == str(step)
+                 and e.get("review_type") == "dispatch-result"
+                 and e.get("reviewer") == _audit_role
+                 and e.get("status") == "completed-pass"]
+        if not any(_fresh_report_event(e, _art_sha) for e in _disp):
+            print(f"⛔ step {step} 缺 {_audit_role} 绑定当前产物 sha 的派发结果"
+                  f"（先 dispatch-plan → 真派发 → dispatch-result）", file=sys.stderr)
+            return 1
     for f in table_rows(db, "finding"):
         # 零欠账门只检查「当前步及之前」的 finding。
         # post-14（出版/终态后）finding 不该挡住 step1——旧实现让 7 条历史
@@ -1895,7 +1941,11 @@ def cmd_complete(args) -> int:
         # 空 step 不是合法豁免：只有显式 "post-14" 才豁免（脏数据必须被看见）。
         applies = (f.get("doc_id") == doc_id and fs != "post-14"
                    and safe_int(fs) <= step)
-        if applies and not finding_resolved(f):
+        # 作者 2026-11-29：只有 [HARD]（P0/P1）阻断冻结；[SHOULD]（P2/P3）
+        # 记欠账但不阻断，由 step14 统一收口。旧实现「全严重级 open 都阻断」
+        # 让任何措辞级建议都能永久卡住当前步（D01 step3 实测 13 轮不收口）。
+        blocks = str(f.get("severity")) in ("P0", "P1")
+        if applies and blocks and not finding_resolved(f):
             print(f"⛔ finding 未解决（{f.get('status')}）：{f.get('finding_id')}；"
                   "只能修复后 closed，或作者亲签 author-deferred", file=sys.stderr)
             return 1
@@ -2932,22 +2982,30 @@ PROBE_FIELDS = {
     # 本轮审计：此前零探针的 4 个角色补齐（与 report-provenance-check 同字段）。
     "ch5-test-claims": "失效主张", "instructional-outline": "前置缺口",
     "editor-outline": "结构冗余", "reader-b": "盲重建分歧",
+    # step1/2 语义步（作者 2026-11-29）：scope/fact 的错会被下游继承。
+    "scope-auditor": "越界项", "fact-auditor": "事实错误",
 }
 
 
-def _report_body_chars(text: str, code: bool = False) -> tuple[int, int]:
+def _report_body_chars(text: str, code: bool = False,
+                       step: int = 0) -> tuple[int, int]:
     """正文信息量计数。code=True（代码步报告）时发现坐标除 ChN.M/§N.M 外，
     还接受事实/契约条目号形态（Ch2.I4、01.Ch3.P-8）——代码发现的自然坐标是
-    事实台账条目与 path:symbol，强造 §N.M 小节号只会催生假坐标。"""
+    事实台账条目与 path:symbol，强造 §N.M 小节号只会催生假坐标。
+    step1/2 的报告坐标是 `ML-N` 与 C 锚点（path:symbol），不是 §N.M。"""
     # 条目号收紧为全大写 ID 形态（Ch2.I4 / Ch3.P-8）：宽字符版连 "Ch1.Rust"
     # 都算坐标，≥3 门可凑数（loop3 冷读 P2-a）。
     # C2（轨迹 01-boot-shim-bootstrap §七 step5）：代码步发现的自然坐标是
     # `path:symbol`，本函数注释早已声明接受它，但正则里漏了——真派发的三份
     # 代码报告各带 4 条 `os/kernel/src/....rs:Symbol` 发现却被判「0 条节号发现」，
     # 逼 subagent 伪造 `Ch2.I4` 式假坐标。补上 path:symbol 分支，与注释对齐。
-    coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?"
-             r"|[A-Za-z0-9_./-]+\.(?:rs|md):[A-Za-z_][A-Za-z0-9_:]*)") if code \
-        else r"(?:Ch\d+\.\d+|§\d+\.\d+)"
+    if step in (1, 2):
+        coord = (r"(?:ML-\d+|Ch\d+\.\d+|§\d+\.\d+"
+                 r"|[A-Za-z0-9_./-]+\.(?:rs|c|h|md):[A-Za-z_][A-Za-z0-9_:]*)")
+    else:
+        coord = (r"(?:Ch\d+\.\d+|§\d+\.\d+|Ch\d+\.[A-Z][A-Z0-9]*(?:-\d+)?"
+                 r"|[A-Za-z0-9_./-]+\.(?:rs|md):[A-Za-z_][A-Za-z0-9_:]*)") if code \
+            else r"(?:Ch\d+\.\d+|§\d+\.\d+)"
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and not re.match(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]", ln)
              and not ln.lstrip().startswith("#")]
@@ -3054,6 +3112,9 @@ def cmd_dispatch_plan(args) -> int:
             "out_path": str(out / "reports" / f"{role}.md"),
             "role_probe": PROBE_FIELDS.get(role, ""),
             "required_headers": extra_headers,
+            # 作者 2026-11-29：输出格式与分级写进 plan.json，主 agent 派发时
+            # 必须照抄；不靠「主 agent 记得转告」这种口头传递。
+            "finding_format": FINDING_FORMAT_HINT,
         }
     plan: dict = {"doc_id": doc_id, "step": step, "nonce": nonce,
                   "artifact": str(artifact) if artifact else "",
@@ -3079,7 +3140,26 @@ def cmd_dispatch_plan(args) -> int:
 #   `1. **标题** (`path:symbol`)`           —— D01 trio 报告（数字列表 + 粗体 + 锚点）
 #   `§1.1 | 现象 | 后果 | [sym](path)`      —— 文档步/条目号坐标
 # 只识别「带位置锚点」的行：没有锚点的行无法处置，不算发现。
-FINDING_NUM_RE = re.compile(r"^\s*(\d+)\.\s+\*\*(.{2,200}?)\*\*")
+FINDING_NUM_RE = re.compile(
+    r"^\s*(\d+)\.\s+(?:\[(?:HARD|SHOULD)\]\s*)?\*\*(.{2,200}?)\*\*")
+# C4：真实报告里发现常写成 `### F1 §1.2 — …` 或 `- P1-1 §2.0：…`，
+# 不是数字列表。旧提取器只认 `1. **…**` 与裸 `§` 行，导致这两类报告
+# 「发现=0」，subagent 的输出被静默吞掉（本轮 r10 实测）。
+FINDING_ID_RE = re.compile(
+    r"^\s*(?:#{3,4}\s+|[-*+]\s+)"
+    r"(?:F\d+|P\d-\d+)\s+"
+    r"(?:\[(?:HARD|SHOULD)\]\s+)?"
+    r"(§\d+\.\d+|Ch\d+\.\d+)\s*[—\-:：]?\s*(.*)$")
+# 构件声明四项的判定行是「通过/FAIL」结论，不是缺陷；它们常写成
+# `1. **小结声明的理由**：Pass。…§1.4…`，带节号就会被旧提取器误当发现。
+# 只跳过明确写着 Pass/通过/成立 的构件声明行；写 FAIL 的仍然提取。
+COMPONENT_DECL_RE = re.compile(
+    r"^\s*\d+\.\s+\*\*(?:章首第|小结声明|术语候选|失败对照位置)")
+# 作者 2026-11-29：每个角色必须给发现分级，且输出固定格式。
+# `[HARD]` 阻断当前步；`[SHOULD]` 记欠账但不阻断冻结（step14 统一收口）。
+# 无级别的发现行 = 格式错误，报告无效（否则一律落成 P1，13 轮不收口）。
+FINDING_LEVEL_RE = re.compile(r"\[(HARD|SHOULD)\]")
+SEV_FOR_LEVEL = {"HARD": "P1", "SHOULD": "P3"}
 FINDING_ANCHOR_RE = re.compile(
     r"`([\w./-]+\.(?:rs|c|h|md|py|sh):[A-Za-z_][\w:]*)`"
     r"|(?:[\w./-]+\.(?:rs|c|h|md):(?:\d+|[A-Za-z_][\w]*))"
@@ -3087,15 +3167,27 @@ FINDING_ANCHOR_RE = re.compile(
     r"|((?:Ch|§)\d+\.\d+)")
 
 
-def extract_findings(text: str) -> list[dict[str, str]]:
-    """从报告正文提取可处置的发现（必须有位置锚点）。
+def _finding_level(ln: str) -> str:
+    """发现行的分级：优先取行内 `[HARD]`/`[SHOULD]`，其次 `(HARD)`/`（HARD）`。"""
+    m = FINDING_LEVEL_RE.search(ln)
+    if m:
+        return m.group(1)
+    m = re.search(r"[（(](HARD|SHOULD)[）)]", ln)
+    return m.group(1) if m else ""
 
-    返回 [{"title", "location", "body"}]。无锚点的行不提取——报告里的
-    「总体评价」不是发现，但任何带 path:symbol / ChN.M 的条目都是。
+
+def extract_findings(text: str) -> list[dict[str, str]]:
+    """从报告正文提取可处置的发现（必须有位置锚点 + 显式分级）。
+
+    返回 [{"title", "location", "body", "level"}]。无锚点的行不提取。
+    无 `[HARD]`/`[SHOULD]` 的行仍提取（level=""），由 report_finding_errors
+    判格式错误——静默当 SHOULD 会重演「全落 P1、13 轮不收口」。
     """
     out: list[dict[str, str]] = []
     lines = text.splitlines()
     for i, ln in enumerate(lines):
+        if COMPONENT_DECL_RE.match(ln) and re.search(r"(?i)\bpass\b|通过|成立", ln):
+            continue
         m = FINDING_NUM_RE.match(ln)
         loc = ""
         title = ""
@@ -3106,8 +3198,14 @@ def extract_findings(text: str) -> list[dict[str, str]]:
             loc = next((g for g in (am.groups() if am else ()) if g), "") if am else ""
             body = ln
         else:
+            # 编号式标题/条目：`### F1 §1.2 — …`、`- P1-1 §2.0：…`
+            mid = FINDING_ID_RE.match(ln)
+            if mid:
+                title = (mid.group(2) or "").strip()[:200] or mid.group(1)
+                loc = mid.group(1)
+                body = ln
             # 管道式发现行：`§1.1 | 现象 | 后果 | 锚点`
-            if ln.strip().startswith("§") or ln.strip().startswith("Ch"):
+            elif ln.strip().startswith("§") or ln.strip().startswith("Ch"):
                 parts = [x.strip() for x in ln.split("|")]
                 if len(parts) >= 3:
                     title = parts[1][:200] if len(parts) > 1 else ""
@@ -3121,19 +3219,24 @@ def extract_findings(text: str) -> list[dict[str, str]]:
         if not loc:
             continue   # 无锚点 = 不可处置，不算发现
         if title:
-            out.append({"title": title, "location": loc, "body": body.strip()[:400]})
+            out.append({"title": title, "location": loc,
+                        "body": body.strip()[:400], "level": _finding_level(ln)})
     return out
 
 
 def report_finding_errors(text: str) -> list[str]:
-    """报告「## 发现」节里每条编号/管道发现都必须有锚点；无锚点 = 不可处置，拒收。
+    """报告「## 发现」节里每条发现都必须有锚点 **且带显式分级**。
 
-    旧实现直接丢弃无锚点行——subagent 写了问题但没写位置，等于输出被吞。
+    锚点缺失 = 无法处置（旧实现直接丢弃，等于输出被吞）。
+    分级缺失（无 `[HARD]`/`[SHOULD]`）= 格式错误：旧实现把所有发现静默落成
+    P1，角色写的「非阻断」被忽略，任何措辞级 SHOULD 都能永久阻断冻结
+    （D01 step3 实测 83 条 open 里 66 条未标级）。
     """
     errs: list[str] = []
     in_find = False
     for ln in text.splitlines():
-        if re.match(r"^\s*##\s*发现\b", ln):
+        # 真实报告的节标题常带序号：`## 4. 发现`、`## 发现`。
+        if re.match(r"^\s*##\s*(?:\d+[.、)\s]+)?发现\b", ln):
             in_find = True
             continue
         if in_find and re.match(r"^\s*##\s", ln):
@@ -3144,9 +3247,13 @@ def report_finding_errors(text: str) -> list[str]:
         if not s:
             continue
         if (re.match(r"^(?:[-*+]\s+)?\d+[.、)]", s)
+                or re.match(r"^(?:#{3,4}\s+|[-*+]\s+)(?:F\d+|P\d-\d+)\s+", s)
                 or s.startswith("§") or s.startswith("Ch")):
             if not FINDING_ANCHOR_RE.search(s):
                 errs.append(f"发现行缺锚点（无法处置）：{s[:90]}")
+            elif not _finding_level(s):
+                errs.append("发现行缺分级 `[HARD]`/`[SHOULD]`（决定是否阻断冻结）："
+                            f"{s[:90]}")
     return errs
 
 
@@ -3156,22 +3263,26 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
 
     幂等：同一 (doc,step,role,title 前 60 字) 只登记一次（重跑同一报告不刷屏）。
     severity 上限 P1（subagent 报告的发现默认 P1，不擅自升 P0——P0 由 me/作者定级；
-    P1 已足够阻断 complete：零欠账门对全严重级 open 都阻断）。
+    severity 由报告里的 `[HARD]`/`[SHOULD]` 决定（作者 2026-11-29）：
+    `[HARD]` → P1（零欠账门阻断冻结）；`[SHOULD]` → P3（记欠账，不阻断冻结）；
+    无级别 → P1 + 证据前缀 `[UNGRADED]`，由 report_finding_errors 在登记前拒收。
+    旧实现一律 P1，把「非阻断」的措辞建议也变成阻断项，step 因此没有不动点。
     """
     rows = table_rows(db, "finding")
-    seen: dict[tuple, dict] = {}
-    for r in rows:
-        key = (str(r.get("doc_id", "")), str(r.get("step", "")),
-               str(r.get("rule", "")), str(r.get("location", ""))[:80])
-        seen[key] = r
+    # 用 finding_id 做幂等键：它由 `location|title` 的哈希派生，关闭时
+    # evidence 被改写也不会丢标题；同节两条不同发现各有各的 id，不会互吞。
+    by_id: dict[str, dict] = {str(r.get("finding_id", "")): r for r in rows}
     added: list[str] = []
     for f in extract_findings(text):
         # PASS 报告里的 CONFIRMED 条目是“已修复确认”，不是新问题；不得登记为 open。
         if "CONFIRMED" in str(f.get("title", "")).upper() or \
                 "确认已修复" in str(f.get("title", "")):
             continue
-        key = (doc_id, str(step), f"report:{role}", f["location"][:80])
-        old = seen.get(key)
+        suffix = hashlib.sha256(
+            f"{f['location']}|{f['title']}".encode("utf-8")).hexdigest()[:6]
+        fid = (f"{doc_id.split('/')[-1][:20].upper()}-S{step}-"
+               f"{role[:12].upper()}-{suffix}").replace("_", "-")[:80]
+        old = by_id.get(fid)
         if old:
             # 角色在复验里再次报同一问题：不能因为旧行已 closed 就吞掉。
             # 重新打开，重新进入零欠账门——这正是「不满意就继续循环」。
@@ -3183,18 +3294,18 @@ def register_report_findings(db: Path, doc_id: str, step: int, role: str,
                         "defer_consequence": ""}) == 0:
                     added.append(old["finding_id"])
             continue
-        suffix = hashlib.sha256(
-            f"{f['location']}|{f['title']}".encode("utf-8")).hexdigest()[:6]
-        fid = (f"{doc_id.split('/')[-1][:20].upper()}-S{step}-"
-               f"{role[:12].upper()}-{suffix}").replace("_", "-")[:80]
         if ledger_append(db, "finding", {
                 "finding_id": fid, "doc_id": doc_id, "step": str(step),
-                "severity": "P1", "rule": f"report:{role}",
+                "severity": SEV_FOR_LEVEL.get(f.get("level", ""), "P1"),
+                "rule": f"report:{role}",
                 "location": f["location"],
-                "evidence": f"[found:{report_sha[:12]}] {f['title'][:280]}",
+                "evidence": (f"[found:{report_sha[:12]}]"
+                             + ("" if f.get("level") else "[UNGRADED]")
+                             + f" {f['title'][:280]}"),
                 "status": "open", "decision_id": "", "defer_until": "",
                 "defer_consequence": ""}) == 0:
             added.append(fid)
+            by_id[fid] = {"finding_id": fid, "status": "open"}
     return len(added), added
 
 
@@ -3357,9 +3468,10 @@ def cmd_dispatch_result(args) -> int:
             errs.append("step14 接缝判据不满足（须接缝发现行或 SEAM-FINDINGS:0 + 实质理由）")
     else:
         probe = PROBE_FIELDS.get(role)
-        if probe and not re.search(rf"{probe}\s*[:：]\s*\S", text):
+        # 报告常把探针写成 `**盲重建分歧**: …`；`**` 不能把真报告判成缺探针。
+        if probe and not re.search(rf"\**{re.escape(probe)}\**\s*[:：]\s*\S", text):
             errs.append(f"报告缺角色探针「{probe}:」或值为空")
-        chars, findings = _report_body_chars(text, code=(step in CODE_STEPS))
+        chars, findings = _report_body_chars(text, code=(step in CODE_STEPS), step=step)
         if chars < 600:
             errs.append(f"报告正文 {chars} 字符 < 600")
         if findings < 3:
@@ -3382,9 +3494,13 @@ def cmd_dispatch_result(args) -> int:
             print(f"⛔ 该报告文件已登记过且随后被改写（{report.name}）：不得改写后重新登记；"
                   f"请开新 dispatch-plan 并派发新文件", file=sys.stderr)
             return 1
-        print(f"⛔ 该报告文件已登记过（{report.name}，内容未变）：重复登记不产生新证据",
-              file=sys.stderr)
-        return 1
+        # 内容未变的重复登记不产生新派发证据，但允许重新扫描发现：
+        # 提取器修好后，旧报告里真实存在的发现不能被“已登记过”永久吞掉。
+        _n_new, _ids = register_report_findings(
+            db, plan["doc_id"], int(plan["step"]), role, text, cur)
+        print(f"DISPATCH-RESULT {role}: 已登记过（内容未变），RE-SCAN findings={_n_new}"
+              + (f"：{', '.join(_ids[:8])}" if _ids else ""))
+        return 0
     # F2-A：派发真实性必须有 transcript 文件。tokens 不再由 CLI 自报，
     # 必须从 transcript 的 TOKENS-IN/TOKENS-OUT 行解析，且 transcript 必须
     # 回引本 plan 的 plan_sha（证明它在该 plan 之后产生）。
@@ -4118,7 +4234,10 @@ def cmd_ratify(args) -> int:
 
     open_f = [f for f in table_rows(db, "finding")
               if f.get("doc_id") == doc_id
-              and str(f.get("step")) in unit_steps and not _resolved_finding(f)]
+              and str(f.get("step")) in unit_steps and not _resolved_finding(f)
+              # 与 complete 同口径：只有 [HARD]（P0/P1）阻断 ratify；
+              # [SHOULD] 由 step14 统一收口，不挡 unit 追认。
+              and str(f.get("severity")) in ("P0", "P1")]
     if open_f:
         print("⛔ 该 unit 仍有未关闭 finding：" + ", ".join(
             f"{f.get('finding_id')}({f.get('status')})" for f in open_f[:8])
@@ -4595,6 +4714,11 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
         _ensure(step, artifact=artifact)
         if step == 2:
             _ensure(1, status="frozen", artifact=art, unit="scope")
+        # step1/2 的审计门要求「绑定当前 sha 的 dispatch-result」；
+        # 接线段也必须走同一条生产链（否则门在自测里不可达）。
+        if AUDIT_ROLE_FOR_STEP.get(step) and _audit_step_ready(
+                db, runs, doc, step, artifact) != 0:
+            return 1, "audit dispatch failed"
         orig_sub = subprocess.run
         subprocess.run = _wire_subprocess_guard()[1]
         old = _wire_apply(_wire_overrides(inject=inject, symbol=symbol))
@@ -4830,6 +4954,61 @@ def _wiring_selftest(db: Path, root: Path, runs: Path) -> int:
     return 0
 
 
+def _audit_step_ready(db: Path, runs: Path, doc: str, step: int,
+                      artifact: Path) -> int:
+    """self-test 夹具：按生产路径给 step1/2 的审计角色真派发一次。
+
+    complete 的审计门（AUDIT_ROLE_FOR_STEP）要求「绑定当前产物 sha 的
+    dispatch-result」，夹具必须走同一条链，不能直接写账本。
+    返回 0 = 成功。
+    """
+    role = AUDIT_ROLE_FOR_STEP.get(step)
+    if not role:
+        return 0
+    # 幂等：同一产物 sha 已有新鲜派发 → 直接复用，不重复登记
+    # （重复登记会改报告文件而被 R2 判「改写后重登记」）。
+    _sha = sha_file(artifact) if artifact and artifact.is_file() else ""
+    _ev = table_rows(db, "review_event")
+    if any(e.get("doc_id") == doc and str(e.get("seq")) == str(step)
+           and e.get("review_type") == "dispatch-result"
+           and e.get("reviewer") == role
+           and e.get("status") == "completed-pass"
+           and _fresh_report_event(e, _sha) for e in _ev):
+        return 0
+    plan_dir = runs / doc.replace("/", "__") / f"audit-{step:02d}"
+    if cmd_dispatch_plan(_ns(db=str(db), doc=doc.split("/")[-1], stage="tmp",
+                             step=step, out=str(plan_dir),
+                             artifact=str(artifact))) != 0:
+        print(f"SELF-TEST FAIL: dispatch-plan step {step}")
+        return 1
+    plan = json.loads((plan_dir / "plan.json").read_text(encoding="utf-8"))
+    rep = plan_dir / "reports" / f"{role}.md"
+    rep.parent.mkdir(parents=True, exist_ok=True)
+    rep.write_text(
+        f"DISPATCH-ID: {plan['plan_sha']}\n"
+        f"PROMPT-SHA: {plan['roles'][role]['prompt_sha']}\n"
+        f"INPUT-SHA256: {sha_file(artifact)}\n"
+        "REVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
+        "HARD-REJECTIONS: 0\nVERDICT: PASS\n"
+        f"{PROBE_FIELDS[role]}: §1.1 夹具审计结论，具体可复核。\n"
+        "## 发现\n"
+        "1. [SHOULD] **夹具确认项一** (§1.1)：审计通过，无阻断。\n"
+        "2. [SHOULD] **夹具确认项二** (§1.2)：范围与事实一致。\n"
+        "3. [SHOULD] **夹具确认项三** (§2.1)：锚点可核对。\n"
+        + "说明段落。" * 130, encoding="utf-8")
+    tf = plan_dir / "reports" / f"{role}.txt"
+    tf.write_text(f"# harness transcript\nPLAN-SHA: {plan['plan_sha']}\n"
+                  f"TOKENS-IN: 100\nTOKENS-OUT: 20\n" + "会话输出片段。" * 30,
+                  encoding="utf-8")
+    if cmd_dispatch_result(_ns(db=str(db), plan=str(plan_dir / "plan.json"),
+                               role=role, report=str(rep),
+                               task_id=f"audit-{doc}-{step}", transcript=str(tf),
+                               tokens_in="100", tokens_out="20")) != 0:
+        print(f"SELF-TEST FAIL: dispatch-result step {step}")
+        return 1
+    return 0
+
+
 def self_test() -> int:
     global _AUTH_SELFTEST, _SELFTEST, _SESSION_DB_OVERRIDE, _RECEIPT_DB_OVERRIDE
     _AUTH_SELFTEST = True
@@ -4937,6 +5116,8 @@ def self_test() -> int:
             args.new_info_hit = "yes"
             args.new_info_evidence = [str(ev_file)]
             args.artifact = str(step_art)
+            if _audit_step_ready(db, runs, "tmp/fixture-01", step, step_art) != 0:
+                return 1
             # 真正被 validate_checklist 读的是 run_dir 下的 checklist.md（start 从模板拷入）
             ckf = run_dir(args, doc_id="tmp/fixture-01", step=step) / "checklist.md"
             ckf.write_text(ck_templates[step].replace("{ARTIFACT}", str(step_art)),
@@ -5209,6 +5390,9 @@ def self_test() -> int:
             "status": "deferred-unapproved", "decision_id": "",
             "defer_until": "", "defer_consequence": "",
         })
+        if _audit_step_ready(db, runs, "tmp/fixture-03", 1,
+                             root / "artifact.md") != 0:
+            return 1
         args = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-03",
                    stage="tmp", step=1, new_info_hit="yes",
                    artifact=str(root / "artifact.md"))
@@ -5260,6 +5444,9 @@ def self_test() -> int:
                          allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-05 start")
             return 1
+        if _audit_step_ready(db, runs, "tmp/fixture-05", 1,
+                             root / "artifact.md") != 0:
+            return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck), runs=str(runs), doc="fixture-05",
                             stage="tmp", step=1, new_info_hit="no",
                             artifact=str(root / "artifact.md"))) != 0:
@@ -5294,6 +5481,8 @@ def self_test() -> int:
                          expected_new_info="x", new_info_proxy=["root_cause"], allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-06 start")
             return 1
+        if _audit_step_ready(db, runs, "tmp/fixture-06", 1, scope_ok) != 0:
+            return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                             doc="fixture-06", stage="tmp", step=1, new_info_hit="no",
                             artifact=str(scope_ok))) != 0:
@@ -5305,6 +5494,8 @@ def self_test() -> int:
                          doc="fixture-07", stage="tmp", step=1,
                          expected_new_info="x", new_info_proxy=["root_cause"], allow_parallel=True)) != 0:
             print("SELF-TEST FAIL: fixture-07 start")
+            return 1
+        if _audit_step_ready(db, runs, "tmp/fixture-07", 1, scope_ok) != 0:
             return 1
         if cmd_complete(_ns(db=str(db), checklists=str(ck_real), runs=str(runs),
                             doc="fixture-07", stage="tmp", step=1, new_info_hit="yes",
@@ -5323,6 +5514,8 @@ def self_test() -> int:
         ledger_update(db, "doc_step", {"doc_id": f"tmp/{_nddoc}", "step": "1"},
                       {"notes": "started 2099-01-01T00:00:00; "
                                 f"start_sha={sha_file(root / 'artifact.md')}"})
+        if _audit_step_ready(db, runs, f"tmp/{_nddoc}", 1, root / "artifact.md") != 0:
+            return 1
         _ndc = _ns(db=str(db), checklists=str(ck), runs=str(runs), doc=_nddoc,
                    stage="tmp", step=1, new_info_hit="yes",
                    artifact=str(root / "artifact.md"),
@@ -5378,7 +5571,7 @@ def self_test() -> int:
                   f"CODE-ACTION: new\nREVIEWER-MODEL: fixture\nISOLATION: fresh-context\n"
                   f"HARD-REJECTIONS: 0\nVERDICT: SOUND\n## 发现\n"
                   f"{PROBE_FIELDS[_role]}: §1.1 探针内容具体可复核。\n"
-                  + "\n".join(f"§1.{i + 1} {_role} 实质发现叙述，含 os/kernel/src/lib.rs:boot。"
+                  + "\n".join(f"[SHOULD] §1.{i + 1} {_role} 实质发现叙述，含 os/kernel/src/lib.rs:boot。"
                               * 2 for i in range(3))
                   + "\n证据段落。\n" * 80)
             (rep6 / f"{_role}.md").write_text(_t, encoding="utf-8")
@@ -5542,6 +5735,9 @@ def self_test() -> int:
         if not (cli_runs / "tmp__cli-fixture" / "step-01" / "injection.md").is_file():
             print("SELF-TEST FAIL: CLI start 未落盘 injection.md")
             return 1
+        # CLI 形态也要过 step1 的审计门：用同一个 cli_db 真派发一次。
+        if _audit_step_ready(cli_db, cli_runs, "tmp/cli-fixture", 1, cli_scope) != 0:
+            return 1
         r = subprocess.run(base + ["complete", "--step", "1",
                                    "--new-info-hit", "no",
                                    "--artifact", str(cli_scope)] + common,
@@ -5691,7 +5887,7 @@ def self_test() -> int:
                    f"INPUT-SHA256: {sha_file(root / 'artifact.md')}\n"
                    f"HARD-REJECTIONS: 0\nVERDICT: PASS\n## 发现\n"
                    f"{probe}: Ch1.1 具体探针。\n"
-                   + "\n".join(f"§1.{i + 1} {role} 第{i}条实质发现。".ljust(40, "。")
+                   + "\n".join(f"[SHOULD] §1.{i + 1} {role} 第{i}条实质发现。".ljust(46, "。")
                                for i in range(3))
                    + "\n" + "说明段落。" * 130 + "\n")
             (pdir / "reports" / f"{role}.md").write_text(txt, encoding="utf-8")
@@ -6049,6 +6245,12 @@ def self_test() -> int:
         if len(_fs) != 2:
             print(f"SELF-TEST FAIL: 发现提取应为 2（有锚点），实得 {len(_fs)}")
             return 1
+        _rep_pass = ("## 构件声明\n"
+                     "1. **小结声明的理由**：Pass。§1.4 可对照。\n"
+                     "2. **术语候选**：通过。§1.1 有用。\n")
+        if extract_findings(_rep_pass):
+            print("SELF-TEST FAIL: 构件声明的 PASS/通过 行被误提取为发现")
+            return 1
         if not report_finding_errors("## 发现\n1. **无锚点缺陷**：现象。\n"):
             print("SELF-TEST FAIL: 「## 发现」里的无锚点行未被拒收")
             return 1
@@ -6087,6 +6289,136 @@ def self_test() -> int:
                   if f.get("finding_id") == _reopen_id]
         if _n3 != 1 or not _after or _after[0].get("status") != "open":
             print("SELF-TEST FAIL: 复验再次报告同一问题未重新打开 finding")
+            return 1
+
+        # 分级（作者 2026-11-29）：报告必须显式 `[HARD]`/`[SHOULD]`；
+        # 分级决定落账 severity，进而决定是否阻断冻结。三件事都要钉住：
+        # ① 缺分级=格式错误；② SHOULD→P3、HARD→P1；③ 只有 P0/P1 阻断。
+        if not report_finding_errors("## 发现\n1. **无分级** (§1.1)：现象。\n"):
+            print("SELF-TEST FAIL: 发现行缺分级未被拒收")
+            return 1
+        if report_finding_errors(
+                "## 发现\n1. [SHOULD] **有分级** (§1.1)：现象。\n"):
+            print("SELF-TEST FAIL: 带分级的合法发现被误拒")
+            return 1
+        _lvl_fs = extract_findings(
+            "## 发现\n1. [HARD] **甲项** (§1.1)：x\n2. [SHOULD] **乙项** (§1.2)：y\n")
+        if [f["level"] for f in _lvl_fs] != ["HARD", "SHOULD"]:
+            print(f"SELF-TEST FAIL: 分级提取错误：{_lvl_fs}")
+            return 1
+        _lvl_doc = "tmp/fixture-level"
+        # 用 step3：REQUIRED_EVIDENCE 只有 outline-contract-check 一条，
+        # 夹具可以走完整 complete 路径；用 step4 会被四道文档门挡住，
+        # 「P1 阻断」断言就会因错误原因通过（空转）。
+        _lvl_ck = runs / "tmp__fixture-level" / "step-03" / "checklist.md"
+        _lvl_ck.parent.mkdir(parents=True, exist_ok=True)
+        _lvl_ck.write_text(
+            f"- [x] S | 结论：ok | 证据：python3 tools/outline-contract-check.py "
+            f"{root / 'artifact.md'} | 位置：§1\n", encoding="utf-8")
+        ledger_append(db, "doc_step", {
+            "doc_id": _lvl_doc, "stage": "tmp", "doc": "fixture-level",
+            "step": "3", "unit": "ch12", "status": "in-progress",
+            "assertion_set_sha": "", "expected_new_info": "",
+            "new_info_proxy": "", "new_info_hit": "", "round": "1",
+            "notes": "started 2099-01-01T00:00:00"})
+        _n_lv, _ids_lv = register_report_findings(
+            db, _lvl_doc, 3, "editor",
+            "## 发现\n1. [HARD] **甲项** (§1.1)：x\n2. [SHOULD] **乙项** (§1.2)：y\n",
+            "z" * 64)
+        if _n_lv != 2:
+            print(f"SELF-TEST FAIL: 分级发现未全部登记（{_n_lv}）")
+            return 1
+        _sev = {f["finding_id"]: f.get("severity") for f in table_rows(db, "finding")
+                if f.get("doc_id") == _lvl_doc}
+        if sorted(_sev.values()) != ["P1", "P3"]:
+            print(f"SELF-TEST FAIL: 分级未映射到 severity：{_sev}")
+            return 1
+        # ③ 阻断行为单独用一套「非 report」finding 验零欠账门本身：
+        # report:<role> 会额外触发 step_recheck（要求原角色重读），那是另一道门，
+        # 混在一起就测不出「P3 不阻断」这一条。
+        _blk_doc = "tmp/fixture-sev-gate"
+        _blk_ck = runs / "tmp__fixture-sev-gate" / "step-03" / "checklist.md"
+        _blk_ck.parent.mkdir(parents=True, exist_ok=True)
+        _blk_ck.write_text(
+            f"- [x] S | 结论：ok | 证据：python3 tools/outline-contract-check.py "
+            f"{root / 'artifact.md'} | 位置：§1\n", encoding="utf-8")
+        ledger_append(db, "doc_step", {
+            "doc_id": _blk_doc, "stage": "tmp", "doc": "fixture-sev-gate",
+            "step": "3", "unit": "ch12", "status": "in-progress",
+            "assertion_set_sha": "", "expected_new_info": "",
+            "new_info_proxy": "", "new_info_hit": "", "round": "1",
+            "notes": "started 2099-01-01T00:00:00"})
+        for _fid, _sev in (("SEV-HARD", "P1"), ("SEV-SHOULD", "P3")):
+            ledger_append(db, "finding", {
+                "finding_id": _fid, "doc_id": _blk_doc, "step": "3",
+                "severity": _sev, "rule": "fixture", "location": "§1.1",
+                "evidence": "分级阻断夹具", "status": "open",
+                "decision_id": "", "defer_until": "", "defer_consequence": ""})
+        _lvl_art = root / "artifact.md"
+        _lvl_args = _ns(db=str(db), checklists=str(ck), runs=str(runs),
+                        doc="fixture-sev-gate", stage="tmp", step=3,
+                        new_info_hit="no", artifact=str(_lvl_art))
+        if cmd_complete(_lvl_args) == 0:
+            print("SELF-TEST FAIL: open P1（[HARD]）未阻断 complete")
+            return 1
+        # 第一次 complete 若未被 P1 阻断会把状态推进；先复位再验 P3 放行。
+        ledger_update(db, "doc_step", {"doc_id": _blk_doc, "step": "3"},
+                      {"status": "in-progress"})
+        for _f in table_rows(db, "finding"):
+            if _f.get("doc_id") == _blk_doc and _f.get("severity") == "P1":
+                ledger_update(db, "finding", {"finding_id": _f["finding_id"]}, {
+                    "status": "closed",
+                    "evidence": "fixed_sha=" + "a" * 64 + "；§1.1"})
+        if cmd_complete(_lvl_args) != 0:
+            print("SELF-TEST FAIL: 只剩 open P3（[SHOULD]）却仍阻断 complete")
+            return 1
+
+        # 接线断言：step1/2 的审计门必须真挂在 complete 上。
+        # 变异实测（去掉 AUDIT_ROLE_FOR_STEP 后自测仍绿）暴露过：装置造了
+        # 没有断言，门被摘掉也不会红。
+        if set(AUDIT_ROLE_FOR_STEP) != {1, 2} or \
+                roles_for_step(1) != ("scope-auditor",) or \
+                roles_for_step(2) != ("fact-auditor",):
+            print(f"SELF-TEST FAIL: step1/2 审计角色被改动："
+                  f"{AUDIT_ROLE_FOR_STEP} / {roles_for_step(1)} / {roles_for_step(2)}")
+            return 1
+        # 行为侧：没有审计派发时 complete 必须失败。
+        _ag_doc = "tmp/fixture-nodispatch"
+        _ag_ck = runs / "tmp__fixture-nodispatch" / "step-01" / "checklist.md"
+        _ag_ck.parent.mkdir(parents=True, exist_ok=True)
+        _ag_ck.write_text(
+            f"- [x] S | 结论：ok | 证据：python3 tools/scope-check.py "
+            f"{root / 'artifact.md'} | 位置：§1\n", encoding="utf-8")
+        ledger_append(db, "doc_step", {
+            "doc_id": _ag_doc, "stage": "tmp", "doc": "fixture-nodispatch",
+            "step": "1", "unit": "scope", "status": "in-progress",
+            "assertion_set_sha": "", "expected_new_info": "",
+            "new_info_proxy": "", "new_info_hit": "", "round": "1",
+            "notes": "started 2099-01-01T00:00:00"})
+        if cmd_complete(_ns(db=str(db), checklists=str(ck), runs=str(runs),
+                            doc="fixture-nodispatch", stage="tmp", step=1,
+                            new_info_hit="no",
+                            artifact=str(root / "artifact.md"))) == 0:
+            print("SELF-TEST FAIL: step1 无 scope-auditor 派发却放行 complete")
+            return 1
+
+        # C4：真实报告的两种写法必须进入提取器，且同一节下的两条不同
+        # 发现不能因 location 相同而互吞（r10 实测）。
+        _rep_heading = ("## 4. 发现\n"
+                        "### F1 [SHOULD] §1.2 — 前向引用\n"
+                        "### F2 [SHOULD] §1.2 — 生产者外溢\n"
+                        "- P1-1 [SHOULD] §2.0：机制泄漏\n")
+        _fs2 = extract_findings(_rep_heading)
+        if len(_fs2) != 3:
+            print(f"SELF-TEST FAIL: 标题/条目式发现应提取 3 条，实得 {len(_fs2)}")
+            return 1
+        if report_finding_errors(_rep_heading):
+            print("SELF-TEST FAIL: 带序号的「## 4. 发现」被误判为无锚点")
+            return 1
+        _n4, _ids4 = register_report_findings(
+            db, _fdoc, 5, "test-audit", _rep_heading, "z")
+        if _n4 != 3:
+            print(f"SELF-TEST FAIL: 同节不同标题的发现应登记 3 条，实得 {_n4}")
             return 1
 
         # C-2 遗产：MUST 正则设防断言（恒真/嵌套量词拒，安全正则过）。
@@ -6148,7 +6480,7 @@ def self_test() -> int:
                         + "".join(f"CE-0{i}: PASS | evidence: [boot]({_code5})\n"
                                   for i in range(1, 9))
                         + "## 发现\n"
-                        + "\n".join(f"§1.{i} design-review {tag} 实质发现，足够长。"
+                        + "\n".join(f"[SHOULD] §1.{i} design-review {tag} 实质发现，足够长。"
                                     * 2 for i in range(1, 4))
                         + "\n" + "说明段落。" * 130 + "\n")
             _probe = PROBE_FIELDS[role]
@@ -6157,7 +6489,7 @@ def self_test() -> int:
                     f"VERDICT: SOUND\nDISPATCH-ID: {plan5['plan_sha']}\n"
                     f"PROMPT-SHA: {ri['prompt_sha']}\n## 发现\n"
                     f"{_probe}: §1.1 {role} 的探针内容，具体且可复核。\n"
-                    + "\n".join(f"§1.{i + 1} {role} {tag} 第{i}条实质发现与取证说明，"
+                    + "\n".join(f"[SHOULD] §1.{i + 1} {role} {tag} 第{i}条实质发现与取证说明，"
                                 "足够长以通过信息量门。" * 2 for i in range(3))
                     + "\n" + "说明段落。" * 130 + "\n")
 
@@ -6282,7 +6614,7 @@ def self_test() -> int:
                   f"DISPATCH-ID: {plan6['plan_sha']}\nPROMPT-SHA: {_dri['prompt_sha']}\n"
                   + "".join(f"CE-0{i}: PASS | evidence: [boot]({_code_abs})\n"
                             for i in range(1, 9))
-                  + "## 发现\n" + "\n".join(f"§1.{i} design-review 实质发现叙述，足够长以复核。" * 2
+                  + "## 发现\n" + "\n".join(f"[SHOULD] §1.{i} design-review 实质发现叙述，足够长以复核。" * 2
                                             for i in range(1, 4))
                   + "\n" + "说明段落。" * 130 + "\n")
         (s6dir / "reports").mkdir(exist_ok=True)
@@ -6318,7 +6650,7 @@ def self_test() -> int:
                      f"DISPATCH-ID: {plan6['plan_sha']}\n"
                      f"PROMPT-SHA: {_ri['prompt_sha']}\n## 发现\n"
                      f"{PROBE_FIELDS[_role]}: §1.1 {_role} 探针，具体可复核。\n"
-                     + "\n".join(f"§1.{i + 1} {_role} step6 复验发现，"
+                     + "\n".join(f"[SHOULD] §1.{i + 1} {_role} step6 复验发现，"
                                  "足够长以通过信息量门。" * 2 for i in range(3))
                      + "\n" + "说明段落。" * 130 + "\n")
             _rp6 = s6dir / "reports" / f"{_role}.md"

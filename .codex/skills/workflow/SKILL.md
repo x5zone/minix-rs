@@ -63,6 +63,13 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 ## 纪律
 
 - 14 步顺序不可跳；上游未冻结不得 start；一篇未完成不开下一篇（D00 用 `--d00`）。
+- **第 1/2 步也有审查角色**（作者 2026-11-29）：`scope-auditor` 判边界与主线可落地，
+  `fact-auditor` 逐条核对事实真伪（方向反了 / 主体错 / 范围过宽 / 越界冒充）。
+  `complete` 要求「绑定当前产物 sha 的 dispatch-result」，缺派发即拒；
+  scope/fact 的错会被 step3/4 原样继承，不许只靠机械门放行。
+- **发现必须分级**：`## 发现` 下每条写 `N. [HARD] **标题** (锚点)：现象/后果/修法`
+  或 `[SHOULD]`。`[HARD]` 落 P1、阻断冻结；`[SHOULD]` 落 P3、记欠账但由 step14 收口
+  （不阻断）。缺分级或缺锚点的报告由 `dispatch-result` 直接拒收。
 - `complete` 要求 checklist 每项「结论/证据/位置」齐全，证据必须覆盖本步 Gate 命令；
   未批准 defer 拒绝冻结；`new_info_hit=yes/partial` 必须带可复核的
   `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，

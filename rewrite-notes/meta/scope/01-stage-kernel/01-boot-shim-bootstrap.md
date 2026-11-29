@@ -1,11 +1,17 @@
 # 01-boot-shim-bootstrap — 知识范围
 
 - **本篇主线**：
-  - ML-1: 引导器交给内核的载荷（`kinfo_t`、`boot_image`、`kmess`）——`kmain` 在入口
-    用 `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 接收，`kinfo.boot_procs` 与
-    `image` 同形。
+  - ML-1: 接收段必须处理的三个对象：`pre_init` 在内核 `.unpaged_bss` 里构建、由
+    `local_cbi` 指向的 `kinfo_t` 暂存副本（含 `boot_procs`、`memmap`、`module_list`、
+    `param_buf`）、`pre_init` 在内核 `.unpaged_bss` 里构建的 `kmessages`/`kmess`
+    暂存（`cbi->kmess` 指向它；`kmain` 第二次复制到 `.usermapped` 最终 `kmess`）、
+    kernel 的 `image[]`（`table.c` 定义；`kmain` 用
+    `memcpy(kinfo.boot_procs, image, ...)` 覆盖 loader 带来的 `boot_procs`）。
+    `image[]` 不是 loader 载荷；`kmessages`/`kmess` 也不是 loader 载荷；
+    `param_buf` 由 `pre_init` 写。
   - ML-2: 交接成立的四条不变量：
     1. `local_cbi` 在 `kmain` 入口先整体复制到全局 `kinfo`，之后才允许使用；
+       `local_cbi` 是 `pre_init` 的暂存副本，全局 `kinfo` 是 `.usermapped` 最终副本；
     2. `kinfo.boot_procs` 与 `image` 的 `sizeof` 必须相等（`assert`）；
     3. `cstart` 必须在 `kmain` 的复制之后、`main` 初始化之前运行；
     4. 引导参数的缺省有来源：`board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 的
@@ -22,4 +28,8 @@
 - **越界检查**：本篇只把 `cstart` 当作“接收后初始化”的下游边界，不展开其内部；
   不提前给 Ch3 设计取舍；失败对照只在 Ch3。
 - **可核对锚点**：`minix3/minix/kernel/main.c:kmain`（接收 `local_cbi` 与
-  `boot_procs` 复制）、`minix3/minix/include/minix/param.h:kinfo_t`（载荷形状）。
+  `boot_procs` 复制）、`minix3/minix/include/minix/param.h:kinfo_t`（载荷形状）、
+  `minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（`return &kinfo`、
+  `cbi->kmess = &kmess`）、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+  （`pre_init` 返回值交给 `kmain`）、`minix3/minix/kernel/arch/i386/Makefile.inc:unpaged_pre_init`
+  （`objcopy --prefix-symbols` 使 pre_init 的 `kinfo`/`kmessages` 落在 `.unpaged_bss`）。
