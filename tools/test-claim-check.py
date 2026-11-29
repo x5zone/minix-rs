@@ -19,6 +19,7 @@ Ch5 的核心是「为了保证机制，必须的测试是哪些」。仅对账�
 from __future__ import annotations
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
@@ -82,13 +83,32 @@ def parse_claims(body: str) -> tuple[list[tuple[str, str, str]], str | None]:
     return claims, None
 
 
+SKIP_DIRS = {"target", ".git", "vendor", "tmp", "node_modules", ".venv", "__pycache__"}
+
+
+def source_files(root: Path, suffix: str):
+    """Yield files under root, pruning heavy/irrelevant dirs during traversal.
+
+    rglob walks every entry before we filter, so with a large tmp/ tree the
+    tool can exceed the 120s evidence-replay timeout. Prune at traversal time.
+    """
+    for base, dirs, files in os.walk(root):
+        rel = Path(base).relative_to(root)
+        parts = set(rel.parts)
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        # also prune when any ancestor is skipped
+        if parts & SKIP_DIRS:
+            dirs[:] = []
+            continue
+        for f in files:
+            if f.endswith(suffix):
+                yield Path(base) / f
+
+
 def find_fn(root: Path, name: str) -> tuple[Path, int, str] | None:
     # tmp/ 里可能有跨评审克隆的旧版源码；若参与扫描，find_fn 会命中过期副本
-    # （无断言）而误判当前源码的测试声称。只校验仓库真实源码（相对 root 判 tmp）。
-    for p in root.rglob("*.rs"):
-        rel = p.relative_to(root).parts if p.is_relative_to(root) else p.parts
-        if any(part in {"target", ".git", "vendor", "tmp"} for part in rel):
-            continue
+    # （无断言）而误判当前源码的测试声称。只校验仓库真实源码（遍历期剪枝）。
+    for p in source_files(root, ".rs"):
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -171,12 +191,9 @@ def check(doc_path: Path, root: Path) -> dict:
         if hit is None:
             # 名字在源码里以常量/字段/参数形式存在但不是函数 → 机制描述，不是测试声称
             exts = {".rs", ".c", ".h", ".S", ".ld", ".lds"}
-            if any(p.suffix in exts and re.search(rf"\b{re.escape(test)}\b",
+            if any(re.search(rf"\b{re.escape(test)}\b",
                    p.read_text(encoding="utf-8", errors="replace"))
-                   for p in root.rglob("*")
-                   if p.is_file() and not any(
-                       x in (p.relative_to(root).parts if p.is_relative_to(root) else p.parts)
-                       for x in {"target", ".git", "vendor", "tmp"})):
+                   for suffix in exts for p in source_files(root, suffix)):
                 continue
             failures.append(f"{mech}: 测试函数 {test} 不存在")
             checked.append({"mechanism": mech, "test": test, "ok": False})
