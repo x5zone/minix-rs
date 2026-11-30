@@ -55,8 +55,8 @@
 - 三条生产链（两条 UEFI 链、riscv64 U-Boot shim）与两条直核辅助面
   （riscv64 `bootface`、aarch64 `bootface_a64`，源码自述用于 QEMU `-kernel`
   覆盖测试，不与生产链等量齐观；与 scope ML-3 同口径）在 C 侧的收敛点是
-  `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状；
-  不是 `cstart` 的 `env_get` 键处理。
+  `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状
+  （含 `kinfo.boot_procs` 载荷字段）；不是 `cstart` 的 `env_get` 键处理。
 - `cstart` 的 `env_get` 键（`VERBOSEBOOTVARNAME`/`ac_layout`/`no_apic`/
   `apic_timer_x`/`watchdog`/`no_smp`）到 `kinfo`/`kuserinfo` 的逐项填充属于
   `03-kmain-cstart`；本篇只记边界（`minix3/minix/kernel/main.c:cstart` 仅作边界锚点）。
