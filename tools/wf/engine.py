@@ -492,6 +492,26 @@ class Engine:
 
         strict = bool(self.unit_for(ev["doc"], unit_key).strict_revalidate)
 
+        def known_cites(cites: list[str]) -> set[str] | None:
+            """从 verdict/finding 的「依据」文本里提取真实存在的条目 id。
+
+            评审者常在引用后加说明（`scope#ML-3（与 03 同题）`），所以按 id 模式提取而不是
+            整串比较；一个条目都提不出来时返回 None（这条 verdict 不作数，依据集不能被架空）。
+            """
+            out: set[str] = set()
+            for c in cites:
+                facts, scopes, secs = positions.normalize_citations(c)
+                cand = facts | scopes | secs
+                exact = c.strip()
+                if exact in entries or f"{unit_key}:{exact}" in pos_blobs:
+                    cand.add(exact)
+                keep = {x for x in cand
+                        if x in entries or f"{unit_key}:{x}" in pos_blobs}
+                if not keep:
+                    return None
+                out |= keep
+            return out
+
         def deps_for(location: str, cites: list[str]) -> dict | None:
             deps: dict[str, str] = {}
             lk = f"{unit_key}:{location}"
@@ -503,13 +523,15 @@ class Engine:
                 deps[location] = entries[location]
             else:
                 return None
-            for cid in cites:
-                cid = cid.strip()
-                ck = f"{unit_key}:{cid}"
-                if cid in entries:
-                    deps[cid] = entries[cid]
-                elif ck in pos_blobs:
-                    deps[ck] = pos_blobs[ck]
+            if cites:
+                cid_set = known_cites(cites)
+                if cid_set is None:
+                    return None
+                for cid in cid_set:
+                    if cid in entries:
+                        deps[cid] = entries[cid]
+                    else:
+                        deps[f"{unit_key}:{cid}"] = pos_blobs[f"{unit_key}:{cid}"]
             return deps
 
         for f in rep.findings:
