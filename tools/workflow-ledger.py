@@ -56,7 +56,10 @@ SCHEMAS: dict[str, list[str]] = {
                      "reviewer", "target_commit", "doc_sha", "report_path", "report_sha",
                      "status", "seq", "unit_sha", "notes"],
     "finding": ["finding_id", "doc_id", "step", "severity", "rule", "location", "evidence",
-                "status", "decision_id", "defer_until", "defer_consequence"],
+                "status", "decision_id", "defer_until", "defer_consequence",
+                # ME-DECISION-BACKLOG-20261130：P2/P3 的可见 backlog id。
+                # 新列必须追加在末尾（cmd_check 按表头全等比较）。
+                "backlog_id"],
     "step_dep": ["doc_id", "upstream_step", "downstream_step"],
     "decision": ["decision_id", "date", "scope", "ruling", "evidence", "source",
                  "status", "superseded_by"],
@@ -87,13 +90,14 @@ STATUS_DOC_STEP = {"pending", "in-progress", "frozen", "stale", "blocked", "stop
                    # C4/w4-ev2：完成态统一 completed-waived；「作者签过」是
                    # unit-ratify.reviewer=ratified-by-author 事件，不是状态。
                    "completed-waived"}
-STATUS_FINDING = {"open", "closed", "author-deferred",
+STATUS_FINDING = {"open", "closed", "author-deferred", "withdrawn",
                   # 旧账兼容；新入口只写 open/closed/author-deferred。
                   "rejected", "deferred-approved",
                   "deferred-unapproved", "historical"}
 # v4 事件枚举（与 review-units.py 的 V3.12 封闭集合隔离，各管各的账）。
 EVENT_TYPES_V4 = {
     "dispatch-plan", "dispatch-result", "me-agent", "unit-ratify", "step-start",
+    "finding-reclassify", "upstream-reopen",
     "step-complete", "author-read", "publication-gate", "author-read-surrogate",
     # V3.12 事件迁入 v4 账本后的兼容类型
     "T1-chapter", "T2-section", "full", "confirmation", "student-cold-read",
@@ -240,12 +244,29 @@ PROTECTED_UPDATE_COLUMNS: dict[str, set[str]] = {
     "doc_step": {"status", "sha", "artifact_path", "assertion_set_sha",
                  "frozen_at", "round", "unit", "notes", "code_action",
                  "code_action_reason"},
-    "finding": {"status", "severity", "doc_id", "step"},
+    "finding": {"status", "severity", "doc_id", "step", "rule", "location",
+                "evidence", "decision_id", "defer_until", "defer_consequence",
+                "backlog_id"},
     # w4-reuse：声明列只能由 freeze-code 写（loop3 交叉评审 M-08：公开口可伪造声明）。
     "code_file": {"sha", "frozen_at", "test_frozen_at", "code_action",
                   "reuse_reason", "reuse_anchor"},
     "review_event": {"*"},   # 整表不可 update
 }
+
+
+def _auto_backlog_id(row: dict) -> dict:
+    """ME-DECISION-BACKLOG-20261130：P2/P3（非 withdrawn）自动派生 backlog_id。
+
+    backlog_id 不是第二状态机，只是 finding_id 的可见别名；这样 complete/ratify/
+    author-read 可以用同一张表机械检查“每条 P2/P3 都有 backlog”。
+    """
+    if str(row.get("severity", "")) in ("P2", "P3") \
+            and str(row.get("status", "")) != "withdrawn" \
+            and not str(row.get("backlog_id", "") or "").strip() \
+            and str(row.get("finding_id", "") or "").strip():
+        row = dict(row)
+        row["backlog_id"] = "BL-" + str(row["finding_id"])
+    return row
 
 
 def apply_append(db: Path, table: str, row: dict, internal: bool = False) -> tuple[int, str]:
@@ -268,6 +289,20 @@ def apply_append(db: Path, table: str, row: dict, internal: bool = False) -> tup
         return 2, ("code_file 的复用声明列只能由 workflow-run 的 freeze-code "
                    "--reuse-decl 写入")
     if table == "finding":
+        if not internal:
+            # P1-7：公共 append 不接受非法 severity / 旧状态 / withdrawn；
+            # 这些只能由 workflow-run 的专用命令或迁移脚本（internal）写。
+            sev_raw = str(row.get("severity", "") or "")
+            if sev_raw not in ("P0", "P1", "P2", "P3"):
+                return 2, (f"finding.severity 必须是 P0/P1/P2/P3"
+                           f"（实得 {row.get('severity')!r}；小写/空格也拒收）")
+            row = dict(row)
+            row["severity"] = sev_raw
+            st_raw = str(row.get("status", "open") or "open")
+            if st_raw not in ("open", "closed", "author-deferred"):
+                return 2, (f"finding.status={st_raw!r} 不允许经公共 append 写入"
+                           "（只允许 open/closed/author-deferred）")
+        row = _auto_backlog_id(row)
         errs = _finding_shape_errors(row)
         if errs:
             return 2, "；".join(errs)
@@ -305,6 +340,13 @@ def apply_update(db: Path, table: str, where: dict, sets: dict,
         if bad:
             return 2, (f"{table} 的 {bad} 是受保护字段，只能通过 workflow-run "
                        f"的 complete/ratify/invalidate/freeze-code 推进")
+    if table == "finding" and "backlog_id" not in sets:
+        fid = str(where.get("finding_id", "") or "")
+        sev = str(sets.get("severity", "") or "")
+        st = str(sets.get("status", "") or "")
+        if fid and sev in ("P2", "P3") and st != "withdrawn":
+            sets = dict(sets)
+            sets["backlog_id"] = "BL-" + fid
     p = table_path(db, table)
     if not p.is_file():
         return 2, f"{p} 不存在，先跑 init"
@@ -471,6 +513,64 @@ def cmd_check(db: Path) -> int:
     for status in [r[0] for r in con.execute("SELECT DISTINCT status FROM finding").fetchall()]:
         if status and status not in STATUS_FINDING:
             errs.append(f"finding 非法 status={status}")
+    for sev in [r[0] for r in con.execute("SELECT DISTINCT severity FROM finding").fetchall()]:
+        if sev and str(sev) not in ("P0", "P1", "P2", "P3"):
+            errs.append(f"finding 非法 severity={sev}（只允许 P0–P3）")
+    for fid, sev, ev, dec in con.execute(
+            "SELECT finding_id, severity, evidence, decision_id FROM finding "
+            "WHERE status = 'withdrawn'").fetchall():
+        # 评审 F13：withdrawn 是无签名的“洗掉 finding”出口；只允许 P3 非缺陷、
+        # 带 NON-FINDING: 前缀、作者/me 的 decision_id 与 source_line 源行。
+        # P0/P1 永远不能 withdrawn（真缺陷只能修）。
+        if (str(sev or "") != "P3" or not str(ev or "").startswith("NON-FINDING:")
+                or not str(dec or "").strip() or "source_line=" not in str(ev or "")):
+            errs.append(f"withdrawn 只允许 P3 + NON-FINDING: + decision_id + "
+                        f"source_line=（{fid}）")
+
+    # ME-DECISION-BACKLOG-20261130：finding_id 唯一；P0/P1 不得 author-deferred；
+    # P2/P3（非 withdrawn）必须有可见 backlog_id + location，状态合法；
+    # author-deferred 的日期必须可解析且未过期。
+    for (fid, n) in con.execute(
+            "SELECT finding_id, count(*) FROM finding GROUP BY finding_id "
+            "HAVING count(*) > 1").fetchall():
+        errs.append(f"finding_id 重复：{fid}（{n} 行）")
+    for (fid,) in con.execute(
+            "SELECT finding_id FROM finding WHERE status = 'author-deferred' "
+            "AND severity IN ('P0','P1')").fetchall():
+        errs.append(f"P0/P1 不允许 author-deferred：{fid}")
+    from datetime import date as _date
+    today = _date.today().isoformat()
+    seen_backlog: dict[str, str] = {}
+    for fid, sev, st, bid, loc, until in con.execute(
+            "SELECT finding_id, severity, status, backlog_id, location, defer_until "
+            "FROM finding WHERE status <> 'withdrawn' "
+            "AND severity IN ('P2','P3')").fetchall():
+        bid = str(bid or "").strip()
+        if not bid:
+            errs.append(f"P2/P3 缺 backlog_id：{fid}")
+        elif bid != "BL-" + fid:
+            errs.append(f"P2/P3 backlog_id 格式不符（应 BL-{fid}）：{bid}")
+        elif bid in seen_backlog:
+            errs.append(f"backlog_id 重复：{bid}（{seen_backlog[bid]} / {fid}）")
+        else:
+            seen_backlog[bid] = fid
+        if (not str(loc or "").strip()
+                or str(loc).strip() in ("[UNRECOVERABLE]", "[UNKNOWN]")):
+            errs.append(f"P2/P3 缺可定位 location（无法定位 backlog）：{fid}")
+        if str(st or "") not in ("open", "closed", "author-deferred"):
+            errs.append(f"P2/P3 非法 status={st}：{fid}")
+        if str(st or "") == "author-deferred":
+            raw = str(until or "").strip()
+            try:
+                if len(raw) == 10:
+                    due = raw
+                else:
+                    due = _date.fromisoformat(raw.replace("Z", "+00:00")[:10]).isoformat()
+            except ValueError:
+                errs.append(f"P2/P3 author-deferred 日期非法：{fid} ({raw!r})")
+                continue
+            if due < today:
+                errs.append(f"P2/P3 author-deferred 已过期：{fid} ({due})")
 
     # v4 新事件（dispatch-plan/dispatch-result/me-agent）单独校验枚举；
     # 旧账事件（step-*/T1-*/author-read 等）与 skip-gates 的自定义 status 保持原样，
@@ -528,13 +628,19 @@ def cmd_check(db: Path) -> int:
     for row in frozen_bad:
         errs.append(f"deferred-unapproved 却冻结：{row[0]}")
 
+    # 按 step 粒度：冻结 step N 要求「step<=N 且非 post-14」的 P0 都已解决；
+    # 下游 step 的 P0 不阻止上游先冻结（14 步顺序推进的正常形态）。
+    # 旧实现按 doc 全局 join，任何 open P0 都让已冻结的上游步全部 FAIL。
     open_p0 = con.execute(
         "SELECT DISTINCT f.doc_id FROM finding f JOIN doc_step d "
-        " ON f.doc_id = d.doc_id WHERE f.status = 'open' AND f.severity = 'P0' "
+        " ON f.doc_id = d.doc_id "
+        " AND CAST(f.step AS INTEGER) <= CAST(d.step AS INTEGER) "
+        " AND f.step != 'post-14' "
+        " WHERE f.status = 'open' AND f.severity = 'P0' "
         " AND d.status IN ('frozen', 'completed-waived')"
     ).fetchall()
     for row in open_p0:
-        errs.append(f"open P0 与完成态并存：{row[0]}")
+        errs.append(f"open P0 与完成态并存（step<=冻结步）：{row[0]}")
 
     # 冻结行必须有产物与指纹；artifact 变了说明绕过 invalidate。
     for doc_id, step, apath, sha, asha, _ in con.execute(
@@ -745,10 +851,13 @@ def cmd_migrate(db: Path, report: Path, do_events: bool, do_todo: bool, do_decis
         lines += [f"- review_event: {len(data)} 行 ← {src.relative_to(ROOT)}（CRLF 源，一次性 csv 读入）"]
 
     if do_todo:
-        todo_dir = ROOT / "rewrite-notes" / "meta" / "coordination" / "todo-ledger"
-        data = _todo_rows(todo_dir)
-        append_rows(db, "finding", data)
-        lines += [f"- finding: {len(data)} 行 ← {todo_dir.relative_to(ROOT)}/*.yaml"]
+        # ME-DECISION-BACKLOG-20261130 / 评审 P1-7：todo YAML 没有 finding_id/
+        # step/location，status 还含 historical/rejected/defer-approved；灌进
+        # finding 表等于重建逃逸状态。review 债务只走 finding 表，通用 TODO 留在
+        # todo-ledger，不再迁移。
+        print("⛔ migrate --todo 已停用：review 债务只走 finding 表；"
+              "todo-ledger 只服务非 review 的通用 TODO", file=sys.stderr)
+        return 2
 
     if do_decisions:
         src = ROOT / "rewrite-notes" / "meta" / "coordination" / "review-eval" / "DECISIONS.md"
@@ -876,6 +985,54 @@ def self_test() -> int:
     return 0
 
 
+def cmd_backlog_backfill(db: Path, manifest: Path, apply: bool) -> int:
+    """一次性迁移：为现有 P2/P3（非 withdrawn）行补 backlog_id。
+
+    只写 backlog_id，不碰 severity/status/rule/location/evidence；dry-run 默认。
+    manifest 记 fid/old/new/severity/status/csv_sha，供事后对账。
+    """
+    p = db / "finding.csv"
+    if not p.is_file():
+        print(f"⛔ 缺账本：{p}", file=sys.stderr)
+        return 2
+    csv_sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    rows = list(csv.DictReader(p.open(newline="", encoding="utf-8")))
+    plan: list[dict] = []
+    for r in rows:
+        if str(r.get("severity", "")) not in ("P2", "P3"):
+            continue
+        if str(r.get("status", "")) == "withdrawn":
+            continue
+        if str(r.get("backlog_id", "") or "").strip():
+            continue
+        fid = str(r.get("finding_id", "") or "")
+        if not fid:
+            continue
+        plan.append({"finding_id": fid, "old_backlog_id": "",
+                     "new_backlog_id": "BL-" + fid,
+                     "severity": r.get("severity", ""),
+                     "status": r.get("status", ""), "csv_sha": csv_sha})
+    print(f"{'APPLY' if apply else 'DRY-RUN'} backlog-backfill: {len(plan)} 行待补")
+    if apply:
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        with manifest.open("w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(plan[0].keys()) if plan else
+                               ["finding_id", "old_backlog_id", "new_backlog_id",
+                                "severity", "status", "csv_sha"])
+            w.writeheader()
+            w.writerows(plan)
+        for item in plan:
+            rc, msg = apply_update(db, "finding",
+                                   {"finding_id": item["finding_id"]},
+                                   {"backlog_id": item["new_backlog_id"]},
+                                   internal=True)
+            if rc != 0:
+                print(f"⛔ {item['finding_id']}: {msg}", file=sys.stderr)
+                return 1
+        print(f"manifest: {manifest}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Workflow v4 文本数据库")
     ap.add_argument("--db", type=Path, default=DEFAULT_DB)
@@ -911,6 +1068,11 @@ def main() -> int:
     p.add_argument("--todo", action="store_true")
     p.add_argument("--decisions", action="store_true")
 
+    p = sub.add_parser("backlog-backfill")
+    p.add_argument("--manifest", type=Path,
+                   default=ROOT / "tmp" / "workflow-refactor" / "backlog-backfill-manifest.csv")
+    p.add_argument("--apply", action="store_true")
+
     args = ap.parse_args()
     if args.self_test:
         return self_test()
@@ -930,8 +1092,10 @@ def main() -> int:
         any_flag = args.events or args.todo or args.decisions
         return cmd_migrate(args.db, args.report,
                            args.events or not any_flag,
-                           args.todo or not any_flag,
+                           bool(args.todo),   # 显式 --todo 在 cmd_migrate 内报错
                            args.decisions or not any_flag)
+    if args.cmd == "backlog-backfill":
+        return cmd_backlog_backfill(args.db, args.manifest, args.apply)
     ap.print_help()
     return 2
 

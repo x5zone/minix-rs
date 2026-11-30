@@ -54,6 +54,37 @@ def query_opencode(session_id: str) -> dict | None:
         con.close()
 
 
+def query_write_parts(session_id: str) -> list[dict]:
+    """opencode 运行时库里该 subagent 用 Write 写出的文件（真数据，非自报）。
+
+    只用于给 transcript 补上报告正文，使 report 指纹可在 transcript 中对账；
+    内容直接来自 session_part.state.input，不重新生成、不改写。
+    """
+    if not OPENCODE_DB.is_file():
+        return []
+    out: list[dict] = []
+    con = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True)
+    try:
+        for (data,) in con.execute(
+                "SELECT data FROM session_part WHERE session_id = ?", (session_id,)).fetchall():
+            try:
+                j = json.loads(data)
+            except Exception:
+                continue
+            if j.get("type") != "tool" or str(j.get("name", "")).lower() != "write":
+                continue
+            inp = (j.get("state") or {}).get("input") or {}
+            path = str(inp.get("path", "") or "")
+            content = inp.get("content")
+            if path and isinstance(content, str):
+                out.append({"path": path, "content": content})
+    except Exception:
+        return out
+    finally:
+        con.close()
+    return out
+
+
 def query(session_id: str) -> dict | None:
     # 先查 harness subagent（opencode.db），那里有本夜真派发的 token。
     hit = query_opencode(session_id)
@@ -121,7 +152,10 @@ def main() -> int:
         "",
         "本 transcript 由 tools/harness-transcript.py 按 session_id 从真实用量库"
         "（opencode.db/session_v2 或 zcode.db/turn_usage）读取，token 数字为真实记录，非自报。",
-    ]) + "\n"
+    ])
+    for w in query_write_parts(args.session):
+        body += (f"\n## WRITE {w['path']}\n\n{w['content']}\n")
+    body += "\n"
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(body, encoding="utf-8")

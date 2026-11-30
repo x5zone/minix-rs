@@ -80,6 +80,11 @@ CODE_COORD_RE = re.compile(
 
 HEADER_RE = re.compile(r"^\s*[A-Z][A-Z0-9_-]*\s*[:：]")
 SECTION_RE = re.compile(r"(?:Ch\d+\.\d+|§\d+\.\d+)")
+# 覆盖表/复验表不是发现；这些节的行不计入“带节号发现”。
+SKIP_SECTION_RE = re.compile(r"^##\s*(?:检查覆盖|复验)\b")
+# step1/2 的自然坐标是 `ML-N` 与 C/构建锚点，不是 §N.M。
+STEP12_COORD = re.compile(
+    r"(?:ML-\d+|[\w./-]+\.(?:rs|c|h|S):[A-Za-z_][A-Za-z0-9_]*)")
 # path:symbol 或 [symbol](path) 锚点（代码步探针/发现的合法坐标形态）。
 ANCHOR_RE = re.compile(
     r"(?<![\w./-])[\w./-]+\.(?:rs|c|h):[A-Za-z_][A-Za-z0-9_]*"
@@ -126,13 +131,23 @@ def seam_ok(text: str) -> bool:
 
 
 def body_lines(text: str) -> list[str]:
-    """去掉 KEY: value 头、markdown 标题与空行后的正文行。"""
+    """去掉 KEY: value 头、markdown 标题与空行后的正文行。
+
+    评审 P1-9：`## 检查覆盖` / `## 复验` 的表行不是“发现”，CONFIRMED 也不是；
+    旧实现把它们计入“≥3 条带节号发现”，空转 PASS 可凑数。
+    """
     out: list[str] = []
+    skip = False
     for ln in text.splitlines():
+        if ln.lstrip().startswith("## "):
+            skip = bool(SKIP_SECTION_RE.match(ln.strip()))
+            continue
         if HEADER_RE.match(ln) or ln.lstrip().startswith("#"):
             continue
+        if skip:
+            continue
         s = ln.strip()
-        if s:
+        if s and not re.search(r"(?i)\bCONFIRMED\b|确认已修复", s):
             out.append(s)
     return out
 
@@ -304,7 +319,8 @@ def check(doc_id: str, step: int, reports: Path, db: Path,
             body_chars = len(re.sub(r"\s+", "", "".join(lines)))
             # 代码步报告的发现坐标额外接受条目号形态（与 workflow-run 同口径）。
             sec_findings = [ln for ln in lines if SECTION_RE.search(ln)
-                            or (step in CODE_STEPS and CODE_COORD_RE.search(ln))]
+                            or (step in CODE_STEPS and CODE_COORD_RE.search(ln))
+                            or (step in (1, 2) and STEP12_COORD.search(ln))]
             if body_chars < MIN_BODY_CHARS:
                 errs.append(f"[FAIL] {role}.md 正文 {body_chars} 字符 < {MIN_BODY_CHARS}（疑似只写头）")
             if len(sec_findings) < MIN_SECTION_FINDINGS:
@@ -493,7 +509,8 @@ def self_test() -> int:
                        "design-subtraction": "抽象",
                        "mapping-auditor": "映射条目",
                        "ch5-test-claims": "测试主张", "instructional-outline": "前置",
-                       "editor-outline": "结构", "reader-b": "重建"}
+                       "editor-outline": "结构", "reader-b": "重建",
+                       "scope-auditor": "范围边界", "fact-auditor": "事实条目"}
         for i, role in enumerate(DEFAULT_ROLES):
             seam_body = ("DOC: d\nCHAPTER: ALL\nDOC-SHA256: " + "c" * 64 + "\nSCOPE: SEAM-ONLY\n"
                          "DISPATCH-ID: " + psha14 + "\nHARD-REJECTIONS: 0\nVERDICT: PASS\n## 接缝\n"
