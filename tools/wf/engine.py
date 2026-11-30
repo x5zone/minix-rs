@@ -205,9 +205,15 @@ class Engine:
                 "sha": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "out": str(out_path.relative_to(self.root)),
                 "positions": need[role.name]}
+        watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs] \
+            + sorted({r.brief for r in roles})
+        read_shas = {}
+        for path in watch:
+            fp = self.root / path
+            read_shas[path] = hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else ""
         plan_obj = {
             "round_id": rid, "doc": doc, "unit": key, "cause": cause, "nonce": nonce,
-            "head": v.head,
+            "head": v.head, "read_shas": read_shas,
             "positions": [{"id": p.id, "label": p.label, "start": p.start, "end": p.end,
                            "blob": v.blobs[f"{key}:{p.id}"],
                            "has_content": _has_content(p, v.lines)}
@@ -236,16 +242,16 @@ class Engine:
                 files.append(p)
         for u in self.units.values():
             for role in u.roles:
-                files.append(ROOT / role.brief)
+                files.append(self.root / role.brief)
             for g in u.gates:
                 if g.argv:
-                    files.append(ROOT / g.argv[1])
+                    files.append(self.root / g.argv[1])
         skills = ROOT / ".agents" / "skills"
         if skills.is_dir():
             files += sorted(p for p in skills.rglob("*.md"))
         for p in files:
             if p.is_file():
-                h.update(str(p.relative_to(ROOT)).encode())
+                h.update(str(p).encode())
                 h.update(p.read_bytes())
         return h.hexdigest()[:16]
 
@@ -319,11 +325,11 @@ class Engine:
         ev = self.round_event(round_id)
         if role not in ev["roles"]:
             raise EngineError(f"{role} 不在本轮角色里")
-        out = ev.get("plan_path") and json.loads(
+        plan = ev.get("plan_path") and json.loads(
             (self.root / ev["plan_path"]).read_text(encoding="utf-8"))
-        if out is None:
+        if plan is None:
             raise EngineError("缺 plan.json")
-        want_out = out["prompts"][role]["out"]
+        want_out = plan["prompts"][role]["out"]
         rp = Path(report_path)
         rp = rp if rp.is_absolute() else self.root / rp
         if str(rp.resolve()) != str((self.root / want_out).resolve()):
@@ -333,7 +339,7 @@ class Engine:
         sess = self.hy.load_session(session_id)
         if sess is None:
             raise EngineError(f"会话库里查无该 session：{session_id}")
-        prompt_text = (self.root / out["prompts"][role]["path"]).read_text(encoding="utf-8")
+        prompt_text = (self.root / plan["prompts"][role]["path"]).read_text(encoding="utf-8")
         reasons: list[str] = []
         # a 首条消息逐字等于工具生成的提示；之后没有非合成的 user 消息
         if sess.first_prompt.strip() != prompt_text.strip():
@@ -345,23 +351,31 @@ class Engine:
             reasons.append("不是子代理会话")
         if sess.started_ms < ev["at_ms"] - 5_000:
             reasons.append("会话早于本轮 plan")
-        data = rp.read_bytes()
-        rsha = hashlib.sha256(data).hexdigest()
+        report_bytes = rp.read_bytes()
+        rsha = hashlib.sha256(report_bytes).hexdigest()
         writes = sess.writes_of(str(rp))
         if not writes or writes[-1].content_sha != rsha:
             reasons.append("报告内容不是该 session 最后一次 Write 的产物")
         for e in self.events():
             if e["kind"] == "dispatch" and e.get("session") == sess.id:
                 reasons.append("该 session 已登记过另一份报告")
-        # c 阅读回执：必读文件全量读到、输出与 HEAD 的内容逐行相符；禁读集一次没碰
+        # c 阅读回执：必读文件全量读到，且读到的内容等于本轮 plan 记下的内容；禁读集一次没碰
         unit = self.unit_for(ev["doc"], ev["unit"])
+        if plan.get("rules") and plan["rules"] != self.rules_fingerprint():
+            reasons.append("规则在本轮开始后变了（规则指纹不符）——这一轮的通过作废，finding 保留")
         reads = {}
-        brief = next((r.brief for r in unit.roles if r.name == role),
-                     table.role_brief(self, role))
-        for path in [unit.path] + [self.unit_for(ev["doc"], k).path for k in unit.inputs] \
-                + [brief]:
-            lines = (gitio.show(ev["head"], path, self.root) or _read(path, self.root)).split("\n")
-            ranges = self.hy.covered_ranges(sess.calls, str(self.root / path), lines)
+        for path, want_sha in (plan.get("read_shas") or {}).items():
+            fp = self.root / path
+            if not fp.is_file():
+                reasons.append(f"必读文件不存在：{path}")
+                raise_ok = False
+                continue
+            fdata = fp.read_bytes()
+            if want_sha and hashlib.sha256(fdata).hexdigest() != want_sha:
+                reasons.append(f"{path} 在本轮开始后变了（内容与 plan 记下的不符）")
+                continue
+            lines = fdata.decode("utf-8", errors="replace").split("\n")
+            ranges = self.hy.covered_ranges(sess.calls, str(fp), lines)
             reads[path] = round(self.hy.covered_fraction(ranges, 1, len(lines)), 3)
             if reads[path] < 1.0:
                 reasons.append(f"没有完整读到 {path}（覆盖 {reads[path]:.0%}）")
@@ -372,10 +386,10 @@ class Engine:
         tier = self._tier_ok(sess)
         if tier is not None and not tier[0]:
             reasons.append(tier[1])
-        text = data.decode("utf-8")
+        text = report_bytes.decode("utf-8")
         rep, perrs = report.parse_partial(text, ev["nonce"])
-        registered = self._register_report(ev, out, role, sess, rep, rp, rsha)
-        reasons += registered["invalid"]
+        prepared = self._prepare_report(ev, plan, role, rep)
+        reasons += prepared["invalid"]
         void = bool(reasons)
         d = ledger.append(
             self.ledger_dir, "dispatch", round_id=round_id, doc=ev["doc"],
@@ -383,10 +397,15 @@ class Engine:
             report=str(rp.relative_to(self.root)), report_sha=rsha,
             models=sess.models, tokens=[sess.tokens_in, sess.tokens_out],
             reads=reads, void=void, reasons=reasons,
-            unparsed=perrs, findings=registered["findings"],
-            verdicts=registered["verdicts"])
+            unparsed=perrs, findings=prepared["findings"],
+            verdicts=prepared["verdicts"])
+        # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖
+        for fe in prepared["finding_events"]:
+            ledger.append(self.ledger_dir, "finding", dispatch=d["seq"], **fe)
+        for ve in prepared["verdict_events"]:
+            ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
         return {"void": void, "reasons": reasons, "unparsed": perrs,
-                "findings": registered["findings"], "verdicts": registered["verdicts"],
+                "findings": prepared["findings"], "verdicts": prepared["verdicts"],
                 "reads": reads, "seq": d["seq"]}
 
     def _forbidden_reads(self, sess, own_report: str) -> list[str]:
@@ -429,7 +448,7 @@ class Engine:
             return (True, "")
         return (False, f"子代理模型 {sub_model} 与主会话 {main_model} 不同档")
 
-    def _register_report(self, ev, plan, role, sess, rep, rp, rsha) -> dict:
+    def _prepare_report(self, ev, plan, role, rep) -> dict:
         """把解析成功的行登记为 finding 与 verdict 事件；不合法的行留在 invalid 里。"""
         unit_key = ev["unit"]
         pos_blobs = {f"{unit_key}:{p['id']}": p["blob"] for p in plan["positions"]}
@@ -437,7 +456,8 @@ class Engine:
         invalid: list[str] = []
         findings: list[dict] = []
         verdicts: list[dict] = []
-        open_deps: dict[str, dict] = {}
+        finding_events: list[dict] = []
+        verdict_events: list[dict] = []
 
         def deps_for(location: str, cites: list[str]) -> dict | None:
             deps: dict[str, str] = {}
@@ -468,15 +488,14 @@ class Engine:
                              "claim": f.claim, "fix": f.fix, "basis": f.basis,
                              "check": f.check, "by": role,
                              "cross_unit": f.location not in own_ids})
-            ledger.append(self.ledger_dir, "finding", finding_id=fid, doc=ev["doc"],
-                           unit=unit_key, level=f.level, location=f.location,
-                           claim=f.claim, fix=f.fix, basis=f.basis, check=f.check,
-                           by=role, round_id=ev["round_id"])
-            ledger.append(self.ledger_dir, "verdict", doc=ev["doc"], unit=unit_key,
-                          role=role, location=f.location, verdict="OPEN",
-                          finding_id=fid, deps=deps, round_id=ev["round_id"],
-                          quote="", cites=f.basis)
-            open_deps[fid] = deps
+            finding_events.append(dict(finding_id=fid, doc=ev["doc"], unit=unit_key,
+                                       level=f.level, location=f.location, claim=f.claim,
+                                       fix=f.fix, basis=f.basis, check=f.check, by=role,
+                                       round_id=ev["round_id"]))
+            verdict_events.append(dict(doc=ev["doc"], unit=unit_key, role=role,
+                                       location=f.location, verdict="OPEN",
+                                       finding_id=fid, deps=deps, round_id=ev["round_id"],
+                                       quote="", cites=f.basis))
         has_inputs = bool(self.unit_for(ev["doc"], ev["unit"]).inputs)
         for v in rep.verdicts:
             cites_n = [c for c in v.cites]
@@ -499,11 +518,13 @@ class Engine:
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
                              "quote": v.quote[:80]})
-            ledger.append(self.ledger_dir, "verdict", doc=ev["doc"], unit=unit_key,
-                          role=role, location=v.location, verdict=v.verdict,
-                          finding_id=v.finding_id, deps=deps,
-                          round_id=ev["round_id"], quote=v.quote[:400], cites=v.cites)
-        return {"findings": findings, "verdicts": verdicts, "invalid": invalid}
+            verdict_events.append(dict(doc=ev["doc"], unit=unit_key, role=role,
+                                       location=v.location, verdict=v.verdict,
+                                       finding_id=v.finding_id, deps=deps,
+                                       round_id=ev["round_id"], quote=v.quote[:400],
+                                       cites=v.cites))
+        return {"findings": findings, "verdicts": verdicts, "invalid": invalid,
+                "finding_events": finding_events, "verdict_events": verdict_events}
 
     def _last_open(self, doc: str, fid: str, role: str) -> dict | None:
         last = None
@@ -698,6 +719,8 @@ class Engine:
                 continue          # 只有提出者（或作者 finding 的本单元角色）能改变它的状态
             if not self._deps_current(e.get("deps") or {}, bm):
                 continue          # 依据集变了：这条 verdict 已过期
+            if e.get("void") and e.get("verdict") != "OPEN":
+                continue          # 作废派发的 OK / RESOLVED 不算数；OPEN 保留
             seen[fid]["state"] = {"OPEN": "open", "RESOLVED": "resolved",
                                   "RETRACTED": "retracted"}.get(e["verdict"], seen[fid]["state"])
             seen[fid]["round_id"] = e.get("round_id")
@@ -863,6 +886,7 @@ class Engine:
                     if (e["kind"] == "verdict" and e.get("doc") == doc
                             and e.get("unit") == key and e.get("role") == role.name
                             and e.get("location") == p.id
+                            and not e.get("void")
                             and self._deps_current(e.get("deps") or {}, bm)):
                         latest = e
                 cov[p.id] = bool(latest and latest["verdict"] in ("OK", "RESOLVED"))

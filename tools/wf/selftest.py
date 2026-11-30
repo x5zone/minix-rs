@@ -302,6 +302,65 @@ def main() -> int:
         new = eng.view(DOC, "outline-ch12").blobs["outline-ch12:§1.1"]
         c.ok("改别的节不影响 §1.1 的 blob", old == new)
 
+        # ---------- 3.5 作废派发：OK 不计入覆盖；finding 保留 ----------
+        # 先制造一个「有未决阻断」之外的场景：新建一篇夹具文档，只做 scope
+        doc2 = "01-stage-kernel/02-fixture"
+        scope2 = f"rewrite-notes/meta/scope/{doc2}.md"
+        (root / scope2).parent.mkdir(parents=True, exist_ok=True)
+        (root / scope2).write_text(SCOPE_TEXT, encoding="utf-8")
+        _commit(root, "doc2 baseline")
+        units2 = dict(_units())
+        units2["scope"] = table.Unit(key="scope", step=1, kind="scope", path=scope2, inputs=(),
+                                     roles=(table.Role("r1", BRIEF.format("r1")),),
+                                     gates=(table.Gate("scope-ok", ("python3", "-c", "raise SystemExit(0)"), "n/a"),))
+        eng2 = E.Engine(root / "ledger2", root / "runs2", hy=hy, root=root, units=units2,
+                        docs={doc2: ("scope",)})
+        r = eng2.plan(doc2, "scope", "首次")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        ok_lines = [f"- {p} OK" for p in pos]
+        # 3.5.1 内容在轮中变化 → void
+        out = _script(hy, root, eng2, r["round_id"], "r1",
+                      _report_text(r["event"]["nonce"], ok_lines, []), "s-doc2-a")
+        (root / scope2).write_text(SCOPE_TEXT + "\n- **新增**：一个空行后的条目。\n",
+                                   encoding="utf-8")
+        res = eng2.result(r["round_id"], "r1", out, "s-doc2-a")
+        c.ok("轮中内容变化 → void", res["void"] and any("内容与 plan" in x for x in res["reasons"]),
+             str(res["reasons"]))
+        c.ok("作废派发不使单元收敛", not eng2.verify(doc2, "scope")["converged"])
+        # 3.5.2 规则在轮中变化 → void
+        _commit(root, "doc2 edit")
+        r = eng2.plan(doc2, "scope", "依据集变化")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        out = _script(hy, root, eng2, r["round_id"], "r1",
+                      _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []), "s-doc2-b")
+        brief = root / BRIEF.format("r1")
+        brief.write_text("你是 r1。（规则在轮中改了）\n", encoding="utf-8")
+        res = eng2.result(r["round_id"], "r1", out, "s-doc2-b")
+        c.ok("轮中规则变化 → void", res["void"] and any("规则指纹" in x for x in res["reasons"]),
+             str(res["reasons"]))
+        _commit(root, "brief edit")
+        # 3.5.3 作废派发的 OK 不计入覆盖：换一个干净的新轮，用「中途追加消息」制造 void
+        r = eng2.plan(doc2, "scope", "首次" if not eng2.events() else "依据集变化")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        # 该轮没有任何提交，但「依据集变化」检查需要提交；改用「重派」起因（允许回执无效后重发）
+        eng2.decide(r["round_id"], []) if False else None
+        # 重新开一轮，cause=作者指令（不要求提交）
+        r = eng2.plan(doc2, "scope", "作者指令")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        out = _script(hy, root, eng2, r["round_id"], "r1",
+                      _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []),
+                      "s-doc2-c", later=["中途追加"])
+        res = eng2.result(r["round_id"], "r1", out, "s-doc2-c")
+        c.ok("中途追加消息的派发作废", res["void"])
+        c.ok("作废派发的 OK 不计入覆盖", not eng2.verify(doc2, "scope")["converged"])
+        out = _script(hy, root, eng2, r["round_id"], "r1",
+                      _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []),
+                      "s-doc2-d")
+        eng2.result(r["round_id"], "r1", out, "s-doc2-d")
+        eng2.gates(doc2, "scope")
+        c.ok("干净派发同一轮可以收敛", eng2.verify(doc2, "scope")["converged"],
+             json.dumps(eng2.verify(doc2, "scope")["uncovered"], ensure_ascii=False))
+
         # ---------- 4. 大纲：负例 + 收尾 ----------
         r = eng.plan(DOC, "outline-ch12", "首次")
         nonce = r["event"]["nonce"]

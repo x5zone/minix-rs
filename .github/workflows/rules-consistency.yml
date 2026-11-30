@@ -155,6 +155,7 @@ jobs:
           run_self python3 tools/report-provenance-check.py --self-test
           run_self python3 tools/workflow-ledger.py --self-test
           run_self python3 tools/workflow-run.py --self-test
+          run_self python3 -m tools.wf --self-test
           run_self python3 tools/assertion-set.py --self-test
           run_self python3 tools/anchor-zero-check.py --self-test
           run_self python3 tools/test-claim-check.py --self-test
