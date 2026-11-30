@@ -1331,8 +1331,12 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 - **修复**（提交 `85a3e1e89`、`455482c6c`）：模板为每条未决 finding 生成 RESOLVED 的**逐字段骨架**；
   `unparsed` 非空即整份作废（P11 反面）；依据引用按 id 提取，未知引用使 verdict 作废；
   同时修独立审查的 3 条 P0（opencode 读回执、synthetic 作者证据、unparsed 静默）与空 OPEN 覆盖、
-  占位符误杀（自测 75 项）。r05 计划因规则再变未派发，**r06-dc796cf3** 按新骨架重派，
-  待判 0 个位置、14 条 finding 逐条 RESOLVED。
+  占位符误杀（自测 75 项）。r05 计划因规则再变未派发。
+- **r06-dc796cf3**：14 条 finding 全部按骨架写成 RESOLVED 并**解析成功**，但主对话派发时多贴了一行
+  「（无；本轮已全覆盖）」，首条消息与提示文件差一行，整轮按 P7 判 void——这是派发侧错误，
+  不是评审者的错；报告与 14 条 verdict 保留在账本里，findings 仍 open。
+- **r07-90b3116a**：按提示文件逐字派发（派发后立即比对 `first_prompt.strip() == prompt.strip()`，
+  结果 True），同样的 14 条 finding 逐条 RESOLVED，0 个待判位置。
 
 ### 14.4 尚未完成（按依赖顺序）
 
