@@ -1310,8 +1310,18 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
   之后归 03」、03 的 ML-3 收窄为消费已收敛状态、补发送侧内存记账与 board/earm/head.S 锚点；
   fact 补 F5（发送侧内存记账）与 ML-2/ML-3 的对象名。
 - **门全绿**：`scope-check` PASS、`scope-no-facts` PASS、`anchor-zero` PASS、`scope-coverage` PASS。
-- **r03-caef21b4**（cause=依据集变化，head `ec4a3f643`）已派发 scope-auditor 做原角色复审，
-  提示里带全部 11 条未决 finding；这是「报告 → 修复 → 原角色复审」整圈的实际执行。
+- **r03-caef21b4**（cause=依据集变化，head `ec4a3f643`）有效登记：复审者把 11 条 finding 全判
+  RESOLVED，另报 1 条 P2（缺 Rust `KernelInfo` 契约锚点）与 2 条 P3（`image[]` 的「接收对象」措辞、
+  `head.S` 括注自相矛盾）。但 11 条 RESOLVED 被写在 `## Verdicts` 之外的自建小节里，解析器只认
+  两节，**整段没有入账**——verify 仍显示 2 条 P1 open。这是本轮抓到的真实合同漂移（不是评审者
+  没做工作）：报告文件在，处置文字在，但工具没读。
+- **修复**（提交 `2911bd46f`）：报告解析器对多余 `##` 节整份拒收（fail-closed，不再静默忽略）；
+  生成提示明确「所有 verdict 必须写在 `## Verdicts` 下」；RESOLVED 引文改为在 finding 首次 OPEN
+  之后的**全部路径**新增行里核（跨篇修复的引文可能落在 03）；同时修了 author 跨级 defer、
+  未收敛 pass、禁读集对 shell 引号路径的误报（自测 73 项）。scope 补 `KernelInfo` 锚点、
+  「三份必须落位的数据」与汇编锚点括注（r03 的 P2/P3）。
+- **r04-66680d98**（cause=依据集变化，head `2911bd46f`）已派发：待判 3 个位置，提示带全部
+  14 条未决 finding，并明确 RESOLVED 必须写在 Verdicts 节。
 
 ### 14.4 尚未完成（按依赖顺序）
 
@@ -1324,7 +1334,8 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
    当前 fact 结构是 F1–F5 节级条目（引擎按节给 verdict）；fact 单元开轮前要么把节拆成断言编号，
    要么在表里明确「节级是最小单位」并经作者确认。
 4. 按 A/C2 把 `design-critic`、`content-checker` 与正文/Ch7 单元写进表（试点通过后铺开）。
-5. code-review 与最终逐条解答（§15）在试点有结果后写。
+5. 逐条解答已写入 §15；`tools/wf` 的独立代码审查已派发（只读，覆盖 engine/report/harness/
+   ledger/positions/table/cli），结果回来后按严重级修订并复跑自测。
 
 > 依据 A2：纵切先在 scope 单元跑通一个完整闭环，再在同一切片里推进 fact 与大纲；
 > 生产账本（`review_event.csv`/`doc_step.csv`）在切换前保持只读，新账本写在 `meta/wf/ledger`。
