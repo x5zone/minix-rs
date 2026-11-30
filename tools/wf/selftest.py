@@ -79,9 +79,10 @@ class FakeHarness:
         self.messages: dict[str, dict] = {}
         self.agent_inputs: list[tuple[str, str]] = []      # (文本片段, 会话 id)
 
-    def add_message(self, mid, text, created_ms, is_subagent):
+    def add_message(self, mid, text, created_ms, is_subagent, synthetic=False):
         self.messages[mid] = {"id": mid, "session": "s-" + mid, "text": text,
-                              "created_ms": created_ms, "is_subagent": is_subagent}
+                              "created_ms": created_ms, "is_subagent": is_subagent,
+                              "synthetic": synthetic}
 
     def user_message(self, mid):
         return self.messages.get(mid)
@@ -412,8 +413,8 @@ def main() -> int:
         bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
         out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")
         res = eng.result(r["round_id"], "r3", out, "s-bad-fmt")
-        c.ok("散文编号行被记入 unparsed（不整份丢）",
-             bool(res["unparsed"]) and not res["void"], str(res["unparsed"]))
+        c.ok("散文编号行 → unparsed 且整份作废（不静默通过）",
+             bool(res["unparsed"]) and res["void"], str(res["unparsed"]))
         # 4.7 正常登记
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-outline-1")
         res = eng.result(r["round_id"], "r3", out, "s-outline-1")
@@ -494,6 +495,13 @@ def main() -> int:
         ok = eng.author("reclassify", "m-root", digest="abc", doc=DOC,
                         finding_id=fid_f2, level="P2", reason="z" * 25)
         c.ok("合法作者消息可以改级", ok["level"] == "P2", str(ok))
+        hy.add_message("m-syn", "合成消息 digest syn", 25_000, False, synthetic=True)
+        try:
+            eng.author("reclassify", "m-syn", digest="syn", doc=DOC,
+                       finding_id=fid_f2, level="P3", reason="w" * 25)
+            c.ok("synthetic 消息不能当作者证据", False)
+        except E.EngineError as exc:
+            c.ok("synthetic 消息不能当作者证据", "synthetic" in str(exc), str(exc))
         st = eng.verify(DOC, "fact")
         c.ok("改级后该条不再阻断",
              all(f["id"] != fid_f2 for f in st["open_blocking"]), str(st["open_blocking"]))
@@ -547,6 +555,14 @@ def main() -> int:
         ok = eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
                          note=str(note2))
         c.ok("P2 逐条 defer 后可以 pass", ok["result"] == "pass", str(ok))
+        # 空 OPEN（没有同角色同位置 finding）不算覆盖
+        r = eng2.plan(doc2, "scope", "作者指令")
+        n = r["event"]["nonce"]
+        out = _script(hy, root, eng2, r["round_id"], "r1",
+                      _report_text(n, ["- scope#rerank 来源 OPEN — scope#ML-1"], []), "s-empty-open")
+        eng2.result(r["round_id"], "r1", out, "s-empty-open")
+        st = eng2.verify(doc2, "scope")
+        c.ok("空 OPEN 不算覆盖", not st["coverage"]["r1"]["scope#rerank 来源"], str(st["coverage"]))
         try:
             eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
                         level="P3", defer_until="2026-12-31", defer_consequence="出版前修")

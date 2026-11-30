@@ -309,7 +309,8 @@ class Engine:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
         tpl = report.template(nonce, [p.id for p in req],
                               cite_ids[:2] or ["<上游条目>"],
-                              req[0].id if req else "<位置>")
+                              req[0].id if req else "<位置>",
+                              [(f["id"], f["location"]) for f in pending_own])
         lines += [
             "",
             "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
@@ -400,9 +401,13 @@ class Engine:
                 continue
             lines = fdata.decode("utf-8", errors="replace").split("\n")
             ranges = self.hy.covered_ranges(sess.calls, str(fp), lines)
-            reads[path] = round(self.hy.covered_fraction(ranges, 1, len(lines)), 3)
-            if reads[path] < 1.0:
-                reasons.append(f"没有完整读到 {path}（覆盖 {reads[path]:.0%}）")
+            # 分子/分母都只数内容行：不同 harness 对文件末尾空行的处理不同
+            # （opencode 的 Read 输出不编号尾部空行），把尾部空串计入分母会让 59/60 永远差一行。
+            n_content = len(lines) - (1 if lines and lines[-1] == "" else 0)
+            frac = self.hy.covered_fraction(ranges, 1, max(1, n_content))
+            reads[path] = round(frac, 3)
+            if frac < 1.0:
+                reasons.append(f"没有完整读到 {path}（覆盖 {frac:.1%}）")
         forbidden = self._forbidden_reads(sess, str(rp))
         if forbidden:
             reasons.append("读了禁读集：" + "; ".join(forbidden[:3]))
@@ -414,6 +419,10 @@ class Engine:
         rep, perrs = report.parse_partial(text, ev["nonce"])
         prepared = self._prepare_report(ev, plan, role, rep)
         reasons += prepared["invalid"]
+        if perrs:
+            # P11 的反面：解析不了的行不能静默留在 unparsed 里继续算通过；
+            # 整份作废，报告原文与 unparsed 都入账，复审者按模板重写。
+            reasons.append(f"报告有 {len(perrs)} 行无法解析：{perrs[0][:80]}")
         void = bool(reasons)
         d = ledger.append(
             self.ledger_dir, "dispatch", round_id=round_id, doc=ev["doc"],
@@ -811,6 +820,8 @@ class Engine:
             raise EngineError(f"会话库里没有这条 user 消息：{mid}")
         if msg["is_subagent"]:
             raise EngineError("所引消息来自子代理会话——子代理提示可以被主对话编写，不能当作者证据")
+        if msg.get("synthetic"):
+            raise EngineError("所引消息是 harness 合成的（synthetic），不是作者输入")
         if digest and digest not in msg["text"]:
             raise EngineError("消息正文不含本次操作摘要串")
         frag = digest or msg["text"].strip()[:40]
@@ -992,11 +1003,13 @@ class Engine:
                     cov[p.id] = False
                 elif latest["verdict"] in ("OK", "RESOLVED"):
                     cov[p.id] = True
-                else:      # OPEN：只有该位置有该角色的阻断级未决 finding 时才算未覆盖
-                    blocking_here = [f for f in all_findings_pre
-                                     if f["location"] == p.id and f["by"] == role.name
-                                     and f["state"] == "open" and f["level"] in BLOCKING]
-                    cov[p.id] = not blocking_here
+                else:      # OPEN：必须有同角色、同位置的未决 finding 才算「已审」
+                    here = [f for f in all_findings_pre
+                            if f["location"] == p.id and f["by"] == role.name
+                            and f["state"] == "open"]
+                    cov[p.id] = bool(here)
+                    if here and all(f["level"] not in BLOCKING for f in here):
+                        cov[p.id] = True      # P2/P3 的 OPEN 是 backlog，不挡覆盖
             coverage[role.name] = cov
         all_findings = self._all_findings(doc, bm)
         own = {p.id for p in v.positions} | set(v.entries)

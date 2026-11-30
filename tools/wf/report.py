@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 SEP = " — "
 LEVELS = ("P0", "P1", "P2", "P3")
 BLOCKING = ("P0", "P1")
-_PLACEHOLDER = re.compile(r"<[^<>\n]{1,40}>")
+_PLACEHOLDER = re.compile(
+    r"<(?:级别|位置|主张|最小修法|上游条目|修复后原文片段|OK\|OPEN|RESOLVED|RETRACTED)>")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -92,10 +93,11 @@ class Report:
 # 模板：提示里给评审者的那一段。占位符全部用尖括号。
 # ---------------------------------------------------------------------------
 def template(nonce: str, positions: list[str], cite_examples: list[str],
-             finding_example_location: str) -> str:
+             finding_example_location: str,
+             findings: list[tuple[str, str]] | None = None) -> str:
     """生成报告模板。`positions` 是本角色这一轮必须逐条给 verdict 的位置 id；
-    `cite_examples` 是允许引用的上游条目示例。"""
-    ex_pos = positions[0] if positions else "<位置>"
+    `findings` 是 (finding id, 位置) 的未决项，模板为每条给出 RESOLVED 的**逐字段骨架**，
+    避免评审者自己发明字段顺序（r04 的 14 条处置就是因此被解析器拒收）。"""
     ex_cite = ", ".join(cite_examples[:2]) or "<上游条目>"
     lines = [
         f"DISPATCH-ID: {nonce}",
@@ -106,6 +108,8 @@ def template(nonce: str, positions: list[str], cite_examples: list[str],
         "## Verdicts",
     ]
     lines += [f"- {p} <OK|OPEN> — <{ex_cite}>" for p in positions]
+    for fid, loc in (findings or []):
+        lines.append(f'- {loc} RESOLVED — {fid} — "<修复后原文片段>" — 依据: <{ex_cite}>')
     return "\n".join(lines) + "\n"
 
 

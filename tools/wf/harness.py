@@ -489,6 +489,7 @@ def user_message(message_id: str) -> dict | None:
             row = con.execute(
                 "SELECT session_id, time_created, data FROM message WHERE id = ?", (mid,)).fetchone()
             if row and _loads(row[2]).get("role") == "user":
+                md = _loads(row[2])
                 texts = [str(_loads(p).get("text", "")) for (p,) in con.execute(
                     "SELECT data FROM part WHERE message_id = ? ORDER BY sequence, time_created",
                     (mid,)) if _loads(p).get("type") == "text"]
@@ -496,7 +497,8 @@ def user_message(message_id: str) -> dict | None:
                                    (row[0],)).fetchone()
                 return {"id": mid, "session": row[0], "text": "\n".join(texts),
                         "created_ms": int(row[1] or 0),
-                        "is_subagent": bool(sess and sess[0])}
+                        "is_subagent": bool(sess and sess[0]),
+                        "synthetic": bool(md.get("synthetic"))}
         finally:
             con.close()
     if OPENCODE_DB.is_file():
@@ -511,7 +513,8 @@ def user_message(message_id: str) -> dict | None:
                                    (row[0],)).fetchone()
                 return {"id": mid, "session": row[0], "text": str(d.get("text", "")),
                         "created_ms": int(row[1] or 0),
-                        "is_subagent": bool(sess and sess[0])}
+                        "is_subagent": bool(sess and sess[0]),
+                        "synthetic": bool(d.get("synthetic"))}
             row = con.execute(
                 "SELECT session_id, time_created, data FROM message WHERE id = ?", (mid,)).fetchone()
             if row and _loads(row[2]).get("role") == "user":
