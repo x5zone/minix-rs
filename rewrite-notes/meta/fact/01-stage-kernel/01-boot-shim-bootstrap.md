@@ -46,7 +46,7 @@
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
   不进入正常交接）。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
-  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。F-2bf0dfcff5fe 复核：`kmain` 直接传 `env_get` 返回值给 `get_board_id_by_name`（`strncmp` 无 NULL 守卫）仍成立。F-71ccb2ac3b3f 复核：`kmain` 不经 NULL 检查直传 `env_get(BOARDVARNAME)` 返回值给 `get_board_id_by_name`，该风险在 C 源中仍成立。F-f4622ada5fa6 复核：`env_get` 缺键返回 NULL 且 `kmain` 直传 `get_board_id_by_name`（`strncmp` 无 NULL 守卫），C 源风险仍成立。
+  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。F-2bf0dfcff5fe 复核：`kmain` 直接传 `env_get` 返回值给 `get_board_id_by_name`（`strncmp` 无 NULL 守卫）仍成立。F-71ccb2ac3b3f 复核：`kmain` 不经 NULL 检查直传 `env_get(BOARDVARNAME)` 返回值给 `get_board_id_by_name`，该风险在 C 源中仍成立。F-f4622ada5fa6 复核：`env_get` 缺键返回 NULL 且 `kmain` 直传 `get_board_id_by_name`（`strncmp` 无 NULL 守卫），C 源风险仍成立。F-e4e36166962d 复核：`kmain` 直传 `env_get(BOARDVARNAME)` 返回值给 `get_board_id_by_name`，无 NULL 守卫风险仍成立。
 
 覆盖: ML-2
 
