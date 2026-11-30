@@ -318,6 +318,8 @@ class Engine:
             "规则：",
             "本轮的输出格式以本提示末尾的模板为准；brief 里的「固定输出头」「缺一即无效」是旧格式，"
             "不适用于本轮。",
+            "所有 verdict（OK / OPEN / RESOLVED / RETRACTED）都必须写在 `## Verdicts` 下；"
+            "另开「此前 finding 处置」之类的小节会被整份拒收。",
             "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段；RETRACTED 行必须写「依据: …」"
@@ -436,12 +438,9 @@ class Engine:
         own = str(Path(own_report).resolve())
         for c in sess.calls:
             blob = " ".join(x for x in (c.path or "", c.command or "") if x)
-            tokens = re.findall(r"(\S*/reports/\S+|\S*ledger\S*)", blob)
-            for tok in tokens:
-                if "/reports/" not in tok:
-                    continue
-                if str(Path(tok).resolve()) == own:
-                    continue          # 自己的输出文件
+            for tok in re.findall(r"[A-Za-z0-9_./-]*/reports/[A-Za-z0-9_./-]+", blob):
+                if str(Path(tok.strip("'\"`,;()[]")).resolve()) == own:
+                    continue          # 自己的输出文件（含 shell 里带引号的写法）
                 hits.append(tok[:80])
             if str(self.ledger_dir) in blob:
                 hits.append(blob[:80])
@@ -836,9 +835,15 @@ class Engine:
                 raise EngineError("只有 P2/P3 可以 defer；P0/P1 只能修（作者 11-30 裁决）")
             if not finding_id or not defer_until.strip() or not defer_consequence.strip():
                 raise EngineError("defer 需要 finding_id、defer-until 与 defer-consequence")
-            if not any(f["id"] == finding_id
-                       for f in self._all_findings(doc, self.blobmap(doc))):
+            target = next((f for f in self._all_findings(doc, self.blobmap(doc))
+                           if f["id"] == finding_id), None)
+            if target is None:
                 raise EngineError(f"没有这条 finding：{finding_id}")
+            if target["state"] != "open":
+                raise EngineError(f"{finding_id} 不是未决 finding，不能 defer")
+            if target["level"] != level:
+                raise EngineError(
+                    f"{finding_id} 的实际级别是 {target['level']}，不是 {level}；不能跨级 defer")
             ledger.append(self.ledger_dir, "author-defer", doc=doc, finding_id=finding_id,
                           defer_until=defer_until, consequence=defer_consequence,
                           reason=reason, mid=mid)
@@ -868,6 +873,10 @@ class Engine:
                 mark = "已签 defer" if f["id"] in deferred else "未处置"
                 print(f"  [{f['level']}] {f['id']} {f['location']} — {f['claim'][:50]}（{mark}）")
             if result == "pass":
+                not_conv = [k for k in self.docs.get(doc, ())
+                            if not self.verify(doc, k)["converged"]]
+                if not_conv:
+                    raise EngineError("以下单元未收敛，不能 pass：" + ", ".join(not_conv))
                 unhandled = [f for f in backlog if f["level"] == "P2" and f["id"] not in deferred]
                 if unhandled:
                     raise EngineError(

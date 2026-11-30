@@ -145,6 +145,12 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
     if [h for h in heads if h == "Findings"] != ["Findings"] or \
             [h for h in heads if h == "Verdicts"] != ["Verdicts"]:
         return Report(nonce=nonce), ["报告必须恰好有一节 `## Findings` 与一节 `## Verdicts`"]
+    extra = [h for h in re.findall(r"(?m)^##\s+(.+?)\s*$", text)
+             if h not in ("Findings", "Verdicts")]
+    if extra:
+        return Report(nonce=nonce), [
+            "报告只能有 Findings 与 Verdicts 两节；多出的节会被整份拒收："
+            + ", ".join(extra)]
     body = text[m.end():]
     rep = Report(nonce=nonce)
     for section, sink, parser in (("Findings", rep.findings, _parse_finding),

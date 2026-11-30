@@ -510,6 +510,12 @@ def main() -> int:
         c.ok("作者 finding 的位置归属正确",
              any(f["location"] == "fact#F1" for f in st["open_blocking"] if f["by"] == "author"),
              str(st["open_blocking"]))
+        try:
+            eng.author("read", "m-root2", digest="vv", doc=DOC, result="pass",
+                       note=str(note))
+            c.ok("有单元未收敛时 pass 被拒", False)
+        except E.EngineError as exc:
+            c.ok("有单元未收敛时 pass 被拒", "未收敛" in str(exc), str(exc))
 
         # ---------- 6.8 P2 不阻断覆盖；终审 P2 须逐条处置 ----------
         # doc2 的 scope 已收敛：报一个 P2，单元仍应收敛
@@ -541,6 +547,12 @@ def main() -> int:
         ok = eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
                          note=str(note2))
         c.ok("P2 逐条 defer 后可以 pass", ok["result"] == "pass", str(ok))
+        try:
+            eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
+                        level="P3", defer_until="2026-12-31", defer_consequence="出版前修")
+            c.ok("defer 跨级被拒", False)
+        except E.EngineError as exc:
+            c.ok("defer 跨级被拒", "实际级别" in str(exc), str(exc))
 
         # ---------- 6.9 strict_revalidate（C 模式）：任何改动都全量重判 ----------
         doc3 = "01-stage-kernel/03-strict"
@@ -620,6 +632,7 @@ def main() -> int:
             "发现缺级别": good_rep.replace("- [P1] §1.1", "- §1.1"),
             "P1 缺依据": good_rep.replace(" — 依据: fact#F1", ""),
             "RESOLVED 缺引文": _report_text(n, ["- §1.1 RESOLVED — F-0123456789ab"], []),
+            "多余节": good_rep + "## 其他\n- x\n",
             "RETRACTED 缺证据": _report_text(n, ["- §1.1 RETRACTED — F-0123456789ab"], []),
         }
         for name, text in neg.items():

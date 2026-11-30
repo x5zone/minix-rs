@@ -106,10 +106,16 @@ def commit_numstat_in(commit: str, paths: list[str], root: Path) -> int:
     return total
 
 
-def added_lines_since_time(iso_time: str, paths: list[str], root: Path) -> str:
-    """自某个时间点（不含）之后，这些路径在全部提交里的新增行（不含 diff 头）。"""
-    if not paths or not iso_time:
+def added_lines_since_time(iso_time: str, paths: list[str] | None, root: Path) -> str:
+    """自某个时间点（不含）之后的新增行（不含 diff 头）。
+
+    `paths=None` 表示不限制路径（用于跨篇修复：引文可能落在被修的另一篇里）。
+    """
+    if paths is not None and not paths or not iso_time:
         return ""
-    out = _git("log", "-p", "--unified=0", f"--since={iso_time}", "HEAD", "--", *paths, root=root)
+    args = ["log", "-p", "--unified=0", f"--since={iso_time}", "HEAD"]
+    if paths is not None:
+        args += ["--", *paths]
+    out = _git(*args, root=root)
     return "\n".join(l[1:] for l in out.splitlines()
                      if l.startswith("+") and not l.startswith("+++"))
