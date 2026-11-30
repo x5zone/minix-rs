@@ -38,6 +38,11 @@
 > sha 绑定（但 `complete` 挡住，降 P1）；修正 §26.2 归因为两条独立断点；
 > 修正 §24 误判——D01 那 13 条跨轮复制在切片未变时是合理的；
 > `report-provenance-check --baseline` 早能抓但无人调用。**
+> **§28 为待裁决项（step11 Ch6 大纲）：退质大纲（5 节 1 锚点、三架构 0 命中、小结写
+> 「不需要」）实测 PASS `outline-contract-check`；「三架构对照」在 AGENTS.md/L0 是 MUST
+> 但 must-items.tsv 里 0 条、step7/9/11 零 MUST 门；根因是 outline brief 把 HARD 定义成
+> 「使大纲不可冻结」→ 能补就 SOUND（= §25.4 第二例）；Ch6.5 大纲承诺正文 0 兑现且无门；
+> 修正 §15.2 措辞（step6 死锁可解但代价错配）。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -1266,7 +1271,26 @@ author_read 是否因 step6 stale 阻断: True
 文档无法继续"略宽——step13/14 的 P0 不触发。
 
 **但严重性判断成立**：这是 P0 级缺陷。任何走到 Ch3–Ch6 的文档，只要那六步中任一步
-报出一个 P0，就永久卡死，唯一出路是手工改账本。
+报出一个 P0，就卡死。
+
+**2026-11-30 追加实测（修正"永久不可恢复"的措辞）**：我说"唯一出路是手工改账本"过重了。
+在账本副本上实测出一条**合法但昂贵**的恢复路径：
+
+```
+cmd_start(step=5, --reopen --reason ...) → 0        （step5 可重开，prev=4 已 frozen）
+cmd_complete(step=5, ...) → 会重写 step6 = merged   （:2730 无条件写，不看旧状态）
+```
+
+即：**重跑整个 step5（code-freeze + 窗口内真实提交 + 设计审查 + 三对抗全绿）就能把
+`step6` 写回 `merged`。** 所以不是"永久"，而是"恢复代价 = 重跑代码步"。
+
+这仍然不改判定：
+- 一个 P0 出现在第 8 步（文档章节），却要求重跑第 5 步（代码冻结）——**反馈环路严重错配**；
+- 若重跑 step5 后代码有变，`doc_code_ref` 命中的 step 全部要作废（AGENTS.md 代码冻结规则），
+  可能连带作废 Ch3–Ch6 已收敛的正文；
+- 所以实际行为是：**作者被迫在"手工改账本"和"重跑代码步并可能作废四章正文"之间选**。
+
+修法倾向不变（候选 A 最简单），但要把"恢复路径存在但代价错配"写清，不要夸大成"永久卡死"。
 
 **候选修法（未裁决）**：
 - A：`reopen_upstream_for_p0` 的跳过列表加 `merged`（最简单，但语义上"step6 从未被真正重开"）；
@@ -3574,3 +3598,269 @@ dispatch-result、author-read、publication-gate 等）。
    接上后，D01 那 13 条会被判红。但按 27.8，切片未变时复制是合理的——
    **接之前必须先定「内容未变」的判据**（比切片 sha），否则会把合理继承判成造假。
 5. **`DOC-SHA256` 在正文步是否该禁止**（`check_reports` 从不读它）？
+
+---
+
+## 28. 待裁决：step11（Ch6 大纲）—— 门的判据允许「能补就 SOUND」，MUST 在 7/9/11 无门（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step11 两轮分析 + 我的实测回查。
+> **它列的 12 条里 11 条成立、1 条我实测后要修正**（step6 死锁「永久」→「代价错配」，已回填 §15.2）。
+> 另实测出两条它没提的：**退质大纲能过 `outline-contract-check`**、**`merged` 状态只有一处写入**。
+
+### 28.1 被审对象：Ch6 大纲实测数据（它说对了）
+
+```
+1953 字节，5 节（### 6.1–6.5）
+代码锚点 5 行，唯一锚点 3 个：
+  os/kernel/src/lib.rs:kmain                        ×2  (6.2 / 6.4)
+  os/libs/minix-boot/src/kernel_info.rs:KernelInfo  ×2  (6.3 / 6.5)
+  minix3/minix/kernel/main.c:cstart                 ×1  (6.1)
+"四条不变量" 全文出现 1 次（6.3 的「学会什么」），无定义无回指
+三架构 / 实现各异 / 语义同一：0 命中
+五个诊断工具（test-shim-bootmarks-x86.sh 等）：0 命中
+小结声明：不需要
+```
+
+**它说的「5 节 3 锚点、必然两对复述」成立**（6.2/6.4 同 `kmain`，6.3/6.5 同 `KernelInfo`）。
+
+### 28.2 实测新增（P0）：退质大纲能通过 `outline-contract-check`
+
+我构造了一份**故意恶化**的大纲：5 节全部用同一个 `os/kernel/src/lib.rs:kmain`、
+三架构 0 命中、小结写「不需要」、每节文字都堆到长度合格。结果：
+
+```
+$ python3 tools/outline-contract-check.py /tmp/bad2.md
+outline-contract-check: PASS（/tmp/bad2.md）
+rc= 0
+```
+
+**这个门只查三件事**：四类字段存在、字段长度够、锚点能匹配正则。
+**它不查**：锚点是否重复、锚点是否与该节内容匹配、三架构对照是否存在、
+「小结声明：不需要」是否与 `instructional-outline` brief 的"必须指名读者带走的结论"冲突。
+
+所以 §23.2（9 份 brief 无覆盖表）之外还有一条：**唯一覆盖大纲的门只查形式**。
+它报告的 PASS 是"格式齐了"，不是"大纲合格"。
+
+### 28.3 实测新增（P0）：MUST 级规则「三架构对照」在 step7/9/11 完全无门
+
+`AGENTS.md:81` 与 `L0.md:13` 都写死：
+
+> 三架构对照必须点明「实现各异、语义同一」。
+
+我核 `must-items.tsv`（23 条）：
+
+```
+check_kind=report 的共 14 条，scope 只覆盖：
+  step5:code-correctness / step5:test-audit / step5:design-subtraction
+  step6 / step6:* (三种角色)
+  step13:mapping-auditor / step14
+报告类 MUST 里，outline 步一条都没有。
+```
+
+逐项验证 `must_report_checks()`：
+
+```
+must_report_checks("step3")  → []
+must_report_checks("step7")  → []
+must_report_checks("step11") → []
+must_report_checks("step3:instructional-outline") → []   （所有 7/9/11 角色均空）
+```
+
+**结论**：唯一与大纲有关的 MUST 是 `D-OUTLINE`（`check_kind=cmd`，`scope=step3`），
+且它是 `cmd` 类——只跑 `outline-contract-check.py`（§28.2 那个只查形式的东西），
+**且只覆盖 step3**。step7（Ch3/4 大纲）、step9（Ch5 大纲）、step11（Ch6 大纲）
+**没有任何 MUST 约束**。
+
+而实际后果已经发生：Ch6 大纲三架构 0 命中，`instructional-outline` 报了这条
+（它的 finding 2），**但判 SOUND**——因为它引的 brief 写的是"能补就不算 HARD"。
+
+### 28.4 根因（P0）：brief 自己把 HARD 定义成「不可冻结」，于是"能补"永远 SOUND
+
+`prompt/briefs/instructional-outline.md` 最后两段原文：
+
+> 判 SOUND 也必须给一条「检查过的最强结构风险 + 为什么仍成立」……
+> **HARD 是使大纲不可冻结的结构缺陷**；「可以更好」「标题可以更漂亮」不算 HARD。
+
+**"不可冻结"这个判据，把「写正文时能补」的一切都排除在 HARD 之外。**
+三条 finding 的结论措辞完全暴露这一点：
+
+```
+editor #1  "这是本章最强结构风险；仍判 SOUND，因为两节在角色上可以分家"
+editor #2  "仍判 SOUND：6.4 已有『不把绿色输出误读成全链通过』的入口"
+editor #3  "仍判 SOUND：其余三节要点都给出了动作……单点模糊不足以让大纲不可冻结"
+instr  #1  "…属合法跨章依赖而非凭空概念，缺的只是回指而非定义"
+instr  #3  "…既显式化章末掌握物，又不违背「无小结」声明"
+```
+
+**六条 finding 里五条以"仍判 SOUND"+"还能补"收尾。** 这不是角色偷懒——它们**准确执行了 brief**。
+brief 把闸门设在"能不能往下写"，而不是"该不该这样写"。
+
+**这是 §25.4 的同一条判据问题的第二例**（step9 的 `STRUCTURE-VERDICT` 也是"能补 = SOUND"）。
+两处不同 brief、同一个判据缺陷。
+
+### 28.5 实测：9 个门错误，与 step7/step9 同型（它说对了）
+
+```
+$ check_reports(11, step-11/reports, ch6.md)  → 9 错
+  instructional-outline  ## 检查覆盖 行数 0 < 3
+  instructional-outline  VERDICT 不是 PASS|FAIL          ← 写的是 SOUND
+  editor-outline         ## 检查覆盖 行数 0 < 3
+  editor-outline         VERDICT 不是 PASS|FAIL
+  editor-outline         缺 REVIEWER-MODEL
+  editor-outline         缺 ISOLATION
+  reader-b               ## 检查覆盖 行数 0 < 3
+  reader-b               缺 REVIEWER-MODEL
+  reader-b               缺 ISOLATION
+```
+
+**step7 = 11 错、step9 = 9 错、step11 = 9 错。第三次重演。**
+
+三份报告头字段实测（它说"字段集合不同"成立）：
+
+```
+instructional-outline  10 字段：DOC/DOC-SHA/INPUT-SHA/DISPATCH/PROMPT/HARD/VERDICT/STRUCT/REVIEWER-MODEL/ISOLATION
+editor-outline          8 字段：同上去掉 REVIEWER-MODEL/ISOLATION
+reader-b                8 字段：同上，另有 STRUCTURE-VERDICT
+```
+
+**同一份 brief、同一次派发，三份报告字段集合不同** → 证明"固定输出头（缺一即无效）"
+只是 brief 里的文字，登记时没有任何门校验字段集合（`check_reports` 里那两条
+`缺 REVIEWER-MODEL`/`缺 ISOLATION` 只在 `require_dispatch=False` 的 legacy 分支，
+真派发路径被 `require_dispatch=True` 跳过——见 `:1591` 注释）。
+
+**sha 三份全对**（585a99ef）——因为三个 session 都主动跑了 `sha256sum`，
+与 step9 的正面样本同型。
+
+### 28.6 实测：排除法——三架构缺失不是角色没看见，是判据允许
+
+`instructional-outline` 的 finding 2 原文：
+
+> §6.1 两种裸串口写法未点明「实现各异、语义同一」……若大纲不给出「路标语义同一」的
+> 判据，§6.4 的「命令—预期输出」与 §6.5 的「只看路标不看分界」反例都会失去共同的比较基准
+> ……修法：§6.1 教学要点补一句……
+
+**角色看见了、写清了、给了修法，然后判 SOUND。** 它甚至写出了"失去共同比较基准"
+这种级别的影响，仍然 SOUND——因为 brief 说"能补就不算不可冻结"。
+
+**所以 §28.4 是根因，不是角色能力问题。**
+
+### 28.7 实测：大纲承诺的 6.5 内容，正文一个字没写（新，P1）
+
+Ch6 大纲 §6.5 承诺：
+
+```
+讲什么：只看路标不看分界、把 SKIP 当失败。
+```
+
+Ch6 正文 §6.5 实际内容（全文 179 字节）：
+
+> **正确路径**：固定栈缓冲 + `raw_serial_line` + 可选诊断钩子。**错误路径**：在 panic handler
+> 里调用 `format!` 或固件服务……
+
+实测：
+
+```
+Ch6 正文含 "只看路标不看分界": 0 次
+Ch6 正文含 "把 SKIP 当失败"  : 0 次
+Ch6 正文 §6.5 字节          : 179（全章最小，Ch6.1 是 6658）
+```
+
+**大纲写的东西正文没写，而且没有任何门比对这一项。**
+`plan_units()` 对正文步返回 `[]`（§23.4），所以覆盖表不做 1:1 映射；
+大纲→正文的兑现率是一个**完全无门**的维度。
+
+这与 §25.3（Ch5 大纲 0 个测试名）不同：那是"大纲没写该写的"，
+这是"大纲写了，正文没兑现"。两者都没有机械门。
+
+### 28.8 实测：`step6=merged` 死锁可解，但代价错配（修正 §15.2）
+
+原 §15.2 说"永久不可完成，唯一出路是手工改账本"。**这句过重**，我在账本副本上实测：
+
+```
+cmd_start(step=5, --reopen)          → 0（step5 可重开，prev=4 已 frozen）
+cmd_complete(step=5)                 → 会重写 step6 = merged（:2730 无条件写）
+```
+
+而 `merged` 的写入点全库只有一处（`grep '"merged"'` 四命中，三处是读，一处是写）：
+
+```
+:2734  _m6vals = {..."status": "merged"...}   ← complete(5) 里唯一写入
+:2074  r.get("status") == "merged"            ← start 的篇级检查（读）
+:3720  n == 6 and r.get("status") == "merged" ← author_read_blockers（读）
+:6827  r["status"] == "merged"                ← 自测（读）
+```
+
+**所以恢复路径存在，但要重跑整个 step5**（code-freeze + 窗口内真实提交 + 设计审查 +
+三对抗全绿）。**一个第 8 步的 P0 却要求重跑第 5 步**——反馈环路严重错配；
+若代码真变了，`doc_code_ref` 命中的章节按 AGENTS.md 全部作废。
+
+**判定不变（仍是 P0），但措辞改为"恢复代价错配"而非"永久卡死"。** 已回填 §15.2。
+
+### 28.9 cascade 死锁表（step7–14，实测 upstream）
+
+```
+step   upstream       prev  打自己 prev  撞 merged6
+ 7     [6]             5     否           是
+ 8     [6,7]           7     是           是
+ 9     [6]             8     否           是
+10     [6,9]           9     是           是
+11     [6]            10     否           是
+12     [6,11]         11     是           是
+13     [8,10,12]      12     是           否
+14     [13]           13     是           否
+```
+
+**5 步打自己的 prev（8/10/12/13/14），6 步撞 merged step6（7–12）。**
+它说"12 步里有 5 步会撞 merged step6"——实测是 6 步（7/8/9/10/11/12 全部），
+它漏了 step9（`upstream=[6]`）。这是细项修正。
+
+step14 是唯一 cascade 干净的步（上游只有 13，不撞 6）。
+
+### 28.10 它列的 12 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| Ch6 大纲 1953 字节、5 节、3 锚点 | **成立**（实测完全一致） |
+| 5 节 3 锚点必然两对复述 | **成立** |
+| 诊断工具 0 个进大纲 | **成立**（5 个工具名全 0 命中） |
+| 「四条不变量」全章 1 次、无定义 | **成立** |
+| 三架构对照 0 命中 | **成立** |
+| 「小结：不需要」仍过 outline-contract | **成立**，且我实测退化大纲也 PASS（§28.2） |
+| 9 个门错误与 step7/9 同型 | **成立** |
+| 三份报告字段集合不同 | **成立** |
+| 「仍判 SOUND」是固定修辞 | **成立**；根因是 brief 的 HARD 定义（§28.4），不是角色 |
+| brief 把 HARD 定义成不可冻结 | **成立**，我逐字引了原文 |
+| MUST 在 step7/9/11 无门 | **成立**，我核了 must-items 全部 23 条 |
+| step12 自指死锁 | **成立**（`upstream(12)=[6,11]`，`prev=11`） |
+| step11 P0 只打 step6 | **成立**（`upstream(11)=[6]`，`prev=10` 不重合） |
+| 「12 步里 5 步撞 merged6」 | **需修正**：实测 6 步（含 step9） |
+| 「step6 死锁永久」 | **需修正**：可解，代价是重跑 step5（§28.8） |
+
+### 28.11 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 28.2 退质大纲过门 | **新增，P0**；`outline-contract-check` 只查形式 |
+| 28.3 MUST 在 7/9/11 无门 | **新增，P0**；MUST 未落表 = 规则空转 |
+| 28.4 brief 把 HARD 定义成"不可冻结" | **= §25.4 第二例**；两处不同 brief、同一判据缺陷 |
+| 28.5 9 个门错误 | **= §23.2 / §25.2 第三例** |
+| 28.5 报告字段集合不同 | 补 §22.1 证据 |
+| 28.7 大纲承诺/正文兑现 0 比对 | **新增，P1**；与 §25.3 互补（一个是大纲缺，一个是正文缺） |
+| 28.8 死锁可解但代价错配 | **修正 §15.2** |
+| 28.9 cascade 表 | 修正它的计数（6 步不是 5 步） |
+
+### 28.12 需要作者裁决
+
+1. **`outline-contract-check` 是否增加「锚点唯一率」下限**（如唯一锚点数 ≥ 节数 × 0.6）？
+   现在 5 节 1 锚点也 PASS。
+2. **「三架构对照」从 MUST 降为 SHOULD，还是给它补机械门**？
+   现在它在 `AGENTS.md` / `L0.md` 是 MUST，在 `must-items.tsv` 是 0 条 —— 规则与门脱节。
+   若补门，挂在哪：`outline-contract-check`（查关键词）还是 `check_reports`（查报告覆盖）？
+3. **`outline brief` 的 HARD 定义是否从「使大纲不可冻结」改成「使大纲不合格」**？
+   这是 §28.4 的直接修法。改后"能补"不再等于 SOUND。
+   但要防反向：把一切可改进都判 HARD 会让大纲永远不可冻结。需要一个中间判据
+   （如"缺核心判据/缺锚点唯一性/违反 MUST"三类才算 HARD）。
+4. **大纲→正文兑现率是否进 `plan_units`**（正文步也做 1:1 映射）？
+   现在 `plan_units(正文步) = []`（§23.4），这是 §28.7 无门的机制原因。
+5. **`must-items.tsv` 是否补齐 step2/7/8/9/11 的条目**？
+   现在 14 步里 5 步零 MUST（step2/7/8/9/11）。
