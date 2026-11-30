@@ -23,6 +23,8 @@
 > （抽验 8/52）、四套 sha 无一致性校验、verdict 词 READY/NOT-READY 被门拒绝。**
 > **§21 为待裁决项（me 合并六视角）：区分「归并/标注」（可给 me）与「取舍裁决」（不可给）；
 > 实测 3:3 分裂是六个 brief 的 FAIL 阈值不同，是设计产物而非 bug。**
+> **§22 为待裁决项（step5 代码步）：两条全新 P0——14 份报告全部格式不合法导致账本零事件、
+> 四个代码 brief 与门要求互斥（brief P 级出现 0 次）。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -2196,3 +2198,230 @@ D01 的 5 条 P0 全部是 `review:main` 登记的（step1/2 各 2 条 + step3 1
    `code_step_evidence` 的 commit 窗口），它的缺陷不能直接套用 step1–4 的结论；
 2. **不要边看边修**。§17（cascade 方向）、§18.2（CONFIRMED 入账）、§20.3（单 verifier
    覆盖多条）是横跨 step1–4 的根因，先定这三条再改 step5 的事，否则改完还要回改。
+
+---
+
+## 22. 待裁决：step5（代码步）—— 真工作没登记 + brief 与门格式冲突（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。作者判断：「step5 是重点中的重点」；
+> 并追问「TODO 里已出错的模式，step5 有犯吗」。
+> 逐条回查结论：**它列的 8 条里 7 条成立，其中「真工作没登记」与「brief 与门格式冲突」
+> 是两条全新且互相咬合的 P0。** 另修正它的一处判断（§22.2）。
+
+### 22.1 实测：step5/6 在账本里完全不存在（P0，全新）
+
+```
+D01 seq 分布: [('0',2), ('1',51), ('2',42), ('3',97), ('4',39)]
+seq=5 事件: []
+seq=6 事件: []
+```
+
+**step5 与 step6 的事件数是 0**：没有 `dispatch-plan`、没有 `dispatch-result`、
+没有 `me-agent`、没有 `step-start`、没有 `step-complete`。
+
+而 `finding.csv` 里 step5/6 = **0 条**（我上一轮确认过）。
+
+对照 run 目录：`step-05`、`step-05-r2`、`step-05-r3`、`step-06`、`step-06-r2`
+**都有 reports + plan.json**，共 14 份报告。
+
+**所以 D01 的真实状态是：代码写好了、14 份审查报告写好了，账本一件都没记。**
+这比"假工作"更荒谬——它是**真工作但零痕迹**，与 §1 T1-0（假工作有报告）正好是镜像。
+
+### 22.2 修正：它不是"内容最高质量的报告"，而是"全部格式不合法"
+
+**它说**：「step5 的四份报告，内容质量是整个 D01 里最高的」。
+
+**我的回查**：内容确实有实质（真实反例、真实变异演练），但**14 份报告全部有 3 条格式错误**：
+
+```
+step-05   code-correctness     format_errors=3  extracted=3
+step-05   design-subtraction   format_errors=3  extracted=3
+step-05   test-audit           format_errors=3  extracted=3
+step-05-r2 ...（同）
+step-05-r3 ...（同）
+step-06   code-correctness     format_errors=3  extracted=0
+step-06   design-review        format_errors=3  extracted=0
+step-06   design-subtraction   format_errors=3  extracted=0
+step-06   test-audit           format_errors=3  extracted=3
+step-06-r2 ...（全部 0 条可提取）
+```
+
+错误类型统一是：**`发现行缺分级 [P0]–[P3]`**。
+
+所以准确表述是：**内容有实质，但格式全部不合法，因此一条都进不了账本。**
+这比"质量最高但没登记"更严重——**它连登记的门槛都没过。**
+
+### 22.3 brief 与门要求的是两种互斥格式（P0，全新）
+
+**`prompt/briefs/code-correctness.md:40-43` 要求的格式**：
+
+```
+§N.M | <触发条件> | <后果（UB/死锁/错误码偏离 C）> | [symbol](path)
+```
+
+**管道式，没有 P 级。**
+
+**`report_finding_errors` 要求的格式**：
+
+```
+N. [P0|P1|P2|P3] **标题** (锚点)：现象/后果/最小修法
+```
+
+**数字列表 + 强制 P 级。**
+
+**实际报告写的是第三种**：
+
+```
+1. **一致性谓词补齐 4 KiB 对齐，且与 C 真值同口径** (`os/libs/minix-boot/src/bump.rs:is_consistent`)：...
+```
+
+**数字列表 + 粗体标题 + 锚点，但没有 P 级。**
+
+三方互不一致：
+
+| 来源 | 格式 | 有 P 级 |
+|---|---|---|
+| brief（code-correctness / test-audit / design-subtraction） | 管道式 | **否** |
+| 门（`report_finding_errors`） | 列表式 | **是，强制** |
+| 实际报告 | 列表式 | **否** |
+
+**grep 结果**：四个代码 brief（code-correctness / test-audit / design-review /
+design-subtraction）里 `[P0-3]|[HARD]|[SHOULD]` 出现次数 **全部为 0**。
+
+而六个文档 brief 与 scope/fact-auditor brief 都已被同步为 P 级格式（AGENTS.md / briefs README
+在 2026-11-30 改过）。**代码 brief 被漏掉了。**
+
+**后果链**：
+1. 角色按 brief 写 → 没有 P 级 → `report_finding_errors` 返回 3 条错误；
+2. `cmd_dispatch_result` 在 `_ferrs` 非空时 `return 1`；
+3. 所以**报告永远无法登记为 dispatch-result** → 账本零事件；
+4. `register_report_findings` 从不运行 → finding 零条；
+5. `complete` 的 `check_reports` 也就无从校验。
+
+**这与 §20.5（verdict 词 READY 被拒）是同一根因：格式契约与门判据各自演化，没人对齐。**
+但 step5 的更严重——`READY` 被拒只是判「格式不合格」，代码 brief 的问题是
+**根本没有任何合法写法**（除非角色自己发明 P 级）。
+
+### 22.4 其余 6 条：逐条回查
+
+| 它的编号 | 断言 | 我的核实 |
+|---|---|---|
+| S5-A plan 只有 3 角色缺 design-review | **成立**。`step-05/plan.json` 的 roles 是 3 个；`roles_for_step(5)` 现在是 4 个（含 design-review）。plan 生成于合并前 | 
+| S5-B `freeze_integrity_errors` 是事后检查 | **成立**。实测 `step-05`/`-r2`/`-r3` 三份 freeze 各 1 条 `C1：冻结条目与磁盘不符：bump.rs`；`step-06`/`-r2` 通过 | 
+| S5-C `code_step_evidence --since` 死锁 | **成立**。它要求"本步窗口内 commit"；代码若在 start 前已写好，必然 FAIL。与 §3 T3-1 同形态 | 
+| S5-D merged 行的 sha 不同步 | **成立**。`cmd_complete` 写 merged 时复制 step5 的 sha；step5 重冻后 merged 不更新 | 
+| S5-E CE 证据必须来自冻结清单，但 CE-02/03/04 在单文件里无对应 | **成立**。D01 step5 只冻结 `bump.rs`；CE-02（errno）/CE-03（无硬件机制）/CE-04（执行模型）在该文件里几乎无对应内容 | 
+| S5-F test-audit 变异演练靠人工 | **成立**。brief 要求"改坏一行 → cargo test 必须红 → 还原"；无机械证据 | 
+| S5-G ratchet 基线依赖 doc_id | **部分成立**。属实现细节，不影响结论 | 
+| S5-H step5 可用 root_cause 绕过 quality proxy | **成立**。`cmd_start` 只禁止非 5/6 步用 quality proxy，**没有反向要求 step5 必须用** | 
+
+### 22.5 角色打架：step5 的形态与 step4 不同
+
+**step4**：六个可读性视角的 verdict 分裂（3 FAIL / 3 READABLE），是 brief 阈值不同所致。
+
+**step5**：四个角色是**结构性对抗**——
+
+| 角色 | 姿态 | 判据 |
+|---|---|---|
+| `design-review` | 合规 | CE-01..08 是否 PASS |
+| `code-correctness` | 驳倒 | 假定有错，找反例 |
+| `test-audit` | 驳倒 | 改坏代码看测试是否红 |
+| `design-subtraction` | 删减 | 能不能整块删 |
+
+`design-review SOUND` + `code-correctness UNSOUND` 是**合法状态**（不同轴），
+`check_reports` 也允许（只是各自内部要自洽）。
+
+**但无法收敛的地方在「误报」**：`code-correctness` 写 UNSOUND + 3 条发现 → 3 条 finding；
+主对话修 2 条、认为第 3 条是误报 → 重派 → 它仍写 UNSOUND（因为第 3 条没修）。
+**没有「这条是误报」的合法表达**——这与 §21.4 的 me 取舍问题是同一件事。
+
+`design-subtraction` 更极端：判据是"能不能删"，天然出 SHOULD。D01 step6-r2 它自述
+「唯一能删的是一段重复注释」，仍要写一条 finding。
+
+**补充一条它没提的**：CE-06（抽象必要性）与 `design-subtraction` 的 SUBTRACTION-TABLE
+**是同一件事的两个版本**，而 design-review 的 CE-06 证据可以引用 subtraction 的结论——
+**两者互相引用形成闭环，无独立证据**（D01 step6-r2 两份报告都是这个形态）。
+
+### 22.6 step5/6 合并：没丢角色，丢了「第二遍」
+
+**它说**：「一个角色都没丢，丢的是两步的分离」。
+
+**我的核实**：成立。`roles_for_step(5)` 现在是 `("design-review",) + ROLE_CODE`，4 个角色；
+`BRIEFS_FOR_STEP[5]` 同步。`design-review` 从 step6 挪到 step5。
+
+**真正的损失是「第二遍独立审查」**：
+
+| 维度 | 合并前 | 合并后 |
+|---|---|---|
+| 审查轮次 | 2（写→三对抗→修→design-review 审修复后版本） | 1（四角色同时审未修复版本） |
+| `design-review` 看到的代码 | 经三对抗修复后的 | 未修复的 |
+| 代码窗口 | 两步各自窗口 | 单一窗口，`--since` 跨度更长 |
+
+D01 的 `step-06-r2` 报告证明了第二遍的价值：
+
+> 对齐校验经 step5 引入、step6-r2 原样冻结（aggregate 与文件 sha 与上轮一致，delta=0），
+> 本轮以冷上下文重判后仍认定保留。
+
+**「以冷上下文重判」就是第二遍。** 合并后没有了。
+
+**但合并本身不是错的设计**——它解决的是"三对抗重跑两遍"的真实浪费。
+问题是**合并时没有补偿第二遍的损失**。
+
+### 22.7 cascade：step5 是最危险的节点（属 §17，但后果更重）
+
+实测 `reopen_upstream_for_p0(step=5)`：
+
+```
+before:      {2:frozen, 4:frozen, 5:frozen, 7:frozen, 8:frozen}
+after P0@5:  {2:stale,  4:stale,  5:frozen, 7:frozen, 8:frozen}
+```
+
+**打掉 step2（事实）、step4（正文）；step5 自己不动；step7–12（讲代码的章节）不动。**
+
+这个组合在代码步最荒谬：
+- **代码有错，代码步不重跑**
+- **代码有错，讲代码的 Ch3–Ch6 不重跑**
+- **代码有错，与代码无关的事实层和正文被重跑**
+
+**另一个更根本的问题**：改 `os/*.rs` 后账本完全不知道。
+`start --step 7` 的检查是：
+
+```python
+if step >= 7:
+    for r in code_rows:   # 只查本篇自己的 code_file 行
+        if r["sha"] != sha_file(p): FAIL
+```
+
+**而 D01 的 `code_file` 表里没有 D01 的行**（`freeze-code` 从未成功跑过 D01）。
+所以这个检查对 D01 完全空转。唯一可靠路径是手动 `invalidate --code-path`。
+
+### 22.8 汇总：step5 命中 TODO 已有模式的情况
+
+| TODO 条目 | step5 是否命中 | 证据 |
+|---|---|---|
+| §1 T1-0 说做不对齐 | ✅ | 报告行号手写（`bump.rs:87-89` 等），CE 证据无 C 源核对 |
+| §1 T1-1 提取器不认节边界 | ⚠️ 未暴露（报告用列表式） | — |
+| §1 T1-2 me 无发现契约 | ✅ | me 报告无 `## 发现` |
+| §1 T1-3 多角色同 anchor | ✅ | 三份报告各写一条 `bump.rs:is_consistent` |
+| §3 T3-1 重冻必须改产物 | ✅ | 变体：`--since` 要求窗口内 commit |
+| §17 cascade 方向 | ✅ | 与文档步同构，且后果更重 |
+| §20.5 verdict 词冲突 | ✅ | 同类：brief 与门格式不一致 |
+| **§22.3 brief 与门格式互斥** | ✅ **全新** | 四个代码 brief P 级出现 0 次 |
+| **§22.1 真工作零登记** | ✅ **全新** | seq=5/6 事件数 0；14 份报告全部 format_errors=3 |
+
+### 22.9 需要作者裁决
+
+1. **代码 brief 是否统一为 P 级格式**（与六个文档 brief 同步）？这是 §22.1/22.3 的直接修法。
+   若不改，step5 的任何报告都无法登记。
+2. **`report_finding_errors` 是否接受管道式**（brief 现格式）？
+   两条路选一，不能两边都不动。
+3. **`freeze-code` 是否自校验**（写完立即重读）？D01 三份 freeze 与磁盘不符。
+4. **`code_step_evidence` 的判据**改用"该文件在 started 后有 commit 触及"（而非 `--since`）？
+   或改用 `freeze-code` 的 `last_commit` 与 `doc_step.started` 比较？
+5. **是否恢复"第二遍独立审查"**？候选：
+   - A：不恢复 step6；要求三对抗的 P0/P1 修复后，`design-review` 针对修复后代码重写 CE 八行；
+   - B：恢复 step6，但只跑 design-review（1 角色），不重跑三对抗；
+   - C：维持现状，接受"CE 判定针对未修复版本"。
+6. **CE-06 与 SUBTRACTION-TABLE 是否去重**（现在两者互相引用，无独立证据）？
+7. **`code_file` 表为空时 `start --step 7` 的检查是否应 fail closed**（现在空转）？
+8. **step5 是否必须使用 quality proxy**（现在只禁止非 5/6 步用，未反向要求）？
