@@ -43,6 +43,12 @@
 > 但 must-items.tsv 里 0 条、step7/9/11 零 MUST 门；根因是 outline brief 把 HARD 定义成
 > 「使大纲不可冻结」→ 能补就 SOUND（= §25.4 第二例）；Ch6.5 大纲承诺正文 0 兑现且无门；
 > 修正 §15.2 措辞（step6 死锁可解但代价错配）。**
+> **§29 为待裁决项（step12 Ch6 正文 + step13/14 推演）：`ch6-repro-check --strict` 把
+> 45 行围栏（17 条命令）算 1 条、含 `<占位符>` 也 PASS、且从不传 `--run` 故从未执行；
+> 「行号只允许工具派生」零门（正文 4 处手写行号 2 处错，anchor-resolve --extract 认不出
+> `path:1234` 形态）；六份无一读切片、四份从 offset=1533（文档 1531 行）越界读；
+> step14 的 INPUT-SHA256 三方硬矛盾（门禁止 / beginner-me brief 要求 / 实注 seam-review）；
+> `seam_ok` 最小通过只需「§1.1 §7.1 没问题」；step13 单角色 + MA-0x 是 `\S` 级正则。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -3864,3 +3870,299 @@ step14 是唯一 cascade 干净的步（上游只有 13，不撞 6）。
    现在 `plan_units(正文步) = []`（§23.4），这是 §28.7 无门的机制原因。
 5. **`must-items.tsv` 是否补齐 step2/7/8/9/11 的条目**？
    现在 14 步里 5 步零 MUST（step2/7/8/9/11）。
+
+---
+
+## 29. 待裁决：step12（Ch6 正文）+ step13/14 推演 —— 机械门最弱、角色发现最硬（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step12 两轮分析 + 我的实测回查。
+> **它列的 14 条里 13 条成立、1 条需修正**（`ch6-repro-check` 数命令的粒度为 17 条不是 18 条）。
+> 另实测出三条它没提的：**行号硬约束的完整空转链**、**step14 的 INPUT-SHA256 三方硬矛盾**、
+> **`seam_ok` 最小通过只需一句白话**。
+
+### 29.1 `ch6-repro-check --strict` 实测：45 行围栏算 1 条命令，且从不执行
+
+```
+$ python3 tools/ch6-repro-check.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md --strict
+ch6-repro-check: commands=1 failures=0 warnings=0
+rc=0
+```
+
+工具视角的"1 条命令"= **整个 bash 围栏**（`cmd = m.group(2).strip()`，`tools/ch6-repro-check.py:50`）。
+我逐行数了那个围栏：**45 行，含 17 条 `$ ...` 开头的命令**。
+
+```
+$ bash os/qemu-tests/test-shim-bootmarks-x86.sh
+$ bash os/qemu-tests/test-shim-bootmarks-aarch64.sh
+$ bash os/qemu-tests/test-riscv64-uboot.sh
+$ bash os/qemu-tests/test-riscv64-uboot-shim.sh
+$ bash os/qemu-tests/test-kernel-image-riscv64-bootface.sh
+$ cp <OVMF_VARS.fd> vars-x86.fd                     ← 占位符，不是路径
+$ qemu-system-x86_64 -machine q35 -m 512M ...
+$ cp <AAVMF_VARS.fd> vars-a64.fd                    ← 占位符
+$ qemu-system-aarch64 -machine virt,gic-version=3 ...
+$ qemu-system-riscv64 -machine virt -nographic ...
+$ qemu-system-riscv64 ... -d int,mmu,cpu_reset -D qemu.log
+$ qemu-system-riscv64 ... -s -S
+...（共 17 条）
+```
+
+**判据只有一条**：围栏后 5 行内有没有 `预期：`/`EXPECT:`。实测两处都有
+（围栏内首行注释 `# EXPECT: ...`、围栏后第 2 行 `预期：...`），所以 PASS。
+
+**两条命令含 `<OVMF_VARS.fd>` 之类的占位符**，`grep -c '<' ` 能数出来，但工具不查。
+
+### 29.2 实测：`--strict` 不执行命令（`cmd_complete` 从不传 `--run`）
+
+工具 docstring：
+
+> 执行：`--run` 才真正执行命令（默认不执行）
+
+`tools/workflow-run.py:2531`：
+
+```python
+if run_gate(args, [sys.executable, str(CH6), str(artifact), "--strict"]) != 0:
+```
+
+**没有 `--run`。** 所以 step12 的"命令可复现性门"从建立至今**从未执行过任何命令**。
+
+而 checklist S12-1 写的是：
+
+```
+S12-1 命令可复现，输出与正文一致 | 结论：门+六视角+发现处置
+```
+
+**"门"通过 ≠ 命令可跑。** 门只证明"有一个 bash 围栏 + 附近有预期标注"。
+
+### 29.3 实测新增（P0）：行号硬约束的完整空转链
+
+`AGENTS.md:83` / `L0.md:14`：
+
+> 行号只允许工具派生，不手写。
+
+`tools/anchor-resolve.sh` 头注释（`:13`）也写：
+
+> 行号：只允许工具派生后缀 `（Lnnn，工具生成）`，禁止手工维护
+
+**而正文里有 4 处手写的 `path:行号`**（不是工具派生的 `（Lnnn）` 后缀形态）：
+
+```
+行  386  os/servers/rs/src/trap_api.rs:223-230
+行 1312  os/boot-shim/src/ebs_pair.rs:219-221
+行 1313  os/boot-shim/src/uefi_helpers.rs:1251-1256   ← navigator 报：实际起点 1249
+行 1324  os/kernel/src/lib.rs:5238                    ← navigator 报：实际 5223
+```
+
+我逐条核：
+
+```
+$ grep -n 'entering scheduler' os/kernel/src/lib.rs
+5223:    boot_stage!("entering scheduler\n");     ← 文档写 5238，差 15 行
+
+$ grep -n 'boot-shim: \[raw\] arena=' os/boot-shim/src/uefi_helpers.rs
+1249:    crate::raw_serial("boot-shim: [raw] arena=");   ← 文档写 1251，差 2 行
+```
+
+**2/4 是错的（50% 错误率）。** 而 `anchor-resolve.sh --check` 的结果：
+
+```
+$ bash tools/anchor-resolve.sh --check rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md
+anchors=76 resolved=76 zero-def=0 multi-def=0
+rc=0
+```
+
+**76/76 全过**——因为 `--extract` 里 grep `5238`/`1251` **0 命中**：
+`[path:5238](path)` 这种形态**根本不进 anchor-resolve 的解析范围**（它认 `path:fn NAME`
+或 `[symbol](path)`，不认 `path:1234`）。
+
+**所以"行号只允许工具派生"这条硬约束，在全流程没有任何机械门**：
+- `anchor-resolve` 认不出 `path:1234` 形态 → 不检查；
+- 没有别的门查"行号是否指向正确内容"；
+- 正文手写了，写错了，`check_reports` 只看 sha 和覆盖表，不看行号。
+
+### 29.4 实测：六份报告无一读切片，四份从越界 offset 读
+
+从运行时 `session_part` 逐 session 审计（6 个 subagent）：
+
+| 角色 | 读 chapter-slice | 实际读法 |
+|---|---|---|
+| beginner-me | ❌ | plan.json + `01-boot-shim-bootstrap.md@1533` |
+| editor | ❌ | plan.json + 整篇 + `@1533` |
+| g18 | ❌ | plan.json + `@1533` + 若干 grep |
+| instructional | ❌ | plan.json + `@338/@635/@879/@1246/@1610` |
+| navigator | ❌ | plan.json + `@338/@1533` + **源码**（lib.rs@5232 等） |
+| reference | ❌ | plan.json + 整篇 + `@1533` |
+
+**文档实测 1531 行**（`wc -l`），`offset=1533` 已越界。四份从 1533 起读。
+
+但它们的 finding 全是 §6.x —— 说明**实际靠 grep 拿到的内容，read 那一步是失败的**。
+`plan.slices.ch6` 与 `step-12/ch6.sha` 都是 `b3d7f7b3`（正确切片），
+**`chapter-slice.md` 文件就在 run 目录里，六份没一份打开它。**
+
+这不改 §26.7 的结论，但补了一个更硬的细节：**不是"读了整篇"，是"read 越界返回空 + grep 兜底"**。
+
+### 29.5 实测新增（P0）：step14 的 `INPUT-SHA256` 三方硬矛盾
+
+`check_reports(14)` 实测 19 错，其中 **6 条**是同一个：
+
+```
+6x 第 14 步不得出现章级 INPUT-SHA256（须用 DOC-SHA256/SCOPE）
+```
+
+六份报告全部同时写了 `DOC-SHA256` 和 `INPUT-SHA256`（同值 7ae26517）。三方要求对照：
+
+| 来源 | 要求 |
+|---|---|
+| `check_reports(14)` (`:1868`) | **禁止** INPUT-SHA256 |
+| `prompt/briefs/beginner-me.md:10` | `INPUT-SHA256: <本章切片 sha256>`（**要求写**） |
+| `prompt/briefs/seam-review.md:7` | `DOC-SHA256: <当前正文 sha256>`（不要求 INPUT） |
+| `step-14/plan.roles[*].required_headers` | 只有 `SCOPE: SEAM-ONLY` |
+
+**关键**：step14 的 `BRIEFS_FOR_STEP[14] = ("seam-review",)`，即**正确派发只注入 seam-review**。
+但实测 `step-14/injection.json` 里**只有 seam-review**，而六个角色名是
+`beginner-me/g18/editor/navigator/reference/instructional`——**角色名与 brief 不匹配**。
+
+所以出现这条矛盾的机制是：主 agent 按角色名去找 `briefs/beginner-me.md`（它要求 INPUT-SHA256），
+而门按 step14 的 SEAM-ONLY 判据禁止 INPUT-SHA256。**brief 与门在同一个字段上要求相反。**
+
+这不是 §26.4（DOC/INPUT 双写）的重复，是它的**第三次冲突点**：
+正文步双写无害（门只读 INPUT），step14 双写**必被拒**（门只禁止 INPUT）。
+
+### 29.6 实测：`instructional` 越界审了三章（P1，见 §29.4 的表）
+
+三条 finding 的 location：`§4.8`、`§7.1`、`§3.6` —— **全部在 Ch6 之外**。
+
+它的 brief（`instructional.md`）写：
+
+> 只读本章切片、本章契约、上一章一页回顾、scope 本章条目、本篇主线声明；不读整篇、源码、其他面板、历史评审。
+
+**而它读了 5 个区段跨 Ch2–Ch7。**
+
+三条内容我核了都成立（是真问题）：
+- §4.8 Direct Map 挂在未成篇主题，而 §3.6/§4.1/§4.4.1 都当它已消费 → 成立；
+- §7.1 `alloc_lowest` 消费者指向"计划中"，三处指针都落空 → 成立；
+- §3.6 外包给 `01-code-design.md` 的证据与权威表相反 → 成立。
+
+**但它们属于 step8（Ch3/Ch4）与 step13（Ch7），不属于 step12。**
+`finding.step` 记的是"发现步"，所以这三条挂在 step12；
+修复要改 Ch3/Ch4/Ch7 —— 会触发 step8/step13 的 stale，而 step12 自己不动。
+
+**这是 §16.5「跨步 finding 无法表达」的实例**：一条 finding 的"发现步"与"归属步"分离，
+现有 schema 只有 `step` 一个字段。
+
+### 29.7 实测新增（P0）：`seam_ok` 最小通过只需一句白话
+
+`report-provenance-check.py:111` 的判据：
+
+```
+有接缝发现行（类别|ChN.M|ChM.K|证据≥6字|非模板句）
+  或 SEAM-FINDINGS: 0 + SEAM-JUSTIFICATION 含 ≥2 个章坐标 + ≥6 个非空白字符 + 非模板句
+```
+
+我构造最小输入实测：
+
+```
+"SEAM-FINDINGS: 0\nSEAM-JUSTIFICATION: §1.1 §7.1 没问题\n"                    → seam_ok=True
+"SEAM-FINDINGS: 0\nSEAM-JUSTIFICATION: 全篇衔接良好没有问题。\n"                → seam_ok=False（无坐标）
+```
+
+**「§1.1 §7.1 没问题」这 8 个字符就通过。** 两个坐标可以任意取（不必相邻、不必相关），
+"≥6 非空白字符"拦不住任何一句白话。这与 §29.3 的行号问题同型：
+**判据的存在与否是机械的，判据的质量是零。**
+
+step14 又是**唯一 cascade 干净**的步（`upstream=[13]`），所以它是最后一关——
+而这一关的准入判据是一句白话。
+
+### 29.8 实测：step13 单角色 + MA-01/MA-02 是 `\S` 级正则
+
+`roles_for_step(13) = ('mapping-auditor',)` —— 单角色，无交叉验证。
+`must_report_checks("step13:mapping-auditor")` 有两条，正则是：
+
+```
+MA-01  (?m)^对账:\s*\S              ← "对账: 好" 就过
+MA-02  (?m)^VERDICT:\s*(SOUND|UNSOUND)  ← 只需一个词
+```
+
+我实测：
+
+```
+"对账: 好"      → MA-01 过
+"VERDICT: SOUND" → MA-02 过
+```
+
+**这两条 MUST 的实际强度是"有这一行且非空"。**
+
+而 step13 现有的 `mapping-auditor.md` 报 `INPUT-SHA256=7ae26517`（整篇旧 sha），
+正确切片是 `e010923c`；`check_reports(13)` 实测 2 错（sha + 缺覆盖表）。
+
+**step13 是全流程唯一"单角色 + 空转 MUST + 三道门只查可解析"的步**，
+而它的 P0 会一次打 8/10/12 三个正文步。
+
+### 29.9 cascade：step12 自指（实测），step14 唯一干净
+
+```
+step   upstream       prev  打自己 prev  撞 merged6
+12     [6,11]         11     是           是
+13     [8,10,12]      12     是           否
+14     [13]           13     是           否
+```
+
+`step12` 的 P0 打掉 11（自己的 prev）+ 6（merged）→ 双死锁。
+step14 上游只有 13，不撞 6 —— **但 step14 的 P0 仍打掉自己的 prev（13）**，
+所以"cascade 干净"只指"不撞 merged"，不指"不自指"。
+
+**修正它说的"step14 是唯一 cascade 干净的步"**：准确说是"唯一不撞 merged 的步"，
+自指问题它也有。全流程 8 步里**没有一步完全干净**。
+
+### 29.10 它列的 14 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| `commands=1`，18 条命令算 1 条 | **成立，但数字是 17 条**（我逐行数的） |
+| 只认 bash/sh/console 三种围栏 | **成立** |
+| 判据是"围栏后 5 行内有预期标注" | **成立**（`:50`） |
+| `--strict` 不执行命令 | **成立**（`:2531` 无 `--run`） |
+| `cp <OVMF_VARS.fd>` 占位符也通过 | **成立** |
+| navigator 核出 5223 vs 5238 | **成立**（我 grep 核实） |
+| navigator 核出 1249 vs 1251 | **成立**（我 grep 核实） |
+| 两处行号错误无机械门 | **成立**，且我补了完整空转链（§29.3） |
+| 六份没读切片 | **成立**，且我补了"offset=1533 越界"（§29.4） |
+| 四份从 offset=1533 读 | **成立**（文档 1531 行） |
+| instructional 三条全在 Ch6 外 | **成立**（§4.8/§7.1/§3.6） |
+| `check_reports(12)` = 12 错 | **成立**（我实跑） |
+| 六份报告头 sha 全错 | **成立**（7ae26517 vs b3d7f7b3） |
+| navigator 唯一带 [P2] | **成立**（18 条里 1 条） |
+| "step14 是唯一 cascade 干净的步" | **需修正**：只指不撞 merged，自指它也有 |
+| "18 条命令" | **需修正**：17 条 |
+
+### 29.11 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 29.1/29.2 围栏=1 条 + 不执行 | **新增，P0**；`ch6-repro-check` 是全流程最弱机械门 |
+| 29.3 行号空转链 | **新增，P0**；"行号只允许工具派生"零门 |
+| 29.4 offset 越界 + 无一切片 | 补 §24.3/§26.7 的机制细节 |
+| 29.5 step14 INPUT-SHA256 三方矛盾 | **= §26.4 第三冲突点**；brief 与门要求相反 |
+| 29.6 instructional 越界审三章 | **= §16.5 实例**；`finding.step` 无法表达归属步 |
+| 29.7 `seam_ok` 一句白话通过 | **新增，P0**；最后一关的准入判据 |
+| 29.8 step13 单角色 + `\S` 级 MUST | **新增，P0**；单角色无交叉验证 |
+| 29.9 step14 "干净"的准确含义 | 修正它 |
+
+### 29.12 需要作者裁决
+
+1. **`ch6-repro-check` 是否按 `$ ` 行拆分命令**（现在整围栏算 1 条）？
+   拆了之后 17 条要各自有预期标注，Ch6.4 需重写。
+2. **`--run` 是否接进 `cmd_complete`**？接上则 `docker run`/`qemu-system` 真跑，
+   120s 超时大概率失败（§25.10 已推演）。**这是一个"接了就跑不动、不接就永远不验"的死结**，
+   需要作者定：`--run` 只跑"本地可跑"的子集，还是全部不跑只做静态形状检查。
+3. **「行号只允许工具派生」怎么落地**？
+   现在四种可能：a) 写一个 `line-anchor-check.py`；b) 扩展 `anchor-resolve` 认 `path:1234`；
+   c) 禁止正文出现手写行号（`doc-style-lint` 拦截）；d) 允许手写但必须由工具重算。
+   **先要定"行号在正文里是否允许存在"**，再谈怎么查。
+4. **step14 的 INPUT-SHA256 矛盾怎么解**？
+   a) `check_reports(14)` 放开（允许双写）；b) 六个角色改注入 seam-review（角色名与 brief 对齐）；
+   c) 允许 step14 也写 `INPUT-SHA256` 但值必须等于 DOC-SHA256。
+   现在 `BRIEFS_FOR_STEP[14]` 只有 seam-review，而角色名是六视角——这是 ① 的根。
+5. **`finding.step` 是否加 `owner_step` 字段**（发现步 vs 归属步）？
+   §29.6 的三条 finding 现在就卡在这：挂 step12，修复要动 Ch3/4/7。
+6. **step13 单角色是否补第二角色**？现在是 `mapping-auditor` 一个，判 SOUND 就 SOUND。
