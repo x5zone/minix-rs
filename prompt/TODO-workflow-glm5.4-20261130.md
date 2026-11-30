@@ -1477,3 +1477,37 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 
 因此对「是否可以完成目标」的回答是：**可以**，前提是按 §14.4 的顺序把试点闭环跑完、
 再铺开到其余单元；任何一步的「通过」都必须以本文件定义的命令与输出为准。
+
+---
+
+## 16. `tools/wf` 的独立代码审查（2026-12-01）
+
+独立审查员（只读，45 次工具调用）对 11 个文件、约 3,400 行给出 3 条 P0、11 条 P1、14 条 P2、
+2 条 P3。下面只列 P0/P1 与处置状态；P2/P3 是铺开前的工作清单，未逐条修复。
+
+| # | 级别 | 问题 | 状态 |
+|---|---|---|---|
+| 1 | P0 | opencode 读回执把文件末尾空行计入分母，59/60 永远差一行，opencode 通道整体作废；且先 round(3) 再比 1.0，长文件少读一行可被舍入成 1.0 | **已修**：分子/分母只数内容行，比较未舍入值；待真实 opencode 会话复验 |
+| 2 | P0 | `author` 接受 harness 合成的 user 消息（`synthetic=true`），摘要串判据可被环境块满足 | **已修**：`user_message` 带 `synthetic`，`author` 拒绝；自测覆盖 |
+| 3 | P0 | 解析不了的 finding 只进 `unparsed` 不作废，其 OPEN 仍算覆盖，违背 P11 | **已修**：非空 `unparsed` 整份作废；原文与 `unparsed` 入账；自测改断言 |
+| 4 | P1 | 空 OPEN（没有同角色同位置 finding）算已覆盖，零 finding 也能过 | **已修**：OPEN 必须有同角色同位置未决 finding 才算覆盖；自测覆盖 |
+| 5 | P1 | 未知/未归一的引用被静默忽略，依据集形同虚设 | **已修**：按 id 模式提取引用；一个真实条目都提不出则该 verdict 不作数 |
+| 6 | P1 | author finding（veto 产生）永远关不掉：`_prepare_report` 只允许提出者，而作者 finding 的 `by=author`；`author --act resolve` 不改变状态 | 待修 |
+| 7 | P1 | `author read --result pass` 曾不检查收敛（已修）；CLI 缺 `defer` 子命令、`defer_until` 到期不回收、note 不记内容哈希 | 部分修 |
+| 8 | P1 | RESOLVED 引文窗口从第一次 OPEN 起算、不要求出现在当前位置的当前文本 | 待修 |
+| 9 | P1 | 修复方式为改名/删除节时，`_undone_fix_commits` 用当前 view 找不到旧位置，`plan` 永久拒绝开轮 | 待修 |
+| 10 | P1 | 只追加账本的 `verify_append_only` 只在自测里跑，尾删不可见；`git show` 失败未查返回码 | 待修 |
+| 11 | P1 | plan/prompt 无内容绑定，`result` 信任磁盘上的 plan.json 与提示；prompt sha 存了不校验 | 待修 |
+| 12 | P1 | scope 在首个列表项之后出现 `##` 标题会让切分校验直接 raise，拖垮整篇所有单元 | 待修 |
+| 13 | P1 | 占位符正则过宽，`#include <sys/types.h>` 会让整份报告作废 | **已修**：只认具名模板占位符 |
+| 14 | P1 | 模板没有 RESOLVED/RETRACTED 示例，评审者自创字段顺序被拒收（r03/r04 两次实际发生） | **已修**：模板逐条生成 RESOLVED 骨架 |
+
+**P2/P3 摘要**（未修）：同名标题/跨单元 id 冲突；往返测试未从模板生成；外部门与坏样本从不运行、
+门事件不绑定门工具；scope_coverage 不查「覆盖了未声明的主线」；两个内建门有明确误杀；
+禁读检测可被相对路径绕过；opencode 伪造检测未过滤 assistant 文本；相对路径按进程 cwd 解析；
+veto 零命中仍算成功；RESOLVED 位置可与 finding 不同；ADJUDICATE 用 `shell=True` 执行任意字符串；
+CLI 对未登记 doc 的 verify 返回 0、无 `recover`；登记非原子、并发 append 可写坏账本；
+纯标题单元零派发也能收敛；`progress` 的 escalated 跨 doc 串味；跨单元显示误标。
+
+**结论**：这套实现当前最可能在「真实评审内容 + opencode harness」上失效；P0-1 已修但未在真实
+opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试点是在 zcode 通道上跑通的。
