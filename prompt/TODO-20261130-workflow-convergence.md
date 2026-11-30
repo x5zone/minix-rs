@@ -49,6 +49,13 @@
 > `path:1234` 形态）；六份无一读切片、四份从 offset=1533（文档 1531 行）越界读；
 > step14 的 INPUT-SHA256 三方硬矛盾（门禁止 / beginner-me brief 要求 / 实注 seam-review）；
 > `seam_ok` 最小通过只需「§1.1 §7.1 没问题」；step13 单角色 + MA-0x 是 `\S` 级正则。**
+> **§30 为待裁决项（step13 Ch7 + step5–13 未走完）：mapping-auditor 的 SOUND 报告里
+> 有一条 grep 可证伪的不实陈述（称 `VmBootHandoff`/`BootHandoffV1` 在 §7.5 有对位行，
+> 实测两个都不在 Ch7），三道门 + me + 单角色全绿无人发现；§7.5 表头自述「不保证穷举」
+> 与 brief「漏映射 = FAIL」直接冲突（= §28.4 第二例）；brief 规定的 `ChN.M ↔ ChM.K | 漏 | ...`
+> 格式被判「缺分级」且 title 误解析成「漏/错/新」；D01 step5–14 确实 0 事件（D11/D12 的
+> 138/146 条是 legacy-frozen 历史遗存，`next` 返回 1）；7 个 newinfo 的 `proxy_ok` 全 False；
+> me-13 引用了已删除的 `--delegated`。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -4166,3 +4173,265 @@ step14 上游只有 13，不撞 6 —— **但 step14 的 P0 仍打掉自己的 
 5. **`finding.step` 是否加 `owner_step` 字段**（发现步 vs 归属步）？
    §29.6 的三条 finding 现在就卡在这：挂 step12，修复要动 Ch3/4/7。
 6. **step13 单角色是否补第二角色**？现在是 `mapping-auditor` 一个，判 SOUND 就 SOUND。
+
+---
+
+## 30. 待裁决：step13（Ch7 参见）+ step5–13 从没走完 —— 单角色报告含可证伪的不实陈述（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step13 两轮分析 + 我的实测回查。
+> **它列的 16 条里 12 条成立、2 条需修正、2 条我实测推翻。**
+> 最重要的不是它说的"单角色"，而是：**mapping-auditor 的 SOund 报告里有一条可以被 grep 证伪的陈述，
+> 而三道门全绿、无人发现。**
+
+### 30.1 三道门实测全绿，且都只查"可解析"
+
+```
+doc-code-map.sh --check  → 共 51 个文件；存在性 51/51 通过；rc=0
+anchor-resolve.sh --check → anchors=76 resolved=76 zero-def=0 multi-def=0
+notes-link-check.py       → 扫描 1 个文件；断链数 0
+```
+
+三条都是"存在性/可解析"，这一点它说对了。
+
+### 30.2 实测新增（P0）：mapping-auditor 报告里有一条可证伪的不实陈述
+
+它第 3 条 finding 原文（`step-13/reports/mapping-auditor.md`）：
+
+> 反向——正文反复引用的 C 符号（…）与 Rust 结构（`KernelInfo`/`BootReport`/`BootStorage`/
+> **`BootHandoffV1`/`VmBootHandoff`**）在 §7.5 **均有对位行**，正文 §4.7 的 C→Rust 落点表
+> 与速查表措辞一致。
+
+我逐符号 grep Ch7 切片（6157 B）：
+
+```
+VmBootHandoff        在 Ch7: NO      （Ch3/Ch4 出现 8 次）
+BootHandoffV1        在 Ch7: NO      （Ch3/Ch4 出现 17 次，即 store_kernel_info 同一族）
+BootStorage          在 Ch7: YES
+KernelInfo           在 Ch7: YES
+BootReport           在 Ch7: YES
+```
+
+**它点名说"均有对位行"，而两个里两个都不在 Ch7。**
+
+这不是"判据不同"，是**陈述与事实相反**。而：
+
+- `check_reports(13)` 只查 sha + 覆盖表 → 不查内容；
+- 三道门只查可解析 → 不查陈述真伪；
+- me 预审核了 §7.1 的 02/03/04/05 篇（有 evidence），但**没有核第 3 条 finding 的符号清单**。
+
+**所以一条假陈述在三道机械门 + 一次 me 预审 + 单角色自审全绿的情况下通过了。**
+
+### 30.3 它列的前 5 个符号：我实测 5/9 不在 Ch7
+
+它给的表（9 个符号里 5 个不在 §7.5）我复核：
+
+```
+FreeRangeSet                      在Ch7 YES   Ch3/4 出现 3
+alloc_module_pages                在Ch7 YES   Ch3/4 出现 2
+jump_to_kmain                     在Ch7 YES   Ch3/4 出现 11
+kern_stack_top                    在Ch7 YES   Ch3/4 出现 12
+VmBootHandoff                     在Ch7 NO    Ch3/4 出现 8
+build_bootstrap_root_and_enable   在Ch7 NO    Ch3/4 出现 3
+decode_envelope                   在Ch7 NO    Ch3/4 出现 2
+resume_additive                   在Ch7 NO    Ch3/4 出现 17
+store_kernel_info                 在Ch7 NO    Ch3/4 出现 17
+```
+
+**9 个里 5 个不在 Ch7，成立。** 其中 `resume_additive` / `store_kernel_info` 在 Ch3/Ch4 各出现 17 次。
+
+### 30.4 根因：§7.5 表头自己写「不保证穷举」，与 brief 的「反向漏映射 = FAIL」直接冲突
+
+`§7.5` 原文（Ch7 切片）：
+
+> 按符号查读用（跨篇符号在"相关章节"列标注篇名；这是**速查表**，不保证穷举）。
+> 三张 C→Rust 表冲突时的完整优先序是：**源码 > 定义节（§3、§4 正文） > 速查表（§7.5）**；
+> 速查表只做索引，不裁决落点。
+
+`prompt/briefs/mapping-auditor.md:22` 原文：
+
+> 反向：正文讲过的机制/符号，Ch7 都有条目吗——「漏映射」在
+> 「零悬空链接」的机械门下完全隐形，只有对账能抓。
+
+`:32`：
+
+> FAIL 判据：漏映射 / 指错章 / 新事实，各给双侧坐标才计 HARD-REJECTIONS
+
+**正文声明"不保证穷举、只做索引"，brief 要求"漏一个就是 FAIL"。**
+mapping-auditor 选择相信正文表头，所以判 SOUND —— **这是它唯一能判 SOUND 的方式**。
+
+**这是 §28.4 的同型问题第二次出现**：判据（brief）与产品自身的免责声明（正文）冲突，
+角色被迫二选一，选宽松的那个。
+
+### 30.5 实测新增（P0）：brief 规定的发现格式被机械门判「缺分级」
+
+`prompt/briefs/mapping-auditor.md:26-29` 规定：
+
+```
+ChN.M ↔ ChM.K | <对账结论（漏/错/新/一致）> | [symbol](path)
+```
+
+我把这个格式喂给 `extract_findings` + `report_finding_errors`：
+
+```
+extract_findings → 3 条，但 title 被误解析成 "漏" / "错" / "新"（应为对账结论）
+report_finding_errors → 3 条「发现行缺分级 [P0]–[P3]」
+```
+
+**brief 规定的格式，机械门判无效。** 报告作者（正确地）弃用了 brief 格式改用
+`N. **标题** (锚点): 正文`，**结果还是 3 条 fmt 错误**（因为无 P 级）。
+
+**所以 mapping-auditor 无论怎么写都过不了 `report_finding_errors`**：
+- 按 brief 写 → title 错 + 缺分级；
+- 按通用格式写 → 缺分级（因为没有 P 级模板）。
+
+而 `dispatch-result` 会在 `_ferrs = report_finding_errors(text)` 处 `return 1`
+（`:4736`）—— **这份报告根本无法登记**。这是 §25.7「step5–14 零事件」的又一个具体原因。
+
+### 30.6 实测修正：`step-skip-gates` 不是"D11/D12 走了通过"，而是逃生出口的历史遗存
+
+它说「step5–13 全部 0 事件，所以从没走完」。**这个结论对 D01 成立，但它用全库 seq 分布论证是错的**：
+
+```
+全库 seq 分布：1(49) 2(41) 3(116) 4(82) 5(6) 6(15) 7(26) 8(53) 9(23) 10(59) 11(18) 12(54) 13(6) 14(24)
+D01 单独    ：1(43) 2(35) 3(94) 4(37) 5(0) … 14(0)      ← 只有 D01 是 0
+```
+
+按文档分：
+
+```
+01-stage-kernel/01-boot-shim-bootstrap      step1-4: 211   step5-14: 0
+01-stage-kernel/11-scheduling-primitives    step1-4:  45   step5-14: 138
+01-stage-kernel/12-ipc-core                 step1-4:  34   step5-14: 146
+```
+
+**D11/D12 有 138/146 条 step5–14 事件。** 但它们的 `doc_step` 状态是：
+
+```
+全库 476 行 doc_step：pending 434 / legacy-frozen 28 / stale 10 / frozen 2 / completed-waived 1 / provisional-frozen 1
+D11/D12 全部 14 步 = legacy-frozen
+```
+
+而 `legacy-frozen` **不在** `DONE_STATUSES = ("frozen","completed-waived")`。
+`migrate-legacy` 的 docstring 写明：
+
+> 无 verified receipt 的 frozen 步 → legacy-frozen（诚实：账本不再声称旧快照是「已完成」）
+
+**实测 `next` 对 D11 返回 `1`** —— 意味着它要从 step1 全部重做。
+
+所以 D11/D12 的 138/146 条事件是**历史遗存**（含 28 条 `step-skip-gates`，
+`--skip-gates` 参数现已删除，自测 `:7215` 明确验证"必须已是未知参数"），
+**不是"这两篇真跑通了"的证据**。
+
+**它说"step5–13 全部 0 事件"应修正为"只有 D01 是 0；D11/D12 有事件但状态全是 legacy-frozen（不算完成）"。**
+
+### 30.7 实测成立：newinfo 的 `proxy_ok` 全 False，且闭环成立
+
+7 个 newinfo 写的 FINDING id：
+
+```
+step7  FINDING: D01-S7-OUTLINE      step11 FINDING: D01-S11-OUTLINE
+step8  FINDING: D01-S8-DOC34        step12 FINDING: D01-S12-CH6
+step9  FINDING: D01-S9-OUTLINE      step13 FINDING: D01-S13-CH7
+step10 FINDING: D01-S10-CH5
+```
+
+D01 的 finding 表按 step：
+
+```
+step 1: 18    step 2: 5    step 3: 127    step 4: 64    step 5-14: 0
+```
+
+实测 `proxy_ok("root_cause", newinfo, db, doc, step)`：
+
+```
+step7 → False    step12 → False    step13 → False
+```
+
+判据（`:910-920`）要求 `finding_id ∈ {同 doc 同 step 且 status≠historical}`。
+**step5–14 一条 finding 都没有，所以必然 False。**
+
+**闭环成立**：无 `dispatch-result` → 无 `register_report_findings` → finding 表空 →
+newinfo 的 FINDING 引用不到 → `proxy_ok=False` → `complete --new-info-hit yes` 被拒
+→ 永远 stale。
+
+### 30.8 实测成立：me-13 引用了已删除的 `--delegated`
+
+`step-13/me/me-13.md` 最后一行：
+
+```
+PROCEED 不构成已追认 PASS，须 ratify --delegated。
+```
+
+而 `case-13.md` 模板（注入给 me 的）结尾是：
+
+```
+PROCEED 只表示未发现阻断项，不构成已追认的 PASS。
+```
+
+**模板是对的，me 自己在后面加了一句错的。** `--delegated` 已于 2026-11-30 删除
+（`cmd_ratify` 现在强制 `--author-evidence`）。`me_integrity_errors` 只校验
+"报告 sha 未变 + verdict 与账本一致"，不校验内容。
+
+这不是 me 的错——**模板里没有任何一句告诉 me「不要写命令建议」**，
+而 me.md 鼓励给"回退动作"。
+
+### 30.9 实测修正：step14「唯一 cascade 干净」不成立
+
+它说「step14 P0 只打 step13，不撞 step6，所以是唯一 cascade 干净的步」。
+
+```
+upstream_steps(14) = [13]
+prev_step(14) = 13          ← 打自己 prev！
+```
+
+**step14 的 P0 打掉 13，而 13 是它自己的 prev。** 只是它不撞 merged step6。
+
+So 它说的"干净"只指"不撞 merged"，不指"不自指"。**全流程 8 步（7–14）没有一步完全干净。**
+
+### 30.10 它列的 16 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| 三道门全绿、只查存在性 | **成立**（我实跑三条） |
+| 单角色无交叉验证 | **成立** |
+| 3 条 finding 全是"双向命中" | **成立** |
+| 9 个符号 5 个不在 §7.5 | **成立**（我逐符号 grep） |
+| §7.5 表头"不保证穷举"与 brief 冲突 | **成立** |
+| brief 格式被 extractor 误解析 | **成立**（我实测 title=漏/错/新 + 缺分级） |
+| me 引用 `--delegated` | **成立** |
+| 7 个 newinfo proxy_ok=False | **成立**（我实跑 3 个） |
+| `check_reports(13)` = 2 错 | **成立** |
+| 报告头 sha 旧（7ae26517 vs 当前） | **成立** |
+| step13 P0 一次打 8/10/12 | **成立** |
+| step14 P0 只打 step13 | **成立** |
+| 「step5–13 全部 0 事件」 | **需修正**：只有 D01 是 0；D11/D12 有 138/146 条 |
+| 「step14 是唯一 cascade 干净的步」 | **需修正**：只指不撞 merged，自指它也有 |
+| 报告第 3 条说"措辞一致" | **它没说**，但我实测**该条含可证伪不实陈述**（§30.2） |
+| 「单角色是 step13 真实问题」 | **推翻**：真实问题是假陈述无人抓 + brief/正文判据冲突 |
+
+### 30.11 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 30.2 假陈述全绿通过 | **新增，P0**；三道门 + me + 单角色都抓不到 |
+| 30.4 表头免责 vs brief FAIL | **= §28.4 第二例**；判据与产品自述冲突 |
+| 30.5 brief 格式被判无效 | **= §23.2/§26.7 第四例**；也是 §25.7 零事件的原因之一 |
+| 30.6 legacy-frozen 真相 | **修正它**；D11/D12 的 138/146 条是历史遗存 |
+| 30.7 proxy_ok 闭环 | 确认它 |
+| 30.8 me 引用已删参数 | **新增，P1**；模板无"禁写命令"约束 |
+| 30.9 step14 自指 | **修正它** |
+
+### 30.12 需要作者裁决
+
+1. **§7.5 是否必须穷举**？现在是正文自述"不保证穷举"，brief 要求"漏就是 FAIL"。
+   要么让 §7.5 穷举（正文补 5 个符号），要么让 brief 承认速查表不穷举（改 FAIL 判据）。
+2. **mapping-auditor 的 brief 发现格式是否改成通用格式**（`N. [P0|P1] **标题** (锚点): ...`）？
+   现在 brief 的 `ChN.M ↔ ChM.K | 漏 | ...` 格式被判"缺分级"且 title 被误解析。
+3. **单角色 step13 是否补第二角色**（如 `mapping-auditor` + 一个"内容兑现核查员"）？
+   现在一条假陈述无人抓。
+4. **`me.md` 是否加一句「不要给命令建议，尤其是已删除的参数」**？
+   `me-13.md` 写了 `--delegated`。或者 `me_integrity_errors` 加一条"禁提已删参数"的检查。
+5. **legacy-frozen 的 28 行怎么处置**？D11/D12 的 14 步全是 legacy-frozen，
+   `next` 返回 1（要全部重做）。保留为"待重做"标记，还是批量转 `stale`？
+6. **`proxy_ok` 的"同 step finding"要求是否太严**？newinfo 引用的根因可能来自更早的 step。
+   现在 step7 的 newinfo 只能引用 step7 的 finding，引用 step3 的根因会被判 False。
