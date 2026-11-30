@@ -29,8 +29,8 @@
 
 ## F2 接收侧的四条不变量
 
-- 复制先于使用：`kmain` 在 `cstart()` 之前完成 `kinfo`/`kmess` 复制
-  （`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 的 `.unpaged_bss`
+- 复制先于使用：`kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`，在 `cstart()` 之前完成
+  `kinfo`/`kmess` 复制（`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 的 `.unpaged_bss`
   暂存 `kinfo`，目标是 `.usermapped` 全局 `kinfo`；不是“loader 内存被归还”问题。
 - 形状一致：`assert(sizeof(kinfo.boot_procs) == sizeof(image))`，随后
   `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
@@ -55,13 +55,22 @@
 - 三条生产链（两条 UEFI 链、riscv64 U-Boot shim）与两条直核辅助面
   （riscv64 `bootface`、aarch64 `bootface_a64`，源码自述用于 QEMU `-kernel`
   覆盖测试，不与生产链等量齐观；与 scope ML-3 同口径）在 C 侧的收敛点是
-  `minix3/minix/kernel/main.c:kmain` 的 `local_cbi` 接收形状；
+  `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状；
   不是 `cstart` 的 `env_get` 键处理。
 - `cstart` 的 `env_get` 键（`VERBOSEBOOTVARNAME`/`ac_layout`/`no_apic`/
   `apic_timer_x`/`watchdog`/`no_smp`）到 `kinfo`/`kuserinfo` 的逐项填充属于
   `03-kmain-cstart`；本篇只记边界（`minix3/minix/kernel/main.c:cstart` 仅作边界锚点）。
 
 覆盖: ML-3
+
+## F5 发送侧内存记账
+
+- `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 解析 multiboot 参数并把内存区间写入
+  `kinfo_t.memmap`：`add_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`）追加区间，
+  `cut_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`）裁掉保留区。
+- `minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 用 `_kern_unpaged_start`/`_kern_unpaged_end`
+  填 `bootstrap_start`/`bootstrap_len`，并用 `_kern_size` 与 `bootstrap_len` 计算
+  `kernel_allocated_bytes`；这三项是发送侧交给接收侧的内存记账字段。
 
 ## 非主线（不在本篇展开）
 
