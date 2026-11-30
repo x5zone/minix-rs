@@ -1324,8 +1324,15 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
   之后的**全部路径**新增行里核（跨篇修复的引文可能落在 03）；同时修了 author 跨级 defer、
   未收敛 pass、禁读集对 shell 引号路径的误报（自测 75 项）。scope 补 `KernelInfo` 锚点、
   「三份必须落位的数据」与汇编锚点括注（r03 的 P2/P3）。
-- **r04-66680d98**（cause=依据集变化，head `2911bd46f`）已派发：待判 3 个位置，提示带全部
-  14 条未决 finding，并明确 RESOLVED 必须写在 Verdicts 节。
+- **r04-66680d98**（cause=依据集变化，head `2911bd46f`）有效登记：3 个位置全 OK，14 条 finding 全判
+  RESOLVED；但 RESOLVED 行写成 `F-id [P1] 位置 RESOLVED — 说明`，解析器要求的是
+  `位置 RESOLVED — F-id — "引文" — 依据`，14 行全部进 `unparsed`，findings 仍 open。
+  这是第二次合同漂移，根因是模板只给了 OK/OPEN 示例、散文里的 RESOLVED 写法与解析器不一致。
+- **修复**（提交 `85a3e1e89`、`455482c6c`）：模板为每条未决 finding 生成 RESOLVED 的**逐字段骨架**；
+  `unparsed` 非空即整份作废（P11 反面）；依据引用按 id 提取，未知引用使 verdict 作废；
+  同时修独立审查的 3 条 P0（opencode 读回执、synthetic 作者证据、unparsed 静默）与空 OPEN 覆盖、
+  占位符误杀（自测 75 项）。r05 计划因规则再变未派发，**r06-dc796cf3** 按新骨架重派，
+  待判 0 个位置、14 条 finding 逐条 RESOLVED。
 
 ### 14.4 尚未完成（按依赖顺序）
 
