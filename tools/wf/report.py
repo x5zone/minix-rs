@@ -238,105 +238,140 @@ _FID_RE = re.compile(r"^(F-[0-9a-f]{12})$")
 _QUOTE_RE = re.compile(r'^"(.*)"$', re.S)
 
 
+def _split_cite_blob(blob: str) -> list[str]:
+    """从引用块中提取上游条目 id。容忍 cite id 内含 ' — '（em-dash split 产物）和噪声。"""
+    cites: list[str] = []
+    for c in re.split(r"[;,，；]", blob):
+        c = c.strip()
+        if not c:
+            continue
+        c = re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
+        if not c:
+            continue
+        m = re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+        if m:
+            cites.append(m.group(1))
+        elif c.startswith("§") or re.search(r"^ML-\d+$|^F\d+$|^Ch\d", c):
+            cites.append(c)
+        elif re.search(r"[#§]", c):
+            m2 = re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+            if m2:
+                cites.append(m2.group(1).strip())
+        # else: 非 id 噪声丢弃（如被 em-dash 拆碎的标题片段）
+    return cites
+
+
 def _parse_verdict(raw: str) -> VerdictLine:
-    parts = [p.strip() for p in re.split(r"\s+—\s+", raw)]
-    m = _VERDICT_RE.match(parts[0])
+    m = _VERDICT_RE.match(raw.split(" — ")[0] if " — " in raw else raw)
+    if not m or not m.group(1).strip():
+        # fallback: old behavior
+        parts = [p.strip() for p in re.split(r"\s+—\s+", raw)]
+        m = _VERDICT_RE.match(parts[0])
     if not m or not m.group(1).strip():
         raise ReportFormatError(
             f"verdict 行须为「<位置> OK|OPEN|RESOLVED|RETRACTED — …」：{raw[:60]}")
     location, verdict = m.group(1).strip(), m.group(2)
-    rest = parts[1:]
+    # remainder after "location VERDICT" — keep original to preserve cite ids containing ' — '
+    prefix = m.group(0)
+    idx = raw.find(prefix)
+    remainder = raw[idx + len(prefix):].strip()
+    if remainder.startswith("—"):
+        remainder = remainder[1:].strip()
+    # split remainder by em-dash for structural fields, but we'll rejoin for cite blobs
+    parts = [p.strip() for p in re.split(r"\s+—\s+", remainder)] if remainder else []
+
     if verdict in ("RESOLVED", "RETRACTED"):
-        if not rest or not _FID_RE.match(rest[0]):
+        if not parts or not _FID_RE.match(parts[0]):
             raise ReportFormatError(
                 f"{verdict} 行的第二段必须是 finding id（形如 F-0123abcd4567）：{raw[:60]}")
-        line = VerdictLine(location=location, verdict=verdict, finding_id=rest[0])
-        for extra in rest[1:]:
-            qm = _QUOTE_RE.match(extra)
-            if verdict == "RESOLVED" and qm:
+        line = VerdictLine(location=location, verdict=verdict, finding_id=parts[0])
+        rest = parts[1:]
+        # For RESOLVED: find quote (double-quoted segment) and 依据: segment
+        # Quote may span across em-dash splits if it contained ' — ' (unlikely) - rejoin all rest
+        rest_blob = " — ".join(rest)
+        # extract quote
+        qm = re.search(r'"([^"]*(?:"[^"]*)*)"', rest_blob)
+        if verdict == "RESOLVED":
+            if qm:
                 line.quote = qm.group(1)
-                continue
-            if extra.startswith("依据:"):
-                for c in re.split(r"[;,，；]", extra[3:]):
-                    c=c.strip()
-                    if not c: continue
-                    c=re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*","",c).strip()
-                    m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-                    if m: line.cites.append(m.group(1))
-                    elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
-                    elif re.search(r"[#§]", c):
-                        m2=re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-                        if m2: line.cites.append(m2.group(1).strip())
-            elif verdict == "RETRACTED":
-                raise ReportFormatError(
-                    f"RETRACTED 行的第三段须为「依据: <证明原主张不成立的证据>」：{raw[:60]}")
+                # remove quote from blob for cite extraction
+                rest_blob = rest_blob[:qm.start()] + rest_blob[qm.end():]
             else:
-                raise ReportFormatError(
-                    f"RESOLVED 行的第三段须为引号包住的修复后原文片段：{raw[:60]}")
+                # maybe single-segment quote in parts
+                for extra in rest:
+                    qm2 = _QUOTE_RE.match(extra)
+                    if qm2:
+                        line.quote = qm2.group(1)
+                        break
+        # extract cites from 依据: — don't split by em-dash (cites may contain ' — ')
+        bm = re.search(r"依据[:：]\s*(.*)", rest_blob)
+        if bm:
+            line.cites.extend(_split_cite_blob(bm.group(1)))
         if verdict == "RESOLVED" and not line.quote:
             raise ReportFormatError(
                 f"RESOLVED 行必须引用修复后的原文片段（用双引号包住）：{raw[:60]}")
         if verdict == "RETRACTED" and not line.cites:
             raise ReportFormatError(
                 f"RETRACTED 行必须写「依据: …」，指明证明原主张不成立的证据：{raw[:60]}")
+        # de-dup cites preserving order
+        seen = set(); deduped = []
+        for c in line.cites:
+            if c not in seen:
+                seen.add(c); deduped.append(c)
+        line.cites = deduped
         return line
+
     if verdict == "OPEN":
         line = VerdictLine(location=location, verdict=verdict)
         notes: list[str] = []
-        for extra in rest:
+        for extra in parts:
             if _FID_RE.match(extra):
                 if line.finding_id:
                     raise ReportFormatError(f"OPEN 行有多个 finding id：{raw[:60]}")
                 line.finding_id = extra
                 continue
             if extra.startswith("依据:"):
-                for c in re.split(r"[;,，；]", extra[3:]):
-                    c=c.strip()
-                    if not c: continue
-                    c=re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*","",c).strip()
-                    m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-                    if m: line.cites.append(m.group(1))
-                    elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
-                    elif re.search(r"[#§]", c):
-                        m2=re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-                        if m2: line.cites.append(m2.group(1).strip())
+                line.cites.extend(_split_cite_blob(extra[3:]))
                 continue
-            # 说明段落：不参与引用解析，也不得因此作废整份报告
             notes.append(extra)
         if not line.cites and notes:
-            # 兼容旧格式：`OPEN — scope#ML-1, scope#ML-2` / `OPEN — 见上`
             maybe = []
             for n in notes:
                 maybe += [c.strip() for c in re.split(r"[,，]", n) if c.strip()]
             if maybe and all(re.search(r"[#§]|^F-[0-9a-f]{12}$|^Ch\d|^ML-", c) for c in maybe):
                 line.cites = maybe
                 notes = []
+        if not line.cites:
+            # Rejoin all rest and try extracting cites — handles em-dash inside cite ids
+            blob = " — ".join(parts)
+            # remove F-id token if present
+            blob2 = re.sub(r"\bF-[0-9a-f]{12}\b", "", blob)
+            extracted = _split_cite_blob(blob2.replace("依据:", ",").replace("依据：", ","))
+            if extracted:
+                line.cites = extracted
+                notes = [n for n in notes if not re.search(r"[#§]", n)]
         line.note = " — ".join(notes)
         if not line.cites:
             raise ReportFormatError(
                 f"OPEN 行必须写「依据: <上游条目>」；说明段可有可无：{raw[:60]}")
+        seen = set(); deduped = []
+        for c in line.cites:
+            if c not in seen:
+                seen.add(c); deduped.append(c)
+        line.cites = deduped
         return line
-    # OK：保持旧格式兼容（逗号分隔引用），同时接受 依据: 段。容忍“对照 …”等前缀噪声，只提取 id。
-    cites: list[str] = []
-    for extra in rest:
-        chunk = extra[3:] if extra.startswith("依据:") else extra
-        for c in re.split(r"[;,，；]", chunk):
-            c = c.strip()
-            if not c:
-                continue
-            c = re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
-            m = re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-            if m:
-                cites.append(m.group(1))
-            elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c):
-                cites.append(c)
-            elif re.search(r"[#§]", c):
-                # 尝试抽取 §... 或 #... 片段
-                m2 = re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-                if m2:
-                    cites.append(m2.group(1).strip())
-            # else: 非 id 噪声丢弃
-    return VerdictLine(location=location, verdict=verdict, cites=cites)
+
+    # OK：rejoin all rest to handle cite ids containing ' — '
+    blob = " — ".join(parts) if parts else remainder
+    if blob.startswith("依据:"):
+        blob = blob[3:]
+    cites = _split_cite_blob(blob)
+    # de-dup preserving order
+    seen = set(); deduped = []
+    for c in cites:
+        if c not in seen:
+            seen.add(c); deduped.append(c)
+    return VerdictLine(location=location, verdict=verdict, cites=deduped)
 
 
 # ---------------------------------------------------------------------------
