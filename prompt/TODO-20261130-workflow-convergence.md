@@ -33,6 +33,11 @@
 > check_reports 错 9/15/9/12/2/19；「能补」= SOUND 的判据太宽；测试章零测试锚点。**
 > **§26 为待裁决项（step10 Ch5 正文）：`plan` 从不告诉角色切片 sha（7 份报告头全抄整篇）；
 > 三方 verdict 词表冲突；自指死锁（step8/10/12 共有）；6 个角色未读 brief 要求材料。**
+> **§27 为待裁决项（`dispatch-plan` 空 plan）：不传 `--artifact` 时 rc=0 但产出空 plan
+> （step5–14 的 `doc_step.artifact_path` 全为空）；`check_reports(artifact=None)` 静默跳过
+> sha 绑定（但 `complete` 挡住，降 P1）；修正 §26.2 归因为两条独立断点；
+> 修正 §24 误判——D01 那 13 条跨轮复制在切片未变时是合理的；
+> `report-provenance-check --baseline` 早能抓但无人调用。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -3283,3 +3288,289 @@ test-claim-check: claims=10 failures=0
 4. **自指死锁**（step8/10/12）是否靠 §17 的"按 location 定位 + 下游递归"解决？
    若 cascade 改成"归属步 + 下游"，则不会再打 prev。
 5. **`test-claim-check` 是否增加"同一测试不得跨机制重复引用"检查**？
+
+---
+
+## 27. 待裁决：`dispatch-plan` 产出空 plan + 无 `--artifact` 即静默失效（2026-11-30，本轮实测）
+
+> 状态：**待裁决项，未裁决**。来源：我在核实 §26.2 的直接修法「把 `plan.slices` 写进
+> `required_headers`，能否一次修好 step4/8/10/12」时实测到的新缺陷。
+> **它比 §26.2 更根本**：§26.2 说「plan 有切片 sha 但没告诉角色」；
+> 本节实测的是「plan 连产物都没有，`required_headers` 自然为空」。
+
+### 27.1 实测：不传 `--artifact` 时 `dispatch-plan` 产出空 plan，且 rc=0
+
+```
+$ python3 tools/workflow-run.py dispatch-plan --doc 01-stage-kernel/01-boot-shim-bootstrap \
+    --stage 01-stage-kernel --step 5 --out /tmp/dp5
+rc=0
+
+$ python3 tools/workflow-run.py dispatch-plan --doc 01-stage-kernel/02-higher-half-kernel \
+    --stage 01-stage-kernel --step 4 --out /tmp/t_dp
+rc=0
+```
+
+两份 plan.json：
+
+```json
+{"artifact": "", "artifact_sha": "", "slices": {}, "units": [], "units_sha": ""}
+```
+
+**命令成功、账本落 `dispatch-plan` 事件、plan.json 生成——但里面没有任何产物绑定。**
+
+根因在 `_step_artifact()`（`tools/workflow-run.py:3976`）：
+
+```python
+def _step_artifact(args, doc_id: str, step: int) -> Path | None:
+    raw = getattr(args, "artifact", "") or ""
+    if raw:
+        return Path(raw)
+    rows = table_rows(Path(args.db), "doc_step")
+    r = row_for(rows, doc_id, step)
+    if r and r.get("artifact_path"):
+        return Path(r["artifact_path"])
+    return None      # ← 没有任何回退，也不报错
+```
+
+它只认两个来源：命令行 `--artifact`，或 `doc_step.artifact_path`。
+而 `doc_step.artifact_path` 只在 `cmd_complete` 里写（`:2716`），
+`cmd_start` 写的是空串（`:2152` 明确 `"artifact_path": ""`）。
+
+**实测数据**（`rewrite-notes/meta/db/doc_step.csv`）：
+
+```
+step  1 artifact_path='/home/.../meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md'
+step  2 artifact_path='/home/.../meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md'
+step  3 artifact_path='/home/.../meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md'
+step  4 artifact_path='/home/.../rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md'
+step  5..14 artifact_path=''        ← 全部为空
+```
+
+**所以 step5–14 在不传 `--artifact` 时必然产出空 plan。** 而 SKILL.md:26 的用法行写的是
+`dispatch-plan ... --out <dir> [--artifact <path>]`——**方括号表示可选**。
+文档不说必须，工具不报错，结果就是空 plan。
+
+### 27.2 为什么历史 plan 大多有 sha：主 agent 手工传了 `--artifact`
+
+```
+step-04    artifact=rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md  sha=7ae26517  slices={ch1,ch2}
+step-05    artifact=.../step-05/code-freeze.json                             sha=b8fc187f
+step-08    artifact=rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md  sha=7ae26517  slices={ch3,ch4}
+step-13    artifact=rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md  sha=7ae26517  slices={ch7}
+```
+
+**这些能出 sha，全靠主 agent 每次记得手打 `--artifact`。** 一旦忘记（step11/13 的
+`required_headers` 实测就带 `CODE-SHA256: <artifact_sha>` 但 `artifact_sha` 为空的情况
+可出现），整轮派发的报告头无处可对。
+
+### 27.3 更严重：`check_reports` 在 `artifact=None` 时**静默跳过** sha 绑定
+
+实验：拿 §26.1 那 7 份 sha 全错的 step10 报告，只补一张合法 `## 检查覆盖` 表，其余不动。
+
+```
+A) artifact = 当前正文
+   8 错：7 × INPUT-SHA256 不符 + 1 × ch5-test-claims VERDICT
+
+B) artifact = None
+   1 错：1 × ch5-test-claims VERDICT
+```
+
+**7 条 sha 不符全部消失。** 因为 `check_reports` 的这一段是条件执行：
+
+```python
+want_sha = ""
+if step == 14 and artifact is not None and artifact.is_file(): ...
+elif step in CODE_STEPS and artifact is not None and artifact.is_file(): ...
+elif step in OUTLINE_STEPS and artifact is not None and artifact.is_file(): ...
+elif step in REPORT_STEPS and artifact is not None and artifact.is_file():
+    want_sha = sha_file(artifact)
+slice_shas = chapter_slice_shas(artifact, step) if step in STEP_CHAPTERS else set()
+...
+elif want_sha:
+    _ok = (hdr_sha == want_sha.lower())
+    ...
+    if not _ok:
+        errs.append(f"{role}.md {sha_key} 与当前正文/章切片 sha 不符")
+```
+
+`want_sha` 为空且 `slice_shas` 为空时，这段整体不发生——**任何 64 hex 都能过。**
+`report_binding_errors(artifact=None)` 也是直接 `return []`（`:1974`）。
+
+### 27.4 但 `complete` 挡住了：这条不是可利用的逃逸口（重要限定）
+
+我核了 `cmd_complete`（`:2217`）的产物链：
+
+```
+:2257  if artifact is None:  ⛔ complete 需要 --artifact（产物路径）      → rc=1
+:2265  if not artifact.is_file(): ⛔ 产物不存在                          → rc=1
+:2271  step ∉ CODE_STEPS 且 db==DEFAULT_DB 时，
+       要求 artifact.resolve() == step_artifact_path(doc_id, step)      → rc=1
+```
+
+**三条串起来：`complete` 不可能带着空 artifact 通过，也不可能拿别的文件冒充。**
+
+所以 27.3 的 fail-open **在 `complete` 路径上不可达**。它会暴露的场合只有：
+- `dispatch-result` 登记时（`check_reports` 不参与，走的是另一套头校验，见 §27.5）；
+- 其它内部调用 `check_reports(step, reports, None)` 的地方。
+
+**结论按「P0 = 可被利用的假通过」这个口径，本节是 P1（潜在 fail-open），不是 P0。**
+我不把它写成 P0——因为 `complete` 是唯一冻结入口，而它挡住了。
+
+### 27.5 真正可达的那一段：`dispatch-result` 对正文步的 sha 校验**一直在生效**
+
+我实测了 `cmd_dispatch_result`（`:4751`）的正文步分支：
+
+```python
+elif step in STEP_CHAPTERS:
+    _slice_shas = {str(v.get("sha","")).lower() for v in (plan.get("slices") or {}).values()}
+    if not _slice_shas:
+        errs.append("plan 缺章切片 sha，无法校验正文步报告头")
+    elif hdr_sha not in _slice_shas:
+        errs.append(f"报告头 {sha_key}={hdr_sha[:12]} 不在本 plan 的章切片 sha 集合中")
+```
+
+**`plan.slices` 为空时它报「无法校验」并拒绝登记**——这是 fail-closed，正确的。
+
+对历史 plan 逐目录模拟：
+
+```
+step-04        slice=[a22ca98b, a79495f4] artifact=7ae26517 → 可登记 0，被拒 6
+step-04-r19    slice=[aca856df, da1c19af] artifact=b3d0b8d7 → 可登记 7，被拒 0
+step-08        slice=[748c829e, a6e33c63] artifact=7ae26517 → 可登记 0，被拒 6
+step-10        slice=[a0596e29]            artifact=7ae26517 → 可登记 0，被拒 7
+step-12        slice=[b3d7f7b3]            artifact=7ae26517 → 可登记 0，被拒 6
+```
+
+**这解释了 §25.7「step10–14 全部零事件」的机制**：不是没派发，是**登记全被这一条拒了**。
+角色按 prompt 填了 `artifact_sha`（整篇），而正文步只收章切片 sha。
+
+### 27.6 修正 §26.2 的归因：`required_headers` 为空不等于「plan 不知道切片」
+
+§26.2 的结论是「plan 有 `slices.ch5.sha`，但 `required_headers` 是空的，角色拿不到」。
+本轮复核：
+
+```
+step-10 plan.json:  artifact_sha=7ae26517  slices={ch5: a0596e29}
+text-10 plan 的角色条目: required_headers = []      ← §26.2 说的是这个
+```
+
+**§26.2 是对的，但只对一半。** 完整链条是两条独立的断点：
+
+1. **`required_headers` 不写切片义务**（§26.2，实锤）；
+2. **生成 plan 时 `artifact` 可能是空串**（§27.1，更根本，且 rc=0 不报错）。
+
+修 ① 而 ② 不修，normal path（不传 `--artifact`）下 plan 仍然 `slices={}`，
+`required_headers` 就算照着 slices 写也是空。
+
+### 27.7 `DOC-SHA256` / `INPUT-SHA256` 双写实测（补 §26.4 的数据）
+
+D01 step4/8/10/12 共 25 份报告：
+
+```
+两份都写且相等: 24 份
+只写 INPUT    :  1 份（step-04 / g18）
+只写 DOC      :  0 份
+```
+
+**双写是普遍形态，不是个例。** 而 `check_reports` 的 `sha_key` 对正文步取
+`INPUT-SHA256`、对 step14 取 `DOC-SHA256`；`dispatch-result` 取 `INPUT-SHA256`。
+所以 `DOC-SHA256` 在正文步**从不被任何门读取**——它只是角色/主 agent 自己加的冗余，
+而 §24.1 的「六份共享过期整篇 sha」正是从这行 DOC-SHA256 抄过去的。
+
+### 27.8 分类计数：41% 的「跨轮复制」里，真正可疑的是 13 条
+
+我先前一度判断「119 条 verified 登记是复印件」，**这个判断错了**。按 `report_path` 区分：
+
+```
+全库非 me dispatch-result 284
+  同一文件重复登记（正文未变，同一路径）: 106
+  不同文件但正文完全相同（真跨轮复制）  :  13
+      其中 evidence=verified            :  12
+      其中 D01 step4/step1              :  13（全部）
+      其中 D11/D12                      :   0
+```
+
+**D11/D12 的 56/50 条全是「同一路径重复登记」**——那是同一条事件被重放，
+不是跨轮抄写。**真跨轮复制 13 条全在 D01。**
+
+再看这 13 条的性质：
+
+```
+step-04-r19 / r19-r2 / r19-r3 三轮的 plan.slices 完全相同：
+  r19     ch1=da1c19af  ch2=aca856df
+  r19-r2  ch1=da1c19af  ch2=aca856df
+  r19-r3  ch1=da1c19af  ch2=aca856df
+```
+
+**切片 sha 三轮一字未变 → 角色审的是同一份内容。** 复制报告正文、只改头字段
+（新 plan_sha / 新 prompt_sha / 新 DISPATCH-ID）在语义上是**合理**的：
+内容没变，结论就不该变。§24 把它记为「角色偷懒」是误判。
+
+**但这暴露了一个真实的设计缺口**：现行门没有任何一处记录「本轮内容是否与上轮相同」，
+所以「合理复制」和「假装重审」在账本上**长得一模一样**。要区分它们，需要一个
+「内容未变则允许继承、内容变动则必须重审」的显式机制——这正是 D-5（状态机简化）
+该处理的问题，不是靠再叠一道禁止复制。
+
+### 27.9 现成能力：`report-provenance-check.py --baseline` 早就能抓，但**无人调用**
+
+```
+$ python3 tools/report-provenance-check.py ... --step 4 \
+    --reports .../step-04-r19-r3/reports --roles beginner-me,g18,editor,navigator,reference,instructional
+report-provenance-check: PASS          ← 不传 baseline：复印件过
+
+$ 同一命令 + --baseline .../step-04-r19-r2/reports
+report-provenance-check: FAIL（23 项）
+[FAIL] beginner-me.md 发现句与 baseline 重复（跨轮复制）
+[FAIL] g18.md 发现句与 baseline 重复（跨轮复制）
+... ×23
+```
+
+**工具支持，判据也写好了，但 `tools/workflow-run.py:1950` 调用它时从不传 `--baseline`。**
+这是「能力已在、接线未做」的典型：补一行参数即可生效，不需要新机制。
+
+### 27.10 我在本轮犯的错（必须记录）
+
+清理自己写进真实账本的 4 条测试事件时，我用的过滤条件是
+`"/tmp/" in report_path`。**`/home/xzhao/github/minix-rs/tmp/...` 也含 `/tmp/`**，
+于是删掉了 109 条合法事件（D01/D11/D12 的 step-start、step-complete、
+dispatch-result、author-read、publication-gate 等）。
+
+发现后立即恢复：
+- 以 `HEAD:review_event.csv`（469 行）为底，补回当前未提交的 113 条新事件；
+- 6 条被 `receipt-audit` 合法改写的行，保留新版（旧版是 `completed-pass`，
+  新版是 `completed-invalid` + 审计理由），不回填；
+- 结果：582 行 = 469 + 113，**按 `review_id` 零丢失**（`HEAD` 里存在的事件，
+  当前全部存在）；
+- 四道机械门复跑：`check OK 7 表` / `ledger SELF-TEST OK` / `workflow-run SELF-TEST OK`。
+
+**正确做法应该只是** `report_path.startswith("/tmp/")`。教训：在共享账本上做删除，
+过滤条件必须先 dry-run 并核对命中数，再执行。
+
+### 27.11 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 27.1 空 plan（rc=0） | **新增**；是 §26.2 的前置条件 |
+| 27.2 全靠手打 `--artifact` | **新增**；解释为什么历史 plan 大多有 sha |
+| 27.3 `check_reports(None)` fail-open | **新增**；但 §27.4 证明 `complete` 挡住，降为 P1 |
+| 27.5 `dispatch-result` fail-closed 拒登记 | **= §25.7 零事件的机制解释** |
+| 27.6 修正 §26.2 | 两条独立断点，修一不修二无效 |
+| 27.7 DOC/INPUT 双写 24/25 | 补 §26.4 数据 |
+| 27.8 真跨轮复制 13 条全在 D01 | **修正 §24 的误判**：切片未变时复制是合理的 |
+| 27.9 `--baseline` 无人传 | **新增**；能力已在、接线未做 |
+| 27.10 我误删 109 条并恢复 | 过程记录，供审计 |
+
+### 27.12 需要作者裁决
+
+1. **`dispatch-plan` 在产物无法解析时是否必须 fail-closed（rc≠0）**？
+   现在是 rc=0 + 空 plan。建议：`step ∉ CODE_STEPS` 且 `artifact` 为空 → 直接拒绝。
+2. **`step_artifact_path()` 是否应该成为 `_step_artifact()` 的回退**？
+   它已能为 step1/2/3/7/9/11/13/14 推导约定路径（`:1190`），
+   接上就能让 step5–14 不传 `--artifact` 也拿到产物。
+   注意 step5/6 返回 `None`（由 freeze-code 管），需要单独定。
+3. **`check_reports` 在 `artifact=None` 时是否应报错而不是静默跳过**？
+   虽然 `complete` 挡住，但静默跳过让「谁能调用它」变成隐式约定。
+4. **`--baseline` 是否接进 `workflow-run.py:1950` 的 provenance 调用**？
+   接上后，D01 那 13 条会被判红。但按 27.8，切片未变时复制是合理的——
+   **接之前必须先定「内容未变」的判据**（比切片 sha），否则会把合理继承判成造假。
+5. **`DOC-SHA256` 在正文步是否该禁止**（`check_reports` 从不读它）？
