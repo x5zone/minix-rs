@@ -104,3 +104,12 @@ def commit_numstat_in(commit: str, paths: list[str], root: Path) -> int:
         if len(parts) == 3 and parts[0] != "-":
             total += int(parts[0]) + int(parts[1])
     return total
+
+
+def added_lines_since_time(iso_time: str, paths: list[str], root: Path) -> str:
+    """自某个时间点（不含）之后，这些路径在全部提交里的新增行（不含 diff 头）。"""
+    if not paths or not iso_time:
+        return ""
+    out = _git("log", "-p", "--unified=0", f"--since={iso_time}", "HEAD", "--", *paths, root=root)
+    return "\n".join(l[1:] for l in out.splitlines()
+                     if l.startswith("+") and not l.startswith("+++"))

@@ -515,6 +515,16 @@ class Engine:
                     invalid.append(
                         f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
                     continue
+                if v.verdict == "RESOLVED":
+                    quote = re.sub(r"\s+", "", v.quote)
+                    if len(quote) < 8:
+                        invalid.append(f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
+                        continue
+                    if not self._quote_in_fix(ev, plan, v.finding_id, v.location, last_open, v.quote):
+                        invalid.append(
+                            f"{v.finding_id} 的 RESOLVED 引文不在修复提交的新增行里"
+                            "（引用修复后的原文，且必须是提交里新增的那几行）")
+                        continue
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
                              "quote": v.quote[:80]})
@@ -525,6 +535,23 @@ class Engine:
                                        cites=v.cites))
         return {"findings": findings, "verdicts": verdicts, "invalid": invalid,
                 "finding_events": finding_events, "verdict_events": verdict_events}
+
+    def _quote_in_fix(self, ev, plan, fid: str, location: str, last_open: dict,
+                      quote: str) -> bool:
+        """RESOLVED 引用的片段必须出现在修复提交的新增行里。修复落在上游时，新增行在上游文件。"""
+        opens = [e for e in self.events() if e["kind"] == "verdict"
+                 and e.get("finding_id") == fid and e.get("verdict") == "OPEN"]
+        if not opens:
+            return False
+        first = opens[0]
+        round_ev = next((e for e in self.events() if e["kind"] == "round"
+                         and e.get("round_id") == first.get("round_id")), None)
+        if round_ev is None:
+            return False
+        unit = self.unit_for(ev["doc"], ev["unit"])
+        paths = [unit.path] + [self.unit_for(ev["doc"], k).path for k in unit.inputs]
+        added = gitio.added_lines_since_time(round_ev["at"], paths, self.root)
+        return re.sub(r"\s+", "", quote) in re.sub(r"\s+", "", added)
 
     def _last_open(self, doc: str, fid: str, role: str) -> dict | None:
         last = None

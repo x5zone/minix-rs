@@ -286,6 +286,15 @@ def main() -> int:
         out = _script(hy, root, eng, r["round_id"], "r2", text, "s-fact-2")
         res = eng.result(r["round_id"], "r2", out, "s-fact-2")
         c.ok("RESOLVED 登记成功", not res["void"], str(res["reasons"]))
+        # 引文不在新增行里 → 不作数
+        r_bad = eng.plan(DOC, "fact", "作者指令")
+        bad_text = _report_text(r_bad["event"]["nonce"],
+                                [f"- fact#F2 RESOLVED — {fid_f2} — \"旧的那句话，没有被新增\" — 依据: scope#ML-2"],
+                                [])
+        out_bad = _script(hy, root, eng, r_bad["round_id"], "r2", bad_text, "s-fact-badquote")
+        res_bad = eng.result(r_bad["round_id"], "r2", out_bad, "s-fact-badquote")
+        c.ok("RESOLVED 引文不在修复新增行 → 不作数",
+             any("引文不在修复提交" in x for x in res_bad["reasons"]), str(res_bad["reasons"]))
         g = eng.gates(DOC, "fact")
         v = eng.verify(DOC, "fact")
         c.ok("fact 修复后收敛", v["converged"], json.dumps(
