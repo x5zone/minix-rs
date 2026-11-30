@@ -46,15 +46,13 @@
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
   不进入正常交接）。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
-  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。
+  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。F-2bf0dfcff5fe 复核：`kmain` 直接传 `env_get` 返回值给 `get_board_id_by_name`（`strncmp` 无 NULL 守卫）仍成立。
 
 覆盖: ML-2
 
 ## F3 三条生产链与两条直核辅助面的收敛点
 
-- 各启动链在项目侧如何到达接收形状属设计/正文（见 `fact#F4`）；本篇 C fact 只认领
-  `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状
-  （含 `kinfo.boot_procs` 载荷字段）为收敛点，不是 `cstart` 的 `env_get` 键处理。
+- 各启动链在项目侧如何到达接收形状属设计/正文（见 `fact#F4`）；本篇 C fact 只认领 `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状（含 `kinfo.boot_procs` 载荷字段）为收敛点，不是 `cstart` 的 `env_get` 键处理。（F-2fe16f160142）
 - `cstart` 的 `env_get` 键（`VERBOSEBOOTVARNAME`/`ac_layout`/`no_apic`/
   `apic_timer_x`/`watchdog`/`no_smp`）到 `kinfo`/`kuserinfo` 的逐项填充属于
   `03-kmain-cstart`；本篇只记边界（`minix3/minix/kernel/main.c:cstart` 仅作边界锚点）。
