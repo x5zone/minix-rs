@@ -31,7 +31,7 @@
 
 ### 1.1 接收对象：三件套
 
-- 讲什么：`kinfo_t`（`pre_init` 在内核 `.unpaged_bss` 构建的暂存副本，`local_cbi` 指向它；含引导信息头 `mbi`、内存区间、模块表、零值 `boot_procs` 字段与 `param_buf`（`pre_init` 写、`env_get` 读）；与 I1–I4 相关的字段表见 §2.2）、`kmessages`（`pre_init` 的 `.unpaged_bss` 暂存缓冲，`cbi->kmess` 指向它；`kmain` 第二次复制到 `.usermapped` 全局 `kmess`）、`image[]`（kernel 自带的进程镜像表，`kmain` 用它覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷））各自的产生者、消费者与可用窗口；`image[]` 与 `kmessages` **不是 loader 载荷**。`kinfo_t` 的字段形状见 `param.h`，`image[]` 定义在 `minix3/minix/kernel/table.c`、声明在 `glo.h`。`kmain` 是 C 接收入口，签名 `kinfo_t *local_cbi`，§2.0 展开。`.unpaged_bss` 是 `pre_init` 暂存所在的链接段，`.usermapped` 是最终副本所在的链接段；段名只用于区分 staging/final，链接布局细节归 02 篇。
+- 讲什么：`kinfo_t`（`pre_init` 在内核 `.unpaged_bss` 构建的暂存副本，`local_cbi` 指向它；与 I1–I4 相关的字段语义、生产/消费与判据投影见 §2.2）、`kmessages`（`pre_init` 的 `.unpaged_bss` 暂存缓冲，`cbi->kmess` 指向它；`kmain` 第二次复制到 `.usermapped` 全局 `kmess`）、`image[]`（kernel 自带的进程镜像表，`kmain` 用它覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷））各自的产生者、消费者与可用窗口；`image[]` 与 `kmessages` **不是 loader 载荷**。`kinfo_t` 的字段形状见 `param.h`，`image[]` 定义在 `minix3/minix/kernel/table.c`、声明在 `glo.h`。`kmain` 是 C 接收入口，签名 `kinfo_t *local_cbi`，§2.0 展开。`.unpaged_bss` 是 `pre_init` 暂存所在的链接段，`.usermapped` 是最终副本所在的链接段；段名只用于区分 staging/final，链接布局细节归 02 篇。
 - 学会什么：能按“谁产生、谁消费、在哪个窗口内可用”描述三个对象，并明确 `image[]` 是 kernel table、`kmessages` 是内核 BSS 缓冲，二者都不是 loader 载荷；不提前判断“是否仍有效”（留给 §1.2 的 I1）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（三件套的接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（暂存 `kinfo` 与 `cbi->kmess`）、`minix3/minix/include/minix/param.h`（`kinfo_t` 形状，路径引用）、`minix3/minix/kernel/table.c:image`（`image[]` 定义）。
 - 教学要点：三个对象各给一个“为什么暂存副本不能当最终全局”的概念问题，但不展开失败对照；复制失误的破坏形态留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实，I1 的判据与破坏形态留 §1.2；窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；`memmap` 只按 `memmap`/`mmap_size` 的字段事实描述，不额外声称区间类型分类。
@@ -39,9 +39,9 @@
 ### 1.2 四条不变量
 
 - 讲什么：I1 复制先于使用（`local_cbi` 是 `pre_init` 的 `.unpaged_bss` 暂存 `kinfo`，全局 `kinfo` 是 `.usermapped` 最终副本）；I2 形状一致（`image[]` 是 kernel 自带 `struct boot_image` 数组，`kinfo.boot_procs` 与它元素类型相同，`sizeof(kinfo.boot_procs)==sizeof(image)`；`kmain` 用它覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷））；I3 下游顺序（`cstart` 在复制之后、下游进程初始化之前；`cstart` 内部归 03，符号落点见 §2.1）；I4 缺省有来源（`board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 调用的 `get_board_id_by_name` 只把未知的非空名字映射为 0）。I1–I4 编号与语义以本节为准；这些 C 符号的语义见 §2.1。
-- 学会什么：能用四条判据判断一次交接是否成立，并说出每条不变量的破坏形态：使用未复制的指针、`boot_procs` 与 `image` 尺寸不等、`cstart` 在复制前运行、缺省没有生产侧来源或未知非空 `board` 名被映射为 0 当板号。
+- 学会什么：能用四条判据判断一次交接是否成立，并说出每条不变量的破坏形态：使用未复制的指针、`boot_procs` 与 `image` 尺寸不等、`cstart` 在复制前运行、缺省没有生产侧来源或未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 可穿过 `kmain` 进入无守卫 `strncmp`（机制与代码落点见 §2.1）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（I1/I2/I3/I4 的接收侧判据）、`minix3/minix/include/minix/board.h:get_board_id_by_name`（名字→板号）、`minix3/minix/kernel/main.c:cstart`（仅作下游边界）。
-- 教学要点：每条给名称＋判据＋破坏形态；I1 的正反只做概念反例，具体失败对照 Ch3；I3 的符号落点留给 §2.1；缺省来源由生产侧 `pre_init` 在交接前写入（见 §2.1 的 C 锚点）；§1.2 不展开 `env_get` 的 NULL 链。
+- 教学要点：每条给名称＋判据＋破坏形态；I1 的正反只做概念反例，具体失败对照 Ch3；I3 的符号落点留给 §2.1；缺省来源由生产侧 `pre_init` 在交接前写入（见 §2.1 的 C 锚点）；§1.2 只点名 I4 的 NULL 穿透失败形态，不展开 `env_get` 的完整 NULL 链（代码落点见 §2.1）。
 
 ### 1.3 三架构对照
 
