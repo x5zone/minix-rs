@@ -184,13 +184,16 @@ def _section(body: str, name: str) -> str:
 
 
 def _lines(section_text: str) -> list[str]:
-    """一节里的列表项正文。空行与「（无）」不算项。"""
+    """一节里的列表项正文。空行与「（无）」/「(无)」不算项。"""
     out: list[str] = []
     for raw in section_text.splitlines():
-        if not raw.strip() or raw.strip() in ("（无）", "(无)"):
+        if not raw.strip():
             continue
         m = _ITEM.match(raw)
-        out.append(m.group(1).strip() if m else raw.strip())
+        item = m.group(1).strip() if m else raw.strip()
+        if item in ("（无）", "(无)"):
+            continue
+        out.append(item)
     return out
 
 
