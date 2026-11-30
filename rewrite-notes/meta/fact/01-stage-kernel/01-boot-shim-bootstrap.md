@@ -39,7 +39,7 @@
 - 缺省有来源：`env_get(BOARDVARNAME)` 在键缺失时返回 NULL
   （`minix3/minix/kernel/main.c:get_value` 末尾 `return(NULL)`）；`kmain` 不做 NULL
   检查，直接把返回值交给 `get_board_id_by_name`
-  （`minix3/minix/include/minix/board.h:get_board_id_by_name` 的 `strncmp` 无 NULL 守卫）；
+  （`minix3/minix/include/minix/board.h:get_board_id_by_name` 的 `strncmp` 无 NULL 守卫）；（F-2548a3d07518/F-2bf0dfcff5fe）
   `board` 键由生产侧 `pre_init` 在交接前用 `mb_set_param` 写入
   （`minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param` 固定 `BOARD_ID_INTEL`；
   `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 由 `machine.board_id` 查表；
