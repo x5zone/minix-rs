@@ -25,6 +25,8 @@
 > 实测 3:3 分裂是六个 brief 的 FAIL 阈值不同，是设计产物而非 bug。**
 > **§22 为待裁决项（step5 代码步）：两条全新 P0——14 份报告全部格式不合法导致账本零事件、
 > 四个代码 brief 与门要求互斥（brief P 级出现 0 次）。**
+> **§23 为待裁决项（step7 Ch3/4 大纲）：9 份 brief 全部未要求 `## 检查覆盖`；r1 九条从未
+> 被复验；**设计章没有设计审查者（v3 有 D1/D2/REFUTE，v4 无）是结构性退化**。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -2425,3 +2427,228 @@ if step >= 7:
 6. **CE-06 与 SUBTRACTION-TABLE 是否去重**（现在两者互相引用，无独立证据）？
 7. **`code_file` 表为空时 `start --step 7` 的检查是否应 fail closed**（现在空转）？
 8. **step5 是否必须使用 quality proxy**（现在只禁止非 5/6 步用，未反向要求）？
+
+---
+
+## 23. 待裁决：step7（Ch3&&Ch4 大纲）—— 最平静也最空的一步（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step7 分析 + 我的逐条回查。
+> 结论：**它列的 13 条里 11 条成立、1 条判断需修正、1 条我实测后改变了严重度**。
+> 另有 2 条它没提但我实测发现（`plan.units` 缺失的范围、`step>=7` 的代码冻结检查）。
+
+### 23.1 角色打架：**不打架，但"不打架"本身是问题**（P0）
+
+六份报告（step-07 + step-07-r2）的 verdict：
+
+```
+三份全部 STRUCTURE-VERDICT: SOUND，HARD=0，VERDICT: SOUND/PASS
+```
+
+**一条 P0/P1 都没有。** 同一组角色在 step3 报了 127 条，在 step7 只报 18 条且全部无级别。
+
+但存在**"发现了但没升级"**：
+
+| anchor | 谁报了 | 内容 | 判决 |
+|---|---|---|---|
+| §3.3 | instructional + reader-b | I1–I4 未映射到四条不变量 / 四代号从未定义 | 都 SOUND |
+| §3.6 / §3.5 / Ch4.3 | 三个角色 | 来源计数跨章不一致（五类 vs 两种） | 都 SOUND |
+
+`instructional-outline` 的 brief 明写判据：
+
+> 概念依赖图与引入顺序；节序是否成立（**后节是否用到未讲的概念**）
+
+"后节用了未定义代号"正是这条判据的靶子，但角色判了 SOUND。**这不是角色不听话，是 brief
+没有把这类问题定为 HARD**——它只写了"判据是什么"，没写"命中判据即 UNSOUND"。
+
+### 23.2 报告格式：三份全过不了 `check_reports`（P0，实测 10–11 错）
+
+我实跑 `check_reports(7, ...)`：
+
+```
+step-07:    10 错
+step-07-r2: 11 错
+step-08:    12 错
+```
+
+错误类型：
+
+| 错误 | step-07 | step-07-r2 | step-08 |
+|---|---|---|---|
+| `INPUT-SHA256 与当前正文不符` | ✅ 2 份 | — | ✅ 6 份 |
+| `## 检查覆盖 行数 0 < 3` | ✅ 3 份 | ✅ 3 份 | ✅ 6 份 |
+| `VERDICT 不是 PASS\|FAIL` | ✅ 2 份 | ✅ 3 份 | — |
+| `缺 REVIEWER-MODEL` / `ISOLATION` | — | ✅ 3 份 | — |
+
+**关键：`## 检查覆盖` 三份全缺，原因是三份 outline brief 与六份文档 brief 都没有要求它。**
+
+我 grep 了 9 份 brief（instructional-outline / editor-outline / reader-b + 六视角）：
+
+```
+instructional-outline  0 次
+editor-outline         0 次
+reader-b               0 次
+beginner-me            0 次
+g18 / editor / navigator / reference / instructional  0 次
+```
+
+**`## 检查覆盖` 在全部 9 份 brief 里出现 0 次**，而 `check_reports` 只要 P0/P1=0 就强制要求它。
+
+**这是 §22.3（代码 brief 无 P 级）的同型问题，但范围更大：不只是代码 brief，
+全部 9 份审查 brief 都没有覆盖表要求。**
+
+### 23.3 `VERDICT` 词表不一致（P0，实测）
+
+`instructional-outline.md` / `editor-outline.md` 的固定输出头只写：
+
+```
+STRUCTURE-VERDICT: SOUND|UNSOUND
+```
+
+**没有 `VERDICT: PASS|FAIL`。**
+
+而 `check_reports` 对这两个角色要求：
+
+```python
+if not re.search(r"VERDICT\s*[:：]\s*(PASS|FAIL)", text):
+    errs.append(f"{role}.md VERDICT 不是 PASS|FAIL")
+```
+
+**角色按 brief 只写 STRUCTURE-VERDICT，门要 VERDICT。** 实际报告写了 `VERDICT: SOUND`
+（自己猜的），被拒。
+
+这与 §20.5（`READY` 被拒）是同一根因的第三例。
+
+### 23.4 `plan.units` 缺失的范围比想象大（P0，实测新增）
+
+我扫了全部 52 个 plan：
+
+```
+15/52 个 plan 带 units_sha
+带 units 的：step-01-r19*（3）、step-02-r19*（3）、step-03-r19*（9）
+不带 units 的：step-04-r19*（0）、step-05*、step-06*、step-07*、step-08*
+```
+
+**只有 step1/2/3 的 r19 轮次生成了 units。step4/5/6/7/8 全部为空。**
+
+而 `check_reports` 的 `UNITS-SHA` 校验是 `if _units_sha:`——**plan 没有 units 就跳过整个校验**。
+所以 step4/7/8 的覆盖门比 step3 松，且没有任何提示。
+
+### 23.5 r2 没有 `## 复验`，r1 的九条从未被逐条复验（P0）
+
+实测 `grep -c '复验|CONFIRMED'`：
+
+```
+step-07-r2/reports/*.md → 全部 0
+```
+
+r1 的九条 finding（`§3.3 I1–I4 未映射` 等）在 r2 没有对应的 `## 复验` 行。
+r2 的九条里有八条是"已核实/已闭合/一致/不串号"——这是 §18.2（CONFIRMED 当 finding）同型。
+
+**所以 step7 的"两轮收敛"实际是：r1 报 9 条 → r2 换一批"已核实" → 没有再检查 r1 的 9 条。**
+
+### 23.6 cascade：step7 的 P0 打 `merged` 的 step6（P0）
+
+**实测**（`/tmp/s7`）：
+
+```
+before     : {5:frozen, 6:merged, 7:frozen, 8:stale}
+after P0@7 : {5:frozen, 6:stale,  7:frozen, 8:stale}
+```
+
+**step6 从 `merged` 变 `stale`，而它无法恢复**（`cmd_complete` 对 step6 直接 `return 2`）。
+
+**但它对 `start(8)` 的影响，我实测后需要修正它的判断**：
+
+```
+start(8) 检查上游: [5, 7]   ← 6 已被归一化为 5
+start(8) 是否被 6 阻断: False
+```
+
+`cmd_start` 有 `{5 if u == 6 else u}` 映射，所以 **`step6=stale` 不阻断 `start(8)`**。
+
+**真正被阻断的是 `author_read_blockers`**：
+
+```
+step 6 状态=stale（须 frozen / completed-waived；provisional-frozen=未追认）
+```
+
+**所以它的"step8 永久不可启动"是错的；准确表述是"终态门永久阻断"。**
+严重度不变（P0），但机制不同——修的时候要改 `reopen_upstream_for_p0`（不把 `merged` 置 stale），
+而不是改 `start`。
+
+另外我实测出一个它没提的：`start(8)` 实际被 `cmd_start` 的**代码冻结检查**挡住：
+
+```
+⛔ 代码未冻结：先跑 freeze-code（step 6）
+```
+
+因为 `step >= 7` 要求 `code_file` 表有本篇的行，**而 D01 的 `code_file` 表里没有 D01 的行**
+（`freeze-code` 从未成功跑过）。这与 §22.7 同一条。
+
+### 23.7 它没提但重要：设计章没有设计审查者（P0，结构性退化）
+
+**这是本节最重要的一条。**
+
+step7 的三个角色是 `instructional-outline` / `editor-outline` / `reader-b`——
+全部是**教学结构与可读性**视角。
+
+而 Ch3 是"Rust 设计决策"、Ch4 是"实现详解"。**没有一个角色对照 C 源判断
+"这个设计决策是否正确"。**
+
+对比 v3 面板（`prompt/_archive-v3/review-rules/review-panel.md`）：
+
+```
+P-DESIGN D1 独立设计    C 语义合同、文档 Ch1/Ch2、AGENTS.md 约束、OS 理论
+P-DESIGN D2 差异审查    D1 方案、现有 Rust 代码、文档 Ch3/Ch4
+P-REFUTE 反证           文档全文、相关源码、设计合同
+```
+
+**v3 有两个设计角色 + 一个反证角色；v4 的 step7 一个都没有。**
+
+而 step5 的 `design-review` 审的是"代码是否符合 CE-01..08"，**不是"设计决策是否对"**。
+两者不是一回事：CE 是合规检查，设计审查是"这个取舍是否优于替代方案"。
+
+### 23.8 逐条回查它的 13 条
+
+| 它的编号 | 断言 | 我的核实 |
+|---|---|---|
+| 1 三份全过不了 check_reports（11 错） | **成立**（实测 10–11 错） |
+| 2 brief 不要求 `## 检查覆盖`，门要求 | **成立，且范围更大**：9 份 brief 全部 0 次 |
+| 3 brief 只写 STRUCTURE-VERDICT，门要 VERDICT | **成立**（实测） |
+| 4 报告缺 REVIEWER-MODEL/ISOLATION | **成立**（step-07-r2 三份全缺） |
+| 5 r2 无 `## 复验` | **成立**（grep = 0） |
+| 6 r2 九条八条是"已核实" | **成立**（同 §18.2） |
+| 7 §3.3 I1–I4 未定义却判 SOUND | **成立**，但归因需修正：brief 没把"命中判据→UNSOUND"写清 |
+| 8 跨章数量不一致却判 SOUND | **成立** |
+| 9 cascade 打 merged 的 step6 → step8 永久死锁 | **部分成立**：不改 start（有 6→5 映射），改的是终态门 |
+| 10 `cmd_start` 映射 6→5，`reopen_upstream_for_p0` 不映射 | **成立**，是本节的机制根因 |
+| 11 设计章没有设计审查者 | **成立，P0，v3→v4 结构性退化** |
+| 12 报告 `DOC:` 写文件名而非 doc_id | **成立**（`DOC: rewrite-notes/meta/outline/...-ch34.md`） |
+| 13 reader-b 五节结构不被门强制 | **成立**（brief 要求，`check_reports` 不查） |
+
+**净结论**：13 条中 12 条成立，第 9 条需修正机制表述。
+
+### 23.9 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 23.2 覆盖表 9 份 brief 全缺 | **= §22.3 的扩大版**（不只是代码 brief） |
+| 23.3 VERDICT 词表 | **= §20.5 的第三例** |
+| 23.5 r2 无复验 + 确认当发现 | **= §18.2 / §18.4-1** |
+| 23.6 cascade 打 merged | **= §15.2**，本节补了"实际挡的是终态门不是 start" |
+| 23.4 units 范围 | **新增**；解释了为什么 step4/7/8 的覆盖门比 step3 松 |
+| 23.7 设计章无设计审查者 | **新增，P0，结构性退化** |
+
+### 23.10 需要作者裁决
+
+1. **9 份 brief 是否统一补 `## 检查覆盖` 要求**？这是 23.2 的直接修法，影响所有文档步。
+2. **`VERDICT` 词表**：outline brief 补 `VERDICT: PASS|FAIL`，还是 `check_reports` 接受
+   `STRUCTURE-VERDICT` 作为等价物？
+3. **`plan_units` 是否对所有大纲/正文步生效**（现在只有 step1/2/3）？
+4. **`step>=7` 的代码冻结检查**：`code_file` 表为空时应 fail closed 还是提示？
+   （现在是 fail closed，但 D01 从未 freeze 成功，所以 step7/8 根本起不来）
+5. **是否恢复设计审查角色**（v3 的 D1/D2/REFUTE）？候选：
+   - A：step7 增加 `design-critic` 角色（对照 C 源判设计决策）；
+   - B：把 `design-review` 从 step5 提前到 step7（但它审的是 CE，不对口）；
+   - C：接受现状，设计正确性由 `code-correctness` 在 step5 兜底。
+6. **`reopen_upstream_for_p0` 遇到 `merged` 是否跳过**（与 §15.2 合并裁决）？
