@@ -55,6 +55,7 @@ OUTLINE_TEXT = """# fixture outline
 ## 本质
 
 一句本质。
+三架构: 无（fixture 没有机制章）。
 
 ## 构件声明
 
@@ -588,6 +589,13 @@ def main() -> int:
                     positions=E.split_positions(good_outline, "outline"),
                     entries={}, head="", dirty=[])
         c.ok("门 anchors-unique 放行好样本", E._gate_anchors_unique(vg) == 0)
+        bad_ta = samples.joinpath("bad-outline-three-arch.md").read_text(encoding="utf-8")
+        vta = E.View(doc=DOC, unit=_units()["outline-ch12"], text=bad_ta,
+                     lines=bad_ta.split("\n"),
+                     positions=E.split_positions(bad_ta, "outline"),
+                     entries={}, head="", dirty=[])
+        c.ok("门 three-arch-line 拒绝坏样本", E._gate_three_arch_line(vta) == 1)
+        c.ok("门 three-arch-line 放行好样本", E._gate_three_arch_line(vg) == 0)
         bad_scope = samples.joinpath("bad-scope-facts.md").read_text(encoding="utf-8")
         vsf = E.View(doc=DOC, unit=_units()["scope"], text=bad_scope,
                      lines=bad_scope.split("\n"),

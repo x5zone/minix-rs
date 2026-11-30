@@ -879,3 +879,395 @@
 - **规则同步**：`prompt/skill/workflow/SKILL.md` 增「新增/删除门必须同步声明表」；
   三端派生已重生成并通过 `generate-derived-skills --check` / `check-review-rules.sh`。
 - **追认状态不变**：仍为代裁 provisional；本执行记录不构成作者追认。
+
+---
+
+## CASE WF-ADR-B — 决策：闭环语义与参数（12 条，2026-12-01，代裁 provisional）
+
+- 裁决者：me-agent（冷启动，只读；按章程）
+- 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
+- 案卷：`tmp/workflow-wf/adjudication/case-B-loop-semantics.md`；报告：`tmp/workflow-wf/adjudication/me-B.md`（sha256 `06d97ec2eba1cd23…`）
+- 判例：`tmp/workflow-refactor/ME-DECISION-BACKLOG.md`（2026-11-30，P2/P3 backlog 落 finding 表）
+- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+
+| 条目 | 裁决 | 一句话 |
+|---|---|---|
+|---|---|---|
+| B1 | 采纳并修改 | 默认按位置继承；C 只对试点实测出现回归逃逸的单元类启用，A 驳回。 |
+| B2 | 采纳 | 同位置不做多数票；阻断级 OPEN 最严，非阻断级进 backlog。 |
+| B3 | 采纳并修改 | 采纳清扫预算；P2 逐条处置且「作者接受」须落 author defer 记录，P3 逐条列出而非只计数。 |
+| B4 | 采纳并修改 | 金标资质写入角色表、Phase 4 实现；样本取自真实事故并由作者随表审定。 |
+| B5 | 采纳 | 文档步修复不得触及 `os/`；代码缺陷 ESCALATE 作者，且不挡同轮其余项。 |
+| B6 | 采纳 | 删除 POLISH-ONLY/断言集合豁免；位置 blob 变了就过期重判。 |
+| B7 | 采纳并修改 | 按作者已裁：全部评审子代理与主对话同档，不只事实类；派发前记录并拒绝低于档位。 |
+| B8 | 采纳 | 不设数值上限 K；以起因、依据集变化/阻断减少、争议、高频位置、STALLED 终止。 |
+| B9 | 采纳并修改 | step2+3 不合并；step1+2 取 B 并配机械禁止词；若走路线 A 先修 cascade 方向。 |
+| B10 | 采纳 | P11 永不丢弃、P12 verdict 带依据集，两条都成立。 |
+| B11 | 采纳 | OPEN 最严；RESOLVED 须依据集变化；OK 带依据集；RETRACTED 只出自提出者，P0 撤回须作者确认。 |
+| B12 | 采纳 | 每个未决阻断项必须有去向；FIX 须有提交；反驳点结构化可核验；裁决至多一次。 |
+
+### B1 — 裁决：采纳并修改
+
+- 决策：采 B（按位置继承）为默认；A 驳回；C 只在试点记录到「依据集未变的位置发生回归逃逸」的单元类上启用，不预先按单元类猜测。每条 verdict 必须带依据集，表里规定每类位置的必填上游引用。
+- 依据条款（me.md 的节名或原句）：me.md「我允许代裁的范围」第 2 条「在既定设计边界内，等价实现方案的取舍」；「我重视事实链」—「拿不准就读源码，不猜」；「我要求方案真正竞争」—「等价方案之间必须比较，尤其要比较复杂度、长期维护成本和读者理解成本」；「真值与行为」的真值优先序。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：重跑 `python3 tools/workflow-ledger.py --db rewrite-notes/meta/db affected --doc 01-stage-kernel/01-boot-shim-bootstrap --step 1` → `affected_steps: [2..14]`，证实现行 cascade 是下游递归（`tools/workflow-ledger.py:cmd_affected` 的递归 CTE）；`tools/workflow-run.py:cmd_start` 的 `--reopen` 与 `cmd_invalidate` 都调用 `affected()` 置 stale。提案 §4.4 的「约 49 次派发 / 最坏约 90 轮」是估算，未重跑；提案 §7.5 自列 B 的两类残余（漏引依赖、跨节回归且该节依据集未变）已读。
+- 反方最强论据：B 把「这一处对不对」建立在角色是否诚实引用依赖上。一个判 OK 时漏引 fact F-3 的角色，在 F-3 改动后 verdict 不过期，错误会静默保留；跨节回归若落在依据集未变的位置，单元机械门未必覆盖，而 step14 只查衔接。A 更保守，符合作者「宁可死循环，不假通过」；C 是 A 的廉价版，风险更小。回应：A 的代价会制造「改下游比改上游便宜」的反向激励，直接违反真值优先序；B 的风险可用「表里必填引用 + 单元机械门 + 试点逐轮记录逃逸」压到可观测，C 只对实测逃逸的单元类追加；漏引依赖是已写明的残余，不是拒绝 B 的理由。
+- 回退动作：若试点出现「依据集未变的位置回归且 step14 未拦住」，把该单元类切到 C（修复后本单元全量重判）；若 C 仍漏，回退到 A 并接受轮次成本。作者可随时改判。
+- 对实现的约束（一句可执行的话）：默认按位置继承；每个 verdict 携带依据集；表里为每类位置规定必填上游引用；试点每轮记录回归逃逸，C 只对实测逃逸的单元类启用。
+
+### B2 — 裁决：采纳
+
+- 决策：采 (a) 不投票。阻断级 OPEN 最严，只能修复或由提出者引证据撤回；非阻断级进 backlog，不触发轮次；两条方向相反的非阻断级主张记为「待取舍」，交作者终审。驳回 (b) 多数票和 (c) 交作者在每次 ratify 时逐案判——(c) 会把每步退回成等人。
+- 依据条款（me.md 的节名或原句）：me.md「严重级与 HARD-REJECTIONS」—「P0/P1 不得降级为 P2/P3」「不确定时向上取」；派发输入包所引作者原话「P0/P1 不允许 author-deferred（宁可死循环，不假通过）」；「我不允许代裁的范围」未命中四类，属可判流程取舍。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读 `prompt/briefs/`：`beginner-me.md:19`「只有读不下去才计 HARD」、`editor.md:21`「只给结构完整但内容简略的稿子判 HARD」、`instructional.md:21-22`「只并列三种机制而不说共同语义，判『堆细节』，计入 HARD」、`navigator.md:19`（跳读地图与孤儿概念）、`reference.md` 与 `editor.md` 用 `READABLE|NOT-READABLE`、`beginner-me.md` 与 `g18.md` 用 `READY|NOT-READY`。六份 brief 的 HARD 阈值与词表确实不同；讨论记录 §20.1/§21.2 的 3:3 与「阈值不同是设计产物」只作线索，未采信其评价。
+- 反方最强论据：不投票等于给低阈值角色一票否决权；六个 brief 的阈值不同是设计产物，3 个 FAIL 可能只是三个更敏感的标准，不是三个真实缺陷，这会制造假阻断并拖死单元。多数票能聚合读者标准，减少无休止循环。回应：多数票会让 3 个 READABLE 把 3 个阻断级 FAIL 投掉，这正是「假通过」；假阻断的正确修法是改 brief/表，不是用投票压制。非阻断级已经不触发轮次，方向相反的取舍交作者，少数派不被压制。
+- 回退动作：若同一位置反复出现「3 个角色 OPEN、3 个 OK」且作者认为判定过严，改 brief 的 HARD 阈值或把该角色降为只报 P2；不改变「阻断级 OPEN 最严」。
+- 对实现的约束（一句可执行的话）：同位置不做多数票；阻断级 OPEN 只允许修或提出者引证据撤回；非阻断级分歧进 backlog；方向相反的非阻断级主张列为「待取舍」交作者终审。
+
+### B3 — 裁决：采纳并修改
+
+- 决策：采纳 D5 的清扫预算与 backlog 落 finding 表；修改两点：① P2 在终审包必须逐条列出并由作者逐条处置，「作者接受」必须落成作者亲签的 defer 记录（`defer_until`/`defer_consequence`），不能只是终审包里的口头接受；② P3 必须逐条列出（沿用 `ME-DECISION-BACKLOG` 第 5 点），不能只给计数。P2 仍阻断出版；「作者接受」只能落 author defer 记录，是否在终审放行按 11-30 裁决执行，本裁决不放宽；P2 不阻断冻结；P3 不阻断任何门。
+- 依据条款（me.md 的节名或原句）：me.md「严重级与 HARD-REJECTIONS」P2/P3 定义；「我允许代裁的范围」第 4 条「有充分证据支持的错误分类、风险定性和局部修复建议」；「我不允许代裁的范围」第 2 类（本条不批准任何具体 P2/P3 的 defer，只约束清扫与可见性）；先例 `tmp/workflow-refactor/ME-DECISION-BACKLOG.md`（2026-11-30：backlog 落 finding 表；P2 必须 `closed`；P3 打印清单）。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读 `tools/workflow-run.py:author_read_blockers`（P2 非 closed 即 errs，P3 跳过）与 `cmd_author_read` 的 `p3_rows`（逐条列出 P3）；`backlog_integrity_errors` 已要求 `backlog_id` 非空且唯一。工作区 `finding.csv` 当前 P2 open=1、P3 open=29（未提交账本），说明 backlog 可见性是现实问题；历史账本数字未重跑。
+- 反方最强论据：P2 是发布债，按 11-30 裁决它阻断 author-read；提案让作者在终审包里逐条「接受」，等于把 P2 的阻断门变成作者可批量豁免的清单；清扫预算又限制单元内重开轮，真实的 P2 会被拖到 stage 末，最后被「接受」——这是 author-deferred 的旧口子换名。回应：作者 11-30 裁决允许作者亲签 defer 到出版前；我的修改要求「接受」必须落 signed defer，因此没有新增任何不经作者签字的延期。P2 仍阻断出版，P3 逐条可见；清扫预算限制的是「为措辞无限开轮」，不是限制修复。
+- 回退动作：若试点出现「P2 在终审包被批量接受」，收紧为「P2 必须全部 closed 才允许 author-read」（回到 11-30 裁决的严格形态）；若 P3 清单过长，可按作者指令分组列出，但不能只给计数。
+- 对实现的约束（一句可执行的话）：P2/P3 进 finding 表 backlog；每单元至多一次 `--cause sweep`；P2 逐条列出且作者接受必须落 author defer 记录；P3 逐条列出，不只计数。
+
+### B4 — 裁决：采纳并修改
+
+- 决策：采纳金标资质为角色表规则，实现时点定在 Phase 4（不现在做、也不取消）；Phase 4 每个角色类首次上岗前必须审一份埋了已知缺陷的样本，检不出不得上岗；样本来自 §1.7/§1.8 的真实事故，不接受实现者自写自测；这不对任何 P0/P1 构成延期。
+- 依据条款（me.md 的节名或原句）：me.md「我要求方案真正竞争」；「流程与质量原则」—「AI 生成的代码越多，不代表进展越大」；「教学与文档审美」—要的是能让人学懂的教材；「我允许代裁的范围」第 2 条等价方案取舍。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读提案 §4.8「金标资质（建议，Phase 4）」与 §4.11「坏样本从哪里来」；现行 109 个评审 session 的模型实测（见 B7）说明「评审灵敏度未知」是现实风险；`prompt/briefs/` 各角色 HARD 判据不同（见 B2 证据）说明灵敏度差异是结构性的。
+- 反方最强论据：金标资质是评审者自己出题考自己；样本由实现者/主对话选，埋的缺陷是已知的，评审者可以靠模式匹配通过，不能证明真实灵敏度；Phase 4 把它推后，等于在最重要的重写期使用未验证的评审者；若样本太难导致全员不合格，反而卡死流程。回应：它测的是「能否检出已知缺陷」，不是「一般灵敏度」，但这是唯一直接可测的底线；样本来自真实事故且随表由作者审定，门槛松紧由作者定；Phase 4 前试点用现有角色，Phase 4 后按角色类补齐，不阻塞重写。
+- 回退动作：若 Phase 4 发现金标样本无法区分角色（全过或全不过），该角色类退回「模型档位 + 多轮循环」的现有保障，并记录「金标不可用」；作者可提前到 Phase 1 或取消。
+- 对实现的约束（一句可执行的话）：金标资质写入角色表；Phase 4 每类角色首派前必须通过一份来自真实事故的埋缺陷样本；失败则该角色不得上岗并升级作者；样本集随表由作者审定。
+
+### B5 — 裁决：采纳
+
+- 决策：采纳。非代码步（1–4、7–14；含 scope/fact 与正文）的修复 diff 不得触及 `os/`；发现代码缺陷登记 P0-code-bug 并 ESCALATE 作者，由作者决定是否解冻；ESCALATE 项不阻塞同轮其余项的修复与复审。
+- 依据条款（me.md 的节名或原句）：me.md「流程与质量原则」—「代码冻结期间不修改 `os/`。不能借着评审或文档修订绕过冻结约束」；AGENTS.md「代码冻结：第 6 步后写 Ch3–Ch6 不得改代码」与「重构期间不顺手改 `os/`」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读 `tools/workflow-run.py:cmd_invalidate`（`--code-path` 走 `affected()`，代码路径变化会把引用它的步骤置 stale）、`author_read_blockers` 的产物漂移检查、AGENTS.md 与 prompt/me.md 原文。
+- 反方最强论据：第 4 步（Ch1–Ch2）发生在代码冻结之前，此时改 `os/` 可能只是修正代码与文档的一致，不是「绕过冻结」；一律禁触会迫使作者在文档步处理本可顺手修的代码缺陷，降低效率。回应：AGENTS.md 的硬约束是「重构期间不顺手改 `os/`」，比「第 6 步后」更宽；代码是第 5 步的产物，文档步改代码会让代码单元的依据集与冻结状态失真；代码缺陷走 ESCALATE 不挡其余项，效率损失被限制在单条。
+- 回退动作：若作者在某一篇明确要求「文档步允许改代码」，由作者解冻该文件并在账本记 `invalidate --code-path`；否则维持。
+- 对实现的约束（一句可执行的话）：文档步的修复 diff 不得触及 `os/`；代码缺陷登记 P0-code-bug 并 ESCALATE 作者；ESCALATE 项不阻塞同轮其余项的修复与复审。
+
+### B6 — 裁决：采纳
+
+- 决策：驳回「纯润色、断言集合不变则不失效」豁免，删除 POLISH-ONLY；位置内容 blob 变了就过期重判。
+- 依据条款（me.md 的节名或原句）：me.md「代码审美」—「最好的代码是没写的代码。能删掉的代码、状态、类型、间接层和配置项，优先考虑删掉」；「我要求方案真正竞争」；「不自行新增 defer、TODO」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：重跑 `python3 tools/assertion-set.py --self-test` → `SELF-TEST OK`；读 `tools/assertion-set.py:canonical_lines`：它跳过所有标题行（`HEADING_RE`）与 fenced code（`FENCE_RE`），只抽「锚点 + 带单位数字 + 结论词」，其余散文行不参与比较——所以改标题、改代码块、改任何不含这三类 token 的整段散文都判「纯润色」。`tools/workflow-run.py:cmd_invalidate` 仅在 `cur_asha == row["assertion_set_sha"]` 时放行；空断言集已被 `cmd_invalidate` 的空集分支拦住，但非空集合仍可被上述改写绕过。
+- 反方最强论据：删除豁免后，任何错别字/措辞改动都会让该位置的 verdict 过期，重判一个位置虽小，但文档步有大量位置，累计成本可能高于收益；断言集合检查的初衷是避免这种浪费。回应：在新模型里只有「位置自己的 blob 变了」才过期，且只重判该位置，不是整篇/整单元；断言集合的粒度与「位置」不一致，且它漏掉标题和代码块，正是实质改动最常发生的地方；「每个豁免都是一个口子」——保留它就要为每个漏检写例外，概念成本更高。
+- 回退动作：若试点中「纯措辞修改导致大量位置重判且轮次成本明显高于收益」，重新评估是否按「位置 blob 的 diff 语义」引入更精确的判据；但不恢复「断言集合不变」这条豁免。
+- 对实现的约束（一句可执行的话）：删除 POLISH-ONLY/断言集合豁免；位置的依据集 blob 变化即过期重判。
+
+### B7 — 裁决：采纳并修改
+
+- 决策：采纳作者已裁的「评审子代理模型档位与主对话同档」为规则，适用于全部评审角色（不只事实类）；事实类不低于主对话档位；不设角色专属的低档位。每次派发记录全部 `(provider, model)`，`plan` 在派发前拒绝低于主对话档位的派发；审计用 zcode `model_usage.model_id` 与 opencode `session_v2.model`。配置位置在 harness 的 agent/模型选择（本仓库不可改），规则层只负责记录与拒绝。
+- 依据条款（me.md 的节名或原句）：派发输入包「已裁决事项（4）评审子代理模型档位『与主对话同档』」；me.md「我重视事实链」—「拿不准就读源码，不猜」；「AI 的分析、摘要、历史结论都只是待核实的信息，不是事实本身」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：重跑只读 sqlite 查询（`file:<path>?mode=ro`）覆盖账本里 109 条带 `session=` 的 dispatch-result：zcode 命中 52（`deepseek-v4.1-flash` 48 + `deepseek/deepseek-v4.1-flash` 4；角色分布 43 大纲三角色 + 6 正文六角色 + 2 me-agent + 1 scope-auditor），opencode 命中 57（全部 `hy4-flash-free`，provider `opencode-go`）。与提案 §1.3 的 52/57 与「109 条全部 flash」一致。主对话当前模型按环境声明为 `new-provider-3/deepseek/deepseek-v4.1-flash`。
+- 反方最强论据：要求全部评审角色与主对话同档会把派发成本推到与主对话相同，且主对话可能用强模型写作、评审只需「读」，不必同档；作者的话可能只针对事实类角色，其余六视角保持现状更省；同档还会让评审者与主对话共享同一模型盲点。回应：作者原话是「评审子代理模型档位与主对话同档」，没有限定事实类；实测 109 条全是 flash，事实核对由最便宜一档做是现实风险；同模型盲点由多角色、金标资质与作者终审兜底；若成本不可接受，正确做法是作者下调主对话档位或显式给某角色豁免，不能由实现者暗降。
+- 回退动作：若作者认为「六视角可以低于主对话」，由作者给出角色清单与档位并落规则；否则维持「全部评审角色同档」。
+- 对实现的约束（一句可执行的话）：每次派发记录 `(provider, model)`；低于主对话档位在 `plan` 派发前拒绝；审计走 zcode `model_usage.model_id` / opencode `session_v2.model`；配置由 harness 承担，规则层只记录与拒绝。
+
+### B8 — 裁决：采纳
+
+- 决策：不设数值上限 K。终止靠：① 每轮开轮必须有七种起因之一；② 相邻两轮必须改变依据集或减少未决阻断，否则开不了下一轮；③ 同一角色在同一位置对同一条 finding 连续 3 个不同内容判 OPEN 且其间无 RESOLVED → 争议，交作者；④ 同一（角色，位置）累计第 4 条不同的阻断级 finding → 高频位置，进终审包；⑤ 悬置（有未决阻断却不开轮也不升级）标 `STALLED`，下游不开。AGENTS.md 的「其余步骤有限轮次」按「由停止判据限定」执行，不引入数值 K。
+- 依据条款（me.md 的节名或原句）：me.md「严重级与 HARD-REJECTIONS」—P0/P1 不允许 author-deferred，「宁可死循环，不假通过」；「流程与质量原则」—不自行新增 defer；判例 `DECISIONS.md` D-131「不采 ds 提的 5 轮硬上限（与 AGENTS.md 第 5–6 步不设数值上限冲突）」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：读 `tools/workflow-run.py:cmd_start`：`round_no = safe_int(cur.get("round") if cur else 0) + 1`，无上限判断；重跑 `grep -n "round_no\|round.*上限\|MAX_ROUND\|max_round" tools/workflow-run.py` → 仅 `cmd_start` 的 `round_no` 三处，无上限常量；重跑 `grep -rn "轮次上限\|MAX_ROUND\|max_round" prompt/review-rules prompt/skill process.md` → 无命中；`prompt/review-rules/process.md`「第 5–6 步不设数值上限...其余步骤有限轮次」但未给 K。提案 §4.3 的起因/终止规则已读。
+- 反方最强论据：没有数值上限，一条不断换措辞的新 finding 可以让修复轮无限继续；争议规则要求「同一条 finding」3 次，换措辞即可绕过；高频位置要第 4 条才标，且只「看见」不「停止」。数值 K 能强制交作者，避免无限烧钱。回应：数值 K 会在真实缺陷未修完时强制停或强制作者介入，违反「宁可死循环，不假通过」；真正的终止不是「轮数到顶」，而是「下一轮没有新依据/没有减少阻断」；争议按 finding 身份而非措辞（提案 §4.1 的 finding 身份 = 位置 + 主张，不含角色和措辞），高频位置与 STALLED 让病态循环可见；若作者要 K，必须作者亲定，不由实现者设。
+- 回退动作：若出现「每轮都有新依据但总轮数失控」的实测，作者可加软上限（到 K 轮强制进终审包，不判通过）；在作者裁决前不设 K。
+- 对实现的约束（一句可执行的话）：不设数值上限；每轮必须有起因且必须改变依据集或减少未决阻断；争议（同一 finding 3 次 OPEN 无 RESOLVED）与高频位置（第 4 条不同阻断级 finding）进终审包；悬置标 `STALLED`；同步修改 AGENTS.md 对「有限轮次」的措辞。
+
+### B9 — 裁决：采纳并修改
+
+- 决策：step2+3 不合并；step1+2 取 B（scope 去事实化），`scope-check.py` 对生产/所有权/时序断言机械 FAIL，现有 D01 scope 中的生产者/所有权/时序断言迁入 fact；在路线 B 下「先修 cascade 还是先合并」不成立；若最终走路线 A，先修 cascade 方向，再考虑合并。
+- 依据条款（me.md 的节名或原句）：me.md「真值与行为」真值优先序；「教学与文档审美」—「概念密度要控制」；「我允许代裁的范围」第 2、3 条（等价实现取舍、局部可逆处置）；「我要求方案真正竞争」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：重跑 `cat rewrite-notes/meta/db/step_dep.csv` → 边 `1→2,1→3,2→3,2→4,2→5`；读 `tools/scope-check.py`：只查五字段、rerank、占位、`覆盖: ML-N`，无生产者/所有权/时序断言禁令；读 `rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md`（51 行）：ML-1/ML-2 含「由 `pre_init` 写」「唯一来源」「第二次复制」等断言；同篇 fact 79 行对同一批断言有复述。讨论记录 §11/§16 的数字为线索，未全量重跑；D01 scope/fact 与 step_dep 已实测。
+- 反方最强论据：合并 step1+2（C/D）能减少一次派发、把「写两遍只审一遍」变成「写一遍审一遍」；scope 去事实化后 step1 很薄，跨篇边界检测可能被削弱；step2+3 合并能减少两名角色各审一半的协调成本。回应：step2 与 step3 的依赖是单向的（fact 不依赖大纲），合并会让 fact-auditor 跟着大纲的 30 轮重跑，且 finding 位置类型不同会让 cascade 归因失准；step1+2 的真问题是 scope 写了事实却无人审，B 用最小改动消除重复写作，C/D 会把失效粒度变粗、并挤压边界审查；跨篇边界检测可在 scope 的对象清单里保留。
+- 回退动作：若 B 实施后 D01 scope 去事实化导致跨篇边界问题漏检，把跨篇边界检查移入 fact 或新增一个轻量角色；若作者选 C/D，必须先做 B，否则风险不降反升。
+- 对实现的约束（一句可执行的话）：step2+3 不合并；step1+2 取 B，`scope-check.py` 对生产/所有权/时序断言机械 FAIL；现有 D01 scope 中的生产者/所有权/时序断言迁入 fact；若走路线 A，先修 cascade 方向。
+
+### B10 — 裁决：采纳
+
+- 决策：采纳 P11 与 P12。P11：一份报告只要出自真实子代理会话，它报的 finding 全部入账；回执无效（没读到、读了禁读集、模型低于档位）只使它的 OK/RESOLVED 不计入覆盖，finding 保留为 OPEN。P12：每条 verdict 必须记录依据集（位置本身 + 它引用的上游条目），依据集不变则 verdict 不过期，依据集变了只重判引用它的位置。
+- 依据条款（me.md 的节名或原句）：me.md「AI 的分析、摘要、历史结论都只是待核实的信息，不是事实本身」；「我重视事实链」；「流程与质量原则」—「AI 生成的代码越多，不代表进展越大」；「我不允许代裁的范围」第 4 类（事实问题取证后仍无答案才 ESCALATE——本条已取证）。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：重跑 `python3 -`（importlib 加载 `tools/workflow-run.py`，只调用纯函数）对 D01 step 5–14 的 73 份 `reports/*.md` 调 `report_finding_errors`：`selected files: 73; rejected: 73; accepted: 0`，拒绝原因全部是「发现行缺分级 `[P0]`–`[P3]`」（201 行）。这复现提案 §1.7 的 73/73。`report_finding_errors` 只检查 `## 发现` 的锚点与分级，不检查报告质量，所以「被拒 = 格式不合」而不是「没有工作」。P12 的机制在提案 §4.3/§4.4，未重跑（设计条目）。
+- 反方最强论据：P11 会把回执无效的报告里的错误/低质量 finding 全部变成 OPEN，增加噪声与假阻断；更尖锐地说，它奖励「不读材料」的评审者——他们报的 finding 会阻断，而他们的 OK 不算，等于「不读」比「读」更有影响力。P12 依赖角色诚实引用依赖，漏引的依赖不会使 verdict 过期，反而给「OK」一个看似严谨的外壳。回应：报告是「主张」，不是「通过」；把主张收下、把通过扣掉，是唯一不丢真工作的做法；73/73 证明现行管道把真工作全丢了，代价远大于噪声。P11 不是无条件的：按 B12，阻断级 finding 必须写明依据的上游条目，没有依据的不登记。P12 的漏引风险由表里的必填引用、单元机械门与 step14 衔接兜底，且它是 B1 按位置继承的前提；不引入 P12 就只能回到 A 的全量重审。
+- 回退动作：若 P11 导致账本被低质量 finding 淹没，增加「出处 session 必须真实」的机械校验与「同位置同主张去重」，但不丢弃 finding；若 P12 的漏引在试点反复出现，对相关单元类改用 C（修复后全量重判）。
+- 对实现的约束（一句可执行的话）：报告来自真实子代理会话即入账；回执无效标 void，finding 全部保留为 OPEN；每条 verdict 必带依据集。
+
+### B11 — 裁决：采纳
+
+- 决策：采纳四条 verdict 规则：OPEN 最严（同一角色、位置、依据集 blob 上登记过 OPEN 即 OPEN，先 OK 后 OPEN 也翻不了案）；RESOLVED 只在依据集变化之后才算（只改上游、位置未动但写明的上游条目变了也算；与依据无关的改动不算）；OK 带依据集（依据集不变则有效，变了则过期）；RETRACTED 只出自提出者且须引证据，P0 的撤回须作者确认。
+- 依据条款（me.md 的节名或原句）：me.md「严重级与 HARD-REJECTIONS」—「P0/P1 不得降级为 P2/P3」「不确定时向上取」；「判错容错」；「我重视事实链」—「不接受'通常如此''应该没问题'作为证据」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读 `tools/workflow-run.py:register_report_findings`：同一 `finding_id` 再次出现时，如果旧行不是 open，就重开并写 `RE-RAISED@<sha>`，P0 还调 `reopen_upstream_for_p0`；`step_recheck_errors` 要求 finding 关闭后有一次晚于关闭、绑定当前产物 sha 的该角色派发，并解析 `## 复验` 的 CONFIRMED + 证据。现行实现是「重报才重开 + 关闭后重读」，提案的「OPEN 最严 + RESOLVED 须依据集变化」把「同一份内容上反复开关」变成单调状态。
+- 反方最强论据：OPEN 最严会让一个固执角色永久阻断；RESOLVED 须依据集变化可能让「修在别处、位置未动」的修复无法关闭；RETRACTED 只出自提出者会让提出者缺席时无人能关。回应：固执角色的正确出口是「引证据撤回」或「作者了结争议/改级」，不是让另一个角色投票关闭；「修在别处」如果没触及该位置的依据集，就没有改变该 finding 所依据的内容，不能算修复；提出者缺席时流程停在该位置（STALLED），不会假通过——这正是「宁可死循环，不假通过」。P0 撤回须作者确认，是因为错撤的后果由读者承担。
+- 回退动作：若同一位置出现「提出者长期缺席且作者无法及时了结」，作者可 `resolve` 或改级；不恢复 me/主对话代确认。
+- 对实现的约束（一句可执行的话）：OPEN 在依据集上登记即最严；RESOLVED 必须引用依据集变化；OK 必带依据集；RETRACTED 只出自提出者且引证据；P0 撤回须作者确认。
+
+### B12 — 裁决：采纳
+
+- 决策：采纳。每个未决阻断 finding 必须有去向（FIX / ADJUDICATE / ESCALATE）；标 FIX 的必须有触及该位置或它写明的上游条目的提交；ADJUDICATE 的反驳点必须是 `{主张编号, 证据类型, 证据值}`，证据类型仅 C 锚点/契约条款/可重跑命令，工具先核验；裁决轮模型档位不低于原派发；每个 finding 在依据集不变时至多裁决一次；ESCALATE 项不挡同轮其余项的修复与复审。
+- 依据条款（me.md 的节名或原句）：me.md「流程与质量原则」—「不自行新增 defer、TODO」；「顺序迭代」；`step_recheck_errors` docstring 引用的作者原话「多个角色都提出问题时一并全部修复」；讨论记录 §18.1 作者判断「没有一轮把该轮的发现全修完，再进入该 step 的下一次循环」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：未重跑，仅读 `tools/workflow-run.py:step_recheck_errors` docstring 原文引用了作者的循环语义与「一并全部修复」；现行实现要求「全部角色的问题一并修完才允许一次复验」，但「修复决策」没有落点：`register_report_findings` 只登记 finding，`cmd_complete` 的出口核对账本事件，不核对「这一轮的发现修了哪些」。提案 §4.3 的 FIX/ADJUDICATE/ESCALATE 是补上这个落点。
+- 反方最强论据：FIX 的「有提交」只能证明「有改动」，证明不了「改对了」；结构化反驳点仍可由主对话选择有利的证据值；「至多裁决一次」会把真实分歧压成作者负担。回应：「有提交」+ 提出者 RESOLVED 引用修复后原文/新增行 + `progress` 的每轮 diff 三者合起来，把「零 diff 关闭」和「模板句关闭」堵住；反驳点先由工具核验（锚点可解析、命令可重跑），主对话只能选真实证据；至多一次后仍不成立就交作者，不是假通过。
+- 回退动作：若「FIX 必须有提交」被证明无法覆盖「删除式修复」或「上游修复」，按提案 §4.3 的删除式/上游 diff 规则扩展判据，不放弃「有提交」；若裁决轮档位/一次限制造成卡死，作者可改规则。
+- 对实现的约束（一句可执行的话）：每个未决阻断 finding 必须有 FIX/ADJUDICATE/ESCALATE 去向；FIX 必须有触及该位置或写明上游条目的提交；反驳点必须结构化且工具先核验；裁决轮档位不低于原派发；同一 finding 依据集不变时至多裁决一次。
+
+### 我重跑过的命令（报告原文）
+
+1. `python3 - <<'EOF'`（importlib 加载 `tools/workflow-run.py`，只调纯函数 `report_finding_errors`，遍历 D01 `step-05`…`step-14` 的 `reports/*.md`）
+   - 关键输出：`selected files: 73`；`rejected: 73 accepted: 0`；原因 `发现行缺分级 [P0]–[P3]` 共 201 行。
+2. `python3 - <<'EOF'`（只读 sqlite：`file:~/.zcode/cli/db/db.sqlite?mode=ro` 与 `file:~/.local/share/opencode/opencode.db?mode=ro`；对账本 109 条带 `session=` 的 dispatch-result 回查）
+   - 关键输出：zcode hit 52（48 `deepseek-v4.1-flash` + 4 `deepseek/deepseek-v4.1-flash`）；opencode hit 57（全部 `hy4-flash-free`，provider `opencode-go`）；合计 109。
+3. `python3 tools/workflow-ledger.py --db rewrite-notes/meta/db affected --doc 01-stage-kernel/01-boot-shim-bootstrap --step 1`
+   - 关键输出：`affected_steps: [2,3,4,5,6,7,8,9,10,11,12,13,14]`。
+4. `python3 tools/assertion-set.py --self-test`
+   - 关键输出：`SELF-TEST OK assertion-set`（rc=0）。
+5. `grep -n "round_no\|round.*上限\|MAX_ROUND\|max_round" tools/workflow-run.py`
+   - 关键输出：仅 `cmd_start` 的 `round_no` 三处（L2143/L2155/L2201），无上限常量或判据。
+   - 另跑：`grep -rn "轮次上限\|MAX_ROUND\|max_round" prompt/review-rules prompt/skill process.md` → 无命中。
+6. `cat rewrite-notes/meta/db/step_dep.csv`
+   - 关键输出：边 `1→2,1→3,2→3,2→4,2→5,3→4,4→5,5→6,6→7,6→8,6→9,6→10,6→11,6→12,7→8,8→13,9→10,10→13,11→12,12→13,13→14`。
+7. `grep -n "HARD\|判据\|FAIL\|读不下去\|跳读\|简略" prompt/briefs/{beginner-me,g18,editor,navigator,reference,instructional}.md`
+   - 关键输出：六份 brief 的 verdict 词与 HARD 判据确实不同（见 B2 证据）。
+
+
+---
+
+## CASE WF-ADR-C1 — 决策：内容标准与机械门（8 条，2026-12-01，代裁 provisional）
+
+- 裁决者：me-agent（冷启动，只读；按章程）
+- 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
+- 案卷：`tmp/workflow-wf/adjudication/case-C1-standards-and-gates.md`；报告：`tmp/workflow-wf/adjudication/me-C1.md`（sha256 `bbe6613fe1e591cc…`）
+- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+
+| 条目 | 裁决 | 一句话 |
+|---|---|---|
+|---|---|---|
+| C1.1 | 采纳并修改 | HARD 从「不可冻结」改为「不合格」，收成 H1–H3 封闭清单；并拒收「SOUND + 最强风险命中 H1–H3」的自相矛盾报告。 |
+| C1.2 | 采纳 | 不降级；维持 MUST，补「三架构」必答行 + 报告自相矛盾门，抓 Ch5/Ch6 那种「看见了仍判 SOUND」。 |
+| C1.3 | 采纳并修改 | MUST 只从 L0 与既有 L1 MUST 派生，按步列出；已有 cmd 门直接引用，无机械判据的标自觉项，不得新增表外 MUST。 |
+| C1.4 | 采纳并修改 | 用正文可解析符号集合复算「在/不在 Ch7」，缺一即 step13 FAIL；§7.5 删掉「不保证穷举」，正文按复算结果补全。 |
+| C1.5 | 采纳 | 围栏按 `$ ` 拆条；本地可跑子集真跑，其余按封闭类别标「未执行」，任何一条无状态即 FAIL。 |
+| C1.6 | 采纳 | 禁止手写 `path:NNNN`；唯一合法行号是工具派生后缀，由 doc-style-lint error 级拦截。 |
+| C1.7 | 采纳 | 维持只查衔接；接缝行两侧坐标必须解析到真实标题，否则拒收（复用 summary-anchor-check 的标题集合）。 |
+| C1.8 | 采纳并修改 | 六条门全部成立，均标形式判据并配坏样本；(c) 用唯一率下限而非绝对不重复，(f) 只拦「同测试 + 同断言关键词」的跨机制复用。 |
+
+### C1.1 — 裁决：采纳并修改
+
+- 决策：采纳折中三类，但把 HARD 的定义从「使大纲不可冻结」改为「使大纲不合格（不能作为正文撰写合同）」，并写成封闭清单：H1 缺核心判据（核心概念没有可检查问法、具体例子、失败形态或边界；依赖倒置使某节使用未讲概念也算）；H2 锚点不成立（锚点不支持该节「学会什么」，机械代理是锚点唯一率低于表内下限）；H3 违反 MUST（L0 与该步 L1 包已写 MUST，含三架构「实现各异、语义同一」、五字段、构件声明、三报告 3/3）。「写正文时能补」只对 H1–H3 之外的润色和可选例子成立；判 SOUND 的报告若把「最强结构风险」写成 H1–H3 中的任一类，按自相矛盾拒收。
+- 依据条款（me.md 的节名或原句）：「教学与文档审美」的「概念第一次出现的地方，负责让读者认识它」「文档应当自包含」「每引入一个新概念，都要考虑读者需要记住什么」；「我允许代裁的范围」第 1、2、4 条；作者已定的「教学叙事/顺序/范围/结构可代裁，不构成不能拍板」；D-001 只冻结四章教学架构，不冻结大纲的验收标准。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/briefs/instructional-outline.md:25` 明写「HARD 是使大纲不可冻结的结构缺陷」。step-09 `instructional-outline.md` 发现「I1–I4 未在本章定位」，却写「这是检查过的最强结构风险；因前置概念确在 Ch2 建立、回指可在撰写时补入，不使大纲不可冻结，故仍判 SOUND」；step-11 `instructional-outline.md` 发现「四条不变量是悬空概念」，写「这是本轮检查过的最强结构风险，仍判 SOUND（非 HARD）……缺的只是回指而非定义」；step-09 `editor-outline.md` 发现「五个节共用同一代码锚点，锚点退化为装饰」，仍判 SOUND；step-09 `reader-b.md` 写「没有任何一节『使用』一个尚未给出……故不计 HARD」。重跑 `python3 tools/outline-contract-check.py rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch5.md` → `PASS` rc=0（该大纲 6 节、2 个不同锚点、0 个测试锚点）；ch6 同样 `PASS` rc=0。三份 brief 的 HARD 定义不一致：reader-b 已有「依赖出现在使用之后计 HARD」的具体判据，instructional/editor 仍是「不可冻结」。
+- 反方最强论据：旧定义有真实用途——大纲是计划，不是第二稿；把「缺核心判据/锚点不唯一」一律判 HARD，会把可在正文阶段自然补足的细节变成阻断项，诱发无限循环，违反作者反对低价值空转的原则。三分类仍可能被评审者扩大解释。
+- 回退动作：若作者认为过严，回退到「不可冻结」并把 H1–H3 降为 SHOULD；只改三份 brief 与报告解析器，不动正文与代码；已判 SOUND 的旧报告不追溯。
+- 对实现的约束（一句可执行的话）：三份大纲 brief 用同一 H1–H3 封闭清单替换「不可冻结」，并要求报告把「最强结构风险」标成 `H0|H1|H2|H3`，解析器拒收 `SOUND` 与 `H1/H2/H3` 的组合。
+
+### C1.2 — 裁决：采纳
+
+- 决策：驳回「降为 SHOULD」。作者已把「三架构对照必须点明实现各异、语义同一」写进 L0 与 AGENTS.md，本卷无权降级。补两层门：(1) 在 MUST 表里为 step3/7/8/9/11 的 instructional 角色加必答行 `三架构: <ChN.M + 一句结论>` 或 `三架构: 无（理由）`，报告必须给出坐标，不能只写「已检查」；(2) 报告一致性：任何角色把 L0 第 2 条引为违反原则时，不得同时判 `SOUND/PASS`；这与 C1.1 的 H3 是同一道门。关键词检查只作辅助（可被粘贴绕过），不作唯一门。
+- 依据条款（me.md 的节名或原句）：输入包已定「三架构对照必须点明实现各异、语义同一」写在 L0 与 AGENTS.md；me.md「我允许代裁的范围」第 1 条；「教学与文档审美」的「三架构对照必须点明实现各异、语义同一」已由作者写入 L0，属于既有契约而非新设计。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/review-rules/must-items.tsv` 没有 scope 为 step3/7/9/11 的任何 report 行；`tools/workflow-run.py:1434-1457` 的 `must_report_checks` 只消费该表里的 report 行，因此大纲步的 three-arch MUST 实际零门。step-11 `instructional-outline.md` 发现 §6.1「两种裸串口写法」未点明「实现各异、语义同一」，并明写「违反的原则是三架构对照必须点明……」，却仍判 `STRUCTURE-VERDICT: SOUND`。step-09 `instructional-outline.md` 发现「未出现三架构『实现各异、语义同一』的落点」，同样判 SOUND。重跑 `grep -nE "三架构|实现各异|语义同一" rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch6.md` → 无输出；该大纲仍通过 outline-contract-check（`PASS` rc=0）。
+- 反方最强论据：新增一个自报行是形式主义，评审者可以粘贴关键词；真正判三架构是否讲清仍是语义判断，MUST 保留加弱门会制造「已经检查过」的假象。更彻底的做法是降为 SHOULD，承认它不可机械验收。
+- 回退动作：若作者认为报告行不可靠，改为纯 artifact 关键词检查并在表里标「只查形式」；若作者愿意降级，则改 L0/AGENTS.md 并同步 must-items（本卷无权改，只能回退到作者裁决）。
+- 对实现的约束（一句可执行的话）：MUST 表为大纲/正文步的 instructional 角色加 `三架构:` 必答行；任何把 L0 第 2 条引为违反原则的报告不得判 SOUND/PASS。
+
+### C1.3 — 裁决：采纳并修改
+
+- 决策：采纳「以 L0 五条与既有 L1 MUST 为源逐步补」，但加三条约束：(1) MUST 只来自 L0 五条与 L1 包里已写成 MUST/必须的条目，实现者不得自创表外 MUST；(2) 每条 MUST 必须有 check 且配一个坏样本，配不出的标「自觉项」，不得计作机械 MUST；(3) 已有 cmd 门（scope-check、anchor-zero、outline-contract、check_reports）直接引用，不重复造门。按步的 MUST 清单：step2：F-01 每条事实可解析 C 锚点（L0 第 4 条；anchor-zero + anchor-resolve + C1.8(a)）、F-02 scope 主线对象名在 fact 有对应条目（C1.8(b)）、F-03 每条事实一行 verdict（report；正确性为自觉项）；step7：O7-01 五字段+本质+构件声明（D-OUTLINE）、O7-02 三报告 3/3 且绑当前 sha（report）、O7-03 三架构必答行（C1.2）、O7-04 Ch3 失败对照位置（构件声明门）、O7-05 设计备选与否决理由（form，质量自觉）；step8：B8-01 节级 verdict 行与大纲节点 1:1（C1.8(e)）、B8-02 六报告 6/6 且绑切片 sha（report）、B8-03 章节锚点可解析（L0 第 4 条；当前 step8 只有 WARN 级 anchor-zero，需升为阻断）、B8-04 三架构（C1.2）、B8-05 不改 Ch1/Ch2（切片 diff），正确性为自觉项；step9：O9-01 五字段+本质+构件声明、O9-02 三报告 3/3、O9-03 测试锚点（C1.8(d)）、O9-04 三架构（C1.2）、O9-05 与 Ch3/Ch4 边界（自觉）；step11：O11-01 五字段+本质+构件声明、O11-02 三报告 3/3、O11-03 命令/环境/预期可复现且无「自行验证」（form）、O11-04 三架构（C1.2）、O11-05 与 Ch5/Ch7 边界（自觉）。
+- 依据条款（me.md 的节名或原句）：「我允许代裁的范围」第 1、2、4 条；「判决方式」的「至少比较两个候选方案」与「没有足够证据先取证」；`process.md` 的「本文件未标 MUST 的条目为 SHOULD」；提案 P9/P10 已被作者列为目标（「brief 每条『必须』对应机械判据或标自觉项」「配不出坏样本的门，表里明写只查形式」）。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`must-items.tsv` 共 29 行，scope 只有 `step1/step3/step4/step5/step6/step10/step12/step13/step14/publication/all`，`step2/7/8/9/11` 零行。`workflow-run.py:270-290` 的 `REQUIRED_EVIDENCE` 却要求 step2 有 anchor-zero、step7/9/11 有 outline-contract、step8 有 tutorial-rubric/doc-style-lint/doc-code-density/doc-citation——门在跑，但没登记为 MUST。`prompt/review-rules/checklists/step-02.md`、`step-07.md`、`step-08.md`、`step-09.md`、`step-11.md` 各有 3–4 项「空项不得 PASS」，但这些 checklist 在提案 §5 里被整体删除，MUST 若不进表就会消失。重跑 `python3 tools/anchor-zero-check.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → `50 节，候选 453，锚点 68，失败 0，WARN 10`，其中 6/68 锚点不可解析但只是 WARN——step8 现有锚点门不足以支撑「可解析」这条 MUST。
+- 反方最强论据：checklist 已经写了「空项不得 PASS」，再列 MUST 会形成第二真源，违背「契约单源」；5 步零 MUST 可能是有意让 cmd 门承担，补表只是把门换个地方写。把「设计备选」「事实正确性」这类语义项拉进 MUST 会制造无法验收的假门。
+- 回退动作：若作者只要「现有 cmd 门即 MUST」，把本表收缩为 5 条（每步一条「该步 cmd 门全绿」），其余留在 SHOULD/checklist；不删除已有的 cmd 门。
+- 对实现的约束（一句可执行的话）：MUST 表只登记本表列出的条目，每条带 check 与坏样本，无 check 的显式标自觉项，实现者不得新增表外 MUST。
+
+### C1.4 — 裁决：采纳并修改
+
+- 决策：采纳「工具逐符号复算」，但先定义可复算的论域：universe = 正文里可解析到冻结代码集或 fact 锚点的符号（含被改成无锚点写法但能从代码/fact 解析出来的标识符），不是 §7.5 自报的清单，也不是当前只有 7 行的 `doc_code_ref` 表。「在 Ch7」= §7.5 有该符号的行，或 Ch7 的其他表格行明确列出该符号；§7.2/§7.3 的文件级清单不算符号级对位。缺一即 step13 FAIL（P1）；报告写「在」而实际不在，按不实陈述 UNSOUND。§7.5 删除「不保证穷举」，改为「以正文可解析符号为下限」；正文按复算结果补全（D01 至少补 `BootHandoffV1`、`VmBootHandoff`）。不把「brief 承认不穷举」作为最终态：那会删掉 mapping-auditor 唯一的反向验收。
+- 依据条款（me.md 的节名或原句）：「教学与文档审美」的「文档应当自包含」「术语必须稳定」；「我允许代裁的范围」第 1 条；D-011「跨节一致性以主张—依据—适用范围表为唯一源」——正文是主张源，§7.5 只是索引，索引可以补全但不能反过来裁决正文；D-010 允许以事实错误为由改冻结篇目，本次缺映射是可证伪的事实错误，不是风格重开。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md:1508` 自述「这是速查表，不保证穷举」；`prompt/briefs/mapping-auditor.md:21-22` 要求「反向：正文讲过的机制/符号，Ch7 都有条目吗——『漏映射』在『零悬空链接』的机械门下完全隐形」，`:32-33` 写「漏映射/指错章/新事实……计 HARD-REJECTIONS 并置 VERDICT: UNSOUND」。重跑 `grep -n "BootHandoffV1\|VmBootHandoff" rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → 15 处，最后在 1136 行，§7.5（1506–1532 行）一处都没有。step-13 `mapping-auditor.md:18` 却写这两个符号「在 §7.5 均有对位行」——这是可被 grep 证伪的不实陈述。`grep -c "01-boot-shim-bootstrap" rewrite-notes/meta/db/doc_code_ref.csv` → 7 行，且多为 step1/2 的 C 符号，说明不能拿现有账本当论域。
+- 反方最强论据：§7.5 明说是速查表，不是完备索引；brief 的「Ch7 都有条目」可以解释为 Ch7 章级（§7.2/§7.3 已列全部文件），强行要求 §7.5 穷举会膨胀表格、与正文和文件清单重复，也与 D-011「正文是源」相悖。更简单的修法是改 brief，让它承认速查表不穷举。
+- 回退动作：若作者要保留「不保证穷举」，把 brief 的 FAIL 判据改为「Ch7 章节级覆盖，§7.5 只查抽样」，C1.4 的门降为 WARN，正文不必补；改动只在 brief 与门，不动正文。
+- 对实现的约束（一句可执行的话）：step13 门从正文锚点与可解析标识符复算每个符号在 §7.5 的「在/不在」，缺一即 FAIL，并删掉 §7.5 的「不保证穷举」自述。
+
+### C1.5 — 裁决：采纳
+
+- 决策：采纳「本地可跑子集真跑 + 围栏按 `$ ` 拆条」。具体：围栏内以 `$ ` 开头的行拆成单条命令，续行（反斜杠）与紧邻注释归前一条；`(gdb) ` 行归交互类，不按 shell 命令执行。每条命令必须有状态：`run`（真跑，exit 0 且输出含预期）、`static`（只查形态与预期标注，明确标「未执行」）或 `not-run:<封闭类别>`（needs-hardware / needs-firmware-image / interactive / placeholder / over-timeout）。门真跑 `run` 子集，其余在门输出与正文里逐条标「未执行」；任何一条没有状态即 FAIL。文档 §6.4 按拆条结果重写，每条命令自带预期与状态。`ch6-repro-check` 不得在文档门内执行 `docker run`、`qemu-system-*`、`gdb`；真机验证仍归 `os/qemu-tests/README.md` 的三架构真机门。
+- 依据条款（me.md 的节名或原句）：「流程与质量原则」的「没有命令与输出的『已完成』一律作废」；「我允许代裁的范围」第 2、4 条；作者已定的「门禁没有豁免开关」——「标未执行」不是豁免，是把不可执行类别显式登记并随门输出；CASE WIRE-01 的判例：门必须证明真的执行（liveness）并能拦住（potency），只测形态不算接上。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`tools/workflow-run.py:2531` 调 `ch6-repro-check` 只传 `<artifact> --strict`，从不传 `--run`；`tools/ch6-repro-check.py:43-53` 的 `cmd = m.group(2).strip()` 把整个围栏算 1 条命令；`:72-83` 的 `--run` 分支才真正 `subprocess.run`。重跑 `python3 tools/ch6-repro-check.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md --strict` → `commands=1 failures=0 warnings=0` rc=0。§6.4 的围栏（1386–1432 行）含 17 条 `$ ` 命令、超过 40 行注释与 `(gdb) ` 交互行，还有 `<OVMF_VARS.fd>` 这类占位符——整段作为一条 `bash -c` 既跑不动，也无法给出逐条预期。
+- 反方最强论据：Ch6 的命令大多是 QEMU/真机门，`complete` 里真跑需要固件、磁盘、硬件，120 秒超时大概率失败；真机门已经在 `os/qemu-tests/README.md` 里独立执行。接进文档门只会制造 flaky 门，最后被人绕过，反而违背「没有豁免开关」。只做静态检查更诚实。
+- 回退动作：若作者选静态，回退到「只查形态」并在表里明写「只查形式」，同时删掉 `--run` 入口，避免「有入口但从不接」；若作者选全跑，则必须先解决占位符与超时，否则本裁决不成立。
+- 对实现的约束（一句可执行的话）：Ch6 围栏按 `$ ` 拆条，每条带 `run/static/not-run:<类别>` 状态，门真跑 `run` 子集，任何一条无状态即 FAIL。
+
+### C1.6 — 裁决：采纳
+
+- 决策：采纳「禁止手写，只认工具派生后缀」。正文不得出现手写的 `path:NNNN` 或 `path:NNNN-NNNN`；唯一合法行号形态是工具生成的 `（Lnnn，工具生成）` 后缀。`doc-style-lint.sh` 增 error 级规则拦手写形态（围栏外；C 源码块级区间题注如 `main.c:38-131` 仍按现有注释的例外保留，它不属于符号锚点）。D01 的 4 处（另有一个裸 `:430`）改为符号锚点：`trap_api.rs:223-230` → `[user_sp](os/servers/rs/src/trap_api.rs)`；`ebs_pair.rs:219–221` → `[raw_serial](os/boot-shim/src/ebs_pair.rs)`；`uefi_helpers.rs:1251–1256` → `[raw_serial](os/boot-shim/src/uefi_helpers.rs)`；`lib.rs:5238` → `[switch_to_user](os/kernel/src/lib.rs)`（`boot_stage!("entering scheduler")` 实际在 5223 行的 `switch_to_user` 内）。
+- 依据条款（me.md 的节名或原句）：输入包已定「行号只允许工具派生，不手写」写在 L0；`prompt/review-rules/L0.md:20` 原文；「我允许代裁的范围」第 1、3 条（局部可逆的代码/文档处置）。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`grep -rnoE '[A-Za-z0-9_./-]+\.(rs|c|h|S):[0-9]+(-[0-9]+)?' rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → 4 处（386、1312、1313、1324 行），另有 386 行的裸 `:430`。`nl -ba os/kernel/src/lib.rs | sed -n '5218,5245p'` → 5223 行是 `boot_stage!("entering scheduler\n");`，5238 行是文档注释「C: smp.c AP main loop parity」，引用错位。`nl -ba os/boot-shim/src/uefi_helpers.rs | sed -n '1247,1257p'` → `arena=` 在 1249 行，引用从 1251 行起，晚两行。`grep -n "行号" tools/anchor-resolve.sh` → 第 12 行「只允许工具派生后缀」，抽取正则只认 `path:(fn|struct|...) Name`、`[symbol](path)`、C 裸名，不认 `path:1234`；`grep -n "行号" tools/doc-style-lint.sh` → 只有 SL-10 的 warning 级提示和「块级区间题注属合法形态」的注释，没有手写行号的 error 规则。结论：这条硬约束当前零门。
+- 反方最强论据：块级区间题注（`main.c:38-131`）是读者需要的合法形态，一刀切禁止会误伤；行号在代码变动后会漂移，但符号锚点同样会因改名失效，行号并非更差；作者自己的 doc-style-lint 注释就承认这类形态合法。
+- 回退动作：若作者要保留手写行号，改为「允许但由工具重算」：lint 只警告，工具在渲染时用锚点符号重算并覆盖行号；或只对 Rust 符号锚点禁止，C 区间题注放行。改动只在 lint 与正文，不动 L0。
+- 对实现的约束（一句可执行的话）：doc-style-lint 增 error 级规则拦围栏外的手写 `path:NNNN`（C 块级区间题注例外），正文只保留 `（Lnnn，工具生成）` 或符号锚点。
+
+### C1.7 — 裁决：采纳
+
+- 决策：采纳「维持只查衔接，但接缝行的双侧坐标必须真实存在」。step14 的审查范围不变（作者已定：只查衔接，不逐行重审冻结章）。新增的是形式门：无论是 `类别 | ChN.M | ChM.K | 证据` 的发现行，还是 `SEAM-FINDINGS: 0` + `SEAM-JUSTIFICATION: ChN.M / ChM.K 理由` 的零发现路径，两个坐标都必须解析到正文里真实存在的标题；任一坐标不存在即拒收该报告（P1），不能判 SOUND/PASS。坐标存在性复用 `summary-anchor-check.py` 的 `heading_lines` 逻辑；语义衔接仍由六角色判。
+- 依据条款（me.md 的节名或原句）：「我允许代裁的范围」第 1 条；输入包已定 step14「只查衔接」是作者规则，不在本卷重议；「流程与质量原则」的「没有命令与输出的『已完成』一律作废」；CASE WIRE-01 的「门必须真的接上并能拦住」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/review-rules/process.md:59` 明写「第 14 步读全篇，但只查衔接，不逐行重审冻结章」；`prompt/briefs/seam-review.md:16-22` 要求「每条必须给两章/两节坐标」。读 `tools/report-provenance-check.py:103-130`：`SEAM_FINDING_RE` 只匹配坐标形态，`seam_ok` 不读正文、不核标题是否存在。重跑纯函数：`seam_ok('跨章重复定义 | §1.1 | §9.9 | 这里没有重复')` → `True`；`seam_ok('SEAM-FINDINGS: 0\nSEAM-JUSTIFICATION: §1.1 / §9.9 两章覆盖不同对象')` → `True`；`seam_ok('跨章重复定义 | §1.1 | §1.2 | 同一章内也没重复')` → `True`。即不存在的 §9.9 和同章坐标都能过。`tools/summary-anchor-check.py:25-42` 已有「§N.M 在切片中找不到标题」的检查，可直接复用。
+- 反方最强论据：坐标存在性只是形式检查，评审者可以引用真实坐标却给出错误结论；step14 本来就是语义审查，再加形式门会让报告更像「填表」，与作者反对的形式主义相悖。且作者已定「只查衔接」，任何新增检查都可能被理解为扩大范围。
+- 回退动作：若作者认为形式门无价值，回退到现状（只查坐标形态），并把「坐标不存在」留给六角色的语义判断；改动只在 `seam_ok`，不动 brief。
+- 对实现的约束（一句可执行的话）：`seam_ok` 增加「两个坐标都能在正文标题集合中解析到」的校验，任一不存在即拒收，审查范围仍只限衔接。
+
+### C1.8 — 裁决：采纳并修改
+
+- 决策：六条门全部成立，但都按形式判据入表，各配一个坏样本；其中 (c) 用唯一率下限而非提案 §4.2 的「不与别节重复」，(f) 只拦「同一测试 + 同一断言关键词」的跨机制复用，不禁止同一测试用不同断言支撑多个机制。逐条：
+  - (a) fact：每条事实一行 `F-n OK/OPEN — 锚点 — "C 源原文片段"`；片段落在锚点符号的行区间内、≥20 个非空白字符、在该区间内唯一；「出自该 session 的工具输出」只在有 session 回执快照的新模型里可执行，没有回执时降级为「片段在文件该区间内」，并如实标形式判据。坏样本：片段不在锚点行区间内、或整段抄自别处但锚点符号不存在。
+  - (b) scope：ML 声明里的反引号对象名必须逐个出现在对应 `覆盖: ML-n` 段落内；现状 `COVER_RE` 只核 `覆盖: ML-n` 标签，不核对象名。坏样本：ML-1 声明三个反引号对象，fact 只写一个并贴 `覆盖: ML-1`。
+  - (c) 大纲：锚点唯一率下限，建议 `unique_anchors / sections ≥ 0.6`；坏样本：6 节共用 2 个锚点（D01 Ch5 实测）或 5 节共用 1 个锚点。只作形式代理，锚点是否支持该节由 reviewer 判。
+  - (d) Ch5 大纲：至少一个可解析到 `#[test]` 函数的锚点；坏样本：6 节全部指向 `KernelInfo` / `kmain`，0 个测试锚点（D01 Ch5 实测）。
+  - (e) 正文：每节 verdict 行必须引大纲节点；大纲承诺的每节在正文有对应节；两个方向都查。坏样本：正文有一节没有大纲节点，或大纲有一节正文没落地。
+  - (f) Ch5 正文：同一测试名 + 同一断言关键词出现在两个不同机制行 → FAIL；同一测试用不同断言可以保留。坏样本：两行机制不同，测试名和断言关键词逐字相同。
+- 依据条款（me.md 的节名或原句）：「我允许代裁的范围」第 1、4 条；「判决方式」的「至少比较两个候选方案」「写出反方最强论据」；提案 P10「每个门配必须拒绝的坏样本；配不出的在表里明写只查形式」已被作者列为目标；me.md 的「拿不准就读源码，不猜」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：(a) `tools/anchor-zero-check.py:85-106` 的 `resolvable` 只查符号存在，不查片段；`tools/workflow-run.py` 的 `must_report_checks` 只做正则，不读事实表。(b) `tools/scope-check.py:57-91` 的 `COVER_RE` 只匹配 `覆盖: ML-n`；重跑 `python3 tools/scope-check.py rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md --root . --fact rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md` → `reranks=1 failures=0` rc=0，薄 fact 也可过。(c)(d) `tools/outline-contract-check.py:102-126` 只查字段/锚点形态，不查唯一率、不查 `#[test]`；重跑 ch5 大纲 → PASS，实测 6 节 2 锚点 0 测试锚点。(e) `tools/outline-landing-check.py:52-98` 只查构件声明（小结/术语/失败对照）的落地，不查节级 1:1。(f) `tools/test-claim-check.py:45-84` 解析「机制|测试函数|断言」表，但不查跨机制重复；重跑 D01 → `claims=10 failures=0` rc=0。另 `anchor-zero-check` 对 D01 正文只报 WARN：`50 节，锚点 68，失败 0，WARN 10`，其中 6/68 不可解析——说明现有门把「可解析」当 WARN，不足以支撑 MUST。
+- 反方最强论据：六条都是形式代理，可以用真实锚点、真实测试名和真实片段伪造「读过且对账」；它们不能证明理解，反而会给读者「已验收」的错觉。尤其是 (a) 的片段判据只证明抄对，(f) 的重复检测可能误伤真正需要同一测试覆盖多条不变量的写法。
+- 回退动作：若作者认为形式门过多，保留 (b)(d)(e) 三条针对已实测缺口的门（薄 fact、零测试锚点、正文不兑现大纲），(a)(c)(f) 降为报告内 WARN；改动只在表与门，不动正文。
+- 对实现的约束（一句可执行的话）：六条门全部入表并标「形式判据」，各带一个坏样本；(c) 用 0.6 唯一率下限，(f) 只拦同测试+同断言关键词的跨机制复用。
+
+### 我重跑过的命令（报告原文）
+
+- `wc -l prompt/TODO-workflow-glm5.4-20261130.md prompt/TODO-20261130-workflow-convergence.md` → `1287` / `4698`。
+- `cat prompt/review-rules/must-items.tsv` → 29 行；无 scope `step2/7/8/9/11`；D-SCOPE 只在 step1，D-OUTLINE 只在 step3。
+- `grep -n "D17" prompt/TODO-workflow-glm5.4-20261130.md` → 766/770/867/1036/1051/1195/1197 行。
+- `python3 tools/outline-contract-check.py rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch5.md` → `PASS` rc=0；ch6 → `PASS` rc=0。
+- `grep -n "代码锚点" rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch5.md` → 5 次 `KernelInfo`、1 次 `kmain`（6 节，2 个不同锚点，0 个测试锚点）。
+- `grep -nE "三架构|实现各异|语义同一" rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch6.md` → 无输出。
+- `python3 tools/ch6-repro-check.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md --strict` → `commands=1 failures=0 warnings=0` rc=0。
+- `python3 tools/anchor-zero-check.py rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → `50 节，候选 453，锚点 68，失败 0，WARN 10`；6/68 不可解析；fact → `6 节，候选 33，锚点 9，失败 0，WARN 0`。
+- `python3 tools/test-claim-check.py --doc rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md --root .` → `claims=10 failures=0` rc=0。
+- `python3 tools/scope-check.py rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md --root . --fact rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md` → `reranks=1 failures=0` rc=0。
+- `grep -rnoE '[A-Za-z0-9_./-]+\.(rs|c|h|S):[0-9]+(-[0-9]+)?' rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → 4 处（386、1312、1313、1324 行）；386 行另有裸 `:430`。
+- `nl -ba os/kernel/src/lib.rs | sed -n '5218,5245p'` → 5223 行 `boot_stage!("entering scheduler\n");`，5238 行是注释。
+- `nl -ba os/boot-shim/src/uefi_helpers.rs | sed -n '1247,1257p'` → 1249 行 `arena=`，引用从 1251 行起。
+- `nl -ba os/servers/rs/src/trap_api.rs | sed -n '219,235p'` → `fn user_sp` 在 225 行。
+- `python3 -c "importlib 加载 tools/report-provenance-check.py 后调用 seam_ok(...)"` → `§1.1 | §9.9 | 这里没有重复` = True；`SEAM-FINDINGS: 0` + `§1.1 / §9.9` = True；`§1.1 | §1.2` = True。
+- `grep -n "BootHandoffV1\|VmBootHandoff" rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` → 15 处，最后在 1136 行；§7.5（1506–1532 行）无。
+- `grep -n "must_report_checks" tools/workflow-run.py` 并读 1434–1457 行 → 只消费 `check_kind=report` 且 scope 匹配的行；大纲步没有这样的行。
+- `grep -n "REQUIRED_EVIDENCE" tools/workflow-run.py` 并读 270–290 行 → step2=anchor-zero，step7/9/11=outline-contract，step8=tutorial/style/density/citation。
+- `grep -n "ch6-repro-check" tools/workflow-run.py` → 2531 行只传 `--strict`；读 `tools/ch6-repro-check.py` → `--run` 存在但未接，围栏整段算 1 条。
+- `grep -n "行号" tools/anchor-resolve.sh` → 第 12 行；抽取正则不认 `path:1234`。`grep -n "行号" tools/doc-style-lint.sh` → 只有 SL-10 warning 与块级区间题注例外。
+- 读 `tools/scope-check.py`、`tools/anchor-zero-check.py`、`tools/outline-contract-check.py`、`tools/outline-landing-check.py`、`tools/test-claim-check.py`、`tools/summary-anchor-check.py`、`tools/report-provenance-check.py` 的相关函数（均未运行会写文件的子命令；未运行 self-test）。
+- 读 `rewrite-notes/meta/coordination/review-eval/DECISIONS.md` D-001/D-010/D-011；读 `rewrite-notes/meta/deputy-log.md` `CASE WIRE-01` 与 `D02-S5`。
+- `grep -c "01-boot-shim-bootstrap" rewrite-notes/meta/db/doc_code_ref.csv` → 7 行（多为 step1/2 的 C 符号）。
+
+
+---
+
+## CASE WF-ADR-C2 — 决策：角色表、范围与读取纪律（9 条，2026-12-01，代裁 provisional）
+
+- 裁决者：me-agent（冷启动，只读；按章程）
+- 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
+- 案卷：`tmp/workflow-wf/adjudication/case-C2-roles-and-scope.md`；报告：`tmp/workflow-wf/adjudication/me-C2.md`（sha256 `1c7bed4765e058d0…`）
+- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+
+| 条目 | 裁决 | 一句话 |
+|---|---|---|
+|---|---|---|
+| C2.1 | 采纳 | step7/step8 各加 `design-critic`，对照 C 源/冻结代码/设计契约判 Ch3/Ch4 的设计陈述，不判 CE 与可读性。 |
+| C2.2 | 采纳并修改 | 加 `content-checker` 核 Ch7 对正文的兑现；`mapping-auditor` 收窄为结构对账；工具逐符号复算作底线。 |
+| C2.3 | 采纳并修改 | reader-b 留在大纲 gate 正式成员并统一 finding 合同；不进正文六视角（D-126 不变）。 |
+| C2.4 | 采纳并修改 | 「每轮全角色绑定当前 sha 重判」已是 `stale_role_reports` 的现状；不设最少轮数，不恢复 step6。 |
+| C2.5 | 采纳并修改 | 减法语义归 `design-subtraction`；CE-06 只留机械完整性；SUBTRACTION-TABLE 移到共同输入产物。 |
+| C2.6 | 采纳 | scope 去事实化（方案 B），禁止词机械拦，scope-auditor 不审事实。 |
+| C2.7 | 采纳 | 角色输入闭集；禁读其他报告/me/评审账本；自己的未决 finding 只由工具注入。 |
+| C2.8 | 采纳并修改 | 对齐规则取 (b) 并绑定 plan 字节；r18 旗舰样本推翻成立，50/70 计数重算前不得引用。 |
+| C2.9 | 采纳并修改 | fact 逐条 verdict 机械化；表内「错误」必须升为同锚点 P0/P1 finding；scope-auditor 不审事实。 |
+
+### C2.1 — 裁决：采纳
+- 决策：step7（Ch3&&Ch4 大纲）与 step8（Ch3&&Ch4 正文）各增一个 `design-critic`。它只判「设计陈述是否被 C 源/冻结代码/设计契约与 decision 表支持」：保留/改变/重设计的理由是否与代码一致、`[ARCH]` 是否三处一致、被否决方案是否真的被 C 行为否决。不判 CE-01..08（那是 step5 design-review 的职责），不判可读性（六视角职责）。
+- 依据条款（me.md 的节名或原句）：「我允许代裁的范围」第 2 项「在既定设计边界内，等价实现方案的取舍」；「两个可行方案之间的取舍，含纯偏好问题：按本文……推出作者最可能的选择」；AGENTS.md 第一原则（教学侧 Ch2/Ch4 讲机制，Ch3 讲设计取舍）；process.md「上游冻结后不再改动；下游只拿上游摘要 + 本章」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`tools/workflow-run.py:249-267` 的 `roles_for_step`：7/8 返回 `ROLE_OUTLINE`/`ROLE6`，全部是教学结构与可读性角色；`prompt/briefs/design-review.md:1-2` 明写「第 6 步专用」「逐条判 CE-01..CE-08」；`prompt/_archive-v3/review-rules/review-panel.md:33-34,38` 的 D1/D2/REFUTE 三个设计角色在 v4 无对位；D01 step-08 六份报告全为 `HARD-REJECTIONS: 0`/`VERDICT: READABLE`，且 g18/instructional 实际越权读了整篇与 beginner-me 报告（见 C2.7 取证），说明这层面板没有在判设计陈述。
+- 反方最强论据：step5 的 design-review 已在冻结代码上判设计决策，Ch3 正文只是对同一设计的再叙述；再加一个角色是重复审查，且它可能退化成照抄 design-review 结论的橡皮图章，成本是每章每轮多一个 subagent。
+- 回退动作：撤销 `roles_for_step(7)`/`roles_for_step(8)` 中的 `design-critic`，删除其 brief，恢复原 `ROLE_OUTLINE`/`ROLE6`；不影响已冻结产物。
+- 对实现的约束（一句可执行的话）：`roles_for_step(7)` 与 `roles_for_step(8)` 必须包含 `design-critic`，其 brief 的输入闭集是本章大纲/切片 + 冻结代码清单 + 设计契约/decision 表 + fact + 相关 C 源，FAIL 必须给 C 源或冻结代码反例，且不得判 CE-01..08/可读性。
+
+### C2.2 — 裁决：采纳并修改
+- 决策：step13 加 `content-checker`（内容兑现核查员）；同时把 `mapping-auditor` 收窄为结构对账（Ch7 条目 ↔ 章/节 ↔ Ch1–Ch6「学会什么」摘要 ↔ fact），不再声称核正文。`content-checker` 读 Ch7 + Ch7 点名的 Ch1–Ch6 目标节（不读全篇、不读其他报告）+ fact，逐条判「兑现/指错章/新事实」，给双侧坐标；工具逐符号复算「Ch7 条目指向的符号是否在目标章出现、正文点名符号是否在 Ch7 有行」作为机械底线。
+- 依据条款（me.md 的节名或原句）：「我允许代裁的范围」第 2 项；「两个可行方案之间的取舍……判下去」；me.md「最好的代码是没写的代码」只支持删冗余，不支持删掉不同证据轴的角色；process.md step13「一致 + 完整」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/review-rules/must-items.tsv` 的 MA-01 = `(?m)^对账:\s*\S`、MA-02 = `(?m)^VERDICT:\s*(SOUND|UNSOUND)`，只校验探针/verdict 形态；`prompt/briefs/mapping-auditor.md:3-4` 明写「只读 Ch7 切片、Ch1–Ch6 的『学会什么』摘要、fact 台账与机械门输出；不读全正文」，但其第 19 行要求「真的讲解了那个机制吗」——输入与任务不自洽；`tools/workflow-run.py` 的 step13 `REQUIRED_EVIDENCE` 是 `doc-code-map.sh`/`anchor-resolve.sh`/`notes-link-check.py`，三者只查链接可解析；`tools/doc-code-map.sh` 只抽 `os/*.rs` 路径，不核对 Ch7 符号。未重跑 Ch7 产物（D01 尚未到 step13），上述为源码读取。
+- 反方最强论据：两个角色会重复对账，且工具逐符号复算已经能抓住「符号不在 Ch7」；再加一个能读正文的角色会推翻 `mapping-auditor` 的「不读全正文」独立性，并增加 3:3 式冲突。
+- 回退动作：删除 `content-checker` 与 step13 的机械复算，恢复单 `mapping-auditor`；`mapping-auditor` 的 brief 不改也能退回原状。
+- 对实现的约束（一句可执行的话）：`roles_for_step(13)` 必须含 `mapping-auditor` + `content-checker`，两者输入闭集不同且互不读报告；step13 必须有机械门逐符号复算「Ch7 条目指向的符号在目标章出现」与「正文点名符号在 Ch7 有行」。
+
+### C2.3 — 裁决：采纳并修改
+- 决策：reader-b 保持大纲 gate 的正式成员（D-126 的 3/3 不变），并统一为标准 `## 发现` + `[P0|P1]`/`[P2|P3]` 合同：`HARD-REJECTIONS` = 本报告 P0/P1 数，`## 发现` 里的 P0/P1 与别的角色一样阻断大纲步。明确它不是正文六视角成员，不加入 `ROLE6`；将 brief 的「附加报告」改为「大纲 gate 正式成员；正文阶段不派发」，消除「附加却阻断」的两头不靠。
+- 依据条款（me.md 的节名或原句）：D-126（作者 2026-11-26 追认：`instructional-outline + editor-outline + reader-b` 三份不降级；reader-b「作为附加报告不计入正文六视角 6/6」——该「附加」只约束正文 6/6，不约束大纲 gate 3/3）；AGENTS.md「reader-b 是附加报告，不计入正文 6/6」；me.md「教学叙事、教学顺序、范围、章节结构……在授权内」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/briefs/reader-b.md:1-3` 自称「附加报告，不是正文六视角之一」；`tools/workflow-run.py` 的 `ROLE_OUTLINE = ("instructional-outline", "editor-outline", "reader-b")` 与 `ROLE6`（不含 reader-b）；`tmp/workflow-refactor/runs/01-stage-kernel__01-boot-shim-bootstrap/step-03-r10/reports/reader-b.md` 头为 `HARD-REJECTIONS: 0`/`VERDICT: PASS`，正文却列 `P1-1..P1-4`、`P2-1..P2-3`，且无 `## 发现` 节；`rewrite-notes/meta/db/finding.csv` 中 `reviewer=reader-b` 共 0 条。也就是说它的 P1 从未入账，既非正式阻断也非正式 P2。
+- 反方最强论据：r10 的那些 P1 是过程注记（前向提及、机制层越界），不是真缺陷；给它们阻断权会过度收紧大纲；「附加报告」本意就是保持正文六视角 6/6 的口径。
+- 回退动作：恢复 brief 的「附加报告」原文与无 `## 发现` 合同的现状；正文 6/6 与大纲 3/3 均不变。
+- 对实现的约束（一句可执行的话）：reader-b 只出现在 `ROLE_OUTLINE`，其报告必须走标准 `## 发现` + `HARD-REJECTIONS`=P0/P1 计数，且不得加入 `ROLE6`/正文 6/6。
+
+### C2.4 — 裁决：采纳并修改
+- 决策：确认「每轮全角色在当前内容上重判」；不设「至少两轮」的数值下限；不恢复 step6。理由是：只要修复改动了产物，所有角色的 PASS 都因 sha 变化而失效并被迫重派；若一轮零 finding、零改动，强制第二轮只会重复同一判断，与 process.md 的停止判据冲突。
+- 依据条款（me.md 的节名或原句）：process.md「第 5–6 步不设数值上限，但设停止判据：任一轮零新增有效结论即停并报告」；AGENTS.md「第 6 步（已合并入 step5，不再单独开工）」；me.md「我不允许代裁的范围」未命中，属流程内可逆取舍。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`tools/workflow-run.py:2659-2660` 在 `cmd_complete` 同时调用 `step_recheck_errors` 与 `stale_role_reports`；`stale_role_reports`（L4631-4679）对 `roles_for_step(step)` 的每个角色要求一条 `completed-pass` 且 `doc_sha == 当前产物 sha`，否则报「旧 PASS 不是永久通行证」；`step_recheck_errors`（L4513-4628）要求每个 P0/P1 finding 关闭后有一次晚于关闭、绑定当前 sha 的该角色重派并 `CONFIRMED`；`cmd_complete` L2217-2223 对 step6 直接拒绝。读源码确认，未执行 import（本机缺 `duckdb`）。
+- 反方最强论据：`stale_role_reports` 只对 `completed-pass` 生效；若某角色上一轮判 UNSOUND/FAIL，`check_reports` 本来就会拦，规则是冗余的；而「至少两轮」能抓住「第一轮所有角色都漏看」的极端情况。
+- 回退动作：保留现有两道门，删除任何新加的「最少轮数」字段；若作者要求两轮，在 process.md 与 `doc_step` 增加数值下限并承担成本。
+- 对实现的约束（一句可执行的话）：step5 的 `complete` 必须继续同时执行 `step_recheck_errors` 与 `stale_role_reports`；不得引入按轮数放行的字段，也不得恢复 step6。
+
+### C2.5 — 裁决：采纳并修改
+- 决策：去重，单一语义归属：`design-subtraction` 拥有「新增抽象是否该删/内联」的语义判定、教学概念账与具体删除替代；CE-06（design-review）只保留机械完整性——`SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数、无占位行、无漏行。`SUBTRACTION-TABLE` 从任一角色的报告里移出，放到评审前就存在的共同输入产物（设计契约或 step 运行目录的独立文件），两个角色各自读它，互不读报告。
+- 依据条款（me.md 的节名或原句）：「代码审美：最好的代码是没写的代码……不要提前设计没有调用需求的……」；me.md「不接受只为转发调用、制造间接层……而增加的抽象」；两条同一判据不应各判一遍。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`prompt/review-rules/code-excellence.md:20` 的 CE-06 同时包含「单实现 + 单导入者的 trait 判内联」与「`## SUBTRACTION-TABLE` 数据行数 = 新增抽象数，占位行 FAIL」；`prompt/briefs/design-subtraction.md:20`「单实现 + 单导入者的 trait：判内联（CE-06 同款判据，你有独立 FAIL 权）」与 `:32-33` 同款棘轮；`tools/code-excellence-check.py:146` 把 CE-06 标为 `REPORT`（无机械实现）；`tools/workflow-run.py:1001` 的 `subtraction_adopted` 代理要求 `design-review.md` 里有 `## SUBTRACTION-TABLE`——表当前确实住在评审报告里。未重跑 step5 产物；上述为规则/工具源码读取。
+- 反方最强论据：把表留在 design-review 里便于 CE 审计一次成型；移到共同产物增加一次写入；CE-06 的「单实现判内联」是多一双眼睛，删掉会降低冗余保障。
+- 回退动作：恢复 CE-06 的内联判据与表行数判据，表留在 `design-review.md`；删除共同输入产物；接受同一判据两处判定。
+- 对实现的约束（一句可执行的话）：`SUBTRACTION-TABLE` 必须是 `design-review` 与 `design-subtraction` 共同读取的输入产物（不在任一报告内）；CE-06 只判行数/漏行，不判「该不该内联」；`design-subtraction` 的 FAIL 必须给具体删除替代。
+
+### C2.6 — 裁决：采纳
+- 决策：采纳方案 B（scope 去事实化）。scope 只写对象名、`path:symbol` 锚点、`ML-N` 一句话问题声明、纳入/排除范围（排除必须指名去处）、rerank 来源；生产者/所有权/时序/缺省/缓冲区归属断言全部移入 fact。`scope-check.py` 对这套禁止词表 FAIL；scope-auditor 只审边界、主线与锚点存在，不审事实真假。
+- 依据条款（me.md 的节名或原句）：「教学叙事、教学顺序、范围、章节结构、术语表述、详略失衡」在授权内；「大纲 / scope / fact 承诺的主线未在正文兑现（契约偏离）」可裁；process.md「fact 是 cache，不是围墙：主线知识必须命中 fact」；D-129「上游缺口不在下游兜底」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md` 直读确认存在下列断言（讨论记录计 7 处），例如「`param_buf` 由 `pre_init` 写」「`image[]`……唯一来源」「不是 loader 载荷」「`local_cbi` 在 `kmain` 入口先整体复制」「`kmain` 第二次复制」「覆盖全局 `kinfo.boot_procs`」；`tools/scope-check.py:46-105` 只查五字段非空、rerank 存在、占位词与 `覆盖: ML-N`，不禁止任何断言；`prompt/briefs/scope-auditor.md:6` 明写「不审……fact 的真假」。D01 的 7 处断言与 fact 的 5 处复述、同一 I4 根因在 scope/fact 各登记一条 P0，讨论记录 §11.1 已记录（线索，已由我直读 scope 与 scope-check 源码复核）。
+- 反方最强论据：scope 的事实句给下游上下文，去事实化后 scope 变薄，边界理由可能更难写；同一断言现在只在 fact 出现，但 fact 与 scope 仍可能各自漂移。
+- 回退动作：恢复 scope 允许事实断言，删除 `scope-check.py` 的禁止词检查；已迁出的 7 处断言保留在 fact，证据不丢。
+- 对实现的约束（一句可执行的话）：`scope-check.py` 必须对生产者/所有权/时序/缺省/缓冲区归属断言 FAIL；scope 文件不得出现此类断言；scope-auditor 的 FAIL 不得判事实真假。
+
+### C2.7 — 裁决：采纳
+- 决策：每个角色的可读输入是 brief 声明的闭集。禁读：同轮与其他轮的任何角色报告（含自己的旧报告）、me 报告、`review_event.csv`/`finding.csv` 等存评审内容的账本表；有章节切片时禁读整篇。复审自己报过的 finding 时，由工具把该角色的未决 finding 原文（连同修复位置）注入 dispatch prompt，角色不读旧报告。任何越界读取使该报告作废。
+- 依据条款（me.md 的节名或原句）：process.md「上游冻结后不再改动；下游只拿上游摘要 + 本章，不读上游全文」；六份正文 brief 的开头均写「不读整篇、源码、其他面板、历史评审」；me.md「不读（二手判断）：其他 agent 对同一问题的转述性结论、历史评审报告里的评价性段落」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：opencode 库 `session_v2` 定位 D01 s8 六个会话；`beginner-me` 会话 `ses_ddb7ae0d9ffdBIcDGLmoMFyqrp` 在 2026-11-28 23:38:01 写 `step-08/reports/beginner-me.md`；`instructional` 会话 `ses_ddb7ae0cfffe7L4oq1Fp73smLp` 在 23:38:29 读该文件、23:38:42 写自己的报告；`g18` 会话 `ses_ddb7ae0d8ffebzHBePI26p0vB1` 在 23:38:34 读该文件、23:38:47 写自己的报告；两份报告均为 `HARD-REJECTIONS: 0`/`VERDICT: READABLE`。另外 r18 reader-b 会话 `sess_subagent_agent_f9e21818-...` 读了 `step-03-r17/reports/reader-b.md`（自己的旧报告）与 `step-03-r18/recheck-reader-b.md`，而 dispatch prompt 明确要求读它们——说明现行重派流程本身在制造越界读。
+- 反方最强论据：重派/复验确实需要知道上一轮报了什么、修在哪里；完全闭集会让角色重复发现或无法确认修复；而且 brief 已有文字禁令，再加机械门是重复投入，且 shell 读取难以穷尽。
+- 回退动作：撤销机械回执检查，保留 brief 的文字禁令；工具注入块可保留；不改变角色表。
+- 对实现的约束（一句可执行的话）：每个角色的可读路径必须由 brief 闭集 + 机械回执校验；任何 `reports/`、`me/`、`review_event.csv`、`finding.csv` 读取（工具注入块除外）必须使该报告作废；自己的未决 finding 只能由 dispatch prompt 注入。
+
+### C2.8 — 裁决：采纳并修改
+- 决策：对齐规则取 (b)，并改为绑定 plan 的字节而不是笼统的「该 commit 的 blob」：读回的范围内容必须等于 plan 的 `artifact_sha` 所绑定的字节（C 源用 `target_commit`），并覆盖报告所引锚点/断言对应的行范围；报告里的每个 `[symbol](path)`/断言必须有对应的读取范围。覆盖表可保留为索引，但不再单独作为 PASS 依据。T1-0 的「50 / 70 没读 C 源」必须按此规则重算，重算前不得引用；r18 旗舰样本的「没读 fact/scope/C 源」已被推翻。
+- 依据条款（me.md 的节名或原句）：me.md「一手证据可以直接用；别人的结论只能作为『待核实的线索』，必须自己复跑命令确认」「能测量就测量」；process.md「没有命令与输出的『已完成』一律作废」；《我不允许代裁的范围》第 4 类不适用——事实已由我取证。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`rewrite-notes/meta/db/review_event.csv` 的 r18 reader-b `dispatch-result`：`unit_sha=0ae90c420a02e525ef196cbd229577b21cc0f89c4f2e6d45f155b2609534b72b`，`session=agent_f9e21818-5859-4480-bad9-b2e921672916`；`sha256sum` 当前报告 = 同一 `0ae90c42...`。zcode 库 `part` 表（`file:...?mode=ro`）该会话 130 个 part、45 个 tool：Read fact（输出 3,302 字符，t=17:43:31）、Read scope（2,055 字符，t=17:43:31）、Read outline（8,536 字符，17:43:24），Bash `grep`/`sed -n 1,40p pre_init.c`（17:46:32/17:46:36），Write 报告（17:48:47）——全部早于写报告；把 Write 内容去掉末尾换行后与当前报告逐字节相同。故「该 session 没读 fact/scope/C 源」不成立。另：`tools/workflow-run.py` 的 `coverage_errors` docstring 自认「覆盖表仍是自报」，只校验锚点在产物中存在，不匹配工具调用；`report-provenance-check.py` 只查报告头/正文长度/角色探针，不匹配工具调用。
+- 反方最强论据：(a) 便宜且能直接抓「覆盖行写了路径但没读」； (b) 要解析 transcript、对内容做哈希、定义所需行范围，工件未提交时还要处理工作区字节，且 shell 输出截断会使相等判定复杂；维护成本明显更高。
+- 回退动作：退回规则 (a) 或维持自报；r18 的回执记录只作证据保留；不得再引用旧的 20/50 计数。
+- 对实现的约束（一句可执行的话）：对齐判据必须比较工具读回的范围内容与 plan/commit 绑定的字节，覆盖表不得单独作为 PASS 依据；T1-0 的 20/50 计数在按新规则重算前不得引用。
+
+### C2.9 — 裁决：采纳并修改
+- 决策：fact 步强制逐条 verdict 并机械化：fact 的每条断言有稳定编号；fact-auditor 的逐条表按编号全覆盖，每行判定只能是 `正确`/`错误`/`无法核对`；任何 `错误` 行必须同时是 `## 发现` 里同锚点的 P0/P1 行，否则该报告无效；`无法核对` 行必须写去处；工具核对行数与判定，不再只靠 brief 自觉。scope-auditor 不审事实（与 C2.6 一致）。
+- 依据条款（me.md 的节名或原句）：「有充分证据支持的错误分类、风险定性和局部修复建议」；「P0 事实/契约……只能修」；AGENTS.md「P0 六类：P0-fact」；process.md step2 收敛判据「正确（与 C 源一致），不要求文风」。
+- 关键证据（命令与输出摘要，或 path:symbol；没有重跑就写「未重跑，仅读」）：`grep -rn "逐条事实表" tools/` 无输出、exit=1（零引用）；`rewrite-notes/meta/db/finding.csv` 中 D01 step2 共 5 条 finding，全部 `rule=review:main`，没有一条来自 `fact-auditor`；`step-02-r19*` 五份 fact-auditor 报告每份都是 18 行表、`HARD-REJECTIONS: 0`/`VERDICT: PASS`；`prompt/briefs/fact-auditor.md:29-40` 要求「表是报告的强制内容，缺表即无效」，但 `tools/` 无任何代码引用该表。讨论记录 §14.2-14.4（线索）与我的 grep/报告直读一致。
+- 反方最强论据：逐条全覆盖会拉长报告、诱发模板化填写；表已经自愿存在 18 行；真正的缺口只是「表里写错误、`## 发现` 不写」这一步，只加「错误行必须升为 finding」即可，不必强制行数。
+- 回退动作：把逐条表退回 brief-only，删除行数/判定机械门；「错误行必须升为同锚点 finding」可单独保留。
+- 对实现的约束（一句可执行的话）：fact 每条断言有稳定编号；fact-auditor 报告的表必须逐编号覆盖且判定 ∈ {正确,错误,无法核对}；错误行必须是同锚点 P0/P1 finding，否则 fact 步 `complete` 失败。
+
+### 我重跑过的命令（报告原文）
+
+- `grep -n "def roles_for_step" -A 20 tools/workflow-run.py` → step1/2 单审计角色；3/7/9/11 `ROLE_OUTLINE`；5/6 `("design-review",)+ROLE_CODE`；13 `("mapping-auditor",)`；其余 `ROLE6`（无 reader-b、无设计角色）。
+- `grep -n "MA-01\|MA-02" prompt/review-rules/must-items.tsv` → `^对账:\s*\S` 与 `^VERDICT:\s*(SOUND|UNSOUND)`；仅形态校验。
+- `grep -rn "逐条事实表" tools/; echo rc=$?` → 无输出，`rc=1`（零引用）。
+- `python3`（csv）统计 `rewrite-notes/meta/db/finding.csv` → `reviewer=reader-b` 0 条；D01 step2 5 条全为 `review:main`。
+- `sha256sum tmp/.../step-03-r18/reports/reader-b.md` → `0ae90c420a02e525ef196cbd229577b21cc0f89c4f2e6d45f155b2609534b72b`，与 `review_event.csv` 的 `unit_sha` 一致。
+- `sqlite3 "file:$HOME/.zcode/cli/db/db.sqlite?mode=ro"` 查 `part` 表：
+  - `session_id='sess_subagent_agent_f9e21818-5859-4480-bad9-b2e921672916'` → 130 parts，45 tool；Read fact 输出 3,302 字符（17:43:31）、scope 2,055（17:43:31）、outline 8,536（17:43:24）；`grep`/`sed -n 1,40p minix3/.../pre_init.c`（17:46:32/17:46:36）；Write 报告 17:48:47。
+  - 该会话 Write 内容去掉末尾换行后与当前报告逐字节相同（`python3` 比较 `18037 == 18037`）。
+- `sqlite3 "file:$HOME/.local/share/opencode/opencode.db?mode=ro"` 查 `session_v2`/`session_part`：
+  - D01 s8 六会话定位；`beginner-me` 写 23:38:01；`instructional` 读 23:38:29、写 23:38:42；`g18` 读 23:38:34、写 23:38:47。
+- `grep -n "stale_role_reports\|step_recheck_errors" tools/workflow-run.py` + `sed -n '2650,2665p;4513,4680p'` → 两道门在 `cmd_complete` 同时执行；`stale_role_reports` 要求每个角色 `completed-pass` 且 `doc_sha == 当前 sha`。
+- `sed -n '1,120p' tools/scope-check.py` → 只查五字段、rerank、占位词、`覆盖: ML-N`，不禁止生产者断言。
+- `grep -cE '^\| *[0-9]+ *\|' tmp/.../step-02-r19*/reports/fact-auditor.md` → 每份 18 行；`grep -m2 -E '^VERDICT:|^HARD-REJECTIONS:'` → 均为 `HARD 0`/`PASS`。
+- `grep -n "CE-06" -A 20 prompt/review-rules/code-excellence.md` 与 `grep -n "单实现\|SUBTRACTION" prompt/briefs/design-subtraction.md` → CE-06 与 design-subtraction 同含内联判据与表棘轮；`tools/code-excellence-check.py:146` 的 CE-06 = `REPORT`。
+- `python3 -I` 尝试 importlib 加载 `tools/workflow-run.py` → `ModuleNotFoundError: No module named 'duckdb'`，故角色表结论取自源码直读，未执行函数。
+

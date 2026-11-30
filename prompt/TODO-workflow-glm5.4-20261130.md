@@ -1259,6 +1259,58 @@ D13（§16.9-4、§17.8-2）、D14（§20.11-1）、D15（§18.8-4、§22.9-5 / 
 
 ---
 
+## 14. 执行现状（2026-12-01 01:30，实时更新）
+
+### 14.1 裁决
+
+40 项待裁分四卷交给 me-agent（冷启动、只读、自取证），结果：
+
+| 卷 | 条目 | 状态 | 记入 |
+|---|---|---|---|
+| WF-ADR-B 闭环语义与参数 | 12 | 已完成，无 ESCALATE：B1 按位置继承为默认、C 只在实测回归逃逸的单元类启用；B3 P2 逐条处置、接受须落亲签 defer；B7 全部评审角色与主对话同档；B8 不设轮次上限；B9 step2+3 不合并、step1+2 取 scope 去事实化并配机械禁止词 | `deputy-log.md` CASE WF-ADR-B |
+| WF-ADR-C1 内容标准与机械门 | 8 | 已完成，无 ESCALATE：HARD 改为 H1–H3 封闭清单；三架构维持 MUST 并补必答行；§7.5 取消「不保证穷举」；围栏按命令拆条、子集真跑；禁止手写行号；六条门全立并配坏样本 | `deputy-log.md` CASE WF-ADR-C1 |
+| WF-ADR-C2 角色表、范围与读取纪律 | 9 | 已完成，无 ESCALATE：step7/8 加 `design-critic`；step13 加 `content-checker`；reader-b 留大纲门；scope 去事实化；禁读集；T1-0 旗舰样本推翻成立、50/70 计数重算前不得引用 | `deputy-log.md` CASE WF-ADR-C2 |
+| WF-ADR-A 信任模型与路线 | 11 | 进行中（上一轮因供应商额度中断，已重派） | — |
+
+三条裁决已直接落进实现：B9 的 `scope-no-facts` 门、B1 的 `strict_revalidate` 开关、B3 的
+P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追认后转 `DECISIONS.md`。
+
+### 14.2 已实现（可用命令与输出复核）
+
+- `tools/wf/`：`harness`（两个会话库的只读适配）·`positions`（位置切分与 blob）·
+  `report`（模板生成与解析，同源）·`ledger`（只追加 + git 历史核验）·`engine`（plan/result/
+  decide/gates/verify/progress/author）·`table`（单元与角色表）·`cli`。
+- 自测：`python3 -m tools.wf --self-test` → **68 项通过 / 0 失败**，含 §6 里有判据的负例
+  （首条消息被改、中途追加消息、没读全、读禁读集、报告被改写、作废派发不计覆盖、轮中内容或
+  规则变化、计划/规则漏项、作者证据伪冒、账本改写、门的坏样本、报告格式负例）。
+- CI：`.github/workflows/rules-consistency.yml` 增加 `python3 -m tools.wf --self-test`。
+- 账本：`rewrite-notes/meta/wf/ledger/events.jsonl`（只追加，已有 r01 计划与 scope 两道门的结果）。
+- 提交：`4ce01c132`（引擎纵切）、`3295f3733`（试点基线）、`963488d1b`（作废语义）、
+  `d59433b5c`（RESOLVED 引文对修复提交）、`a4788f018`（位置 id/跨单元/禁读集）、
+  `efca907da`（B1/B3/B9 落地）、`b3f564d72`（契约单源覆盖 brief 旧头）。
+
+### 14.3 试点第一轮的真实结果
+
+- `plan --unit scope --cause 首次` 开出 r01（head `3295f3733`，8 个位置）。
+- 随后为落实裁决又提交了四次 `tools/wf` 改动 → 按 P7（规则在轮中变化则该轮通过作废），
+  r01 只能作为一次**作废轮**演示；scope-auditor 的派遣仍在进行，回来后按 void 登记。
+- 在真实 D01 scope 上跑门：旧 `scope-check` **PASS**，新 `scope-no-facts` **FAIL**
+  （L7/L9/L11/L13/L35 六处生产者/所有权/时序断言）——两代门的判别力差异当场可见。
+- 结论：在工具冻结之前不开新的试点轮；冻结后从 scope 重新开轮。
+
+### 14.4 尚未完成（按依赖顺序）
+
+1. 等 WF-ADR-A 裁决（D1/D2/D3/D4/D10/D12 等），据此定路线与作者签字的终态。
+2. 按 C1 改三份 brief（H1–H3、三架构必答行、§7.5 的「不保证穷举」删除、行号禁令）——
+   这是规则改动，必须在试点轮之前提交；改完 `rules_fingerprint` 变化，旧轮作废是正确的。
+3. 冻结 `tools/wf`，从 scope 起真跑三轮（scope → fact → 大纲），做修复决策、修复提交、
+   原角色复审，直到收敛或 10 轮。
+4. 按 A/C2 把 `design-critic`、`content-checker` 与正文/Ch7 单元写进表（试点通过后铺开）。
+5. code-review 与最终逐条解答（§15）在试点有结果后写。
+
+
+---
+
 ## 附：讨论记录 §13–§31 的 90 条待裁决项逐条去向
 
 编号是各节「需要作者裁决」下的序号。「消失」= 要修的机制在闭环模型里不存在；

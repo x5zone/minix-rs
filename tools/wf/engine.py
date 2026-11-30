@@ -61,6 +61,7 @@ class View:
         return None
 
     _entries_owner: dict[str, str] = field(default_factory=dict)
+    upstream: dict[str, str] = field(default_factory=dict)   # 上游单元 key → 全文
 
 
 def _has_content(p: positions.Position, lines: list[str]) -> bool:
@@ -134,6 +135,7 @@ class Engine:
             for p in split_positions(itext, iu.kind):
                 v.blobs[f"{ik}:{p.id}"] = p.blob(ilines)
                 v._entries_owner[f"{ik}:{p.id}"] = iu.path
+            v.upstream[ik] = itext
             v.dirty += gitio.is_clean([iu.path], self.root)
         if not positions.partition_ok(text, v.positions):
             raise EngineError(f"{unit.path} 的位置切分不重不漏校验失败")
@@ -1082,15 +1084,36 @@ def _gate_anchors_unique(v: View) -> int:
 
 def _gate_scope_coverage(v: View) -> int:
     """fact：每条 `覆盖: ML-n` 所在的条目里必须有至少一个可解析的 C 锚点；scope 声明的每条主线
-    都要被某个 fact 条目覆盖。"""
+    都要被某个 fact 条目覆盖；ML 声明里的反引号对象名必须逐个出现在覆盖该 ML 的条目里
+    （C1.8(b)，按标识符匹配，不要求整句照抄）。"""
     text = v.text
     covered = set(re.findall(r"覆盖[:：]\s*(ML-\d+)", text))
-    declared = set(re.findall(r"^\s*[-*]\s+(ML-\d+)\s*[:：]", text, re.M))
+    declared = set(re.findall(r"^\s*[-*]\s+(ML-\d+)\s*[:：]", v.upstream.get("scope", text), re.M))
     if declared - covered:
         return 1
     for m in re.finditer(r"(?ms)^## (F-?\d+).*?(?=^## |\Z)", text):
         entry = m.group(0)
         if "覆盖" in entry and not re.search(r"minix3/[\w./-]+\.(?:c|h|lds|S)", entry):
+            return 1
+    scope_text = v.upstream.get("scope", "")
+    if not scope_text:
+        return 0
+    ml_cover: dict[str, str] = {}
+    for m in re.finditer(r"(?ms)^## (F-?\d+).*?(?=^## |\Z)", text):
+        entry = m.group(0)
+        for ml in set(re.findall(r"覆盖[:：]\s*(ML-\d+)", entry)):
+            ml_cover[ml] = ml_cover.get(ml, "") + "\n" + entry
+    slines = scope_text.split("\n")
+    for mid_, pos in positions.scope_entries(scope_text).items():
+        ml = mid_.split("#")[-1]
+        names: set[str] = set()
+        for span in re.findall(r"`([^`]+)`", pos.text(slines)):
+            names.update(tok for tok in re.findall(r"[A-Za-z_]\w*", span) if len(tok) >= 3)
+        miss = sorted(tok for tok in names
+                      if not re.search(rf"\b{re.escape(tok)}\b", ml_cover.get(ml, "")))
+        if miss:
+            print(f"scope-coverage: {ml} 声明的对象名未在 fact 覆盖：{', '.join(miss[:8])}",
+                  file=sys.stderr)
             return 1
     return 0
 
@@ -1119,8 +1142,35 @@ def _gate_scope_no_facts(v: View) -> int:
     return 0
 
 
+def _gate_three_arch_line(v: View) -> int:
+    """大纲：必须有 `三架构: <节坐标 + 一句结论>` 或 `三架构: 无（理由）`（C1.2/C1.3 MUST）。
+
+    只查这一行的存在与形态；它与实际机制是否一致由 instructional 角色判。
+    """
+    for line in v.lines:
+        m = re.match(r"^\s*(?:[-*]\s*)?三架构[:：]\s*(.+?)\s*$", line)
+        if not m:
+            continue
+        body = m.group(1)
+        if "已检查" in body and len(body) < 24:
+            print("three-arch-line: `三架构:` 只写了「已检查」，必须给坐标与结论", file=sys.stderr)
+            return 1
+        if body.startswith("无"):
+            if re.search(r"[（(].+[）)]", body):
+                return 0
+            print("three-arch-line: `三架构: 无` 必须带括号理由", file=sys.stderr)
+            return 1
+        if re.search(r"(?:§|Ch|第)\s*\d", body):
+            return 0
+        print("three-arch-line: `三架构:` 行缺节坐标（ChN.M / §N.M）", file=sys.stderr)
+        return 1
+    print("three-arch-line: 大纲没有 `三架构:` 行", file=sys.stderr)
+    return 1
+
+
 INTERNAL_GATES = {
     "anchors_unique": _gate_anchors_unique,
     "scope_coverage": _gate_scope_coverage,
     "scope_no_facts": _gate_scope_no_facts,
+    "three_arch_line": _gate_three_arch_line,
 }

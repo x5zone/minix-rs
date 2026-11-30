@@ -80,7 +80,10 @@ UNITS: dict[str, Unit] = {
                     ("python3", "tools/outline-contract-check.py", "{artifact}"),
                     "tools/wf/samples/bad-outline.md", form_only=True),
                Gate("anchors-unique", (), "tools/wf/samples/bad-outline-anchors.md",
-                    internal="anchors_unique")),
+                    internal="anchors_unique"),
+               Gate("three-arch-line", (),
+                    "tools/wf/samples/bad-outline-three-arch.md",
+                    internal="three_arch_line")),
         note="verdict 行：每个有正文的节一行；可引用条目 scope#ML-n、fact#Fn、§N.M"),
 }
 
