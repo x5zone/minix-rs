@@ -43,6 +43,7 @@ class Unit:
     roles: tuple[Role, ...]
     gates: tuple[Gate, ...]
     note: str = ""
+    strict_revalidate: bool = False   # C 模式：任何改动之后本单元全量重判（只在实测回归逃逸时开）
 
 
 UNITS: dict[str, Unit] = {
@@ -53,7 +54,9 @@ UNITS: dict[str, Unit] = {
         roles=(Role("scope-auditor", "prompt/briefs/scope-auditor.md"),),
         gates=(Gate("scope-check",
                     ("python3", "tools/scope-check.py", "{artifact}"),
-                    "tools/wf/samples/bad-scope.md", form_only=True),),
+                    "tools/wf/samples/bad-scope.md", form_only=True),
+               Gate("scope-no-facts", (), "tools/wf/samples/bad-scope-facts.md",
+                    internal="scope_no_facts")),
         note="verdict 行：每个顶层列表项一行；可引用条目 scope#ML-n"),
     "fact": Unit(
         key="fact", step=2, kind="fact",

@@ -116,8 +116,11 @@ class Engine:
                  entries=own_entries(text, unit.kind),
                  head=gitio.head(self.root),
                  dirty=gitio.is_clean([unit.path], self.root))
+        unit_blob = hashlib.sha256(text.encode("utf-8")).hexdigest()
         for p in v.positions:
             v.blobs[f"{key}:{p.id}"] = p.blob(lines)
+        if unit.strict_revalidate:
+            v.blobs[f"{key}:__unit__"] = unit_blob
         for p in v.entries.values():
             v.blobs[p.id] = p.blob(lines)
         # 上游单元的条目与位置：它们的 id 可以被本单元的 verdict 引用
@@ -231,7 +234,9 @@ class Engine:
                            "blob": v.blobs[f"{key}:{p.id}"],
                            "has_content": _has_content(p, v.lines)}
                           for p in v.positions],
-            "entries": {k: b for k, b in v.blobs.items() if not k.startswith(f"{key}:")},
+            "entries": {k: b for k, b in v.blobs.items()
+                        if not k.startswith(f"{key}:")},
+            "unit_blob": v.blobs.get(f"{key}:__unit__", ""),
             "prompts": prompts,
             "rules": self.rules_fingerprint(),
         }
@@ -464,6 +469,8 @@ class Engine:
         """把解析成功的行登记为 finding 与 verdict 事件；不合法的行留在 invalid 里。"""
         unit_key = ev["unit"]
         pos_blobs = {f"{unit_key}:{p['id']}": p["blob"] for p in plan["positions"]}
+        if plan.get("unit_blob"):
+            pos_blobs[f"{unit_key}:__unit__"] = plan["unit_blob"]
         entries = plan["entries"]
         invalid: list[str] = []
         findings: list[dict] = []
@@ -471,9 +478,13 @@ class Engine:
         finding_events: list[dict] = []
         verdict_events: list[dict] = []
 
+        strict = bool(self.unit_for(ev["doc"], unit_key).strict_revalidate)
+
         def deps_for(location: str, cites: list[str]) -> dict | None:
             deps: dict[str, str] = {}
             lk = f"{unit_key}:{location}"
+            if strict and f"{unit_key}:__unit__" in pos_blobs:
+                deps[f"{unit_key}:__unit__"] = pos_blobs[f"{unit_key}:__unit__"]
             if lk in pos_blobs:
                 deps[lk] = pos_blobs[lk]
             elif location in entries:
@@ -784,7 +795,8 @@ class Engine:
     # -- author -------------------------------------------------------------
     def author(self, act: str, mid: str, digest: str = "", doc: str = "",
                result: str = "", note: str = "", finding_id: str = "",
-               level: str = "", reason: str = "") -> dict:
+               level: str = "", reason: str = "", defer_until: str = "",
+               defer_consequence: str = "") -> dict:
         """作者权力：read / reclassify / resolve。
 
         证据两条机械判据（提案 §4.6）：① 所引消息不属于子代理会话；② 消息正文在它创建的时刻
@@ -815,6 +827,18 @@ class Engine:
             e = ledger.append(self.ledger_dir, "reclassify", doc=doc, finding_id=finding_id,
                               level=level, reason=reason, mid=mid)
             return {"seq": e["seq"], "finding_id": finding_id, "level": level}
+        if act == "defer":
+            if level not in ("P2", "P3"):
+                raise EngineError("只有 P2/P3 可以 defer；P0/P1 只能修（作者 11-30 裁决）")
+            if not finding_id or not defer_until.strip() or not defer_consequence.strip():
+                raise EngineError("defer 需要 finding_id、defer-until 与 defer-consequence")
+            if not any(f["id"] == finding_id
+                       for f in self._all_findings(doc, self.blobmap(doc))):
+                raise EngineError(f"没有这条 finding：{finding_id}")
+            ledger.append(self.ledger_dir, "author-defer", doc=doc, finding_id=finding_id,
+                          defer_until=defer_until, consequence=defer_consequence,
+                          reason=reason, mid=mid)
+            return {"finding_id": finding_id, "defer_until": defer_until}
         if act == "resolve":
             if not finding_id or not reason.strip():
                 raise EngineError("resolve 需要 finding_id 与非空理由")
@@ -830,6 +854,22 @@ class Engine:
             if result in ("pass", "veto") and (npath is None or not npath.is_file()
                                                or not npath.read_text(encoding="utf-8").strip()):
                 raise EngineError(f"read {result} 需要非空的读者记录 --note")
+            bm = self.blobmap(doc)
+            backlog = [f for f in self._all_findings(doc, bm)
+                       if f["state"] == "open" and f["level"] in ("P2", "P3")]
+            deferred = self._deferred_ids(doc)
+            p3 = [f for f in backlog if f["level"] == "P3"]
+            print("终审清单（P2 逐条，P3 逐条）：")
+            for f in backlog:
+                mark = "已签 defer" if f["id"] in deferred else "未处置"
+                print(f"  [{f['level']}] {f['id']} {f['location']} — {f['claim'][:50]}（{mark}）")
+            if result == "pass":
+                unhandled = [f for f in backlog if f["level"] == "P2" and f["id"] not in deferred]
+                if unhandled:
+                    raise EngineError(
+                        "P2 未逐条处置，不允许 pass："
+                        + ", ".join(f"{f['id']}({f['location']})" for f in unhandled)
+                        + "；先修或 author --act defer（落 defer-until/defer-consequence）")
             added = []
             if result == "veto":
                 text = npath.read_text(encoding="utf-8") if npath else ""
@@ -856,6 +896,10 @@ class Engine:
                               head=gitio.head(self.root), findings=added)
             return {"seq": e["seq"], "result": result, "findings": added}
         raise EngineError(f"act 只能是 read / reclassify / resolve：{act}")
+
+    def _deferred_ids(self, doc: str) -> set[str]:
+        return {e["finding_id"] for e in self.events()
+                if e["kind"] == "author-defer" and e.get("doc") == doc}
 
     def unit_for_location(self, doc: str, location: str) -> str | None:
         """位置属于哪个单元：本单元的位置/条目，或上游单元被本单元引用的条目。"""
@@ -918,6 +962,7 @@ class Engine:
         v = self.view(doc, key)
         evs = self.events()
         bm = self.blobmap(doc)
+        all_findings_pre = self._all_findings(doc, bm)
         coverage: dict[str, dict[str, bool]] = {}
         for role in unit.roles:
             cov: dict[str, bool] = {}
@@ -930,7 +975,15 @@ class Engine:
                             and not e.get("void")
                             and self._deps_current(e.get("deps") or {}, bm)):
                         latest = e
-                cov[p.id] = bool(latest and latest["verdict"] in ("OK", "RESOLVED"))
+                if latest is None:
+                    cov[p.id] = False
+                elif latest["verdict"] in ("OK", "RESOLVED"):
+                    cov[p.id] = True
+                else:      # OPEN：只有该位置有该角色的阻断级未决 finding 时才算未覆盖
+                    blocking_here = [f for f in all_findings_pre
+                                     if f["location"] == p.id and f["by"] == role.name
+                                     and f["state"] == "open" and f["level"] in BLOCKING]
+                    cov[p.id] = not blocking_here
             coverage[role.name] = cov
         all_findings = self._all_findings(doc, bm)
         own = {p.id for p in v.positions} | set(v.entries)
@@ -1040,7 +1093,32 @@ def _gate_scope_coverage(v: View) -> int:
     return 0
 
 
+SCOPE_FORBIDDEN = (
+    (r"由\s*\S{1,24}\s*(?:写|构建|产生|提供|负责)", "生产者断言"),
+    (r"唯一来源|是\s*\S{1,16}\s*的载荷|不是\s*\S{1,16}\s*的载荷", "所有权断言"),
+    (r"先于|第二次复制|之后才|在\s*\S{1,16}\s*之前|覆盖", "时序断言"),
+    (r"缺省由\s*\S{1,16}\s*写入|不处理\s*NULL", "缺省断言"),
+    (r"暂存在|指向\s*\S{1,16}", "缓冲区归属断言"),
+)
+
+
+def _gate_scope_no_facts(v: View) -> int:
+    """scope 只写对象名、锚点、主线一句话、纳入与排除；生产/所有权/时序/缺省/缓冲区归属断言
+    一律不写（讨论记录 §11 方案 B，me 裁决 B9）。命中任一类即 FAIL。"""
+    text = v.text
+    hits = []
+    for pat, kind in SCOPE_FORBIDDEN:
+        for m in re.finditer(pat, text):
+            line = text[:m.start()].count("\n") + 1
+            hits.append(f"L{line}:{kind}")
+    if hits:
+        print("scope-no-facts: " + "；".join(hits[:6]), file=sys.stderr)
+        return 1
+    return 0
+
+
 INTERNAL_GATES = {
     "anchors_unique": _gate_anchors_unique,
     "scope_coverage": _gate_scope_coverage,
+    "scope_no_facts": _gate_scope_no_facts,
 }

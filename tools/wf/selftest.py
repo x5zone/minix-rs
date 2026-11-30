@@ -510,6 +510,64 @@ def main() -> int:
              any(f["location"] == "fact#F1" for f in st["open_blocking"] if f["by"] == "author"),
              str(st["open_blocking"]))
 
+        # ---------- 6.8 P2 不阻断覆盖；终审 P2 须逐条处置 ----------
+        # doc2 的 scope 已收敛：报一个 P2，单元仍应收敛
+        r = eng2.plan(doc2, "scope", "作者指令")
+        n = r["event"]["nonce"]
+        text2 = _report_text(n, ["- scope#本篇主线 OPEN — scope#ML-1"],
+                             ["- [P2] scope#本篇主线 — 措辞可以更清楚 — 改一句 — 依据: scope#ML-1"])
+        out = _script(hy, root, eng2, r["round_id"], "r1", text2, "s-p2")
+        res = eng2.result(r["round_id"], "r1", out, "s-p2")
+        st = eng2.verify(doc2, "scope")
+        c.ok("P2 finding 登记", any(f["level"] == "P2" for f in st["backlog"]), str(st["backlog"]))
+        c.ok("P2 不阻断收敛", st["converged"], json.dumps(st["uncovered"], ensure_ascii=False))
+        p2 = st["backlog"][0]["id"]
+        note2 = root / "note-pass.md"
+        note2.write_text("读过了。\n", encoding="utf-8")
+        hy.add_message("m-root3", "pass，digest pp", 40_000, False)
+        try:
+            eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
+                        note=str(note2))
+            c.ok("P2 未处置时 pass 被拒", False)
+        except E.EngineError as exc:
+            c.ok("P2 未处置时 pass 被拒", "P2 未逐条处置" in str(exc), str(exc))
+        try:
+            eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
+                        level="P2", defer_until="2026-12-31", defer_consequence="出版前修")
+            c.ok("合法 defer 通过", True)
+        except E.EngineError as exc:
+            c.ok("合法 defer 通过", False, str(exc))
+        ok = eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
+                         note=str(note2))
+        c.ok("P2 逐条 defer 后可以 pass", ok["result"] == "pass", str(ok))
+
+        # ---------- 6.9 strict_revalidate（C 模式）：任何改动都全量重判 ----------
+        doc3 = "01-stage-kernel/03-strict"
+        scope3 = f"rewrite-notes/meta/scope/{doc3}.md"
+        (root / scope3).parent.mkdir(parents=True, exist_ok=True)
+        (root / scope3).write_text(SCOPE_TEXT, encoding="utf-8")
+        _commit(root, "doc3 baseline")
+        units3 = dict(_units())
+        units3["scope"] = table.Unit(key="scope", step=1, kind="scope", path=scope3, inputs=(),
+                                     roles=(table.Role("r1", BRIEF.format("r1")),),
+                                     gates=(table.Gate("scope-ok", ("python3", "-c", "raise SystemExit(0)"), "n/a"),),
+                                     strict_revalidate=True)
+        eng3 = E.Engine(root / "ledger3", root / "runs3", hy=hy, root=root, units=units3,
+                        docs={doc3: ("scope",)})
+        r = eng3.plan(doc3, "scope", "首次")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        out = _script(hy, root, eng3, r["round_id"], "r1",
+                      _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []), "s-strict-1")
+        eng3.result(r["round_id"], "r1", out, "s-strict-1")
+        eng3.gates(doc3, "scope")
+        c.ok("strict 单元首轮收敛", eng3.verify(doc3, "scope")["converged"])
+        (root / scope3).write_text(SCOPE_TEXT.replace("对象 A 与 B。", "对象 A 与 B（改）。"),
+                                   encoding="utf-8")
+        _commit(root, "doc3 edit")
+        r = eng3.plan(doc3, "scope", "依据集变化")
+        c.ok("strict 单元改一处 → 全部位置重判", sorted(r["need"]["r1"]) == sorted(pos),
+             f"{r['need']} vs {pos}")
+
         # ---------- 7. 内建门的坏样本 ----------
         samples = Path(__file__).resolve().parent / "samples"
         bad_fact = samples.joinpath("bad-fact.md").read_text(encoding="utf-8")
@@ -530,6 +588,17 @@ def main() -> int:
                     positions=E.split_positions(good_outline, "outline"),
                     entries={}, head="", dirty=[])
         c.ok("门 anchors-unique 放行好样本", E._gate_anchors_unique(vg) == 0)
+        bad_scope = samples.joinpath("bad-scope-facts.md").read_text(encoding="utf-8")
+        vsf = E.View(doc=DOC, unit=_units()["scope"], text=bad_scope,
+                     lines=bad_scope.split("\n"),
+                     positions=E.split_positions(bad_scope, "scope"),
+                     entries={}, head="", dirty=[])
+        c.ok("门 scope-no-facts 拒绝坏样本", E._gate_scope_no_facts(vsf) == 1)
+        gsf = E.View(doc=DOC, unit=_units()["scope"], text=SCOPE_TEXT,
+                     lines=SCOPE_TEXT.split("\n"),
+                     positions=E.split_positions(SCOPE_TEXT, "scope"),
+                     entries={}, head="", dirty=[])
+        c.ok("门 scope-no-facts 放行好样本", E._gate_scope_no_facts(gsf) == 0)
 
         # ---------- 8. 报告解析的负例 ----------
         n = "a1b2c3d4e5f6"
