@@ -46,7 +46,7 @@
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
   不进入正常交接）。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
-  I4 不是“接收侧处理 NULL/缺省”。
+  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。
 
 覆盖: ML-2
 
