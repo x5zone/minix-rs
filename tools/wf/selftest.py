@@ -273,6 +273,24 @@ def main() -> int:
         c.ok("scope 机械门通过", g["ok"], str(g))
         v = eng.verify(DOC, "scope")
         c.ok("scope 收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+        try:
+            eng.plan(DOC, "scope", "重派")
+            c.ok("已收敛单元的空重派被拒", False)
+        except E.EngineError as exc:
+            c.ok("已收敛单元的空重派被拒", "重派需要" in str(exc) or "没有需要" in str(exc), str(exc))
+        try:
+            eng.plan(DOC, "scope", "作者指令")
+            c.ok("作者指令无作者事件被拒", False)
+        except E.EngineError as exc:
+            c.ok("作者指令无作者事件被拒", "作者指令" in str(exc) or "没有需要" in str(exc), str(exc))
+        # 上游未收敛时，作者指令也不能开下游轮
+        hy.add_message("m-author-up", "up test digest up", 25_000, False)
+        eng.author("read", "m-author-up", digest="up", doc=DOC, result="not-read")
+        try:
+            eng.plan(DOC, "outline-ch12", "作者指令")
+            c.ok("上游未收敛时作者指令被拒", False)
+        except E.EngineError as exc:
+            c.ok("上游未收敛时作者指令被拒", "上游单元" in str(exc), str(exc))
 
         # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
         r = eng.plan(DOC, "fact", "首次")
@@ -319,7 +337,7 @@ def main() -> int:
         res = eng.result(r["round_id"], "r2", out, "s-fact-2")
         c.ok("RESOLVED 登记成功", not res["void"], str(res["reasons"]))
         # 引文不在新增行里 → 不作数
-        r_bad = eng.plan(DOC, "fact", "作者指令")
+        r_bad = eng.plan(DOC, "fact", "清扫")
         bad_text = _report_text(r_bad["event"]["nonce"],
                                 [f"- fact#F2 RESOLVED — {fid_f2} — \"旧的那句话，没有被新增\" — 依据: scope#ML-2"],
                                 [])
@@ -383,9 +401,9 @@ def main() -> int:
         # 3.5.3 作废派发的 OK 不计入覆盖：换一个干净的新轮，用「中途追加消息」制造 void
         r = eng2.plan(doc2, "scope", "首次" if not eng2.events() else "依据集变化")
         pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
-        # 该轮没有任何提交，但「依据集变化」检查需要提交；改用「重派」起因（允许回执无效后重发）
-        eng2.decide(r["round_id"], []) if False else None
-        # 重新开一轮，cause=作者指令（不要求提交）
+        # 该轮没有任何提交；用「作者指令」起因（需一条上一轮之后的 author 事件）
+        hy.add_message("m-author-void", "void test digest void", 35_000, False)
+        eng2.author("read", "m-author-void", digest="void", doc=doc2, result="not-read")
         r = eng2.plan(doc2, "scope", "作者指令")
         pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
         out = _script(hy, root, eng2, r["round_id"], "r1",
@@ -453,7 +471,7 @@ def main() -> int:
         c.ok("大纲收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 4.8 跨单元提出者：大纲角色在 fact 条目上报 finding ----------
-        r = eng.plan(DOC, "outline-ch12", "作者指令")
+        r = eng.plan(DOC, "outline-ch12", "清扫")
         n = r["event"]["nonce"]
         text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"],
                             ["- [P1] fact#F1 — A 的身份没有说清 — 补一句 — 依据: scope#ML-1"])
@@ -464,7 +482,7 @@ def main() -> int:
         st = eng.verify(DOC, "fact")
         c.ok("跨单元 finding 阻断上游单元",
              [f["location"] for f in st["open_blocking"]] == ["fact#F1"], str(st["open_blocking"]))
-        r = eng.plan(DOC, "fact", "作者指令", notes="复审跨单元 finding")
+        r = eng.plan(DOC, "fact", "重派", notes="复审跨单元 finding")
         c.ok("上游轮的跨单元提出者只判自己的 finding",
              r["need"].get("r3") == ["fact#F1"], str(r["need"]))
         c.ok("已全覆盖的角色不被派发", "r2" not in r["plan"]["prompts"], str(r["plan"]["prompts"].keys()))
@@ -493,7 +511,7 @@ def main() -> int:
         c.ok("doc 单元收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 5. nonce 反查与弃轮回收 ----------
-        r2 = eng.plan(DOC, "outline-ch12", "作者指令", notes="验证 nonce 反查")
+        r2 = eng.plan(DOC, "fact", "重派", notes="验证 nonce 反查")
         # 构造一个「派发了但没登记」的会话：它写了报告
         plan2 = json.loads((root / eng.round_event(r2["round_id"])["plan_path"]).read_text(encoding="utf-8"))
         nonce2 = eng.round_event(r2["round_id"])["nonce"]
@@ -574,7 +592,7 @@ def main() -> int:
 
         # ---------- 6.8 P2 不阻断覆盖；终审 P2 须逐条处置 ----------
         # doc2 的 scope 已收敛：报一个 P2，单元仍应收敛
-        r = eng2.plan(doc2, "scope", "作者指令")
+        r = eng2.plan(doc2, "scope", "清扫")
         n = r["event"]["nonce"]
         text2 = _report_text(n, ["- scope#本篇主线 OPEN — scope#ML-1"],
                              ["- [P2] scope#本篇主线 — 措辞可以更清楚 — 改一句 — 依据: scope#ML-1"])
@@ -603,7 +621,7 @@ def main() -> int:
                          note=str(note2))
         c.ok("P2 逐条 defer 后可以 pass", ok["result"] == "pass", str(ok))
         # 空 OPEN（没有同角色同位置 finding）不算覆盖
-        r = eng2.plan(doc2, "scope", "作者指令")
+        r = eng2.plan(doc2, "scope", "重派")
         n = r["event"]["nonce"]
         out = _script(hy, root, eng2, r["round_id"], "r1",
                       _report_text(n, ["- scope#rerank 来源 OPEN — scope#ML-1"], []), "s-empty-open")
@@ -682,6 +700,22 @@ def main() -> int:
                      positions=E.split_positions(SCOPE_TEXT, "scope"),
                      entries={}, head="", dirty=[])
         c.ok("门 scope-no-facts 放行好样本", E._gate_scope_no_facts(gsf) == 0)
+        tool = root / "tools" / "fake_gate.py"
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        tool.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        ug = table.Unit(key="scope", step=1, kind="scope", path=SCOPE, inputs=(),
+                        roles=(table.Role("r1", BRIEF.format("r1")),),
+                        gates=(table.Gate("fake", ("python3", "tools/fake_gate.py",
+                                                    "{artifact}"), "n/a"),))
+        eng5 = E.Engine(root / "ledger5", root / "runs5", hy=hy, root=root,
+                        units={"scope": ug}, docs={DOC: ("scope",)})
+        g5 = eng5.gates(DOC, "scope")
+        c.ok("门工具绑定：先 PASS", g5["ok"], str(g5))
+        ok5, miss5 = eng5.gates_current(DOC, "scope")
+        c.ok("门工具绑定：当前 PASS", ok5, str(miss5))
+        tool.write_text("raise SystemExit(1)\n", encoding="utf-8")
+        ok6, miss6 = eng5.gates_current(DOC, "scope")
+        c.ok("门工具变了旧 PASS 失效", not ok6, str(miss6))
         import subprocess
         root_repo = Path(__file__).resolve().parents[2]
         for name, tool, sample in (
@@ -692,6 +726,16 @@ def main() -> int:
                                 cwd=root_repo, capture_output=True, text=True)
             c.ok(f"外部门 {name} 拒绝坏样本", rr.returncode != 0,
                  (rr.stdout + rr.stderr)[:200])
+
+        # ---------- 7.5 opencode 读回执格式（无尾部空行） ----------
+        lines = (root / SCOPE).read_text(encoding="utf-8").split("\n")
+        n_content = len(lines) - (1 if lines and lines[-1] == "" else 0)
+        oc_out = "\n".join(f"{i}: {ln}" for i, ln in enumerate(lines[:n_content], 1))
+        call = H.ToolCall(tool="read", at_ms=0, path=str(root / SCOPE), offset=0,
+                          limit=n_content, output=oc_out)
+        rng = H.covered_ranges([call], str(root / SCOPE), lines, root=root)
+        c.ok("opencode 读回执（无尾空行）覆盖 1.0",
+             H.covered_fraction(rng, 1, n_content) == 1.0, str(rng))
 
         # ---------- 8. 报告解析的负例 ----------
         n = "a1b2c3d4e5f6"
@@ -723,6 +767,20 @@ def main() -> int:
                 c.ok(f"报告负例被拒：{name}", False)
             except report.ReportFormatError:
                 c.ok(f"报告负例被拒：{name}", True)
+        # ---------- 10. B8 刹车：同一 finding 3 次不同依据集 OPEN → 争议 ----------
+        fid_c = E.finding_id_(DOC, "fact#F2", "争议测试", "fact")
+        ledger.append(eng.ledger_dir, "finding", finding_id=fid_c, doc=DOC, unit="fact",
+                      level="P1", location="fact#F2", claim="争议测试", fix="x", basis=[],
+                      check="", by="r2", round_id="test")
+        for i in range(3):
+            ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
+                          location="fact#F2", verdict="OPEN", finding_id=fid_c,
+                          deps={"fact:fact#F2": f"x{i}"}, round_id="test", quote="",
+                          cites=[])
+        stc = eng.verify(DOC, "fact")
+        c.ok("同一 finding 3 次不同依据集 OPEN → 争议",
+             any(x["id"] == fid_c for x in stc["contested"]), str(stc["contested"]))
+        c.ok("争议使单元不收敛", not stc["converged"], str(stc))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

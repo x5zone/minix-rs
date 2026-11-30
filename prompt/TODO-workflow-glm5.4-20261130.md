@@ -1572,3 +1572,42 @@ opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试�
 
 **结论**：workflow 的**实现**已完成到「D01–D10 可无人值守运行」；**运行数据**与 cross-review
 是下一步。P0/P1 全清；P2-16/17、code 单元深度、opencode 实会话复验是已知残余。
+
+---
+
+## 18. Iceman 交叉复核的处置（2026-12-01）
+
+复核对象：`tmp/workflow-review-report-20261201/00-summary-Iceman.md`（head `b51ae02f9`）。
+模型可信度未知；结论按「独立重跑/读源码」逐条复核，不直接采信。
+
+### 18.1 复核后确认并修复的 P1
+
+| Iceman 发现 | 复核结果 | 修复 |
+|---|---|---|
+| 旧 v4 入口仍是 AGENTS/skill/CI 的权威，ratify/provisional-frozen/me-case 可达 | **成立** | AGENTS 开工路由改为 `tools/wf` 并加现行说明；skill 顶部改为 v5 命令、旧命令标 legacy；CI 旧 self-test 标 legacy；`workflow-run.py` 对 D01–D10 写操作加 guard（`MINIX_ALLOW_LEGACY_WORKFLOW=1` 才放行，只用于 D11/D12/历史取证） |
+| `plan` 对重派/裁决/作者指令跳过上游收敛、无提交、无待判位置检查，可 0-position 开轮 | **成立**（实测已收敛 scope 连续重派成功） | 上游收敛检查对所有起因生效；首次只能用于无轮次单元；重派必须有缺派发或未决 finding；作者指令/裁决必须有上一轮之后的 decide/author 事件；清扫每单元一次；无对象不开轮。新增负例测试。**修复前已产生的 r09 0-position round 留在只追加账本里**（无 dispatch，不影响 converged），作为该缺陷的历史证据 |
+| gate PASS 不绑门工具版本 | **成立** | 门绑定加入规则指纹（生产 root）与门工具 sha；工具/规则变更使旧 PASS 失效；新增门工具变更负例 |
+| RESOLVED 引文全仓库 added/grep，不绑 finding 位置 | **成立**（可被无关文件新增行满足） | 引文还必须出现在 finding 的记录路径、本单元路径或在 claim/fix 里点名的同 stage 文档的当前文本里；跨篇 01/03 P1 仍可核（03 在 claim 里点名） |
+| 同一 finding 3 次不同依据集 OPEN→争议、同位置第 4 条阻断级 finding→高频位置未实现 | **成立** | 实现：争议使 `converged=false`，`next` 返回 `author`；高频位置进 `high_frequency`（不直接阻断，进终审清单）；新增争议负例 |
+| deputy-log 的 B/C1/C2 报告 sha 前缀不匹配 | **成立** | 更新为当前 `me-B/C1/C2.md` 的 sha256，并注明「报告在首轮入账后被重派代理重写，表格按当前报告复核」 |
+| §15/§16 状态矛盾（P1-6/8/9/10/11/12、P2-16/17、P0-1） | **部分成立**：复核 head 上计划先把状态写成「已修」，而部分代码修复是之后才落的 | 现在代码与状态一致（本 §18 与 §16 同头）；opencode 实会话复验仍单列为未证；计划不再把「已裁决」写成「已落地」 |
+
+### 18.2 复核后判定为设计取舍/未修的
+
+- **P2/P3 OPEN 算覆盖、不阻断 converged**：B3 裁决的取舍（P2 阻断 author-read/出版，P3 只列清单）。
+  Iceman 的「P2-only 报告洗白」攻击在此语义下成立，但这不是 bug；wf 未接 `report-provenance-check.py`
+  的正文/探针门，是已知残余。
+- **author 证据的库外伪造面**（Bash CLI 拼消息、直接写 DB）：B11/§7 已列残余，未在本轮修。
+- **T1-0 旗舰样本**：Iceman 环境无 zcode DB 无法复核；本仓库环境有 zcode 记录，§1.9 的原判定
+  （样本不成立）仍以当时的 zcode 取证为准，未新增反证。
+- **effort 产品/元工作比**（+23/−52 vs +2281/−211）：数字成立；这是「workflow 实现阶段」的
+  必然构成，D01–D10 实验场是下一阶段，不能用本轮数据否定目标。
+- **D-0 untracked 工具**：`tools/dispatch-receipt-audit.py`、`tools/finding-source-recover.py`
+  已随本轮提交入库（legacy v4 审计/迁移脚本，不参与 wf）。
+
+### 18.3 复核后仍不能宣称的
+
+- opencode 真实会话的读回执只做了「opencode 编号格式 + 无尾空行」的自测；没有拿到一份
+  真实 opencode 评审会话在当前文件上的完整回执。
+- 旧工具 guard 需要 CI/旧文档回归确认（本地 duckdb 缺失，未跑旧 self-test）。
+- D01 正文仍有会话前未提交修改，body 单元会拒绝开轮；实验前必须处理。

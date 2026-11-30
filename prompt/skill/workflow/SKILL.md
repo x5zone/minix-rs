@@ -1,8 +1,29 @@
 ---
 name: workflow
-description: Workflow v4 的 14 步编排入口。用于开始/完成/查看单篇的步骤，检查上游冻结、顺序、失效传播与 checklist 空项；也用于派发输入包校验与规则注入。用户说「推进 workflow」「跑 14 步」「开始某篇的某一步」时使用。
+description: Workflow 的 14 步编排入口。2026-12-01 起 D01–D10 以 tools/wf 为权威（next/plan/result/decide/gates/verify）；旧 tools/workflow-run.py 的 ratify/me-case/provisional-frozen 只用于 D11/D12 legacy。用户说「推进 workflow」「跑 14 步」「开始某篇的某一步」时使用。
 ---
-# Workflow v4 编排
+# Workflow 编排（v5：tools/wf；v4 命令为 legacy）
+
+## 现行命令（D01–D10）
+
+```bash
+python3 -m tools.wf next     --doc <doc> --json
+python3 -m tools.wf plan     --doc <doc> --unit <unit> --cause 首次
+python3 -m tools.wf result   --round <rid> --role <role> --report <path> --session <sid>
+python3 -m tools.wf decide   --round <rid> --decisions <json>
+python3 -m tools.wf gates    --doc <doc> --unit <unit>
+python3 -m tools.wf verify   --doc <doc> --unit <unit>
+python3 -m tools.wf progress --doc <doc>
+python3 -m tools.wf author   --act read|reclassify|resolve|defer --mid <message-id> ...
+python3 -m tools.wf recover  --round <rid>
+```
+
+运行手册：`tools/wf/README.md`。报告合同、读回执、void 语义、门切片与收敛判据都以它为准。
+旧 `tools/workflow-run.py` 的 `start/complete/ratify/me-case/author-evidence` 只用于 D11/D12
+legacy 与历史取证，**不得作为新流程完成证据**；其 `ratify`/`provisional-frozen` 不再阻塞、
+也不再放行 D01–D10 的完成。
+
+## 旧 v4 命令（legacy，仅 D11/D12 与历史取证）
 
 ## 先加载
 
@@ -38,22 +59,25 @@ python3 tools/workflow-run.py me-result --doc ... --step N --verdict PROCEED|BLO
     --out <dir> --report <dir>/me-NN.md --task-id <harness-task-id> \
     --session-id <me-agent 的运行时 session id> \
     --transcript <me-agent 会话记录>
-# 登记/关闭/降级 finding：关闭与降级须「署名 + 实质证据」两个半边——
-# 证据 ≥20 字符的复核依据（复跑命令/锚点/实测输出），「已修复/没问题」类
-# 空话被拒；带 --delegated 时同样受实质证据约束。
+# 登记/关闭 finding：关闭须「署名 + 实质证据」两个半边——
+# 证据 ≥20 字符的复核依据（改前/改后命令输出/锚点/当前 sha），「已修复/没问题」类
+# 空话被拒；P0/P1/P2 关闭还必须绑定 recheck_report（含逐 finding `## 复验`
+# CONFIRMED + 证据）与 verified_by（真实 dispatch-result 的复验人）。
 python3 tools/workflow-run.py finding --doc ... --step N --id <finding_id> \
-    --status closed --evidence "<复核依据>" [--delegated | --author-evidence <…>]
+    --status closed --evidence "<改前/改后 + fixed_sha + recheck_report + verified_by>"
+# severity 变更只能由作者走 finding-reclassify（作者证据 + reason + 审计事件）。
+python3 tools/workflow-run.py finding-reclassify --doc ... --id <finding_id> \
+    --severity P0|P1|P2|P3 --reason "<≥20 字符>" --author-evidence <session:<message-id>>
 # me 判 ESCALATE 时，me-NN.md 必含四个行内标签（逐字）：我的倾向： / 不判的原因： / 还缺的证据： / 已完成：
 # ——me-result 机械校验，缺一拒绝登记。ESCALATE 的边界只认 me.md「我不允许代裁的范围」一节
 # （me-case 会把该节逐字注入案件卷）；被拒的 ESCALATE 不得绕过：重派 me-agent 补齐，
 # 或按该节改判 PROCEED/BLOCK。
-# 二选一：--author-evidence <session:…>（作者亲签）或 --delegated（代签）
+# ratify 只有作者亲签通道；--delegated 代签关闭已删除。
 python3 tools/workflow-run.py ratify --doc ... --unit <unit> \
-    [--author-evidence <session:<message-id>> | --delegated] \
+    --author-evidence <session:<message-id>> \
     [--override-block --reason <理由>]
-# 亲签/代签都落 completed-waived；亲签额外记 ratified-by-author 事件
-# （作者签过以事件为准：亲签步骤从追认队列出队、skip-audit 消警）。
-# --override-block 只能走亲签通道（BLOCK/ESCALATE 不得代签放行）。
+# ratify 落 completed-waived，记 ratified-by-author 事件。
+# --override-block 只能走亲签通道，并留 open P0。
 # author-read pass/veto 必须带非空 --note（读者记录文件）；只在 14 步终态门通过后可用。
 python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
     --result pass|veto|not-read --author-evidence <session:<message-id>> \
@@ -67,9 +91,11 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   `fact-auditor` 逐条核对事实真伪（方向反了 / 主体错 / 范围过宽 / 越界冒充）。
   `complete` 要求「绑定当前产物 sha 的 dispatch-result」，缺派发即拒；
   scope/fact 的错会被 step3/4 原样继承，不许只靠机械门放行。
-- **发现必须分级**：`## 发现` 下每条写 `N. [HARD] **标题** (锚点)：现象/后果/修法`
-  或 `[SHOULD]`。`[HARD]` 落 P1、阻断冻结；`[SHOULD]` 落 P3、记欠账但由 step14 收口
-  （不阻断）。缺分级或缺锚点的报告由 `dispatch-result` 直接拒收。
+- **发现必须分级**：`## 发现` 下每条写 `N. [P0|P1] **标题** (锚点)：现象/后果/修法`
+  或 `[P2|P3]`。`[HARD]` 兼容映射 P0（事实/契约）或 P1（本步阻断）；`[SHOULD]` 映射 P2。
+  P0/P1 阻断冻结；P2 阻断出版；P3 可见但不阻断。P2/P3 也必须在 `## 发现`，会进
+  finding 表的 backlog；只写 `## 非阻断注记` 不会入账。缺分级或缺锚点的报告由
+  `dispatch-result` 直接拒收。
 - `complete` 要求 checklist 每项「结论/证据/位置」齐全，证据必须覆盖本步 Gate 命令；
   未批准 defer 拒绝冻结；`new_info_hit=yes/partial` 必须带可复核的
   `--new-info-evidence`，且命中已登记的代理量；`new_info_hit=no` 写 `stopped`，
@@ -83,11 +109,10 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   不构成设计通过的证据。
 - 第 14 步六份报告必须写 `SCOPE: SEAM-ONLY`，只查衔接、不重审冻结章。
 - **门禁没有豁免开关。** 机械门在 `complete` 时无条件执行；不存在
-  「带署名/理由即可跳过」的参数。无人值守的合法路径是代签：
-  `ratify --delegated`（落 `delegated-by-me-agent`，进 `tmp/delegated-review/`
-  追认队列）；作者亲签用 `ratify --author-evidence <session:<message-id>>`
-  （账本记 `ratified-by-author` 事件；`session:` 须命中本地会话库真实用户消息且正文含本次操作摘要串，查无即拒 fail-closed）。
-  两者都保留全部机械门，只改变「谁验收」。
+  「带署名/理由即可跳过」的参数，也不存在 `--delegated` 代签关闭。
+  完成态只能由作者 `ratify --author-evidence <session:<message-id>>` 转正
+  （账本记 `ratified-by-author` 事件；`session:` 须命中本地会话库真实用户消息且
+  正文含本次操作摘要串，查无即拒 fail-closed）；provisional 不得无人值守转正。
 - **新增/删除门必须同步声明表。** `complete` / `dispatch-result` / `ratify` 里
   以错误列表/returncode 直接决定命令失败的判据函数登记在
   `tools/workflow-run.py` 的 `WIRE_GATES`；不以错误列表直接决定失败的辅助函数
@@ -98,7 +123,7 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
   `args.reports and not GATE_STUB` 分支（实测形态）。
 - 作者阅读是**最终终态**，不是任一步骤的前置。**禁止中途请求作者阅读或对半成品求 author-pass**；
   中途的读者验证由真实派发的 beginner-me / 编辑 / 学生报告承担。先跑
-  `workflow-run author-read-eligibility --doc ... --stage ... --delegated`（只读自查）
+  `workflow-run author-read-eligibility --doc ... --stage ... --readonly`（只读自查）
   或带 `--author-evidence <…>`（作者亲签）通过，才允许
   `author-read --result pass|veto|not-read --author-evidence <…> --note <读者记录>`；
   未达终态时该命令机械拒绝
@@ -109,13 +134,14 @@ python3 tools/workflow-run.py author-read --doc ... --stage <stage> \
 - 修复与正文撰写留主对话；审查类 subagent 只做读/审/核对，输入包四项必填。
 - **审查独立性必须是账本事实，不是报告里的字符串**（subagent P0）：语义步 3/4/5/6/7/8/
   9/10/11/12/13/14 必须先 `dispatch-plan`，由主 agent 用 harness Task **真派发**各角色，
-  子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，再逐个
-  `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
+  子 agent 读 plan.json 取 nonce、写 `DISPATCH-ID/PROMPT-SHA/角色探针`，并**用 Write
+  工具把报告写到 `plan.roles[role].out_path`**（运行时库的 Write 记录是 receipt 绑定证据；
+  主 agent 代写/手写 CSV 不算），再逐个 `dispatch-result` 登记；缺登记的报告一律不计入收敛。`report-provenance-check.py`
   校验正文信息量 + 角色探针 + 发现句不重复，旧的 `REVIEWER-MODEL/ISOLATION`
   自报字段不再是独立性证据。
 - me-agent 每语义步按 `me.md` 冷启动预审（`me-case`→`me-result`）；完成落
-  `provisional-frozen`，按 unit `ratify` 后才转完成态（`--delegated`→`completed-waived`，
-  `--author-evidence`→亲签事件），下游才放行。
+  `provisional-frozen`，按 unit `ratify --author-evidence` 后才转
+  `completed-waived`，下游才放行。没有 `--delegated` 代签通道。
   `ratify` 对 me 判 `BLOCK`/`ESCALATE` 会拒绝，除非 `--override-block --reason`（留 open P0，
   且只能走亲签通道）；缺 me 预审记录也 fail closed。me 的 verdict 本身不是冻结门，但能拦住作者注意力。
 - 出版门 `--require-me-pass` 要求最终 unit 已追认且 me PREJUDGE=PROCEED。

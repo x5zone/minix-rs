@@ -18,7 +18,8 @@ Minix3 C 行为 > 设计契约 > Rust 实现 > 文档 > AI 分析。任何偏离
 
 | 任务性质 | 加载 | 入口 |
 |---|---|---|
-| 推进单篇 14 步 | L0 + `process` + 对应 L1 | `tools/workflow-run.py` / skill `workflow` |
+| 推进单篇 14 步（D01–D10） | L0 + `process` + 对应 L1 | `tools/wf` / skill `workflow`（运行手册 `tools/wf/README.md`） |
+| 旧 v4 流水线（D11/D12 legacy 与历史取证） | L0 + 旧 process | `tools/workflow-run.py`（只读/归档；其 ratify、provisional-frozen、me-case 不作为新流程完成证据） |
 | 文档审查（章/篇） | L0 + `doc-review` + `style` + `briefs/` | skill `doc-review` |
 | 代码审查 | L0 + `code-review` + `triggers/unsafe` | skill `code-review` |
 | 代码设计审查（第 6 步） | L0 + `code-review` + `code-excellence` + `briefs/design-review` | workflow step 6 |
@@ -26,6 +27,13 @@ Minix3 C 行为 > 设计契约 > Rust 实现 > 文档 > AI 分析。任何偏离
 | 大纲审查 | L0 + `outline-review` + 大纲 brief | skill `outline-review` |
 | 修复 | L0 + `triggers/fix` + 对应任务包 | 主对话；修复不派 subagent |
 | 准备出版 | L0 + `triggers/publication` | `tools/publish-gate.sh --note <读者记录> [--code <rs...>] <doc...>` |
+
+> **现行 workflow（2026-12-01 起）**：D01–D10 的 14 步以 `tools/wf` 为唯一权威入口：
+> `python3 -m tools.wf next --doc ... --json` 给出 plan/dispatch/decide/gates；
+> `plan/result/decide/gates/verify/progress/author/recover` 是全部命令；报告合同、读回执、
+> void 语义、门切片与收敛判据见 `tools/wf/README.md`。旧 `workflow-run.py` 的
+> `ratify`/`provisional-frozen`/`me-case`/`author-evidence` 链只服务 D11/D12 legacy 与历史取证，
+> **不得作为 D01–D10 新流程的完成证据**。
 
 ```bash
 python3 tools/rule-inject.py --layer L0
@@ -36,8 +44,8 @@ python3 tools/rule-inject.py --full --reason "task domain unknown"
 ```
 
 L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.tsv` 的
-`item_id` 与 check。只有 MUST 失败与 P0 计入 `HARD-REJECTIONS`；没有 check 的条目
-只作 SHOULD。
+`item_id` 与 check。`HARD-REJECTIONS` = P0/P1 发现数（P0 事实/契约，P1 本步阻断）；
+P2/P3 不计，没有 check 的条目只作 SHOULD。
 
 ## 14 步（单篇）
 
@@ -91,6 +99,10 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
 
 ## 审查与证据
 
+> **旧 v4 路径（legacy，仅 D11/D12 与历史取证）**：以下 `workflow-run.py` 的 dispatch/me-case/
+> ratify/provisional-frozen 链已被 `tools/wf` 取代；新流程的完成证据只看 wf 账本与 `verify`。
+> 保留本节是为了旧篇目与历史追溯，不是当前 14 步的操作说明。
+
 - 机械门：`tools/` 下的自测与增量门；没有命令与输出的「已完成」一律作废。
 - **派发出处（subagent P0 修复）**：语义步的六视角（文档步）/大纲三视角/代码步
   三对抗角色（step5=三角色；step6=design-review+三角色）必须经
@@ -98,10 +110,11 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
   登记；`report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
   报告自报的 `REVIEWER-MODEL/ISOLATION` 不再是独立性证据。me-agent 每语义步
   `me-case`/`me-result` 预审（verdict 不作冻结门，但 BLOCK/ESCALATE 会拦住 ratify），
-  完成落 `provisional-frozen`；`ratify --delegated` → `completed-waived`（进追认队列），
-  `ratify --author-evidence` → 状态同为 `completed-waived`、记 `ratified-by-author`
-  事件（「作者签过」以事件为准，亲签步骤出队并消警）；override 须显式
-  `--override-block --reason` 并留 open P0，且只能由作者亲签通道放行。细则见 `prompt/skill/workflow/SKILL.md` 与
+  完成落 `provisional-frozen`；**只有 `ratify --author-evidence` 能转
+  `completed-waived`（记 `ratified-by-author` 事件），`--delegated` 代签关闭已删除**。
+  override 须显式 `--override-block --reason` 并留 open P0，且只能由作者亲签通道放行。
+  P2/P3 一律进 finding 表的可见 backlog（`backlog_id`）；complete/ratify 检查记账完整性，
+  P2 阻断 author-read/出版，P3 只打印清单。细则见 `prompt/skill/workflow/SKILL.md` 与
   `prompt/me.md`；迁移裁定见 `rewrite-notes/meta/coordination/workflow-refactor/P0-MIGRATION-RULING.md`。
 - 结构门：章级六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
   大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。
@@ -124,7 +137,7 @@ L1 未标 MUST 的条目为 SHOULD；MUST 见 `prompt/review-rules/must-items.ts
   `docker run --rm -v "$PWD:/work" -w /work/os -m 2g minix-ci:1.94 cargo test -j 1 -p <pkg>`。
 - 三架构真机门见 `os/qemu-tests/README.md`。
 - 账本与编排自测：`python3 tools/workflow-ledger.py --self-test`、
-  `python3 tools/workflow-run.py --self-test`。
+  `python3 tools/workflow-run.py --self-test`（legacy）；新核心是 `python3 -m tools.wf --self-test`。
 
 ## 目录
 

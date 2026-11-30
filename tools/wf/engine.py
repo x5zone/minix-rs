@@ -196,10 +196,10 @@ class Engine:
         if v.dirty:
             errs.append("工作区与 HEAD 不一致，评审读到的将不是已提交的内容："
                         + ", ".join(v.dirty))
-        if cause == "首次":
-            for ik in unit.inputs:
-                if not self.verify(doc, ik)["converged"]:
-                    errs.append(f"上游单元 {ik} 尚未收敛")
+        # 上游收敛检查对所有起因都生效（旧实现只在「首次」检查，作者指令/重派可绕过）。
+        for ik in unit.inputs:
+            if not self.verify(doc, ik)["converged"]:
+                errs.append(f"上游单元 {ik} 尚未收敛")
         # 上一次修复决策里标了 FIX 的，必须已有触及该位置的提交
         pending = self._undone_fix_commits(doc, key)
         if pending:
@@ -207,7 +207,7 @@ class Engine:
                         + ", ".join(pending))
         # 开轮必须有起因：非首次、非重派/裁决/作者指令的轮，需要自上一轮以来有提交
         # 触及本单元或它的上游
-        if cause not in ("首次", "重派", "裁决", "作者指令"):
+        if cause not in ("首次", "重派", "裁决", "作者指令", "清扫"):
             last_round = next((e for e in reversed(self.events())
                                if e["kind"] == "round" and e.get("doc") == doc
                                and e.get("unit") == key), None)
@@ -236,8 +236,38 @@ class Engine:
                 continue
             cov = state["coverage"].get(role.name, {})
             need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
-        if cause in ("依据集变化", "清扫", "规则变化") and not any(need.values()):
-            errs.append("没有需要重判的位置：所有位置都有有效 verdict，且没有待确认的 finding")
+        if cause == "首次":
+            if any(e["kind"] == "round" and e.get("doc") == doc and e.get("unit") == key
+                   for e in self.events()):
+                errs.append("首次只能用于没有轮次的单元；已有轮次请用 重派/依据集变化/裁决")
+        else:
+            if cause == "清扫":
+                prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
+                                  and e.get("unit") == key and e.get("cause") == "清扫"
+                                  for e in self.events())
+                if prior_sweep:
+                    errs.append("本单元的清扫预算（一次）已用完")
+            else:
+                open_now = any(f.get("state") == "open" for f in state["open_findings"])
+                actionable = (any(need.values()) or open_now
+                              or state["missing_dispatches"] or state["gates_missing"]
+                              or state.get("contested") or state.get("high_frequency"))
+                if not actionable:
+                    errs.append("没有需要重判/重派的对象：所有位置有有效 verdict、无未决 finding、"
+                                "无缺派发、门也过了；不要为空转开轮")
+            last_round = next((e for e in reversed(self.events())
+                               if e["kind"] == "round" and e.get("doc") == doc
+                               and e.get("unit") == key), None)
+            if cause in ("裁决", "作者指令") and last_round:
+                auth = [e for e in self.events()
+                        if e.get("doc") == doc
+                        and e["kind"] in ("decide", "author-read", "author-defer",
+                                          "author-resolve", "reclassify")
+                        and e["at"] >= last_round["at"]]
+                if not auth:
+                    errs.append(f"{cause} 需要上一轮之后的 decide/author 事件作为依据")
+            if cause == "重派" and not state["missing_dispatches"] and not open_now:
+                errs.append("重派需要至少一个缺派发角色或未决 finding")
         if errs:
             raise EngineError("；".join(errs))
         n_round = 1 + sum(1 for e in self.events()
@@ -347,6 +377,9 @@ class Engine:
         ]
         for p in req:
             lines.append(f"- {p.id}  {p.label[:50]}")
+        if cause == "清扫" and not req:
+            lines += ["", "本轮是清扫：没有必判位置。按 Findings 模板写你新发现的 P2/P3，"
+                      "位置用真实节 id；没有发现就在 Findings 下写「（无）」。"]
         lines += ["", "可引用的上游条目（verdict 行的「依据」与「对照」只能用这些 id）："]
         for k in cite_ids:
             lines.append(f"- {k}")
@@ -357,7 +390,7 @@ class Engine:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
         tpl = report.template(nonce, [p.id for p in req],
                               cite_ids[:2] or ["<上游条目>"],
-                              req[0].id if req else "<位置>",
+                              req[0].id if req else "位置",
                               [(f["id"], f["location"]) for f in pending_own])
         lines += [
             "",
@@ -700,9 +733,27 @@ class Engine:
         line = max((x for x in quote.splitlines() if x.strip()), key=len, default="")
         if len(re.sub(r"\s+", "", line)) < 8:
             return False
-        r = subprocess.run(["git", "grep", "-F", "-q", "-e", line],
-                           cwd=self.root, capture_output=True)
-        return r.returncode == 0
+        finding = next((e for e in reversed(self.events())
+                        if e["kind"] == "finding" and e.get("finding_id") == fid), None)
+        allowed: set[str] = set()
+        if finding:
+            if finding.get("path"):
+                allowed.add(finding["path"])
+            try:
+                allowed.add(self.unit_for(ev["doc"], finding["unit"]).path)
+            except Exception:
+                pass
+            text = str(finding.get("claim", "")) + " " + str(finding.get("fix", ""))
+            for m in re.findall(r"\b(\d{2}-[a-z0-9-]+)\b", text):
+                allowed.add(f"rewrite-notes/meta/scope/01-stage-kernel/{m}.md")
+                allowed.add(f"rewrite-notes/01-stage-kernel/{m}.md")
+        q = re.sub(r"\s+", "", quote)
+        for path in allowed:
+            fp = self.root / path
+            if fp.is_file() and q in re.sub(r"\s+", "", fp.read_text(
+                    encoding="utf-8", errors="replace")):
+                return True
+        return False
 
     def _last_open(self, doc: str, fid: str, role: str) -> dict | None:
         last = None
@@ -761,6 +812,10 @@ class Engine:
                         "out": {r: plan.get("prompts", {}).get(r, {}).get("out", "")
                                 for r in missing},
                         "why": "本轮还有角色没有登记报告"}
+            if state.get("contested"):
+                return {"doc": doc, "unit": key, "action": "author",
+                        "contested": state["contested"],
+                        "why": "同一 finding 连续 3 个不同依据集的 OPEN，交作者了结"}
             if state["open_blocking"]:
                 return {"doc": doc, "unit": key, "action": "decide",
                         "round": last["round_id"],
@@ -1224,6 +1279,17 @@ class Engine:
                 binding[f"{iu.path}#{','.join(iu.chapters)}"] = sha
             else:
                 binding[iu.path] = gitio.blob_id(v.head, iu.path, self.root) or ""
+        # 生产 root（仓库根）里把规则指纹绑进门；测试 fixture 的规则文件是临时件，
+        # 绑进去会让同一测试内的两次 gates 因 fixture 变动而误判缺门。
+        if self.root.resolve() == ROOT.resolve():
+            binding["rules"] = self.rules_fingerprint()
+        for g in unit.gates:
+            if g.internal:
+                binding[f"gate:{g.name}"] = "internal"
+            elif len(g.argv) > 1:
+                tool = self.root / g.argv[1]
+                if tool.is_file():
+                    binding[f"gate:{g.name}"] = hashlib.sha256(tool.read_bytes()).hexdigest()
         return binding, artifact
 
     def gates(self, doc: str, key: str) -> dict:
@@ -1311,19 +1377,50 @@ class Engine:
         relevant = [f for f in all_findings if f["location"] in own]
         open_blocking = [f for f in relevant if f["state"] == "open" and f["level"] in BLOCKING]
         backlog = [f for f in relevant if f["state"] == "open" and f["level"] not in BLOCKING]
+        # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
+        # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
+        own_locs = {p.id for p in v.positions} | set(v.entries)
+        contested = []
+        for f in relevant:
+            if f["state"] != "open":
+                continue
+            closes = [e["seq"] for e in evs
+                      if e.get("finding_id") == f["id"]
+                      and (e["kind"] == "author-resolve"
+                           or (e["kind"] == "verdict"
+                               and e.get("verdict") in ("RESOLVED", "RETRACTED")))]
+            last_close = max(closes, default=0)
+            opens = [e for e in evs
+                     if e["kind"] == "verdict" and e.get("finding_id") == f["id"]
+                     and e.get("verdict") == "OPEN" and e["seq"] > last_close]
+            distinct = {hashlib.sha256(json.dumps(e.get("deps") or {},
+                                                 sort_keys=True).encode()).hexdigest()
+                        for e in opens}
+            if len(distinct) >= 3:
+                contested.append({"id": f["id"], "location": f["location"],
+                                  "opens": len(opens)})
+        groups: dict[tuple, set] = {}
+        for e in evs:
+            if (e["kind"] == "finding" and e.get("doc") == doc
+                    and e.get("level") in BLOCKING and e.get("location") in own_locs):
+                groups.setdefault((e.get("by"), e.get("location")), set()).add(e["finding_id"])
+        high_frequency = [{"by": by, "location": loc, "findings": len(ids)}
+                          for (by, loc), ids in groups.items() if len(ids) >= 4]
         gates_ok, gates_missing = self.gates_current(doc, key)
         upstream = {ik: self.verify(doc, ik)["converged"] if ik in self.docs[doc] else False
                     for ik in unit.inputs}
         clean = not v.dirty
         converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
-                     and not missing_roles and gates_ok and all(upstream.values()) and clean)
+                     and not contested and not missing_roles and gates_ok
+                     and all(upstream.values()) and clean)
         state = {
             "doc": doc, "unit": key, "converged": converged,
             "coverage": coverage,
             "uncovered": {r: [p for p, ok in c.items() if not ok] for r, c in coverage.items()},
             "open_blocking": open_blocking, "open_findings": relevant,
             "backlog": backlog, "gates_ok": gates_ok, "gates_missing": gates_missing,
-            "missing_dispatches": missing_roles,
+            "missing_dispatches": missing_roles, "contested": contested,
+            "high_frequency": high_frequency,
             "upstream": upstream, "clean": clean, "head": v.head,
         }
         self._verify_cache[ck] = state
@@ -1361,6 +1458,8 @@ class Engine:
                 "escalated": sum(1 for e in evs if e["kind"] == "decide"
                                  and e.get("doc") == doc and e.get("unit") == key
                                  for d in e["decisions"] if d["disposition"] == "ESCALATE"),
+                "contested": len(st.get("contested", [])),
+                "high_frequency": len(st.get("high_frequency", [])),
             }
         return {"doc": doc, "units": units, "rounds": len(rounds)}
 

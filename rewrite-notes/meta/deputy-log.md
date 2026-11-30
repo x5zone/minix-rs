@@ -886,7 +886,7 @@
 
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
-- 案卷：`tmp/workflow-wf/adjudication/case-B-loop-semantics.md`；报告：`tmp/workflow-wf/adjudication/me-B.md`（sha256 `06d97ec2eba1cd23…`）
+- 案卷：`tmp/workflow-wf/adjudication/case-B-loop-semantics.md`；报告：`tmp/workflow-wf/adjudication/me-B.md`（sha256 `4c12bd1156d11b9f…`；2026-12-01 复核：报告在首轮入账后被重派代理重写，sha 已更新为当前文件，表格按当前报告复核）
 - 判例：`tmp/workflow-refactor/ME-DECISION-BACKLOG.md`（2026-11-30，P2/P3 backlog 落 finding 表）
 - 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
 
@@ -1039,7 +1039,7 @@
 
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
-- 案卷：`tmp/workflow-wf/adjudication/case-C1-standards-and-gates.md`；报告：`tmp/workflow-wf/adjudication/me-C1.md`（sha256 `bbe6613fe1e591cc…`）
+- 案卷：`tmp/workflow-wf/adjudication/case-C1-standards-and-gates.md`；报告：`tmp/workflow-wf/adjudication/me-C1.md`（sha256 `5b3cb3d7ab2678ee…`；同日复核，同上）
 - 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
 
 | 条目 | 裁决 | 一句话 |
@@ -1165,7 +1165,7 @@
 
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
-- 案卷：`tmp/workflow-wf/adjudication/case-C2-roles-and-scope.md`；报告：`tmp/workflow-wf/adjudication/me-C2.md`（sha256 `1c7bed4765e058d0…`）
+- 案卷：`tmp/workflow-wf/adjudication/case-C2-roles-and-scope.md`；报告：`tmp/workflow-wf/adjudication/me-C2.md`（sha256 `5bb982482a3584a5…`；同日复核，同上）
 - 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
 
 | 条目 | 裁决 | 一句话 |
