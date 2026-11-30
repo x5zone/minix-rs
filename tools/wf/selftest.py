@@ -50,6 +50,31 @@ FACT_TEXT = """# fixture fact
 FACT_FIXED = FACT_TEXT.replace("C 由 `minix3/y.c:g` 定义。",
                                "C 由 `minix3/y.c:g` 定义，且带一个长度字段。")
 
+DOC_TEXT = """# fixture doc
+
+## 1. 概述
+
+### 1.1 对象 A
+
+内容 A。
+
+### 1.2 对象 B
+
+内容 B。
+
+## 2. C 源码分析
+
+### 2.1 接收段
+
+内容 C。
+
+## 3. 设计
+
+### 3.1 设计一
+
+内容 D。
+"""
+
 OUTLINE_TEXT = """# fixture outline
 
 ## 本质
@@ -111,8 +136,8 @@ class FakeHarness:
             return ""
         return max(s.models.items(), key=lambda kv: kv[1])[0]
 
-    def covered_ranges(self, calls, path, blob_lines):
-        return H.covered_ranges(calls, path, blob_lines)
+    def covered_ranges(self, calls, path, blob_lines, root=None):
+        return H.covered_ranges(calls, path, blob_lines, root=root)
 
     def covered_fraction(self, ranges, lo, hi):
         return H.covered_fraction(ranges, lo, hi)
@@ -132,7 +157,8 @@ def _commit(root: Path, msg: str) -> str:
 
 def _make_repo() -> Path:
     root = Path(tempfile.mkdtemp(prefix="wf-selftest-"))
-    for path, text in ((SCOPE, SCOPE_TEXT), (FACT, FACT_TEXT), (OUTLINE, OUTLINE_TEXT)):
+    for path, text in ((SCOPE, SCOPE_TEXT), (FACT, FACT_TEXT), (OUTLINE, OUTLINE_TEXT),
+                       ("rewrite-notes/01-stage-kernel/09-doc-fixture.md", DOC_TEXT)):
         p = root / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
@@ -203,7 +229,9 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
     unit = eng.unit_for(ev["doc"], ev["unit"])
     brief = next((r.brief for r in unit.roles if r.name == role),
                  table.role_brief(eng.units, role))
-    reads = [unit.path] + [eng.unit_for(ev["doc"], k).path for k in unit.inputs] + [brief]
+    reads = list((plan.get("read_shas") or {}).get(role, {}).keys())
+    if not reads:
+        reads = [unit.path] + [eng.unit_for(ev["doc"], k).path for k in unit.inputs] + [brief]
     calls: list[H.ToolCall] = []
     t0 = started_ms if started_ms is not None else ev["at_ms"] + 1000
     for path in reads:
@@ -249,7 +277,7 @@ def main() -> int:
         # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
         r = eng.plan(DOC, "fact", "首次")
         nonce = r["event"]["nonce"]
-        fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符")
+        fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符", "fact")
         text = _report_text(
             nonce,
             ["- fact#F1 OK — scope#ML-1", "- fact#F2 OPEN — scope#ML-2"],
@@ -444,6 +472,25 @@ def main() -> int:
         text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"], [])
         out = _script(hy, root, eng, r["round_id"], "r3", text, "s-cross-2")
         eng.result(r["round_id"], "r3", out, "s-cross-2")
+
+        # ---------- 4.9 doc 单元：章切片 + 节级 verdict ----------
+        units4 = dict(_units())
+        units4["body-doc"] = table.Unit(
+            key="body-doc", step=4, kind="doc",
+            path="rewrite-notes/01-stage-kernel/09-doc-fixture.md", inputs=(),
+            roles=(table.Role("r3", BRIEF.format("r3")),), gates=(),
+            chapters=("1.", "2."))
+        eng4 = E.Engine(root / "ledger4", root / "runs4", hy=hy, root=root,
+                        units=units4, docs={DOC: ("body-doc",)})
+        r = eng4.plan(DOC, "body-doc", "首次")
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        c.ok("doc 单元只收 1-2 章的位置", "§1.1" in pos and "§3.1" not in pos, str(pos))
+        text = _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], [])
+        out = _script(hy, root, eng4, r["round_id"], "r3", text, "s-doc-1")
+        res = eng4.result(r["round_id"], "r3", out, "s-doc-1")
+        c.ok("doc 单元报告登记成功", not res["void"], str(res["reasons"]))
+        v = eng4.verify(DOC, "body-doc")
+        c.ok("doc 单元收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 5. nonce 反查与弃轮回收 ----------
         r2 = eng.plan(DOC, "outline-ch12", "作者指令", notes="验证 nonce 反查")

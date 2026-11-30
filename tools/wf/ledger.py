@@ -9,7 +9,9 @@
 """
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +33,7 @@ def read_all(ledger_dir: Path) -> list[dict]:
         return []
     out: list[dict] = []
     with p.open(encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_SH)
         for n, line in enumerate(f, 1):
             if not line.strip():
                 continue
@@ -46,16 +49,30 @@ def read_all(ledger_dir: Path) -> list[dict]:
 
 
 def append(ledger_dir: Path, kind: str, **payload) -> dict:
-    """追加一个事件并返回它。seq 由当前最大 seq 加一得到，调用方不能指定。"""
-    events = read_all(ledger_dir)
-    ev = {"seq": len(events) + 1,
-          "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-          "kind": kind}
-    ev.update(payload)
+    """追加一个事件并返回它。seq 由当前最大 seq 加一得到，调用方不能指定。
+
+    取排他锁后「读一遍校验 seq → 追加一行 → fsync」，两个并发的 plan/result 不会
+    写出重复 seq，也不会让读者看到半行。
+    """
     p = _path(ledger_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a", encoding="utf-8") as f:
+    with p.open("a+", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        text = f.read()
+        events = [json.loads(line) for line in text.splitlines() if line.strip()]
+        seqs = [e.get("seq") for e in events]
+        if seqs != list(range(1, len(events) + 1)):
+            raise LedgerError("事件 seq 不连续：账本被删过或改过行")
+        ev = {"seq": len(events) + 1,
+              "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+              "kind": kind}
+        ev.update(payload)
+        f.seek(0, os.SEEK_END)
         f.write(json.dumps(ev, ensure_ascii=False, sort_keys=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+        fcntl.flock(f, fcntl.LOCK_UN)
     return ev
 
 
@@ -77,8 +94,13 @@ def verify_append_only(ledger_dir: Path, root: Path) -> list[str]:
     errs: list[str] = []
     prev: bytes | None = None
     for c in commits:
-        blob = subprocess.run(["git", "show", f"{c}:{rel_posix}"], cwd=root,
-                              capture_output=True).stdout
+        show = subprocess.run(["git", "show", f"{c}:{rel_posix}"], cwd=root,
+                              capture_output=True)
+        if show.returncode != 0:
+            errs.append(f"提交 {c[:10]} 里读不到账本（可能被删除）：{show.stderr.decode()[:80]}")
+            prev = None
+            continue
+        blob = show.stdout
         if prev is not None and not blob.startswith(prev):
             first_diff = next((i for i, (a, b) in enumerate(zip(prev, blob)) if a != b),
                               min(len(prev), len(blob)))

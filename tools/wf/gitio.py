@@ -119,3 +119,9 @@ def added_lines_since_time(iso_time: str, paths: list[str] | None, root: Path) -
     out = _git(*args, root=root)
     return "\n".join(l[1:] for l in out.splitlines()
                      if l.startswith("+") and not l.startswith("+++"))
+
+
+def tree_id(rel: str, root: Path) -> str:
+    """HEAD 里某个目录/文件的 git tree id；用于代码门的绑定（os/ 一变，门就过期）。"""
+    r = _git("rev-parse", f"HEAD:{rel}", root=root)
+    return r.strip()

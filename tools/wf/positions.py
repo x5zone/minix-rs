@@ -144,9 +144,9 @@ def scope_items(text: str) -> list[Position]:
         return out
     if starts[0][0] > 1:
         out.append(Position("pre", "前言", 1, starts[0][0] - 1, "preamble"))
-    boundaries = sorted({ln for ln, _, _ in starts[1:]} | {
-        i for i, raw in enumerate(lines, 1)
-        if i not in fenced and _HEADING.match(raw)})
+    # 标题行不另开位置，归前一个列表项：否则首个列表项之后的 `## 备注` 会落在所有
+    # position 之外，partition_ok 直接失败（独立审查 P1-12）。
+    boundaries = sorted({ln for ln, _, _ in starts[1:]})
     for k, (ln, pid, title) in enumerate(starts):
         end = next((b - 1 for b in boundaries if b > ln), len(lines))
         while end > ln and not lines[end - 1].strip():
@@ -216,3 +216,48 @@ def partition_ok(text: str, positions: list[Position]) -> bool:
         if seen.get(n, 0) != 1:
             return False
     return True
+
+def doc_chapter_positions(text: str, chapters: tuple[str, ...], level: int = 3) -> list[Position]:
+    """正文单元：把 `## N.` 章切成位置。章内按 `### N.M` 再切；章标题本身是一个位置 `§N`。
+
+    只返回 `chapters` 里的章；行号是整篇文档的绝对行号。seam 单元用 level=2，只保留章级位置。
+    """
+    lines = text.split("\n")
+    heads: list[tuple[int, str]] = []
+    for i, raw in enumerate(lines, 1):
+        m = _HEADING.match(raw)
+        if m and len(m.group(1)) == 2:
+            mch = re.match(r"^(\d+)\.\s", m.group(2))
+            if mch:
+                heads.append((i, f"§{mch.group(1)}"))
+    out: list[Position] = []
+    for ch in chapters:
+        ch = str(ch).rstrip(".")
+        start = next((ln for ln, hid in heads if hid == f"§{ch}"), None)
+        if start is None:
+            continue
+        end = next((ln - 1 for ln, _ in heads if ln > start), len(lines))
+        slice_text = "\n".join(lines[start - 1:end])
+        first = True
+        for p in markdown_sections(slice_text, level):
+            if first and p.start == 1:
+                pid = f"§{ch}"
+                first = False
+            else:
+                pid = p.id
+            if level == 2 and pid != f"§{ch}":
+                continue
+            out.append(Position(pid, p.label, p.start + start - 1, p.end + start - 1, p.kind))
+    return out
+
+
+def doc_entries(text: str) -> dict[str, Position]:
+    """正文/代码/seam 单元的可引用条目：章级 `§N` + 节级 `§N.M`（同名取节级）。"""
+    out: dict[str, Position] = {}
+    for p in markdown_sections(text, 2):
+        if p.id != "pre":
+            out[p.id] = p
+    for p in markdown_sections(text, 3):
+        if p.id != "pre":
+            out[p.id] = p
+    return out

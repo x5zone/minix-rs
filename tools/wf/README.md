@@ -1,0 +1,85 @@
+# tools/wf — 一个闭环 × 一张表
+
+14 步的差异全部在 `table.py`；`engine.py` 只有规则。状态从 git、harness 会话库与只追加
+账本 `rewrite-notes/meta/wf/ledger/events.jsonl` 重算，账本里没有可改写的「状态」字段。
+
+## 单元
+
+每篇文档 13 个单元，顺序即依赖：
+
+```
+scope → fact → outline-ch12 → body-ch12 → code
+      → outline-ch34 → body-ch34
+      → outline-ch5  → body-ch5
+      → outline-ch6  → body-ch6
+      → ch7 → seam
+```
+
+- `scope/fact/outline-*`：整份 meta 产物。
+- `body-ch12/ch34/ch5/ch6`、`ch7`：正式文档的章切片（`## N.` + 章内 `### N.M`）；
+  评审者只读切片，不读整篇；门也只跑切片。
+- `code`：最新 `meta/design/<stage>/<NN>-design.vN.md` + `doc_code_ref.csv` 里的 C 源；
+  代码冻结后重开本单元要先解冻。
+- `seam`：全篇章级位置；只查衔接，finding 必须给两个真实存在的节坐标（C1.7）。
+
+角色、输入、门都在 `table.py`。D01–D10 用同一套单元；`units_for(doc)` 生成路径。
+
+## 命令
+
+```bash
+python3 -m tools.wf next     --doc 01-stage-kernel/01-boot-shim-bootstrap --json
+python3 -m tools.wf plan     --doc <doc> --unit <unit> --cause 首次
+python3 -m tools.wf result   --round <rid> --role <role> --report <path> --session <sid>
+python3 -m tools.wf decide   --round <rid> --decisions <json>
+python3 -m tools.wf gates    --doc <doc> --unit <unit>
+python3 -m tools.wf verify   --doc <doc> --unit <unit>
+python3 -m tools.wf progress --doc <doc>
+python3 -m tools.wf author   --act read|reclassify|resolve|defer --mid <message-id> ...
+python3 -m tools.wf recover  --round <rid>
+python3 -m tools.wf --self-test
+```
+
+## 无人值守循环（主对话按 `next` 执行）
+
+1. `next --doc D` → `{action: plan|dispatch|decide|gates|done}`。
+2. `plan`：按返回的 `cause` 开轮；读生成的 `*.prompt.md`。
+3. `dispatch`：用 Agent 工具**逐字**把提示文件内容作为子代理的首条消息（不要增删一行），
+   报告写到 `out` 指定路径；子代理模型与主对话同档。
+4. `result`：登记报告。任何首条消息不一致、后续用户消息、没读全、读禁读集、报告不是
+   该会话 Write 的产物、模型不同档、报告格式不合、`unparsed` 非空——整轮 void，
+   finding 保留（P11）。
+5. `decide`：每个未决 P0/P1 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
+6. 修复 → 提交 → `gates` → 回到 1（原角色复审，按位置继承）。
+
+`verify` 的 `converged` 要求：每个位置有有效 verdict、无未决 P0/P1、每个角色至少一次
+非 void 派发、门在当前切片/内容上通过、上游全部 converged、工作区干净。
+
+## 报告合同（P9）
+
+模板由 `report.template()` 生成，解析器同一模块。只有两节：
+
+```
+DISPATCH-ID: <nonce>
+
+## Findings
+- [P1] <位置> — <主张> — <最小修法> — 依据: <上游条目>
+
+## Verdicts
+- <位置> OK — <上游条目>
+- <位置> RESOLVED — <finding id> — "<修复后原文片段>" — 依据: <上游条目>
+```
+
+多余 `##` 节整份拒收；`unparsed` 非空整份作废；RESOLVED 引文必须在**最后一次 OPEN**
+之后的新增行里、且当前仓库仍有这段文字；引文位置必须等于 finding 的位置。
+
+## 已知限制
+
+- `code` 单元以设计文档为位置、C 源为必读；Rust 代码由角色按 brief 读，读回执不逐文件
+  覆盖 Rust 源码；设计 claim 的依据集不自动含 Rust 代码 blob。
+- 正文与大纲的 `§N.M` id 相同；finding id 已把 unit 计入哈希，但正文 verdict 引用
+  「大纲节点」时仍用同一个 id（basis 优先取正文自己的节）。
+- P2/P3 工作清单见 `prompt/TODO-workflow-glm5.4-20261130.md` §16；P2-16（模板往返测试）、
+  P2-17（外部门坏样本全跑）仍是待办。
+- `plan.json`/提示在 `tmp/workflow-wf/runs`，不入库；账本记了 `plan_sha`/`prompt_shas`，
+  tmp 被清理后该轮不能重放。
+- opencode 读回执的 P0 已修，但尚未在真实 opencode 会话上复验。

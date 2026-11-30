@@ -78,10 +78,13 @@ class Session:
     def is_subagent(self) -> bool:
         return bool(self.parent_id)
 
-    def writes_of(self, path: str) -> list[ToolCall]:
-        want = os.path.realpath(path)
+    def writes_of(self, path: str, root=None) -> list[ToolCall]:
+        base = str(root) if root else os.getcwd()
+        def _real(p: str) -> str:
+            return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
+        want = _real(path)
         return [c for c in self.calls if c.tool == "write" and c.path
-                and os.path.realpath(c.path) == want]
+                and _real(c.path) == want]
 
 
 # ---------------------------------------------------------------------------
@@ -401,7 +404,8 @@ _BASH_READ = re.compile(
     r"|head\s+-n\s+(?P<hn>\d+)\s+(?P<head>\S+)|tail\s+-n\s+(?P<tn>\d+)\s+(?P<tail>\S+))\s*$")
 
 
-def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str]) -> list[tuple[int, int]]:
+def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str],
+                   root=None) -> list[tuple[int, int]]:
     """这个会话对 `path` 实际读到的行区间（1 起，闭区间），只统计输出与 blob 逐行相符的读。
 
     · Read：按 offset / limit 请求，输出带行号；每一行都必须等于 blob 的同一行，
@@ -409,10 +413,13 @@ def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str]) -> l
     · Bash：只认 cat / sed -n a,bp / head -n / tail -n 四种纯读命令，且输出行必须
       在 blob 里按顺序对得上。`wc -l`、`ls`、`grep -c` 不算读。
     """
-    want = os.path.realpath(path)
+    base = str(root) if root else os.getcwd()
+    def _real(p: str) -> str:
+        return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
+    want = _real(path)
     ranges: list[tuple[int, int]] = []
     for c in calls:
-        if not c.path or os.path.realpath(c.path) != want:
+        if not c.path or _real(c.path) != want:
             if c.tool != "bash":
                 continue
         if c.tool == "read":
@@ -430,9 +437,9 @@ def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str]) -> l
             if not target:
                 continue
             # 命令里的路径可能是相对路径：按仓库根或绝对路径解析后比较
-            cands = {os.path.realpath(target)}
-            for base in (os.getcwd(),):
-                cands.add(os.path.realpath(os.path.join(base, target)))
+            cands = {_real(target)}
+            for b in (base, os.getcwd()):
+                cands.add(os.path.realpath(os.path.join(b, target)))
             if want not in cands:
                 continue
             out_lines = c.output.splitlines()
@@ -556,7 +563,8 @@ def agent_inputs_mentioning(fragment: str, before_ms: int) -> list[str]:
         try:
             rows = con.execute(
                 "SELECT DISTINCT session_id FROM session_part "
-                "WHERE time_created < ? AND data LIKE ?", (before_ms, f"%{frag}%")).fetchall()
+                "WHERE time_created < ? AND json_extract(data,'$.type')='tool' "
+                "AND data LIKE ?", (before_ms, f"%{frag}%")).fetchall()
             out += [r[0] for r in rows]
         finally:
             con.close()

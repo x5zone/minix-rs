@@ -65,8 +65,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("progress", help="派生视图（向作者汇报只用它的输出）")
     p.add_argument("--doc", required=True)
 
-    p = sub.add_parser("author", help="作者权力：read / reclassify / resolve")
-    p.add_argument("--act", required=True, choices=["read", "reclassify", "resolve"])
+    p = sub.add_parser("author", help="作者权力：read / reclassify / resolve / defer")
+    p.add_argument("--act", required=True,
+                   choices=["read", "reclassify", "resolve", "defer"])
     p.add_argument("--mid", required=True, help="作者消息 id（session:<消息 id> 里的消息 id）")
     p.add_argument("--digest", default="")
     p.add_argument("--doc", required=True)
@@ -75,6 +76,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--finding", default="")
     p.add_argument("--level", default="")
     p.add_argument("--reason", default="")
+    p.add_argument("--defer-until", default="")
+    p.add_argument("--defer-consequence", default="")
+
+    p = sub.add_parser("recover", help="回收本轮 nonce 下未登记的子会话报告")
+    p.add_argument("--round", required=True)
+
+    p = sub.add_parser("next", help="按依赖顺序给出下一个动作（无人值守编排）")
+    p.add_argument("--doc", required=True)
+    p.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
     if args.self_test:
@@ -121,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if g["ok"] else 4
         if args.cmd == "verify":
             eng = _engine(args)
+            if args.doc not in eng.docs:
+                raise E.EngineError(f"未登记的篇：{args.doc}")
             if args.unit:
                 st = eng.verify(args.doc, args.unit)
                 print(json.dumps(st, ensure_ascii=False, indent=1, default=str))
@@ -137,7 +149,10 @@ def main(argv: list[str] | None = None) -> int:
                           f"工作区干净: {st['clean']}")
             return 0 if not bad else 1
         if args.cmd == "progress":
-            pr = _engine(args).progress(args.doc)
+            eng = _engine(args)
+            if args.doc not in eng.docs:
+                raise E.EngineError(f"未登记的篇：{args.doc}")
+            pr = eng.progress(args.doc)
             print(f"{pr['doc']}  轮次 {pr['rounds']}")
             print(f"{'unit':16s} {'state':22s} {'轮':>3s} {'派发':>4s} {'作废':>4s} "
                   f"{'提交':>4s} {'+行':>5s} {'-行':>5s} {'阻断':>4s} {'backlog':>7s} "
@@ -153,8 +168,22 @@ def main(argv: list[str] | None = None) -> int:
             a = _engine(args).author(args.act, args.mid, digest=args.digest, doc=args.doc,
                                      result=args.result, note=args.note,
                                      finding_id=args.finding, level=args.level,
-                                     reason=args.reason)
+                                     reason=args.reason,
+                                     defer_until=args.defer_until,
+                                     defer_consequence=args.defer_consequence)
             print(f"AUTHOR {args.act}: {json.dumps(a, ensure_ascii=False)}")
+            return 0
+        if args.cmd == "next":
+            nxt = _engine(args).next_action(args.doc)
+            print(json.dumps(nxt, ensure_ascii=False, indent=1) if args.json
+                  else json.dumps(nxt, ensure_ascii=False))
+            return 0
+        if args.cmd == "recover":
+            out = _engine(args).recover(args.round)
+            for r in out:
+                print(f"RECOVER {r.get('role')}: {'VOID' if r.get('void') else 'registered'} "
+                      f"seq={r.get('seq')}")
+            print(f"共回收 {len(out)} 份")
             return 0
         ap.print_help()
         return 2
