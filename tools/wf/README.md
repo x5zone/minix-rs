@@ -67,8 +67,11 @@ DISPATCH-ID: <nonce>
 
 ## Verdicts
 - <位置> OK — <上游条目>
+- <位置> OPEN — <finding id> — <说明> — 依据: <上游条目>
 - <位置> RESOLVED — <finding id> — "<修复后原文片段>" — 依据: <上游条目>
 ```
+
+级别写 `[P0]–[P3]`；兼容旧 brief 词：`[HARD]→P1`、`[SHOULD]→P2`（P0 仅事实错误，评审者不得自升）。OPEN 的引用只从 `依据:` 段提取，说明段不参与引用解析。
 
 多余 `##` 节整份拒收；`unparsed` 非空整份作废；RESOLVED 引文必须在**最后一次 OPEN**
 之后的新增行里、且当前仓库仍有这段文字；引文位置必须等于 finding 的位置。

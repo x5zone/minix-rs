@@ -796,6 +796,63 @@ def main() -> int:
                 c.ok(f"报告负例被拒：{name}", False)
             except report.ReportFormatError:
                 c.ok(f"报告负例被拒：{name}", True)
+        # ---------- 9. 合同缺口修复：OPEN/F-id、级别映射、引用错误分离 ----------
+        # 9.1 OPEN 带 F-id+依据（应 registered）
+        root9 = _make_repo()
+        try:
+            hy9 = FakeHarness()
+            eng9 = E.Engine(root9 / "ledger", root9 / "runs", hy=hy9, root=root9,
+                            units=_units(), docs={DOC: ("scope",)})
+            r9 = eng9.plan(DOC, "scope", "首次")
+            n9 = r9["event"]["nonce"]
+            pos9 = [p["id"] for p in r9["plan"]["positions"] if p["has_content"]]
+            f9id = "F-0123456789ab"
+            vlines = [f"- {p} OK — scope#ML-1, scope#ML-2" for p in pos9]
+            vlines[0] = f"- {pos9[0]} OPEN — {f9id} — 说明文字 — 依据: scope#ML-1, scope#ML-2"
+            text9 = _report_text(n9, vlines, [f"- [P2] {pos9[0]} — 问题 — 修法 — 依据: scope#ML-1"])
+            out9 = _script(hy9, root9, eng9, r9["round_id"], "r1", text9, "s-open-fid")
+            res9 = eng9.result(r9["round_id"], "r1", out9, "s-open-fid")
+            c.ok("OPEN 带 F-id+依据 → registered", (not res9["void"]) and len(res9["verdicts"]) > 0, str(res9["reasons"]))
+        finally:
+            shutil.rmtree(root9, ignore_errors=True)
+        # 9.2 report-level: OPEN 说明无依据
+        n9b = "b1b2c3d4e5f6a"
+        bad_open = "DISPATCH-ID: " + n9b + "\n\n## Findings\n（无）\n\n## Verdicts\n- §1.1 OPEN — 只是说明没有依据\n"
+        rep9b, errs9b = report.parse_partial(bad_open, n9b)
+        c.ok("OPEN 只有说明无依据 → 该行不作数",
+             len(rep9b.verdicts) == 0 and any("依据" in e for e in errs9b), str(errs9b))
+        c.ok("OPEN 只有说明无依据 → 不误报位置",
+             not any("不是本单元的位置或条目" in e for e in errs9b), str(errs9b))
+        # 9.3 [HARD]/[SHOULD] 映射
+        hard_rep = "DISPATCH-ID: " + n9b + "\n\n## Findings\n- [HARD] §1.1 — 主张 — 修法 — 依据: fact#F1\n\n## Verdicts\n- §1.1 OPEN — 依据: fact#F1\n"
+        rep9c = report.parse(hard_rep, n9b)
+        c.ok("[HARD] 映射为 P1", len(rep9c.findings) == 1 and rep9c.findings[0].level == "P1", str(rep9c.findings))
+        should_rep = hard_rep.replace("[HARD]", "[SHOULD]")
+        rep9d = report.parse(should_rep, n9b)
+        c.ok("[SHOULD] 映射为 P2", len(rep9d.findings) == 1 and rep9d.findings[0].level == "P2", str(rep9d.findings))
+        # 9.4 未知引用只使该行不作数，且错误信息是引用失败而非位置失败
+        root9e = _make_repo()
+        try:
+            hy9e = FakeHarness()
+            eng9e = E.Engine(root9e / "ledger", root9e / "runs", hy=hy9e, root=root9e,
+                             units=_units(), docs={DOC: ("scope",)})
+            r9e = eng9e.plan(DOC, "scope", "首次")
+            n9e = r9e["event"]["nonce"]
+            pos9e = [p["id"] for p in r9e["plan"]["positions"] if p["has_content"]]
+            v9e = [f"- {p} OK — scope#ML-1" for p in pos9e]
+            v9e[0] = f"- {pos9e[0]} OK — notexist#BOGUS"
+            text9e = _report_text(n9e, v9e, [])
+            out9e = _script(hy9e, root9e, eng9e, r9e["round_id"], "r1", text9e, "s-bad-cite")
+            res9e = eng9e.result(r9e["round_id"], "r1", out9e, "s-bad-cite")
+            c.ok("未知引用只使该行不作数",
+                 res9e["void"] and not any("不是本单元的位置或条目" in r for r in res9e["reasons"]),
+                 str(res9e["reasons"]))
+            c.ok("未知引用报引用失败而非位置失败",
+                 any("引用无法解析" in r for r in res9e["reasons"]),
+                 str(res9e["reasons"]))
+        finally:
+            shutil.rmtree(root9e, ignore_errors=True)
+
         # ---------- 10. B8 刹车：同一 finding 3 次不同依据集 OPEN → 争议 ----------
         fid_c = E.finding_id_(DOC, "fact#F2", "争议测试", "fact")
         ledger.append(eng.ledger_dir, "finding", finding_id=fid_c, doc=DOC, unit="fact",

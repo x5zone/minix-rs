@@ -625,7 +625,7 @@ class Engine:
                 out |= keep
             return out
 
-        def deps_for(location: str, cites: list[str]) -> dict | None:
+        def deps_for(location: str, cites: list[str]) -> tuple[dict | None, str | None]:
             deps: dict[str, str] = {}
             lk = f"{unit_key}:{location}"
             if strict and f"{unit_key}:__unit__" in pos_blobs:
@@ -635,23 +635,26 @@ class Engine:
             elif location in entries:
                 deps[location] = entries[location]
             else:
-                return None
+                return None, "location"
             if cites:
                 cid_set = known_cites(cites)
                 if cid_set is None:
-                    return None
+                    return None, "cite"
                 for cid in cid_set:
                     if cid in entries:
                         deps[cid] = entries[cid]
                     else:
                         deps[f"{unit_key}:{cid}"] = pos_blobs[f"{unit_key}:{cid}"]
-            return deps
+            return deps, None
 
         seam = self.unit_for(ev["doc"], unit_key).kind == "seam"
         for f in rep.findings:
-            deps = deps_for(f.location, f.basis)
+            deps, derr = deps_for(f.location, f.basis)
             if deps is None:
-                invalid.append(f"发现的位置 {f.location} 不是本单元的位置或条目")
+                if derr == "cite":
+                    invalid.append(f"发现的引用无法解析（{f.location}）：{', '.join(f.basis)[:80]}")
+                else:
+                    invalid.append(f"发现的位置 {f.location} 不是本单元的位置或条目")
                 continue
             if seam and not self._seam_coords(
                     ev["doc"], unit_key, " ".join([f.claim, f.fix] + f.basis)):
@@ -681,9 +684,12 @@ class Engine:
             if v.verdict == "OK" and not cites_n and has_inputs:
                 invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
                 continue
-            deps = deps_for(v.location, cites_n)
+            deps, derr = deps_for(v.location, cites_n)
             if deps is None:
-                invalid.append(f"verdict 的位置 {v.location} 不是本单元的位置或条目")
+                if derr == "cite":
+                    invalid.append(f"verdict 的引用无法解析（{v.location}）：{', '.join(cites_n)[:80]}")
+                else:
+                    invalid.append(f"verdict 的位置 {v.location} 不是本单元的位置或条目")
                 continue
             if seam and v.verdict in ("OK", "OPEN") and not self._seam_coords(
                     ev["doc"], unit_key, " ".join(cites_n)):

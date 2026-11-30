@@ -55,6 +55,7 @@ class VerdictLine:
     """一行 verdict。
 
     OK / OPEN      对某个位置的判断；`cites` 是它对照的上游条目（OK 必填）。
+                   OPEN 可带 `finding_id` 与 `note` 说明；引用只从「依据:」段提取。
     RESOLVED       提出者确认自己报的 finding 已修：`finding_id` + `quote`（修复后的原文片段）。
     RETRACTED      提出者撤回自己的 finding：`finding_id` + `cites`（证明原主张不成立的证据）。
     """
@@ -64,6 +65,7 @@ class VerdictLine:
     cites: list[str] = field(default_factory=list)
     finding_id: str = ""
     quote: str = ""
+    note: str = ""
 
     def render(self) -> str:
         if self.verdict in ("RESOLVED", "RETRACTED"):
@@ -72,7 +74,16 @@ class VerdictLine:
                 return head + f' — "{self.quote}"' + (
                     " — 依据: " + ", ".join(self.cites) if self.cites else "")
             return head + (" — 依据: " + ", ".join(self.cites) if self.cites else "")
-        return f"- {self.location} {self.verdict} — " + ", ".join(self.cites)
+        if self.verdict == "OPEN" and self.finding_id:
+            parts = [f"- {self.location} OPEN — {self.finding_id}"]
+            if self.note:
+                parts.append(self.note)
+            if self.cites:
+                parts.append("依据: " + ", ".join(self.cites))
+            return " — ".join(parts)
+        if self.cites:
+            return f"- {self.location} {self.verdict} — " + ", ".join(self.cites)
+        return f"- {self.location} {self.verdict}"
 
 
 @dataclass
@@ -183,7 +194,8 @@ def _lines(section_text: str) -> list[str]:
     return out
 
 
-_LEVEL_RE = re.compile(r"^\[(P[0-3])\]\s*(.*)$", re.S)
+_LEVEL_RE = re.compile(r"^\[(P[0-3]|HARD|SHOULD)\]\s*(.*)$", re.S)
+_LEVEL_ALIAS = {"HARD": "P1", "SHOULD": "P2"}
 _CHECK_RE = re.compile(r"\s*\[check:\s*(.*?)\]\s*$", re.S)
 _BASIS_RE = re.compile(r"^依据[:：]\s*(.*)$", re.S)
 
@@ -191,8 +203,8 @@ _BASIS_RE = re.compile(r"^依据[:：]\s*(.*)$", re.S)
 def _parse_finding(raw: str) -> Finding:
     m = _LEVEL_RE.match(raw)
     if not m:
-        raise ReportFormatError(f"发现行缺级别，须以 [P0]…[P3] 开头：{raw[:60]}")
-    level, rest = m.group(1), m.group(2)
+        raise ReportFormatError(f"发现行缺级别，须以 [P0]…[P3] 开头（兼容 [HARD]→P1、[SHOULD]→P2）：{raw[:60]}")
+    level, rest = _LEVEL_ALIAS.get(m.group(1), m.group(1)), m.group(2)
     check = ""
     cm = _CHECK_RE.search(rest)
     if cm:
@@ -256,9 +268,40 @@ def _parse_verdict(raw: str) -> VerdictLine:
             raise ReportFormatError(
                 f"RETRACTED 行必须写「依据: …」，指明证明原主张不成立的证据：{raw[:60]}")
         return line
+    if verdict == "OPEN":
+        line = VerdictLine(location=location, verdict=verdict)
+        notes: list[str] = []
+        for extra in rest:
+            if _FID_RE.match(extra):
+                if line.finding_id:
+                    raise ReportFormatError(f"OPEN 行有多个 finding id：{raw[:60]}")
+                line.finding_id = extra
+                continue
+            if extra.startswith("依据:"):
+                line.cites += [c.strip() for c in re.split(r"[,，]", extra[3:]) if c.strip()]
+                continue
+            # 说明段落：不参与引用解析，也不得因此作废整份报告
+            notes.append(extra)
+        if not line.cites and notes:
+            # 兼容旧格式：`OPEN — scope#ML-1, scope#ML-2` / `OPEN — 见上`
+            maybe = []
+            for n in notes:
+                maybe += [c.strip() for c in re.split(r"[,，]", n) if c.strip()]
+            if maybe and all(re.search(r"[#§]|^F-[0-9a-f]{12}$|^Ch\d|^ML-", c) for c in maybe):
+                line.cites = maybe
+                notes = []
+        line.note = " — ".join(notes)
+        if not line.cites:
+            raise ReportFormatError(
+                f"OPEN 行必须写「依据: <上游条目>」；说明段可有可无：{raw[:60]}")
+        return line
+    # OK：保持旧格式兼容（逗号分隔引用），同时接受 依据: 段
     cites: list[str] = []
     for extra in rest:
-        cites += [c.strip() for c in re.split(r"[,，]", extra) if c.strip()]
+        if extra.startswith("依据:"):
+            cites += [c.strip() for c in re.split(r"[,，]", extra[3:]) if c.strip()]
+        else:
+            cites += [c.strip() for c in re.split(r"[,，]", extra) if c.strip()]
     return VerdictLine(location=location, verdict=verdict, cites=cites)
 
 
