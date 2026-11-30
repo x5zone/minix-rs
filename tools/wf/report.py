@@ -260,9 +260,13 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 for c in re.split(r"[;,，；]", extra[3:]):
                     c=c.strip()
                     if not c: continue
+                    c=re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*","",c).strip()
                     m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
                     if m: line.cites.append(m.group(1))
-                    elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
+                    elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
+                    elif re.search(r"[#§]", c):
+                        m2=re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+                        if m2: line.cites.append(m2.group(1).strip())
             elif verdict == "RETRACTED":
                 raise ReportFormatError(
                     f"RETRACTED 行的第三段须为「依据: <证明原主张不成立的证据>」：{raw[:60]}")
@@ -289,9 +293,13 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 for c in re.split(r"[;,，；]", extra[3:]):
                     c=c.strip()
                     if not c: continue
+                    c=re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*","",c).strip()
                     m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
                     if m: line.cites.append(m.group(1))
-                    elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
+                    elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
+                    elif re.search(r"[#§]", c):
+                        m2=re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+                        if m2: line.cites.append(m2.group(1).strip())
                 continue
             # 说明段落：不参与引用解析，也不得因此作废整份报告
             notes.append(extra)
@@ -316,12 +324,18 @@ def _parse_verdict(raw: str) -> VerdictLine:
             c = c.strip()
             if not c:
                 continue
+            c = re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
             m = re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
             if m:
                 cites.append(m.group(1))
-            elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c):
+            elif c.startswith("§") or re.search(r"^ML-\d+|^F\d|^Ch\d", c):
                 cites.append(c)
-            # else: 非 id 噪声（如“C 源核对...”）丢弃，不作废整行
+            elif re.search(r"[#§]", c):
+                # 尝试抽取 §... 或 #... 片段
+                m2 = re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+                if m2:
+                    cites.append(m2.group(1).strip())
+            # else: 非 id 噪声丢弃
     return VerdictLine(location=location, verdict=verdict, cites=cites)
 
 
