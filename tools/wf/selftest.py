@@ -1,0 +1,470 @@
+"""selftest — 用夹具跑通闭环，并逐条验证提案 §6 里有判据的负例。
+
+夹具是一个临时 git 仓库：里面有一篇文档的三个单元（scope / fact / 大纲）、三份 brief、
+一张夹具表。harness 换成脚本化的假实现：每个会话的「首条消息、读了哪些行、写了什么、
+模型是什么」都由测试直接构造——被测的是引擎的判据，不是 harness 读取。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from . import engine as E
+from . import harness as H
+from . import ledger, report, table
+
+DOC = "01-stage-kernel/01-boot-shim-bootstrap"
+SCOPE = f"rewrite-notes/meta/scope/{DOC}.md"
+FACT = f"rewrite-notes/meta/fact/{DOC}.md"
+OUTLINE = f"rewrite-notes/meta/outline/{DOC}-ch12.md"
+BRIEF = "prompt/briefs/{}.md"
+
+SCOPE_TEXT = """# fixture scope
+
+- **本篇主线**：
+  - ML-1: 对象 A 与 B。
+  - ML-2: 对象 C。
+- **排除范围**：D 归别篇。
+"""
+
+FACT_TEXT = """# fixture fact
+
+## F1 对象 A
+
+- A 由 `minix3/x.c:f` 定义。
+覆盖: ML-1
+
+## F2 对象 C
+
+- C 由 `minix3/y.c:g` 定义。
+覆盖: ML-2
+"""
+
+FACT_FIXED = FACT_TEXT.replace("C 由 `minix3/y.c:g` 定义。",
+                               "C 由 `minix3/y.c:g` 定义，且带一个长度字段。")
+
+OUTLINE_TEXT = """# fixture outline
+
+## 本质
+
+一句本质。
+
+## 构件声明
+
+无。
+
+## Ch1
+
+### 1.1 对象 A
+
+- 代码锚点：`minix3/x.c:f`
+
+### 1.2 对象 C
+
+- 代码锚点：`minix3/y.c:g`
+"""
+
+
+class FakeHarness:
+    def __init__(self):
+        self.sessions: dict[str, H.Session] = {}
+        self.messages: dict[str, dict] = {}
+        self.agent_inputs: list[tuple[str, str]] = []      # (文本片段, 会话 id)
+
+    def add_message(self, mid, text, created_ms, is_subagent):
+        self.messages[mid] = {"id": mid, "session": "s-" + mid, "text": text,
+                              "created_ms": created_ms, "is_subagent": is_subagent}
+
+    def user_message(self, mid):
+        return self.messages.get(mid)
+
+    def agent_inputs_mentioning(self, fragment, before_ms):
+        return [sid for frag, sid in self.agent_inputs
+                if frag in fragment or fragment in frag][:3]
+
+    def add(self, s: H.Session):
+        self.sessions[s.id] = s
+
+    def load_session(self, sid):
+        return self.sessions.get(sid)
+
+    def sessions_mentioning(self, fragment, since_ms):
+        out = []
+        for sid, s in self.sessions.items():
+            if fragment in s.first_prompt or any(fragment in m for m in s.later_user_messages):
+                if s.started_ms >= since_ms:
+                    out.append(sid)
+        return out
+
+    def latest_model(self, sid):
+        s = self.sessions.get(sid)
+        if not s or not s.models:
+            return ""
+        return max(s.models.items(), key=lambda kv: kv[1])[0]
+
+    def covered_ranges(self, calls, path, blob_lines):
+        return H.covered_ranges(calls, path, blob_lines)
+
+    def covered_fraction(self, ranges, lo, hi):
+        return H.covered_fraction(ranges, lo, hi)
+
+
+def _run(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+def _commit(root: Path, msg: str) -> str:
+    _run(root, "add", "-A")
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                    "-m", msg], cwd=root, check=True, capture_output=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def _make_repo() -> Path:
+    root = Path(tempfile.mkdtemp(prefix="wf-selftest-"))
+    for path, text in ((SCOPE, SCOPE_TEXT), (FACT, FACT_TEXT), (OUTLINE, OUTLINE_TEXT)):
+        p = root / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    for name in ("r1", "r2", "r3"):
+        p = root / BRIEF.format(name)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"你是 {name}。\n", encoding="utf-8")
+    _run(root, "init", "-q")
+    _commit(root, "fixture")
+    return root
+
+
+def _units() -> dict[str, table.Unit]:
+    return {
+        "scope": table.Unit(
+            key="scope", step=1, kind="scope", path=SCOPE, inputs=(),
+            roles=(table.Role("r1", BRIEF.format("r1")),),
+            gates=(table.Gate("scope-ok", ("python3", "-c", "raise SystemExit(0)"), "n/a"),)),
+        "fact": table.Unit(
+            key="fact", step=2, kind="fact", path=FACT, inputs=("scope",),
+            roles=(table.Role("r2", BRIEF.format("r2")),),
+            gates=(table.Gate("scope-coverage", (), "bad", internal="scope_coverage"),)),
+        "outline-ch12": table.Unit(
+            key="outline-ch12", step=3, kind="outline", path=OUTLINE,
+            inputs=("scope", "fact"),
+            roles=(table.Role("r3", BRIEF.format("r3")),),
+            gates=(table.Gate("anchors-unique", (), "bad", internal="anchors_unique"),)),
+    }
+
+
+class Checker:
+    def __init__(self):
+        self.fails: list[str] = []
+        self.passes = 0
+
+    def ok(self, name: str, cond: bool, detail: str = "") -> None:
+        if cond:
+            self.passes += 1
+        else:
+            self.fails.append(f"{name}：{detail}")
+            print(f"  FAIL {name}  {detail}")
+
+
+def _numbered(text: str) -> str:
+    return "\n".join(f"{i}\t{line}" for i, line in enumerate(text.split("\n"), 1))
+
+
+def _report_text(nonce: str, verdicts: list[str], findings: list[str]) -> str:
+    out = [f"DISPATCH-ID: {nonce}", "", "## Findings"]
+    out += findings or ["（无）"]
+    out += ["", "## Verdicts"]
+    out += verdicts or ["（无）"]
+    return "\n".join(out) + "\n"
+
+
+def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
+            report_text: str, sid: str, started_ms: int | None = None,
+            skip_reads: list[str] = (), extra_calls: list[H.ToolCall] = (),
+            prompt_override: str | None = None, later: list[str] = (),
+            file_override: str | None = None) -> str:
+    """构造一个会话：把全部必读读全（可用 skip_reads 跳过某个），写报告（可用
+    file_override 让磁盘内容与 Write 不一致）。"""
+    ev = eng.round_event(rid)
+    plan = json.loads((root / ev["plan_path"]).read_text(encoding="utf-8"))
+    prompt = (root / plan["prompts"][role]["path"]).read_text(encoding="utf-8")
+    out_rel = plan["prompts"][role]["out"]
+    out_abs = root / out_rel
+    unit = eng.unit_for(ev["doc"], ev["unit"])
+    reads = [unit.path] + [eng.unit_for(ev["doc"], k).path for k in unit.inputs] \
+        + [next(r.brief for r in unit.roles if r.name == role)]
+    calls: list[H.ToolCall] = []
+    t0 = started_ms if started_ms is not None else ev["at_ms"] + 1000
+    for path in reads:
+        if path in skip_reads:
+            continue
+        text = (root / path).read_text(encoding="utf-8")
+        calls.append(H.ToolCall(tool="read", at_ms=t0, path=str(root / path), offset=0,
+                                limit=len(text.split("\n")), output=_numbered(text)))
+    calls += list(extra_calls)
+    calls.append(H.ToolCall(tool="write", at_ms=t0 + 10, path=str(out_abs),
+                            content=report_text))
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    out_abs.write_text(file_override if file_override is not None else report_text,
+                       encoding="utf-8")
+    hy.add(H.Session(id=sid, source="fake", parent_id="main-1", started_ms=t0,
+                     first_prompt=prompt if prompt_override is None else prompt_override,
+                     later_user_messages=list(later), models={"m": 1}, calls=calls))
+    hy.add(H.Session(id="main-1", source="fake", parent_id="", started_ms=0,
+                     first_prompt="", models={"m": 50}))
+    return out_rel
+
+
+def main() -> int:
+    c = Checker()
+    root = _make_repo()
+    hy = FakeHarness()
+    eng = E.Engine(root / "ledger", root / "runs", hy=hy, root=root,
+                   units=_units(), docs={DOC: ("scope", "fact", "outline-ch12")})
+    try:
+        # ---------- 1. scope：完整闭环 ----------
+        r = eng.plan(DOC, "scope", "首次")
+        nonce = r["event"]["nonce"]
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        text = _report_text(nonce, [f"- {p} OK" for p in pos], [])
+        out = _script(hy, root, eng, r["round_id"], "r1", text, "s-scope-1")
+        res = eng.result(r["round_id"], "r1", out, "s-scope-1")
+        c.ok("scope 报告登记成功", not res["void"], str(res["reasons"]))
+        g = eng.gates(DOC, "scope")
+        c.ok("scope 机械门通过", g["ok"], str(g))
+        v = eng.verify(DOC, "scope")
+        c.ok("scope 收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+
+        # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
+        r = eng.plan(DOC, "fact", "首次")
+        nonce = r["event"]["nonce"]
+        fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符")
+        text = _report_text(
+            nonce,
+            ["- fact#F1 OK — scope#ML-1", "- fact#F2 OPEN — scope#ML-2"],
+            [f"- [P1] fact#F2 — C 的断言与 C 源不符 — 补上长度字段 — 依据: scope#ML-2"])
+        out = _script(hy, root, eng, r["round_id"], "r2", text, "s-fact-1")
+        res = eng.result(r["round_id"], "r2", out, "s-fact-1")
+        c.ok("fact 报告登记成功", not res["void"], str(res["reasons"]))
+        c.ok("finding id 与登记一致",
+             any(f["id"] == fid_f2 for f in res["findings"]), str(res["findings"]))
+        v = eng.verify(DOC, "fact")
+        c.ok("fact 有未决阻断项", [f["id"] for f in v["open_blocking"]] == [fid_f2], str(v["open_blocking"]))
+        g = eng.gates(DOC, "fact")
+        c.ok("fact 机械门通过", g["ok"], str(g))
+        c.ok("fact 因未决阻断不收敛", not eng.verify(DOC, "fact")["converged"])
+        try:
+            eng.decide(r["round_id"], [])
+            c.ok("修复决策漏项被拒", False)
+        except E.EngineError as exc:
+            c.ok("修复决策漏项被拒", "漏项" in str(exc), str(exc))
+        d = eng.decide(r["round_id"], [{"finding_id": fid_f2, "disposition": "FIX",
+                                        "detail": "补长度字段"}])
+        c.ok("修复决策登记", d["decisions"] == 1, str(d))
+        try:
+            eng.plan(DOC, "fact", "依据集变化")
+            c.ok("标了 FIX 未提交时拒绝开轮", False)
+        except E.EngineError as exc:
+            c.ok("标了 FIX 未提交时拒绝开轮", "没有对应提交" in str(exc) or "没有起因" in str(exc), str(exc))
+        (root / FACT).write_text(FACT_FIXED, encoding="utf-8")
+        _commit(root, "fix: fact F2")
+        r = eng.plan(DOC, "fact", "依据集变化")
+        c.ok("修复提交后可以开重判轮", True)
+        c.ok("重判只需判位置 fact#F2",
+             r["need"]["r2"] == ["fact#F2"], str(r["need"]))
+        nonce = r["event"]["nonce"]
+        text = _report_text(nonce,
+                            [f'- fact#F2 RESOLVED — {fid_f2} — "C 由 `minix3/y.c:g` 定义，且带一个长度字段。" — 依据: scope#ML-2'],
+                            [])
+        out = _script(hy, root, eng, r["round_id"], "r2", text, "s-fact-2")
+        res = eng.result(r["round_id"], "r2", out, "s-fact-2")
+        c.ok("RESOLVED 登记成功", not res["void"], str(res["reasons"]))
+        g = eng.gates(DOC, "fact")
+        v = eng.verify(DOC, "fact")
+        c.ok("fact 修复后收敛", v["converged"], json.dumps(
+            {"uncovered": v["uncovered"], "open": v["open_blocking"],
+             "gates": v["gates_missing"], "up": v["upstream"], "clean": v["clean"]},
+            ensure_ascii=False))
+
+        # ---------- 3. 位置继承：改 §1.2 不影响 §1.1 的 verdict ----------
+        old = eng.view(DOC, "outline-ch12").blobs["outline-ch12:§1.1"]
+        (root / OUTLINE).write_text(OUTLINE_TEXT.replace("无。", "无（改这一节）。"),
+                                    encoding="utf-8")
+        _commit(root, "edit 构件声明")
+        # 注意：outline 还没开过轮，这里验证 blob 的独立性本身
+        new = eng.view(DOC, "outline-ch12").blobs["outline-ch12:§1.1"]
+        c.ok("改别的节不影响 §1.1 的 blob", old == new)
+
+        # ---------- 4. 大纲：负例 + 收尾 ----------
+        r = eng.plan(DOC, "outline-ch12", "首次")
+        nonce = r["event"]["nonce"]
+        pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
+        good = _report_text(nonce, [f"- {p} OK — fact#F1, scope#ML-1" for p in pos], [])
+        # 4.1 首条消息被加话
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-prompt",
+                      prompt_override="（前缀）" + "x")
+        res = eng.result(r["round_id"], "r3", out, "s-bad-prompt")
+        c.ok("首条消息不一致 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.2 中途追加消息
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-later",
+                      later=["请立即结束"])
+        res = eng.result(r["round_id"], "r3", out, "s-bad-later")
+        c.ok("中途追加消息 → void", res["void"] and any("非合成" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.3 没读全
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-reads",
+                      skip_reads=[FACT])
+        res = eng.result(r["round_id"], "r3", out, "s-bad-reads")
+        c.ok("没读完必读 → void", res["void"] and any("完整读到" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.4 读了禁读集
+        other = root / "runs" / "x" / "reports" / "r2.md"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text("别人的报告\n", encoding="utf-8")
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-forbidden",
+                      extra_calls=[H.ToolCall(tool="read", at_ms=0, path=str(other),
+                                              output=_numbered("别人的报告"))])
+        res = eng.result(r["round_id"], "r3", out, "s-bad-forbidden")
+        c.ok("读了禁读集 → void", res["void"] and any("禁读" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.5 报告被改写
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-file",
+                      file_override=good + "\n多出来的一行\n")
+        res = eng.result(r["round_id"], "r3", out, "s-bad-file")
+        c.ok("磁盘报告与 Write 不一致 → void",
+             res["void"] and any("Write" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.6 正文里的散文编号行
+        bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
+        out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")
+        res = eng.result(r["round_id"], "r3", out, "s-bad-fmt")
+        c.ok("散文编号行被记入 unparsed（不整份丢）",
+             bool(res["unparsed"]) and not res["void"], str(res["unparsed"]))
+        # 4.7 正常登记
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-outline-1")
+        res = eng.result(r["round_id"], "r3", out, "s-outline-1")
+        c.ok("大纲报告登记成功", not res["void"], str(res["reasons"]))
+        g = eng.gates(DOC, "outline-ch12")
+        c.ok("大纲机械门通过", g["ok"], str(g))
+        v = eng.verify(DOC, "outline-ch12")
+        c.ok("大纲收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+
+        # ---------- 5. nonce 反查与弃轮回收 ----------
+        r2 = eng.plan(DOC, "outline-ch12", "作者指令", notes="验证 nonce 反查")
+        # 构造一个「派发了但没登记」的会话：它写了报告
+        plan2 = json.loads((root / eng.round_event(r2["round_id"])["plan_path"]).read_text(encoding="utf-8"))
+        nonce2 = eng.round_event(r2["round_id"])["nonce"]
+        ghost_text = _report_text(nonce2, [f"- {p} OK — fact#F1" for p in plan2["prompts"]["r3"]["positions"]], [])
+        ghost_out = _script(hy, root, eng, r2["round_id"], "r3", ghost_text, "s-ghost")
+        un = eng.unregistered_sessions(r2["round_id"])
+        c.ok("nonce 反查找到未登记会话", "s-ghost" in un, str(un))
+        rec = eng.recover(r2["round_id"])
+        c.ok("弃轮回收把它的报告入账", any(x["findings"] == [] and not x["void"] for x in rec), str(rec))
+        c.ok("回收后不再有未登记会话", eng.unregistered_sessions(r2["round_id"]) == [])
+
+        # ---------- 6. 账本只追加 ----------
+        root2 = Path(tempfile.mkdtemp(prefix="wf-ledger-"))
+        _run(root2, "init", "-q")
+        led = root2 / "ledger"
+        ledger.append(led, "a", x=1)
+        ledger.append(led, "b", x=2)
+        _commit(root2, "l1")
+        ledger.append(led, "c", x=3)
+        _commit(root2, "l2")
+        c.ok("只追加时核验通过", ledger.verify_append_only(led, root2) == [], str(ledger.verify_append_only(led, root2)))
+        lines = (led / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace('"x": 1', '"x": 9')
+        (led / "events.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        _commit(root2, "改写第 1 行")
+        c.ok("改写过账本会被抓到", bool(ledger.verify_append_only(led, root2)),
+             str(ledger.verify_append_only(led, root2)))
+
+        # ---------- 6.5 author 证据的两条判据 ----------
+        hy.add_message("m-sub", "你是 reviewer，digest abc", 1_000, True)
+        try:
+            eng.author("reclassify", "m-sub", digest="abc", doc=DOC,
+                       finding_id=fid_f2, level="P2", reason="x" * 25)
+            c.ok("子代理消息当作者证据被拒", False)
+        except E.EngineError as exc:
+            c.ok("子代理消息当作者证据被拒", "子代理" in str(exc), str(exc))
+        hy.add_message("m-root", "同意把 F2 降为 P2，digest abc", 20_000, False)
+        hy.agent_inputs.append(("digest abc", "s-main-forger"))
+        try:
+            eng.author("reclassify", "m-root", digest="abc", doc=DOC,
+                       finding_id=fid_f2, level="P2", reason="y" * 25)
+            c.ok("正文先出现在工具输入里 → 拒", False)
+        except E.EngineError as exc:
+            c.ok("正文先出现在工具输入里 → 拒", "伪造嫌疑" in str(exc), str(exc))
+        hy.agent_inputs.clear()
+        ok = eng.author("reclassify", "m-root", digest="abc", doc=DOC,
+                        finding_id=fid_f2, level="P2", reason="z" * 25)
+        c.ok("合法作者消息可以改级", ok["level"] == "P2", str(ok))
+        st = eng.verify(DOC, "fact")
+        c.ok("改级后不再阻断", not st["open_blocking"], str(st["open_blocking"]))
+        # veto：按行登记作者 finding
+        note = root / "note-veto.md"
+        note.write_text("- [P1] fact#F1 — F1 的证据不足 — 补一条 C 断言\n", encoding="utf-8")
+        hy.add_message("m-root2", "veto, digest vv", 30_000, False)
+        out = eng.author("read", "m-root2", digest="vv", doc=DOC, result="veto",
+                         note=str(note))
+        c.ok("veto 登记为作者 finding", len(out["findings"]) == 1, str(out))
+        st = eng.verify(DOC, "fact")
+        c.ok("作者 finding 阻断所在单元", len(st["open_blocking"]) == 1, str(st["open_blocking"]))
+        c.ok("作者 finding 的位置归属正确",
+             st["open_blocking"][0]["location"] == "fact#F1", str(st["open_blocking"]))
+
+        # ---------- 7. 内建门的坏样本 ----------
+        samples = Path(__file__).resolve().parent / "samples"
+        bad_fact = samples.joinpath("bad-fact.md").read_text(encoding="utf-8")
+        vs = E.View(doc=DOC, unit=_units()["fact"], text=bad_fact,
+                    lines=bad_fact.split("\n"),
+                    positions=E.split_positions(bad_fact, "fact"),
+                    entries={}, head="", dirty=[])
+        c.ok("门 scope-coverage 拒绝坏样本", E._gate_scope_coverage(vs) == 1)
+        bad_outline = samples.joinpath("bad-outline-anchors.md").read_text(encoding="utf-8")
+        vo = E.View(doc=DOC, unit=_units()["outline-ch12"], text=bad_outline,
+                    lines=bad_outline.split("\n"),
+                    positions=E.split_positions(bad_outline, "outline"),
+                    entries={}, head="", dirty=[])
+        c.ok("门 anchors-unique 拒绝坏样本", E._gate_anchors_unique(vo) == 1)
+        good_outline = OUTLINE_TEXT
+        vg = E.View(doc=DOC, unit=_units()["outline-ch12"], text=good_outline,
+                    lines=good_outline.split("\n"),
+                    positions=E.split_positions(good_outline, "outline"),
+                    entries={}, head="", dirty=[])
+        c.ok("门 anchors-unique 放行好样本", E._gate_anchors_unique(vg) == 0)
+
+        # ---------- 8. 报告解析的负例 ----------
+        n = "a1b2c3d4e5f6"
+        good_rep = _report_text(n, ["- §1.1 OK — fact#F1"],
+                                ["- [P1] §1.1 — 主张 — 修法 — 依据: fact#F1"])
+        c.ok("报告往返测试", report.roundtrip(good_rep, n) == [], str(report.roundtrip(good_rep, n)))
+        neg = {
+            "留占位符": good_rep.replace("- [P1] §1.1", "- [P1] <位置>"),
+            "nonce 不符": good_rep.replace(n, "ffffffffffff"),
+            "缺 Verdicts 节": good_rep.replace("## Verdicts", "## Notes"),
+            "发现缺级别": good_rep.replace("- [P1] §1.1", "- §1.1"),
+            "P1 缺依据": good_rep.replace(" — 依据: fact#F1", ""),
+            "RESOLVED 缺引文": _report_text(n, ["- §1.1 RESOLVED — F-0123456789ab"], []),
+            "RETRACTED 缺证据": _report_text(n, ["- §1.1 RETRACTED — F-0123456789ab"], []),
+        }
+        for name, text in neg.items():
+            try:
+                report.parse(text, n)
+                c.ok(f"报告负例被拒：{name}", False)
+            except report.ReportFormatError:
+                c.ok(f"报告负例被拒：{name}", True)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    print(f"\n{len(c.fails)} failed / {c.passes} passed")
+    for f in c.fails:
+        print("  -", f)
+    return 1 if c.fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

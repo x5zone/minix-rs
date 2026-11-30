@@ -1,0 +1,981 @@
+"""engine — plan / result / decide / gates / verify / progress 的规则。
+
+全部状态都从三样东西重算：git 对象、harness 会话库、只追加的事件账本。
+账本里没有可以改写的「状态」字段；收敛与否每次由 verify() 重新算。
+
+一条 verdict 登记时带着它的**依据集**：该位置本身的内容 blob，加上它引用的上游条目的 blob。
+依据集里任何一个 blob 变了，这条 verdict 就过期。这是「按位置继承」的全部含义。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import gitio, harness, ledger, positions, report, table
+
+ROOT = Path(__file__).resolve().parents[2]
+BLOCKING = ("P0", "P1")
+# ESCALATE 只接受的阻断类型（封闭列表）。不在表里的「修不了」不算升级理由。
+BLOCKERS = ("code-unfreeze", "fact-unobtainable")
+
+
+class EngineError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# 产物的当前视图
+# ---------------------------------------------------------------------------
+@dataclass
+class View:
+    doc: str
+    unit: table.Unit
+    text: str
+    lines: list[str]
+    positions: list[positions.Position]
+    entries: dict[str, positions.Position]      # 本单元自己的可引用条目
+    head: str
+    dirty: list[str]
+    blobs: dict[str, str] = field(default_factory=dict)   # 依赖键 → blob
+
+    def required(self) -> list[positions.Position]:
+        """必须有 verdict 的位置：有正文的那些（只有标题的节由阅读回执覆盖）。"""
+        return [p for p in self.positions if _has_content(p, self.lines)]
+
+    def location_path(self, location: str) -> str | None:
+        """位置 → 它所在的文件。位置属于本单元或本单元的条目时给出路径，否则 None。"""
+        own = {p.id for p in self.positions} | set(self.entries)
+        if location in own:
+            return self.unit.path
+        if self._entries_owner and location in self._entries_owner:
+            return self._entries_owner[location]
+        return None
+
+    _entries_owner: dict[str, str] = field(default_factory=dict)
+
+
+def _has_content(p: positions.Position, lines: list[str]) -> bool:
+    for n in range(p.start, p.end + 1):
+        raw = lines[n - 1]
+        if raw.strip() and not raw.lstrip().startswith("#"):
+            return True
+    return False
+
+
+def split_positions(text: str, kind: str) -> list[positions.Position]:
+    if kind == "scope":
+        return positions.scope_items(text)
+    if kind == "fact":
+        return positions.fact_entries(text)
+    return positions.markdown_sections(text, 3)
+
+
+def own_entries(text: str, kind: str) -> dict[str, positions.Position]:
+    if kind == "scope":
+        return positions.scope_entries(text)
+    if kind == "fact":
+        return {p.id: p for p in positions.fact_entries(text) if p.kind == "entry"}
+    return positions.outline_entries(text)
+
+
+def _read(path: str, root: Path | None = None) -> str:
+    return ((root or ROOT) / path).read_text(encoding="utf-8")
+
+
+class Engine:
+    def __init__(self, ledger_dir: Path, run_dir: Path, hy=None, root: Path = ROOT,
+                 units: dict | None = None, docs: dict | None = None):
+        self.ledger_dir = Path(ledger_dir)
+        self.run_dir = Path(run_dir)
+        self.root = Path(root)
+        self.hy = hy or harness          # 测试里换成脚本化的假 harness
+        self.units = units if units is not None else table.UNITS
+        self.docs = docs if docs is not None else table.DOCS
+
+    def unit_for(self, doc: str, key: str) -> table.Unit:
+        if doc not in self.docs or key not in self.docs[doc]:
+            raise EngineError(f"未登记：{doc} / {key}")
+        return self.units[key]
+
+    # -- 视图 ---------------------------------------------------------------
+    def view(self, doc: str, key: str) -> View:
+        unit = self.unit_for(doc, key)
+        text = _read(unit.path, self.root)
+        lines = text.split("\n")
+        v = View(doc=doc, unit=unit, text=text, lines=lines,
+                 positions=split_positions(text, unit.kind),
+                 entries=own_entries(text, unit.kind),
+                 head=gitio.head(self.root),
+                 dirty=gitio.is_clean([unit.path], self.root))
+        for p in v.positions:
+            v.blobs[f"{key}:{p.id}"] = p.blob(lines)
+        for p in v.entries.values():
+            v.blobs[p.id] = p.blob(lines)
+        # 上游单元的条目与位置：它们的 id 可以被本单元的 verdict 引用
+        for ik in unit.inputs:
+            iu = self.unit_for(doc, ik)
+            itext = _read(iu.path, self.root)
+            ilines = itext.split("\n")
+            for p in own_entries(itext, iu.kind).values():
+                v.blobs[p.id] = p.blob(ilines)
+                v._entries_owner[p.id] = iu.path
+            for p in split_positions(itext, iu.kind):
+                v.blobs[f"{ik}:{p.id}"] = p.blob(ilines)
+                v._entries_owner[f"{ik}:{p.id}"] = iu.path
+            v.dirty += gitio.is_clean([iu.path], self.root)
+        if not positions.partition_ok(text, v.positions):
+            raise EngineError(f"{unit.path} 的位置切分不重不漏校验失败")
+        return v
+
+    def events(self) -> list[dict]:
+        return ledger.read_all(self.ledger_dir)
+
+    # -- plan ---------------------------------------------------------------
+    def plan(self, doc: str, key: str, cause: str, notes: str = "") -> dict:
+        unit = self.unit_for(doc, key)
+        v = self.view(doc, key)
+        errs: list[str] = []
+        if v.dirty:
+            errs.append("工作区与 HEAD 不一致，评审读到的将不是已提交的内容："
+                        + ", ".join(v.dirty))
+        if cause == "首次":
+            for ik in unit.inputs:
+                if not self.verify(doc, ik)["converged"]:
+                    errs.append(f"上游单元 {ik} 尚未收敛")
+        # 上一次修复决策里标了 FIX 的，必须已有触及该位置的提交
+        pending = self._undone_fix_commits(doc, key)
+        if pending:
+            errs.append("上一次修复决策里标了 FIX 却没有对应提交："
+                        + ", ".join(pending))
+        # 开轮必须有起因：非首次、非重派/裁决/作者指令的轮，需要自上一轮以来有提交
+        # 触及本单元或它的上游
+        if cause not in ("首次", "重派", "裁决", "作者指令"):
+            last_round = next((e for e in reversed(self.events())
+                               if e["kind"] == "round" and e.get("doc") == doc
+                               and e.get("unit") == key), None)
+            if last_round:
+                watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs]
+                if not gitio.commits_touching_since(last_round["at"], watch, self.root):
+                    errs.append(f"没有起因：自上一轮（{last_round['round_id']}）以来没有任何"
+                                f"提交触及本单元或它的上游；内容没变的位置不需要重判")
+        state = self.verify(doc, key)
+        roles = list(unit.roles)
+        known = {r.name for r in roles}
+        own_locs = {p.id for p in v.positions} | set(v.entries)
+        for f in state["open_findings"]:
+            if f["state"] == "open" and f["by"] not in known and f["location"] in own_locs:
+                brief = table.role_brief(self, f["by"])
+                roles.append(table.Role(f["by"], brief))
+                known.add(f["by"])
+        need: dict[str, list[str]] = {}
+        for role in roles:
+            cov = state["coverage"].get(role.name, {})
+            need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
+        if errs:
+            raise EngineError("；".join(errs))
+        n_round = 1 + sum(1 for e in self.events()
+                          if e["kind"] == "round" and e.get("doc") == doc
+                          and e.get("unit") == key)
+        nonce = secrets.token_hex(8)
+        rid = f"r{n_round:02d}-{nonce[:8]}"
+        rdir = self.run_dir / doc.replace("/", "__") / key / rid
+        (rdir / "reports").mkdir(parents=True, exist_ok=True)
+        prompts: dict[str, dict] = {}
+        for role in roles:
+            out_path = rdir / "reports" / f"{role.name}.md"
+            pending_own = [
+                {"id": f["id"], "level": f["level"], "location": f["location"],
+                 "claim": f["claim"], "fix": f["fix"]}
+                for f in state["open_findings"] if f["by"] == role.name]
+            text = self._prompt(doc, unit, v, role, need[role.name], rid, cause,
+                                out_path, pending_own, notes, nonce)
+            ppath = rdir / f"{role.name}.prompt.md"
+            ppath.write_text(text, encoding="utf-8")
+            prompts[role.name] = {
+                "path": str(ppath.relative_to(self.root)),
+                "sha": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "out": str(out_path.relative_to(self.root)),
+                "positions": need[role.name]}
+        plan_obj = {
+            "round_id": rid, "doc": doc, "unit": key, "cause": cause, "nonce": nonce,
+            "head": v.head,
+            "positions": [{"id": p.id, "label": p.label, "start": p.start, "end": p.end,
+                           "blob": v.blobs[f"{key}:{p.id}"],
+                           "has_content": _has_content(p, v.lines)}
+                          for p in v.positions],
+            "entries": {k: b for k, b in v.blobs.items() if not k.startswith(f"{key}:")},
+            "prompts": prompts,
+            "rules": self.rules_fingerprint(),
+        }
+        (rdir / "plan.json").write_text(
+            json.dumps(plan_obj, ensure_ascii=False, indent=1), encoding="utf-8")
+        ev = ledger.append(self.ledger_dir, "round", round_id=rid, doc=doc, unit=key,
+                           cause=cause, nonce=nonce, head=v.head,
+                           at_ms=int(time.time() * 1000),
+                           plan_path=str((rdir / "plan.json").relative_to(self.root)),
+                           roles=list(prompts), notes=notes)
+        return {"round_id": rid, "plan": plan_obj, "event": ev,
+                "need": need, "rounds_before": n_round - 1}
+
+    def rules_fingerprint(self) -> str:
+        """规则指纹：覆盖所有会到达评审者或门的东西——本包、表里引用的 brief、门工具、
+        注入子代理的技能。任何一处变了，指纹就变。"""
+        h = hashlib.sha256()
+        files: list[Path] = []
+        for p in sorted((ROOT / "tools" / "wf").rglob("*.py")):
+            if "samples" not in p.parts and p.name != "selftest.py":
+                files.append(p)
+        for u in self.units.values():
+            for role in u.roles:
+                files.append(ROOT / role.brief)
+            for g in u.gates:
+                if g.argv:
+                    files.append(ROOT / g.argv[1])
+        skills = ROOT / ".agents" / "skills"
+        if skills.is_dir():
+            files += sorted(p for p in skills.rglob("*.md"))
+        for p in files:
+            if p.is_file():
+                h.update(str(p.relative_to(ROOT)).encode())
+                h.update(p.read_bytes())
+        return h.hexdigest()[:16]
+
+    def _prompt(self, doc, unit, v: View, role, need, rid, cause, out_path,
+                pending_own, notes, nonce) -> str:
+        cite_ids = [k for k in v.blobs if not k.startswith(f"{unit.key}:") and ":" not in k]
+        req = [p for p in v.positions if p.id in set(need)]
+        lines = [
+            f"你是 {doc} 的 {role.name}，审「{unit.key}」（{unit.path}）。工作目录 {self.root}。",
+            f"本轮 {rid}；起因：{cause}。",
+            "",
+            "必读（用 Read 工具从头读到尾，不要用 offset/limit 只读一段；文件长就分段把它读完）：",
+            f"1. {role.brief} —— 你的职责说明",
+            f"2. {unit.path} —— 被审对象",
+        ]
+        for ik in unit.inputs:
+            lines.append(f"3. {self.unit_for(doc, ik).path} —— 上游产物（{ik}）")
+        lines += [
+            "",
+            f"禁读：不要读 {self.run_dir} 下任何 reports/ 目录里除你自己输出以外的文件，"
+            f"不要读 {self.ledger_dir}，不要读任何历史评审报告。"
+            "你需要的「自己此前在本单元的未决 finding」已经列在下面。",
+            "",
+            "你要逐条给 verdict 的位置（每个位置一行，一行都不能少；位置 id 原样照抄）：",
+        ]
+        for p in req:
+            lines.append(f"- {p.id}  {p.label[:50]}")
+        lines += ["", "可引用的上游条目（verdict 行的「依据」与「对照」只能用这些 id）："]
+        for k in cite_ids:
+            lines.append(f"- {k}")
+        lines += ["", "你此前在本单元的未决 finding（对每一条写一行 RESOLVED 或 OPEN）："]
+        lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
+                  for f in pending_own] or ["- （无）"]
+        if notes:
+            lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
+        tpl = report.template(nonce, [p.id for p in req],
+                              cite_ids[:2] or ["<上游条目>"],
+                              req[0].id if req else "<位置>")
+        lines += [
+            "",
+            "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
+            tpl.rstrip("\n"),
+            "",
+            "规则：",
+            "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
+            "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
+            "- RESOLVED 行必须用双引号引用修复后的原文片段；RETRACTED 行必须写「依据: …」"
+            "（证明你原来的主张不成立的那条证据）。",
+            "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
+            "",
+            f"写报告：用 Write 工具把报告写到 {out_path}（相对仓库根："
+            f"{Path(out_path).relative_to(self.root) if Path(out_path).is_absolute() else out_path}），"
+            "只写这一次，不要事后再改。写完后用一两句话结束。",
+        ]
+        return "\n".join(lines) + "\n"
+
+    def _nonce_for(self, rid: str) -> str:
+        for e in self.events():
+            if e["kind"] == "round" and e.get("round_id") == rid:
+                return e["nonce"]
+        return ""
+
+    # -- result -------------------------------------------------------------
+    def round_event(self, round_id: str) -> dict:
+        for e in self.events():
+            if e["kind"] == "round" and e.get("round_id") == round_id:
+                return e
+        raise EngineError(f"没有这一轮：{round_id}")
+
+    def result(self, round_id: str, role: str, report_path: str, session_id: str) -> dict:
+        ev = self.round_event(round_id)
+        if role not in ev["roles"]:
+            raise EngineError(f"{role} 不在本轮角色里")
+        out = ev.get("plan_path") and json.loads(
+            (self.root / ev["plan_path"]).read_text(encoding="utf-8"))
+        if out is None:
+            raise EngineError("缺 plan.json")
+        want_out = out["prompts"][role]["out"]
+        rp = Path(report_path)
+        rp = rp if rp.is_absolute() else self.root / rp
+        if str(rp.resolve()) != str((self.root / want_out).resolve()):
+            raise EngineError(f"报告路径须是本轮指定的输出 {want_out}")
+        if not rp.is_file():
+            raise EngineError(f"报告不存在：{rp}")
+        sess = self.hy.load_session(session_id)
+        if sess is None:
+            raise EngineError(f"会话库里查无该 session：{session_id}")
+        prompt_text = (self.root / out["prompts"][role]["path"]).read_text(encoding="utf-8")
+        reasons: list[str] = []
+        # a 首条消息逐字等于工具生成的提示；之后没有非合成的 user 消息
+        if sess.first_prompt.strip() != prompt_text.strip():
+            reasons.append("首条 user 消息与工具生成的提示不一致")
+        if sess.later_user_messages:
+            reasons.append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息")
+        # b 子代理、晚于 plan、报告是该 session 的 Write 产物、一个 session 只登记一份
+        if not sess.is_subagent:
+            reasons.append("不是子代理会话")
+        if sess.started_ms < ev["at_ms"] - 5_000:
+            reasons.append("会话早于本轮 plan")
+        data = rp.read_bytes()
+        rsha = hashlib.sha256(data).hexdigest()
+        writes = sess.writes_of(str(rp))
+        if not writes or writes[-1].content_sha != rsha:
+            reasons.append("报告内容不是该 session 最后一次 Write 的产物")
+        for e in self.events():
+            if e["kind"] == "dispatch" and e.get("session") == sess.id:
+                reasons.append("该 session 已登记过另一份报告")
+        # c 阅读回执：必读文件全量读到、输出与 HEAD 的内容逐行相符；禁读集一次没碰
+        unit = self.unit_for(ev["doc"], ev["unit"])
+        reads = {}
+        brief = next((r.brief for r in unit.roles if r.name == role),
+                     table.role_brief(self, role))
+        for path in [unit.path] + [self.unit_for(ev["doc"], k).path for k in unit.inputs] \
+                + [brief]:
+            lines = (gitio.show(ev["head"], path, self.root) or _read(path, self.root)).split("\n")
+            ranges = self.hy.covered_ranges(sess.calls, str(self.root / path), lines)
+            reads[path] = round(self.hy.covered_fraction(ranges, 1, len(lines)), 3)
+            if reads[path] < 1.0:
+                reasons.append(f"没有完整读到 {path}（覆盖 {reads[path]:.0%}）")
+        forbidden = self._forbidden_reads(sess, str(rp))
+        if forbidden:
+            reasons.append("读了禁读集：" + "; ".join(forbidden[:3]))
+        # 模型档位：不低于派发它的主会话
+        tier = self._tier_ok(sess)
+        if tier is not None and not tier[0]:
+            reasons.append(tier[1])
+        text = data.decode("utf-8")
+        rep, perrs = report.parse_partial(text, ev["nonce"])
+        registered = self._register_report(ev, out, role, sess, rep, rp, rsha)
+        reasons += registered["invalid"]
+        void = bool(reasons)
+        d = ledger.append(
+            self.ledger_dir, "dispatch", round_id=round_id, doc=ev["doc"],
+            unit=ev["unit"], role=role, session=sess.id, source=sess.source,
+            report=str(rp.relative_to(self.root)), report_sha=rsha,
+            models=sess.models, tokens=[sess.tokens_in, sess.tokens_out],
+            reads=reads, void=void, reasons=reasons,
+            unparsed=perrs, findings=registered["findings"],
+            verdicts=registered["verdicts"])
+        return {"void": void, "reasons": reasons, "unparsed": perrs,
+                "findings": registered["findings"], "verdicts": registered["verdicts"],
+                "reads": reads, "seq": d["seq"]}
+
+    def _forbidden_reads(self, sess, own_report: str) -> list[str]:
+        """禁读集：本轮与历史评审报告、账本目录。自己的报告输出路径不算。"""
+        hits: list[str] = []
+        own = str(Path(own_report).resolve())
+        for c in sess.calls:
+            blob = " ".join(x for x in (c.path or "", c.command or "") if x)
+            tokens = re.findall(r"(\S*/reports/\S+|\S*ledger\S*)", blob)
+            for tok in tokens:
+                if "/reports/" in tok and not str(Path(tok).resolve()).startswith(own):
+                    # 只看目录级引用也会命中；自己的输出文件前缀放行
+                    if own.startswith(str(Path(tok).resolve())) or \
+                            str(Path(tok).resolve()).startswith(os.path.dirname(own)):
+                        continue
+                    hits.append(tok[:80])
+            if str(self.ledger_dir) in blob:
+                hits.append(blob[:80])
+        return hits
+
+    def _tier_ok(self, sess):
+        """子代理的主模型应与派发它的主会话的主模型相同（作者裁决：与主对话同档）。
+        查不到主会话时不判，返回 None。主模型取请求数最多的那个，避免把主会话偶尔用到的
+        小模型（如网页抓取用的小模型）算成不同档。"""
+        if not sess.parent_id:
+            return None
+        parent = self.hy.load_session(sess.parent_id)
+        if parent is None:
+            return None
+        main_model = (self.hy.latest_model(sess.parent_id) if hasattr(self.hy, "latest_model")
+                      else "") or (max(parent.models.items(), key=lambda kv: kv[1])[0]
+                                   if parent.models else "")
+        if not main_model:
+            return None
+        sub_model = (self.hy.latest_model(sess.id) if hasattr(self.hy, "latest_model") else "") \
+            or (max(sess.models.items(), key=lambda kv: kv[1])[0] if sess.models else "")
+        if not sub_model:
+            return (False, "会话库里查不到该子代理的模型")
+        if sub_model == main_model:
+            return (True, "")
+        return (False, f"子代理模型 {sub_model} 与主会话 {main_model} 不同档")
+
+    def _register_report(self, ev, plan, role, sess, rep, rp, rsha) -> dict:
+        """把解析成功的行登记为 finding 与 verdict 事件；不合法的行留在 invalid 里。"""
+        unit_key = ev["unit"]
+        pos_blobs = {f"{unit_key}:{p['id']}": p["blob"] for p in plan["positions"]}
+        entries = plan["entries"]
+        invalid: list[str] = []
+        findings: list[dict] = []
+        verdicts: list[dict] = []
+        open_deps: dict[str, dict] = {}
+
+        def deps_for(location: str, cites: list[str]) -> dict | None:
+            deps: dict[str, str] = {}
+            lk = f"{unit_key}:{location}"
+            if lk in pos_blobs:
+                deps[lk] = pos_blobs[lk]
+            elif location in entries:
+                deps[location] = entries[location]
+            else:
+                return None
+            for cid in cites:
+                cid = cid.strip()
+                ck = f"{unit_key}:{cid}"
+                if cid in entries:
+                    deps[cid] = entries[cid]
+                elif ck in pos_blobs:
+                    deps[ck] = pos_blobs[ck]
+            return deps
+
+        for f in rep.findings:
+            deps = deps_for(f.location, f.basis)
+            if deps is None:
+                invalid.append(f"发现的位置 {f.location} 不是本单元的位置或条目")
+                continue
+            fid = finding_id_(ev["doc"], f.location, f.claim)
+            own_ids = {p["id"] for p in plan["positions"]}
+            findings.append({"id": fid, "level": f.level, "location": f.location,
+                             "claim": f.claim, "fix": f.fix, "basis": f.basis,
+                             "check": f.check, "by": role,
+                             "cross_unit": f.location not in own_ids})
+            ledger.append(self.ledger_dir, "finding", finding_id=fid, doc=ev["doc"],
+                           unit=unit_key, level=f.level, location=f.location,
+                           claim=f.claim, fix=f.fix, basis=f.basis, check=f.check,
+                           by=role, round_id=ev["round_id"])
+            ledger.append(self.ledger_dir, "verdict", doc=ev["doc"], unit=unit_key,
+                          role=role, location=f.location, verdict="OPEN",
+                          finding_id=fid, deps=deps, round_id=ev["round_id"],
+                          quote="", cites=f.basis)
+            open_deps[fid] = deps
+        has_inputs = bool(self.unit_for(ev["doc"], ev["unit"]).inputs)
+        for v in rep.verdicts:
+            cites_n = [c for c in v.cites]
+            if v.verdict == "OK" and not cites_n and has_inputs:
+                invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
+                continue
+            deps = deps_for(v.location, cites_n)
+            if deps is None:
+                invalid.append(f"verdict 的位置 {v.location} 不是本单元的位置或条目")
+                continue
+            if v.verdict in ("RESOLVED", "RETRACTED"):
+                last_open = self._last_open(ev["doc"], v.finding_id, role)
+                if last_open is None:
+                    invalid.append(f"{v.verdict} 引用的 {v.finding_id} 不是你（{role}）报出的未决 finding")
+                    continue
+                if v.verdict == "RESOLVED" and last_open["deps"] == deps:
+                    invalid.append(
+                        f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
+                    continue
+            verdicts.append({"location": v.location, "verdict": v.verdict,
+                             "finding_id": v.finding_id, "cites": v.cites,
+                             "quote": v.quote[:80]})
+            ledger.append(self.ledger_dir, "verdict", doc=ev["doc"], unit=unit_key,
+                          role=role, location=v.location, verdict=v.verdict,
+                          finding_id=v.finding_id, deps=deps,
+                          round_id=ev["round_id"], quote=v.quote[:400], cites=v.cites)
+        return {"findings": findings, "verdicts": verdicts, "invalid": invalid}
+
+    def _last_open(self, doc: str, fid: str, role: str) -> dict | None:
+        last = None
+        for e in self.events():
+            if (e["kind"] == "verdict" and e.get("doc") == doc
+                    and e.get("finding_id") == fid and e.get("role") == role
+                    and e.get("verdict") == "OPEN"):
+                last = e
+        return last
+
+    # -- nonce 反查与弃轮回收 -------------------------------------------------
+    def unregistered_sessions(self, round_id: str) -> list[str]:
+        ev = self.round_event(round_id)
+        ids = []
+        for sid in self.hy.sessions_mentioning(ev["nonce"], ev["at_ms"] - 60_000):
+            s = self.hy.load_session(sid)
+            if s is None or not s.is_subagent:
+                continue
+            if any(e["kind"] == "dispatch" and e.get("session") == s.id
+                   for e in self.events()):
+                continue
+            ids.append(sid)
+        return ids
+
+    def recover(self, round_id: str) -> list[dict]:
+        """弃轮回收：本轮 nonce 下有派发、没登记的子会话，把它写出的报告照常入账。"""
+        ev = self.round_event(round_id)
+        out: list[dict] = []
+        for sid in self.unregistered_sessions(round_id):
+            s = self.hy.load_session(sid)
+            if s is None:
+                continue
+            written = [c for c in s.calls if c.tool == "write" and c.path
+                       and f"/{round_id}/reports/" in c.path]
+            if not written:
+                continue
+            # 找出它对应的角色：输出路径以 <role>.md 结尾
+            role = Path(written[-1].path).stem
+            if role not in ev["roles"]:
+                continue
+            out.append(self.result(round_id, role, written[-1].path, sid))
+        return out
+
+    # -- decide -------------------------------------------------------------
+    def decide(self, round_id: str, decisions: list[dict]) -> dict:
+        ev = self.round_event(round_id)
+        state = self.verify(ev["doc"], ev["unit"])
+        open_ids = {f["id"] for f in state["open_blocking"]}
+        got = [d.get("finding_id") for d in decisions]
+        errs: list[str] = []
+        missing = sorted(open_ids - set(got))
+        extra = sorted(set(got) - open_ids)
+        if missing:
+            errs.append("修复决策漏项：" + ", ".join(missing))
+        if extra:
+            errs.append("给了不属于未决阻断项的去向：" + ", ".join(extra))
+        if len(got) != len(set(got)):
+            errs.append("同一个 finding 给了多次去向")
+        checked: list[dict] = []
+        for d in decisions:
+            if d.get("finding_id") not in open_ids:
+                continue
+            disp = d.get("disposition")
+            if disp == "FIX":
+                if not str(d.get("detail", "")).strip():
+                    errs.append(f"{d['finding_id']} 标了 FIX 却没写改哪里、怎么改")
+                checked.append(d)
+            elif disp == "ADJUDICATE":
+                pts, perrs = self._check_rebuttal(d.get("points") or [])
+                errs += [f"{d['finding_id']}：{x}" for x in perrs]
+                checked.append({**d, "points": pts})
+            elif disp == "ESCALATE":
+                f = next(x for x in state["open_blocking"] if x["id"] == d["finding_id"])
+                if d.get("blocker") in BLOCKERS:
+                    checked.append(d)
+                elif self._failed_fix(ev["doc"], f):
+                    checked.append(d)
+                else:
+                    errs.append(
+                        f"{d['finding_id']} 首见就 ESCALATE：须先有一次修复提交被判 OPEN，"
+                        f"或属于枚举的阻断类型 {BLOCKERS}")
+            else:
+                errs.append(f"{d['finding_id']} 的去向只能是 FIX / ADJUDICATE / ESCALATE")
+        if errs:
+            raise EngineError("；".join(errs))
+        e = ledger.append(self.ledger_dir, "decide", round_id=round_id, doc=ev["doc"],
+                          unit=ev["unit"], decisions=checked,
+                          head=gitio.head(self.root),
+                          at_ms=int(time.time() * 1000))
+        cross = [f for f in state["open_blocking"] if f.get("location") not in
+                 ({p.id for p in self.view(ev["doc"], ev["unit"]).positions})]
+        return {"seq": e["seq"], "decisions": len(checked),
+                "cross_unit": [{"id": f["id"], "location": f["location"]} for f in cross]}
+
+    def _check_rebuttal(self, points: list[dict]) -> tuple[list[dict], list[str]]:
+        """反驳点必须结构化并可核验：C 锚点可解析、契约条款在规则文件里、命令可重跑。"""
+        errs: list[str] = []
+        out: list[dict] = []
+        if not points:
+            return out, ["ADJUDICATE 至少要有一条可核验的反驳点"]
+        for p in points:
+            kind, value = p.get("kind"), str(p.get("value", "")).strip()
+            if kind == "C":
+                m = re.match(r"^(.+?):([A-Za-z_]\w*)$", value)
+                if not m or not (self.root / m.group(1)).is_file():
+                    errs.append(f"C 锚点不可解析：{value}")
+                    continue
+                if m.group(2) not in (self.root / m.group(1)).read_text(encoding="utf-8", errors="replace"):
+                    errs.append(f"C 锚点的符号 {m.group(2)} 不在 {m.group(1)} 里")
+                    continue
+                out.append({"kind": kind, "value": value})
+            elif kind == "contract":
+                m = re.match(r"^(prompt/[^#]+)#(.+)$", value)
+                if not m or not (self.root / m.group(1)).is_file():
+                    errs.append(f"契约条款须写成 <prompt/ 下的规则文件>#<条款原文>：{value}")
+                    continue
+                if m.group(2) not in (self.root / m.group(1)).read_text(encoding="utf-8"):
+                    errs.append(f"条款「{m.group(2)[:30]}」不在 {m.group(1)} 里")
+                    continue
+                out.append({"kind": kind, "value": value})
+            elif kind == "cmd":
+                r = subprocess.run(value, shell=True, cwd=self.root, capture_output=True,
+                                   text=True, timeout=120)
+                out.append({"kind": kind, "value": value, "rc": r.returncode,
+                            "output_sha": hashlib.sha256(r.stdout.encode()).hexdigest()[:16]})
+            else:
+                errs.append(f"反驳点的 kind 只能是 C / contract / cmd：{p}")
+        return out, errs
+
+    def _failed_fix(self, doc: str, f: dict) -> bool:
+        """有过一次修复提交、且提交后的内容被提出者判 OPEN。"""
+        opens = [e for e in self.events()
+                 if e["kind"] == "verdict" and e.get("finding_id") == f["id"]
+                 and e.get("verdict") == "OPEN"]
+        if len(opens) < 2:
+            return False
+        first, last = opens[0], opens[-1]
+        return first["deps"] != last["deps"] and last.get("round_id") != first.get("round_id")
+
+    def _undone_fix_commits(self, doc: str, key: str) -> list[str]:
+        """上一次修复决策里每个标 FIX 的 finding，之后必须有触及该位置的提交。"""
+        evs = self.events()
+        decides = [e for e in evs if e["kind"] == "decide" and e.get("doc") == doc
+                   and e.get("unit") == key]
+        if not decides:
+            return []
+        last = decides[-1]
+        v = self.view(doc, key)
+        bm = self.blobmap(doc)
+        undone = []
+        for d in last["decisions"]:
+            if d.get("disposition") != "FIX":
+                continue
+            fid = d["finding_id"]
+            loc = next((x["location"] for x in self._all_findings(doc, bm) if x["id"] == fid), None)
+            path = v.location_path(loc) if loc else None
+            base = last.get("head") or ""
+            new_commits = gitio.commits_touching([path], base, self.root) if (path and base) \
+                else (gitio.commits_touching_since(last["at"], [path], self.root) if path else [])
+            if not path or not new_commits:
+                undone.append(fid)
+        return undone
+
+    def _all_findings(self, doc: str, bm: dict[str, str]) -> list[dict]:
+        """每条 finding 的当前状态，由它的提出者的有效 verdict 推出。"""
+        evs = self.events()
+        seen: dict[str, dict] = {}
+        for e in evs:
+            if e["kind"] == "finding" and e.get("doc") == doc:
+                seen[e["finding_id"]] = dict(
+                    id=e["finding_id"], level=e["level"], location=e["location"],
+                    claim=e["claim"], fix=e["fix"], by=e["by"], unit=e["unit"],
+                    state="open")
+        by_role = {fid: f["by"] for fid, f in seen.items()}
+        unit_roles = {}
+        for fid, f in seen.items():
+            try:
+                unit_roles[fid] = {r.name for r in self.unit_for(doc, f["unit"]).roles}
+            except Exception:
+                unit_roles[fid] = set()
+        for e in evs:
+            if e["kind"] != "verdict" or e.get("doc") != doc or not e.get("finding_id"):
+                continue
+            fid = e["finding_id"]
+            if fid not in seen:
+                continue
+            reporter = by_role.get(fid)
+            allowed = {reporter} if reporter else set()
+            if reporter == "author":
+                allowed = unit_roles.get(fid, set())      # 作者退回的 finding 由本单元角色确认
+            if e.get("role") not in allowed:
+                continue          # 只有提出者（或作者 finding 的本单元角色）能改变它的状态
+            if not self._deps_current(e.get("deps") or {}, bm):
+                continue          # 依据集变了：这条 verdict 已过期
+            seen[fid]["state"] = {"OPEN": "open", "RESOLVED": "resolved",
+                                  "RETRACTED": "retracted"}.get(e["verdict"], seen[fid]["state"])
+            seen[fid]["round_id"] = e.get("round_id")
+        for e in evs:
+            if e["kind"] == "reclassify" and e.get("doc") == doc \
+                    and e.get("finding_id") in seen:
+                seen[e["finding_id"]]["level"] = e["level"]
+        return list(seen.values())
+
+    def blobmap(self, doc: str) -> dict[str, str]:
+        """这篇文档所有单元、所有条目与位置的当前 blob，键形如 `<unit>:<位置>`、`fact#F1`。"""
+        bm: dict[str, str] = {}
+        for k in self.docs[doc]:
+            bm.update(self.view(doc, k).blobs)
+        return bm
+
+    def _deps_current(self, deps: dict[str, str], bm: dict[str, str]) -> bool:
+        return all(bm.get(k) == blob for k, blob in deps.items())
+
+    # -- author -------------------------------------------------------------
+    def author(self, act: str, mid: str, digest: str = "", doc: str = "",
+               result: str = "", note: str = "", finding_id: str = "",
+               level: str = "", reason: str = "") -> dict:
+        """作者权力：read / reclassify / resolve。
+
+        证据两条机械判据（提案 §4.6）：① 所引消息不属于子代理会话；② 消息正文在它创建的时刻
+        之前没有出现在任何 agent 工具调用的输入里（堵「新建根会话把摘要串写进提示」）。
+        拦不住经 Bash 启动 CLI 拼出来的消息，也拦不住直接写库——这两条写进了文档，不在这里。
+        """
+        msg = self.hy.user_message(mid)
+        if not msg:
+            raise EngineError(f"会话库里没有这条 user 消息：{mid}")
+        if msg["is_subagent"]:
+            raise EngineError("所引消息来自子代理会话——子代理提示可以被主对话编写，不能当作者证据")
+        if digest and digest not in msg["text"]:
+            raise EngineError("消息正文不含本次操作摘要串")
+        frag = digest or msg["text"].strip()[:40]
+        seen = self.hy.agent_inputs_mentioning(frag, msg["created_ms"])
+        if seen:
+            raise EngineError(
+                "伪造嫌疑：所引消息的正文在它创建之前已出现在 agent 工具调用的输入里"
+                f"（{seen[0]}）")
+        if act == "reclassify":
+            if level not in ("P0", "P1", "P2", "P3"):
+                raise EngineError("level 必须是 P0/P1/P2/P3")
+            if not finding_id or not any(f["id"] == finding_id
+                                         for f in self._all_findings(doc, self.blobmap(doc))):
+                raise EngineError(f"没有这条 finding：{finding_id}")
+            if len(re.sub(r"\s+", "", reason)) < 20:
+                raise EngineError("改级需要 ≥20 字符的理由")
+            e = ledger.append(self.ledger_dir, "reclassify", doc=doc, finding_id=finding_id,
+                              level=level, reason=reason, mid=mid)
+            return {"seq": e["seq"], "finding_id": finding_id, "level": level}
+        if act == "resolve":
+            if not finding_id or not reason.strip():
+                raise EngineError("resolve 需要 finding_id 与非空理由")
+            e = ledger.append(self.ledger_dir, "author-resolve", doc=doc,
+                              finding_id=finding_id, reason=reason, mid=mid)
+            return {"seq": e["seq"], "finding_id": finding_id}
+        if act == "read":
+            if result not in ("pass", "veto", "not-read"):
+                raise EngineError("result 只能是 pass / veto / not-read")
+            npath = Path(note) if note else None
+            if npath is not None and not npath.is_absolute():
+                npath = self.root / npath
+            if result in ("pass", "veto") and (npath is None or not npath.is_file()
+                                               or not npath.read_text(encoding="utf-8").strip()):
+                raise EngineError(f"read {result} 需要非空的读者记录 --note")
+            added = []
+            if result == "veto":
+                text = npath.read_text(encoding="utf-8") if npath else ""
+                for m in re.finditer(r"(?m)^\s*[-*]\s*\[(P[0-3])\]\s*(\S+)\s*—\s*(.+?)\s*—\s*(.+)$",
+                                     text):
+                    level_, loc, claim, fix = m.group(1), m.group(2), m.group(3), m.group(4)
+                    unit = self.unit_for_location(doc, loc)
+                    if unit is None:
+                        raise EngineError(f"veto 记录里的位置 {loc} 不属于任何已登记的单元")
+                    fid = finding_id_(doc, loc, claim)
+                    ledger.append(self.ledger_dir, "finding", finding_id=fid, doc=doc,
+                                  unit=unit, level=level_, location=loc, claim=claim,
+                                  fix=fix, basis=[], check="", by="author",
+                                  round_id="author-read")
+                    deps = {k: b for k, b in self.blobmap(doc).items()
+                            if k in (f"{unit}:{loc}", loc)}
+                    ledger.append(self.ledger_dir, "verdict", doc=doc, unit=unit,
+                                  role="author", location=loc, verdict="OPEN",
+                                  finding_id=fid, deps=deps, round_id="author-read",
+                                  quote="", cites=[])
+                    added.append(fid)
+            e = ledger.append(self.ledger_dir, "author-read", doc=doc, result=result,
+                              mid=mid, note=str(npath) if npath else "",
+                              head=gitio.head(self.root), findings=added)
+            return {"seq": e["seq"], "result": result, "findings": added}
+        raise EngineError(f"act 只能是 read / reclassify / resolve：{act}")
+
+    def unit_for_location(self, doc: str, location: str) -> str | None:
+        """位置属于哪个单元：本单元的位置/条目，或上游单元被本单元引用的条目。"""
+        for key in self.docs.get(doc, ()):
+            u = self.unit_for(doc, key)
+            text = _read(u.path, self.root)
+            own = {p.id for p in split_positions(text, u.kind)}
+            if location in own:
+                return key
+            if u.kind == "scope" and location.startswith("scope#ML-"):
+                return key
+            if u.kind == "fact" and location.startswith("fact#F"):
+                return key
+        return None
+
+    # -- gates --------------------------------------------------------------
+    def gates(self, doc: str, key: str) -> dict:
+        unit = self.unit_for(doc, key)
+        v = self.view(doc, key)
+        if v.dirty:
+            raise EngineError("工作区与 HEAD 不一致：先提交再跑门")
+        binding = {unit.path: gitio.blob_id(v.head, unit.path, self.root) or ""}
+        for ik in unit.inputs:
+            p = self.unit_for(doc, ik).path
+            binding[p] = gitio.blob_id(v.head, p, self.root) or ""
+        results = {}
+        for g in unit.gates:
+            if g.internal:
+                rc = INTERNAL_GATES[g.internal](v)
+            else:
+                argv = [a.replace("{artifact}", unit.path) for a in g.argv]
+                r = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
+                                   timeout=300)
+                rc = r.returncode
+            results[g.name] = rc
+            ledger.append(self.ledger_dir, "gate", doc=doc, unit=key, name=g.name, rc=rc,
+                          head=v.head, binding=binding, form_only=g.form_only)
+        return {"results": results, "ok": all(rc == 0 for rc in results.values())}
+
+    def gates_current(self, doc: str, key: str) -> tuple[bool, list[str]]:
+        unit = self.unit_for(doc, key)
+        v = self.view(doc, key)
+        binding = {unit.path: gitio.blob_id(v.head, unit.path, self.root) or ""}
+        for ik in unit.inputs:
+            p = self.unit_for(doc, ik).path
+            binding[p] = gitio.blob_id(v.head, p, self.root) or ""
+        missing = []
+        for g in unit.gates:
+            ok = any(e["kind"] == "gate" and e.get("doc") == doc and e.get("unit") == key
+                     and e.get("name") == g.name and e.get("rc") == 0
+                     and e.get("binding") == binding for e in self.events())
+            if not ok:
+                missing.append(g.name)
+        return (not missing), missing
+
+    # -- verify -------------------------------------------------------------
+    def verify(self, doc: str, key: str) -> dict:
+        """重算一个单元的收敛状态。这是唯一的状态来源。"""
+        unit = self.unit_for(doc, key)
+        v = self.view(doc, key)
+        evs = self.events()
+        bm = self.blobmap(doc)
+        coverage: dict[str, dict[str, bool]] = {}
+        for role in unit.roles:
+            cov: dict[str, bool] = {}
+            for p in v.required():
+                latest = None
+                for e in evs:
+                    if (e["kind"] == "verdict" and e.get("doc") == doc
+                            and e.get("unit") == key and e.get("role") == role.name
+                            and e.get("location") == p.id
+                            and self._deps_current(e.get("deps") or {}, bm)):
+                        latest = e
+                cov[p.id] = bool(latest and latest["verdict"] in ("OK", "RESOLVED"))
+            coverage[role.name] = cov
+        all_findings = self._all_findings(doc, bm)
+        own = {p.id for p in v.positions} | set(v.entries)
+        relevant = [f for f in all_findings if f["location"] in own]
+        open_blocking = [f for f in relevant if f["state"] == "open" and f["level"] in BLOCKING]
+        backlog = [f for f in relevant if f["state"] == "open" and f["level"] not in BLOCKING]
+        gates_ok, gates_missing = self.gates_current(doc, key)
+        upstream = {ik: self.verify(doc, ik)["converged"] if ik in self.docs[doc] else False
+                    for ik in unit.inputs}
+        clean = not v.dirty
+        converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
+                     and gates_ok and all(upstream.values()) and clean)
+        return {
+            "doc": doc, "unit": key, "converged": converged,
+            "coverage": coverage,
+            "uncovered": {r: [p for p, ok in c.items() if not ok] for r, c in coverage.items()},
+            "open_blocking": open_blocking, "open_findings": relevant,
+            "backlog": backlog, "gates_ok": gates_ok, "gates_missing": gates_missing,
+            "upstream": upstream, "clean": clean, "head": v.head,
+        }
+
+    # -- progress -----------------------------------------------------------
+    def progress(self, doc: str) -> dict:
+        evs = self.events()
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc]
+        units = {}
+        for key in self.docs[doc]:
+            st = self.verify(doc, key)
+            unit = self.unit_for(doc, key)
+            mine = [e for e in rounds if e["unit"] == key]
+            since = None
+            if mine:
+                since = self._commit_before(mine[0]["at_ms"])
+            paths = [unit.path]
+            commits = gitio.commits_touching(paths, since, self.root) if since else []
+            add, dele = gitio.numstat(since, paths, self.root) if since else (0, 0)
+            units[key] = {
+                "state": "converged" if st["converged"] else (
+                    "待修" if st["open_blocking"] else ("未覆盖" if any(
+                        st["uncovered"].values()) else "门未过或上游未收敛")),
+                "rounds": len(mine),
+                "dispatches": sum(1 for e in evs if e["kind"] == "dispatch"
+                                  and e.get("doc") == doc and e.get("unit") == key),
+                "void": sum(1 for e in evs if e["kind"] == "dispatch" and e.get("doc") == doc
+                            and e.get("unit") == key and e.get("void")),
+                "commits": len(commits), "add": add, "del": dele,
+                "open_blocking": len(st["open_blocking"]), "backlog": len(st["backlog"]),
+                "uncovered": sum(len(x) for x in st["uncovered"].values()),
+                "gates_missing": st["gates_missing"],
+                "retracted": sum(1 for f in st["open_findings"] if f["state"] == "retracted"),
+                "escalated": sum(1 for e in evs if e["kind"] == "decide" and e.get("unit") == key
+                                 for d in e["decisions"] if d["disposition"] == "ESCALATE"),
+            }
+        return {"doc": doc, "units": units, "rounds": len(rounds)}
+
+    def _commit_before(self, at_ms: int) -> str | None:
+        import datetime as _dt
+        t = _dt.datetime.fromtimestamp(at_ms / 1000, _dt.timezone.utc)
+        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, capture_output=True, text=True)
+        head = r.stdout.strip()
+        r = subprocess.run(["git", "log", "-1", "--before", t.isoformat(), "--format=%H"],
+                           cwd=self.root, capture_output=True, text=True)
+        return r.stdout.strip() or head
+
+
+def finding_id_(doc: str, location: str, claim: str) -> str:
+    norm = re.sub(r"[\s，。；、,.;:：]+", "", claim.lower())[:80]
+    h = hashlib.sha256(f"{doc}|{location}|{norm}".encode("utf-8")).hexdigest()[:12]
+    return f"F-{h}"
+
+
+# ---------------------------------------------------------------------------
+# 内建门：每个都配一个必须拒绝的坏样本（tools/wf/samples/），由 selftest 逐个验证
+# ---------------------------------------------------------------------------
+def _gate_anchors_unique(v: View) -> int:
+    """大纲：写了代码锚点的节里，锚点不得全部相同。唯一锚点数 ≥ 这些节数 × 0.6。
+
+    只统计含「代码锚点」字样的节（理论章允许写「代码锚点：无」）。
+    """
+    anchors: dict[str, set[str]] = {}
+    for p in v.required():
+        text = p.text(v.lines)
+        if "代码锚点" not in text:
+            continue
+        anchors[p.id] = set(re.findall(r"`([\w./-]+:[A-Za-z_]\w*)`", text))
+    if not anchors:
+        return 0
+    flat: set[str] = set()
+    for s in anchors.values():
+        flat |= s
+    need = math.ceil(0.6 * len(anchors))
+    return 0 if len(flat) >= need else 1
+
+
+def _gate_scope_coverage(v: View) -> int:
+    """fact：每条 `覆盖: ML-n` 所在的条目里必须有至少一个可解析的 C 锚点；scope 声明的每条主线
+    都要被某个 fact 条目覆盖。"""
+    text = v.text
+    covered = set(re.findall(r"覆盖[:：]\s*(ML-\d+)", text))
+    declared = set(re.findall(r"^\s*[-*]\s+(ML-\d+)\s*[:：]", text, re.M))
+    if declared - covered:
+        return 1
+    for m in re.finditer(r"(?ms)^## (F-?\d+).*?(?=^## |\Z)", text):
+        entry = m.group(0)
+        if "覆盖" in entry and not re.search(r"minix3/[\w./-]+\.(?:c|h|lds|S)", entry):
+            return 1
+    return 0
+
+
+INTERNAL_GATES = {
+    "anchors_unique": _gate_anchors_unique,
+    "scope_coverage": _gate_scope_coverage,
+}
