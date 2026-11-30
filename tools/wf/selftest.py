@@ -594,7 +594,7 @@ def main() -> int:
         # doc2 的 scope 已收敛：报一个 P2，单元仍应收敛
         r = eng2.plan(doc2, "scope", "清扫")
         n = r["event"]["nonce"]
-        text2 = _report_text(n, ["- scope#本篇主线 OPEN — scope#ML-1"],
+        text2 = _report_text(n, ["- scope#本篇主线 OK — scope#ML-1"],
                              ["- [P2] scope#本篇主线 — 措辞可以更清楚 — 改一句 — 依据: scope#ML-1"])
         out = _script(hy, root, eng2, r["round_id"], "r1", text2, "s-p2")
         res = eng2.result(r["round_id"], "r1", out, "s-p2")

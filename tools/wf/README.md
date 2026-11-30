@@ -51,7 +51,8 @@ python3 -m tools.wf --self-test
 5. `decide`：每个未决 P0/P1 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
 6. 修复 → 提交 → `gates` → 回到 1（原角色复审，按位置继承）。
 
-`verify` 的 `converged` 要求：每个位置有有效 verdict、无未决 P0/P1、每个角色至少一次
+`verify` 的 `converged` 要求：每个位置有 OK/RESOLVED（OPEN 一律不算覆盖；P2/P3 进 backlog，
+P2 不阻断 converged 但阻断 author-read）、无未决 P0/P1、每个角色至少一次
 非 void 派发、门在当前切片/内容上通过、上游全部 converged、工作区干净。
 
 ## 报告合同（P9）

@@ -1364,13 +1364,8 @@ class Engine:
                     cov[p.id] = False
                 elif latest["verdict"] in ("OK", "RESOLVED"):
                     cov[p.id] = True
-                else:      # OPEN：必须有同角色、同位置的未决 finding 才算「已审」
-                    here = [f for f in all_findings_pre
-                            if f["location"] == p.id and f["by"] == role.name
-                            and f["state"] == "open"]
-                    cov[p.id] = bool(here)
-                    if here and all(f["level"] not in BLOCKING for f in here):
-                        cov[p.id] = True      # P2/P3 的 OPEN 是 backlog，不挡覆盖
+                else:      # OPEN 一律不算覆盖：P2/P3 是 backlog，不能替代位置上的 OK/RESOLVED
+                    cov[p.id] = False
             coverage[role.name] = cov
         all_findings = self._all_findings(doc, bm)
         own = {p.id for p in v.positions} | set(v.entries)
