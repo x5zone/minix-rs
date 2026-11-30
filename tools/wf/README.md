@@ -1,7 +1,7 @@
 # tools/wf — 一个闭环 × 一张表
 
 14 步的差异全部在 `table.py`；`engine.py` 只有规则。状态从 git、harness 会话库与只追加
-账本 `rewrite-notes/meta/wf/ledger/events.jsonl` 重算，账本里没有可改写的「状态」字段。
+账本 `rewrite-notes/meta/wf/ledger-20261201/events.jsonl` 重算，账本里没有可改写的「状态」字段。
 
 ## 单元
 
