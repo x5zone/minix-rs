@@ -75,13 +75,13 @@ fi
 NOTE_SHA="$(sha256sum "$NOTE" | awk '{print $1}')"
 rc=0
 
-append_event() { # <doc_id> <doc_sha> <status> <type>
-  local doc_id="$1" doc_sha="$2" status="$3" typ="$4"
+append_event() { # <doc_id> <doc_sha> <status> <type> [notes]
+  local doc_id="$1" doc_sha="$2" status="$3" typ="$4" notes="${5:-}"
   local row
-  row=$(python3 - "$doc_id" "$doc_sha" "$NOTE" "$NOTE_SHA" "$AUTHOR" "$status" "$typ" <<'PY'
+  row=$(python3 - "$doc_id" "$doc_sha" "$NOTE" "$NOTE_SHA" "$AUTHOR" "$status" "$typ" "$notes" <<'PY'
 import json, sys
 from datetime import datetime, timezone
-doc_id, doc_sha, note, note_sha, author, status, typ = sys.argv[1:8]
+doc_id, doc_sha, note, note_sha, author, status, typ, notes = sys.argv[1:9]
 ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
 print(json.dumps({
     "review_id": f"PUBLISH-{doc_id}-{typ}-{ts}".replace("/", "_"),
@@ -89,7 +89,7 @@ print(json.dumps({
     "review_type": "publication-gate", "unit_ids": "",
     "reviewer": f"author:{author}", "target_commit": "",
     "doc_sha": doc_sha, "report_path": note, "report_sha": note_sha,
-    "status": status, "seq": "post-14", "unit_sha": typ,
+    "status": status, "seq": "post-14", "unit_sha": typ, "notes": notes,
 }, ensure_ascii=False))
 PY
 )
@@ -121,9 +121,24 @@ fi
 for d in "${DOCS[@]}"; do
   echo "=== publish doc: $d"
   doc_sha="$(sha256sum "$d" | awk '{print $1}')"
+  # 评审 P1-19：publish-gate 不能只看 author-read 事件；写 publication 前重跑
+  # author-read-eligibility（同一 severity 过滤：P0/P1/P2 阻断，P3 记录）。
+  doc_id="$(python3 - "$d" <<'PY'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]).resolve()
+stage = p.parent.name
+print(f"{stage}/{p.stem}" if stage not in ("", ".", "rewrite-notes") else p.stem)
+PY
+)"
+  if ! python3 tools/workflow-run.py --db "$DB" author-read-eligibility \
+        --doc "$doc_id" --readonly; then
+    echo "⛔ $doc_id: 未通过 author-read-eligibility（P0/P1/P2 或步骤/预审未清）"
+    rc=1
+    continue
+  fi
   if [ "$REQUIRE_ME" -eq 1 ]; then
     if ! python3 - "$d" "$DB" <<'PY'
-import sys, pathlib, hashlib, importlib.util
+import sys, pathlib, hashlib, importlib.util, csv
 doc, db = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 p = doc.resolve()
 stage = p.parent.name
@@ -131,7 +146,7 @@ doc_id = f"{stage}/{p.stem}" if stage not in ("", ".", "rewrite-notes") else p.s
 # v2 四家一致 P1：纯子串判据（任意历史 PROCEED 即过）是出版门最松的一环。
 # 复用 workflow-run 的 sticky 口径：me verdict 绑定当前 doc sha、无 sticky
 # BLOCK/ESCALATE、且该 fresh PROCEED 回验 verified receipt。
-spec = importlib.util.spec_from_file_location("_wr_pg", pathlib.Path(__file__).parent / "workflow-run.py")
+spec = importlib.util.spec_from_file_location("_wr_pg", pathlib.Path("tools/workflow-run.py"))
 wr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wr)
 doc_sha = hashlib.sha256(p.read_bytes()).hexdigest()
@@ -144,20 +159,63 @@ if sticky:
 events = list(csv.DictReader((db / "review_event.csv").open(newline="", encoding="utf-8")))
 me_fresh = [e for e in events if e["doc_id"] == doc_id and e["review_type"] == "dispatch-result"
             and e["reviewer"] == "me-agent" and e.get("doc_sha") == doc_sha
-            and e.get("status") == "completed-pass" and "verdict=PROCEED" in (e.get("notes") or "")]
-ok_verified = any(wr._receipt_event_verified(e)[0] for e in me_fresh)
+            and e.get("status") == "completed-pass" and "verdict=PROCEED" in (e.get("notes") or "")
+            and wr._fresh_report_event(e, doc_sha)]
+ok_verified = any(wr._receipt_event_verified(e, db)[0] for e in me_fresh)
 if not ok_verified:
     print(f"⛔ {doc_id}: step14 me PROCEED 未经 verified receipt 回验", file=sys.stderr); sys.exit(1)
 # X 口径（裁决 ⑧⑨）：出版门槛 = 证据链（verified receipts + open=0 + 机械门），
 # 作者亲签不再是出版门——作者阅读/追认可选（checkpoint 想看就看，veto 随时有牙）。
 print(f"me-pass OK {doc_id}: step14 me PROCEED（绑定当前 doc_sha，verified 回验通过）")
 PY
-    then rc=1; fi
+    then
+      # P0-3：me 门失败必须终止该文档的出版流程，不能继续落到 PASS 分支。
+      rc=1
+      continue
+    fi
+  fi
+  # P1-10：publication 事件记录当时的 finding 快照，晚到 P2/P3 或状态变化可机械对账。
+  snapshot="$(python3 - "$DB" "$doc_id" <<'PY'
+import csv, hashlib, pathlib, sys
+db = pathlib.Path(sys.argv[1]); doc = sys.argv[2]
+p = db / "finding.csv"
+rows = list(csv.DictReader(p.open(newline="", encoding="utf-8"))) if p.is_file() else []
+parts = []
+for r in rows:
+    if r.get("doc_id") == doc and r.get("severity") in ("P0", "P1", "P2", "P3"):
+        parts.append("|".join(str(r.get(k, "") or "") for k in
+                               ("finding_id", "severity", "status", "backlog_id")))
+print(hashlib.sha256("\n".join(sorted(parts)).encode("utf-8")).hexdigest())
+PY
+)"
+  # P1-5：晚到/变更的 finding 使既有 publication PASS 失效；snapshot 不同即拒绝。
+  prev_snap="$(python3 - "$DB" "$doc_id" <<'PY'
+import csv, pathlib, re, sys
+db = pathlib.Path(sys.argv[1]); doc = sys.argv[2]
+p = db / "review_event.csv"
+last = ""
+if p.is_file():
+    for r in csv.DictReader(p.open(newline="", encoding="utf-8")):
+        if (r.get("review_type") == "publication-gate"
+                and r.get("doc_id") == doc
+                and r.get("status") == "PASS"):
+            m = re.search(r"finding_snapshot_sha=([0-9a-f]{64})", r.get("notes") or "")
+            if m:
+                last = m.group(1)
+print(last)
+PY
+)"
+  if [ -n "$prev_snap" ] && [ "$prev_snap" != "$snapshot" ]; then
+    echo "⛔ $doc_id: finding 集合在既有 publication PASS 之后发生变化（snapshot 不符）；须重新 author-read 后再出版"
+    rc=1
+    continue
   fi
   if python3 tools/doc-publication-check.py "$d" --gate --db "$DB"; then
-    append_event "$d" "$doc_sha" "PASS" "doc" || rc=1
+    append_event "$d" "$doc_sha" "PASS" "doc" \
+      "finding_snapshot_sha=$snapshot" || rc=1
   else
-    append_event "$d" "$doc_sha" "FAIL" "doc" || rc=1
+    append_event "$d" "$doc_sha" "FAIL" "doc" \
+      "finding_snapshot_sha=$snapshot" || rc=1
     rc=1
   fi
 done
