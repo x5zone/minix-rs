@@ -1284,7 +1284,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 - `tools/wf/`：`harness`（两个会话库的只读适配）·`positions`（位置切分与 blob）·
   `report`（模板生成与解析，同源）·`ledger`（只追加 + git 历史核验）·`engine`（plan/result/
   decide/gates/verify/progress/author）·`table`（单元与角色表）·`cli`。
-- 自测：`python3 -m tools.wf --self-test` → **70 项通过 / 0 失败**，含 §6 里有判据的负例
+- 自测：`python3 -m tools.wf --self-test` → **73 项通过 / 0 失败**，含 §6 里有判据的负例
   （首条消息被改、中途追加消息、没读全、读禁读集、报告被改写、作废派发不计覆盖、轮中内容或
   规则变化、计划/规则漏项、作者证据伪冒、账本改写、门的坏样本、报告格式负例）。
 - CI：`.github/workflows/rules-consistency.yml` 增加 `python3 -m tools.wf --self-test`。
@@ -1460,7 +1460,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 
 **能完成，且路线已经由裁决固定下来。** 但要把「能完成」与「已经完成」分开：
 
-- 机制上：新核心 `tools/wf/` 已可运行（70 项自测），四卷 40 项裁决全部落地或明确排期，
+- 机制上：新核心 `tools/wf/` 已可运行（73 项自测），四卷 40 项裁决全部落地或明确排期，
   没有未决的路线分叉；剩下的不是「还能不能做」，而是「按顺序做完并留下证据」。
 - 证据上：D01 试点已跑出第一批真实 finding（r01 的 7 条 + r02 的 4 条，含两条跨篇主线重叠的
   P1 与「内存记账无人认领」的边界空洞）。r01 因规则在轮中变化被判定作废，但 7 条 finding 全部保留
