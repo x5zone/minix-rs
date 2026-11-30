@@ -45,10 +45,11 @@
 
 ### 1.3 三架构对照
 
+- 三架构: §1.3 三条生产链+两条直核辅助面跨 x86_64/aarch64/riscv64 与 UEFI/U-Boot/直核三引导面，收敛到同一 `kinfo_t` 接收形状（实现各异、语义同一）。
 - 讲什么：CPU 架构有三个：x86_64/aarch64/riscv64；引导面有三个：UEFI/U-Boot/直核。三条生产链是 x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim；两条直核辅助面是 riscv64 `bootface`、aarch64 `bootface_a64`（QEMU `-kernel` 覆盖测试用，不与生产链等量齐观）。它们跨三个 CPU 架构、按引导面分组（UEFI 面含前两条，U-Boot 面含 shim，直核面含后两条）。名字就地列出；设计章 §3 的接线状态表与发送侧（当前 §3.1.1/§3.6）是同路径的接线/发送侧出处，不重新定义。
 - 写作约束（不入正文）：本篇是这五个名字的命名源；不是 minix3 C fact，C 侧只证明 `kmain` 的接收形状；构建目标归属只作证据边界，不在 Ch1 展开。
 - 学会什么：能逐条说出三条生产链与两条辅助面的名字、CPU 架构、引导面与共同接收形状，并能说明“实现各异、语义同一”；不把引导面误当成 CPU 架构。
-- 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）。
+- 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）；`os/boot-shim/src/main.rs:main`（UEFI 链入口）、`os/boot-shim/src/uboot_main.rs:uboot_main`（riscv64 U-Boot shim）、`os/kernel-image/src/bootface.rs:bootface`（riscv64 直核辅助面）、`os/kernel-image/src/bootface_a64.rs:bootface_a64`（aarch64 直核辅助面）；项目侧路径命名仅作 Ch3 发送侧出处锚点，不改写 C fact。
 - 教学要点：一张五行表（三条生产链 + 两条辅助面 / CPU 架构 / 引导面 / C 侧接收形状（`kmain` 的 `kinfo_t`；`boot_procs` 元素类型为 `boot_image`））；三条是主计数、两条是辅助面，三面是引导面分组，CPU 架构另列，不把两个“三”混成一个计数。再用一句说清“实现各异”：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件，直核面无加载器、由自举代码直接布置交接块；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3；“语义同一”的落句是表第 4 列——三条生产链与两条辅助面共用同一接收形状。Rust 类型/字段标识符（`KernelInfo`/`BootReport`）归 Ch3，Ch1 不提前引入。
 
 ### 1.4 章末掌握物
