@@ -27,6 +27,8 @@
 > 四个代码 brief 与门要求互斥（brief P 级出现 0 次）。**
 > **§23 为待裁决项（step7 Ch3/4 大纲）：9 份 brief 全部未要求 `## 检查覆盖`；r1 九条从未
 > 被复验；**设计章没有设计审查者（v3 有 D1/D2/REFUTE，v4 无）是结构性退化**。**
+> **§24 为待裁决项（step8 Ch3/4 正文）：六份报告头共享同一过期整篇 sha；2 个角色越权
+> 读其他角色报告；subagent 读整篇而非切片；transcript 只有 token 行使指纹校验失效。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -2652,3 +2654,200 @@ P-REFUTE 反证           文档全文、相关源码、设计合同
    - B：把 `design-review` 从 step5 提前到 step7（但它审的是 CE，不对口）；
    - C：接受现状，设计正确性由 `code-correctness` 在 step5 兜底。
 6. **`reopen_upstream_for_p0` 遇到 `merged` 是否跳过**（与 §15.2 合并裁决）？
+
+---
+
+## 24. 待裁决：step8（Ch3&&Ch4 正文）—— 审查质量最高、契约最失灵（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step8 两轮分析 + 我的逐条回查。
+> 结论：**它列的 10 条里 8 条成立；2 条需修正；另有 3 条它没提但我实测发现
+> （独立性被破坏、transcript 只有 token 行、me 报告存在但零事件）。**
+
+### 24.1 实测：六份报告头共享同一个过期整篇 sha（P0）
+
+```
+beginner-me     INPUT-SHA256: 7ae26517b5b724ef...
+editor          7ae26517b5b724ef...
+g18             7ae26517b5b724ef...
+instructional   7ae26517b5b724ef...
+navigator       7ae26517b5b724ef...
+reference       7ae26517b5b724ef...
+```
+
+**六份完全相同。**
+
+对照：
+
+```
+plan.artifact_sha:  7ae26517b5b7     ← 11/28 的整篇 sha
+plan.slices:        ch3=a6e33c63  ch4=748c829e
+当前整篇:           e0130c4ed755     ← 已变（Ch1/Ch2 改过）
+当前切片:           ch3=a6e33c63  ch4=748c829e   ← 与 plan 完全一致
+```
+
+**关键结论（它说对了一半）**：Ch3/Ch4 的切片 sha **一个字都没变**，变的是 Ch1/Ch2 带来的整篇 sha。
+所以六份报告对 Ch3/Ch4 的内容判断**仍然有效**，但 `check_reports` 用切片集合比对
+（`hdr_sha in slice_shas`）判"不符"——因为报告头写的是整篇 sha，不在切片集合里。
+
+**这是 §20.4（四套 sha）的具体受害形态：别的章改了，这一章的审查被判定失效。**
+
+### 24.2 实测新增：两个角色越权读了其他角色的报告（P0）
+
+我查了六个 subagent 的运行时 `session_part` 记录：
+
+```
+g18           读了 step-08/reports/beginner-me.md     ← 越权
+instructional 读了 step-08/reports/beginner-me.md     ← 越权
+beginner-me / editor / navigator / reference  只读自己的
+```
+
+而三份 brief 都明写：
+
+```
+g18.md:2          不读整篇、源码、其他面板、历史评审。
+beginner-me.md:2  不读整篇、源码、其他面板、历史评审。
+instructional.md:2 同上
+```
+
+**两个角色违反了"不读其他面板"的独立性要求，且没有任何门检测。**
+
+这与 §1 T1-0（说做不对齐）是同一类，但方向相反：**T1-0 是"说读了没读"，
+这是"说不读却读了"。** 后者更危险——它直接破坏六视角的独立性前提。
+
+### 24.3 实测修正：它是"读整篇正文"，不是"读切片"
+
+**它说**：「三个 subagent 都没读 `chapter-slice.md`，读的是整篇正文 offset 438 起」。
+
+**我的核实**：成立。navigator 的 reads 是：
+
+```
+plan.json
+rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md  ×4（不同 offset）
+```
+
+**没有一次读 `chapter-slice.md`。** 六份全部如此。
+
+这解释了两件事：
+1. **为什么报告头写整篇 sha**——它们没读切片文件，只能抄 plan 的 `artifact_sha`；
+2. **为什么 brief 要求的"本章大纲/上一章摘要/scope 条目"没被读**——它们只读了正文。
+
+**但注意**：`instructional` 读了 `01-boot-shim-bootstrap-ch34.md`（本章大纲）——**六个里只有一个照做了**。
+
+### 24.4 实测新增：transcript 只有 token 行，没有工具调用记录
+
+```
+step-08/transcripts/*.md  →  全部 555–565 字节
+```
+
+内容只有：
+
+```
+# harness transcript（真数据，来自 turn_usage）
+SESSION / DB-SESSION / SOURCE / ROLE / PLAN-SHA / TURNS / TOKENS-IN / TOKENS-OUT
+本 transcript 由 tools/harness-transcript.py 按 session_id 从真实用量库读取…
+```
+
+**没有工具调用、没有读过的文件、没有报告正文。**
+
+这与 ROUND5 的 `runtime_report_write_ok` 设计冲突：它要求"报告正文出现在 transcript 中"。
+如果 transcript 只有 token 行，这个校验**对 step8 全部失效**。
+
+**推测原因**：`harness-transcript.py` 从 `turn_usage`/`session_v2` 读 token，但不读 `part`。
+而 `_receipt_event_verified` 的指纹校验依赖 transcript 含报告正文。
+
+### 24.5 实测：me 报告存在，但零事件
+
+```
+step-08/me/case-08.md  me-08.md  me-plan-08.json  transcript.md
+```
+
+**四份 me 产物都在**，但 `review_event` 里 `seq=8` 事件数为 **0**。
+
+所以 me 的判决既没登记、也没进 finding——与 §22.1（step5/6 零事件）同型。
+
+### 24.6 角色打架：不打架，但有三条修复方向冲突（P1，它说对了一半）
+
+它说「§3.2 上六条说的是六件不同的事」。我核了，成立：
+
+```
+beginner-me    五套路径计数换算记不住        → 减表
+editor         §3.2 阅读顺序提示句空转        → 删提示句
+g18            "10"既是字段数又是版本         → 区分命名
+instructional  深拷前提落片外                 → 补前提
+navigator      五行主线是可靠快读闸（正面）    → 留表
+reference      [观测] 读数没落点              → 补锚点
+```
+
+**隐含冲突**（`beginner-me 减表` vs `navigator 留表`；`editor 删提示句` vs `navigator 留快读链`）成立。
+
+**但我要修正它的表述**：这不是"打架"，是**六视角设计的正常产物**。真正的"打架"要有
+"两条对同一处给出相反判决"，而这里是"两条对同一处给出相反修法方向"。
+区别在于：前者需要仲裁，后者需要**顺序**（先定"这一节要不要精简"，再决定删/留）。
+
+修订建议：这类冲突应该在 `ratify` 前由 me 标注（§21.5 已提"冲突标注"可给 me）。
+
+### 24.7 cascade：step8 是最早暴露死锁、却也是唯一被正确回溯的一步（P0）
+
+**实测 P0@8**：
+
+```
+before:       {5:frozen, 6:merged, 7:frozen, 8:frozen, 13:frozen}
+after P0@8:   {5:frozen, 6:stale,  7:stale,  8:frozen, 13:frozen}
+```
+
+- step6/7 stale（6 是 merged，进入死锁）
+- step8 自己不动
+- step13 不动
+
+**实测 P0@13**：
+
+```
+after P0@13:  {8:stale, 10:stale, 12:stale, 13:frozen, 14:frozen}
+```
+
+`upstream_steps(13) = [8,10,12]`——**step8 被正确回溯**。
+
+**所以 step8 是唯一"被正确回溯"的正文步，但这是因为它被 Ch7 依赖，不是 cascade 机制的功劳。**
+
+### 24.8 它列的 10 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| 六份 INPUT-SHA256 相同 | **成立**（实测六份全 `7ae26517`） |
+| 六份全缺 `## 检查覆盖` | **成立**（与 §23.2 同根因：brief 未要求） |
+| 六份全 READABLE + HARD=0 | **成立**，但发现内容是 P2/P3 级真问题 |
+| 报告头是旧整篇 sha，不是切片 | **成立**，且**切片实际未变**（它的"失效"结论需限定为"门判失效，内容仍有效"） |
+| subagent 读整篇而非切片 | **成立**（六份全读 `boot-shim-bootstrap.md`，仅 instructional 额外读了 ch34 大纲） |
+| Ch3/Ch4 一个字没改但审查被判失效 | **成立**（切片 sha 一致） |
+| 六份报告质量最高 | **成立**（具体可删句、具体数字跳变） |
+| step8 P0 → 6/7 stale → 死锁 | **成立**（但 start 有 6→5 映射，实际挡的是终态门，见 §23.6） |
+| step13 P0 正确打 step8 | **成立** |
+| 六份进不了账本 | **成立**（`seq=8` 事件数 0） |
+
+**净结论**：10 条全部成立，但第 4 条的"失效"应限定为"门判失效"，第 8 条的机制表述需按 §23.6 修正。
+
+### 24.9 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 24.1 六份共享过期整篇 sha | **= §20.4（四套 sha）** 的最严重实例；§23.4 的 `plan.units` 缺失同源 |
+| 24.2 越权读其他角色报告 | **新增，P0**；是 §1 T1-0 的反向形态 |
+| 24.3 读整篇而非切片 | **新增**；解释了 24.1 的根因 |
+| 24.4 transcript 只有 token 行 | **新增，P0**；使 `runtime_report_write_ok` 的指纹校验对 step8 失效 |
+| 24.5 me 报告存在但零事件 | **= §22.1** 的 step8 版本 |
+| 24.6 修复方向冲突 | **= §21.5**（me 冲突标注）；本节补了"顺序问题不是仲裁问题" |
+| 24.7 cascade | **= §17**；本节补了"step8 被 Ch7 正确回溯"的正面案例 |
+
+### 24.10 需要作者裁决
+
+1. **整篇 sha 与切片 sha 如何统一**（与 §20.4 合并裁决）？候选：
+   - A：`fixed_sha` 与报告头都接受切片集合（`chapter_slice_shas`）；
+   - B：报告头接受整篇 sha + 切片集合两者；
+   - C：改用"章切片 sha 为主、整篇 sha 只用于漂移检测"。
+2. **是否禁止 subagent 读其他角色报告**？若要，需机械检测（运行时 `read` 路径含
+   `/reports/<other>.md` 即判违规）。D01 有 2 例。
+3. **`harness-transcript.py` 是否应包含工具调用记录**？现在只有 token 行，
+   使 `runtime_report_write_ok` 的"报告正文出现在 transcript"校验失效。
+4. **me 目录有产物但零事件**：是否允许"写了 me 报告但不登记"？若不，需要 `complete`
+   时检查 me 目录存在即要求事件。
+5. **修复方向冲突**（减表 vs 留表）是否由 me 在案卷里标注？（§21.5 已给 me"冲突标注"权）
