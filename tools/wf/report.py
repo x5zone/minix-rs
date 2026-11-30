@@ -208,7 +208,7 @@ def _parse_finding(raw: str) -> Finding:
                    basis=basis, check=check)
 
 
-_VERDICT_RE = re.compile(r"^(\S+)\s+(OK|OPEN|RESOLVED|RETRACTED)\s*$", re.S)
+_VERDICT_RE = re.compile(r"^(.*?)\s+(OK|OPEN|RESOLVED|RETRACTED)\s*$", re.S)
 _FID_RE = re.compile(r"^(F-[0-9a-f]{12})$")
 _QUOTE_RE = re.compile(r'^"(.*)"$', re.S)
 
@@ -216,10 +216,10 @@ _QUOTE_RE = re.compile(r'^"(.*)"$', re.S)
 def _parse_verdict(raw: str) -> VerdictLine:
     parts = [p.strip() for p in re.split(r"\s+—\s+", raw)]
     m = _VERDICT_RE.match(parts[0])
-    if not m:
+    if not m or not m.group(1).strip():
         raise ReportFormatError(
             f"verdict 行须为「<位置> OK|OPEN|RESOLVED|RETRACTED — …」：{raw[:60]}")
-    location, verdict = m.group(1), m.group(2)
+    location, verdict = m.group(1).strip(), m.group(2)
     rest = parts[1:]
     if verdict in ("RESOLVED", "RETRACTED"):
         if not rest or not _FID_RE.match(rest[0]):

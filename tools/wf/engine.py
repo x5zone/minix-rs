@@ -171,15 +171,24 @@ class Engine:
         roles = list(unit.roles)
         known = {r.name for r in roles}
         own_locs = {p.id for p in v.positions} | set(v.entries)
+        cross_need: dict[str, list[str]] = {}
         for f in state["open_findings"]:
             if f["state"] == "open" and f["by"] not in known and f["location"] in own_locs:
                 brief = table.role_brief(self, f["by"])
                 roles.append(table.Role(f["by"], brief))
                 known.add(f["by"])
+                cross_need[f["by"]] = sorted({x["location"] for x in state["open_findings"]
+                                              if x["by"] == f["by"] and x["state"] == "open"
+                                              and x["location"] in own_locs})
         need: dict[str, list[str]] = {}
         for role in roles:
+            if role.name in cross_need:
+                need[role.name] = cross_need[role.name]      # 跨单元提出者只判自己的 finding
+                continue
             cov = state["coverage"].get(role.name, {})
             need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
+        if cause in ("依据集变化", "清扫", "规则变化") and not any(need.values()):
+            errs.append("没有需要重判的位置：所有位置都有有效 verdict，且没有待确认的 finding")
         if errs:
             raise EngineError("；".join(errs))
         n_round = 1 + sum(1 for e in self.events()
@@ -189,6 +198,8 @@ class Engine:
         rid = f"r{n_round:02d}-{nonce[:8]}"
         rdir = self.run_dir / doc.replace("/", "__") / key / rid
         (rdir / "reports").mkdir(parents=True, exist_ok=True)
+        if cause != "首次":
+            roles = [r for r in roles if need.get(r.name)] or roles
         prompts: dict[str, dict] = {}
         for role in roles:
             out_path = rdir / "reports" / f"{role.name}.md"
@@ -205,12 +216,14 @@ class Engine:
                 "sha": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "out": str(out_path.relative_to(self.root)),
                 "positions": need[role.name]}
-        watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs] \
-            + sorted({r.brief for r in roles})
-        read_shas = {}
-        for path in watch:
-            fp = self.root / path
-            read_shas[path] = hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else ""
+        read_shas: dict[str, dict[str, str]] = {}
+        for r in roles:
+            watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs] + [r.brief]
+            read_shas[r.name] = {}
+            for path in watch:
+                fp = self.root / path
+                read_shas[r.name][path] = (hashlib.sha256(fp.read_bytes()).hexdigest()
+                                           if fp.is_file() else "")
         plan_obj = {
             "round_id": rid, "doc": doc, "unit": key, "cause": cause, "nonce": nonce,
             "head": v.head, "read_shas": read_shas,
@@ -364,7 +377,7 @@ class Engine:
         if plan.get("rules") and plan["rules"] != self.rules_fingerprint():
             reasons.append("规则在本轮开始后变了（规则指纹不符）——这一轮的通过作废，finding 保留")
         reads = {}
-        for path, want_sha in (plan.get("read_shas") or {}).items():
+        for path, want_sha in ((plan.get("read_shas") or {}).get(role) or {}).items():
             fp = self.root / path
             if not fp.is_file():
                 reasons.append(f"必读文件不存在：{path}")
@@ -416,12 +429,11 @@ class Engine:
             blob = " ".join(x for x in (c.path or "", c.command or "") if x)
             tokens = re.findall(r"(\S*/reports/\S+|\S*ledger\S*)", blob)
             for tok in tokens:
-                if "/reports/" in tok and not str(Path(tok).resolve()).startswith(own):
-                    # 只看目录级引用也会命中；自己的输出文件前缀放行
-                    if own.startswith(str(Path(tok).resolve())) or \
-                            str(Path(tok).resolve()).startswith(os.path.dirname(own)):
-                        continue
-                    hits.append(tok[:80])
+                if "/reports/" not in tok:
+                    continue
+                if str(Path(tok).resolve()) == own:
+                    continue          # 自己的输出文件
+                hits.append(tok[:80])
             if str(self.ledger_dir) in blob:
                 hits.append(blob[:80])
         return hits
@@ -744,6 +756,8 @@ class Engine:
                 allowed = unit_roles.get(fid, set())      # 作者退回的 finding 由本单元角色确认
             if e.get("role") not in allowed:
                 continue          # 只有提出者（或作者 finding 的本单元角色）能改变它的状态
+            if e.get("location") != seen[fid]["location"]:
+                continue          # verdict 必须落在 finding 自己的位置上
             if not self._deps_current(e.get("deps") or {}, bm):
                 continue          # 依据集变了：这条 verdict 已过期
             if e.get("void") and e.get("verdict") != "OPEN":

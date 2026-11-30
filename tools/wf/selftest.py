@@ -30,6 +30,7 @@ SCOPE_TEXT = """# fixture scope
 - **本篇主线**：
   - ML-1: 对象 A 与 B。
   - ML-2: 对象 C。
+- **rerank 来源**：某份 rerank 表。
 - **排除范围**：D 归别篇。
 """
 
@@ -198,8 +199,9 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
     out_rel = plan["prompts"][role]["out"]
     out_abs = root / out_rel
     unit = eng.unit_for(ev["doc"], ev["unit"])
-    reads = [unit.path] + [eng.unit_for(ev["doc"], k).path for k in unit.inputs] \
-        + [next(r.brief for r in unit.roles if r.name == role)]
+    brief = next((r.brief for r in unit.roles if r.name == role),
+                 table.role_brief(eng.units, role))
+    reads = [unit.path] + [eng.unit_for(ev["doc"], k).path for k in unit.inputs] + [brief]
     calls: list[H.ToolCall] = []
     t0 = started_ms if started_ms is not None else ev["at_ms"] + 1000
     for path in reads:
@@ -420,6 +422,27 @@ def main() -> int:
         v = eng.verify(DOC, "outline-ch12")
         c.ok("大纲收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
 
+        # ---------- 4.8 跨单元提出者：大纲角色在 fact 条目上报 finding ----------
+        r = eng.plan(DOC, "outline-ch12", "作者指令")
+        n = r["event"]["nonce"]
+        text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"],
+                            ["- [P1] fact#F1 — A 的身份没有说清 — 补一句 — 依据: scope#ML-1"])
+        out = _script(hy, root, eng, r["round_id"], "r3", text, "s-cross-1")
+        res = eng.result(r["round_id"], "r3", out, "s-cross-1")
+        c.ok("跨单元 finding 登记为跨单元", bool(res["findings"]) and res["findings"][0]["cross_unit"],
+             str(res["findings"]))
+        st = eng.verify(DOC, "fact")
+        c.ok("跨单元 finding 阻断上游单元",
+             [f["location"] for f in st["open_blocking"]] == ["fact#F1"], str(st["open_blocking"]))
+        r = eng.plan(DOC, "fact", "作者指令", notes="复审跨单元 finding")
+        c.ok("上游轮的跨单元提出者只判自己的 finding",
+             r["need"].get("r3") == ["fact#F1"], str(r["need"]))
+        c.ok("已全覆盖的角色不被派发", "r2" not in r["plan"]["prompts"], str(r["plan"]["prompts"].keys()))
+        n = r["event"]["nonce"]
+        text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"], [])
+        out = _script(hy, root, eng, r["round_id"], "r3", text, "s-cross-2")
+        eng.result(r["round_id"], "r3", out, "s-cross-2")
+
         # ---------- 5. nonce 反查与弃轮回收 ----------
         r2 = eng.plan(DOC, "outline-ch12", "作者指令", notes="验证 nonce 反查")
         # 构造一个「派发了但没登记」的会话：它写了报告
@@ -471,7 +494,8 @@ def main() -> int:
                         finding_id=fid_f2, level="P2", reason="z" * 25)
         c.ok("合法作者消息可以改级", ok["level"] == "P2", str(ok))
         st = eng.verify(DOC, "fact")
-        c.ok("改级后不再阻断", not st["open_blocking"], str(st["open_blocking"]))
+        c.ok("改级后该条不再阻断",
+             all(f["id"] != fid_f2 for f in st["open_blocking"]), str(st["open_blocking"]))
         # veto：按行登记作者 finding
         note = root / "note-veto.md"
         note.write_text("- [P1] fact#F1 — F1 的证据不足 — 补一条 C 断言\n", encoding="utf-8")
@@ -480,9 +504,11 @@ def main() -> int:
                          note=str(note))
         c.ok("veto 登记为作者 finding", len(out["findings"]) == 1, str(out))
         st = eng.verify(DOC, "fact")
-        c.ok("作者 finding 阻断所在单元", len(st["open_blocking"]) == 1, str(st["open_blocking"]))
+        author_ids = {f["id"] for f in st["open_blocking"] if f["by"] == "author"}
+        c.ok("作者 finding 阻断所在单元", len(author_ids) == 1, str(st["open_blocking"]))
         c.ok("作者 finding 的位置归属正确",
-             st["open_blocking"][0]["location"] == "fact#F1", str(st["open_blocking"]))
+             any(f["location"] == "fact#F1" for f in st["open_blocking"] if f["by"] == "author"),
+             str(st["open_blocking"]))
 
         # ---------- 7. 内建门的坏样本 ----------
         samples = Path(__file__).resolve().parent / "samples"
