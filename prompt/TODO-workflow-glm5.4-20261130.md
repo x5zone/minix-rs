@@ -1567,3 +1567,9 @@ opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试�
 - **opencode**：读回执 P0 已修，未在真实 opencode 会话复验。
 - **tmp 持久化**：`plan.json`/提示在 `tmp/workflow-wf/runs`；账本记了哈希，tmp 清理后该轮不能重放。
 - **实际运行数据**：D01–D10 的 13×10 个单元还没有逐轮跑完；本次只跑通 D01 scope 的整圈。
+- **D01 工作区**：会话开始前 `rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` 与若干
+  `prompt/`/`meta/db/` 文件已有未提交修改。正文的 body 单元 plan 会因「工作区与 HEAD 不一致」
+  拒绝开轮（设计行为）；实验前需要先提交或还原这些改动，否则 D01 只能跑到 scope/fact/大纲。
+
+**结论**：workflow 的**实现**已完成到「D01–D10 可无人值守运行」；**运行数据**与 cross-review
+是下一步。P0/P1 全清；P2-16/17、code 单元深度、opencode 实会话复验是已知残余。
