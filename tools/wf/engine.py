@@ -605,9 +605,9 @@ class Engine:
                          and e.get("round_id") == first.get("round_id")), None)
         if round_ev is None:
             return False
-        unit = self.unit_for(ev["doc"], ev["unit"])
-        paths = [unit.path] + [self.unit_for(ev["doc"], k).path for k in unit.inputs]
-        added = gitio.added_lines_since_time(round_ev["at"], paths, self.root)
+        # 跨篇修复：引文可能落在被修的另一篇（如 01 的 P1 同时改 03 的 scope），
+        # 所以不限制路径；仍然要求是 finding 第一次 OPEN 之后的新增行。
+        added = gitio.added_lines_since_time(round_ev["at"], None, self.root)
         return re.sub(r"\s+", "", quote) in re.sub(r"\s+", "", added)
 
     def _last_open(self, doc: str, fid: str, role: str) -> dict | None:
