@@ -1288,7 +1288,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 - `tools/wf/`：`harness`（两个会话库的只读适配）·`positions`（位置切分与 blob）·
   `report`（模板生成与解析，同源）·`ledger`（只追加 + git 历史核验）·`engine`（plan/result/
   decide/gates/verify/progress/author）·`table`（单元与角色表）·`cli`。
-- 自测：`python3 -m tools.wf --self-test` → **73 项通过 / 0 失败**，含 §6 里有判据的负例
+- 自测：`python3 -m tools.wf --self-test` → **75 项通过 / 0 失败**，含 §6 里有判据的负例
   （首条消息被改、中途追加消息、没读全、读禁读集、报告被改写、作废派发不计覆盖、轮中内容或
   规则变化、计划/规则漏项、作者证据伪冒、账本改写、门的坏样本、报告格式负例）。
 - CI：`.github/workflows/rules-consistency.yml` 增加 `python3 -m tools.wf --self-test`。
@@ -1322,7 +1322,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 - **修复**（提交 `2911bd46f`）：报告解析器对多余 `##` 节整份拒收（fail-closed，不再静默忽略）；
   生成提示明确「所有 verdict 必须写在 `## Verdicts` 下」；RESOLVED 引文改为在 finding 首次 OPEN
   之后的**全部路径**新增行里核（跨篇修复的引文可能落在 03）；同时修了 author 跨级 defer、
-  未收敛 pass、禁读集对 shell 引号路径的误报（自测 73 项）。scope 补 `KernelInfo` 锚点、
+  未收敛 pass、禁读集对 shell 引号路径的误报（自测 75 项）。scope 补 `KernelInfo` 锚点、
   「三份必须落位的数据」与汇编锚点括注（r03 的 P2/P3）。
 - **r04-66680d98**（cause=依据集变化，head `2911bd46f`）已派发：待判 3 个位置，提示带全部
   14 条未决 finding，并明确 RESOLVED 必须写在 Verdicts 节。
@@ -1464,7 +1464,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 
 **能完成，且路线已经由裁决固定下来。** 但要把「能完成」与「已经完成」分开：
 
-- 机制上：新核心 `tools/wf/` 已可运行（73 项自测），四卷 40 项裁决全部落地或明确排期，
+- 机制上：新核心 `tools/wf/` 已可运行（75 项自测），四卷 40 项裁决全部落地或明确排期，
   没有未决的路线分叉；剩下的不是「还能不能做」，而是「按顺序做完并留下证据」。
 - 证据上：D01 试点已跑出第一批真实 finding（r01 的 7 条 + r02 的 4 条，含两条跨篇主线重叠的
   P1 与「内存记账无人认领」的边界空洞）。r01 因规则在轮中变化被判定作废，但 7 条 finding 全部保留
