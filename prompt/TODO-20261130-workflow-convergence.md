@@ -31,6 +31,8 @@
 > 读其他角色报告；subagent 读整篇而非切片；transcript 只有 token 行使指纹校验失效。**
 > **§25 为待裁决项（step9 Ch5 大纲 + step10–14 全扫）：日志齐全但 10–14 全部零事件、
 > check_reports 错 9/15/9/12/2/19；「能补」= SOUND 的判据太宽；测试章零测试锚点。**
+> **§26 为待裁决项（step10 Ch5 正文）：`plan` 从不告诉角色切片 sha（7 份报告头全抄整篇）；
+> 三方 verdict 词表冲突；自指死锁（step8/10/12 共有）；6 个角色未读 brief 要求材料。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -3089,3 +3091,195 @@ step13 P0 → 10 stale → 10 重跑需 prev_step=9 DONE → 9 重跑需 upstrea
 5. **`step12` 的 `ch6-repro-check.py` 是否允许在门内执行 `docker run`**？
    若不，需要改成"只校验命令形态，不执行"。
 6. **`step14` 只查接缝是否够**？（前 13 步的错误它发现不了）
+
+---
+
+## 26. 待裁决：step10（Ch5 正文）—— 三方词表冲突 + 自指死锁 + 六个角色没读该读的（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step10 两轮分析 + 我的实测回查。
+> 结论：**它列的 12 条里 10 条成立、1 条需修正、1 条我实测后改变归因**。
+> 另实测出 2 条它没提的：`plan` 从不告诉角色切片 sha、以及 `DOC-SHA256` 与 `INPUT-SHA256` 双写。
+
+### 26.1 实测：15 个门错误，与它说的一致
+
+```
+check_reports(10) → 15 错
+  7 × INPUT-SHA256 与当前正文/章切片 sha 不符
+  7 × `## 检查覆盖` 行数 0 < 3
+  1 × ch5-test-claims VERDICT 不是 SOUND|UNSOUND
+```
+
+七份报告头实测：
+
+```
+beginner-me        DOC-SHA256: 7ae26517  VERDICT: READABLE
+ch5-test-claims    DOC-SHA256: 7ae26517  VERDICT: PASS
+editor             DOC-SHA256: 7ae26517  VERDICT: READABLE
+g18                DOC-SHA256: 7ae26517  VERDICT: READABLE
+instructional      DOC-SHA256: 7ae26517  VERDICT: READABLE
+navigator          DOC-SHA256: 7ae26517  VERDICT: READABLE
+reference          DOC-SHA256: 7ae26517  VERDICT: READABLE
+```
+
+而 `step-10/ch5.sha` 里是 **`a0596e29`**（正确切片 sha），`plan.slices.ch5` 也是 `a0596e29`。
+
+**七份报告全抄了 `7ae26517`（11/28 的整篇 sha），没有一份用切片 sha。**
+
+### 26.2 实测新增：`plan.json` 从不告诉角色「切片 sha 是什么」（P0，根因）
+
+我核了 `dispatch-plan` 生成的角色条目：
+
+```json
+"required_headers": []      ← step-08 / step-10 / step-12 全部为空
+"slices": {"ch5": {"sha": "a0596e29..."}}   ← 只在 plan 顶层
+```
+
+**`required_headers` 是空的。** 而 `check_reports` 对正文步要求 `INPUT-SHA256 ∈ chapter_slice_shas`。
+
+所以角色拿到的指令是：
+- `plan.artifact_sha` = 整篇 sha（在顶层）
+- `plan.slices` = 切片 sha（在顶层，但没进 `required_headers`）
+- `brief` 说"INPUT-SHA256: <Ch5 切片 sha256>"
+- **没有任何一处告诉它「去 `plan.slices.ch5.sha` 取」**
+
+**角色只能看到 `artifact_sha`，于是抄了它。** 这是 §24.1（六份共享过期 sha）的机制根因，
+不是"角色偷懒"。
+
+### 26.3 三方词表冲突（P0，它说对了）
+
+```
+brief:            VERDICT: READABLE|NOT-READABLE
+报告实际写:        VERDICT: PASS
+check_reports 要: VERDICT: SOUND|UNSOUND
+```
+
+实测 `check_reports` 对 `ch5-test-claims` 走：
+
+```python
+elif role in ("mapping-auditor", "ch5-test-claims"):
+    if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text): FAIL
+```
+
+**三个词表，一个都不匹配。** 这是 §20.5（`READY`）、§22.3（P 级）、§23.3（`STRUCTURE-VERDICT`）
+之后的**第四例**，也是唯一的三方冲突。
+
+### 26.4 实测修正：`DOC-SHA256` 与 `INPUT-SHA256` 双写（它的分析漏了）
+
+实测 beginner-me 报告头：
+
+```
+DOC-SHA256: 7ae26517...
+INPUT-SHA256: 7ae26517...
+```
+
+**两个字段都写了，值相同。**
+
+而 `check_reports` 正文步只查 `INPUT-SHA256`（`sha_key = "INPUT-SHA256"` for step in REPORT_STEPS 非 OUTLINE/非 CODE/非 14）。
+`check_reports` 第 14 步才查 `DOC-SHA256`。
+
+**所以 `DOC-SHA256` 是多余的，但它和 `INPUT-SHA256` 同值——说明角色是从同一处抄的（plan.artifact_sha）。**
+
+这也解释了为什么 step14 的检查会报"第 14 步不得出现章级 INPUT-SHA256"——因为角色习惯性双写。
+
+### 26.5 角色打架：7 角色、3 处硬冲突、全部 PASS（它说对了）
+
+| anchor | 冲突 | 两端 |
+|---|---|---|
+| §5.1 | "测试名当证据" | `ch5-test-claims` 肯定（断言真证明机制） vs `instructional` 否定（未 unpack 就上矩阵） |
+| §5.4 | "五条/四条计数" | `g18` + `editor` 说计数混乱 vs `ch5-test-claims` 说"五条脚本都在" |
+| §5.5 | "A2 遗留" | `editor` 说"两处逐字重复" vs `instructional` 说"`kmain_verify` 悬空" |
+
+**三处都是"修法方向不同"，不是"事实判断相反"。** 但账本里是同 anchor 的多条 P1，
+修复时会互相拉扯（删重复 vs 补锚点）。
+
+### 26.6 自指死锁（P0，它说对了）
+
+实测 `upstream_steps(10) = [6, 9]`，而 `prev_step(10) = 9`。
+
+```
+step10 P0 → 6 和 9 都 stale
+→ step10 要重跑，start 要求 prev_step=9 在 DONE
+→ 9 是 stale → 拒绝
+→ step9 要重跑，upstream={6}
+→ 6 是 merged → 永远不 DONE
+→ 永久死锁，且 step10 自己保持 frozen
+```
+
+**step10 是唯一一个「P0 打掉自己 prev」的步**——因为 `step_dep` 里 `9→10` 这条边
+恰好等于 prev 关系。
+
+**但它不是唯一的自指形态**：`7→8`（prev=7）、`11→12`（prev=11）同样成立。
+所以 **step8/step10/step12 都有这个自指结构。**
+
+### 26.7 T1-0：六个角色没读该读的材料（P0，它说对了，我补了逐项表）
+
+| 角色 | 切片 | 大纲 | scope | 上一章 | 测试 .rs |
+|---|---|---|---|---|---|
+| beginner-me | ❌ | ❌ | ❌ | ❌ | ❌ |
+| ch5-test-claims | ❌ | ❌ | ❌ | ❌ | ✅ |
+| editor | ❌ | ❌ | ❌ | ❌ | ❌ |
+| g18 | ❌ | ❌ | ❌ | ❌ | ❌ |
+| instructional | ❌ | ✅ | ❌ | ❌ | ❌ |
+| navigator | ❌ | ❌ | ❌ | ❌ | ✅ |
+| reference | ❌ | ❌ | ❌ | ❌ | ❌ |
+
+**七个都没读 `chapter-slice.md`。** 六个没读其它任何 brief 要求的材料。
+
+**唯一读代码的是 `ch5-test-claims`（4 个 .rs 文件的具体行段）+ `navigator`（grep 了 .rs）。**
+
+这与 §24.3（step8 六份全读整篇）完全同型。
+
+### 26.8 `test-claim-check.py` 是全流程唯一真对账的门（正面）
+
+```
+test-claim-check: claims=10 failures=0
+```
+
+它解析 10 条"机制 → 测试函数"声明，逐条去 `.rs` 找函数、查 `assert!`、核关键词。
+
+但它**不检查同一测试被重复用于不同机制**——实测 `wire_element_sizes_are_the_protocol_values`
+同时被 `I1 值可跨边界` 和 `I3 所有权唯一` 引用。
+
+**所以 `failures=0` 掩盖了"一个测试顶两个机制"的问题。**
+
+### 26.9 它列的 12 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| 15 个门错误 | **成立** |
+| 七份报告头 sha 全错 | **成立**，但根因是 `plan` 不告诉角色切片 sha（26.2） |
+| `ch5-test-claims` 三方词表冲突 | **成立** |
+| 7 角色 3 处硬冲突 | **成立** |
+| 自指死锁 | **成立**，且 step8/12 同样有 |
+| 六个角色没读该读的材料 | **成立**，我补了逐项表 |
+| `ch5-test-claims` 读了 4 个 .rs | **成立**（T1-0 正面样本） |
+| `test-claim-check` 10 claims 全过 | **成立**，但漏了重复引用问题 |
+| step10 P0 打 6/9 | **成立** |
+| step13 P0 经 10→9→6 卡死 | **成立** |
+| `plan_units(10)` 为空 | **成立**（正文步无 canonical units，见 §23.4） |
+| `ch5-test-claims` 是唯一做语义核对的角色 | **成立** |
+
+**净结论**：12 条全部成立，我另补了三条（26.2 / 26.4 / 26.8 的重复引用）。
+
+### 26.10 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 26.2 `plan` 不告诉切片 sha | **新增，P0**；是 §24.1 的机制根因 |
+| 26.3 三方词表冲突 | **= §20.5 / §22.3 / §23.3 的第四例** |
+| 26.4 DOC/INPUT 双写 | **新增**；解释 step14 "不得出现 INPUT-SHA256" 为何会撞 |
+| 26.5 三处硬冲突 | **= §21.5**（me 冲突标注）；本节补了"修法方向不同 ≠ 事实判断相反" |
+| 26.6 自指死锁 | **= §17 cascade**；本节补了"step8/10/12 都有" |
+| 26.7 六角色没读材料 | **= §24.3**；本节给了逐项表 |
+| 26.8 测试重复引用 | **新增**；`test-claim-check` 的盲区 |
+
+### 26.11 需要作者裁决
+
+1. **`dispatch-plan` 是否把 `plan.slices` 写进 `required_headers`**（如
+   `INPUT-SHA256 取 plan.slices.ch5.sha`）？这是 26.2 的直接修法，能一次修好
+   step4/8/10/12 的报告头。
+2. **`ch5-test-claims` 的 verdict 词**统一为哪个？
+3. **`DOC-SHA256` 是否只允许 step14 写**？现在正文步双写，step14 会撞。
+4. **自指死锁**（step8/10/12）是否靠 §17 的"按 location 定位 + 下游递归"解决？
+   若 cascade 改成"归属步 + 下游"，则不会再打 prev。
+5. **`test-claim-check` 是否增加"同一测试不得跨机制重复引用"检查**？
