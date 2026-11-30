@@ -1288,7 +1288,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 - `tools/wf/`：`harness`（两个会话库的只读适配）·`positions`（位置切分与 blob）·
   `report`（模板生成与解析，同源）·`ledger`（只追加 + git 历史核验）·`engine`（plan/result/
   decide/gates/verify/progress/author）·`table`（单元与角色表）·`cli`。
-- 自测：`python3 -m tools.wf --self-test` → **78 项通过 / 0 失败**，含 §6 里有判据的负例
+- 自测：`python3 -m tools.wf --self-test` → **82 项通过 / 0 失败**，含 §6 里有判据的负例
   （首条消息被改、中途追加消息、没读全、读禁读集、报告被改写、作废派发不计覆盖、轮中内容或
   规则变化、计划/规则漏项、作者证据伪冒、账本改写、门的坏样本、报告格式负例）。
 - 表：`tools/wf/table.py` 为 D01–D10 各生成 13 个单元（scope/fact/outline-ch12/body-ch12/code/
@@ -1489,7 +1489,7 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 
 **能完成，且路线已经由裁决固定下来。** 但要把「能完成」与「已经完成」分开：
 
-- 机制上：新核心 `tools/wf/` 已可运行（78 项自测），四卷 40 项裁决全部落地或明确排期，
+- 机制上：新核心 `tools/wf/` 已可运行（82 项自测），四卷 40 项裁决全部落地或明确排期，
   没有未决的路线分叉；剩下的不是「还能不能做」，而是「按顺序做完并留下证据」。
 - 证据上：D01 的 scope 单元已完整跑通「报告 → finding → 修复决策 → 修复提交 → 原角色复审 →
   派生收敛」：11 条 finding（含两条跨篇主线重叠的 P1 与「内存记账无人认领」的边界空洞）→
@@ -1535,7 +1535,8 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
 scope_coverage 反向检查、内建门误杀、禁读相对路径、opencode 伪造检测过滤、相对路径按仓库根、
 veto 原子、RESOLVED 位置一致、ADJUDICATE 去 shell 且 rc=0、CLI verify/recover、并发 flock、
 纯标题单元零派发不收敛（每角色至少一次非 void 派发）、progress doc 过滤、跨单元显示。
-未修：P2-16（模板往返测试仍用手写报告）、P2-17（外部门坏样本没有全跑）。
+**P2-16/17 已修**：模板生成的报告（含 RESOLVED 骨架）直接解析；外部门三份坏样本在自测里跑
+（anchor-zero 的坏样本换成 `bad-anchor.md`，原 `bad-fact.md` 不是它的坏样本）。
 
 **结论**：这套实现当前最可能在「真实评审内容 + opencode harness」上失效；P0-1 已修但未在真实
 opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试点是在 zcode 通道上跑通的。
@@ -1555,13 +1556,11 @@ opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试�
   `read_shas`/`plan_sha`/`prompt_shas` 在 `result` 前校验；读不全、读禁读集、报告不是该会话
   Write 产物、模型不同档、`unparsed` 非空都整轮 void，finding 保留。
 - **独立审查的 P0/P1**：3 条 P0 + 11 条 P1 已全部修；P2/P3 绝大多数已修（§16）。
-- **自测**：78 项（含 doc 单元章切片、空 OPEN、synthetic 作者证据、unparsed 作废、
-  引用 id 提取、门切片等）。
+- **自测**：82 项（含 doc 单元章切片、空 OPEN、synthetic 作者证据、unparsed 作废、
+  引用 id 提取、门切片、模板往返、外部门坏样本等）。
 
 **仍未完成（D01–D10 实验场会暴露）**
 
-- **P2-16**：模板往返测试仍用手写报告，没有「照模板填完必过」的直接测试。
-- **P2-17**：外部门（scope-check/anchor-zero/outline-contract 等）的坏样本没有全部在自测里跑。
 - **code 单元深度**：位置是设计文档的 `###`，C 源是必读，Rust 代码由角色按 brief 读；
   Rust 源码不在读回执/依据集里；`cargo check` 门会随 `os/` tree 失效，但设计 verdict 不会。
 - **opencode**：读回执 P0 已修，未在真实 opencode 会话复验。

@@ -682,12 +682,31 @@ def main() -> int:
                      positions=E.split_positions(SCOPE_TEXT, "scope"),
                      entries={}, head="", dirty=[])
         c.ok("门 scope-no-facts 放行好样本", E._gate_scope_no_facts(gsf) == 0)
+        import subprocess
+        root_repo = Path(__file__).resolve().parents[2]
+        for name, tool, sample in (
+                ("scope-check", "tools/scope-check.py", "bad-scope.md"),
+                ("anchor-zero", "tools/anchor-zero-check.py", "bad-anchor.md"),
+                ("outline-contract", "tools/outline-contract-check.py", "bad-outline.md")):
+            rr = subprocess.run(["python3", tool, str(samples / sample)],
+                                cwd=root_repo, capture_output=True, text=True)
+            c.ok(f"外部门 {name} 拒绝坏样本", rr.returncode != 0,
+                 (rr.stdout + rr.stderr)[:200])
 
         # ---------- 8. 报告解析的负例 ----------
         n = "a1b2c3d4e5f6"
         good_rep = _report_text(n, ["- §1.1 OK — fact#F1"],
                                 ["- [P1] §1.1 — 主张 — 修法 — 依据: fact#F1"])
         c.ok("报告往返测试", report.roundtrip(good_rep, n) == [], str(report.roundtrip(good_rep, n)))
+        tpl = report.template(n, ["§1.1"], ["fact#F1"], "§1.1",
+                              [("F-0123456789ab", "§1.1")])
+        filled = (tpl.replace("<级别>", "P1").replace("<§1.1>", "§1.1")
+                     .replace("<主张>", "主张").replace("<最小修法>", "修法")
+                     .replace("<fact#F1>", "fact#F1").replace("<OK|OPEN>", "OK")
+                     .replace("<修复后原文片段>", "修复后的一段原文"))
+        rt = report.parse(filled, n)
+        c.ok("照模板填完（含 RESOLVED 骨架）可解析",
+             len(rt.findings) == 1 and len(rt.verdicts) == 2, str(filled))
         neg = {
             "留占位符": good_rep.replace("- [P1] §1.1", "- [P1] <位置>"),
             "nonce 不符": good_rep.replace(n, "ffffffffffff"),
