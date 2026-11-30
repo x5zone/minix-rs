@@ -257,7 +257,12 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 line.quote = qm.group(1)
                 continue
             if extra.startswith("依据:"):
-                line.cites += [c.strip() for c in re.split(r"[,，]", extra[3:]) if c.strip()]
+                for c in re.split(r"[;,，；]", extra[3:]):
+                    c=c.strip()
+                    if not c: continue
+                    m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+                    if m: line.cites.append(m.group(1))
+                    elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
             elif verdict == "RETRACTED":
                 raise ReportFormatError(
                     f"RETRACTED 行的第三段须为「依据: <证明原主张不成立的证据>」：{raw[:60]}")
@@ -281,7 +286,12 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 line.finding_id = extra
                 continue
             if extra.startswith("依据:"):
-                line.cites += [c.strip() for c in re.split(r"[,，]", extra[3:]) if c.strip()]
+                for c in re.split(r"[;,，；]", extra[3:]):
+                    c=c.strip()
+                    if not c: continue
+                    m=re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+                    if m: line.cites.append(m.group(1))
+                    elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c): line.cites.append(c)
                 continue
             # 说明段落：不参与引用解析，也不得因此作废整份报告
             notes.append(extra)
@@ -298,13 +308,20 @@ def _parse_verdict(raw: str) -> VerdictLine:
             raise ReportFormatError(
                 f"OPEN 行必须写「依据: <上游条目>」；说明段可有可无：{raw[:60]}")
         return line
-    # OK：保持旧格式兼容（逗号分隔引用），同时接受 依据: 段
+    # OK：保持旧格式兼容（逗号分隔引用），同时接受 依据: 段。容忍“对照 …”等前缀噪声，只提取 id。
     cites: list[str] = []
     for extra in rest:
-        if extra.startswith("依据:"):
-            cites += [c.strip() for c in re.split(r"[,，]", extra[3:]) if c.strip()]
-        else:
-            cites += [c.strip() for c in re.split(r"[,，]", extra) if c.strip()]
+        chunk = extra[3:] if extra.startswith("依据:") else extra
+        for c in re.split(r"[;,，；]", chunk):
+            c = c.strip()
+            if not c:
+                continue
+            m = re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
+            if m:
+                cites.append(m.group(1))
+            elif re.search(r"[#§]|^ML-\d+|^F\d|^Ch\d", c):
+                cites.append(c)
+            # else: 非 id 噪声（如“C 源核对...”）丢弃，不作废整行
     return VerdictLine(location=location, verdict=verdict, cites=cites)
 
 
