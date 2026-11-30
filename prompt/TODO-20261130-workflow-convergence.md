@@ -29,6 +29,8 @@
 > 被复验；**设计章没有设计审查者（v3 有 D1/D2/REFUTE，v4 无）是结构性退化**。**
 > **§24 为待裁决项（step8 Ch3/4 正文）：六份报告头共享同一过期整篇 sha；2 个角色越权
 > 读其他角色报告；subagent 读整篇而非切片；transcript 只有 token 行使指纹校验失效。**
+> **§25 为待裁决项（step9 Ch5 大纲 + step10–14 全扫）：日志齐全但 10–14 全部零事件、
+> check_reports 错 9/15/9/12/2/19；「能补」= SOUND 的判据太宽；测试章零测试锚点。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -2851,3 +2853,239 @@ after P0@13:  {8:stale, 10:stale, 12:stale, 13:frozen, 14:frozen}
 4. **me 目录有产物但零事件**：是否允许"写了 me 报告但不登记"？若不，需要 `complete`
    时检查 me 目录存在即要求事件。
 5. **修复方向冲突**（减表 vs 留表）是否由 me 在案卷里标注？（§21.5 已给 me"冲突标注"权）
+
+---
+
+## 25. 待裁决：step9（Ch5 大纲）+ step10–14 推演（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。作者关切：「后续 step 缺乏日志，感觉不如前面扎实，
+> 更可能藏着缺陷」。
+> **这个担心是对的，但方向和你想的不同：step9–14 不是"缺日志"，
+> 而是"日志齐全但全部过不了门"。** 我把 step9 逐条核了，并把 step10–14 全部扫了一遍。
+
+### 25.1 step9 是前九步唯一"报告头 sha 全对"的一步（正面证据）
+
+```
+plan.artifact_sha:  614d44689eda
+当前 ch5 sha:       614d44689eda
+三份报告 INPUT-SHA256: 全部 614d44689eda  ✅
+```
+
+对比 step8 的六份全错（`7ae26517`）。
+
+**做对的原因很具体**：`instructional-outline` / `reader-b` / `editor-outline` 三个 session
+都跑了 `sha256sum ch5.md`（我核了运行时工具调用）。
+
+**这是 §1 T1-0 的正面样本**：说做了，确实做了。机制能正常工作。
+
+### 25.2 但 step9 的报告仍然过不了门（9 个错误，与 step7 完全同型）
+
+```
+instructional-outline  ## 检查覆盖 行数 0 < 3
+                       VERDICT 不是 PASS|FAIL          ← 写的是 SOUND
+                       缺 REVIEWER-MODEL
+                       缺 ISOLATION
+editor-outline         同上 4 条
+reader-b               ## 检查覆盖 行数 0 < 3
+                       缺 REVIEWER-MODEL
+                       缺 ISOLATION
+```
+
+**与 step7 一模一样的 9 个错误。** 同一批 brief、同一批角色，隔了两步还是同样的错，
+证明 §23.2（9 份 brief 未要求覆盖表）不是偶发。
+
+### 25.3 实测：Ch5 是测试章，但大纲一个测试名都没有（P0）
+
+```
+grep -cE '#\[test\]|test_|assert_|fn [a-z_]+\(\)' ch5.md  →  0
+grep -oE '代码锚点[：:].*' ch5.md | sort | uniq -c
+      5 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
+      1 代码锚点：`os/kernel/src/lib.rs:kmain`
+```
+
+**五节共用同一个 `KernelInfo` 锚点，第六节用 `kmain`。没有一个是测试锚点。**
+
+而可用测试锚点至少 12 个源文件（`kernel_info.rs` 27 个 `#[test]`、`boot_params.rs` 8+）。
+
+`outline-contract-check.py` PASS，因为它只查"字段非空 + 锚点可解析"。
+`KernelInfo` 可解析，所以过。
+
+**三个角色都发现了**（editor：锚点退化为装饰；instructional：缺测试侧落点；
+reader-b：位置与预期错位），**但全部 `STRUCTURE-VERDICT: SOUND`、`HARD=0`。**
+
+### 25.4 关键发现：「能补」就等于「SOUND」（P0，判据问题）
+
+三条报告判 SOUND 的理由几乎一样：
+
+```
+instructional: 因前置概念确在 Ch2 建立、回指可在撰写时补入，不使大纲不可冻结，故仍判 SOUND。
+reader-b:      之所以仍成立，是因为反例服务于「识别无效证据」这一本章独立结论……
+editor:        故断线风险可控，不阻断冻结。
+```
+
+**"可在撰写时补入"、"风险可控"、"不阻断冻结"——三个角色用同一种理由把 HARD 降成 SOUND。**
+
+这说明 `STRUCTURE-VERDICT` 的实际判据是**"这份大纲还能不能往下走"**，
+不是**"这份大纲是否合格"**。只要"能补"，就 SOUND。
+
+`instructional-outline.md` brief 写的是：
+
+> 判 SOUND 也必须给一条「检查过的最强结构风险 + 为什么仍成立」
+
+**"为什么仍成立"被理解成"为什么还能凑合"，而不是"为什么这个风险不存在"。**
+这是 brief 措辞的歧义，但后果是全步零阻断。
+
+### 25.5 九条 finding 的 `level` 全部为空（P0）
+
+```
+editor-outline          n=3  levels=['', '', '']
+instructional-outline   n=3  levels=['', '', '']
+reader-b                n=3  levels=['', '', '']
+```
+
+`_finding_level()` 返回空 → `report_finding_errors` 判"缺分级" → 这是 9 个错误里的 3 条
+（每份 1 条，"发现行缺分级"会被算作 1 个错误，但三份共 9 条 finding 全部无级别）。
+
+**没有级别 = 无法判断它是 P1 还是 P3。** 修复时不知道该不该修。
+
+### 25.6 checklist 四项结论完全相同，且第 3 项被 finding 直接否定（P1）
+
+```
+S09-1 结论：门+三视角+发现处置
+S09-2 结论：门+三视角+发现处置
+S09-3 结论：门+三视角+发现处置   ← 该项是"测试机制与断言在纲里有落点"
+S09-4 结论：门+三视角+发现处置
+```
+
+**四项逐字相同**（与 step1/step2/step9 同型，属 §13.7）。
+
+更严重的是 **S09-3 的结论与九条 finding 直接矛盾**：九条 finding 说"没有测试侧落点"，
+checklist 说"发现处置"。**checklist 在撒谎，且没有任何门校验。**
+
+### 25.7 step10–14 全部扫了一遍：日志齐全，但零事件、全部过不了门
+
+**你以为"缺乏日志"，实际是"日志齐全但全部无效"。**
+
+| 步 | 报告数 | `check_reports` 错误 | plan roles | plan units |
+|---|---|---|---|---|
+| step-10 | **7**（含 `ch5-test-claims`） | **15** | 7 | 无 |
+| step-11 | 3 | 9 | 3 | 无 |
+| step-12 | 6 | 12 | 6 | 无 |
+| step-13 | 1（`mapping-auditor`） | 2 | 1 | 无 |
+| step-14 | 6 | **19** | 6 | 无 |
+
+**全部 `seq=10..14` 事件数为 0**（与 step5/6/7/8 同型）。
+
+step10 的七份报告 `DOC-SHA256` **全部是 `7ae26517`**（11/28 的整篇 sha），而当前整篇是
+`e0130c4e`、ch5 切片是 `a0596e29`。
+
+step14 的错误最多（19 个），因为它还要求 `SCOPE: SEAM-ONLY` 且禁止 `INPUT-SHA256`。
+
+### 25.8 实测新增：`ch5-test-claims` 的 brief 与门 verdict 词冲突（P0）
+
+**brief**（`prompt/briefs/ch5-test-claims.md:13`）：
+
+```
+VERDICT: READABLE|NOT-READABLE
+```
+
+**门**（`workflow-run.py` 的 `mapping-auditor / ch5-test-claims` 分支）：
+
+```python
+if not re.search(r"VERDICT\s*[:：]\s*(SOUND|UNSOUND)", text):
+    errs.append(f"{role}.md VERDICT 不是 SOUND|UNSOUND")
+```
+
+**我实测**：
+
+```
+VERDICT: READABLE      → 门拒绝
+VERDICT: NOT-READABLE  → 门拒绝
+VERDICT: SOUND         → 接受
+VERDICT: UNSOUND       → 接受
+```
+
+**实际报告写了 `VERDICT: PASS`**（既不是 brief 要求的，也不是门要求的）。
+
+这是 §20.5（`READY`）、§22.3（P 级）、§23.3（`STRUCTURE-VERDICT`）的**第四例**
+brief 与门词表不一致。
+
+**而且它的负面判决（`NOT-READABLE`）无法表达**——与 step4 的 `beginner-me` 同样的缺陷。
+
+### 25.9 step9 的 cascade：完整死锁链
+
+```
+上游：6 → 9      下游：9 → 10
+```
+
+`upstream_steps(9) = [6]`，6 是 `merged`。
+
+**step9 的 P0**：
+```
+reopen_upstream_for_p0(9) → step6 变 stale
+→ step9 自己不动、step10 不动
+→ step6 无法 complete（return 2）
+→ step9 start 被 upstream {6} 挡住
+→ 永久死锁
+```
+
+**step13 的 P0 会经 10→9→6 传导**：
+
+```
+step13 P0 → 10 stale → 10 重跑需 prev_step=9 DONE → 9 重跑需 upstream 6 DONE
+        → 6 永远不 DONE → 整篇卡死
+```
+
+**这是我在 §23.6 修正过的完整路径**：不是 step8 不能 start（有 6→5 映射），
+而是**任何 Ch3 之后的 P0 最终都会撞到 `merged` 的 step6**。
+
+### 25.10 推演 step10–14 的具体风险
+
+**step10（Ch5 正文，7 角色）**
+- 七份报告的探针必须互不相同（`report-provenance-check` 校验）；
+- `ch5-test-claims` 的 verdict 词与门冲突（25.8），**按 brief 写必被拒**；
+- `test-claim-check.py` 若真跑 `cargo test`，120 秒超时可能不够（`run_evidence_logged` timeout=120）。
+
+**step11（Ch6 大纲）**
+- 与 step7/9 完全同构，会犯同样 9 个格式错误；
+- ch6 大纲存在（5 节），`plan_units` 若重跑会抓 5 个节号。
+
+**step12（Ch6 正文）**
+- `ch6-repro-check.py --strict` 会**真的执行 Ch6 里的命令**；
+- D01 的 §6.4 有 8 条左右 `docker run`/`cargo` 命令，在 CI 或本机跑有副作用（启动 QEMU、编译整个 workspace）。
+
+**step13（Ch7 参见，单角色）**
+- **单角色 = 无交叉验证**；`mapping-auditor` 说 SOUND 就是 SOUND；
+- 三道门（`doc-code-map.sh` / `anchor-resolve.sh` / `notes-link-check.py`）都只查"链接/锚点可解析"，不查"参见内容是否对应"；
+- 它的 P0 会一次打掉 8/10/12 三个正文步。
+
+**step14（全篇，6 角色）**
+- 只查接缝（`SCOPE: SEAM-ONLY`），**不重审冻结章** → 前 13 步的错误它发现不了；
+- `seam_ok` 判据宽松（"接缝发现行 或 SEAM-FINDINGS:0 + 实质理由"）；
+- 它是最后一个门，也是唯一"只看衔接"的门。
+
+### 25.11 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 25.2 / 25.7 全部过不了门 | **= §23.2 / §23.3 的跨步证据**（step7/8/9/10/11/12/13/14 全部命中） |
+| 25.3 测试章无测试锚点 | **新增，P0**；是"锚点可解析 ≠ 锚点对口"的首例 |
+| 25.4 「能补」= SOUND | **新增，P0**；是"判据太宽"的核心 |
+| 25.5 level 全空 | **= §23.5 / §18.2**（无级别 finding 无法定级） |
+| 25.6 checklist 四项相同 | **= §13.7**；本节补了"第 3 项被 finding 直接否定" |
+| 25.8 ch5-test-claims verdict 冲突 | **= §20.5 / §22.3 / §23.3 的第四例** |
+| 25.9 cascade | **= §17 / §15.2**；本节给了 step13→10→9→6 的完整传导路径 |
+| 25.10 后续推演 | **新增**；step10–14 的具体风险 |
+
+### 25.12 需要作者裁决
+
+1. **`STRUCTURE-VERDICT` 的判据**是否要从"能不能往下走"改成"是否合格"？
+   若改，step7/9 的"风险可控故 SOUND"全部要重判。
+2. **测试章是否强制要求测试锚点**？可加一条机械规则：Ch5 大纲的"代码锚点"必须至少
+   一个指向含 `#[test]` 的文件。
+3. **`ch5-test-claims` 的 verdict 词**统一为 `SOUND|UNSOUND`（改 brief）还是
+   `READABLE|NOT-READABLE`（改门）？
+4. **`step13` 单角色是否要加交叉验证**？（现在 `mapping-auditor` 一言堂）
+5. **`step12` 的 `ch6-repro-check.py` 是否允许在门内执行 `docker run`**？
+   若不，需要改成"只校验命令形态，不执行"。
+6. **`step14` 只查接缝是否够**？（前 13 步的错误它发现不了）
