@@ -19,6 +19,8 @@
 > CONFIRMED 确认记录被误入账，是 4 轮空转的直接原因。**
 > **§19 为 §17 的实例化（step3 视角，无独立修法）：钉住上下游与四个不合理点的实测数据；
 > 唯一新增待裁决点是「多点错误 = 多条 finding」的语义确认。**
+> **§20 为待裁决项（step4 正文）：角色打架实测 3:3 判决分裂；新发现单 verifier 覆盖 52 条
+> （抽验 8/52）、四套 sha 无一致性校验、verdict 词 READY/NOT-READY 被门拒绝。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -1843,3 +1845,241 @@ finding 有多个 location。这属于语义确认，不是新机制。
 覆盖了本节的 1/2/3/4 四个不合理点。本节的价值只有两个：
 - 把 step3 的上下游与实测状态钉成可复核数据（防止后续讨论再重算一遍）；
 - 提出 19.5 的「多点错误 = 多条 finding」语义确认。
+
+---
+
+## 20. 待裁决：step4（Ch1&&Ch2 正文）的风险点（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。作者指出：「workflow 最大的风险就是 Ch1&Ch2 正文 step
+> 的角色打架（Ch3&Ch4 可能也会，但当前是 step4）」。
+> 上一轮我漏讲了这一层，本节补上；**façade 已实测的条目全部标注证据**。
+> 与 step3 同根因的条目只做交叉引用，不重复列修法。
+
+### 20.1 角色打架：实测是 3:3 判决分裂（P0）
+
+**D01 r1 六份报告的真实 verdict**（我 grep 了原文）：
+
+```
+beginner-me    VERDICT: FAIL       HARD=4
+instructional  VERDICT: FAIL       HARD=1
+navigator      VERDICT: FAIL       HARD=3
+g18            VERDICT: READABLE   HARD=0
+editor         VERDICT: READABLE   HARD=0
+reference      VERDICT: READABLE   HARD=0
+```
+
+**3:3 分裂。** 三个角色说"不可读"，三个说"可读"。
+
+这不是"同一事实的相反结论"，而是**六个角色用了六个不同的"可读性"标准**：
+- `beginner-me` / `g18` 的标准是"读者能不能看懂"
+- `editor` / `reference` 的标准是"句子/数字是否规整"
+- `navigator` 的标准是"能不能跳读"
+
+**没有任何机制仲裁这 3:3。** `check_reports` 逐个角色检查格式，不比较角色间判决；
+`me-agent` 会看到案卷，但它的 verdict 是"PROCEED/BLOCK"，不是"谁对"。
+
+### 20.2 同一 anchor 六条重复 finding（P0，与 §1 T1-3 同根因）
+
+`§1.1` 上 12 条 finding，六个角色各报一条"三件套缺席"：
+
+```
+beginner-me:   三件套在 Ch1/Ch2 一次都没出现
+editor:        三类载荷与五条生产路径双双缺席
+g18:           三类载荷没有在正文里落地
+instructional: Ch1 四节与新大纲全不对位，三件套载荷缺席
+navigator:     章图与大纲零对应
+reference:     ML-1 三件套零命中
+```
+
+**同一根因的六份观察，账本记 6 条 P1。** 与 step3 的 §2.2（19 条）同构，
+只是角色从 3 个变 6 个。
+
+step4 全部 64 条 finding 的 anchor 分布（实测）：
+
+```
+§1.1 12  §2.1 9  §1.3 8  §2.4 7  §2.3 7  §1.2 6  §1.4 5  §2.5 4  §2.2 3  §2.8 2  main.c:cstart 1
+```
+
+**11 个 anchor，52 条 P1** → 6 角色 × 11 处 = 66 行复验（理论），实际账本要求 312 行
+（52 条 × 6 角色的错误算法，见 20.3）。
+
+### 20.3 52 条 P1 的 closure 是"单点确认"（P1，新发现）
+
+**我实测**：`step_recheck_errors(db, doc, 4, artifact)` → **`[]`（0 条错误）**。
+
+但这 52 条是 2026-11-29 我重开的（原 closure 是"所在旧 Ch1/Ch2 已整章重写"模板）。
+它们现在的 closure 形态是：
+
+```
+fixed_sha=b3d0b8d75b9a（整篇 sha，旧版）
+recheck_report=tmp/.../step-04-r19/me/me-04.md
+vefified_by=me
+```
+
+**52 条全部指向同一份 me 报告**，那份报告里有 52 行 CONFIRMED。
+
+而 me 报告自述：
+
+> 反方最强论据：这 52 条复验表由同一批角色代理生成，而它们此前的 closure 正是被判无效的
+> 「所在旧章已整章重写」模板；不能排除复验表只是把旧模板换了个措辞、并未真正复验。
+> 回应：正因如此我没有采信转述，而是按上列 8+ 条直接读当前 sha 的正文逐条核对
+
+**me 自己承认了风险，然后用"抽验 8 条"回应。8/52 = 15% 覆盖率。**
+
+这是 §3 T3-3（同 sha re-raise 无矛盾检测）的另一种形态：**一个 verifier 报告覆盖多条 finding**，
+工具允许（`## 复验` 表可以有多行），但没有"覆盖比例"要求。
+
+**与 §14 S2-B 同类**：一个是"表格判定不入账"，一个是"批量确认不抽样"。
+
+### 20.4 四套 sha 并存，无一致性校验（P1，已实测）
+
+我实测 D01 step4 的四个 sha：
+
+```
+doc_step.sha（整篇）:  e0130c4ed755c480
+Ch1 切片:              da1c19af08bff762
+Ch2 切片:              aca856df1b2cf492
+Ch1+Ch2 合并:          c27452b20522d2dc
+```
+
+**整篇 sha 不在切片集合里**（`whole in shas` → False）。
+
+四个 sha 各自被不同门使用：
+
+| 门 | 期望 |
+|---|---|
+| `doc_step.sha` | 整篇 |
+| `dispatch-result` 报告头 | 切片集合之一 |
+| `check_reports` 报告头 | 切片集合之一 |
+| `closure_recheck_errors` | 切片集合之一（ROUND3 修的） |
+| `author_read_blockers` 漂移检查 | 整篇 |
+| `finding` closure 的 `fixed_sha` | **整篇**（`cmd_finding` 用 `step_artifact_path`） |
+
+**最后一条是核心矛盾**：finding 关闭要求 `fixed_sha = 整篇`，复验报告头必须是切片 sha。
+同一份证据里两个 sha 不同源，**没有一处校验它们指向同一版本**。
+
+D01 的 52 条 P1 closure 实测：`fixed_sha=b3d0b8d75b9a`（**旧整篇 sha**），
+而当前整篇是 `e0130c4e`。**旧的 fixed_sha 仍被接受**——因为 closure 写的时候是当时的整篇 sha。
+
+这意味着：**改 Ch3 会让整篇 sha 变、切片不变**，于是：
+- `author_read_blockers` 报漂移 ✓
+- 但 step4 的 52 条 finding 的 `fixed_sha` 失效、`recheck_report` 仍有效 → **部分失效状态，工具不处理**
+
+### 20.5 verdict 词与门正则冲突（P1，已实测）
+
+**实测**：
+
+```
+READY          ROLE6 正则接受: False
+NOT-READY      ROLE6 正则接受: False
+NOT-READABLE   ROLE6 正则接受: False
+READABLE       ROLE6 正则接受: True
+PASS           ROLE6 正则接受: True
+FAIL           ROLE6 正则接受: True
+```
+
+而六份 brief 要求：`beginner-me`/`g18` 是 `READY|NOT-READY`；
+`editor`/`navigator`/`reference`/`instructional` 是 `READABLE|NOT-READABLE`。
+
+**结论：三个合法词（READY / NOT-READY / NOT-READABLE）全部被门拒绝。**
+
+后果：
+1. `beginner-me` 按 brief 写 `READY` → 判"VERDICT 不合格"；
+2. **读者"读不下去"这个负面判决无法表达**（`NOT-READY` / `NOT-READABLE` 都被拒）；
+3. 实际报告里 `beginner-me` 写了 `FAIL`（brief 里没有这个词）、`g18` 写了 `READABLE`
+   （brief 里也没有）——**两个角色都偏离了自己的 brief，因为按 brief 写会过不了门。**
+
+这是"格式契约与门判据各自演化、没人对齐"的又一例（与 §18.2 的 CONFIRMED 入账同类）。
+
+### 20.6 "整节重写项" 却判 READABLE + HARD=0（P1，新发现）
+
+D01 r1 的 editor 报告：
+
+```
+VERDICT: READABLE   HARD-REJECTIONS: 0
+## 发现
+1. §1.2 的不变量编号与冻结大纲正面冲突，属整节重写项
+```
+
+**"整节重写项"却是 READABLE + HARD=0。** `check_reports` 不查这个矛盾——
+它只查 `VERDICT=READABLE 但 HARD>0`，而 editor 的 HARD 是 0，所以通过。
+
+这是 §18.5 S3-D（三角色 PASS 判据不一致）的正文步版本：
+**verdict 表示"我读得下去"，finding 表示"这里有错"，两者可以同时为真。**
+
+### 20.7 CONFIRMED 与 finding 混在同一 anchor（P1，与 §18.2 同根因）
+
+`§1.1` 上同时有：
+
+```
+beginner-me    [P0] 主线 ML-1 的三件套在 Ch1/Ch2 一次都没出现
+editor         CONFIRMED  章首段与章型构件符合结构判据
+instructional  CONFIRMED  Ch1 章首的问题入口符合大纲
+```
+
+**两条 CONFIRMED 被 `extract_findings` 当 finding 登记**（我已在 §18.2 实测）。
+于是 `§1.1` 上既有 9 条"缺三件套"、又有 2 条"章首段符合"——账本层面看起来像打架。
+
+### 20.8 cascade：与 step3 完全同构（P0，属 §17）
+
+**实测**：step4 出现 P0 后：
+
+```
+before:        {1:frozen, 2:frozen, 3:frozen, 4:frozen, 5:frozen, 7:frozen}
+after P0@4:    {1:frozen, 2:stale,  3:stale,  4:frozen, 5:frozen, 7:frozen}
+```
+
+**打掉 step2、step3；step4 自己不动；step5 不动。** 与 §17.1 的 P0@3 同构。
+
+哪些步会回溯 step4（实测 `up[4]={2,3}`，`up[5]={2,4}`）：
+
+| 触发 | 结果 | 合理性 |
+|---|---|---|
+| P0@4 | step2/3 stale，step4 不动 | ❌ §17.2 错误 1 |
+| P0@5 | 上游 {2,4} → **step4 stale** | ✅ 唯一正确路径 |
+| P0@7+ | 上游 {6} → step6 stale | ❌ 死锁（§15.2） |
+| `start --reopen 4` | 下游 5–14 stale | ✅ 方向对，但被 prev=3 挡住 |
+
+**唯一能正确回溯 step4 的是 step5 的 P0。** 但 step5 是代码步，它的 P0 往往是
+"代码与契约不符"，未必意味着正文有错——所以这条路径在实践中很少触发。
+
+**结论：step4 的 cascade 问题完全由 §17 覆盖，本节不新增修法。**
+
+### 20.9 `plan_units(4)` 为空（P2）
+
+实测：step1/2 返回 ML-N、大纲步返回 §N.M，**正文步返回空**。
+所以 `check_reports` 对正文步不检查覆盖集合，只要求"≥3 个真实锚点"。
+
+后果：六视角报告可以只覆盖 Ch1 的 3 个节、完全跳过 Ch2，仍然通过覆盖门。
+
+### 20.10 与 step3 的同构性（汇总表）
+
+| 缺陷 | step3 | step4 | 同根因 |
+|---|---|---|---|
+| 多角色副本不归并 | §2.2 19 条 | §1.1 12 条 | **T1-3** |
+| CONFIRMED 被当 finding | 9 条/轮 × 4 轮 | §1.1 上 2 条 | **§18.2 / T1-1** |
+| verdict 词与门冲突 | SOUND vs PASS 关系未定义 | **READY/NOT-READY 被拒** | 同类，本节新增 |
+| 单 verifier 覆盖多条 | me 一份报告 122 条 | **me 一份报告 52 条（抽验 8）** | 新增 |
+| 模板 closure | 110 条（已重开） | 52 条（已重开） | 已处理 |
+| cascade 方向错误 | P0@3 打 1/2 | P0@4 打 2/3 | **§17** |
+| canonical units | 有 9 个 § | **无** | 本节新增 |
+
+### 20.11 需要作者裁决
+
+1. **3:3 verdict 分裂如何仲裁？** 候选：
+   - A：引入"多数票"（3 个 FAIL 即整章不可读）→ 但会压制少数派意见；
+   - B：**不做多数票**，把所有 FAIL/HARD>0 视为 P0/P1 全部必修，READABLE 只表示"该角色无阻断"；
+   - C：me-agent 在案卷里显式列出"哪些角色 FAIL、哪些 READABLE"，由作者在 ratify 时判。
+   - 记录人倾向 **B**（与现有 P0/P1 语义一致，不新增仲裁机制）。
+2. **20.3 的单 verifier 覆盖多条**：是否要求 `## 复验` 表的 CONFIRMED 行必须来自
+   **该 finding 的原报告角色**（而不是 me 代确认）？若要，D01 的 52 条全部重开。
+3. **20.4 四套 sha** 如何统一？候选：
+   - A：finding 的 `fixed_sha` 接受切片集合（与报告头同口径）；
+   - B：报告头接受整篇 sha（放宽）；
+   - C：引入"版本标识"= `整篇 sha + 切片集合 sha`，两处都写。
+   - 记录人倾向 **A**（与 ROUND3 已做的 `closure_recheck_errors` 一致）。
+4. **20.5 verdict 词**：改门（加 READY/NOT-READY）还是改 brief（统一 PASS|FAIL）？
+   记录人倾向**改 brief**（消词表分叉），但改门更快。
+5. **20.6 verdict 与 finding 矛盾**是否机械检测？候选：`READABLE` + finding 含
+   "整节重写|全不对位|正面冲突" → 判自相矛盾。
+6. **20.9 正文步 canonical units** 如何定义？按 `## N.` 章号 + `### N.M` 节号生成？
