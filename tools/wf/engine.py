@@ -687,7 +687,10 @@ class Engine:
             deps, derr = deps_for(v.location, cites_n)
             if deps is None and derr == "cite":
                 # 容忍逗号拆碎的标题片段：只保留像 id/§标题的 token 重试
-                filtered = [c for c in cites_n if re.search(r"[#]|^§|^ML-\d+|^F-[0-9a-f]{12}$|^F\d|^Ch\d", c)]
+                filtered = [c for c in cites_n if re.search(r"#|^§|^F-[0-9a-f]{12}$|^ML-\d+$", c)]
+                if not filtered:
+                    # 保留 § 标题类（可能含空格）
+                    filtered = [c for c in cites_n if c.startswith("§")]
                 if filtered != cites_n and filtered:
                     deps, derr = deps_for(v.location, filtered)
                     if deps is not None:
