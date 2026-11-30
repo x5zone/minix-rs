@@ -685,6 +685,13 @@ class Engine:
                 invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
                 continue
             deps, derr = deps_for(v.location, cites_n)
+            if deps is None and derr == "cite":
+                # 容忍逗号拆碎的标题片段：只保留像 id/§标题的 token 重试
+                filtered = [c for c in cites_n if re.search(r"[#]|^§|^ML-\d+|^F-[0-9a-f]{12}$|^F\d|^Ch\d", c)]
+                if filtered != cites_n and filtered:
+                    deps, derr = deps_for(v.location, filtered)
+                    if deps is not None:
+                        cites_n = filtered
             if deps is None:
                 if derr == "cite":
                     invalid.append(f"verdict 的引用无法解析（{v.location}）：{', '.join(cites_n)[:80]}")
