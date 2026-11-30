@@ -56,6 +56,13 @@
 > 格式被判「缺分级」且 title 误解析成「漏/错/新」；D01 step5–14 确实 0 事件（D11/D12 的
 > 138/146 条是 legacy-frozen 历史遗存，`next` 返回 1）；7 个 newinfo 的 `proxy_ok` 全 False；
 > me-13 引用了已删除的 `--delegated`。**
+> **§31 为待裁决项（step14 全篇 review，辅助对话最后一站）：4 轮 24 份报告 24/24 被
+> `report_finding_errors` 拒 → D01 step14 账本 0 事件。确切机制不是"接缝行无 P 级"，
+> 而是 `## 发现` 节里**散文编号段落**（`1. …`）被当成发现行要求 P 级（纯 brief 字面
+> 格式实测 0 错）。另实测：`SEAM_FINDING_RE` 不接受编号而 `seam_ok` 接受；
+> `SEV_FOR_LEVEL.get(level,"P1")` 默认落 P1 而 `check_reports` 用同一个空 level 算
+> `_p01` 所以永远看不见矛盾；`case-14.md` 的 8 条 P1 是 11-29 历史快照（当时是 P2）；
+> **step14 的 P0 打 step13，而问题在 step4（§1.2/§2.5.1）→ 打错对象**。**
 >
 > 记录人：主对话（ZCode）。记录时间：2026-11-30。
 > 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
@@ -4435,3 +4442,257 @@ So 它说的"干净"只指"不撞 merged"，不指"不自指"。**全流程 8 �
    `next` 返回 1（要全部重做）。保留为"待重做"标记，还是批量转 `stale`？
 6. **`proxy_ok` 的"同 step finding"要求是否太严**？newinfo 引用的根因可能来自更早的 step。
    现在 step7 的 newinfo 只能引用 step7 的 finding，引用 step3 的根因会被判 False。
+
+---
+
+## 31. 待裁决：step14（全篇 review）—— 24 份报告一份都进不了账本 + cascade 打错对象（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话 step14 三轮分析 + 我的实测回查。
+> **它列的 11 条里 9 条成立、2 条需修正**（"brief 与登记门格式互斥"的确切机制我查清了，
+> 它不是"无 P 级"那么简单；"seam_ok 是死锁原因"要缩小为"被上游遮蔽"）。
+
+### 31.1 实测：4 轮 × 6 角色 = 24 份报告，24/24 被 `report_finding_errors` 拒
+
+```
+step-14      6/6 拒（每份 3 条错）
+step-14-r2   6/6 拒（每份 2 条错）
+step-14-r3   6/6 拒（每份 2–3 条错）
+step-14-r4   6/6 拒（每份 2 条错）
+```
+
+`cmd_dispatch_result`（`:4736`）：
+
+```python
+_ferrs = report_finding_errors(text)
+if _ferrs:
+    for e in _ferrs: print(f"⛔ {e}", file=sys.stderr)
+    return 1        # ← 事件不写
+```
+
+**账本实测：D01 step14 事件 = 0 条。** 这不是"没派发"，是"派发了但登记被拒"。
+
+### 31.2 实测新增（P0）：失败的确切机制是「接缝行与散文编号行混排」
+
+它的说法是「brief 要求接缝行无 P 级，登记门要 P 级，互斥」。**这个说法只对了一半。**
+我逐层实测：
+
+**A) 纯 brief 字面格式（无编号、无 P 级）——三方全过：**
+
+```
+指针落空 | §1.4 | §7.5 | 初学者跨篇参见路径在目标节实存，但需二次跳转
+术语漂移 | §1.2 | §2.5.1 | 「来源」从 I2 严格定义改指数据档位
+章间过渡 | §3.4 | §4.1 | 设计章末的表在实现章首未回引
+
+SEAM_FINDING_RE: 2/3 命中
+prov.seam_ok: True
+report_finding_errors: 0 条   ✅
+```
+
+**B) 但实际报告的结构是「接缝行 + 散文编号行混排」**（`step-14-r4/reports/beginner-me.md` 原文）：
+
+```
+## 发现
+指针落空 | §1.4 | §7.5 | 初学者跨篇参见路径在目标节实存        ← 合规接缝行
+
+1. §1.4 的跨篇参见只写篇名（「具体流程见 02 篇与 04 篇」），不给节号；……  ← 被拒
+2. §7.5 表头给了一条跨节衔接规则：「源码 > 定义节……」……                  ← 被拒
+```
+
+`report_finding_errors` 的两条：
+
+```
+发现行缺分级 [P0]–[P3]：1. §1.4 的跨篇参见只写篇名……
+发现行缺分级 [P0]–[P3]：2. §7.5 表头给了一条跨节衔接规则……
+```
+
+**所以确切机制是**：`## 发现` 节里只要有一行以 `N. ` 开头（`report_finding_errors` 的
+判定是 `re.match(r"^(?:[-*+]\s+)?\d+[.、)]", s)`，**只要求数字**），它就必须带 P 级。
+而接缝审查的「补充说明」天然是散文编号段落——**它被当成"发现行"了**。
+
+**为什么角色会写编号行**：`seam-review.md` 的「禁止」清单写了「禁止：按 ChN 分节重审、
+章内问题清单……」——**它只禁止「按章分节」，没禁止「编号段落」**。角色为了把结论说清楚，
+自然写了 `1. 2.` 段落。
+
+### 31.3 实测：`SEAM_FINDING_RE` 与 brief 也有一处不一致（编号 vs 无编号）
+
+```
+SEAM_FINDING_RE = ^\s*(?:跨章重复定义|术语漂移|…)\s*\|\s*(?:Ch\d+\.\d+|§\d+\.\d+)\s*\|\s*…\s*\|\s*(\S.{5,})$
+```
+
+实测四种写法：
+
+```
+无编号 + 无 P 级（brief 字面）   → 命中 ✅
+带 "1. " 编号                   → 不命中 ❌
+带 "- " 列表                    → 不命中 ❌
+带 "1. **加粗**"                → 不命中 ❌
+```
+
+**而 `prov.seam_ok()` 会先做 `re.sub(r"(?m)^\s*\d+[.)、]\s*", "", text)` 去掉编号再匹配**
+（`report-provenance-check.py:120`）——**它接受编号，而 `check_reports` 用的
+`SEAM_FINDING_RE` 不接受**。
+
+两处同名判据、一个接受编号一个不接受。这是 §31.2 的第二个断点。
+
+### 31.4 实测：只有两种写法能同时过三方，而 brief 教的是第三种
+
+```
+写法 A  无编号接缝行 + 无 P 级          → SEAM_FINDING_RE ✅  seam_ok ✅  finding_errors 0
+写法 B  SEAM-FINDINGS: 0 + JUSTIFICATION → SEAM_FINDING_RE —  seam_ok ✅  finding_errors 0
+写法 C  接缝行 + `1. ` 散文段落（实际）  → SEAM_FINDING_RE ✅  seam_ok ✅  finding_errors 2 ❌
+```
+
+**brief 教 A（无编号），但没禁止编号段落；角色写成 C，就被拒。**
+
+### 31.5 实测成立：`HARD-REJECTIONS: 0` 与「默认落 P1」的静默矛盾
+
+`register_report_findings`（`:4414`）：
+
+```python
+_sev = SEV_FOR_LEVEL.get(f.get("level", ""), "P1")   # level 空 → P1
+...
+"evidence": f"[found:{report_sha[:12]}]" + ("" if level else "[UNGRADED]") + ...
+```
+
+而 `check_reports` 的交叉校验（`:1747`）：
+
+```python
+_p01 = sum(1 for f in extract_findings(text) if str(f.get("level","")) in ("P0","P1"))
+_hm = 报告头的 HARD-REJECTIONS
+if _hm != _p01: errs.append(...)
+```
+
+**`_p01` 用 `extract_findings` 的 `level`，而 level 是空 → `_p01 = 0` → 与
+`HARD-REJECTIONS: 0` 相等 → 校验通过。**
+
+**但登记器会把同一条落成 P1。** 所以「报告自报 HARD=0、账本 P1」这两个口径，
+工具**永远看不见矛盾**——因为校验用的是同一个空 level。
+
+### 31.6 实测：`case-14.md` 的 8 条 `[P1]` 是历史快照，当前账本 step14 是 0 条
+
+它的说法「me 卷记了 8 条 P1，报告头却写 HARD=0」**成立**，但来源需要说清：
+
+```
+case-14.md 生成时间：2026-11-29 08:38
+其「## 未决 findings（8）」全部 [P1] report:<role> @ §x.y
+当前 finding.csv：D01 step14 = 0 条
+```
+
+我查了 git 历史：
+
+```
+48d88295b  D01-step14 findings=14      ← 曾经存在
+212c0813f  D01-step14 findings=0       ← "D01-D10 ledger reset (findings archived)" 清空
+```
+
+而这 14 条当时是 **P2**（不是 P1），且全部 `closed`：
+
+```
+[P2] closed report:beginner-me §1.4 / §7.1
+[P2] closed report:g18 §1.2 / §1.3
+[P2] closed report:editor §1.4 / §3.2
+[P2] closed report:instructional §5.1 / §3.2
+[P2] closed report:navigator §3.2 ×2
+[P2] closed report:reference §5.5 ×2 / §6.3
+```
+
+**所以 `case-14.md` 里的 `[P1]` 与 git 历史里的 `[P2]` 也不一致。**
+唯一能产生 `[P1]` 的是 `SEV_FOR_LEVEL.get(level,"P1")` 的默认值——即当时那些报告
+**无 P 级**，登记器落了 P1，后来某轮又被重分级为 P2 并关闭。
+
+**这条链条说明**：`case-14.md` 是**冻结快照**，不随 finding 表变化；
+拿它当"当前未决 8 条 P1"读会误判。
+
+### 31.7 实测（P0）：cascade 打错对象
+
+在账本副本上实测：
+
+```
+健康态:              {4:frozen, 8:frozen, 10:frozen, 12:frozen, 13:frozen, 14:frozen}
+step14 P0 之后:      {4:frozen, 8:frozen, 10:frozen, 12:frozen, 13:stale,  14:frozen}
+```
+
+`upstream_steps(14) = [13]`。而 step14 的发现定义上就是**跨章**的：
+
+```
+r4 g18: 「来源」在 §1.2 是 I2 的严格定义词，到 §2.5.1 改指「哪档数据」
+        §1.2 属于 step4，§2.5.1 也在 step4 的产物内
+r2 navigator: 「§2.4 那组断言」把读者引到 cstart 消费节，断言其实在 §2.5.2
+        §2.4/§2.5.2 都在 step4
+```
+
+**问题在 step4，被打的是 step13。** 而 step13 的 mapping-auditor 只查 Ch7 的映射表，
+**改不了 §1.2/§2.5.1**。
+
+所以 step14 的 P0 是"打了一个改不了问题的步"，结果是：
+step13 重跑 → Ch7 没变 → step14 再跑 → 同样发现 → 无限循环。
+
+**这与 §29.9 的"自指"是两种不同的错误**：
+- step8/10/12/13 的错误是「打自己的 prev」（打太近）；
+- step14 的错误是「打了一个不相干的步」（打错对象）。
+
+**两种都不是"打应该打的步"。**
+
+### 31.8 实测：`seam_ok` 的位置要缩小——它是潜在通道，不是当前死锁点
+
+```
+"指针落空 | §1.4 | §7.5 | 初学者跨篇参见路径在目标节实存"  → prov.seam_ok = True
+```
+
+这一行说的是"路径实存（没问题）"，用"指针落空"这个类别词就过了。**潜在通道成立。**
+
+**但它不是当前死锁点**：`dispatch-result` 在 `report_finding_errors` 就 `return 1` 了，
+`seam_ok`（在 `check_reports` 的 step14 分支里）根本执行不到。
+
+**所以准确表述**：`seam_ok` 是一条**被上游遮蔽**的假通过通道。修好 `report_finding_errors`
+之后它会立刻变成主通道。**两处必须一起修，否则修一处只是把问题搬家。**
+
+### 31.9 它列的 11 条：逐条核实
+
+| 它的断言 | 核实 |
+|---|---|
+| 24 份报告全被 `report_finding_errors` 拒 | **成立**（我逐份实测） |
+| D01 step14 账本 0 事件 | **成立** |
+| brief 接缝行无 P 级、登记门要 P 级 | **成立，但不是失败的直接原因**：纯 brief 字面格式 0 错；失败是「散文编号行混排」（§31.2） |
+| `extract_findings` 与 `report_finding_errors` 定义不一致 | **成立**：前者要 `N. **bold**`，后者只要 `N.` |
+| 报告自报 HARD=0、登记器落 P1 | **成立**，且我补了「校验永远看不见」的机制（§31.5） |
+| me 卷 8 条 P1 来源不明 | **成立**，我查到是 11-29 的历史快照，且当时是 P2（§31.6） |
+| 4 轮 plan nonce/plan_sha 全不同 | **成立**（实测 4 个 nonce 各异），**修正它「复用同一 plan」的说法** |
+| 4 轮 artifact_sha 全是 7ae26517 | **成立** |
+| cascade 打 step13 打错对象 | **成立**（我实测复现） |
+| r2→r3 改措辞重报、文档未改 | **成立** |
+| `seam_ok` 只匹配格式不判结论方向 | **成立**，但需缩小为"潜在通道"（§31.8） |
+| step14 是唯一不撞 merged 6 的步 | **成立** |
+
+### 31.10 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 31.2 散文编号行被当发现行 | **新增，P0**；这是 step14 四轮空转的直接原因 |
+| 31.3 `SEAM_FINDING_RE` 不接受编号、`seam_ok` 接受 | **新增**；同名判据两处不一致 |
+| 31.5 HARD=0 与默认 P1 静默矛盾 | **新增，P0**；`_p01` 用空 level 所以永远相等 |
+| 31.6 case-14 是历史快照 | **新增**；`_case_dossier` 无时间戳/无 step 过滤 |
+| 31.7 cascade 打错对象 | **= §17 总纲的第四种形态**（前面是打上游、打自己、打 prev、现在是打不相干） |
+| 31.8 `seam_ok` 被遮蔽 | 修正 §29.7 的定位 |
+| 31.9 nonce 各异 | 修正它的"复用 plan"说法 |
+
+### 31.11 需要作者裁决
+
+1. **`report_finding_errors` 是否只对 `## 发现` 节里的「接缝行」豁免 P 级检查**？
+   即：在 step14（或 role=seam 类）下，`类别 | §A | §B | 证据` 形态的行不要求 P 级，
+   但仍要求有锚点。
+2. **`## 发现` 节里是否允许「散文编号段落」**？
+   现在 `N. ` 开头即被判为发现行并要求 P 级。而接缝审查的补充说明必然需要散文段落。
+   要么允许（`## 说明` 节），要么要求散文段落不带编号。
+3. **`SEAM_FINDING_RE`（check_reports）与 `seam_ok`（provenance）是否合并成同一判据**？
+   现在一个接受编号（先去号）一个不接受。
+4. **`SEV_FOR_LEVEL.get(level,"P1")` 的默认值是否改为拒绝**？
+   现在无 P 级 → P1 + `[UNGRADED]`，但 `check_reports` 的 `_p01` 用同一个空 level 算，
+   所以永远看不见这个矛盾。应当：无 P 级 → 拒收（不落账）。
+5. **step14 的 cascade 是否需要「按 location 定位归属步」**？
+   这是 §17 总纲的具体化：step14 的发现带 `§1.2`/`§2.5.1`，应据此决定打 step4；
+   而不该按 `step_dep` 打唯一的上级 step13。**这条与 §26.6 的自指死锁是同一个修法**：
+   「按 location 定位 + 下游递归」。
+6. **`_case_dossier` 是否加「step 过滤 + 生成时间戳 + 账本 sha」**？
+   现在 `case-14.md` 的 8 条 P1 是 11-29 的快照，与当前 finding 表（step14 = 0 条）
+   完全不一致，但没有一处在文件里标注这个时间差。
