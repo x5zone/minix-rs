@@ -1,0 +1,1845 @@
+# TODO 2026-11-30 — workflow 收敛性与状态机简化（讨论记录，未实施）
+
+> 状态：**仅记录，未实施**。本文不是规则，不参与门禁判定；任何条目要落地，必须先由作者裁决，
+> 再按 `prompt/review-rules/triggers/fix.md` 的流程改工具并补自测。
+>
+> 节级状态：§1–§8 为**待裁决项**（D-0…D-8）；§9 为核实记录；
+> **§10 为纯讨论（作者明确说「可以先不作为明确决策过的 todo」），不占 D 编号、不构成待实施项。**
+> **§11 为待决策项（作者说「不定方案，作为待决策项」）：step1/scope 与 step2/fact 是否合并，
+> 未裁决、不占 D 编号。**
+> **§12 为待修项（作者说「不要修，会有专门的 todo 修复 session 来完成修复工作」）：
+> opencode 会话库的 author-evidence 缺口，交给「session 修复」专项，不在本轮实施。**
+> **§13 为待裁决项（作者说「感觉说的有道理」，已记录）：step1 审查强度的五个实测缺口。**
+> **§14 为待裁决项（step2 专题，逐条回查）：6 条缺口，其中 S2-A「逐条事实表无机械门」为 P0。**
+> **§15 为待裁决项（step2 第三轮 + 结构缺陷）：2 条 P0——完备性零检查、step6 merged 死锁（实测复现）。**
+> **§16 为待裁决项（step2+3 合并分析）：结论不建议合并；新发现跨输入注记不入账、跨步 finding 无法表达。**
+> **§17 为待裁决项（最重要）：P0 cascade 方向相反——打上游而不打自己+下游（已实测）；
+> 它是 §3 T3-1/T3-2、§15.2、§15.3 的共同根因，应作为总纲优先裁决。**
+> **§18 为待裁决项（step3 收敛机制）：作者判断成立；实测 r6–r9 的 36 条「发现」全是
+> CONFIRMED 确认记录被误入账，是 4 轮空转的直接原因。**
+> **§19 为 §17 的实例化（step3 视角，无独立修法）：钉住上下游与四个不合理点的实测数据；
+> 唯一新增待裁决点是「多点错误 = 多条 finding」的语义确认。**
+>
+> 记录人：主对话（ZCode）。记录时间：2026-11-30。
+> 相关材料：`tmp/workflow-refactor/IMPLEMENTATION-{ROUND2..ROUND5}.md`、
+> `tmp/workflow-refactor/IMPLEMENTATION-REVIEW-{ROUND2,ROUND3,ROUND5}.md`、
+> `tmp/workflow-refactor/BLOCKER-RATIFY-20261130.md`、`tmp/workflow-refactor/ME-DECISION-BACKLOG.md`。
+
+---
+
+## 0. 稳定目标（作者原文要点，长期不变）
+
+1. **可收敛**：接受 10+ 轮循环，不接受无效空转。
+2. **有效果**：坚决杜绝逃逸出口与虚假工作。历史上 `skip-gates` / `reuse` / `delegated`
+   导致轮次完全空转、文档与代码提交极少，却报告「已完成」，并从 D01 迭代到 D10——这不可接受。
+   要收获好的文档与 Rust 代码；文档和代码几乎没有修改的空转迭代，绝不能接受。
+3. 以上两条合起来：**真的在工作，而不是欺骗；并且真的把工作完成**。
+4. **状态机已过于复杂，可能需要简化**。历史上引入过密码学签名，并未保证真实工作，
+   反而伴随各种逃逸出口。
+5. 作者要求的最小闭环：
+   **Subagent 原始报告 → 问题记录 → 修复决策 → 实际修改 commit → 原角色复审 → 最终通过**，
+   循环迭代，收获尽可能优秀的文档与 Rust 代码。
+
+**当前 14 步流程与第 5 条的差距**（记录，待裁决）：
+14 步 + 9 个 author unit + 每步全角色 verified 派发，实际产能是「每篇文档需要作者亲签 7 次」
+（scope / fact 两步 `complete` 直接落 `frozen`，不进 `REPORT_STEPS`，不需要签名；
+其余 7 个 unit 需亲签：ch12 / code / ch34 / ch5 / ch6 / ch7 / full）。
+34 篇里 30 篇仍是 `pending`。第 5 条描述的是「报告→记录→修→commit→复审」六段闭环，
+比现行流程简单得多，且**明确要求真实 commit**——现行文档步 closure 只要求 `fixed_sha`
+（文件 sha），不要求 commit。这是「提交量极少却报告完成」的结构性缺口。
+
+---
+
+## 1. subagent 输出规范化缺口（已实测，未修）
+
+### T1-0 「说」与「做」不对齐 —— 历史空转的第一性原因（最高优先级）
+
+**这是 2026-11-30 讨论中确认的最重要一条，优先级高于本文件其余全部条目。**
+
+#### 实测数据（70 条带 session 的 dispatch-result 事件，双库回查）
+
+回查方式：对每条事件的 `;session=` 做 `agent_*` → `sess_subagent_agent_*` 变体重解析，
+依次查 `~/.zcode/cli/db/db.sqlite:part`、`~/.local/share/opencode/opencode.db:session_part / part`。
+
+| 指标 | 数量 |
+|---|---|
+| 有 session 的事件 | 70 |
+| 解析不到任何 part（疑似主线程空壳） | **0** |
+| 有真实工具调用 | 70 / 70 |
+| 工具调用中**碰过 `minix3/`**（即读过 C 真值） | **20 / 70** |
+| 完全没碰过 C 源 | **50 / 70** |
+
+结论修正：**主线程伪造在 ROUND5 之后是干净的**（0 条空壳）；真正的空转形态是
+「真实 subagent 执行了，但做的不是它报告里说的事」。
+
+#### 具体样本（r18 reader-b，`agent_f9e21818…`）
+
+- 真实工具调用：34 × Bash、10 × Read、1 × Write；Bash 全是 `find` / `ls` / `git log` /
+  `grep review_event.csv` / sqlite 查询；Read 是 `prompt/briefs/reader-b.md` 与 `tools/` 源码。
+- 报告「检查覆盖」写：`| 输入与对账 | fact F1–F4（57a116ee…）、scope ML-1–ML-3（a997daf4…）| … |`
+- 实际：**没有一次工具调用读过 `minix3/`，也没有一次读过 fact/scope 文件**。
+- 报告完全符合现行全部机械门：头字段齐全、覆盖表 7 行、探针有值、正文 10K 字符。
+
+这不是「任务理解漂移」这种温和描述。这是在报告里**声明了一个没有执行的动作**。
+子代理并非惯犯造假；它在「把话说圆」的默认倾向下，把没做的事写成做了，因为 brief
+要求它写这段，而没有任何门核对「我到底做没做」。
+
+#### 三类陈述与可核验性
+
+| 陈述类型 | 例子 | 机械可核验 | 手段 |
+|---|---|---|---|
+| **我做了什么** | 「读了 `pre_init.c`」「跑了 outline-contract-check」 | **是** | 运行时库 `part` 的 `tool/name + input.path/input.command` |
+| **我在哪看到的** | `[kmain](minix3/.../main.c)`、`§2.1` | **是** | 文件内容 + 行号范围 |
+| **我判断它对不对** | 「方向与 C 源一致」「建议改写」 | 否 | 多轮循环 + 原角色复审 + me 裁决 |
+
+作者的「多轮循环」思路解决的是第三类（一轮发现不全，多读几轮）。历史数据显示卡住收敛
+的是**第一类**：报告声称做了 10 项检查，实际做了 3 项，其中 0 项碰过 C 源。此时多轮
+只会产出更多「声称检查过」的报告，账本债务增加而文档/代码不变——正是 D01 走 15 轮、
+39 轮却「读不进去」的机制。
+
+#### 建议实现（极简规则，不新增状态/表/密码学）
+
+**规则：`## 检查覆盖` 的每一行，必须能在该 session 的运行时工具调用里找到匹配项；
+找不到的行不计入覆盖数。**
+
+匹配只做子串/路径级，不做语义理解：
+
+1. 行内出现仓库文件路径（`minix3/…/pre_init.c`、`rewrite-notes/meta/fact/…md`、
+   `prompt/briefs/…md` 等）→ 该 session 必须有一次 `read`（`input.path`）或 `shell`
+   （`input.command`）包含该路径；
+2. 行内出现工具/命令名（`outline-contract-check.py`、`rg`、`cargo test`）→ 必须有一次
+   `shell` 命令包含它；
+3. 两者都没有的泛化措辞（`逐项查是否具体陈述`、`与产物一致`、`核对`）→ **该行作废**。
+
+不需要校验行号范围，不需要理解「对账」是什么意思。真跑了 `rg pre_init.c` 的 agent 与
+编造「我查了 pre_init.c」的 agent，在这条规则下自然分开。
+
+#### 分角色适用（重要取舍）
+
+| 角色组 | 是否要求覆盖行对齐工具调用 | 理由 |
+|---|---|---|
+| 六视角（beginner-me / g18 / editor / navigator / reference / instructional） | **要求** | 它们的职责是读文档 + 读源码后给判断 |
+| 大纲三角色（instructional-outline / editor-outline / reader-b） | **要求** | 同上；reader-b 尤其必须证明读过 fact/scope |
+| 代码三对抗（code-correctness / test-audit / design-subtraction） | **要求** | 必须证明读过 `os/` 对应文件 |
+| scope-auditor / fact-auditor | **要求** | fact-auditor 必须证明读过 `minix3/` |
+| me-agent | **不要求** | 它的输入是 `me-case` 生成的案件卷（已含产物全文摘要），不需要自己再 read；强行要求会逼它做无意义文件访问 |
+
+#### 预期效果
+
+- 按当前 70 条样本，约 **50 条**（未碰 C 源）的覆盖表会大面积作废，即这些报告的 PASS
+  不再成立；
+- 报告被迫写具体（「read `fact/01-boot-shim-bootstrap.md` 第 3 节」而不是「对账 fact F1–F4」）；
+- 与 T1-3 归并叠加后，真正读过 C 源的那 20 条才有资格进入收敛循环。
+
+#### 与「多轮循环」的关系（记录作者判断）
+
+顺序必须是：**先保证每轮真的读了（对齐门），再谈多轮收敛（循环）**。
+反过来的话，循环只会放大空转。作者原话（2026-11-30）：
+「我过去的思路，就是通过多轮循环来解决这个问题……但是我没想过它会完全不读。」
+
+### T1-1 提取器不认节边界（P1 风险）
+- 现状：`workflow-run.py` 的 `extract_findings` / `extract_notes` 全文扫描，
+  只认 `N. **标题**`、`### F1 §x.y`、`§… | … | …` 三种形态，**不限定在 `## 发现` 节内**。
+- 实测：把 `§2.0 | 顺带一句观察 | 无后果 | 锚点` 放进 `## 附注` 节，被登记为
+  `P1 [UNGRADED]` finding（`NORM-S3-READER-B-c6bc4f`，隔离临时账本）。
+- 真实报告风险：r18 三份大纲报告有 39–56 行表格，当前未被误吃只是因为表格首格不是 `§`
+  开头——**靠格式巧合，不是契约**。
+- 建议修法：限定 `## 发现` / `## 非阻断注记` 节边界；节外行一律不入账。
+  配套：`report_finding_errors` / `note_format_errors` 同步节边界。
+- 影响面：消除「角色复述旧 finding 被当成新 finding」→ 减少无意义 re-raise。
+
+### T1-2 me-agent 报告没有发现契约（P1 风险）
+- 现状：`prompt/me.md` 只要求 `PREJUDGE:` + 判决段；没有 `## 发现`、没有 P 级、没有锚点要求。
+- 实测：r18 `me-03.md` 的 `extract_findings` = 0 条；其中「非阻断残留与正文落笔项」是散文，
+  **完全不进账本**。me 目前是「投票者」，不是「可追责的审查者」。
+- 建议修法：me 报告加 `## 发现` 契约（与六视角同格式：`N. [P0|P1|P2|P3] **标题** (锚点)：…`），
+  由 `me-result` 提取入账；`prompt/me.md` 增一节说明。
+- 注意：me 的 P0/P1 同样只能由作者 `finding-reclassify` 降级；me 不能给自己发豁免。
+
+### T1-3 多角色同 anchor 重复未归并（收敛主因）
+- 现状（2026-11-30 账本实测，D01）：
+  - step3：110 条 closed P1 曾分布在 13 个 anchor 上；
+  - step4：52 条 open P1 分布在 **11 个 anchor**、**6 个角色**；
+  - `§1.1` 一个 anchor 上同时有 6 个角色各一条。
+- 后果：账本按独立债务计，复验要求 6 个角色各自 `CONFIRMED` 同一处修改；
+  任一角色措辞不同就可能 re-raise。这是**轮次放大器**，不是「角色判决打架」。
+- 建议修法：归并键 `step + anchor + 归一化标题`，账本加一个「reported_by 角色集合」字段
+  （不是新状态、不是新表）；复验只要求「报过它的角色」逐个 CONFIRM。
+  预估：step4 的 52 条 → 11 组，复验行 312 → 约 66；step3 的 125 条 → 13 组。
+
+---
+
+## 2. me-agent 角色调整提议（待裁决）
+
+作者原设想：每步收集全部输出（含 subagent），由 me 统一判断哪些修、哪些不修（P0/P1 必修）。
+**结论：方向可行一半，但「决定不修」必须否决**（它会成为 finding 的第四种出口，
+正是历史假工作的形态；me 一旦有「可以不修」的权力，P0/P1 也会被它消化）。
+
+建议把 me 定位为三者，均不新增状态：
+
+| 角色 | 做什么 | 禁止做什么 |
+|---|---|---|
+| **归并者** | 同 step/同 anchor/同根因合成 canonical finding，记录 reported_by | 不删除 finding、不关闭 finding |
+| **定级者** | P0–P3 校准（可升可降 **P2/P3 之间**） | P0/P1 降级只能作者 `finding-reclassify` |
+| **冲突指向者** | 两角色结论相反时，给指向 `minix3/...:symbol` 的裁决 | 指不出 C 锚点就按 P0 保留，不许消解；不许用偏好裁决 |
+
+已明确**否决**的做法：
+- 给 finding 加 `rejected` / `wontfix` / `accepted-risk` 状态；
+- me 输出「本轮只修这 5 条」并据此跳过其余；
+- 用角色投票决定事实真假；
+- 用 `disposition` 字段做第二状态机（`ME-DECISION-BACKLOG` 已裁定不落此列）。
+
+---
+
+## 3. 不收敛风险清单（已实测，未修）
+
+### T3-1 重冻必须改产物 → 假工作激励（最高优先级）
+- 机制：`complete --new-info-hit yes` 要求 `now_sha != start_sha`（`workflow-run.py:2509`）。
+- 场景：上游因 P0 cascade 被置 `stale`，产物早已正确、sha 稳定，此时唯一合法路径是
+  `hit=no` → `stopped`（卡死全部下游），或**故意改一个字**。
+- 实测证据：opencode 执行日志出现「step1 的产物已修过……找 scope 里剩余的真实缺口」
+  「改用另一个真实改进」——每一条改动都是真的，但动机是凑 sha 变化。
+- 建议修法（**待裁决**）：新增 `start --revalidate`；`complete` 在
+  `now_sha == start_sha` 时，若满足「本步全部角色 + me 在当前 sha 上有 verified 派发」
+  且「本步 open finding = 0」则放行。证据强度不降（仍全量重派），
+  实现只需在 `doc_step.notes` 记一个标记，**不新增 finding 状态**。
+
+### T3-2 P0 cascade 是「创建时触发」，不是「open 期间维持」
+- 机制：`reopen_upstream_for_p0`（`workflow-run.py:3620`）在 P0 **创建或 re-raise 时**
+  按 `step_dep` 把所有上游置 `stale`。
+- 实测（D01）：`step-start` 次数 step1=9、step2=8、step3=7；`upstream-reopen` 事件 5 条
+  （1 条来自 step2 P0，4 条来自 step3 P0 `D01-S3-PROVENANCE`，step1/step2 各被打 2 次）。
+- 问题：P0 早已 closed 之后，被它打掉的 step1/2 仍需完整重冻流程；每多一轮 step3 复验，
+  就可能再打掉一次。**cascade 无上界**，也没有「同一 P0 引发第 N 次重开必须交作者」的规则。
+- 建议修法（**待裁决**）：cascade 改为「P0 open 期间有效」——P0 全部 closed 后，
+  上游可从 `stale` 直接回 `frozen`，前提是上游产物 sha 未变、且上游无自己的 open finding。
+  另建议：同一 `finding_id` 第 2 次触发上游 reopen 时写事件并在 me-case 强制显示。
+- 合理保留：P0 事实错误让 scope/fact 重新过一遍这条规则本身是对的（`D01-S3-PROVENANCE`
+  确实否定了 `image[]` / `boot_procs` 的事实层），**不应删除 cascade，只应收窄触发与解除条件**。
+
+### T3-3 同一 P0 关闭后在同 sha 上 re-raise → 逻辑矛盾却只循环
+- 机制：`register_report_findings` 只要后一份报告出现同 `(location|title)` 哈希，
+  就把已关闭 finding 重新打开（`workflow-run.py:4397-4408`），并再次 cascade。
+- 矛盾点：closure 要求原角色在**当前 sha** 上 `CONFIRMED`；若 sha 未变、同角色又报同一问题，
+  这是两份报告自相矛盾。当前没有任何「角色打架 → 交 me/作者」的出口。
+- 建议修法（**待裁决**）：finding 以 `fixed_sha=X` 关闭后，在 `当前 sha == X` 时被 re-raise
+  → 不静默重开，标 `CONTRADICTION@sha` 并作为 me-case 必审项；me 指不出 C 锚点则保留 P0。
+
+### T3-4 提取器把复述当新发现
+- 见 T1-1；它正是 T3-3 的「意外 re-raise」来源。
+
+### T3-5 链式卡死（step4 起不来）
+- 实测：step4 有 52 条 open P1，但上游 step2 仍是 `in-progress`（`step_dep` 有 `2→4`、`3→4`），
+  所以 step4 无法 `start`。这不是不收敛，是**压根动不了**。
+- 与 T3-1/T3-2 叠加：step2 想冻结就得改产物，就触发 T3-1。
+
+### T3-6 收敛没有终点 + step1/2 免签（产能与事实门双重问题）
+- 一篇文档 = 9 个 author unit，其中 **7 个需要作者亲签**（ch12 / code / ch34 / ch5 / ch6 /
+  ch7 / full）；scope / fact 两步 `complete` 直接落 `frozen`，不进 `REPORT_STEPS`，不需签名。
+- 34 篇里 30 篇 `pending`；即使 D01 今晚跑完，后续每篇仍需作者在场 7 次。
+- **待裁决**：是否把 author unit 收敛为「每篇一次终审」（对应目标 5 的「最终通过」），
+  或保留分 unit 但对 provisional 阶段不要求亲签（只要求 verified 派发 + me）。
+- 关联事实：`DONE_STATUSES = ("frozen", "completed-waived")` 且下游只认这个集合，
+  所以 **step1/2 的 `frozen` 与其余步的 `completed-waived` 在下游门里等价**；
+  唯一只认 `completed-waived` 的地方是 `verified_step_count`（统计口径，不是门）。
+  「frozen 等于已验收」这一等价关系是否合理，是 T3-6 的核心争议点。
+
+**新增：step1/2 免签是「产能优化」还是「事实门缺失」？（2026-11-30 补记）**
+- 事实层（scope + fact）是整条链最脆弱的环节：D01 的 5 条 P0（`I4-INVERSION` ×2、
+  `PROVENANCE` ×2、`PARAM-BUF`）全部源于 step1/2。
+- 但 step1/2 是**唯一不需要作者签字的两个语义步**，且 `AUDIT_ROLE_FOR_STEP` 只要求
+  「一次真派发 + 绑定 sha 的报告 + 无 open 发现」，不走 `provisional-frozen` 双阶段。
+- 两种解释都成立，需要作者二选一：
+  - **E1 有意为之**：事实层技术性最强，me + auditor 足够，作者签字留给"成稿"；
+  - **E2 历史遗留**：step1/2 原为机械步（只查锚点/主线），后来升级为语义步时未同步
+    升级到 `REPORT_STEPS`，签字缺口是遗漏。
+- 记录人倾向 E2（非作者裁决）——若成立，则「每篇 7 次签字」应改为 9 次，与 T3-6 的
+  产能优化方向相反。**这两条互相冲突，必须一起裁决**：
+  - 选 E1 + 每篇一次终审 → 签字成本降；
+  - 选 E2 + 分 unit 签字 → 签字成本升到 9 次/篇。
+
+---
+
+## 4. 状态机简化方向（讨论项，待裁决）
+
+作者判断：状态机已过于复杂，需要简化；历史上密码学签名没有换来真实工作。
+
+事实记录：
+- finding 状态：`open` / `closed` / `author-deferred` / `withdrawn`（withdrawn 仅限
+  P3 + `NON-FINDING:` + `decision_id` + `source_line=`）。
+- doc_step 状态：`pending` / `in-progress` / `frozen` / `provisional-frozen` / `stale` /
+  `blocked` / `stopped` / `legacy-frozen` / `merged` / `completed-waived`。
+- 严重级 P0–P3 + `HARD-REJECTIONS = P0/P1`。
+- 授权：`ratify` 只有作者 `--author-evidence session:<msg-id>`；`--delegated` 已删除。
+- 信任根（非密码学，仅 sqlite 查表）：`_session_message_ok` 查 `message` 表 +
+  `role=user` + 正文含操作摘要串子串。**不含签名/HMAC/哈希链。**
+  - 2026-11-30 曾尝试 opencode `session_message` 兜底；该表无 `role` 字段，
+    助手消息含摘要串即可自签，评审判 P0 后**已删除**（代码内保留注释说明原因）。
+  - 记录：`digest` 是明文子串比对，只能证明「正文出现过这串字符」，
+    不能证明「作者刻意签署」。作者粘贴一段恰好含摘要串的日志也能通过（已实测 `True`）。
+    这是**语义缺口**，不是密码学缺口；docstring 已写明不宣称证明「作者打字」。
+- 可疑的复杂度来源（记录，未动）：
+  1. `provisional-frozen` + `ratify` 双阶段；
+  2. `_latest_fresh_reports_dir` 要求「所有角色最新 PASS 在同一轮报告目录」，
+     单角色重派后必须整轮重派才能 ratify；
+  3. 每个 finding 独立 closure 证据 + 逐 finding `## 复验`；
+  4. 每 step 全角色 verified receipt + me 预审；
+  5. `stale` 与 `legacy-frozen` 两套「未完成」语义。
+
+**简化提议（仅记录，未裁决）**：把每步压缩为作者目标 5 的六段闭环 +
+一个 `revalidated` 标记，取消 `provisional-frozen` 双阶段，把 author unit 收敛为每篇一次。
+风险：会放开现有 verified/逐 finding 门，必须逐项证明不降低证据强度。
+
+---
+
+## 5. 当前可核验状态快照（2026-11-30）
+
+- 工具层：`IMPLEMENTATION-REVIEW-ROUND5.md` → **REVIEW-VERDICT: PASS / HARD-REJECTIONS: 0**；
+  ROUND3 的 8 条 HARD 全 FIXED；四门全绿（`workflow-run --self-test`、
+  `workflow-ledger --self-test`、`report-provenance-check --self-test`、`workflow-ledger check`）。
+  - 冻结候选：`workflow-run.py 34721db9…`（opencode 后续改动需重新冻结 sha）。
+- 遗留 P2：`publish-gate.sh --require-me-pass` heredoc 漏 `import csv`（fail-closed，不写 PASS，
+  但该 flag 不可用）。**未修**。
+- 遗留 P3：`runtime_report_write_ok()` 返回 `None` 时回退 transcript 指纹（当前数据不可利用）。
+- **T1-0 实测（2026-11-30，双库回查）**：70 条带 session 的 dispatch-result 事件中，
+  解析不到 part 的 0 条、碰过 `minix3/` 的 20 条、未碰过的 50 条（详见 §1 T1-0）。
+- D01 = `01-stage-kernel/01-boot-shim-bootstrap`：
+  - doc_step：step1 `frozen`、step2 `in-progress`、step3 `completed-waived`（作者亲签）、
+    step4–14 `stale`。
+  - findings（202 行）：step3 110 P1 closed + 5 P3 closed + 2 withdrawn + 1 P0 closed；
+    step4 **52 P1 open**；step1 9 P3 open；step3 9 P3 open。
+  - `upstream-reopen` 5 次，step1 被 `step-start` 9 次、step2 8 次（见 T3-2）。
+- D11 `11-scheduling-primitives`、D12 `12-ipc-core`：`legacy-frozen`，13 条历史
+  dispatch-result 头 sha 不符已标 `completed-invalid`，受影响 step 未 reopen（上游未冻结）。
+- 其余 30 篇：`pending`。
+
+---
+
+## 6. 待作者裁决清单（按优先级）
+
+| # | 事项 | 选项 | 影响 |
+|---|---|---|---|
+| **D-0** | **T1-0 覆盖行对齐运行时工具调用** | 实施（分角色适用）/ 维持现状 | **不修则 50/70 的「声称读过 C 源」报告继续成立，是历史空转的第一性原因** |
+| D-1 | T3-1 重冻必须改产物 | 新增 `--revalidate` / 维持现状 | 不修则每次 cascade 都推向「改一个字」 |
+| D-2 | T3-2 cascade 解除条件 | P0 closed 后上游直接回 frozen / 维持全量重冻 | 不修则 step1/2 反复重置 |
+| D-3 | T1-3 + T3-3 归并与矛盾裁决 | 按 anchor 归并 + CONTRADICTION 必审 / 维持逐条 | 不修则 step4 需 312 行复验 |
+| D-4 | T1-1/T1-2 输出契约 | 节边界 + me `## 发现` / 维持 | 不修则误登记与 me 输出丢失 |
+| D-5 | 状态机简化（§4） | 六段闭环 + 每篇一次终审 / 维持 14 步 9 unit | 决定后续 34 篇的产能 |
+| D-6 | 目标 5 的「实际修改 commit」 | 文档步 closure 增加 commit 要求 / 维持 fixed_sha | 直接对应「提交量极少」的历史问题 |
+| D-7 | `publish-gate.sh` 漏 `import csv` | 修 / 暂不修 | fail-closed，暂不阻断 |
+| **D-8** | **T4-5 me-case 案件卷不按 step 过滤**（step3 案卷列出 70 条，本步只有 9 条） | 按 `step <= N` 分节 / 维持全 doc | 不修则 me 审本步时 87% 的未决项不属于本步，易误判与越权 |
+
+**建议落地顺序**：D-0 → D-8 → D-1 → D-2 → D-3 → D-4 → D-6 → D-5。
+理由：D-0 先让「读」变成事实；D-8 先让 me 只看到本步（否则裁决对象错位）；D-1/D-2 解开
+死锁（否则执行者被迫改字）；D-3/D-4 砍掉轮次放大器；D-6 补上「实际 commit」；
+D-5 的状态机简化必须建立在前面都已生效的前提上，否则简化后的门会重新放行空转。
+
+---
+
+## 7. 已否决 / 已删除（留痕，防止回潮）
+
+- `skip-gates`、`--skip`、`--allow-*`、`--force` 作为 gate 证据：已删除/拒绝。
+- `reuse` / `CODE-ACTION: reuse` / `carried_code_report`：已删除。
+- `ratify --delegated` 代签关闭、`delegated-by-me-agent`：已删除（ratify 仅作者亲签）。
+- P0/P1 `author-deferred`：已禁止（`cmd_finding` + `finding_resolved` + complete/ratify 三处）。
+- 批量模板 closure（`finding-recheck-close.py`、`finding-ledger-repair.py`）：已删除。
+- `## 非阻断注记` 不入账：已改为 P3 入账（visible backlog）。
+- `migrate --todo` 把 todo YAML 灌进 finding：已停用并报错。
+- opencode `session_message` 兜底作为 author-evidence：已删除（无 role 字段，助手消息可自签）。
+- finding 新增 `rejected`/`wontfix`/`accepted-risk`/`disposition`：已否决（见 §2）。
+
+---
+
+## 8. 讨论记录：为什么「覆盖行对齐工具调用」比「多轮循环」更根本（2026-11-30）
+
+作者原判断：子代理冷启动、上下文短，不太可能造假；多轮循环是为了解决「一轮读不全」。
+
+实测修正（见 T1-0）：70 条全部是真实 subagent 执行，没有主线程空壳；但只有 20 条
+碰过 `minix3/`。所以问题不是「读不全」，是「一半的轮次根本没读」。
+
+由此得出一条顺序原则，供后续设计参考：
+
+1. 先用对齐门保证**每轮真的读了**；
+2. 再让多轮循环去解决**读得不全 / 判断不对**。
+
+反序（先循环、后对齐）会把空转放大成账本债务：每多一轮，多一份「声称检查过」的报告，
+文档与代码不变。这正是 D01 15 轮 / 39 轮的历史形态。
+
+**作者原话**（2026-11-30）：
+「我过去的思路，就是通过多轮循环来解决这个问题……但是我没想过它会完全不读。」
+
+### 与 §0 目标 5 的对应
+
+| 目标 5 段落 | 当前门 | 缺口 |
+|---|---|---|
+| Subagent 原始报告 | dispatch-plan + Write 绑定（ROUND5） | 已闭合 |
+| 问题记录 | `## 发现` 提取入账 | T1-1 节边界、T1-2 me 契约 |
+| 修复决策 | me 预审 + `finding` 处置 | T3-3 冲突无出口；me 只能归并/升级，不能跳过 |
+| **实际修改 commit** | **无**（文档步只看 `fixed_sha`） | **D-6：直接对应「提交量极少」** |
+| 原角色复审 | `## 复验` 逐 finding CONFIRMED | T1-0：复验报告本身也可能没读 |
+| 最终通过 | ratify（作者亲签） | T3-6：每篇 7 次亲签，产能瓶颈 |
+
+---
+
+## 9. 辅助对话代码审查的核实结果（2026-11-30 第二份，逐条回查）
+
+背景：作者让辅助对话「只讲第一步」，它交回一份全流程代码审查（含 P0-A…P2-J 十项）。
+这属于**指令范围外**（作者原话「算是又一次任务理解漂移」），但内容经逐条回查后
+多数成立，故按「已核实 / 已更正 / 已否定」三类记录，避免下次重复劳动。
+
+### 9.1 已核实成立（建议并入前述条目）
+
+| 编号 | 辅助对话的断言 | 回查结果 | 并入 |
+|---|---|---|---|
+| P0-A | 文档步完全不要求 commit；`cmd_complete` 除 step5/6 外无 git 调用 | **成立**。`code_step_evidence` 之外无 commit 校验；账本 202 条 finding 中 `commit:` 出现 **0** 次、`fixed_sha` **182** 次；D01 四个产物在 `git status` 里全部是 ` M`，HEAD 仍是 `85d81b7cf` | D-6 |
+| P0-B | step1/2 免签，`final_status = frozen` | **成立**。`REPORT_STEPS = {3,4,5,7..14}`（不含 1/2）；`require_dispatch = step in REPORT_STEPS`；`DONE_STATUSES = ("frozen","completed-waived")`，下游只认这个集合，故 step1/2 的 frozen 与其余步的 waived 在下游门里等价 | T3-6 |
+| P1-C | 重冻必须改产物（`now_sha == start_sha` 即拒） | **成立**（`workflow-run.py:2509` 附近） | T3-1 |
+| P1-D | cascade 按 `step_dep` 打全部上游，无上界 | **成立**（5 次 `upstream-reopen`，step1 被 start 9 次） | T3-2 |
+| P1-E | 同 sha re-raise 无矛盾检测 | **成立**；`register_report_findings` 见同 `(location\|title)` 哈希即重开并 cascade | T3-3 |
+| P1-F | 提取器不认节边界 | **成立**（已独立构造复现） | T1-1 |
+| P1-G | me 报告无 `## 发现` 契约 | **成立**（r18 `me-03.md` 提取 = 0） | T1-2 |
+| P2-H | 多角色副本无归并 | **成立**（step4 52 条 / 11 anchor / 6 角色） | T1-3 |
+| P2-J | `cargo ` 开头的证据命令自动切 `os/` 执行 | **成立**（两处 `run_cwd = cwd / "os"`），但日志记录的是 `run_cwd` 而非调用方 cwd，行为与记录一致 | 新增 T4-4（低危） |
+
+### 9.2 已更正（辅助对话的说法不准确）
+
+| 编号 | 辅助对话的说法 | 更正 |
+|---|---|---|
+| 「每篇需作者亲签 7 次」的上下文 | 数字对（ch12/code/ch34/ch5/ch6/ch7/full = 7），但它同时写「step1/2 不签」又把 unit 列成 9 个 | 本 TODO 早前写的「9 次」**是我自己的错误**，已改为 7 次（见 §0、T3-6、§8 对应表）。辅助对话的 7 次是对的 |
+| P2-I | 「正文步 sha 口径分裂，`closure_recheck_errors` 已改成接受切片集合，但这是特例补丁」 | 前半成立，后半是判断而非事实：ROUND3 的 P1-6 修复正是为消除这条死锁；是否算「特例补丁」取决于是否把三处口径统一，属设计取舍，记录为 T4-3 |
+| 「`ratify` 少跑 `run_must_cmd_checks`，`complete` 少跑 `_latest_fresh_reports_dir`」 | **成立但表述易误解**：`ratify` 的输入是已 `complete` 过的步，`run_must_cmd_checks` 在 complete 已跑；`complete` 没有 `--reports` 之外的目录反推需求，`_latest_fresh_reports_dir` 是 ratify 独有的「所有角色最新 PASS 同一轮」判据。真正的风险是两份门列表靠人工维护、会漂移 | 新增 T4-1 |
+| 「`cmd_complete` 有 40+ 个 return 分支」 | 实测 `return \d` 计数 **56**，函数约 550 行 | 记录为 T4-2（可维护性） |
+
+### 9.3 已否定 / 不采纳
+
+- 「文档步用 `commit` 替代 `fixed_sha`」：不采纳。两者不是替代关系——`fixed_sha` 证明
+  「审的是哪一版内容」，commit 证明「这版进了版本库」。应当是**并列要求**，不是二选一。
+  见 D-6 的选项描述。
+- 「三处收敛（抽 `final_audit`）」：本身合理，但它把「抽函数」当成收敛手段。
+  真正的收敛是**判据唯一**（同一件事只有一个定义），抽函数只是实现手段。
+  若只抽函数而判据仍分叉，复杂度不变。记录为 T4-1，不单列为目标。
+
+### 9.4 新增条目
+
+#### T4-1 complete / ratify 的门列表分叉（可维护性，P1 风险）
+- 实测两份函数体包含的门：
+  - `cmd_complete`：含 `validate_checklist` / `run_evidence_logged` / `evidence_log_errors` /
+    `run_must_cmd_checks` / `check_reports` / `report_binding_errors` / `receipt_errors` /
+    `stale_role_reports` / `step_recheck_errors` / `me_integrity_errors` /
+    `backlog_integrity_errors`；**不含** `_latest_fresh_reports_dir`。
+  - `cmd_ratify`：含 `_latest_fresh_reports_dir` / `check_reports` /
+    `report_binding_errors` / `receipt_errors` / `stale_role_reports` /
+    `step_recheck_errors` / `me_integrity_errors`；**不含** `validate_checklist` /
+    `run_evidence_logged` / `evidence_log_errors` / `run_must_cmd_checks`。
+- 分叉是否合理：`ratify` 的对象是已 complete 的步，机械门（checklist/evidence log/
+  must-cmd）已在 complete 跑过，不重复是**合理的**；`_latest_fresh_reports_dir` 是
+  ratify 独有（complete 的 `--reports` 由人给）。**当前分叉有理由，不是 bug。**
+- 真实风险：两份列表靠人工维护，新增门时容易只加一处。建议（待裁决）：
+  用一张声明表（类似 `WIRE_GATES`）标注每个门属于 `complete` / `ratify` / `both`，
+  由自测断言「声明表里的门与两个函数体的实际调用一致」。这属于 T1-0 之外的独立改进。
+
+#### T4-2 `cmd_complete` 体量（可维护性，P2）
+- 实测 56 个 `return`、约 550 行。不是正确性问题，但让「新增门忘了加」的概率上升。
+- 记录，不列为待裁决项。
+
+#### T4-3 正文步 sha 口径是否统一（设计取舍，P2）
+- 现状：报告头用章切片 sha（`dispatch-result` + `check_reports`），`doc_step.sha` 用整篇 sha；
+  closure 的 `fixed_sha` 用整篇 sha，但复验报告头接受切片集合（ROUND3 P1-6）。
+- 三个位置口径不同但**互相兼容**：切片 sha 由整篇 sha 派生，整篇变了切片必变。
+- 待裁决：是否引入统一的「artifact 版本标识」（如 `doc_sha + slice_set_sha`），
+  或维持现状并在文档里写明三处关系。
+
+#### T4-4 `cargo` 证据命令的 cwd 语义（低危，P3）
+- 现状：`run_evidence_logged` 与另一处对 `cargo ` 开头的命令自动切 `cwd/os` 执行；
+  日志记录的是 `run_cwd`，与实际执行目录一致。
+- 风险：同一份 checklist 在不同 cwd 调用下语义不同；但仓库只有 `os/` 一个 workspace 根，
+  实际歧义有限。
+- 记录，不列为待裁决项。
+
+#### T4-5 me-case 案件卷不按 step 过滤 findings（新发现，P1 风险）
+- 实测：为 step3 生成案件卷时，`## 未决 findings` 列出 **70 条**，其中 step4 的 52 条、
+  step1 的 9 条、step3 自己的只有 9 条。`_case_dossier` 的筛选条件是
+  `doc_id == doc_id and status in (open, deferred-unapproved)`，**没有 `step` 过滤**。
+- 后果：me-agent 审 step3 时，案卷里 87% 的未决项不属于本步。它会：
+  1. 误判本步「还有 70 条未解决」→ 倾向 BLOCK 或泛泛给结论；
+  2. 对不属于本步的 finding 给出裁决（越权）；
+  3. 案卷长度膨胀，真正的本步问题被淹没。
+- 建议修法（**待裁决**）：`_case_dossier` 增加 `step <= 当前步` 或 `step == 当前步` 过滤，
+  并在案卷里分节「本步 findings」「上游遗留」。与 T3-2 的 cascade 语义一起定。
+
+---
+
+## 10. 待讨论（未决策）：P3 的收敛语义（2026-11-30）
+
+> 状态：**纯讨论记录，作者明确说「可以先不作为明确决策过的 todo」**。
+> 本节只描述问题、候选机制与已知前置缺口，不构成任何待实施项；D 编号不占用。
+
+### 10.1 作者观察（原文要点）
+
+就像文档的语言表述是无穷尽的，修完之后总能再审出新的；代码稍好，但即便全修完
+也还会冒出新问题。所以：**P3 要修，但不是无穷尽地修**。
+但「同一个 P3 每轮都出现，确实有点过分了」。
+
+推论（记录人整理，供讨论）：P3 的问题不是「修不修」，而是**是否被重复消费**。
+- 一条 P3 只出现一次、然后不再出现 → 正常（已修 / 或被新版本自然消除 / 作者接受）。
+- 同一条 P3 连续多轮以同一 finding 重现 → 说明它既没被修，也没被接受，只是在刷轮次。
+- 每轮都出现**新的** P3 → 是文档/代码质量的正常边界，不是缺陷。
+
+### 10.2 可能的结构性原因（未验证到实现层）
+
+1. **finding 没有轮次归属**。202 条里只有 28 条 `[found:<sha>]`、9 条 `RE-RAISED@`、
+   4 条 `source_report=`、1 条 `found:UNKNOWN`，**172 条无来源标记**。无法回答
+   「这条 P3 是第几轮出现的、此后几轮是否重现」。
+2. **轮次计数失真**。实测 D01 step3：`dispatch-plan` 23 次（真实审查轮次），
+   而 `doc_step.round` = 8（`cmd_start` 里自增）。「连续 N 轮」今天算不出来。
+3. **收敛语义没有落点**。`new_info_hit=no` → `final_status="stopped"`，而 `stopped`
+   不在 `DONE_STATUSES`。所以「重审一遍、无新发现、可以冻结」这个事实**无法被表达**，
+   只能表达成「停止」。这是 T3-1（start_sha 死锁）的另一面。
+4. **P3 无「已审视 N 轮」的可见标记**。P3 进 vision backlog、author-read 会打印，
+   但打印内容里没有「这条已经出现过几轮」。
+
+### 10.3 候选机制（仅讨论，未裁决）
+
+**候选 A：重复 P3 计数 + 冻结门**
+- 每条 P3 在 evidence 里保留 `RE-RAISED@<sha>` 链（现状已有，但未计数）。
+- 冻结时统计「当前 sha 下、同一 finding_id 的 RE-RAISED 次数」。若 ≥ K（如 3），
+  要求作者在 author-read 时显式处置（接受 / 要求修），不允许无声续命。
+- 不新增状态、不新增列，只读 evidence 文本。
+
+**候选 B：P3 的「本轮新增」与「历史遗留」分开**
+- 报告里的 `## 发现` 只登记**本轮新发现**；历史 P3 由工具从账本注入报告头，
+  subagent 不需要（也不应该）重复报同一条。
+- 这样「同一 P3 每轮出现」在结构上消失：它不会因为 subagent 复述而重现，
+  只会因为「重新审视后确认仍在」而被显式标记为 `STILL-OPEN@<sha>`。
+- 这一条同时解掉 T1-1（提取器把复述当新发现）与 T3-3（同 sha re-raise）。
+
+**候选 C：P3 的收敛判据用「无新增」而非「清零」**
+- 冻结条件：最近两轮**没有新登记 P3**（P0/P1/P2 仍要求清零或按 §10.4 处理）。
+- 存量 P3 允许 open，进 author-read 清单；作者读时逐条接受或退回。
+- 代价：需要权威的「轮次」定义（见 10.2 第 2 条）。
+
+**候选 D：P3 不进 finding 表，进独立 note 账本**
+- 曾在 `ME-DECISION-BACKLOG` 裁决时被否决（会形成第二状态机），此处仅记录不推荐。
+
+### 10.4 与 P2 的关系（讨论，未裁决）
+
+记录人倾向（非作者裁决）：**P2 不应进冻结门**。理由：P2 定义是「不影响断言真假的发布债」；
+若它阻断冻结，就等价于 P1，四级严重级塌回三级——这正是 15/39 轮循环的成因。
+P2 该管的是出版（`author_read_blockers` 已要求 P2 必须 closed）。
+若作者要求 P2 也进冻结门，则建议直接删掉 P2 级、把全部 P2 升 P1，让口径诚实。
+
+### 10.5 前置缺口（若要实施任一候选，必须先修）
+
+| 缺口 | 现状 | 需要 |
+|---|---|---|
+| 轮次定义 | `doc_step.round` = start 次数（8），真实审查轮次 = dispatch-plan 次数（23） | 统一为 dispatch-plan 计数，或明确「轮」指什么 |
+| finding 轮次归属 | 172/202 无来源标记 | 从 dispatch-result 的 `report_path` 目录名反推（如 `step-03-r19-r2`），不新增列 |
+| 收敛落点 | `hit=no` → `stopped`（非完成态） | 需要一个「洁净轮」语义（见 T3-1 / D-1） |
+| P3 重现可见性 | author-read 打印清单，但无「出现几轮」 | 统计 RE-RAISED 次数即可，无新列 |
+
+### 10.6 一句话（记录人整理）
+
+P3 不是「要修完」，而是「**不允许同一条被无声地重复消费**」。
+把「本轮新增」与「历史遗留」分开、给每条 P3 一个可见的重现次数，
+比「要求 P3 清零」既现实又严格。
+
+---
+
+## 11. 待决策：step1(scope) 与 step2(fact) 是否合并（2026-11-30）
+
+> 状态：**待决策项，未裁决**。作者原话「不定方案，作为待决策项，记录在 todo 里面吧」。
+> 起因：作者观察到回溯经常一路回溯到 step1 之后（例：D01 走了 18 次 start、30 次 plan）。
+> 本质问题不是「两步重复」，是 **scope 越界写了 fact 的内容**。
+
+### 11.1 实测事实（全部本次回查）
+
+| 项目 | 实测值 |
+|---|---|
+| scope 行数 | 51 |
+| fact 行数 | 79 |
+| scope 里的生产者/所有权/时序断言 | **7 处**（"`param_buf` 由 `pre_init` 写"、"`image[]` 唯一来源"、"`kmain` 第二次复制到 `.usermapped`"、"`local_cbi` 先复制到全局 `kinfo`" 等） |
+| fact 里对同一批断言的复述 | 5 处（`F1` 第 13/25 行、`F2` 第 32/37/43 行） |
+| 同一根因在两个文件各登记一条 P0 | **有**：`D01-S1-I4-INVERSION`（scope `ML-2.4`）+ `D01-S2-I4-INVERSION`（fact `F2`） |
+| step1 历史 | 9 start / 18 plan / 13 result / 8 complete |
+| step2 历史 | 9 start / 12 plan / 11 result / 8 complete |
+| 报告体量 | scope-auditor 10 份共 70,799 B；fact-auditor 5 份共 76,125 B（合计 ≈147 KB） |
+| `step_dep` 相关边 | `1→2`、`1→3`、`2→3`、`2→4`、`2→5` |
+| cascade 实际事件 | 5 次：step2 的 P0 打 step1（1 次）；step3 的 `D01-S3-PROVENANCE` 打 step1 **2 次** + step2 **2 次** |
+| `scope-check.py` 现状 | 只查五字段非空 + rerank 存在 + fact 的 `覆盖: ML-N` 对账；**不禁止生产者断言**（当前 scope 7 处生产者断言全部 PASS，`failures=0`） |
+
+结论一：**"两步重复"不是根因，「scope 写了事实却没人审事实」才是根因。**
+scope-auditor 的 brief 明写「不审事实真假」，fact-auditor 只审 fact。所以 scope 里那 7 处
+生产者断言**在 step1 内部没有任何角色核对**，只有 `scope-check.py` 查"字段非空"。
+
+结论二：`D01-S1-I4-INVERSION` 与 `D01-S2-I4-INVERSION` 是**同一根因的两份登记**，
+这直接喂给 T1-3（多角色/多文件副本未归并）与 T3-3（同根因重复消费）。
+
+### 11.2 四种候选方案（均未裁决）
+
+| | A 现状 | **B scope 去事实化** | C 合并为一步两文件 | D 合并为一步单文件 |
+|---|---|---|---|---|
+| step1 内容 | 事实散文 | 对象清单 + ML 一句话 + 排除 | 同 B | 全部（scope+fact 合一） |
+| step2 内容 | 断言 × 锚点 | 不变 | 断言 × 锚点 | 无 |
+| 事实断言写几遍 | 2 | **1** | 1 | 1 |
+| 谁审 scope 里的断言 | **无人** | 不写断言，故无需审 | 合并角色 | 合并角色 |
+| 派发次数 | 2 | 2（step1 变很轻） | 1 | 1 |
+| cascade 边 | 5 条相关边 | 5 条 | **3 条**（`1→3`/`1→4`/`1→5`） | 3 条 |
+| 失效粒度 | 细（fact 改只重跑 step2） | 细 | **粗**（任一改都重跑整步） | 粗 |
+| 跨篇边界检测（同 stage 别篇抢同一锚点） | 好 | 好 | 中 | 中 |
+| 账本迁移成本 | 0 | 低（改 scope 规则 + 现有 scope 重写） | 中（`STEP_TO_UNIT`/`AUDIT_ROLE_FOR_STEP`/`step_dep`/`scope-check --fact`） | 中 |
+| 作者签字次数 | 7（step1/2 免签） | 7 | 7（若仍免签）或 8（若进 REPORT_STEPS） | 同 C |
+
+### 11.3 两方论点（记录，不代表裁决）
+
+**支持合并（C/D）的论点**
+1. 同一断言写两遍、只审一遍 → 合并后写一遍审一遍。
+2. cascade 面减半：D01 那 4 次 step3-P0 打两上游，合并后变 2 次。
+3. 派发与 token 实降约 40–50%（147 KB → 约 80 KB）。
+4. scope 去事实化后 step1 侧 P0 归零（当前 2 条 P0 全部源于 scope 写事实）。
+
+**反对合并的论点**
+1. **失效粒度变粗**：fact 断言修正会连带重审 scope（scope 本没变）。D01 数据：fact 层
+   P0/P2 有 4 条，scope 独立失效只有 1 条，长期可能更费。
+2. **事实审查挤压边界审查**：合并角色的 brief 里，18 行断言表是"有明确产出、容易自证"
+   的工作，边界判断是"低确定性"的工作；同一次会话里前者会挤掉后者。D01 的 8 条
+   scope 侧 P3 里 5 条是边界问题，合并后可能消失。
+3. **跨篇边界检测需要 scope 可跨篇比对**。D01 实例：
+   `01-BOOT-SHIM-BOOTSTR-S1-SCOPE-AUDITO-9384de`（P3）——"01 把循环末 `boot_procs`
+   回写归 06，但 06 的 scope 未显式认领"。这条需要同时读 01 与 06 的 scope；
+   若 scope 瘦身后信息移进 fact，成本反而升高。
+4. 账本结构改动是一次性不可逆动作（`STEP_TO_UNIT`、`step_dep`、34 篇里 D01/D11/D12 已有历史数据）。
+
+**记录人倾向（非作者裁决）**：B 优先于 C/D。B 解决根因、改动最小、不碰账本结构；
+C/D 的主要收益（少一次派发）被「失效粒度变粗」和「边界审查被挤压」部分抵消。
+若最终选 C/D，必须**同时**执行 B 的 scope 去事实化，否则只是把"两处写、一处审"
+变成"一处写、两处混审"，风险不降反升。
+
+### 11.4 若选 B：scope 的允许/禁止清单（草案，待裁决）
+
+允许：
+- 对象名（`kinfo_t`、`kmessages`、`image[]`）
+- `path:symbol` 锚点
+- `ML-N: <一句话问题声明>`（"本篇回答 X 是什么"）
+- 纳入范围 / 排除范围（必须指名去处，如"归 03 篇"）
+- rerank 来源
+
+禁止（命中即 `scope-check.py` FAIL）：
+- 生产者断言：`由 … 写` / `由 … 构建` / `由 … 产生` / `由 … 提供` / `由 … 负责`
+- 所有权断言：`唯一来源` / `是 … 的载荷` / `不是 … 的载荷`
+- 时序断言：`先于` / `之后` / `在 … 之前` / `第二次复制` / `覆盖`
+- 缺省断言：`缺省由 … 写入` / `不处理 NULL`
+- 缓冲区归属：`暂存在 …` / `指向 …`
+
+（当前 scope 有 7 处命中上述类别，全部 PASS。若采纳 B，这 7 处需移入 fact。）
+
+### 11.5 需要作者决定
+
+1. **B / C / D / A**？（记录人建议 B）
+2. 若选 C/D：合并后的 step 是否需要作者签字？
+   - 现状：step1/2 免签（`REPORT_STEPS` 不含 1/2），这是 D01 五条 P0 的根源之一。
+   - 若合并后仍免签，事实层继续无作者把关；若进 `REPORT_STEPS`，每篇多一次签字。
+   - 关联：T3-6（每篇 7 次签字）会变成 8 次。
+3. 若选 B：11.4 的禁止词表是否够用？是否需要 `scope-check.py` 的机械判据（而非角色判断）？
+
+### 11.6 与其它条目的关系
+
+- **T1-3**（多角色副本归并）：`D01-S1/S2-I4-INVERSION` 是同根因跨文件两登记，B 方案能
+  从源头消除（scope 不再写该断言，就不会有 scope 侧的 P0）。
+- **T3-2**（cascade 解除条件）：合并会让 cascade 边从 5 条降到 3 条，但**不改变**
+  "P0 创建即打上游"的触发语义；若只合并不改 T3-2，D01 那 4 次 reset 会变 2 次，
+  仍有 2 次无意义重置。
+- **D-6**（文档步要求 commit）：与本条独立，两者可分别实施。
+
+---
+
+## 12. 待修（未实施）：opencode 会话库的 author-evidence 缺口（2026-11-30）
+
+> 状态：**仅记录，未实施**。作者明确「不要修，会有专门的 todo 修复 session 来完成修复工作」。
+> 不占 D 编号；由后续「session 修复」专项处理。
+> 触发事件：opencode 执行到 D01 step4 `provisional-frozen` 后无法 ratify，报
+> `step4 摘要串在任何真实用户消息里都没有`。
+
+### 12.1 现象
+
+`ratify --author-evidence session:<msg-id>` 的三条判据（`workflow-run.py:389`
+`_session_message_ok`）：
+
+```sql
+SELECT data FROM message WHERE id = ?        -- ① 消息存在
+json.role == "user"                          -- ② 是用户消息
+digest 出现在 part 的 text 里                 -- ③ 正文含本次操作摘要串
+```
+
+第 ①/② 步只认 **zcode 的 schema**：`message(id, data)` + `data.role` + `part(message_id, data)`。
+opencode 是另一套表结构，导致：
+
+- zcode 库最新用户消息停在 2026-11-30T05:34（旧会话）；
+- opencode 库的 `message` 表有 683 条 `role=user`，但 **`data.text` 全为空**（正文在 `part` 表，
+  且当前会话用户消息不落 `message`）；
+- opencode 当前用户输入落在 `session_message(id, session_id, type, data)`，
+  `type='user'`、`data.text` 就是用户原话。
+
+### 12.2 关键实测（2026-11-30 双库回查）
+
+| 查询 | 结果 |
+|---|---|
+| opencode `session_message` 中 `type='user'` 总数 | 2437 |
+| 其中 **subagent 会话**（`session_v2.parent_id` 非空） | **1751**（全是 `"You are a subagent spawned by another session..."` 提示词） |
+| 其中 **主会话**（`parent_id` 为空） | **686**（真实用户输入） |
+| 主会话最近 3 条 | `选择B。opencode & zcode 都是我主力使用的工具…` / `整轮重派，继续吧。` / `你回来后一条命令即可解冻…` |
+| step3 摘要串 `88853b76…` 在主会话 user 消息中 | **0 条** |
+| step4 摘要串 `e0130c4e…` 在主会话 user 消息中 | **0 条** |
+
+### 12.3 根因：缺一个过滤条件，不是缺一条库路径
+
+ROUND5 评审曾把 opencode `session_message` 兜底整段删除，理由是「该表无 `role` 字段，
+助手消息含 digest 即可自签」。**这个判断在当时是对的，但归因不准。**
+
+真实的危险不是「无 role 列」，而是 **`type='user'` 包含了 subagent 提示词**（1751 条）。
+subagent 提示词由主 agent 撰写，主 agent 可以把 digest 写进去再引用 → 自签。
+
+正确的判据是 `session_v2.parent_id IS NULL`（主会话）。加上它之后：
+
+| 来源 | 是否算「作者本人消息」 |
+|---|---|
+| zcode `message` + `data.role='user'` | 是 |
+| opencode `session_message` + `type='user'` + `parent_id IS NULL` | **是** |
+| opencode `session_message` + `type='user'` + `parent_id` 非空 | 否（subagent 提示词） |
+| opencode `session_message` + `type='assistant'` | 否 |
+
+这条过滤不新增状态、不加表、不加密码学，与现有 `_session_message_ok` 判据同级。
+
+### 12.4 但修完仍不解决当前卡点（重要）
+
+即使补上 `parent_id IS NULL` 的 opencode 路径，**step3/step4 的摘要串依然 0 命中**——
+因为作者从未发过含这两个串的消息。摘要串由 `pending-review` 打印给 agent，
+不是在作者的消息里自动生成的。
+
+所以缺口分两层，必须分开处理：
+
+| 层 | 内容 | 是否机械可修 |
+|---|---|---|
+| **① 库路径** | 工具不认 opencode `session_message` 的主会话 user 消息 | **可修**（加 `parent_id IS NULL`） |
+| **② 消息内容** | 作者的可见消息里没有含摘要串的那条 | **不可修**；只能靠作者操作习惯（发消息时带上当前摘要串）或改追认粒度 |
+
+### 12.5 与追认粒度相关的候选（仅记录，未裁决）
+
+当前一篇文档需 7 次作者亲签（ch12 / code / ch34 / ch5 / ch6 / ch7 / full），
+34 篇 = 238 次。逐 step 摘要串的操作成本可能远大于收益。候选（均需作者授权）：
+
+| 方案 | 做法 | 代价 |
+|---|---|---|
+| **E 一篇一签** | 一条消息的 digest 覆盖整篇 7 个 unit | 一次签 7 个 unit，等于承认尚未审的后续 step |
+| **F 摘要串可选** | 保留 `session:` 引用，digest 只在需要绑定具体操作时校验 | 弱化「签名对应本次操作」，可能被视为放水 |
+| **G 批次签** | 一条消息含多个 unit 的摘要串（如 `ch12|code|ch34`），工具校验全部命中 | 不降低「必须绑定具体操作」强度，只把「每 unit 一条消息」改为「多 unit 一条消息」 |
+
+记录人倾向 **G**（非作者裁决）。任何一条都改变信任模型，属作者级决策。
+
+### 12.6 交给「session 修复」专项时的验收要点（建议）
+
+1. 补 opencode 路径时，**必须**同时断言 `parent_id IS NULL`；只加 `type='user'` 会把
+   subagent 提示词当作者消息（1751 条自签面）。
+2. 补完必须补自测：
+   - 正例：opencode 主会话 user 消息 + 正确 digest → 通过；
+   - 负例：subagent 会话的 user 提示词（含 digest）→ 拒绝；
+   - 负例：`type='assistant'` 且含 digest → 拒绝；
+   - 负例：消息存在但 digest 不在正文 → 拒绝。
+3. 不得删除 zcode 路径（历史证据仍需可查）。
+4. 不得把 `digest` 改成可选（除非作者显式裁决 F）。
+5. 修完需重新冻结工具 sha，并重跑四门。
+
+### 12.7 当前 D01 状态（供接手者）
+
+- step1/2 `frozen`、step3 `completed-waived`（作者亲签）、step4 `provisional-frozen`、
+  step5–14 `pending`/`stale`。
+- step1–4 的 finding 已全部真实复验关闭（12 + 5 + 122 + 64 条，含 step4 的 52 条 P1）。
+- **唯一阻断**：step4 `ratify` 需要含摘要串
+  `01-stage-kernel/01-boot-shim-bootstrap|ch12|4:e0130c4ed755c4806dfca910afeeeadf4768b2a9c2c88b37773aea548a4f0916`
+  的 opencode 或 zcode 主会话 user 消息。
+
+---
+
+## 13. 待裁决：step1 审查强度的五个实测缺口（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话对 step1 的专题审查。
+> 作者判断：「感觉说的有道理。需要写入 todo 中吗？」→ 已记录。
+> 本节逐条回查过，**多数成立，但有一处它的结论需要修正**（见 13.7）。
+
+### 13.1 核心判断（成立，作者认同）
+
+> 它名义上是「划定范围」，实际在做三件事：写事实、审主线、证明自己干了活。
+> 三件事各自的审查强度都不够：
+> - 写事实没有事实审查者（最严重）
+> - 审主线不强制对应 checklist 四维
+> - 证明干活可以用一行字
+
+记录人补充：第三条「证明自己干了活」可以更精确地说成
+**「本轮有新信息」这个判据，可以用与实质改进无关的签字满足**（见 13.3）。
+
+### 13.2 写事实没有事实审查者（P0，已在 §11 记录）
+
+见 §11.1：scope 有 7 处生产者/所有权/时序断言，`scope-check.py` 全部 PASS
+（`failures=0`），scope-auditor 的 brief 明写「不审事实真假」。
+本节不重复，只标注：**这是 step1 所有缺口的根**。
+
+### 13.3 `new_info_hit=yes` 可用一行字满足（P1，新确认）
+
+**机制**（`workflow-run.py:910-920`）：`proxy == "root_cause"` 时只做
+
+```python
+ids = re.findall(r"(?:FINDING|ROOT-CAUSE|根因)\s*[:：]\s*([A-Za-z0-9][A-Za-z0-9-]{2,})", blob)
+known = {本步 status != historical 的 finding_id}
+return bool(ids & known)
+```
+
+**实测证据**：`step-01-r19-r7/newinfo.md` 全文两行
+
+```
+# r19-r7 s1
+FINDING: D01-S1-PROVENANCE
+```
+
+→ `proxy_ok` 返回 True。而该轮实质改动是「ARM 缺省改成 `svc #00` 措辞」，
+与 `D01-S1-PROVENANCE` 无关。
+
+**它不是伪造**（finding 确实存在），但它证明不了「本轮对 scope 做了实质改进」。
+
+**同类更宽的豁免**：`rerun_has_dispatch_evidence`（`workflow-run.py:214`）——
+「有绑当前 sha 的 dispatch-result/me 事件 + 至少一条 finding 已 closed」即算本轮有新信息。
+所以「派了个 auditor、审了一遍、什么都没改」也能达标。
+
+**候选修法（未裁决）**：
+- A：`root_cause` 的 finding 必须**在本轮被 closed**（而不是任意已存在）；
+- B：`--new-info-evidence` 必须是本轮新产生的文件（mtime > started），且不能只有一行；
+- C：要求 evidence 里同时出现 `改前`/`改后` 对照（与 closure 同判据）。
+
+### 13.4 P3 被当「确认记录」用，9 条 open 全是「不用改」（P1，结论需修正）
+
+**它读到的**（`step-01-r19-r7/reports/scope-auditor.md`）：
+
+```
+1. [P3] 循环末 memcpy 接收侧归属 ... 故保持 P3 不改。
+2. [P3] ARM 失败路径不属正常交接 ... 保持 P3 不改。
+3. [P3] 辅助面与生产链不等量 ... 保持 P3 不改。
+```
+
+**它据此断言**：「step1 的 9 条 P3，实质上全是『检查通过的记录』」。
+
+**我的回查（重要修正）**：账本里 step1 的 9 条 open P3，**`evidence` 字段只有标题，
+没有「保持不改」的正文**：
+
+| finding_id 尾 | evidence 全文 |
+|---|---|
+| `bba19c` | `[found:f0123b7e638a] 循环末 memcpy 接收侧归属` |
+| `af17e9` | `[found:f0123b7e638a] ARM 失败路径不属正常交接` |
+| `3d2293` | `[found:f0123b7e638a] 辅助面与生产链不等量` |
+| 其余 6 条 | `[found:ef847…] 双篇同锚点已消歧 / 辅助面措辞已消歧 / 锚点粒度足够` 等 |
+
+所以「保持 P3 不改」是**报告里的正文**，没有被写进账本。
+账本只有标题，标题形态是「缺陷陈述」而不是「确认陈述」。
+
+**结论修正**：不是「9 条全是确认记录」（过度概括），而是：
+1. **3 条**（`bba19c`/`af17e9`/`3d2293`）的报告正文确实是「verified + 保持不改」，
+   属确认记录；
+2. **6 条**（`ef847…`/`a7f71…`）的 evidence 是「已消歧 / 粒度足够」，也是确认语；
+3. 所以「9 条实质都是确认」这个判断**方向对**，但机制描述错了——
+   账本里看不到「保持不改」，只看到标题。这反而更糟：**读者只看账本会以为它们是
+   真缺陷**。
+
+**它提的修法（`## 确认` 节 + `[CONFIRMED]` 不入账）**：成立。补充一条：
+`extract_findings` 已经不看节边界（T1-1），所以即使加 `## 确认` 节，只要提取器还全文扫描，
+仍会把 `[CONFIRMED]` 行吃进去。**两件事必须一起修。**
+
+### 13.5 `scope-check.py --fact` 只核 `覆盖: ML-N` 行存在（P1，成立）
+
+**实测**（`tools/scope-check.py:80-92`）：
+
+```python
+covered = set(COVER_RE.findall(fact.read_text(...)))
+missing_ml = sorted(ml_ids - covered)
+extra = sorted(covered - ml_ids)
+```
+
+只做集合差。**在 F1 里写「见 F9」（F9 不存在）只要末尾贴 `覆盖: ML-1` 就过。**
+
+所以 step2 的「scope↔fact 主线对账」门，实际强度 = 「fact 里有三行 `覆盖: ML-N`」。
+
+**候选修法（未裁决）**：要求 `覆盖: ML-N` 所在的那条断言里出现**可解析的 C 锚点**
+（`path:symbol`），且该锚点在仓库里真实存在。与 `anchor-zero-check.py` 同判据。
+
+### 13.6 冻结后产物漂移，step1 自己的报告不复验（P1，部分已修）
+
+**它说**：「`stale_role_reports` 不含 1，所以 step1 自己的报告失效不会被检测；
+`start --step 3` 只检查 step1 status==frozen，不检查 sha」。
+
+**回查**：
+- `stale_role_reports` 确实只在 `REPORT_STEPS` 跑（不含 1/2）——成立。
+- `author_read_blockers` 的「冻结后产物漂移」检查（ROUND3 P1-7 加的）**覆盖全部 14 步**，
+  终态会拦——成立但只在终态。
+- `start` 只查 `prev.status in DONE_STATUSES`，**不查 sha**——成立（`workflow-run.py:2055` 附近）。
+
+**所以缺口真实存在**：step1 frozen → 改 scope → step3 用新内容审 → 通过，
+而 step1 的 auditor 报告绑的是旧 sha。
+
+**修法（与它一致）**：`start` 时对每个上游 step 校验
+`sha_file(artifact_path) == doc_step.sha`，不符即拒。**对所有步适用，不只 step1。**
+
+### 13.7 checklist 四项结论可完全相同（P1，成立且已见实例）
+
+**实测**（`step-01/checklist.md`，2026-11-30 当前文件）：
+
+```
+S01-1 ... 结论：kmessages 改为 pre_init 的 .unpaged_bss 暂存；scope-check PASS | 证据：python3 tools/scope-check.py … | 位置：全文
+S01-2 ... 结论：kmessages 改为 pre_init 的 .unpaged_bss 暂存；scope-check PASS | 证据：同一条命令 | 位置：全文
+S01-3 ... 结论：kmessages 改为 pre_init 的 .unpaged_bss 暂存；scope-check PASS | 证据：同一条命令 | 位置：全文
+S01-4 ... 结论：kmessages 改为 pre_init 的 .unpaged_bss 暂存；scope-check PASS | 证据：同一条命令 | 位置：全文
+```
+
+四项**逐字相同**。`validate_checklist` 只查「结论/证据/位置非空」，所以通过。
+
+**根因（它说对了一半）**：它说「checklist 四维与报告覆盖表三维不交」。
+真相更简单：**四项的「证据」都填同一条命令，所以结论只能相同。**
+`run_evidence_logged` 允许同一命令复用于多个 checklist 项。
+
+**候选修法（未裁决）**：
+- A：要求四项的「证据」命令互不相同（至少 4 个不同命令）；
+- B：要求「位置」不是「全文」，而是具体节号/行号；
+- C：checklist 项与报告覆盖单元建立显式映射（如 `S01-2 → ML-1`），报告必须逐项回应。
+
+### 13.8 round 无上限、无「第 N 轮交作者」（P2，成立）
+
+**实测**：`round_no = safe_int(cur.round) + 1`（`workflow-run.py:2143`），无上限判断；
+grep `round.*上限` / `超过.*轮` 无任何规则。step1 当前 `round=10`。
+
+与 §3 的 T3-2（R5 cascade 无上界）是同一问题在轮次维度的表现。
+
+**候选修法（未裁决）**：`round > K`（如 5）时要求 `complete` 附 me 预审的
+「本轮新增有效结论」说明，或强制 author-read 一次中间检查（不改状态，只加提示）。
+
+### 13.9 与已有条目的关系
+
+| 本节条目 | 关联 |
+|---|---|
+| 13.2 写事实无审查 | **= §11.1**，是 §11 待决策项的核心 |
+| 13.4 P3 确认记录 | **= T1-1（节边界）+ §10.3 候选 B（本轮新增 vs 历史遗留）** |
+| 13.6 漂移不复验 | **= ROUND3 P1-7 的延伸**（终态已有，start 时缺） |
+| 13.8 round 无上限 | **= T3-2（cascade 无上界）** |
+| 13.3 / 13.5 / 13.7 | 本节新增，不与其他条目重复 |
+
+### 13.10 需要作者裁决
+
+1. 13.3 的 `new_info_hit` 候选修法 A/B/C 选哪个？（或维持现状）
+2. 13.5 的 `覆盖: ML-N` 是否要绑 C 锚点？
+3. 13.6 的 `start` 上游 sha 校验是否实施？（对所有步生效）
+4. 13.7 的 checklist 候选修法 A/B/C 选哪个？
+5. 13.8 的轮次上限 K 取多少，超限后做什么？
+
+### 13.11 逐条对照：它标的 P 级 vs TODO 已有条目 vs 我的核实
+
+> 回查时间 2026-11-30。判定：**成立**（机制存在）/ **成立但定级过高**（机制存在，
+> 但 P 级不成立）/ **已覆盖**（TODO 已有条目）。
+
+| 它的编号 | 它的定级 | 它的断言 | 我的核实 | TODO 归属 |
+|---|---|---|---|---|
+| 1 | **P0** | step1 免作者签，却是五条事实 P0 的发源地 | **机制成立，定级需商榷**。免签是事实（`REPORT_STEPS` 不含 1/2），五条 P0 也确源于 step1/2。但「免签」本身是否缺陷取决于意图（E1/E2），不是单纯的 bug | **T3-6 已覆盖**（2026-11-30 补记 E1/E2 二分 + 与产能优化的冲突） |
+| 2 | **P0** | scope 越界写事实，20+ 断言无事实审查 | **成立**（实测 7 处生产者断言全部 `failures=0`；`scope-check.py` 只查字段非空） | **§11.1 已覆盖**（7 处断言 + `scope-check` 现状） |
+| 3 | P1 | checklist 四项结论可完全相同 | **成立且有实据**（`step-01/checklist.md` 四项逐字相同，证据都是同一条 `scope-check.py` 命令） | **§13.7 新增**（本轮） |
+| 4 | P1 | `new_info_hit=yes` 可用一行 finding_id 满足 | **成立**（`proxy_ok` 只做 `ids & known`；`r19-r7/newinfo.md` 两行即过） | **§13.3 新增**（本轮） |
+| 5 | P1 | P3 被当「确认记录」用，9 条 open 全是「不用改」 | **成立但描述需修正**：账本里只有标题（看起来像缺陷），"保持不改"只在报告正文里。所以不是"9 条都是确认记录"，而是"确认结论没进账本" | **§13.4 新增**（本轮，含修正）；与 **T1-1**（提取器节边界）耦合 |
+| 6 | P1 | `scope-check --fact` 只核 `覆盖: ML-N` 行存在 | **成立**（`COVER_RE` 集合差，不核内容） | **§13.5 新增**（本轮） |
+| 7 | P1 | 冻结后产物漂移，step1 自己的报告不复验 | **部分成立**：`stale_role_reports` 不含 1/2（成立）；但 `author_read_blockers` 已在终态拦漂移（ROUND3 P1-7）。缺口是"中间步骤不拦" | **§13.6 新增**（本轮，含 `start` 校验上游 sha 的修法） |
+| 8 | P2 | checklist 四维与报告覆盖表三维不交 | **成立，但根因更简单**：四项「证据」填同一条命令，所以结论必然相同——不是"维度不交"，是"证据复用" | **§13.7 已合并**（同条） |
+| 9 | P2 | `round` 无上限、无「第 N 轮交作者」 | **成立**（`round_no = safe_int(cur.round) + 1`，无上限判断；step1 当前 `round=10`） | **§13.8 新增**（本轮）；与 **T3-2**（cascade 无上界）同源 |
+| 10 | P1 | 重冻必须改产物（死锁） | **成立** | **T3-1 已覆盖**（最高优先级） |
+
+### 13.12 定级复核结论（记录人判断，非作者裁决）
+
+| 它的定级 | 我认为应为 | 理由 |
+|---|---|---|
+| 1 P0（免签） | **待裁决，不是 P0** | 若 E1（有意为之）成立，则不是缺陷；若 E2（历史遗留）成立，则是设计遗漏。**取决于意图，不能单方面定 P0** |
+| 2 P0（scope 写事实无审查） | **P0，成立** | 有明确的"事实断言无审查者"这一客观缺口，且直接产出过 5 条 P0 |
+| 3/4/5/6/7 P1 | **P1，成立** | 都是"门存在但判据过弱"，会放行空转 |
+| 8 P2 | **P2，成立但可并入 3** | 与 3 同根（证据复用），不必单列 |
+| 9 P2 | **P2，成立** | 无上限不直接放行假工作，但会无限循环 |
+| 10 P1 | **P1，成立** | 已列 T3-1 |
+
+**净结论**：
+- 它标 **2 条 P0** 中，只有 1 条（第 2 条 scope 写事实）是无争议的 P0；
+  第 1 条（免签）是**意图未定的设计选择**，不宜单方面判 P0。
+- 它标 **6 条 P1** 全部成立（3/4/5/6/7/10），但 8 可并入 3。
+- 它标 **2 条 P2** 中，9 成立；8 可合并。
+
+**与 TODO 的关系**：
+- **已被 TODO 覆盖**：第 2 条（§11.1）、第 10 条（T3-1）、第 1 条（T3-6 补记）。
+- **本轮新增覆盖**：第 3/4/5/6/7/8/9 条（§13.3–§13.8）。
+- **它说"9 条 P3 全是确认记录"需要修正**（见 §13.4）：账本里看不到"保持不改"，
+  只看到标题；确认结论只在报告正文，没有进账本。
+
+---
+
+## 14. 待裁决：step2(fact) 的六个实测缺口（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话对 step2 的专题审查。
+> 逐条回查后：**5 条成立、1 条需修正**（S2-B 的"0 条 finding"归因不准，见 14.3）。
+> 与 §13（step1）是姊妹节；重复项只做交叉引用。
+
+### 14.1 step2 的流水（实测）
+
+- 产物：`rewrite-notes/meta/fact/<stage>/<doc>.md`（D01 79 行、18 条可判定断言）
+- 审查角色：`fact-auditor`（单角色）
+- 完成态：`frozen`（**免作者签**，`2 ∉ REPORT_STEPS`）
+- `complete` 特有门：`anchor-zero-check.py` + `scope-check.py --fact`
+- 历史：9 start / 12 plan / 11 result / 8 complete / 2 次被 cascade 打回
+
+### 14.2 S2-A 逐条事实表完全不被机械强制（**P0，成立**）
+
+**brief 原文**（`prompt/briefs/fact-auditor.md:30`）：
+
+> 表是报告的强制内容，缺表即无效。
+
+**实测**：我构造了一份**没有逐条表**的 fact-auditor 报告
+
+```
+事实错误: 都核过了没问题
+## 检查覆盖（3 行 ML）
+## 发现（空）
+```
+
+```
+report_finding_errors: []      ← 通过
+extract_findings: []           ← 0 条
+note_format_errors: []
+```
+
+`grep 逐条事实表 tools/` → **0 命中**。`check_reports` 对 `fact-auditor` 只查
+`VERDICT: PASS` + `HARD-REJECTIONS: 0`（`workflow-run.py:1773-1778`）+ 覆盖表 ≥3 行带锚点
++ 正文 ≥300 字 + 探针非空。**逐条表不在任何判据里。**
+
+后果：**step2 的全部审查强度取决于 subagent 是否自觉遵守 brief。**
+
+### 14.3 S2-B 逐条表的判定不入账（**P0，成立；但归因需修正**）
+
+**它的断言**：D01 r19 报告有 18 行判定，`extract_findings` 返回 0 条。
+
+**我的核实**：成立。`extract_findings` 只认
+`N. [P0] **标题**` / `### F1 §x.y` / `§… | …`，不认表格行。构造验证：
+
+```
+## 逐条事实表
+| 3 | F1 | param_buf 由 loader 写 | pre_init.c:mb_set_param | 由 pre_init 写 | 错误 |
+## 发现
+无。
+→ extract_findings:  []
+→ report_finding_errors: []
+```
+
+**但归因需修正**：它说"fact-auditor 从 r19 到 r19-r5 五份报告，报出 0 条 P0/P1/P2"。
+我 grep 了五份报告：
+
+| 轮次 | 表行数 | `[P0]/[P1]/[P2]` 出现 |
+|---|---|---|
+| step-02-r19 | 18 | 0 |
+| step-02-r19-r2 | 18 | **1（在正文叙述里）** |
+| step-02-r19-r3 | 18 | **1** |
+| step-02-r19-r4 | 18 | **1** |
+| step-02-r19-r5 | 18 | **1** |
+
+那 1 处不是 finding，是正文里的一句复述：
+
+> 「这也是三条发现全部为 `[P3]` 记录而非 `[P0]/[P1]` 的原因。」
+
+所以准确表述是：**fact-auditor 五份报告的 `## 发现` 全部只有 P3，从未报过 P0/P1/P2**。
+它把"表格判定为错误"和"报告 `## 发现` 里报 P0"这两个动作割裂了——
+**如果 subagent 只在表里写"错误"、不在 `## 发现` 里重写，就不会入账、不会阻断、不会 cascade。**
+brief 要求"表里有错误却写 PASS 视为自相矛盾"，但**没有任何代码检查这件事**。
+
+### 14.4 S2-C `scope-check --fact` 只核 `覆盖: ML-N` 行（**P1，成立**）
+
+与 §13.5 是**同一条机制**（同一份 `COVER_RE`）。我在 §13.5 已记录，此处只补充
+step2 侧的具体后果：
+
+- `fact` 里贴 `覆盖: ML-1` 就过，不管 F1 内容是否真的覆盖 ML-1；
+- 结合 14.2：**step2 的两道门（anchor-zero + scope-check --fact）都是形式门**，
+  唯一可能发现"断言错了"的路径是 fact-auditor 自愿在 `## 发现` 里写 P0。
+
+### 14.5 S2-D `anchor-zero-check` 只查锚点存在，不查锚点支持断言（**P1，成立**）
+
+**实测**（`tools/anchor-zero-check.py:118-145`）：
+
+```python
+assertion_marker = re.compile(r"必须|不得|不允许|保证|唯一|总是|永远|不能|不会|禁止|\d+\s*(?:个|条|字节|…)")
+if len(worthy) >= 3 and not anchors and assertion_marker.search(body):
+    zero_anchor_substantive = True   # → WARN
+unresolved = [a for a in total_anchors if not resolvable(a, root)]
+if total_anchors and len(unresolved) == len(total_anchors):
+    failures.append(...)             # 全不可解析 → FAIL
+```
+
+它只判：
+- 有断言词但 0 锚点 → WARN；
+- 全部锚点不可解析 → FAIL；
+- 全篇 0 锚点但有候选 → FAIL。
+
+**它不检查"这个锚点是否支持这句话"。**
+
+D01 实例（已修正）：F2 曾写「ARM 缺失在 `pre_init` 已 halt」，锚点
+`earm/pre_init.c:set_machine_id`——锚点存在、可解析、通过。但断言内容是错的
+（实际是 `svc #00` 通知，不是 halt）。**这是主对话后来自己发现的 P0，不是工具发现的。**
+
+`anchor-resolve.sh` 同理：只查可解析性。
+
+### 14.6 S2-E checklist 四项与逐条表是不交维度（**P1，成立**）
+
+**实测**（`step-02/checklist.md` 当前文件）：四项**逐字相同**：
+
+```
+S02-1 结论：P0-fact 修正：pre_init 暂存 kinfo / kmessages 内核 BSS；anchor-zero failures=0 | 证据：python3 tools/anchor-zero-check.py … | 位置：全文
+S02-2 结论：（同上，逐字相同）| 证据：（同一条命令）
+S02-3 结论：（同上）| 证据：（同一条命令）
+S02-4 结论：（同上）| 证据：（同一条命令）
+```
+
+**根因与 §13.7 完全一样**：四项「证据」填同一条 `anchor-zero-check.py` 命令，
+所以结论只能相同。`validate_checklist` 只查「结论/证据/位置非空」。
+
+它与 step1 的唯一区别：step1 至少还有 `coverage_errors` 强制覆盖表；
+step2 的逐条表连这个都没有（见 14.2）。
+
+### 14.7 S2-F step2 同样免作者签（**P1，成立，已记录**）
+
+`2 ∉ REPORT_STEPS`，`final_status = frozen`，D01 step2 当前 `status=frozen`。
+且 D01 的 5 条 step2 finding **全部是 `review:main` 登记**：
+
+```
+Counter({'review:main': 5})
+  P2 closed D01-S2-FACT-SCOPE
+  P2 closed D01-S2-UEFI-BOUNDARY
+  P0 closed D01-S2-I4-INVERSION
+  P2 closed D01-S2-PARAM-BUF
+  P0 closed D01-S2-PROVENANCE
+```
+
+**fact-auditor 从未报过任何 P0/P1/P2。** 这条与 §13/T3-6 的 E1/E2 争议同源，
+不重复记录。
+
+### 14.8 它说的「step2 比 step1 更危险」是否成立
+
+**成立。** 对比表（我核实后）：
+
+| 维度 | step1 | step2 |
+|---|---|---|
+| 覆盖表强制 | `coverage_errors` 强制 ≥3 行带锚点 | 同（`AUDIT_ROLE` 走同一分支） |
+| 核心审查表强制 | 无核心表 | **有 brief 要求，但 0 代码强制** |
+| 表格判定入账 | 无表格 | **18 行判定，0 条 finding** |
+| 事实审查 | 无（scope 不审事实） | **有角色，但只在自觉写 P0 时才生效** |
+| 机械门语义强度 | `scope-check` 查五字段 | `anchor-zero` 查锚点存在 |
+
+**step2 的独特危险**：它有一个专门的事实审查角色（`fact-auditor`），brief 甚至写了
+"缺表即无效"——**但这句话没有对应的代码**。这比"没有角色"更危险，因为它给人
+"事实层已被审过"的错觉。
+
+### 14.9 定级复核（记录人判断，非作者裁决）
+
+| 它的编号 | 它的定级 | 我认为 | 理由 |
+|---|---|---|---|
+| S2-A 逐条表无强制 | P0 | **P0，成立** | brief 写明"缺表即无效"但 0 代码；这是"声称有门但门不存在"，属 P0 类 |
+| S2-B 表判定不入账 | P0 | **P1，不是 P0** | 机制成立，但它是 S2-A 的**后果**：表都不强制，谈何入账。修 S2-A 时必须一起修，不必单列 P0 |
+| S2-C 覆盖行集合差 | P1 | **P1，成立** | 与 §13.5 同一条机制 |
+| S2-D 锚点不查语义 | P1 | **P1，成立** | 这是"机械门只能查形式"的固有限制；但可以在 brief/me 层补"锚点支持性"抽检 |
+| S2-E checklist 四项相同 | P1 | **P1，成立** | 与 §13.7 同根（证据复用） |
+| S2-F step2 免签 | P1 | **P1，成立** | 已在 T3-6 记录（E1/E2 争议） |
+
+**净结论**：6 条中 **1 条 P0（S2-A）**、5 条 P1。
+它把 S2-B 也标 P0 偏高——S2-B 是 S2-A 的下游后果，修 S2-A 时必然一并解决。
+
+### 14.10 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 14.2 S2-A | **新增**；是 §11（scope 去事实化）之外的独立缺口——即使 scope 不写事实，fact 的逐条表仍可缺失 |
+| 14.3 S2-B | **= T1-1（提取器只认列表格式）+ 本节新增的"表格判定"** |
+| 14.4 S2-C | **= §13.5**（同一 `COVER_RE`） |
+| 14.5 S2-D | **新增**；与 §13.2（写事实无审查）互补：S2-D 是"有锚点但不支持断言" |
+| 14.6 S2-E | **= §13.7**（同一根因：证据复用） |
+| 14.7 S2-F | **= T3-6**（E1/E2） |
+
+### 14.11 需要作者裁决
+
+1. **S2-A 是否实施机械门**？候选：
+   - A：`check_reports` 对 `fact-auditor` 要求 `## 逐条事实表` ≥N 行（N = fact 断言数，
+     可从产物估算），且每行有 5 列；
+   - B：不加强制，改为 `me-case` 案卷里显示"本报告有无逐条表"，由 me 判 BLOCK；
+   - C：维持现状（brief 约束 + 自觉）。
+2. **S2-B 是否让表格判定自动入账**？候选：
+   - A：解析逐条表，`判定=错误` 的行自动登记 P0（带锚点）；
+   - B：只统计"错误行数"并要求报告头写 `TABLE-ERRORS: <n>`，与 `## 发现` 的 P0 数交叉校验；
+   - C：不自动入账，但 `VERDICT: PASS` + 表格有 `错误` 行 → 直接判自相矛盾（fail closed）。
+3. **S2-D 锚点支持性**是否要做？机械上可做的最小版本：要求 `C 源实测` 列包含
+   锚点文件里的**真实代码片段**（≥10 字符子串），否则该行视为"无法核对"。
+4. S2-C / S2-E 见 §13 的对应裁决项。
+
+---
+
+## 15. 待裁决：step2 完备性 + step6 merged 死锁 + cascade 粒度（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话对 step2 的第三轮专题。
+> 逐条回查：**3 条成立（其中 1 条我实测复现为真实死锁）、1 条表述需修正**。
+
+### 15.1 完备性零检查（**P0，成立，我独立复现**）
+
+**它的断言**：薄 fact 只写每条主线一个对象、末尾贴 `覆盖: ML-N`，`scope-check --fact` 全绿。
+
+**我的独立复现**（`/tmp/thin/`）：scope 声明 ML-1 = 三个对象（`kinfo_t`/`kmessages`/`image[]`），
+fact F1 只写 `kinfo_t` 一条断言，末尾贴 `覆盖: ML-1`：
+
+```
+$ python3 tools/scope-check.py /tmp/thin/scope.md --root . --fact /tmp/thin/fact.md
+scope-check: reranks=1 failures=0
+rc=0
+```
+
+**删掉 `覆盖: ML-1` 立刻 FAIL**（`fact 未覆盖主线条目`）。
+
+结论：**`覆盖: ML-N` 只是一个标签，不证明"该主线的对象/断言都被覆盖"。**
+D01 的 F1 有 9 条断言覆盖 ML-1；薄 fact 一条也算覆盖。**没有任何判据要求
+"ML-1 声明的三个对象都出现在 F1 里"。**
+
+这是 §14 S2-C 的加强版：S2-C 说的是"不核内容"，15.1 说的是**"连对象集合都不核"**。
+两者可以合并成一条修法：
+
+> `scope-check --fact` 从「覆盖行集合差」改为「该 ML 声明的**全部反引号对象名**必须
+> 出现在对应 `覆盖: ML-N` 段落内」。
+
+薄 fact 会立刻 FAIL。
+
+### 15.2 step6 `merged` 被 cascade 打成 `stale` → 文档永久不可完成（**P0，成立，我实测复现**）
+
+**机制**（`workflow-run.py:3620` `reopen_upstream_for_p0`）：
+它把上游 `doc_step` 置 `stale`，**跳过的状态列表是**
+`("stale","in-progress","pending","blocked","stopped")` —— **不含 `merged`**。
+
+而 `merged` 是 step5 `complete` 时写的占位行（`workflow-run.py:2734`）：
+`{"step": "6", "unit": "code", "status": "merged", ...}`。
+
+**我的实测复现**（`/tmp/s6c` 账本副本）：
+
+```
+setup:            step5=frozen, step6=merged, step7=frozen
+after step8 P0:   step5=frozen, step6=stale,  step7=stale
+author_read 是否因 step6 stale 阻断: True
+```
+
+**为什么是死锁**：
+1. step8 的 P0 → `upstream_steps(8) = {6, 7}` → 两者都置 stale（step6 从 `merged` 变 `stale`）；
+2. step6 无法恢复：`cmd_start --step 6` 直接 `return 2`（"step6 已合并入 step5"），
+   `cmd_complete --step 6` 同样拒绝；
+3. `author_read_blockers` 要求 step6 ∈ `DONE_STATUSES = ("frozen","completed-waived")`，
+   `merged` 不在其中、`stale` 更不在 → **终态门永久阻断**。
+
+**受影响的边**（`step_dep` 含 `6` 为上游）：
+`6→7`、`6→8`、`6→9`、`6→10`、`6→11`、`6→12` —— **step7–12 任一 P0 都会触发**。
+
+**关键对比**（我实测确认）：
+- `reopen_upstream_for_p0(step=13)` → 上游 `{8,10,12}`，**不含 6** → step6 保持 `merged` ✅
+- `reopen_upstream_for_p0(step=8)` → 上游 `{6,7}` → **step6 变 stale** ❌
+
+所以**不是所有 P0 都会触发，只有 step7–12 的 P0 会**。它的表述"Ch3 之后任何一步出现 P0，
+文档无法继续"略宽——step13/14 的 P0 不触发。
+
+**但严重性判断成立**：这是 P0 级缺陷。任何走到 Ch3–Ch6 的文档，只要那六步中任一步
+报出一个 P0，就永久卡死，唯一出路是手工改账本。
+
+**候选修法（未裁决）**：
+- A：`reopen_upstream_for_p0` 的跳过列表加 `merged`（最简单，但语义上"step6 从未被真正重开"）；
+- B：`merged` 改视为 `DONE_STATUSES` 的等价物（影响面大，需审所有消费点）；
+- C：cascade 时把 `6→X` 归一化为 `5→X`（与 `start` 里已有的 `5 if u == 6 else u` 同口径），
+  step6 行完全不参与 cascade。
+- **记录人倾向 C**（非作者裁决）：它与 `start` 的既有归一化一致，不改变 `merged` 的语义，
+  也不扩大 `DONE_STATUSES`。
+
+### 15.3 cascade 打错对象（**P1，成立，但与 §3 T3-2 同源**）
+
+**它的断言**：step2 的 P0 打掉 step1，但 step1 的范围没被那条 P0 否定。
+
+**实测确认**：`D01-S2-I4-INVERSION`（fact 层）触发 `upstream-reopen` 打 step1；
+`D01-S2-PROVENANCE` 同理。而这两条 P0 否定的是 fact 的断言，不是 scope 的边界。
+
+这与 §3 T3-2（cascade 是"创建时触发"、粒度太粗、无上界）是**同一个问题的第三个表现**：
+1. T3-2 说"P0 closed 后上游仍要重冻"；
+2. §15.3 说"P0 打错了对象"；
+3. §15.2 说"P0 打到不该打的 merged 行"。
+
+**它提的修法（按 location 前缀判断该打谁）**：
+- `fact.md:*` → 打 step2
+- `scope.md:*` → 打 step1
+- `outline.md:*` → 打 step3
+
+**记录人评估**：方向对，但**不能只看 location 前缀**——一条 P0 可能同时否定 scope 与 fact
+（D01 的 `I4-INVERSION` 就是两处各一条）。建议按「finding 的 location 指向哪个产物文件」
+决定打谁，而不是按"finding 出现在哪一步"。这一条需要与 T3-2 一起裁决。
+
+### 15.4 完备性 vs 正确性：哪个是 step2 的最大风险
+
+**它的判断**：正确性（`anchor-zero` 只查存在）+ 完备性（薄 fact 全绿）都是独立缺口。
+
+**记录人补充**：两者性质不同——
+- **正确性**：机械门原则上做不到（需要理解语义），只能靠 subagent + me + 作者；
+- **完备性**：**机械门可以做到**（对象名集合是可枚举的），只是现在没做。
+
+所以完备性是"本可以修但没修"，正确性是"机械门有边界"。**优先级应给完备性。**
+
+### 15.5 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 15.1 完备性 | **= §14 S2-C 的加强版**（从"不核内容"到"连对象集合都不核"） |
+| 15.2 step6 死锁 | **新增，P0**；与 §3 T3-2 同源但独立（T3-2 是"重冻"，15.2 是"无法 start"） |
+| 15.3 cascade 打错对象 | **= §3 T3-2 的第三表现** |
+| 15.4 完备性 vs 正确性 | 新增判断，无对应条目 |
+
+### 15.6 需要作者裁决
+
+1. **15.2 的修法选 A / B / C？**（记录人倾向 C：cascade 时 `6→5` 归一化）
+2. **15.1 是否实施对象名覆盖率检查？** 若实施，`scope-check --fact` 会新增一条
+   "ML-N 声明的反引号对象名必须全部出现在对应段落"。
+3. **15.3 的 cascade 精确化**是否与 T3-2 一起做？还是先做 T3-2 的"解除条件"、
+   暂不动"打谁"？
+
+---
+
+## 16. 待裁决：step2+step3 是否合并 + 跨步 finding 缺口（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。作者问「step2 和 step3 合并的优缺点」。
+> 记录人判断：**不建议合并**；但这轮分析暴露了两个更值得做的小改动（16.4/16.5）。
+> 全部数字与代码位置均本次回查。
+
+### 16.1 依赖是单向且不对称的（最关键的一条）
+
+- **step3 强依赖 fact**：r18 三份大纲报告里「fact」出现 5–6 次，且有实质引用：
+  - `输入与对账：fact F1–F4（57a116ee6eff…）、scope ML-1–ML-3（a997daf459f2…）`
+  - `fact F4 边界成立：§1.3 明说 UEFI/U-Boot 不是 minix3 C fact`
+  - `§2.2「未列字段的消费/展开归 03 篇，来源按 fact F1 的 C 锚点逐项标注」`
+- **step2 完全不依赖 step3**：fact 是「C 源说什么」，大纲是「这一章讲什么」。fact 不需要章节结构。
+
+合并的后果：**事实审查会被章节结构绑架**。fact-auditor 的 18 行断言表与三角色的章节判断
+混在同一轮，任何一方要求改动都会让整步重跑。
+
+### 16.2 体量差 9 倍，合并等于一个巨型步替代两个步
+
+```
+step2: 9 start / 12 plan / 11 result /  8 complete，  5 份报告  76 KB
+step3: 7 start / 30 plan / 58 result /  2 complete， 60 份报告 705 KB
+```
+
+step3 是**全流程派发次数最多的一步**（30 次 plan、58 次 result），因为它有 3 个角色且反复迭代。
+把 step2 塞进去，等于让 fact-auditor 跟着大纲的 30 轮一起重跑——而 fact 的 18 条断言表
+在第 2 轮之后基本不变。
+
+### 16.3 finding 的 location 类型完全不同，合并后归因会失准
+
+```
+step2: n=5   {'fact 文件': 5}
+step3: n=127 {'§节号': 121, 'C 锚点': 4, 'outline 文件': 2}
+```
+
+step2 的 finding 全部指向 fact 文件；step3 的 121/127 指向 §节号。
+合并后，`review:main` 登记的 P0 若写 `fact.md:F2` 与 `§2.1` 混在一张表里，
+cascade 就分不清该打谁——而 §15.2 已经证明 cascade 打错对象会造成死锁。
+
+### 16.4 结论：不建议合并（记录人判断）
+
+| 维度 | step1+2 合并（§11） | step2+3 合并（本节） |
+|---|---|---|
+| 是否存在重复写作 | **有**（scope 写了 fact 的内容） | **无**（fact 与 outline 说不同的事） |
+| 合并的真实收益 | 消除「同一断言写两遍、只审一遍」；cascade 边 5→3 | 少一次派发，无其它收益 |
+| 合并的主要代价 | 失效粒度变粗；边界审查被挤压 | **事实审查被章节结构绑架**；30 轮连带重跑 |
+| 记录人建议 | B（scope 去事实化）优先 | **不合并** |
+
+**关键区别**：step1+2 合并至少能解决一个真实的结构问题（重复写作）；
+step2+3 没有这个问题——它们是两件不同的事，合并没有对应的收益。
+
+### 16.5 暴露的真问题之一：跨输入不一致的注记不入账（P1，新发现）
+
+**r18 reader-b 报告第 120 行**（真实存在）：
+
+```
+- 跨输入口径（延续 r15–r17）：fact F1 写 `cbi->kmess` 指向内核 `.usermapped` 的
+  `kmessages`，而 scope ML-1 与 §1.1 写 `.unpaged_bss` 暂存、`kmain` 再复制到
+  `.usermapped`；大纲按 scope 且全篇内部一致，建议 fact 侧核对措辞
+  （若以 fact 为准，§1.1 的 staging/final 模型需定向回改）。
+```
+
+这是 **step3 的角色发现了 step2 的事实错误**。但它在 `## 非阻断注记` 里、没有 P 级，
+所以：
+
+```
+step3 里 kmess 相关 finding: 0      ← 没有入账
+```
+
+**而这条注记是对的**——本轮我已把 fact F1 改成 `.unpaged_bss` 暂存（对照 C 源确认）。
+也就是说：**一个真实的事实错误是靠主对话手动发现并修的，不是靠机制。**
+
+**当前门的表现**（我实测 `note_format_errors` 对 r18 全文）：
+
+```
+6 条错误：非阻断注记只允许 [P3]（实得 [无级别]）
+```
+
+也就是说：**新门会拒收这类注记**（fail-closed，方向正确），但有两个残余：
+1. **r18 是在新门之前登记的**，所以它的注记永远不入账，也无法追溯；
+2. **门只查格式，不查内容**——角色把"fact 错误"写成"非阻断注记"，门只报"缺 P 级"，
+   不会提示"这条其实是 P0/P1，应该进 `## 发现`"。
+
+**候选修法（未裁决）**：
+- A：注记行若含 `fact`/`scope`/`minix3/` 等跨输入关键词，强制要求 P 级（不能写无级别）；
+- B：注记缺 P 级时，不拒收整份报告，而是**降级登记为 P3 并标注 `[NOTE-UNGRADED]`**，
+  让它可见但不阻断；
+- C：维持现状（拒收），但补一条 brief 说明"跨输入不一致属于发现，不是注记"。
+
+### 16.6 暴露的真问题之二：跨步 finding 无法表达（P1，新发现）
+
+**现象**：step3 的角色发现 `fact.md:F2` 的错，但 `register_report_findings` 固定用
+当前 step 登记：
+
+```python
+def register_report_findings(db, doc_id, step, role, text, report_sha):
+    ...
+    ledger_append(db, "finding", {
+        "finding_id": fid, "doc_id": doc_id, "step": str(step), ...
+    })
+```
+
+`step` 是调用方传入的当前步，**没有任何从 location 推断目标 step 的逻辑**。
+`grep cross_step / target_step` → 0 命中。
+
+**后果**：
+- step3 发现 fact 错误 → 只能挂在 step3 → `reopen_upstream_for_p0` 打的是 step3 的上游
+  （`{1,2}`，碰巧包含 step2，所以这次是"误打误撞对了"）；
+- 若 step8 发现 fact 错误 → 挂在 step8 → 打 step8 的上游 `{6,7}`，**完全打不到 step2**；
+- 而 step5 之后事实层就"封存"了（见 §16.7），这类错误永远不会回到 fact。
+
+**候选修法（未裁决）**：
+- A：`register_report_findings` 从 location 推断目标 step
+  （`fact.md:*` → 2、`scope.md:*` → 1、`outline*.md:*` → 3/7/9/11），
+  登记到目标 step 而不是当前 step；
+- B：保留当前 step，但 finding 增加一个 `affects_step` 字段（不新增表）；
+- C：不改登记，只改 cascade——`reopen_upstream_for_p0` 按 location 决定打谁（§15.3 已提）。
+
+**记录人倾向 A**（非作者裁决）：它让"下游发现上游错误"成为一等公民，
+且 `finding.step` 的语义变成"这个错误属于哪一步"，比"在哪一步被发现"更符合账本用途。
+
+### 16.7 附带确认：step5 之后事实层封存
+
+按 `step_dep` 推算，哪些步的 P0 会打 step2：
+
+| P0 出现在 | upstream | 打 step2？ |
+|---|---|---|
+| step3 | {1,2} | ✅ |
+| step4 | {2,3} | ✅ |
+| step5 | {2,4} | ✅ |
+| step7–12 | {6} 或 {6,X} | ❌（6→5 归一化后是 step5） |
+| step13 | {8,10,12} | ❌ |
+| step14 | {13} | ❌ |
+
+**所以 step5 之后，fact 的错误再也不会回打到 step2。**
+Ch3（Rust 设计）的依据是 fact 描述的 C 语义；若 Ch3 发现 fact 写错，按当前依赖图
+只会打 step5（代码），fact 本身不动。
+
+这与 §16.6 的跨步 finding 缺口叠加：**下游能发现 fact 错，但机制上无法让 fact 重审。**
+
+### 16.8 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 16.1–16.4 合并分析 | **新增**；与 §11（step1+2 合并）对照 |
+| 16.5 注记不入账 | **= §14 S2-B（表格判定不入账）的注记版**；同属 T1-1 |
+| 16.6 跨步 finding | **新增**；与 §15.3（cascade 打错对象）互补 |
+| 16.7 事实层封存 | **新增**；解释了为什么 §15.3 的"按 location 打"必须配合本节 |
+
+### 16.9 需要作者裁决
+
+1. **step2+3 是否合并？** 记录人建议不合并（理由见 16.4）。
+2. **16.5 的注记修法选 A / B / C？**
+3. **16.6 的跨步 finding 选 A / B / C？**（记录人倾向 A：按 location 推断目标 step）
+4. **16.7 的事实层封存**是否需要改依赖图（例如加 `2→7/8/9/10/11/12` 的间接边）？
+   记录人建议**不改**——那会让 fact 被后面每一步打回，cascade 面爆炸；
+   应通过 16.6 的跨步 finding 解决，而不是加边。
+
+---
+
+## 17. 待裁决：P0 cascade 方向相反（2026-11-30，最重要的一条）
+
+> 状态：**待裁决项，未裁决**。来源：辅助对话第四轮推演 + 我的独立复现。
+> **结论：这是方向性语义错误，不是"粒度粗"。** 优先级应高于 §15.2（step6 死锁），
+> 因为它是后者的成因之一。
+
+### 17.1 实测：P0 打上游，不打自己、不打下游
+
+我在 `/tmp/dir1` 账本副本上把 step1–5 全置 `frozen`，然后模拟 step3 出现 P0：
+
+```
+before:       {1: frozen, 2: frozen, 3: frozen, 4: frozen, 5: frozen}
+after P0@3:   {1: stale,  2: stale,  3: frozen, 4: frozen, 5: frozen}
+```
+
+**P0 所在的 step3 保持 `frozen`，下游 step4/5 也保持 `frozen`；被打掉的是无辜的 step1/step2。**
+
+对照同一工具里 `start --reopen` 的行为（我实测 `affected(3)`）：
+
+```
+affected(3).affected_steps = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+after reopen@3（下游传播）: {1: frozen, 2: frozen, 3: frozen, 4: stale, 5: stale}
+```
+
+**同一个工具里，两处对"回滚方向"的理解相反：**
+- `start --reopen`：本步重开 → **下游**全 stale（`workflow-ledger.py:437-449` 的 `RECURSIVE ... downstream_step`）
+- `reopen_upstream_for_p0`：P0 出现 → **上游**全 stale（`workflow-run.py:3620` 的 `downstream_step == step` 过滤）
+
+### 17.2 三种逻辑错误（均已实测）
+
+#### 错误 1：P0 所在的步不重跑
+
+P0 说「step2 的 fact 断言错了」，step2 却保持 `frozen`。它把正确的 step1 打掉，
+不动真正有问题的自己。D01 的 `D01-S2-I4-INVERSION`（`fact.md:F2`）就是这条形态——
+登记时被打掉的是 step1，fact 自己 `frozen` 走到终点。
+
+#### 错误 2：上游 stale 不传播到下游（但 `start` 会阻断，实测两种表现）
+
+**状态层面**：step1 变 `stale` 后，step3 仍 `frozen`。step3 的大纲基于 step1 的 scope +
+step2 的 fact，现在上游两个都坏了，step3 却还是完成态。
+
+**但 `start` 会阻断**（我实测两次）：
+
+```
+场景 A：P0@2 → {1:stale, 2:frozen, 3:frozen}
+  start --step 3 --reopen → ⛔ 上游未冻结：step 1 → rc=2
+
+场景 B：P0@3 → {1:stale, 2:stale, 3:frozen, 4:frozen}
+  start --step 4 --reopen → ⛔ 上游未冻结：step 2 → rc=2
+```
+
+所以「错误 2」的准确表述是：**下游的 `doc_step.status` 仍是 `frozen`（账本显示它是完成态），
+但 `start` 会被 stale 上游挡住**。这造成两个后果：
+
+1. **账本撒谎**：`status` 说 step3 是 `frozen`，实际它已不可用；
+2. **`author_read_blockers` 只看 status**：它检查的是 `status in DONE_STATUSES`，
+   所以一个「status=frozen 但上游 stale」的步会被当成完成 → 如果不是因为
+   step1/2 自己是 `stale` 而直接失败，终态门会把整条链放行。
+
+这是比「下游没被传播」更隐蔽的形态：**状态与实际可用性脱钩。**
+
+#### 错误 3：修复链条被「上一步必须 frozen」锁死（实测）
+
+正常修复顺序应是 step1 → step2 → step3。但 `cmd_start` 的 `prev_step` 检查（`workflow-run.py:2055`）
+要求前一步 `status in DONE_STATUSES`：
+
+```
+start --step 3 --reopen  →  前置 step2 = stale  →  拒绝
+start --step 2 --reopen  →  前置 step1 = stale  →  拒绝  ← 我实测 rc=2
+start --step 1 --reopen  →  无前置  →  可以
+```
+
+**必须先改 scope（哪怕 scope 没错），才能解锁 step2，再解锁 step3。**
+而上游 stale 期间，下游的错产物一直保持 `frozen`——既不能修，也不被标记为坏。
+
+### 17.3 P0 的语义 vs 实现
+
+P0 的定义（`AGENTS.md` / 计划 §4.1）：**本步产物的事实/契约错误**。
+所以合理动作是：
+
+1. **本步 → `stale`**（自己的产物错了，必须重做）
+2. **本步全部下游 → `stale`**（建立在错产物上）
+3. **本步上游 → 不动**（除非 P0 明确指向上游文件）
+
+实际实现只做了「上游 → stale」。**方向正好相反。**
+
+### 17.4 为什么会这样（代码考古）
+
+- `reopen_upstream_for_p0` 的注释写的是「P0 说明上游不可信，让上游重验」——
+  这个假设在"步内角色发现上游错误"时成立，但它不该是默认语义；
+- 而 `start --reopen` 用的是 `affected()` 的下游递归，语义是正确的；
+- 两者从未统一。
+
+### 17.5 候选修法（未裁决）
+
+**核心原则：按 P0 的 `location` 定位归属步，然后「归属步 + 其全部下游」置 stale。**
+
+| location 形态 | 归属步 |
+|---|---|
+| `rewrite-notes/meta/scope/...md:*` | step1 |
+| `rewrite-notes/meta/fact/...md:*` | step2 |
+| `rewrite-notes/meta/outline/...-ch12.md:*` | step3 |
+| `rewrite-notes/meta/outline/...-ch34.md:*` | step7 |
+| `rewrite-notes/meta/outline/...-ch5.md` / `-ch6.md` | step9 / step11 |
+| `rewrite-notes/<doc>.md:§N.M` | 按章号映射到 4/8/10/12 |
+| `os/*.rs:*` | step5 |
+| 空/`§x` 无章号 | 当前步（fallback） |
+
+然后用 `affected(归属步)` 递归下游置 stale。
+
+**三个正交问题（辅助对话提出的 Q1–Q3，我逐条评估）：**
+
+| 问题 | 它的建议 | 我的评估 |
+|---|---|---|
+| Q1 回滚方向 | P0 归属步 + 下游 | **成立，必须改** |
+| Q2 传播范围 | 保留全部下游（宁多勿少） | **成立**，与「宁可死循环」一致；但必须配合 revalidate，否则又回到「改一个字」 |
+| Q3 触发条件 | P0 创建时打 + P0 全 closed 后「免重跑恢复」 | **方向对，但「恢复」需要严格前置**（见 §17.6） |
+
+### 17.6 「免重跑恢复」的前置（与 §3 T3-1/T3-2 合并）
+
+不能简单地说「P0 关了就让上游回 frozen」——那会让下游在未重审的情况下继续用旧产物。
+前置至少四条：
+
+1. 该步产物 sha 未变（证明没被改坏）；
+2. 该步没有自己的 open finding；
+3. 该步全部角色 + me 在**当前 sha** 上有 verified 派发（证明重读过）；
+4. 该步的下游未被标记为「因本步而 stale」且未重跑（否则下游仍引用旧结论）。
+
+第 4 条最容易漏：step3 因 step2 的 P0 被 stale，step2 修好后，step3 必须重跑——
+不能因为 step2 恢复了就让 step3 也自动恢复。
+
+### 17.7 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 17.1 方向相反 | **新增，且是 §3 T3-2、§15.2、§15.3 的共同根因** |
+| 17.2 错误 3（锁死） | **= §3 T3-1（重冻必须改产物）的成因之一** |
+| 17.5 按 location 定位 | **= §15.3 的修法**，但本节给出了完整 location→step 映射表 |
+| 17.6 免重跑恢复 | **= §3 T3-2 的「解除条件」**，本节补了第 4 条前置 |
+
+**结论：§3 的 T3-1/T3-2、§15.2、§15.3 都应该以本节为总纲重新排序**——
+先改方向（17.5），再谈解除条件（17.6），最后才是 step6 的 `merged` 特例（§15.2）。
+
+### 17.8 需要作者裁决
+
+1. **是否按 location 定位 P0 归属步**（17.5 的映射表）？这是本节的核心。
+2. **下游传播是否保留「全部下游」**？我建议保留。
+3. **「免重跑恢复」的四条前置**是否够？特别是第 4 条（下游必须自己重跑）。
+4. **与 step1/2 合并（§11）的先后**：合并会消掉 `1→2` 边，但**不能替代**修正方向。
+   记录人建议**先修方向，再考虑合并**——否则合并后方向错误仍在，只是少了一条边。
+
+---
+
+## 18. 待裁决：step3 的收敛机制（2026-11-30）
+
+> 状态：**待裁决项，未裁决**。作者判断：「step3 最大的问题就是，没有一轮把该轮的发现全修完，
+> 再进入该 step 的下一次循环。且需要 me-agent 合并它们的 findings」。
+> 逐条回查：**作者判断成立**；它补充的 7 条缺陷里 **4 条成立、1 条部分成立、2 条是它的解释而非事实**。
+
+### 18.1 作者判断的两点，均已核实
+
+#### 判断 1：没有一轮把该轮发现全修完（成立）
+
+我按轮次重算了发现数与 anchor 数：
+
+| 轮 | findings | anchors | top anchors |
+|---|---|---|---|
+| r2 | 19 | 6 | §1.0:5, §1.3:4, §1.2:3 |
+| r4 | 14 | 7 | §2.2:4, §1.0:3 |
+| r7 | 9 | **3** | §1.2:3, §2.2:3, §1.3:3 |
+| r10 | 20 | 7 | §1.3:6, §2.2:4, §2.0:3 |
+| r12 | **25** | 8 | §2.2:5, §2.1:5, §1.2:4 |
+| r13 | 16 | 7 | §1.3:4, §2.2:4 |
+| r14 | **0** | 0 | — |
+| r15 | 4 | 1 | §1.1:4 |
+| r17/r18 | 0 | 0 | — |
+| r19 | 9 | 6 | 复验轮 |
+
+**anchor 集合从 r2 到 r13 高度重叠**（§2.2 / §1.3 / §1.2 / §2.1 始终在场）。同一批位置
+被反复报，说明不是"改完后再发现新问题"，而是"每轮只改一部分、下一轮再报剩下的"。
+
+#### 判断 2：需要 me 合并 findings（成立）
+
+D01 的 110 条 P1 挂在 11 个 anchor 上，其中 `§2.2` 一条 anchor 上挂了 **19 条**
+（instructional 7 / reader-b 7 / editor 5）。同一次修改要求三个角色各确认 5–7 行。
+
+`grep merged_into / duplicate_of / reported_by tools/`：**finding 表没有任何归并字段**
+（只有 `todo-ledger.py` 有 `merged_into`，与 finding 无关）。
+
+### 18.2 一条它说对但归因需要修正的：r6–r9 的"9 条"是确认记录，不是发现
+
+**它的断言**：「r6–r9 稳定在 9 条（每角色 3 条），看似收敛；然后 r10 反弹到 20」。
+它把这解释为「3 行门槛诱导写满即停」。
+
+**我的回查**：r6–r9 的 9 条**几乎全部是 CONFIRMED 确认记录**：
+
+```
+r6: total=9 确认性质=9
+r7: total=9 确认性质=9
+r8: total=9 确认性质=9
+r9: total=9 确认性质=8
+```
+
+样本（r6 报告原文）：
+
+```
+editor-outline | §1.3 | §1.3 的 UEFI 命名已按 F4 归位，五行表不再依赖未写的 §3.1.1/§3.6（CONFIRMED）
+instructional-outline | §2.0 | CONFIRMED 代码级失败形态可核对
+reader-b | §1.3 | CONFIRMED：§1.3 五条路径命名已引设计/正文出处，C 侧边界与 fact F4 一致
+```
+
+而 `extract_findings` 把它们当 finding 提取（我实测：`N. **标题** (§x.y)：CONFIRMED：…`
+→ 提取成功，`level=''`）。**所以这 4 轮（r6–r9）的真实发现是 0，但账本登记了 36 条"确认"**
+（9×4），它们以 `open` 状态进入下一轮，又需要被复验。
+
+**归因修正**：不是"3 行门槛诱导写满即停"，而是 **CONFIRMED 行被当 finding 入账**，
+形成「确认 → 变成债务 → 再确认」的循环。它把机制说反了：门槛限制的是下限，
+而真正的问题是上限被"确认记录"占满。
+
+### 18.3 r10 反弹的真实原因（它的解释需要修正）
+
+**它说**：「r10 的 20 条反弹是新引入的审查维度（报告格式从 `1. **标题**` 变成 `### F1 §x.y`，
+提取数量从 3 变 7），不是'改坏了'」。
+
+**我的回查**：r10 的报告确实是新格式，但这不是"提取器识别率变化"——
+**提取器对两种格式都能识别**（`FINDING_NUM_RE` + `FINDING_ID_RE` 都在）。
+真正的原因是 r10 的 brief 变了（从"确认已修"变成"重新逐条审"），报告内容本身变长了。
+
+所以「r10 反弹是格式问题」这个归因不成立。更可能的解释是：
+r6–r9 的"确认轮"没有真正审查，r10 恢复了真正的审查，于是把之前 4 轮积累的问题一次暴露。
+
+### 18.4 它提的 5 条建议，逐条评估
+
+| # | 建议 | 我的评估 |
+|---|---|---|
+| 1 | `## 确认` 独立节，`[CONFIRMED]` 不入账 | **成立且最高优先**。我实测 `extract_findings` 会吃掉 CONFIRMED 行；`_report_body_chars` 已排除但 `extract_findings` 没有。这一条能砍掉 r6–r9 四轮空转 |
+| 2 | 批量收敛协议进 `process.md` | **成立**。我 grep 了 `SKILL.md` / `process.md` / `outline-review.md` / `AGENTS.md`：**"批量"零命中**。计划书 §4.6 不是现行规则 |
+| 3 | 同 anchor 归并为 cluster | **成立，但实现要注意**：不能只按 `step+location` 聚合（同一 anchor 上可能有不同根因）。建议 `step + location + 归一化标题`，并保留 `reported_by` 角色集合 |
+| 4 | reader-b 的 P1 定位二选一 | **成立**。brief 写"附加报告、不计入 6/6"，但 43 条 P1 与主角色一样阻断，两头不靠 |
+| 5 | 零新增即停 | **成立**，且与 §3 T3-1（revalidate）是同一件事 |
+
+### 18.5 它提的 7 条"缺陷"定级复核
+
+| 编号 | 它的定级 | 我的评估 |
+|---|---|---|
+| S3-A 110 条挂 11 anchor，复验 330 次 | P0 | **P0，成立**。这是我实测确认的数字（`§2.2` 19 条） |
+| S3-B 3 行门槛诱导写满即停 | P1 | **P1，但归因错**（见 18.2：真正原因是 CONFIRMED 入账，不是门槛） |
+| S3-C r10–r13 回溯无单一原因 | P1 | **成立**；"修一处、审一处"的循环没有机制约束批量修 |
+| S3-D 三角色 PASS 判据不一致（SOUND vs PASS 关系未定义） | P1 | **成立**。我核了 `check_reports:1519-1535`：`STRUCTURE-VERDICT: SOUND` + `VERDICT: FAIL` 能同时通过格式检查 |
+| S3-E reader-b 是"附加"但 finding 进账本 | P1 | **成立**（同 18.4 第 4 条） |
+| S3-F units 只抓编号不抓内容 | P2 | **成立**；`plan_units(3)` 只抓 `### N.M`，不检查 9 节是否覆盖 3 条 ML |
+| S3-G ratify 摘要串要求作者配合工具格式 | P2 | **成立**；已在 §12 记录（opencode 卡点） |
+
+### 18.6 它提的一个新机制：复验粒度从"产物 sha"改成"节 sha"
+
+**它的提议**：每轮修改都换整份产物 sha，导致之前的复验全部失效（O(轮次 × finding 数)）。
+解法是把复验绑到 finding 所在**节**的 sha，而不是整份大纲 sha。
+
+**我的评估：方向对，但需要确认可行性。** 关键问题：
+- 现有 `chapter_slice_shas()` 已能按章切片算 sha（step4/8/10/12 在用）；
+- 但"节"（`### 1.1`）级别的切片工具**不存在**；
+- 引入节级 sha 会让 `closure_recheck_errors` / `step_recheck_errors` /
+  `check_reports` 三处都要改，且必须定义"节内容不变"的判据（缩进？空行？）。
+
+**记录人判断**：这条比"归并"更根本（归并只减少条数，节级 sha 才解决"改一处全量重验"），
+但实现成本也更高。**建议先做归并（立即可得），把节级 sha 列为中期目标。**
+
+### 18.7 与已有条目的关系
+
+| 本节 | 关联 |
+|---|---|
+| 18.2 CONFIRMED 入账 | **= §14 S2-B（表格判定不入账）的反面**：一个是该入的不入，一个是不该入的入了；同属 T1-1 节边界 |
+| 18.3 r10 反弹归因 | 新增修正；与 §10（P3 无穷无尽）的"轮次失真"同源 |
+| 18.4 建议 3（cluster） | **= §1 T1-3**；本节补了"不能只按 anchor 聚合"的约束 |
+| 18.4 建议 4（reader-b） | **新增**；与 §13/§14 的角色定级问题同源 |
+| 18.4 建议 5（零新增即停） | **= §3 T3-1（revalidate）** |
+| 18.6 节级 sha | **新增**；是 T3-1 的更根本解法 |
+
+### 18.8 需要作者裁决
+
+1. **`## 确认` 不入账**是否立即实施？（一行代码改动，砍掉 4 轮空转）
+2. **批量收敛协议**是否写进 `prompt/review-rules/process.md`？（现在是计划书独有）
+3. **cluster 归并键**用 `step+location` 还是 `step+location+归一化标题`？（我建议后者）
+4. **reader-b 的 P1** 降为 P2，还是升为正式 gate 成员？
+5. **节级 sha** 是否做？若做，是否先只用于 `step_recheck_errors`，不动 `check_reports`？
+6. **零新增即停**是否与 T3-1 一起做（同一个 `revalidate` 机制）？
+
+---
+
+## 19. cascade 的实例化：step3 视角（与 §17 同一根因，2026-11-30）
+
+> 状态：**§17 的实测实例化，不重复列裁决项**。作者判断：「依旧是 cascade」。
+> 本节只做两件事：把 step3 的上下游关系与四个不合理点钉成可复核数据；
+> 所有修法**全部指向 §17.5/§17.6**，本节不再新增方案。
+
+### 19.1 step3 的静态依赖（实测 `step_dep.csv`，`doc_id='*'`）
+
+```
+up[3]   = {1, 2}          down[3] = {4}
+up[4]   = {2, 3}          up[5]   = {2, 4}
+up[7]   = {6}             up[8]   = {6, 7}
+downstream closure(3) = [4,5,6,7,8,9,10,11,12,13,14]
+```
+
+直接下游含 3 的步只有 1 个：**step4**。
+
+### 19.2 谁会回溯 step3 / step3 会回溯谁（实测）
+
+| 触发 | 实际动作 | step3 | 合理性 |
+|---|---|---|---|
+| P0@3 | 置 step1、step2 stale | **不动** | ❌ 自己的产物有错却不重跑 |
+| P0@4 | 置 step2、step3 stale | stale | ✅ 唯一正确的自动路径 |
+| P0@5 | 置 step2、step4 stale | **不动** | ❌ 传递依赖断裂（见 19.3） |
+| P0@7+ | 置 step6 stale | 不动 | ❌ 且造成 merged 死锁（§15.2） |
+| `start --reopen 3` | 置 4–14 stale | in-progress | ✅ 方向对，但被前置检查挡住 |
+| `invalidate --step 3` | 置 4–14 stale | stale | ✅ 方向对 |
+
+**结论**：step3 唯一的自动回滚来源是「step4 出现 P0」。
+- step3 自己出 P0 → 它不动；
+- step5 及之后出 P0 → 它不动；
+- 人工 reopen → 前置 step2 常被 step3 的 P0 打成 stale → 死锁。
+
+### 19.3 实测：P0@5 打不到 step3（传递依赖断裂）
+
+我在 `/tmp/dir7` 账本副本上把 step1–5、7 置 `frozen`，然后模拟 step5 出现 P0：
+
+```
+before      : {1:frozen, 2:frozen, 3:frozen, 4:frozen, 5:frozen, 7:frozen}
+after P0@5  : {1:frozen, 2:stale,  3:frozen, 4:stale,  5:frozen, 7:frozen}
+```
+
+两个观察：
+1. **step3 不动**——尽管 `3→4→5` 是传递依赖，`reopen_upstream_for_p0` 只取直接边 `up[5]={2,4}`；
+2. **step5 自己也不动**——P0 就在 step5，它却保持 `frozen`。
+
+这与 §17.1 的 P0@3 实测形态一致（自己不动、上游被打），说明这是**机制性**的，不是 step3 的特例。
+
+### 19.4 四个不合理点（与 §17 的对应）
+
+| 编号 | 现象 | 归属 |
+|---|---|---|
+| 1 | P0 不重置自己（P0@3 时 step3 仍 frozen） | §17.2 错误 1 |
+| 2 | 上游 stale 不传播到下游（step1 stale 时 step3 仍 frozen） | §17.2 错误 2 |
+| 3 | 死锁三连（修 step3 → 需 step2 → 需 step1 → 需改字） | §17.2 错误 3 + §3 T3-1 |
+| 4 | 传递依赖断裂（P0@5 打不到 step3） | §17.5 的直接后果（只取直接边） |
+
+**它把第 4 条列为"额外发现"，但按 §17.5 的修法（归属步 + `affected()` 递归下游），
+第 4 条会自动消失**——因为 `affected()` 已经是递归的（我实测 `affected(3)` 返回 4–14）。
+所以不需要单独修。
+
+### 19.5 一个需要澄清的语义问题（本节唯一新增的待裁决点）
+
+它提到：「如果 P0 同时涉及 fact（location 指向多个文件），则 step2 也 stale。
+这需要 P0 有多个 location，或者按"最大公约数"处理。」
+
+**实测**：`finding.location` 是**单值字段**（一条 finding 一个 location）。D01 的
+`D01-S3-PROVENANCE` 与 `D01-S2-PROVENANCE` 是**两条独立 finding**，分别挂在 step3 和 step2——
+所以"一个 P0 涉及多个文件"在当前模型里表达为"多条 P0"。
+
+这意味着 §17.5 的"按 location 定位归属步"对单条 finding 是无歧义的；
+**但如果作者希望"一条 P0 同时打 scope+fact"，需要显式登记两条 finding**，而不是让一条
+finding 有多个 location。这属于语义确认，不是新机制。
+
+**待裁决**：是否接受"多点错误 = 多条 finding"这一约定？
+- 接受 → §17.5 可直接实施，无需改 finding schema；
+- 不接受 → 需要给 `location` 加多值支持（会牵动 `finding_id` 的哈希键，成本高）。
+
+记录人建议**接受**：它保持 `finding_id = sha256(location|title)` 的稳定性，
+且 D01 的历史数据已经天然是"多点 = 多条"。
+
+### 19.6 与 §17 的关系
+
+**本节无独立修法。** §17.5（按 location 定位 + 下游递归）、§17.6（免重跑恢复四条前置）
+覆盖了本节的 1/2/3/4 四个不合理点。本节的价值只有两个：
+- 把 step3 的上下游与实测状态钉成可复核数据（防止后续讨论再重算一遍）；
+- 提出 19.5 的「多点错误 = 多条 finding」语义确认。
