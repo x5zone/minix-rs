@@ -9,8 +9,8 @@
     python3 -m tools.wf author   --act read|reclassify|resolve --mid M [--digest S] ...
     python3 -m tools.wf --self-test
 
-账本默认写在 rewrite-notes/meta/wf/ledger-20261201/events.jsonl（只追加、随修复提交入库；
-试点账本已归档到 ledger-pilot-20261201/）；
+账本默认写在 rewrite-notes/meta/wf/ledger-exp-20261201/events.jsonl（只追加、随修复提交入库；
+试点账本 ledger-pilot-20261201/ 与预交接 r01 ledger-r01-prehandover-20261201/ 已归档）；
 运行目录默认 tmp/workflow-wf/runs/（会话产物，不入库）。
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 from . import engine as E
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LEDGER = ROOT / "rewrite-notes" / "meta" / "wf" / "ledger-20261201"
+DEFAULT_LEDGER = ROOT / "rewrite-notes" / "meta" / "wf" / "ledger-exp-20261201"
 DEFAULT_RUNS = ROOT / "tmp" / "workflow-wf" / "runs"
 
 

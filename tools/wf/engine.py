@@ -266,8 +266,9 @@ class Engine:
                         and e["at"] >= last_round["at"]]
                 if not auth:
                     errs.append(f"{cause} 需要上一轮之后的 decide/author 事件作为依据")
-            if cause == "重派" and not state["missing_dispatches"] and not open_now:
-                errs.append("重派需要至少一个缺派发角色或未决 finding")
+            if (cause == "重派" and not state["missing_dispatches"] and not open_now
+                    and not any(state["uncovered"].values())):
+                errs.append("重派需要至少一个缺派发角色、未决 finding 或未覆盖位置")
         if errs:
             raise EngineError("；".join(errs))
         n_round = 1 + sum(1 for e in self.events()
@@ -404,6 +405,8 @@ class Engine:
             "另开「此前 finding 处置」之类的小节会被整份拒收。",
             "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
+            "- 位置覆盖只认 OK / RESOLVED。P2/P3 是 backlog：可以对同一位置给 OK、同时在 Findings 里"
+            "记 P2/P3；只有 P0/P1 或你认为该位置不能通过时才写 OPEN。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段；RETRACTED 行必须写「依据: …」"
             "（证明你原来的主张不成立的那条证据）。",
             "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
@@ -800,7 +803,8 @@ class Engine:
             plan_path = self.root / last.get("plan_path", "")
             plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.is_file() else {}
             dispatched = {e.get("role") for e in self.events()
-                          if e["kind"] == "dispatch" and e.get("round_id") == last["round_id"]}
+                          if e["kind"] == "dispatch" and e.get("round_id") == last["round_id"]
+                          and not e.get("void")}
             missing = [r.name for r in unit.roles if r.name not in dispatched]
             if missing:
                 return {"doc": doc, "unit": key, "action": "dispatch",
@@ -827,8 +831,8 @@ class Engine:
                         "why": "机械门没有在当前位置/内容上通过"}
             if any(state["uncovered"].values()):
                 return {"doc": doc, "unit": key, "action": "plan",
-                        "cause": "依据集变化",
-                        "why": "有位置没有有效 verdict"}
+                        "cause": "重派",
+                        "why": "有位置没有有效 verdict；重派未覆盖位置（不要求提交）"}
             return {"doc": doc, "unit": key, "action": "stalled",
                     "why": "没有未决阻断、没有缺覆盖、门也过了，但 verify 仍未收敛（看 upstream/clean）"}
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
