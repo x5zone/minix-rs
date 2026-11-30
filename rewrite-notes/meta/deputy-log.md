@@ -1271,3 +1271,47 @@
 - `grep -n "CE-06" -A 20 prompt/review-rules/code-excellence.md` 与 `grep -n "单实现\|SUBTRACTION" prompt/briefs/design-subtraction.md` → CE-06 与 design-subtraction 同含内联判据与表棘轮；`tools/code-excellence-check.py:146` 的 CE-06 = `REPORT`。
 - `python3 -I` 尝试 importlib 加载 `tools/workflow-run.py` → `ModuleNotFoundError: No module named 'duckdb'`，故角色表结论取自源码直读，未执行函数。
 
+
+
+---
+
+## CASE WF-ADR-A — 决策：信任模型与路线（11 条，2026-12-01，代裁 provisional）
+
+- 裁决者：me-agent（冷启动，只读；按章程）
+- 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
+- 案卷：`tmp/workflow-wf/adjudication/case-A-trust-and-route.md`；报告：`tmp/workflow-wf/adjudication/me-A.md`（sha256 `2b37213d09386f8d…`，219 行）
+- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+
+| 条目 | 裁决 | 一句话 |
+|---|---|---|
+| A1 | 采纳并修改 | 取消 per-unit ratify，状态派生；`converged`（审过了）与 `accepted`（作者终审读过）分开，下一篇看 `final_eligible`，出版看 `accepted`。 |
+| A2 | 采纳并修改 | 先完成四案裁决，再走路线 B（新建小核心），先做一个可运行纵切；不选路线 A。 |
+| A3 | 采纳并修改 | me 退出每步预审与复验，只在修复决策做可选冲突标注；不授予取舍权。 |
+| A4 | 采纳 | 修复者不能确认自己修的 finding；撤回只由提出者；级别只升不降；`report:` P0/P1 由原角色复验。 |
+| A5 | 采纳 | 不设 adopt；D01 step3 与其余单元一样从现有内容起审。 |
+| A6 | 采纳并修改 | 正式篇只允许 `## N.` + 一处前言 + `## 术语索引`；附录要么禁止，要么位置全覆盖并取消评分豁免。 |
+| A7 | 采纳并修改 | 三条验收要点成立；补负例测试；明写第 (7) 条不覆盖作者引用 agent 文本的路径。 |
+| A8 | 采纳并修改 | 分类成立；D-7 已在工作区修好但未提交；D-0 的替代必须是阅读回执而非自报覆盖。 |
+| A9 | 采纳并修改 | I1 直接做；I2 只在路线 A 的旧工具上做，路线 B 放进新核心。 |
+| A10 | 采纳并修改 | 路线 B：`legacy-frozen`/`merged` 不入派生，28 行留作历史；52 条不继承为 verdict。 |
+| A11 | 采纳 | 一条 finding 一个位置，多点错误登记多条；不改 schema。 |
+
+### 对实现的约束（逐条摘录）
+
+- A1：任何作者事件都不能直接产生 `converged`；存储状态不得表示「作者已验收」；`accepted` 只由作者产生且绑定最终内容 blob。
+- A2：第一个纵切只覆盖一个单元类型、切换前生产账本只读；验收数字（每轮有果、FIX 有提交、RESOLVED 来自提出者、悬置=0）达标前不删 `workflow-run.py`、不改写生产账本。
+- A3：me 的输出不得直接改变 finding 的 severity/status 或步骤状态；冲突标注只生成「待作者取舍」的可见条目，不计入 `converged`。
+- A4：任何 verdict/closure 的 verifier 必须绑定真实派发，且不得与修复者是同一 session；同一位置的 finding 级别只升不降，降级只走作者。
+- A5：`adopt` 不得存在；`completed-waived` 不迁移为 `accepted`，除非作者逐条亲签。
+- A6：正式篇章节门按 `^##\s+\d+\.`；唯一白名单是文末一次的 `## 术语索引`（只链接已审位置、不含新断言）。
+- A7/A8：两条 harness 路径先按 `parent_id` 排除子代理；作者证据的每条判定写负例测试；`receipt=weak` 不计入覆盖、不得写成「已关闭」。
+- A9：规则指纹覆盖 `tools/`、`prompt/`、`.agents/skills/` 与 agent 定义；指纹不一致只作废该轮通过，不删 finding。
+- A10：`legacy-frozen`/`merged` 不得当作 `converged`；旧 finding 的 `closed` 状态不得直接转成 verdict。
+- A11：`finding.location` 保持单值；一条 finding 写多个位置时拆条或拒绝，不得静默取第一个。
+
+### 关键证据（报告原文摘要）
+
+- `git show 53ab6ab30:rewrite-notes/meta/db/review_event.csv` 解析：70 条 `unit-ratify` 全部 `delegated-by-me-agent`，`ratified-by-author` 0 条；`step-skip-gates` 28 条。
+- `_session_message_ok` 对子代理提示返回 `True`（zcode 路径今天放行子代理提示）——作者证据链的「会话里出现过摘要串」可被非作者消息满足。
+- D01 step5–14 的 73 份报告 `report_finding_errors` 拒收 73、接受 0（与 B 卷独立重跑一致）。
+- step4 的 52 条 P1 全部 `verified_by=me` 且同一 `me-04.md`（单一 me 产物代验）。

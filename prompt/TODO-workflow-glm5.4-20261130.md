@@ -1270,7 +1270,7 @@ D13（§16.9-4、§17.8-2）、D14（§20.11-1）、D15（§18.8-4、§22.9-5 / 
 | WF-ADR-B 闭环语义与参数 | 12 | 已完成，无 ESCALATE：B1 按位置继承为默认、C 只在实测回归逃逸的单元类启用；B3 P2 逐条处置、接受须落亲签 defer；B7 全部评审角色与主对话同档；B8 不设轮次上限；B9 step2+3 不合并、step1+2 取 scope 去事实化并配机械禁止词 | `deputy-log.md` CASE WF-ADR-B |
 | WF-ADR-C1 内容标准与机械门 | 8 | 已完成，无 ESCALATE：HARD 改为 H1–H3 封闭清单；三架构维持 MUST 并补必答行；§7.5 取消「不保证穷举」；围栏按命令拆条、子集真跑；禁止手写行号；六条门全立并配坏样本 | `deputy-log.md` CASE WF-ADR-C1 |
 | WF-ADR-C2 角色表、范围与读取纪律 | 9 | 已完成，无 ESCALATE：step7/8 加 `design-critic`；step13 加 `content-checker`；reader-b 留大纲门；scope 去事实化；禁读集；T1-0 旗舰样本推翻成立、50/70 计数重算前不得引用 | `deputy-log.md` CASE WF-ADR-C2 |
-| WF-ADR-A 信任模型与路线 | 11 | 进行中（上一轮因供应商额度中断，已重派） | — |
+| WF-ADR-A 信任模型与路线 | 11 | 已完成，无 ESCALATE：取消 per-unit ratify、状态派生（A1）；路线 B + 先做纵切（A2）；me 退出每步（A3）；不设 adopt（A5）；附录位置全覆盖或禁止（A6）；legacy-frozen/merged 不入派生（A10） | `deputy-log.md` CASE WF-ADR-A |
 
 三条裁决已直接落进实现：B9 的 `scope-no-facts` 门、B1 的 `strict_revalidate` 开关、B3 的
 P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追认后转 `DECISIONS.md`。
@@ -1296,17 +1296,23 @@ P2 逐条处置与 `author defer`。裁决全部标 `provisional`，待作者追
   r01 只能作为一次**作废轮**演示；scope-auditor 的派遣仍在进行，回来后按 void 登记。
 - 在真实 D01 scope 上跑门：旧 `scope-check` **PASS**，新 `scope-no-facts` **FAIL**
   （L7/L9/L11/L13/L35 六处生产者/所有权/时序断言）——两代门的判别力差异当场可见。
-- 结论：在工具冻结之前不开新的试点轮；冻结后从 scope 重新开轮。
+- 规则改动已提交为 `caa39009f`（三份大纲 brief 的 H1–H3、三架构行门、scope 对象名覆盖，自测 70 项）；
+  随后开出 **r02-12db11dd**（cause=重派，head `caa39009f`，规则指纹 `f29dba59666e4106`），
+  scope-auditor 已按冻结后的提示真派发；这是第一个按最终规则跑的轮次。
 
 ### 14.4 尚未完成（按依赖顺序）
 
-1. 等 WF-ADR-A 裁决（D1/D2/D3/D4/D10/D12 等），据此定路线与作者签字的终态。
-2. 按 C1 改三份 brief（H1–H3、三架构必答行、§7.5 的「不保证穷举」删除、行号禁令）——
-   这是规则改动，必须在试点轮之前提交；改完 `rules_fingerprint` 变化，旧轮作废是正确的。
+1. ~~等 WF-ADR-A 裁决~~ 已完成（路线 B、状态派生、无设 adopt 等），四卷 40 项全部有裁决、无 ESCALATE。
+2. C1 的试点相关部分已改并提交：三份大纲 brief 的 H1–H3 封闭清单、三架构行门、scope 对象名覆盖。
+   其余（C1.4 §7.5 穷举、C1.5 围栏拆条与真跑、C1.6 行号禁令、C1.7 接缝坐标存在性、C1.8(d–f)）
+   涉及 step13/14/Ch5/正文单元，按 A2 在纵切跑通后铺开时实现。
 3. 冻结 `tools/wf`，从 scope 起真跑三轮（scope → fact → 大纲），做修复决策、修复提交、
    原角色复审，直到收敛或 10 轮。
 4. 按 A/C2 把 `design-critic`、`content-checker` 与正文/Ch7 单元写进表（试点通过后铺开）。
 5. code-review 与最终逐条解答（§15）在试点有结果后写。
+
+> 依据 A2：纵切先在 scope 单元跑通一个完整闭环，再在同一切片里推进 fact 与大纲；
+> 生产账本（`review_event.csv`/`doc_step.csv`）在切换前保持只读，新账本写在 `meta/wf/ledger`。
 
 
 ---
