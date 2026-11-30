@@ -1612,3 +1612,19 @@ opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试�
   真实 opencode 评审会话在当前文件上的完整回执。
 - 旧工具 guard 需要 CI/旧文档回归确认（本地 duckdb 缺失，未跑旧 self-test）。
 - D01 正文仍有会话前未提交修改，body 单元会拒绝开轮；实验前必须处理。
+
+### 18.4 实验场重置（2026-12-01，作者指令后）
+
+- **duckdb**：本地 `python3 -c "import duckdb"` = 2.0.1；旧 `tools/workflow-run.py --self-test`
+  在 HEAD 上通过（`SELF-TEST OK workflow-run`，20 gates）。Iceman 环境缺 duckdb，不是本机。
+- **P2/P3 收紧**（作者指示）：位置覆盖只认 OK/RESOLVED；P2/P3 OPEN 不再算覆盖。同一位置可以
+  「OK + P2」——P2 进 backlog、不阻断 converged，但阻断 author-read；P3 只列清单。这样堵住
+  P2-only 洗白，又不会因 P2 无法收敛。自测 91 项。
+- **账本**：试点账本归档为 `rewrite-notes/meta/wf/ledger-pilot-20261201`（含 r09 0-position
+  历史轮与全部 gate 事件）；实验场用空账本 `rewrite-notes/meta/wf/ledger-20261201`，CLI 默认
+  已切换。
+- **工作区**：会话前预存的未提交修改（prompt 规则/briefs、meta/db、D01 正文、部分旧工具）
+  已 `git stash`（`stash@{0}`），工作区干净；旧工具的自测修复已从 stash 取出并提交，保证
+  legacy self-test 仍可跑。D01–D10 正文回到 HEAD，body 单元不再因 dirty 拒绝开轮。
+- **清洁首轮**：`plan --doc 01-stage-kernel/01-boot-shim-bootstrap --unit scope --cause 首次`
+  在空账本上开出 `r01-c0a17a7d`；scope 门 PASS；scope-auditor 已按提示文件逐字派发。
