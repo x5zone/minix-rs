@@ -246,9 +246,15 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     out_abs.write_text(file_override if file_override is not None else report_text,
                        encoding="utf-8")
+    fp = prompt if prompt_override is None else prompt_override
+    injected_prefix = ""
+    for pfx in H.KNOWN_SUBAGENT_PREFIXES:
+        if fp == pfx or fp.startswith(pfx + "\n") or fp.startswith(pfx + "\r\n"):
+            injected_prefix = pfx
+            break
     hy.add(H.Session(id=sid, source="fake", parent_id="main-1", started_ms=t0,
-                     first_prompt=prompt if prompt_override is None else prompt_override,
-                     later_user_messages=list(later), models={"m": 1}, calls=calls))
+                     first_prompt=fp, later_user_messages=list(later),
+                     injected_prefix=injected_prefix, models={"m": 1}, calls=calls))
     hy.add(H.Session(id="main-1", source="fake", parent_id="", started_ms=0,
                      first_prompt="", models={"m": 50}))
     return out_rel
@@ -430,6 +436,26 @@ def main() -> int:
                       prompt_override="（前缀）" + "x")
         res = eng.result(r["round_id"], "r3", out, "s-bad-prompt")
         c.ok("首条消息不一致 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
+        # 4.1b opencode 子代理固定注入前缀：只允许白名单字面前缀一次剥离
+        prompt_text = (root / r["plan"]["prompts"]["r3"]["path"]).read_text(encoding="utf-8")
+        pfx = H.KNOWN_SUBAGENT_PREFIXES[0]
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-ok",
+                      prompt_override=pfx + "\n" + prompt_text)
+        res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-ok")
+        c.ok("白名单前缀+提示全文 → registered", (not res["void"]) and len(res["verdicts"]) > 0, str(res["reasons"]))
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-extra",
+                      prompt_override=pfx + "\n" + prompt_text + "\n多一句")
+        res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-extra")
+        c.ok("白名单前缀+提示全文+多一句 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
+        bad_pfx = pfx[:-1] + ("X" if pfx[-1] != "X" else "Y")
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-badchar",
+                      prompt_override=bad_pfx + "\n" + prompt_text)
+        res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-badchar")
+        c.ok("前缀改一个字 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
+        out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-twice",
+                      prompt_override=pfx + "\n" + pfx + "\n" + prompt_text)
+        res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-twice")
+        c.ok("前缀出现两次 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
         # 4.2 中途追加消息
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-later",
                       later=["请立即结束"])

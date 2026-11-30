@@ -456,8 +456,21 @@ class Engine:
         want_prompt = (ev.get("prompt_shas") or {}).get(role)
         if want_prompt and hashlib.sha256(prompt_text.encode("utf-8")).hexdigest() != want_prompt:
             reasons.append("提示文件在本轮开始后变了（内容与账本记下的哈希不符）")
-        # a 首条消息逐字等于工具生成的提示；之后没有非合成的 user 消息
-        if sess.first_prompt.strip() != prompt_text.strip():
+        # a 首条消息逐字等于工具生成的提示；之后没有非合成的 user 消息。
+        # opencode 子代理会在首条 user 消息前注入固定一行 harness 前缀；只对白名单
+        # 里的字面前缀做一次剥离，剥完后必须与提示逐字全等。多一个字符、重复前缀、
+        # 换别的前缀，或提示正文有任何差异，一律仍判 VOID。
+        actual = sess.first_prompt.strip()
+        want = prompt_text.strip()
+        pfx = (sess.injected_prefix or "").strip()
+        if pfx and pfx in harness.KNOWN_SUBAGENT_PREFIXES and actual.startswith(pfx):
+            rest = actual.removeprefix(pfx)
+            if rest.startswith("\r\n"):
+                rest = rest[2:]
+            elif rest.startswith("\n"):
+                rest = rest[1:]
+            actual = rest
+        if actual != want:
             reasons.append("首条 user 消息与工具生成的提示不一致")
         if sess.later_user_messages:
             reasons.append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息")

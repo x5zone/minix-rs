@@ -35,6 +35,10 @@ ZCODE_DB = Path(os.environ.get("WF_ZCODE_DB", str(Path.home() / ".zcode/cli/db/d
 OPENCODE_DB = Path(os.environ.get(
     "WF_OPENCODE_DB", str(Path.home() / ".local/share/opencode/opencode.db")))
 
+# opencode 把子代理会话的任务提示包装成首条 user 消息时，会在前面注入这一行固定前缀。
+# 这是 harness 自身行为，不是主对话注入；只对白名单里的字面前缀做一次剥离。
+KNOWN_SUBAGENT_PREFIXES = ("You are a subagent spawned by another session.",)
+
 
 class HarnessError(RuntimeError):
     """会话库不可读。调用方必须按「回执不可核验」处理，不得当作通过。"""
@@ -69,6 +73,7 @@ class Session:
     started_ms: int
     first_prompt: str
     later_user_messages: list[str] = field(default_factory=list)
+    injected_prefix: str = ""      # 已识别的 harness 注入前缀（白名单字面量）
     models: dict[str, int] = field(default_factory=dict)   # model_id → 请求数
     tokens_in: int = 0
     tokens_out: int = 0
@@ -252,6 +257,12 @@ def _load_opencode(session_id: str) -> Session | None:
             (sid,)).fetchall()
         prompts = [_loads(d).get("text", "") for t, d, _ in msgs if t == "user"]
         prompts = [p for p in prompts if p]
+        injected_prefix = ""
+        if prompts:
+            for pfx in KNOWN_SUBAGENT_PREFIXES:
+                if prompts[0] == pfx or prompts[0].startswith(pfx + "\n") or prompts[0].startswith(pfx + "\r\n"):
+                    injected_prefix = pfx
+                    break
         calls: list[ToolCall] = []
         for (pdata,) in con.execute(
                 "SELECT data FROM session_part WHERE session_id = ? "
@@ -277,6 +288,7 @@ def _load_opencode(session_id: str) -> Session | None:
                     started_ms=int(created or 0),
                     first_prompt=prompts[0] if prompts else "",
                     later_user_messages=prompts[1:], calls=calls,
+                    injected_prefix=injected_prefix,
                     tokens_in=int(tin or 0), tokens_out=int(tout or 0))
         m = _loads(model)
         name = m.get("id") if m else (model if isinstance(model, str) else "")
@@ -325,10 +337,17 @@ def _load_opencode_legacy(con: sqlite3.Connection, session_id: str) -> Session |
                 offset=inp.get("offset"), limit=inp.get("limit"),
                 command=inp.get("command"), content=inp.get("content"),
                 output=st.get("output") if isinstance(st.get("output"), str) else ""))
+    injected_prefix = ""
+    if prompts:
+        for pfx in KNOWN_SUBAGENT_PREFIXES:
+            if prompts[0] == pfx or prompts[0].startswith(pfx + "\n") or prompts[0].startswith(pfx + "\r\n"):
+                injected_prefix = pfx
+                break
     return Session(id=session_id, source="opencode-legacy", parent_id=parent or "",
                    started_ms=int(created or 0),
                    first_prompt=prompts[0] if prompts else "",
-                   later_user_messages=prompts[1:], calls=calls)
+                   later_user_messages=prompts[1:], calls=calls,
+                   injected_prefix=injected_prefix)
 
 
 # ---------------------------------------------------------------------------
