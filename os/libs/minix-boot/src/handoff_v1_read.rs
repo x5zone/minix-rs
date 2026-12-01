@@ -833,9 +833,8 @@ mod tests {
 
     #[test]
     fn round_trips_the_raw_firmware_type_and_accepts_any_value() {
-        // The trailing word used to be a must-be-zero reserved slot; it now
-        // carries the firmware's own Type, so every value is legal and must
-        // survive the round trip.
+        // The trailing word carries the firmware's own Type, so every value is
+        // legal and must survive the round trip.
         let mut arena = build_arena();
         let wire_off = crate::handoff_v1::WIRE_SOURCES_OFFSET + 68;
         put_u32(&mut arena, wire_off, 0xDEAD_BEEF);

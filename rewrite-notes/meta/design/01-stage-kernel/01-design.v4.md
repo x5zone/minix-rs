@@ -36,13 +36,13 @@
 | P-7 | 直核面共享 `run_self_boot` `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 流程单源，两壳只留常量、各自的 bump 分配器与平台输出 | `bootface_common.rs:fn run_self_boot` |
 | P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 腿的差异在取件来源，不在载荷形状；文件腿共用 `FileLoader`，直核腿共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
 
-落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号；行号由工具派生；也不保留 old/former/retired/gone/replaced/used-to 之类的过程叙事与失败史。
+落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号；行号由工具派生；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted 之类的过程叙事与失败史。
 
 ## Ch4. 接缝声明
 
-- 01 管：取到字节、记账、构造载荷、发送；直核发送面在交接前跑 `validate_requiring_sources`，跨镜像 UEFI 发送面只做分类/序列化与 `ExitBootServices` 前的交付；U-Boot shim 腿没有 EBS，按 U-Boot 交接序列交付；严格校验由接收侧在解码时执行；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables`。
+- 01 管：取到字节、记账、构造载荷、发送；直核发送面在交接前跑 `validate_requiring_sources`，跨镜像 UEFI 发送面只做分类/序列化与 `ExitBootServices` 前的交付；U-Boot shim 腿没有 EBS，按 U-Boot 交接序列交付，并在投影前跑 `audit_source_coverage`；严格校验由接收侧在解码时执行；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。
 - `head.S`：`load_stack_start → pre_init` 属 01；`k_initial_stktop → kmain` 属 02。
-- 两侧的落点代码遵守同一注释纪律：英文、无台账编号/修复史、不写死 C 源行号；也不保留 old/former/retired/gone/replaced/used-to 之类的过程叙事与失败史。
+- 两侧的落点代码遵守 Ch3 的落点注释纪律（含行号由工具派生）。

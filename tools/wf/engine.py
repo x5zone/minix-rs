@@ -258,6 +258,13 @@ class Engine:
                 continue
             cov = state["coverage"].get(role.name, {})
             need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
+            # 角色自己的未决 finding 必须留在本轮必判位置里：否则上游依赖变化
+            # 让旧 RESOLVED 过期时，角色拿到的是「轮外，写 OPEN」，永远结不掉。
+            for f in state["open_findings"]:
+                if (f["by"] == role.name and f["state"] == "open"
+                        and f["location"] in own_locs
+                        and f["location"] not in need[role.name]):
+                    need[role.name].append(f["location"])
         if cause == "首次":
             if any(e["kind"] == "round" and e.get("doc") == doc and e.get("unit") == key
                    for e in self.events()):

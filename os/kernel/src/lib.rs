@@ -298,8 +298,7 @@ pub fn arch_boot(
 /// slot holding this very function and the MMIO window), so the next
 /// instruction fetch would fault. Because this image links in the TTBR1 high
 /// half, `jump_to_kmain`'s `{kmain}` resolves to the real high virtual address
-/// and execution proceeds immune to the first `switch_address_space` — the
-/// original root cause, fixed at its source.
+/// and execution proceeds immune to the first `switch_address_space`.
 /// The additive-resume sequence shared by all cross-image entry points:
 /// validate → DM plan → record root → store → register →
 /// establish DM → jump. Extracted for the same reason `arch_boot_finish`

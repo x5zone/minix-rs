@@ -10,9 +10,9 @@
 //! A source-order pin is the honest instrument for this invariant on the host:
 //! the entries themselves cannot be executed in the host test binary (they
 //! switch page tables / are `-> !`). A runtime assertion inside
-//! `arch_boot_impl` was tried and reverted: the QEMU bootstrap test kernels
-//! call `arch_boot_impl` directly to exercise individual boot stages, so the
-//! check cannot tell a production entry from a staged test and would fire on
+//! `arch_boot_impl` cannot be used: the QEMU bootstrap test kernels call
+//! `arch_boot_impl` directly to exercise individual boot stages, so the check
+//! cannot tell a production entry from a staged test and would fire on
 //! legitimate boots.
 
 const SRC: &str = include_str!("../src/lib.rs");
@@ -34,10 +34,9 @@ fn kernel_entries_store_before_any_page_allocation() {
     // The three direct `arch_boot` entries now delegate to one generic
     // `arch_boot_finish` helper; pin the ordering in the helper, then check
     // that every entry actually calls it.
-    // D01-R1 D2-07 merged the three additive-resume bodies into the generic
-    // `resume_additive` (same pattern as `arch_boot_finish`); the store-
-    // before-alloc ordering is now pinned there once, and each entry must
-    // still route through its helper.
+    // The three additive-resume bodies share the generic `resume_additive`
+    // (same pattern as `arch_boot_finish`); the store-before-alloc ordering is
+    // pinned there once, and each entry must still route through its helper.
     let entries: &[(&str, &str)] = &[
         ("fn arch_boot_finish", "arch_boot_impl"),
         ("fn resume_additive", "establish_boot_dm"),

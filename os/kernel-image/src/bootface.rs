@@ -108,8 +108,8 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 /// changes the real span, and the high half must map the whole image or
 /// `kern_stack_top` lands mid-.bss. This literal is the single source of truth; `check-layout.sh` L9 reconciles the measured ELF
 /// span against it (heap width change → span change → L9 goes red on the spot);
-/// no separate symbol section in `.ld` (tried before: one extra PT_LOAD pushed
-/// the span off a 2MiB multiple, breaking L5/L7 instead).
+/// no separate symbol section in `.ld` (an extra PT_LOAD would push the span
+/// off a 2MiB multiple and break L5/L7).
 const KERN_SIZE: u64 = 0x40_0000;
 
 /// `place_modules` copies directly from the source and gates with

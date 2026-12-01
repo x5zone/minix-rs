@@ -273,8 +273,8 @@ core::arch::global_asm!(
         li ra, 0
         li fp, 0
         # Handoff: OpenSBI passes a0 = boot hartid, a1 = DTB physical
-        # pointer; the a2 BootFileTable fallback channel has no producer and
-        # is gone. The U-Boot shim is another binary and receives
+        # pointer; the a2 BootFileTable fallback channel has no producer.
+        # The U-Boot shim is another binary and receives
         # (extra_argc, extra_argv) in a0/a1. This boot face reads DTB
         # /chosen/opensbi,boot-file-table. `call` is PC-relative and leaves
         # a0-a2 intact, so the first two arguments land in the Rust entry.
@@ -542,7 +542,7 @@ fn panic(info: &PanicInfo) -> ! {
 /// VMA+memsz − first segment VMA) and reconciles it against the `KERN_SIZE`
 /// literal in `bootface.rs` (wider heap → wider span → L9 fails immediately);
 /// do not open a symbol section in `.ld` (one more PT_LOAD pushes the span off
-/// a 2 MiB multiple and breaks L5/L7 — tried and reverted).
+/// a 2 MiB multiple and breaks L5/L7).
 const IMAGE_HEAP_LEN: usize = 1024 * 1024;
 
 /// The image heap body. `IMAGE_HEAP` must be `static mut`: an immutable

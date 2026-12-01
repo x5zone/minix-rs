@@ -178,9 +178,8 @@ core::arch::global_asm!(
 /// (0x80060000-0x8dea9fff for 256 MiB QEMU virt; the gate uses 512 MiB so
 /// the band is even wider). These are the single source for both the
 /// boot.scr generation and the shim's file reads — no MNXBOOT1 table file
-/// is needed for the first gate (a fatload-coherency issue with the
-/// table's `phys_addr` field made the table path unreliable; the shim now
-/// builds its own table in .bss with correct values, see below).
+/// is needed for the first gate (the shim builds its own table in `.bss` with
+/// correct values, see below).
 pub mod uboot_layout {
     /// kernel-uboot ELF file staging (fatload target).
     pub const KERNEL_FILE_STAGE: u64 = 0x8600_0000;
