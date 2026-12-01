@@ -349,14 +349,35 @@ def main() -> int:
                                 [])
         out_bad = _script(hy, root, eng, r_bad["round_id"], "r2", bad_text, "s-fact-badquote")
         res_bad = eng.result(r_bad["round_id"], "r2", out_bad, "s-fact-badquote")
-        c.ok("RESOLVED 引文不在修复新增行 → 不作数",
-             any("引文不在修复提交" in x for x in res_bad["reasons"]), str(res_bad["reasons"]))
+        c.ok("RESOLVED 引文不在位置当前文本/位置没变 → 不作数",
+             any("RESOLVED 引文不在" in x for x in res_bad["reasons"]), str(res_bad["reasons"]))
         g = eng.gates(DOC, "fact")
         v = eng.verify(DOC, "fact")
         c.ok("fact 修复后收敛", v["converged"], json.dumps(
             {"uncovered": v["uncovered"], "open": v["open_blocking"],
              "gates": v["gates_missing"], "up": v["upstream"], "clean": v["clean"]},
             ensure_ascii=False))
+
+        # ---------- 2.5 §19 引文判据：位置文本 + 位置变过 + 唯一 ----------
+        # 正例：改半句（位置变、引文在当前位置且唯一）→ RESOLVED 成立
+        (root / FACT).write_text(FACT_FIXED.replace("带一个长度字段", "带一个 4 字节长度字段"),
+                                 encoding="utf-8")
+        _commit(root, "edit F2 half-sentence")
+        r = eng.plan(DOC, "fact", "依据集变化")
+        n = r["event"]["nonce"]
+        txt = _report_text(n, [f'- fact#F2 RESOLVED — {fid_f2} — "带一个 4 字节长度字段" — 依据: scope#ML-2'], [])
+        out = _script(hy, root, eng, r["round_id"], "r2", txt, "s-quote-half")
+        res = eng.result(r["round_id"], "r2", out, "s-quote-half")
+        c.ok("改半句后引用该半句 → RESOLVED 成立", not res["void"], str(res["reasons"]))
+        # 负例：位置没变 → plan 直接拒绝开轮（无对象），不产生空转轮
+        try:
+            eng.plan(DOC, "fact", "依据集变化")
+            c.ok("位置没变 → 不开新轮（无对象）", True)
+        except E.EngineError as exc:
+            c.ok("位置没变 → 不开新轮（无对象）",
+                 "没有需要重判" in str(exc) or "上游单元" in str(exc), str(exc))
+        # 2.5 改过 fact 内容，重跑门让 fact 回到可收敛状态（后续 outline 需要上游收敛）
+        eng.gates(DOC, "fact")
 
         # ---------- 3. 位置继承：改 §1.2 不影响 §1.1 的 verdict ----------
         old = eng.view(DOC, "outline-ch12").blobs["outline-ch12:§1.1"]

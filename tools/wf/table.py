@@ -69,6 +69,7 @@ class Unit:
     gates: tuple[Gate, ...]
     note: str = ""
     strict_revalidate: bool = False
+    strict_quote: bool = False        # True = RESOLVED 引文回退到「diff 新增行」旧判据
     chapters: tuple[str, ...] = ()  # doc 单元：只审这些 `## N.` 章
     extra_reads: tuple[str, ...] = ()  # 评审者还必须整份读完的文件（代码等）
 

@@ -752,10 +752,19 @@ class Engine:
                     if len(quote) < 8:
                         invalid.append(f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
                         continue
-                    if not self._quote_in_fix(ev, plan, v.finding_id, v.location, last_open, v.quote):
-                        invalid.append(
-                            f"{v.finding_id} 的 RESOLVED 引文不在修复提交的新增行里"
-                            "（引用修复后的原文，且必须是提交里新增的那几行）")
+                    unit_obj = self.unit_for(ev["doc"], ev["unit"])
+                    if getattr(unit_obj, "strict_quote", False):
+                        ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
+                                                      last_open, v.quote)
+                        reason = ("引文不在修复提交的新增行里"
+                                  "（引用修复后的原文，且必须是提交里新增的那几行）")
+                    else:
+                        ok_quote = self._quote_in_position(ev, plan, v.finding_id, v.location,
+                                                           last_open, v.quote)
+                        reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
+                                  "或引文在该位置不唯一")
+                    if not ok_quote:
+                        invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
                         continue
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
@@ -767,6 +776,48 @@ class Engine:
                                        cites=v.cites))
         return {"findings": findings, "verdicts": verdicts, "invalid": invalid,
                 "finding_events": finding_events, "verdict_events": verdict_events}
+
+    def _quote_in_position(self, ev, plan, fid: str, location: str, last_open: dict,
+                           quote: str) -> bool:
+        """§19 判据：引文必须在该位置的**当前文本**里，且该位置的 blob 自上次 OPEN 后变过。
+
+        不再要求「必须是 diff 的 + 行」——那会逼出「在旁边加一行凑引文」的假工作。
+        位置文本里引文必须唯一，避免 `cstart()` 这类到处出现的短串。
+        """
+        loc = location.strip()
+        key = f"{ev['unit']}:{loc}"
+        v = self.view(ev["doc"], ev["unit"])
+        blob = v.blobs.get(key)
+        if blob is None:
+            finding = next((e for e in reversed(self.events())
+                            if e["kind"] == "finding" and e.get("finding_id") == fid), None)
+            if finding and finding.get("unit") != ev["unit"]:
+                v2 = self.view(ev["doc"], finding["unit"])
+                blob = v2.blobs.get(f"{finding['unit']}:{loc}")
+        if blob is None:
+            return False
+        if last_open.get("deps", {}).get(key) == blob \
+                and last_open.get("deps", {}).get(loc) == blob:
+            return False
+        pos = next((p for p in v.positions if p.id == loc), None)
+        if pos is None:
+            finding = next((e for e in reversed(self.events())
+                            if e["kind"] == "finding" and e.get("finding_id") == fid), None)
+            if finding and finding.get("unit") != ev["unit"]:
+                v2 = self.view(ev["doc"], finding["unit"])
+                pos = next((p for p in v2.positions if p.id == loc), None)
+                text = pos.text(v2.lines) if pos else ""
+            else:
+                text = ""
+        else:
+            text = pos.text(v.lines)
+        q = re.sub(r"\s+", "", quote)
+        if len(q) < 8:
+            return False
+        text_c = re.sub(r"\s+", "", text)
+        if q not in text_c:
+            return False
+        return text_c.count(q) == 1
 
     def _quote_in_fix(self, ev, plan, fid: str, location: str, last_open: dict,
                       quote: str) -> bool:
