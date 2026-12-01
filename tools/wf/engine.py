@@ -1683,8 +1683,15 @@ class Engine:
                   and e.get("unit") == key]
         n = 0
         for r in reversed(rounds):
-            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
-                       and not e.get("void") for e in evs):
+            dispatches = [e for e in evs if e["kind"] == "dispatch"
+                          and e.get("round_id") == r["round_id"]]
+            if not dispatches:
+                # 只是 plan 过、从未派发：不是一轮真实评审，跳过（不打断也不计数）。
+                # 典型来源：开了轮但规则/内容变化使它作废，主对话直接开下一轮。
+                continue
+            if not any(not e.get("void") for e in dispatches):
+                # 派发过但没有有效报告（全部 void）：这一轮的真实工作没有通过，
+                # 洁净链在此打断。
                 break
             new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
                    and e.get("round_id") == r["round_id"]]

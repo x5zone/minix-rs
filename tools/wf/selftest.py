@@ -284,6 +284,13 @@ def main() -> int:
         v = eng.verify(DOC, "scope")
         c.ok("首轮干净不立即收敛（需要连续 2 轮仅 P3）", not v["converged"],
              str(v.get("clean_rounds")))
+        # 只是 plan 过、从未派发的轮不打断洁净链（README「没有派发的轮不计」）
+        before = eng._clean_rounds(DOC, "scope")
+        ledger.append(eng.ledger_dir, "round", round_id="r-never-dispatched",
+                      doc=DOC, unit="scope", cause="重派", nonce="x", head="",
+                      at_ms=1, plan_path="", plan_sha="", prompt_shas={}, roles=[])
+        c.ok("未派发的轮不打断洁净链", eng._clean_rounds(DOC, "scope") == before,
+             f"{before} -> {eng._clean_rounds(DOC, 'scope')}")
         # 第一轮本来就是纯 OK（没有 P0-P2），但只有「确认轮」才计入洁净轮；
         # 所以还需要两轮确认。
         r2 = eng.plan(DOC, "scope", "确认")
