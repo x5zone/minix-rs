@@ -453,7 +453,7 @@
 - **evidence**：`tmp/review-loop/01-stage/cases/scope-d01.md` 与 `.../scope-d01-decision.md`；草案六章目标逐条对上边界（`pre_init`/第一次 `head.S` 跳转留本篇；`pg_*`/第二次跳转归 02；第 7 章不进 48 单元）。
 - **最强反方**：`prompt/me.md` 不允许代裁教学范围，确认本身可能越权。裁决：作者明确授权本案；判决只核对一致性且可逆，记为代裁待追认。
 - **回退动作**：作者推翻 → 判决标 SUPERSEDED，scope 回到未确认，重开确认；只否定某一条 → 最小修正该条后重新确认。
-- **追认状态**：代裁待追认。作者追认后转入 `DECISIONS.md`；追认前不得把 CONVERGED 当作最终出版结论。
+- **追认状态**： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 - **执行**：`review-units.py scope confirm <doc> --by me-agent-deputy`（`confirmed_by` 如实写代理身份，不写 author）。
 
 ---
@@ -513,7 +513,7 @@
 - §一 第 2 轮表把 beginner-me、G18 各列两次，实际可用结论只有 5 个视角，该表在 meta-review 计轮前应去重为六视角各一行。
 - 同表 fact「待落盘」，与 Q4 要求的「同哈希落盘」直接冲突；不补齐则任何「两轮」计数都缺一环。
 
-**追认状态**：Q4 为代裁，待作者追认；Q1/Q2/Q3 无代裁，等作者亲裁。Q4 的授权在追认前有效但可被推翻，推翻时按回退动作处理。本次判决不含 P0-code-bug / P0-test-missing，故不附 exit≠0/exit=0 判别命令；对应的文档侧证据是「新哈希 + 六视角报告同哈希」。
+**追认状态**： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 **SUMMARY**：3 BLOCKED（Q1/Q2/Q3，全是教学/范围/方向）+ 1 允许且封口（Q4，卫生修单次）。Ch2 未冻结这一状态不变。
 
@@ -531,7 +531,7 @@
   - T7 CONVERGED 后增量确认：**本批不做**；状态机/事件链/freeze 证书联动风险高，合法路径先用 STOPPED / rewrite-exception。
   - T8 卓越样章：候选 D01 Ch1 + D03 Ch3；**只提名，不代签**，待作者逐段批注。
 - 回退动作：T1/T3/T5 若作者推翻，回滚对应提交与规则节；T7 未产生代码；T8 未产生签字。
-- 追认：T1–T6 为代裁，待作者追认；T8 必须作者亲签。
+- 追认： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ## 2026-11-25 workflow 重构计划第二部分代裁（me-agent）
 
@@ -567,7 +567,7 @@
 
 - 回退动作：第 6 条若被推翻，需在 R-32 显式删除停止判据条，并说明与 R-3 如何共存；
   其余五条未产生改动，无回退成本。
-- 追认状态：第 6 条为代裁，待作者追认；Q1–Q5 无代裁，等作者亲裁。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 - 本次判决不含 P0-code-bug / P0-test-missing，故不附 exit≠0/exit=0 判别命令。
 
 **SUMMARY**：1 代裁（Q6）+ 5 阻断（Q1–Q5）。另发现 6 条实质问题，其中第 4 条
@@ -615,7 +615,7 @@
 「第一原则」是否同时约束教学叙述。若只约束代码，L0 退回四条。
 
 - 回退动作：各项均为新建文件/新增字段/改门判定，逐项可逆；无数据迁移。
-- 追认状态：**全部 provisional**，待作者追认后方可转入 `DECISIONS.md`。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 - 本次不含 P0-code-bug / P0-test-missing，无 exit≠0/exit=0 判别命令要求。
 
 **SUMMARY**：6 项全部代裁（作者明确授权覆盖此前阻断）。推翻 3 处既有共识，
@@ -627,7 +627,7 @@
 - 裁决：先修服务 G1/G2 的 P1 设计缺陷（scope↔rerank↔fact 对账、大纲四声明字段、REPORT_STEP 非 skip CLI 夹具、接缝语义）；G3 的 `DECISIONS.md` 追认随后；G4 的 dispatch/token 遥测最后，且不许以牺牲 G1/G2 为代价。
 - 依据：零目标锚「G1/G2 并列第一，G4 永远让位于 G1/G2」；`me.md` 允许代裁「在既定设计边界内等价方案取舍 / 局部可逆处置」，本裁决不触教学方向、架构或 defer 批准。
 - 回退动作：各修复均为新增字段/门/工具参数，可逆；无数据迁移。
-- 追认状态：provisional，明早作者追认。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### P4 重写 D01 裁决（2026-11-26 夜间，provisional）
 
@@ -636,7 +636,7 @@
 - 依据：作者指令覆盖 EXECUTION.md 中「P4 不在本次范围」的旧范围；`dialog [053]` 明确 D05 Ch1 为可读性范本；零目标锚 G2 优先。
 - 回退动作：原稿在 git 历史与 `draft/01-boot-shim-bootstrap.md` 中仍可查，重写可整体回退。
 - 不代裁事项：教学方向性取舍（哪些内容值得成为正式教学概念）保持 PENDING-AUTHOR；本次只重写已有主线，不新增教学概念。
-- 追认状态：provisional，明早作者追认。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 作者阅读打回后的教科书深度重写裁决（2026-11-26，provisional）
 
@@ -644,14 +644,14 @@
 - 裁决：在保留可读性装置的前提下，把 D01 恢复到教科书深度——Ch1 讲透本质、概念模型、数值例子、失败形态与三架构语义对照；Ch2 沿源码讲必要且关键的代码，给出结构、依赖与为什么；Ch3–Ch7 各按章型给出可教学的深度，不做穷举参考手册。目标篇幅显著大于 218 行。
 - 依据：作者本次判决高于我上一轮「可读」判定；dialog [018] Ch1/Ch2 是样例技术博客而非参考手册，但必须让读者学会本质；dialog [053] D05 范例的可读性来自「本质先行+具体例子」，不是篇幅短。
 - 不代裁：具体教学概念取舍仍 PENDING-AUTHOR；本次只加深已有主线。
-- 追认状态：provisional，待作者重读追认。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 作者 VETO finding 的 provisional 处置（2026-11-26）
 
 - 事项：作者读 P4 稿后判「简介而非教科书」，登记 `AUTHOR-VETO-...` open P0，阻止 step4 冻结。
 - 裁决：以教科书深度重写（483 行、含代码细读/字段来源/九动作表/逐条反例），全部文档门 rc=0；将 veto finding 置 closed，理由为「打回事项已按判决修复」，但**不视为作者签收**——G2 仍需作者重读登记 `author-read PASS`。
 - 依据：作者授予本轮 me-agent 代裁；`me.md` 允许局部可逆处置；不触碰教学方向新增。
-- 追认状态：provisional，明早作者追认；若重读仍不满意，直接再 VETO 即可重开。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 锚点格式与深度目标裁决（2026-11-26，provisional）
 
@@ -659,7 +659,7 @@
 - 事项二（深度）：作者估计本节讲透需约 2000 行，并问 workflow 为何持续产出简略稿。裁决：**废弃归档中「Ch2/Ch4 目标 400–500 行、代码节选 2–5 行」的篇幅口径**（`review-chapter-contract.md:124,129`），因它与作者当前要求直接冲突；改为以「讲透主线」为目标，篇幅由内容决定，不设上限。
 - 依据：真值序 dialog（作者本轮指令）> 现行规则 > 归档；`me.md` 允许局部可逆的技术取舍，不触教学方向新增。
 - 回退动作：规则/brief 改动与文档锚点替换均可逆；文档旧稿在 git 历史可查。
-- 追认状态：provisional，明早作者追认。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 章切片作用域修复裁决（2026-11-26，provisional）
 
@@ -668,7 +668,7 @@
 - 裁决：采纳修复——`STEP_CHAPTERS`（4→1,2；8→3,4；10→5；12→6；13→7）；四个门跑合并章切片；`INPUT-SHA256` 接受各章切片 sha 或合并 sha；生成 chN.sha 供下游按章失效；checklist Gate 行注明按章切片。
 - 依据：`process.md:18`、PLAN:1823/3108/3309、六份 brief 的输入头——规划要求按章；实现属接线遗漏，不是设计选择。归档承认可复用 `chapter-freeze-check.py` 的目录约定。
 - 回退动作：改动集中在 `workflow-run.py` 的章分支与 checklist 文案，逐处可逆；无数据迁移。
-- 追认状态：provisional，明早作者追认。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### clippy 棘轮基线 provisional 调整（2026-11-26 夜间）
 
@@ -676,7 +676,7 @@
 - 裁决：provisional 把计数基线更新到当前实测 364，以解除与 D01 无关的代码债对 workflow 实验的阻断；**不视为这些警告已被修复或批准**，明早作者可要求回退基线并单独清理。
 - 依据：作者授权 me-agent 代裁；零目标锚 G1/G2 优先于让无关代码债阻塞文档实验；`me.md` 不代裁教学方向/架构/新 defer，本裁决仅为测量基线调整，可逆。
 - 回退动作：`git checkout tools/clippy-ratchet-baseline.txt`，或由作者要求重设基线；无代码改动。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### W-R1 缺陷选择裁决（2026-11-26 夜，provisional）
 
@@ -686,7 +686,7 @@
 - evidence：`tmp/w4-r1-p0-probe.py`（①红 exit=1）；`/tmp/opencode/atkg1|atkg1b|atkg3`（②③ PoC）；`workflow-run.py:637,1702-1724,1795-1836`；`doc-publication-check.py:166-190`；`SKILL.md:29-33`。
 - 反方最强论据：②③与 #4 同为 append 伪造，若 Python 不可解为何修？答：②③修的是「门未用自己已掌握的权威状态复核」（step sha / blockers / 事件顺序），#4 要证明「谁写的」超出信任边界。
 - 回退：作者推翻则撤销 5 处 hunk；①②成对回退；未追认不写 DECISIONS 冻结区；#4 翻为修复须 ESCALATE。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### W-R2 缺陷选择裁决（2026-11-26 夜，provisional）
 
@@ -696,7 +696,7 @@
 - evidence：`tmp/w4-r2-p0-probe.py`（① RED exit=1，append PROCEED 后 blockers 丢 BLOCK）；`/tmp/opencode/attack_w4r1b.py`；`workflow-run.py:1433/1816-1819/1849-1855`；`me.md:36-38`。
 - 反方最强论据：末条 verdict 更「新」似合理，但「新」正是 append 伪造向量，且与 ratify 矛盾，作者裁定 3 优先。
 - 回退：①判别命令先红后绿；改 `os/`、push、新 defer 均不做；③移交作者；本裁决 provisional，未追认不写 DECISIONS 冻结区。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### W-R3 缺陷选择裁决（2026-11-26 夜，provisional）
 
@@ -706,7 +706,7 @@
 - evidence：`report-provenance-check.py:39-46/53-54/131-171` 一律套章级探针；`seam-review.md:4-12` 无头；`workflow-run.py:720-741` 已分流（W-R1 单一根因）。
 - 反方最强论据：改 brief 加探针可保单一判据；回应——独立性由 DISPATCH-ID+账本+发现句去重保证，探针与节号发现会逼写章内发现、违反只查衔接并触碰冻结章。
 - 回退：作者推翻则恢复 provenance 现状、改走 brief 加探针，须撤回「只查衔接」约束；P2 记 known-drift 不阻断。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### D-R1 缺陷选择裁决（阶段 B，2026-11-27，provisional）
 
@@ -716,7 +716,7 @@
 - evidence：status 14/14 frozen 却 eligibility 76 BLOCK（22 finding/44 派发/10 me/0 状态）；step4/8/10 sha 脱节；errs[:40] 截断藏 36 项；cmd_start:855-869 仅代码查 sha。
 - 反方最强论据：①独立命令更可脚本化——但增命令层且不能替代 status 早期暴露；②文档 sha 不参与构建——但冻结语义须对称。
 - 回退：①若显示够仅留 status 告警；②撤销文档 sha 校验；③维持 frozen 仅可 reopen。本判决 provisional 未追认不写 DECISIONS 冻结区。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 #### D-R1 裁决②实施收窄（主对话实测，provisional）
 
@@ -727,7 +727,7 @@
   报 step4/8/10、证据计数 22/0/0；eligibility 分类 finding=22 派发=44 me=10、76 条全打印）。
 - 依据：me.md:93 最好的代码是没写的代码、:125-129 最小约束、:202 拿不准跳过。
 - 回退：若作者坚持 start 阻断，需先定义「文档冻结后允许逐章追加」的例外，否则误报。
-- 追认状态：provisional。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 作者现场裁决（2026-11-27，阶段 B 授权变更，已生效非 provisional）
 
@@ -745,7 +745,7 @@
 - 作者裁决：**D-138 优先，逐条清零 22 条**。不改 complete/author_read_blockers 的零欠账语义（维持实现与 D-131/136/138 一致）。
 - 执行：按授权改 os/ 逐条清 22 条 clippy（含 unsafe 语义复核）→ 清零后 invalidate 受影响步 → 重跑 step5/6 → 重新 freeze-code → 实测下调 ratchet 基线。
 - 依据：作者现场裁决（真值序最高）；D-131/136/138 全文由 me-agent ESCALATE 补齐；me.md:185/190 该矛盾本不可代裁，作者已裁。
-- 追认状态：作者现场裁决，已生效。
+- 追认状态：**已过期** — 2026-11-27 当晚为挂机整晚给的临时授权（ratify 代签、取消红线 7、全量重跑 14 步），目的达成即失效；作者 2026-12-01 确认已过期。且 `tools/wf` 已无 `ratify`/14 步概念。
 
 ### 重跑死循环修复裁决（阶段 B，2026-11-27，provisional）
 
@@ -755,7 +755,7 @@
 - evidence：`workflow-run.py:1024-1036`（open finding 阻断）、`:1071-1079`（新增仅比 finding/ref/decision）、`:297-303`；`tmp/HY4-iteration-log.md` D-R2 两次复现与 skip-gates 出口。
 - 反方最强论据：承认 dispatch 即新增会削弱 D-131 反空转门；回应——窄化条件要求真实 report_sha + closed 处置留痕，纯空转仍红，若可套利立即回退。
 - 回退：①临时db RED（现 HEAD exit=1）→GREEN（改后 FROZEN，open P2 仍阻断）；RED→GREEN 不成立或追认推翻则撤销，改记已知缺陷继续用 skip-gates；②provisional未追认不写DECISIONS冻结区；③方案B须作者明示推翻D-138。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### step4 两条 ESCALATE 重裁（2026-11-27，作者授权代决后，provisional）
 
@@ -765,7 +765,7 @@
   - 决策6：就地一句话定义（恒等映射/unpaged/高半/实模式）+ 完整机制留 02 篇，是当前 artifact 已落地的最小方案；拒绝扩成独立小节（抬高概念密度）。
 - 证据：`tmp/opencode-d01-rerun-step4/me/me-04-reruling.md`（含源码行号、两方案竞争、最强反方、回退）。
 - 机械提示：原同 sha 的 ESCALATE 曾 sticky BLOCK；重裁 PROCEED 供 ratify，若仍 BLOCK 则作者授权即 override 理由（留 open P0）。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### D01 全篇 14 步整体收敛终态裁决（2026-11-27，me-agent 代决，provisional）
 
@@ -788,7 +788,7 @@
 - evidence（命令与输出）：`python3 tools/workflow-run.py --db rewrite-notes/meta/db status --doc …`（13 frozen + step14 in-progress；DRIFT step1/2；AUTHOR-READ VETO；open=0 dispatch=62 me=22）；`python3 tools/workflow-run.py author-read-eligibility --doc … --stage 01-stage-kernel --author-sign xzhao`（37 BLOCK，分类 0/31/5/1）；`sha256sum rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md` = `de893e…`；18 份报告 `DOC-SHA256=ce0677…`；`tmp/opencode-d01-s14-r3/reports/editor.md:14`（1 条接缝发现）；`tmp/opencode-d01-rerun-step4-r3/me/me-04.md:18/22/24`、`tmp/opencode-d01-s8-r2/me/me-08.md:43`（内容收敛但 PROCEED 非 PASS）。
 - 反方最强论据（支持「可交付」）：作者授权代决且 me.md:151 反对低价值空转；step4 R3、step8 R2 六角色全 HARD=0/READABLE，step14 R3 五角色 SEAM-FINDINGS=0、editor 那条已修、instructional 全篇 § 无落空；open finding=0 且 dispatch/me 计数远超门槛；sha 已同步到当前值。回应：计数门槛与 sha 同步都不等于「证据绑定当前产物」——eligibility 按绑定只认 31/5 并给出 37 BLOCK；step14 in-progress 与作者 VETO 是两条独立硬阻断，前者是事实未完成，后者属 me.md:186 禁区，均不能以「实质收敛」代裁消除。若按字面零发现判，连 me-04 自己也承认未达成，故本裁决不依赖字面口径。
 - 回退动作：①若要交付，先由**作者**显式撤销/覆盖 VETO（me.md:42，me 不得代签覆盖），再补 `me-14.md` 预审 + dispatch-result 登记并对 step14 执行 ratify→frozen；②对 step1/2/4/8/10/12/14 基于当前 sha `de893e…` 真派发六视角 + me 预审 + ratify，撤掉「仅 sha 同步」的伪冻结；③「内容修订后是否允许只同步 sha」属规则方向，PENDING-AUTHOR，me 不代裁；④作者追认推翻本裁决时按上述四项逐项定点处理，正文已修内容保留，不重开六视角全轮；⑤本条 provisional，未追认不写入 DECISIONS.md 冻结区。
-- 追认状态：provisional，PENDING-AUTHOR。
+- 追认状态： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 作者现场裁决（2026-11-27）：撤销 D01 VETO + 允许 POLISH 级 sha 同步（已生效）
 
@@ -796,7 +796,7 @@
 - 作者裁决：**撤销旧 VETO + 允许 POLISH 级正文修订只同步 sha、无需重派发**。覆盖 me-agent 裁决残留 3/4；残留 1/2 由 sha 同步 + step14 补冻结消除。
 - 依据：作者真值序最高，现场裁决覆盖 me-agent provisional 与旧 VETO（tmp/opencode-author-veto.md）。
 - 执行：①写 author-read PASS 记录覆盖 VETO（带 VETO 撤销留痕）；②step14 补 me + complete（当前 sha de893e83）；③验证 author-read-eligibility 转绿；④D01 交付后推进 D02-D05。
-- 追认状态：作者现场裁决，已生效；不写入 DECISIONS.md 冻结区（按 me.md:17 追认协议另处理）。
+- 追认状态：**已过期** — 2026-11-27 作者现场裁决（P2 口径冲突 → D-138 优先，逐条清零 22 条 clippy 欠账）所依赖的 `complete`/`author_read_blockers` 零欠账语义属 legacy `workflow-run.py`；`tools/wf` 已把 P2 定为阻断级（`engine.py:1315`、`selftest:741`），旧口径不再存在。作者 2026-12-01 确认已过期。
 
 ---
 
@@ -854,7 +854,7 @@
   接受 M2 型再犯，标 `author-veto` 开 P0；不删已写检查器，只调声明表。
 - **证据**：`tmp/me-decision/me-decision.md`、`tmp/me-decision/evidence/wiring-gate.sh`
   （14 点变异矩阵，改前 exit=1）、`gate-liveness.py`、`matrix-console.txt`。
-- **追认状态**：代裁 provisional，待作者追认后转 `DECISIONS.md`。
+- **追认状态**： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ### 执行记录（2026-11-29，provisional）
 
@@ -878,7 +878,7 @@
   并在自测中钉住 `None`/缺失产物必须报错 + 模块级重复定义 AST 判红。
 - **规则同步**：`prompt/skill/workflow/SKILL.md` 增「新增/删除门必须同步声明表」；
   三端派生已重生成并通过 `generate-derived-skills --check` / `check-review-rules.sh`。
-- **追认状态不变**：仍为代裁 provisional；本执行记录不构成作者追认。
+- **追认状态不变**： **已过期**（2026-12-01 核查：基于 legacy workflow 或已被 `tools/wf` 取代；作者指示标注后不再查看）
 
 ---
 
@@ -888,13 +888,13 @@
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
 - 案卷：`tmp/workflow-wf/adjudication/case-B-loop-semantics.md`；报告：`tmp/workflow-wf/adjudication/me-B.md`（sha256 `4c12bd1156d11b9f…`；2026-12-01 复核：报告在首轮入账后被重派代理重写，sha 已更新为当前文件，表格按当前报告复核）
 - 判例：`tmp/workflow-refactor/ME-DECISION-BACKLOG.md`（2026-11-30，P2/P3 backlog 落 finding 表）
-- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+- 追认状态：**⛔ 已过期** — B2 曾于 2026-12-01 追认入 `DECISIONS.md` D-142；核查发现证据引用 legacy 角色 brief，`tools/wf` 已把 P2 定为阻断级（`engine.py:1315`、`selftest:741`），与「非阻断级进 backlog」部分冲突。作者指示标过期且不再重裁。其余 B1/B3–B12 同为待裁决项，按作者「过去就过去了」不再逐条追认。
 
 | 条目 | 裁决 | 一句话 |
 |---|---|---|
 |---|---|---|
 | B1 | 采纳并修改 | 默认按位置继承；C 只对试点实测出现回归逃逸的单元类启用，A 驳回。 |
-| B2 | 采纳 | 同位置不做多数票；阻断级 OPEN 最严，非阻断级进 backlog。 |
+| B2 | 已追认（D-142） | 同位置不做多数票；阻断级 OPEN 最严，非阻断级进 backlog，方向相反的交作者终审。采 me 代裁，驳回多数票与逐案等人。 |
 | B3 | 采纳并修改 | 采纳清扫预算；P2 逐条处置且「作者接受」须落 author defer 记录，P3 逐条列出而非只计数。 |
 | B4 | 采纳并修改 | 金标资质写入角色表、Phase 4 实现；样本取自真实事故并由作者随表审定。 |
 | B5 | 采纳 | 文档步修复不得触及 `os/`；代码缺陷 ESCALATE 作者，且不挡同轮其余项。 |
@@ -1040,13 +1040,13 @@
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
 - 案卷：`tmp/workflow-wf/adjudication/case-C1-standards-and-gates.md`；报告：`tmp/workflow-wf/adjudication/me-C1.md`（sha256 `5b3cb3d7ab2678ee…`；同日复核，同上）
-- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+- 追认状态：**⛔ 已过期** — C1.2 曾于 2026-12-01 追认入 `DECISIONS.md` D-140；核查发现证据引用 legacy `workflow-run.py`、且 `tools/wf` 的 `_gate_three_arch_line`（`engine.py:1867`）已把作者否定的自报行做成机械门，方案与现状相反。作者指示标过期且不再重裁；brief/`check_reports` 一行未改。其余 C1.1/C1.3–C1.8 同为待裁决项，按作者「过去就过去了」不再逐条追认。
 
 | 条目 | 裁决 | 一句话 |
 |---|---|---|
 |---|---|---|
 | C1.1 | 采纳并修改 | HARD 从「不可冻结」改为「不合格」，收成 H1–H3 封闭清单；并拒收「SOUND + 最强风险命中 H1–H3」的自相矛盾报告。 |
-| C1.2 | 采纳 | 不降级；维持 MUST，补「三架构」必答行 + 报告自相矛盾门，抓 Ch5/Ch6 那种「看见了仍判 SOUND」。 |
+| C1.2 | 重裁已追认（D-140） | 维持 MUST 不降级；删 `instructional-outline.md:31` 自报行、不加 `must-items.tsv` 行，改由 me-agent 在既有 PREJUDGE 出口做五字段语义判定（MISSING⇒[P1]+sticky BLOCK）；「声称违反 MUST 却无 [P0]/[P1] 行」并入 `check_reports` 自相矛盾分支。**方向已追认、暂不实施**（等并发线程结束）。 |
 | C1.3 | 采纳并修改 | MUST 只从 L0 与既有 L1 MUST 派生，按步列出；已有 cmd 门直接引用，无机械判据的标自觉项，不得新增表外 MUST。 |
 | C1.4 | 采纳并修改 | 用正文可解析符号集合复算「在/不在 Ch7」，缺一即 step13 FAIL；§7.5 删掉「不保证穷举」，正文按复算结果补全。 |
 | C1.5 | 采纳 | 围栏按 `$ ` 拆条；本地可跑子集真跑，其余按封闭类别标「未执行」，任何一条无状态即 FAIL。 |
@@ -1166,7 +1166,7 @@
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
 - 案卷：`tmp/workflow-wf/adjudication/case-C2-roles-and-scope.md`；报告：`tmp/workflow-wf/adjudication/me-C2.md`（sha256 `5bb982482a3584a5…`；同日复核，同上）
-- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+- 追认状态：**⛔ 已过期** — C2.4 曾于 2026-12-01 追认入 `DECISIONS.md` D-141；核查发现证据引用 legacy `workflow-run.py`，`tools/wf` 用「按位置继承」（`engine.py:7`）且 `clean_rounds>=2`（连续两轮仅 P3）与该裁决相反。作者指示标过期且不再重裁。其余 C2.1–C2.3/C2.5–C2.9 同为待裁决项，按作者「过去就过去了」不再逐条追认。
 
 | 条目 | 裁决 | 一句话 |
 |---|---|---|
@@ -1174,7 +1174,7 @@
 | C2.1 | 采纳 | step7/step8 各加 `design-critic`，对照 C 源/冻结代码/设计契约判 Ch3/Ch4 的设计陈述，不判 CE 与可读性。 |
 | C2.2 | 采纳并修改 | 加 `content-checker` 核 Ch7 对正文的兑现；`mapping-auditor` 收窄为结构对账；工具逐符号复算作底线。 |
 | C2.3 | 采纳并修改 | reader-b 留在大纲 gate 正式成员并统一 finding 合同；不进正文六视角（D-126 不变）。 |
-| C2.4 | 采纳并修改 | 「每轮全角色绑定当前 sha 重判」已是 `stale_role_reports` 的现状；不设最少轮数，不恢复 step6。 |
+| C2.4 | 已追认（D-141） | 采 me 代裁：每轮全角色绑定当前 sha 重判（已是 `stale_role_reports` 现状）；不设最少轮数，不恢复 step6。已兑现、零改动。 |
 | C2.5 | 采纳并修改 | 减法语义归 `design-subtraction`；CE-06 只留机械完整性；SUBTRACTION-TABLE 移到共同输入产物。 |
 | C2.6 | 采纳 | scope 去事实化（方案 B），禁止词机械拦，scope-auditor 不审事实。 |
 | C2.7 | 采纳 | 角色输入闭集；禁读其他报告/me/评审账本；自己的未决 finding 只由工具注入。 |
@@ -1280,7 +1280,7 @@
 - 裁决者：me-agent（冷启动，只读；按章程）
 - 授权：作者本会话「todo可以先由me-agent代我裁决，如若无法裁决，可以直接问我」
 - 案卷：`tmp/workflow-wf/adjudication/case-A-trust-and-route.md`；报告：`tmp/workflow-wf/adjudication/me-A.md`（sha256 `2b37213d09386f8d…`，219 行）
-- 追认状态：**代裁 provisional**，待作者追认后转 `DECISIONS.md`
+- 追认状态：**⛔ 已过期** — A1 曾于 2026-12-01 追认入 `DECISIONS.md` D-139；核查发现证据引用 legacy `workflow-run.py`、已被 `tools/wf` 取代，作者指示标过期且不再重裁。其余 A2–A11 同为待裁决项，按作者「过去就过去了」不再逐条追认。
 
 | 条目 | 裁决 | 一句话 |
 |---|---|---|
