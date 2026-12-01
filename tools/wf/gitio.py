@@ -129,3 +129,18 @@ def tree_id(rel: str, root: Path) -> str:
     """HEAD 里某个目录/文件的 git tree id；用于代码门的绑定（os/ 一变，门就过期）。"""
     r = _git("rev-parse", f"HEAD:{rel}", root=root)
     return r.strip()
+
+
+def numstat_between(base: str, head: str, paths: list[str], root: Path) -> tuple[int, int]:
+    """base..head 之间这些路径的新增/删除行数。"""
+    if not paths or not base:
+        return 0, 0
+    out = _git("log", "--reverse", "--format=", "--numstat", f"{base}..{head}", "--", *paths,
+               root=root)
+    add = dele = 0
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            add += int(parts[0])
+            dele += int(parts[1])
+    return add, dele

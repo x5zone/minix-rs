@@ -1637,8 +1637,19 @@ class Engine:
                           "max_consecutive_empty": worst}
         paths = [u.path for u in (self.unit_for(doc, k) for k in self.docs[doc])]
         vs = gitio.numstat("3295f3733", paths, self.root)
+        # 微提交：一次产品提交只改 1–2 行、且 message 带「复核/新增行/补…引文」。
+        # 这是判据逼出来的假工作的指纹（第一晚 9 个 fact 提交里 6 个是 1/1 行）。
+        micro = []
+        paths_all = [u.path for u in (self.unit_for(doc, k) for k in self.docs[doc])]
+        r = gitio.commits_touching(paths_all, "3295f3733", self.root)
+        for c in r:
+            add, dele = _single_commit_numstat(c["hash"], paths_all, self.root)
+            if add + dele <= 2 and re.search(r"复核|新增行|引文", c["subject"]):
+                micro.append({"hash": c["hash"], "subject": c["subject"],
+                              "add": add, "del": dele})
         return {"doc": doc, "units": units, "stagnation": stagnation,
-                "product_commits": product_commits, "product_lines": vs}
+                "product_commits": product_commits, "product_lines": vs,
+                "micro_commits": micro, "micro_commit_count": len(micro)}
 
     def progress(self, doc: str) -> dict:
         evs = self.events()
@@ -1684,6 +1695,17 @@ class Engine:
         r = subprocess.run(["git", "log", "-1", "--before", t.isoformat(), "--format=%H"],
                            cwd=self.root, capture_output=True, text=True)
         return r.stdout.strip() or head
+
+
+def _single_commit_numstat(commit: str, paths: list[str], root: Path) -> tuple[int, int]:
+    out = gitio._git("show", "--numstat", "--format=", commit, "--", *paths, root=root)
+    add = dele = 0
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            add += int(parts[0])
+            dele += int(parts[1])
+    return add, dele
 
 
 def finding_id_(doc: str, location: str, claim: str, unit: str = "") -> str:
