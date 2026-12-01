@@ -42,7 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
     p.add_argument("--cause", required=True,
-                   choices=["首次", "依据集变化", "规则变化", "清扫", "裁决", "重派", "作者指令"])
+                   choices=["首次", "依据集变化", "规则变化", "清扫", "确认", "裁决", "重派",
+                            "作者指令"])
     p.add_argument("--notes", default="")
 
     p = sub.add_parser("result", help="登记一份评审报告")

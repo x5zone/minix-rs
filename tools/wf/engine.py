@@ -24,7 +24,9 @@ from pathlib import Path
 from . import gitio, harness, ledger, positions, report, table
 
 ROOT = Path(__file__).resolve().parents[2]
-BLOCKING = ("P0", "P1")
+# 作者 2026-12-01 裁决：P0/P1/P2 必须在**当轮**全部修完才能进下一轮；
+# 只有连续两轮「仅出现 P3」才意味着收敛。P2 因此是阻断级。
+BLOCKING = ("P0", "P1", "P2")
 # ESCALATE 只接受的阻断类型（封闭列表）。不在表里的「修不了」不算升级理由。
 BLOCKERS = ("code-unfreeze", "fact-unobtainable")
 
@@ -223,7 +225,7 @@ class Engine:
                         + ", ".join(pending))
         # 开轮必须有起因：非首次、非重派/裁决/作者指令的轮，需要自上一轮以来有提交
         # 触及本单元或它的上游
-        if cause not in ("首次", "重派", "裁决", "作者指令", "清扫"):
+        if cause not in ("首次", "重派", "裁决", "作者指令", "清扫", "确认"):
             last_round = next((e for e in reversed(self.events())
                                if e["kind"] == "round" and e.get("doc") == doc
                                and e.get("unit") == key), None)
@@ -257,15 +259,28 @@ class Engine:
                    for e in self.events()):
                 errs.append("首次只能用于没有轮次的单元；已有轮次请用 重派/依据集变化/裁决")
         else:
+            if cause == "确认":
+                required = getattr(unit, "clean_rounds_required", 2)
+                have = self._clean_rounds(doc, key)
+                if have >= required:
+                    errs.append(f"已经连续 {have} 轮仅 P3/无发现，满足收敛要求，不需要再确认")
+                elif not all(all(c.values()) for c in state["coverage"].values()):
+                    errs.append("确认轮要求所有位置已有有效 verdict")
+                elif state["open_blocking"] or state.get("contested"):
+                    errs.append("确认轮只能在无未决 P0/P1/P2 时开")
+            open_now = any(f.get("state") == "open" for f in state["open_findings"])
             if cause == "清扫":
                 prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
                                   and e.get("unit") == key and e.get("cause") == "清扫"
                                   for e in self.events())
                 if prior_sweep:
                     errs.append("本单元的清扫预算（一次）已用完")
+            elif cause == "确认":
+                pass                      # 确认轮的准入条件在上面单独判
+            elif cause == "作者指令":
+                pass                      # 作者显式要求开轮；只要求上一轮之后有 author 事件
             else:
-                open_now = any(f.get("state") == "open" for f in state["open_findings"])
-                actionable = (any(need.values()) or open_now
+                actionable = (open_now
                               or state["missing_dispatches"] or state["gates_missing"]
                               or state.get("contested") or state.get("high_frequency"))
                 if not actionable:
@@ -427,8 +442,9 @@ class Engine:
             "另开「此前 finding 处置」之类的小节会被整份拒收。",
             "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
-            "- 位置覆盖只认 OK / RESOLVED。P2/P3 是 backlog：可以对同一位置给 OK、同时在 Findings 里"
-            "记 P2/P3；只有 P0/P1 或你认为该位置不能通过时才写 OPEN。",
+            "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
+            "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
+            "- 收敛要求连续两轮「只出现 P3 或无发现」；确认轮请对每个位置给 OK 并只报 P3。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段；RETRACTED 行必须写「依据: …」"
             "（证明你原来的主张不成立的那条证据）。",
             "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
@@ -1540,8 +1556,13 @@ class Engine:
             fu = f.get("unit", key)
             if fu == key or not _owns(fu, loc):
                 relevant.append(f)
-        open_blocking = [f for f in relevant if f["state"] == "open" and f["level"] in BLOCKING]
-        backlog = [f for f in relevant if f["state"] == "open" and f["level"] not in BLOCKING]
+        # 作者亲签的 defer 是唯一能把 P2 移出阻断的通道（记 defer-until/defer-consequence，
+        # 到期自动回到阻断）；P3 本来就不阻断。
+        deferred = self._deferred_ids(doc)
+        open_blocking = [f for f in relevant if f["state"] == "open"
+                         and f["level"] in BLOCKING and f["id"] not in deferred]
+        backlog = [f for f in relevant if f["state"] == "open"
+                   and (f["level"] not in BLOCKING or f["id"] in deferred)]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
         # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
         own_locs = {p.id for p in v.positions} | set(v.entries)
@@ -1571,13 +1592,17 @@ class Engine:
                 groups.setdefault((e.get("by"), e.get("location")), set()).add(e["finding_id"])
         high_frequency = [{"by": by, "location": loc, "findings": len(ids)}
                           for (by, loc), ids in groups.items() if len(ids) >= 4]
+        # 连续「仅 P3/无发现」轮：作者 2026-12-01 裁决的收敛判据。
+        clean_rounds = self._clean_rounds(doc, key)
         gates_ok, gates_missing = self.gates_current(doc, key)
         upstream = {ik: self.verify(doc, ik)["converged"] if ik in self.docs[doc] else False
                     for ik in unit.inputs}
         clean = not v.dirty
+        need_clean = getattr(unit, "clean_rounds_required", 2)
         converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
                      and not contested and not missing_roles and gates_ok
-                     and all(upstream.values()) and clean)
+                     and all(upstream.values()) and clean
+                     and clean_rounds >= need_clean)
         state = {
             "doc": doc, "unit": key, "converged": converged,
             "coverage": coverage,
@@ -1586,10 +1611,34 @@ class Engine:
             "backlog": backlog, "gates_ok": gates_ok, "gates_missing": gates_missing,
             "missing_dispatches": missing_roles, "contested": contested,
             "high_frequency": high_frequency,
+            "clean_rounds": clean_rounds, "clean_rounds_required": need_clean,
             "upstream": upstream, "clean": clean, "head": v.head,
         }
         self._verify_cache[ck] = state
         return state
+
+    def _clean_rounds(self, doc: str, key: str) -> int:
+        """从最后一轮往前数，连续「确认轮且只出现 P3/无发现」的轮数。
+
+        作者 2026-12-01 裁决：P0/P1/P2 当轮必须修完；连续两轮只出现 P3 才算收敛。
+        只把 `确认` 轮计入，避免修复轮/重派轮被误当成「洁净」。
+        """
+        evs = self.events()
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        n = 0
+        for r in reversed(rounds):
+            if r.get("cause") != "确认":
+                break
+            new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
+                   and e.get("round_id") == r["round_id"]]
+            if any(e.get("level") in BLOCKING for e in new):
+                break
+            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
+                       and not e.get("void") for e in evs):
+                break
+            n += 1
+        return n
 
     # -- progress -----------------------------------------------------------
     def _round_stats(self, doc: str, key: str) -> list[dict]:

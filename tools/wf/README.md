@@ -59,12 +59,17 @@ python3 -m tools.wf --self-test
 4. `result`：登记报告。任何首条消息不一致、后续用户消息、没读全、读禁读集、报告不是
    该会话 Write 的产物、模型不同档、报告格式不合、`unparsed` 非空——整轮 void，
    finding 保留（P11）。
-5. `decide`：每个未决 P0/P1 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
+5. `decide`：每个未决 P0/P1/P2 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
 6. 修复 → 提交 → `gates` → 回到 1（原角色复审，按位置继承）。
 
-`verify` 的 `converged` 要求：每个位置有 OK/RESOLVED（OPEN 一律不算覆盖；P2/P3 进 backlog，
-P2 不阻断 converged 但阻断 author-read）、无未决 P0/P1、每个角色至少一次
-非 void 派发、门在当前切片/内容上通过、上游全部 converged、工作区干净。
+`verify` 的 `converged` 要求（作者裁决，2026-12-01）：
+
+1. 每个位置有有效 OK/RESOLVED（OPEN 一律不算覆盖）；
+2. **无未决 P0/P1/P2**——P2 是阻断级，必须当轮修；只有作者亲签 `author defer`
+   （记 `defer-until` / `defer-consequence`，到期自动回到阻断）能把它移出阻断；
+3. **连续两轮「只出现 P3 或无发现」**（`--cause 确认` 的确认轮；`clean_rounds >= 2`）；
+4. 每个角色至少一次非 void 派发；5. 门在当前切片/内容上通过；6. 上游全部 converged；
+7. 工作区干净。
 
 ## 报告合同（P9）
 

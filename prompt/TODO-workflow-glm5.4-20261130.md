@@ -1594,10 +1594,11 @@ opencode 会话上复验，P1-6/8/9/10/11/12 是铺开前必须修的。D01 试�
 
 ### 18.2 复核后判定为设计取舍/未修的
 
-- **P2/P3 OPEN 不再算覆盖**（作者 2026-12-01 指示，比 B3 的原实现更严）：位置覆盖只认
-  OK/RESOLVED；同一位置可以「OK + P2」——P2 进 backlog、不阻断 converged，但阻断 author-read；
-  P3 只列清单。这样堵住「P2-only 报告洗白」，又不会因 P2 无法收敛。wf 未接
-  `report-provenance-check.py` 的正文/探针门，仍是已知残余。
+- **P2 是阻断级**（作者 2026-12-01 裁决，推翻 §18.2 的旧判定）：P0/P1/P2 必须**当轮全部修完**
+  才能进入下一轮；位置覆盖只认 OK/RESOLVED。P3 是记录级，不阻断。收敛要求**连续两轮
+  只出现 P3 或无发现**（`--cause 确认`）。唯一能把 P2 移出阻断的是作者亲签 `author defer`
+  （`defer-until`/`defer-consequence`，到期自动回到阻断）。旧 §18.2 写的「P2 不阻断」、「P2-only
+  洗白是设计取舍」都已作废。wf 未接 `report-provenance-check.py` 的正文/探针门，仍是已知残余。
 - **author 证据的库外伪造面**（Bash CLI 拼消息、直接写 DB）：B11/§7 已列残余，未在本轮修。
 - **T1-0 旗舰样本**：Iceman 环境无 zcode DB 无法复核；本仓库环境有 zcode 记录，§1.9 的原判定
   （样本不成立）仍以当时的 zcode 取证为准，未新增反证。

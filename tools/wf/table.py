@@ -70,6 +70,7 @@ class Unit:
     note: str = ""
     strict_revalidate: bool = False
     strict_quote: bool = False        # True = RESOLVED 引文回退到「diff 新增行」旧判据
+    clean_rounds_required: int = 2    # 收敛需要连续 N 轮只出现 P3/无发现（作者 2026-12-01 裁决）
     chapters: tuple[str, ...] = ()  # doc 单元：只审这些 `## N.` 章
     extra_reads: tuple[str, ...] = ()  # 评审者还必须整份读完的文件（代码等）
 

@@ -278,7 +278,22 @@ def main() -> int:
         g = eng.gates(DOC, "scope")
         c.ok("scope 机械门通过", g["ok"], str(g))
         v = eng.verify(DOC, "scope")
-        c.ok("scope 收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+        c.ok("首轮干净不立即收敛（需要连续 2 轮仅 P3）", not v["converged"],
+             str(v.get("clean_rounds")))
+        # 第一轮本来就是纯 OK（没有 P0-P2），但只有「确认轮」才计入洁净轮；
+        # 所以还需要两轮确认。
+        r2 = eng.plan(DOC, "scope", "确认")
+        txt2 = _report_text(r2["event"]["nonce"], [f"- {p} OK" for p in pos], [])
+        out2 = _script(hy, root, eng, r2["round_id"], "r1", txt2, "s-scope-2")
+        eng.result(r2["round_id"], "r1", out2, "s-scope-2")
+        r3 = eng.plan(DOC, "scope", "确认")
+        txt3 = _report_text(r3["event"]["nonce"], [f"- {p} OK" for p in pos], [])
+        out3 = _script(hy, root, eng, r3["round_id"], "r1", txt3, "s-scope-3")
+        eng.result(r3["round_id"], "r1", out3, "s-scope-3")
+        v = eng.verify(DOC, "scope")
+        c.ok("连续两轮仅 P3/无发现后收敛", v["converged"],
+             json.dumps({"u": v["uncovered"], "clean": v.get("clean_rounds")},
+                        ensure_ascii=False))
         try:
             eng.plan(DOC, "scope", "重派")
             c.ok("已收敛单元的空重派被拒", False)
@@ -356,8 +371,33 @@ def main() -> int:
         res_bad = eng.result(r_bad["round_id"], "r2", out_bad, "s-fact-badquote")
         c.ok("RESOLVED 引文不在位置当前文本/位置没变 → 不作数",
              any("RESOLVED 引文不在" in x for x in res_bad["reasons"]), str(res_bad["reasons"]))
+        # 修复轮之后还需要连续两个「只 P3/无发现」的确认轮（作者 2026-12-01 裁决）
+        for i in range(2):
+            try:
+                r_clean = eng.plan(DOC, "fact", "确认")
+            except E.EngineError:
+                break
+            _txt = _report_text(r_clean["event"]["nonce"],
+                                [f"- {p} OK — scope#ML-1, scope#ML-2"
+                                 for p in [x["id"] for x in r_clean["plan"]["positions"]
+                                           if x["has_content"]]], [])
+            _out = _script(hy, root, eng, r_clean["round_id"], "r2", _txt, f"s-fact-clean{i}")
+            eng.result(r_clean["round_id"], "r2", _out, f"s-fact-clean{i}")
         g = eng.gates(DOC, "fact")
         v = eng.verify(DOC, "fact")
+        if not v["converged"]:
+            # 确认轮可能因为「依据集变化」之外的原因没开成，补一个确认轮
+            try:
+                r_extra = eng.plan(DOC, "fact", "确认")
+                _t2 = _report_text(r_extra["event"]["nonce"],
+                                   [f"- {p} OK — scope#ML-1, scope#ML-2"
+                                    for p in [x["id"] for x in r_extra["plan"]["positions"]
+                                              if x["has_content"]]], [])
+                _o2 = _script(hy, root, eng, r_extra["round_id"], "r2", _t2, "s-fact-clean-x")
+                eng.result(r_extra["round_id"], "r2", _o2, "s-fact-clean-x")
+                v = eng.verify(DOC, "fact")
+            except E.EngineError:
+                pass
         c.ok("fact 修复后收敛", v["converged"], json.dumps(
             {"uncovered": v["uncovered"], "open": v["open_blocking"],
              "gates": v["gates_missing"], "up": v["upstream"], "clean": v["clean"]},
@@ -380,9 +420,21 @@ def main() -> int:
             c.ok("位置没变 → 不开新轮（无对象）", True)
         except E.EngineError as exc:
             c.ok("位置没变 → 不开新轮（无对象）",
-                 "没有需要重判" in str(exc) or "上游单元" in str(exc), str(exc))
-        # 2.5 改过 fact 内容，重跑门让 fact 回到可收敛状态（后续 outline 需要上游收敛）
+                 "没有需要重判" in str(exc) or "没有起因" in str(exc)
+                 or "上游单元" in str(exc), str(exc))
+        # 2.5 改过 fact 内容，重跑门并做两个确认轮，让 fact 回到收敛（outline 需要上游收敛）
         eng.gates(DOC, "fact")
+        for i in range(2):
+            try:
+                rr = eng.plan(DOC, "fact", "确认")
+            except E.EngineError:
+                break
+            tt = _report_text(rr["event"]["nonce"],
+                              [f"- {p} OK — scope#ML-1, scope#ML-2"
+                               for p in [x["id"] for x in rr["plan"]["positions"]
+                                         if x["has_content"]]], [])
+            oo = _script(hy, root, eng, rr["round_id"], "r2", tt, f"s-fact-confirm{i}")
+            eng.result(rr["round_id"], "r2", oo, f"s-fact-confirm{i}")
 
         # ---------- 3. 位置继承：改 §1.2 不影响 §1.1 的 verdict ----------
         old = eng.view(DOC, "outline-ch12").blobs["outline-ch12:§1.1"]
@@ -449,7 +501,24 @@ def main() -> int:
                       "s-doc2-d")
         eng2.result(r["round_id"], "r1", out, "s-doc2-d")
         eng2.gates(doc2, "scope")
-        c.ok("干净派发同一轮可以收敛", eng2.verify(doc2, "scope")["converged"],
+        # 第二轮干净确认后才收敛
+        r2c = eng2.plan(doc2, "scope", "确认")
+        pos2 = [p["id"] for p in r2c["plan"]["positions"] if p["has_content"]]
+        out2c = _script(hy, root, eng2, r2c["round_id"], "r1",
+                        _report_text(r2c["event"]["nonce"], [f"- {p} OK" for p in pos2], []),
+                        "s-doc2-e")
+        eng2.result(r2c["round_id"], "r1", out2c, "s-doc2-e")
+        # 确认轮第一轮之后再来一轮（两轮确认才收敛）
+        try:
+            r2d = eng2.plan(doc2, "scope", "确认")
+            pos2d = [p["id"] for p in r2d["plan"]["positions"] if p["has_content"]]
+            out2d = _script(hy, root, eng2, r2d["round_id"], "r1",
+                            _report_text(r2d["event"]["nonce"], [f"- {p} OK" for p in pos2d], []),
+                            "s-doc2-f")
+            eng2.result(r2d["round_id"], "r1", out2d, "s-doc2-f")
+        except E.EngineError:
+            pass
+        c.ok("干净派发连续两轮确认后收敛", eng2.verify(doc2, "scope")["converged"],
              json.dumps(eng2.verify(doc2, "scope")["uncovered"], ensure_ascii=False))
 
         # ---------- 4. 大纲：负例 + 收尾 ----------
@@ -522,7 +591,20 @@ def main() -> int:
         g = eng.gates(DOC, "outline-ch12")
         c.ok("大纲机械门通过", g["ok"], str(g))
         v = eng.verify(DOC, "outline-ch12")
-        c.ok("大纲收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+        for i in range(2):
+            try:
+                ro = eng.plan(DOC, "outline-ch12", "确认")
+            except E.EngineError:
+                break
+            ot = _report_text(ro["event"]["nonce"],
+                              [f"- {p} OK — fact#F1, scope#ML-1"
+                               for p in [x["id"] for x in ro["plan"]["positions"]
+                                         if x["has_content"]]], [])
+            oo = _script(hy, root, eng, ro["round_id"], "r3", ot, f"s-outline-confirm{i}")
+            eng.result(ro["round_id"], "r3", oo, f"s-outline-confirm{i}")
+        v = eng.verify(DOC, "outline-ch12")
+        c.ok("大纲连续两轮确认后收敛", v["converged"],
+             json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 4.8 跨单元提出者：大纲角色在 fact 条目上报 finding ----------
         r = eng.plan(DOC, "outline-ch12", "清扫")
@@ -562,7 +644,19 @@ def main() -> int:
         res = eng4.result(r["round_id"], "r3", out, "s-doc-1")
         c.ok("doc 单元报告登记成功", not res["void"], str(res["reasons"]))
         v = eng4.verify(DOC, "body-doc")
-        c.ok("doc 单元收敛", v["converged"], json.dumps(v["uncovered"], ensure_ascii=False))
+        for i in range(2):
+            try:
+                rd = eng4.plan(DOC, "body-doc", "确认")
+            except E.EngineError:
+                break
+            dt = _report_text(rd["event"]["nonce"],
+                              [f"- {p} OK" for p in [x["id"] for x in rd["plan"]["positions"]
+                                                     if x["has_content"]]], [])
+            oo = _script(hy, root, eng4, rd["round_id"], "r3", dt, f"s-doc-confirm{i}")
+            eng4.result(rd["round_id"], "r3", oo, f"s-doc-confirm{i}")
+        v = eng4.verify(DOC, "body-doc")
+        c.ok("doc 单元连续两轮确认后收敛", v["converged"],
+             json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 5. nonce 反查与弃轮回收 ----------
         r2 = eng.plan(DOC, "fact", "重派", notes="验证 nonce 反查")
@@ -644,18 +738,24 @@ def main() -> int:
         except E.EngineError as exc:
             c.ok("有单元未收敛时 pass 被拒", "未收敛" in str(exc), str(exc))
 
-        # ---------- 6.8 P2 不阻断覆盖；终审 P2 须逐条处置 ----------
-        # doc2 的 scope 已收敛：报一个 P2，单元仍应收敛
-        r = eng2.plan(doc2, "scope", "清扫")
+        # ---------- 6.8 P2 是阻断级（作者 2026-12-01 裁决）；终审 P2 须逐条处置 ----------
+        # 已收敛单元要再开一轮，只能走作者指令（需真实 author 事件）。
+        hy.add_message("m-p2-open", "reopen for p2 digest p2", 41_000, False)
+        eng2.author("read", "m-p2-open", digest="p2", doc=doc2, result="not-read")
+        r = eng2.plan(doc2, "scope", "作者指令")
         n = r["event"]["nonce"]
         text2 = _report_text(n, ["- scope#本篇主线 OK — scope#ML-1"],
                              ["- [P2] scope#本篇主线 — 措辞可以更清楚 — 改一句 — 依据: scope#ML-1"])
         out = _script(hy, root, eng2, r["round_id"], "r1", text2, "s-p2")
         res = eng2.result(r["round_id"], "r1", out, "s-p2")
         st = eng2.verify(doc2, "scope")
-        c.ok("P2 finding 登记", any(f["level"] == "P2" for f in st["backlog"]), str(st["backlog"]))
-        c.ok("P2 不阻断收敛", st["converged"], json.dumps(st["uncovered"], ensure_ascii=False))
-        p2 = st["backlog"][0]["id"]
+        c.ok("P2 finding 登记为阻断级",
+             any(f["level"] == "P2" for f in st["open_blocking"])
+             or any(f["level"] == "P2" for f in st["backlog"]),
+             str(st["backlog"]) + str([f["id"] for f in st["open_blocking"]]))
+        c.ok("P2 阻断收敛（作者 2026-12-01 裁决）", not st["converged"],
+             json.dumps([f["id"] for f in st["open_blocking"]], ensure_ascii=False))
+        p2 = (st["backlog"] or st["open_blocking"])[0]["id"]
         note2 = root / "note-pass.md"
         note2.write_text("读过了。\n", encoding="utf-8")
         hy.add_message("m-root3", "pass，digest pp", 40_000, False)
@@ -664,16 +764,28 @@ def main() -> int:
                         note=str(note2))
             c.ok("P2 未处置时 pass 被拒", False)
         except E.EngineError as exc:
-            c.ok("P2 未处置时 pass 被拒", "P2 未逐条处置" in str(exc), str(exc))
+            c.ok("P2 未处置时 pass 被拒",
+                 "P2 未逐条处置" in str(exc) or "未收敛" in str(exc), str(exc))
         try:
             eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
                         level="P2", defer_until="2026-12-31", defer_consequence="出版前修")
             c.ok("合法 defer 通过", True)
         except E.EngineError as exc:
             c.ok("合法 defer 通过", False, str(exc))
+        # P2 已 defer 出阻断，但单元还需要连续两个确认轮才 converged
+        for i in range(2):
+            try:
+                rc = eng2.plan(doc2, "scope", "确认")
+            except E.EngineError:
+                break
+            cpos = [p["id"] for p in rc["plan"]["positions"] if p["has_content"]]
+            cout = _script(hy, root, eng2, rc["round_id"], "r1",
+                           _report_text(rc["event"]["nonce"],
+                                        [f"- {p} OK" for p in cpos], []), f"s-p2-confirm{i}")
+            eng2.result(rc["round_id"], "r1", cout, f"s-p2-confirm{i}")
         ok = eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
                          note=str(note2))
-        c.ok("P2 逐条 defer 后可以 pass", ok["result"] == "pass", str(ok))
+        c.ok("P2 逐条 defer + 确认轮后可以 pass", ok["result"] == "pass", str(ok))
         # 空 OPEN（没有同角色同位置 finding）不算覆盖
         r = eng2.plan(doc2, "scope", "重派")
         n = r["event"]["nonce"]
@@ -711,7 +823,14 @@ def main() -> int:
                       _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []), "s-strict-1")
         eng3.result(r["round_id"], "r1", out, "s-strict-1")
         eng3.gates(doc3, "scope")
-        c.ok("strict 单元首轮收敛", eng3.verify(doc3, "scope")["converged"])
+        for i in range(2):
+            r_clean3 = eng3.plan(doc3, "scope", "确认")
+            p3pos = [p["id"] for p in r_clean3["plan"]["positions"] if p["has_content"]]
+            o3 = _script(hy, root, eng3, r_clean3["round_id"], "r1",
+                         _report_text(r_clean3["event"]["nonce"],
+                                      [f"- {p} OK" for p in p3pos], []), f"s-strict-2-{i}")
+            eng3.result(r_clean3["round_id"], "r1", o3, f"s-strict-2-{i}")
+        c.ok("strict 单元连续两轮确认后收敛", eng3.verify(doc3, "scope")["converged"])
         (root / scope3).write_text(SCOPE_TEXT.replace("对象 A 与 B。", "对象 A 与 B（改）。"),
                                    encoding="utf-8")
         _commit(root, "doc3 edit")
