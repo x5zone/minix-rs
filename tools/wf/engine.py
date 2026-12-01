@@ -1674,8 +1674,8 @@ class Engine:
         own_locs = {p.id for p in v.positions} | set(v.entries)
         contested = []
         for f in relevant:
-            if f["state"] != "open":
-                continue
+            if f["state"] != "open" or f["level"] not in BLOCKING:
+                continue      # P3 是记录级 backlog：反复 OPEN 不构成争议，也不阻断收敛
             closes = [e["seq"] for e in evs
                       if e.get("finding_id") == f["id"]
                       and (e["kind"] == "author-resolve"

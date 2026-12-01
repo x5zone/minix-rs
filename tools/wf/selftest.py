@@ -1122,6 +1122,17 @@ def main() -> int:
         c.ok("同一 finding 3 次不同依据集 OPEN → 争议",
              any(x["id"] == fid_c for x in stc["contested"]), str(stc["contested"]))
         c.ok("争议使单元不收敛", not stc["converged"], str(stc))
+        fid_p3 = E.finding_id_(DOC, "fact#F2", "P3 重复 OPEN 测试", "fact")
+        ledger.append(eng.ledger_dir, "finding", finding_id=fid_p3, doc=DOC, unit="fact",
+                      level="P3", location="fact#F2", claim="P3 重复 OPEN 测试", fix="x",
+                      basis=[], check="", by="r2", round_id="test")
+        for i in range(3):
+            ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
+                          location="fact#F2", verdict="OPEN", finding_id=fid_p3,
+                          deps={"fact:fact#F2": f"z{i}"}, round_id="test", quote="", cites=[])
+        stc3 = eng.verify(DOC, "fact")
+        c.ok("P3 反复 OPEN 不算争议（记录级 backlog）",
+             not any(x["id"] == fid_p3 for x in stc3["contested"]), str(stc3["contested"]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
