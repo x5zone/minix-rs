@@ -69,7 +69,7 @@
 
 - 讲什么：四类有学习价值的失败反例：发送侧只传指针（违反 I1）、来源缺失或 authority 错配（违反 I2）、重复 fill/借用逃逸（违反 I3）、先消费再校验（违反 I4）；每条给“违反哪条不变量 + 正确做法 + 代码落点”。与正文 §3.8 实际交付同名同序。
 - 学会什么：把每类反例对位到被违反的不变量与门链，并能指出 I3 的失败形态（第二次 `fill_*` panic、slice 活过 backing）。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_source_records`（I3 二次提交 panic）、`os/libs/minix-boot/src/handoff_v1.rs:WireBootModule`（I1 的 wire 只有标量/数组、无指针）、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`（I2/I4 门）。
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_source_records`（I3 二次提交 panic）、`os/libs/minix-boot/src/handoff_v1.rs:WireBootModule`（I1 的 wire 只有标量/数组、不含指针）、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`（I2/I4 门）。
 - 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念。
 
 ## Ch4 大纲（实现）
