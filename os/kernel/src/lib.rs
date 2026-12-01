@@ -931,7 +931,7 @@ fn boot_validate_and_prepare<A: BootArch>(
     // table is assembled by the caller after this function returns, so the
     // physical-address bound is checked per window in
     // `assert_boot_windows_addressable`; requiring the platform to cover the
-    // whole VA ceiling would re-introduce the retired 4 GiB blanket premise.
+    // whole VA ceiling would make support depend on a blanket 4 GiB premise.
     let support = detect_boot_page_support::<A>()
         .unwrap_or_else(|e| panic!("arch_boot: page-size capability facts: {e}"));
     vmark!("kernel: v4 capability facts ok\n");

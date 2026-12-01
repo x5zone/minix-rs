@@ -44,21 +44,15 @@ fn main() -> Status {
     // pages) and the handoff page's fresh chain all draw lower-level
     // page-table pages from this bump pool via boot_pt_alloc. A
     // fragmentary firmware memmap forces 4 KiB-granularity DM leaves —
-    // one PT page per 2 MiB region per window — which the former 16/64
-    // pages cannot cover (the kernel has no fallback allocator any more:
-    // an unregistered boot allocator fails closed — this pool's width is
-    // the only budget).
-    // 128 pages sufficed for boot alone. The pool also served the old
-    // kerninfo-injection chain (1–3 pages per new-root bind), which the
-    // real machine exhausted with `AllocationFailed` after ~40 binds.
-    // D72VM moved that mapping to VM (`init_page_table`), so the per-bind
-    // draw is gone; the pool's remaining pressure is boot itself and the
-    // 4 KiB-granularity DM coverage. 1024 = boot needs (~100) + that
-    // coverage headroom + safety. On this UEFI leg the bump pages are
-    // LOADER_DATA: the classifier keeps them out of the conventional list, so
-    // VM's free list never contains them and the 4 MiB is not "taken from
-    // VM". The whole-region deduction in vm_handoff matters on the self-boot
-    // legs, where the pool is carved from conventional RAM.
+    // one PT page per 2 MiB region per window. The kernel has no fallback
+    // allocator: an unregistered boot allocator fails closed, so this
+    // pool's width is the only budget.
+    // 1024 = boot needs (~100) + the 4 KiB-granularity coverage headroom +
+    // safety. On this UEFI leg the bump pages are LOADER_DATA: the
+    // classifier keeps them out of the conventional list, so VM's free
+    // list never contains them and the 4 MiB is not "taken from VM". The
+    // whole-region deduction in vm_handoff matters on the self-boot legs,
+    // where the pool is carved from conventional RAM.
     // The shim builds the bootstrap root itself, serializes the v1 handoff
     // arena (address space, six payload partitions, pairing loop) and
     // absolutely jumps into the standalone high-half `kernel.elf` `_start`. aarch64

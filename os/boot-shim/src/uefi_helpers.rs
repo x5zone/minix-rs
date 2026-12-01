@@ -318,76 +318,7 @@ fn collect_param_buf_into(out: &mut [u8; minix_boot::PARAM_BUF_CAP]) -> minix_bo
 
 // ── UEFI-specific helper functions ──
 
-/// Convert UEFI memory map to the two physical-region lists the kernel
-/// needs: conventional (free) RAM and the occupied (non-conventional)
-/// remainder. Single iteration over one snapshot — both lists must come
-/// from the SAME `GetMemoryMap` call, or entries could drift between two
-/// snapshots (allocations made by the map-buffer allocation itself).
-///
-/// `build_memmap()` semantics for the conventional list are unchanged
-/// (free RAM only, kernel/module occupancy NOT cut — the kernel's A2
-/// classification does that). The reserved list is exactly the
-/// `ReservedMapped` disposition set: `LOADER_CODE`,
-/// `LOADER_DATA`, `BOOT_SERVICES_CODE`, `BOOT_SERVICES_DATA`,
-/// `ACPI_RECLAIM` — all `WRITE_BACK` only. Runtime-services types,
-/// `ACPI_NVS`, `PERSISTENT`, and every non-write-back descriptor go to
-/// the *side* list instead (no ordinary mapping); `RESERVED`/`UNUSABLE`
-/// are excluded and `MMIO`/`MMIO_PORT_SPACE` go to the device path.
-/// MMIO windows are huge device ranges nobody may identity-map cacheably;
-/// the two local-APIC/IO-APIC pages the kernel touches on every tick are
-/// added kernel-side as arch constants via `kernel_identity_mmio_regions`.
-///
-/// Leaks the allocations so they have `'static` lifetime — acceptable
-/// for boot-stage code that runs exactly once.
-///
-/// Snapshot the UEFI memory map and split it into the two tables the kernel is
-/// handed.
-///
-/// The partition rules are not here: this reads the same raw buffer the
-/// boot-services pairing loop reads and hands it to [`ebs_map`], so one map
-/// cannot be classified one way on the way into the kernel image and another way
-/// on the way into the handoff arena. The earlier copy of those rules in this
-/// function differed from the pairing loop in validation strictness and in the
-/// diagnostics it printed, which is exactly the drift a second implementation
-/// invites.
-///
-/// Membership of the two tables comes from each descriptor's type and access
-/// attributes, never from an address heuristic. The previous version also dropped
-/// every non-conventional descriptor starting above the highest conventional end,
-/// which was not a statement about RAM — firmware reports usable and unusable
-/// ranges interleaved, so the top of the free space says nothing about where a
-/// mapped range should stop — and it silently discarded ranges that no policy had
-/// excluded.
-///
-/// Classification allocates nothing: descriptors are parsed into [`MAP_STORAGE`]
-/// and the ranges land in the fixed tables below, whose capacity is proved before
-/// the first write. Ranges that policy keeps out of both tables are counted into
-/// the shim's own side list and reported here; they do not reach the kernel, which
-/// has no way to consume them yet.
-///
-/// # Ordering invariant (snapshot staleness)
-///
-/// The storage the outputs are built from is reserved before the map is read, so
-/// classification cannot add a descriptor to the map it is classifying. Allocating
-/// while boot services are alive does not always change the memory map — the pool
-/// allocator only takes fresh pages from conventional memory when it grows a pool
-/// — but when it does, the change lands in ranges already classified. Reserving
-/// the storage up front removes the condition instead of relying on it not
-/// happening.
-///
-/// The kernel's first action in `arch_boot` is `store_kernel_info`, which
-/// deep-copies both tables into its own `.bss`. That copy guarantees the
-/// kernel's *view* cannot be overwritten by later shim allocations; it
-/// does **not** by itself guarantee the delivered free table contains no
-/// pages the shim is still using. Two separate orderings carry that
-/// property, and both must be kept if this function is restructured:
-///
-/// - every bootstrap allocation happens **before** the snapshot, so no
-///   shim page is labelled CONVENTIONAL; and
-/// - the snapshot's own buffer stays allocated until handoff: the
-///   third-party `MemoryMapOwned` Drop returns its pages to CONVENTIONAL,
-///   so the buffer is explicitly leaked below instead of being dropped
-///   with the local.
+/// Zero-length region used to initialize the fixed map tables.
 const EMPTY_REGION: MemoryRegion = MemoryRegion {
     base: PhysBytes(0),
     len: 0,
@@ -421,6 +352,39 @@ static TEST_MAP_TABLES: TestMapTables = TestMapTables {
     side: UnsafeCell::new([EMPTY_REGION; ebs_map::SIDE_CAP]),
 };
 
+/// Snapshot the UEFI memory map and split it into the two tables the kernel
+/// is handed: conventional (free) RAM and the `ReservedMapped` set.
+///
+/// The partition rules live in [`ebs_map`]: this reads the same raw buffer the
+/// boot-services pairing loop reads and hands it to that module, so one map
+/// cannot be classified one way on the way into the kernel image and another
+/// way on the way into the handoff arena. Membership comes from each
+/// descriptor's type and access attributes, never from an address heuristic;
+/// ranges policy keeps out of both tables are counted into the shim's own side
+/// list and do not reach the kernel. MMIO windows go to the device path; the
+/// local-APIC/IO-APIC pages the kernel touches every tick are added
+/// kernel-side as arch constants via `kernel_identity_mmio_regions`.
+///
+/// Classification allocates nothing: descriptors are parsed into
+/// [`MAP_STORAGE`] and the ranges land in the fixed tables, whose capacity is
+/// proved before the first write.
+///
+/// The storage the outputs are built from is reserved before the map is read,
+/// so classification cannot add a descriptor to the map it is classifying.
+/// Reserving the storage up front removes the condition instead of relying on
+/// the map not changing while boot services are alive.
+///
+/// The kernel's first action in `arch_boot` is `store_kernel_info`, which
+/// deep-copies both tables into its own `.bss`. That copy guarantees the
+/// kernel's view cannot be overwritten by later shim allocations; it does not
+/// by itself guarantee the delivered free table contains no pages the shim is
+/// still using. Two orderings carry that property and must be kept:
+///
+/// - every bootstrap allocation happens before the snapshot, so no shim page
+///   is labelled CONVENTIONAL; and
+/// - the snapshot's own buffer stays allocated until handoff: the third-party
+///   `MemoryMapOwned` Drop returns its pages to CONVENTIONAL, so the buffer is
+///   explicitly leaked instead of being dropped with the local.
 #[cfg(feature = "qemu-test-kernels")]
 pub fn build_memmaps() -> (&'static [MemoryRegion], &'static [MemoryRegion]) {
     let mmap = boot::memory_map(MemoryType::LOADER_DATA).expect("Failed to get UEFI memory map");
@@ -436,7 +400,7 @@ pub fn build_memmaps() -> (&'static [MemoryRegion], &'static [MemoryRegion]) {
     // is not a whole number of descriptors and cannot be divided down to a
     // stride; the distance between two consecutive typed descriptors is the
     // stride in use, and the crate only hands out descriptors of the layout it
-    // validated, so a padded later version cannot be mistaken for it.
+    // validated, so a padded descriptor layout cannot be mistaken for it.
     let mut view = mmap.entries();
     let first = view
         .next()
@@ -444,8 +408,8 @@ pub fn build_memmaps() -> (&'static [MemoryRegion], &'static [MemoryRegion]) {
     let base = core::ptr::from_ref(first) as usize;
     let descriptor_size = match view.next() {
         Some(second) => (core::ptr::from_ref(second) as usize) - base,
-        // A one-descriptor map offers no distance to measure; the layout the
-        // crate used to produce that single reference is the only answer.
+        // A one-descriptor map offers no distance to measure; the typed
+        // descriptor's own size is the only answer.
         None => core::mem::size_of_val(first),
     };
     if descriptor_size < core::mem::size_of_val(first) {
