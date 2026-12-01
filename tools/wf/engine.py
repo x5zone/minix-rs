@@ -1086,7 +1086,17 @@ class Engine:
         return bm
 
     def _deps_current(self, deps: dict[str, str], bm: dict[str, str]) -> bool:
-        return all(bm.get(k) == blob for k, blob in deps.items())
+        for k, blob in deps.items():
+            if bm.get(k) == blob:
+                continue
+            # 兼容旧 deps：纯位置键（如 §1.3）会被其他单元同名位置覆盖；
+            # 若同 deps 已含限定键 <unit>:<k> 且其当前，则忽略该歧义纯键。
+            if ":" not in k and "#" not in k and any(
+                dk.endswith(f":{k}") and bm.get(dk) == dv for dk, dv in deps.items()
+            ):
+                continue
+            return False
+        return True
 
     # -- author -------------------------------------------------------------
     def author(self, act: str, mid: str, digest: str = "", doc: str = "",
