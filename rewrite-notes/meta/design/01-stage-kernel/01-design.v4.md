@@ -29,7 +29,7 @@
 
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
-| P-1 | `KernelInfo` 按值交接，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度 | `kernel_info.rs:struct KernelInfo`、`handoff_v1.rs:struct BootHandoffV1` |
+| P-1 | `KernelInfo` 按值交接，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量由 `MAX_MAP_DESCRIPTORS` 推导 | `kernel_info.rs:struct KernelInfo`、`handoff_v1.rs:struct BootHandoffV1`、`handoff_v1.rs:WIRE_MEMMAP_CAP` |
 | P-2 | `RamAuthority` 区分输入对象与 RAM 权威 | `InputObjectId` 是来源身份，权威是子集 | `memmap_source.rs:struct RamAuthority` |
 | P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `kernel_info.rs:struct KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`struct MemoryRegion` 只是共用元素类型） |
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
