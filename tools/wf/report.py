@@ -289,15 +289,18 @@ def extract_cites(text: str) -> list[str]:
 
 
 def _split_cite_blob(blob: str) -> list[str]:
-    """从引用块中提取上游条目 id。容忍 cite id 内含 ' — '（em-dash split 产物）和噪声。"""
+    """从引用块中提取上游条目 id。容忍 cite id 内含空格与 ' — '（节标题即 id）。"""
     cites: list[str] = []
-    for c in re.split(r"[;,，；]", blob):
+    wholes: list[str] = []
+    for c in re.split(r"[;,，；、]", blob):
         c = c.strip()
         if not c:
             continue
         c = re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
         if not c:
             continue
+        if c.startswith("§"):
+            wholes.append(c)
         m = re.search(
             r"(F-[0-9a-f]{12}"
             r"|(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+#"
@@ -312,6 +315,12 @@ def _split_cite_blob(blob: str) -> list[str]:
                 continue          # 上面已按段处理
             cites.append(tok)
         # 非 id 噪声丢弃（如被 em-dash 拆碎的标题片段）
+    # 整段也可能是 id：大纲的节 id 就是标题本身（含空格与破折号），如
+    # `§01-boot-shim-bootstrap — Ch1&&Ch2 大纲`、`§本质 / 大纲原则`；
+    # token 级正则会截断，整段留给调用方按已知 id 过滤。
+    for w in wholes:
+        if w not in cites:
+            cites.append(w)
     return cites
 
 

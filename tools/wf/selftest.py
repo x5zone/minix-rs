@@ -337,6 +337,11 @@ def main() -> int:
         c.ok("非数字节 id（§构件声明 / unit:§…）可解析",
              report._split_cite_blob("§构件声明, outline-ch12:§构件声明")
              == ["§构件声明", "outline-ch12:§构件声明"])
+        cites_whole = report._split_cite_blob(
+            "§本质 / 大纲原则、§01-boot-shim-bootstrap — Ch1&&Ch2 大纲")
+        c.ok("含空格/破折号的节 id 整段保留",
+             "§本质 / 大纲原则" in cites_whole
+             and "§01-boot-shim-bootstrap — Ch1&&Ch2 大纲" in cites_whole, str(cites_whole))
         fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符", "fact")
         text = _report_text(
             nonce,
