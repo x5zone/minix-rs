@@ -24,6 +24,17 @@ scope → fact → outline-ch12 → body-ch12 → code
 
 角色、输入、门都在 `table.py`。D01–D10 用同一套单元；`units_for(doc)` 生成路径。
 
+## 报告合同（2026-12-01 起）
+
+- 只有 `## Findings` 与 `## Verdicts` 两节；多一个 `##` 节整份拒收。
+- 发现行：`- [P0|P1|P2|P3] <位置> — <主张> — <最小修法> — 依据: <id, id>`。
+  `[HARD]`→P1、`[SHOULD]`→P2 兼容；修法可以留空（`decide` 的 `detail` 仍必填）。
+- 「依据:」之后**整段都是依据**：文档标题里含 ` — ` 不再把字段拆坏。
+- 依据只认 id（`fact#F1`、`scope#ML-1`、`§N.M`、`F-xxxxxxxxxxxx`）；散文说明放 note，
+  **note 不参与依据集**。一段里抽不出 id 只丢弃那一段；一个 id 都抽不出时该 verdict 不作数，
+  但不作废整份报告。
+- RESOLVED 要 finding id + 双引号引文；引文必须在最后一条 OPEN 之后的新增行里、且当前仍存在。
+
 ## 命令
 
 ```bash
