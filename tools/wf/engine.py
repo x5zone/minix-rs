@@ -416,7 +416,8 @@ class Engine:
             "阅读回执按覆盖率机械核对：任一必读文件覆盖不足 100%，整份报告作废。",
             f"禁读：不要用 Read 打开 {self.run_dir} 下任何 reports/ 里的文件（包括你自己的报告；"
             "要检查报告内容就重新 Write），"
-            f"不要读 {self.ledger_dir}，不要读任何历史评审报告。"
+            f"不要读 {self.ledger_dir}，不要读任何历史评审报告；也不要经 shell（grep/find/cat 等）"
+            "间接搜索或读取账本、历史报告与 reports/ 目录。"
             "你需要的「自己此前在本单元的未决 finding」已经列在下面。",
             "",
             "你要逐条给 verdict 的位置（每个位置一行，一行都不能少；位置 id 原样照抄）：",
