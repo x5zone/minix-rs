@@ -20,13 +20,13 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核 `.unpaged_bss` 里构建它的暂存副本，`local_cbi` 指向这份副本；它在 [kinfo_t](minix3/minix/include/minix/param.h) 中定义，装着 loader 提供的引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、loader 先填入的进程镜像数组 `boot_procs`（随后被 kernel 的 `image[]` 覆盖），以及 `pre_init` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
+第一个对象是 `kinfo_t`。`pre_init` 在内核 `.unpaged_bss` 里构建它的暂存副本，`local_cbi` 指向这份副本；它在 [kinfo_t](minix3/minix/include/minix/param.h) 中定义，装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `pre_init` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
 
-第二个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`；`image[]` 在 [image](minix3/minix/kernel/table.c) 中定义、在 [glo.h](minix3/minix/kernel/glo.h) 中声明，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖 loader 带来的 `boot_procs`。`image[]` 是内核自带表，**不是 loader 载荷**。
+第二个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`；`image[]` 在 [image](minix3/minix/kernel/table.c) 中定义、在 [glo.h](minix3/minix/kernel/glo.h) 中声明，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。`image[]` 是内核自带表，**不是 loader 载荷**。
 
 第三个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 的 `.unpaged_bss` 暂存缓冲承载内核诊断消息，`cbi->kmess` 指向它；`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
 
-三个对象的产生者、消费者和可用窗口不同：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，`kmain` 复制到 `.usermapped` 最终副本；`image[]` 由内核自带，`kmain` 用它在同尺寸核对之后覆盖 loader 带来的 `boot_procs`。前两者共同的前提是**必须在 `pre_init` 暂存仍可用时完成到最终副本的复制**（I1）；`image[]` 的覆盖对应 I2 的形状一致。
+三个对象的产生者、消费者和可用窗口不同：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，`kmain` 复制到 `.usermapped` 最终副本；`image[]` 由内核自带，`kmain` 用它在同尺寸核对之后覆盖全局 `kinfo.boot_procs`（复制来的零值）。前两者共同的前提是**必须在 `pre_init` 暂存仍可用时完成到最终副本的复制**（I1）；`image[]` 的覆盖对应 I2 的形状一致。
 
 可用窗口也由此分开：`kinfo_t` 与 `kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；判断“是否仍有效”是 §1.2 的 I1。`image[]` 是内核自带表，不存在这一窗口。
 
@@ -127,7 +127,7 @@ void kmain(kinfo_t *local_cbi)
 
 ### 2.1 形状、顺序与缺省来源
 
-复制完 `kinfo`/`kmess` 之后，`kmain` 还要用内核自带的 `image[]` 覆盖 loader 带来的 `boot_procs`。这一步的判据是 I2：
+复制完 `kinfo`/`kmess` 之后，`kmain` 还要用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）。这一步的判据是 I2：
 
 ```c
 assert(sizeof(kinfo.boot_procs) == sizeof(image));
@@ -148,25 +148,25 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 失败形态对应三条：`sizeof` 不等导致 `boot_procs` 越界/截断；`cstart` 先于复制运行读到不含引导器数据的 `kinfo`；缺省没有生产侧来源，或未知非空 `board` 名被映射为 0 当板号。
 
-### 2.2 接收侧共同字段
+### 2.2 构造侧与接收侧共同字段
 
-五条生产路径在发送侧各不相同；C 侧的接收形状同一：`kmain` 的 `local_cbi` 接收形状。这些字段若不按 §1.2 的 I1/I2/I4 在字段上的投影到达，I1/I2/I4 就会先在字段上断开；I3 是调用顺序判据，不在字段表内。接收侧关心的 `kinfo_t` 字段是下面这一组，**不是 `kinfo_t` 全集**：
+构造侧与接收侧要并着看：`pre_init` 在 `.unpaged_bss` 暂存 `kinfo_t` 时写入的字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。构造侧（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)）解析 multiboot 参数与内存信息：`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉保留区并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。这些字段是发送侧交给接收侧的内存记账。
 
-| 字段 | 接收侧判据 | 缺项后果 | 归属 |
+五条生产路径在发送侧各不相同；C 侧的接收形状同一：`kmain` 的 `local_cbi` 接收形状。字段若不按 §1.2 的 I1/I2/I4 在字段上的投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1–I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**：
+
+| 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|
-| `mbi` / `memmap` / `mmap_size` | 随 `kinfo` 整体复制（I1）；`mmap_size` 是条目数 | 内存区间为空，后续分配器无可用页 | loader 产生，`kmain` 消费 |
-| `module_list` | 随 `kinfo` 整体复制（I1）；`kmain` 后段消费（loader 模块表） | 模块区间错位，启动模块取错或取空 | loader 产生，`kmain` 消费 |
-| `boot_procs` | `assert(sizeof(kinfo.boot_procs) == sizeof(image))` 后用 `image[]` 覆盖 | `boot_procs` 越界或截断 | loader 先带入 + kernel `image[]` 覆盖 |
-| `kmessages`（别名 `kmess`）字段 | 随 `kinfo` 整体复制（I1） | 字段缺失，`kmess` 指针为空 | `pre_init` 暂存，`kmain` 复制 |
-| `kmessages` 消息缓冲区 | `kmain` 入口第二次 `memcpy`（I1） | 缓冲区未复制，诊断输出失去来源 | `pre_init` 暂存，`kmain` 复制到 `.usermapped` |
-| `param_buf` | 随 `kinfo` 整体复制（I1）；`pre_init` 写入键值串 | 键值串为空，`env_get` 读不到键 | 生产侧 `pre_init` 写，`env_get` 读 |
-| `BOARDVARNAME`（`param_buf` 中的键） | `env_get(BOARDVARNAME)` 读取；缺键返回 NULL（I4） | `board` 映射失败 | 生产侧 `pre_init` 写，`env_get` 读 |
+| `mbi` | 构造侧由 `get_parameters` 写入；接收侧随 `kinfo` 整体复制 | I1 | loader 引导信息头丢失，后续模块/内存信息无法追溯 |
+| `memmap` / `mmap_size` | 构造侧由 `add_memmap`/`cut_memmap` 写入并维护；接收侧随 `kinfo` 整体复制 | I1 | 内存区间为空或错裁，后续分配器无可用页 |
+| `module_list` | 构造侧写入；接收侧随 `kinfo` 整体复制，`kmain` 后段消费 | I1 | 模块区间错位，启动模块取错或取空 |
+| `bootstrap_start` / `bootstrap_len` / `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导占用记账缺失，03 篇回收/边界判断失去依据 |
+| `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，诊断缓冲定位失败 |
+| `kmessages` 消息缓冲区 | `pre_init` 暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
+| `boot_procs` | 暂存 `kinfo` 中为零值字段；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
+| `param_buf` | `pre_init` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
+| `BOARDVARNAME`（`param_buf` 中的键） | 生产侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-这张表不是 `kinfo_t` 全集；未列字段的消费/展开属于 [03 篇](03-kmain-cstart.md)，字段来源见 §2.1 的 C 锚点。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。把它们列进“接收侧共同字段”，会让读者以为五条路径必须交付这些值。
-
-`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。
-
-Rust 侧的对应结构归 Ch3；Ch1/Ch2 不提前展开。五条路径的发送侧构造细节也不在本篇展开，UEFI 的配置表、U-Boot 的设备树、直核的自举参数的具体机制归 Ch3；本篇只核对它们最终进入 `kmain` 的共同字段清单。
+`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。未列字段的消费/展开属于 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
 
 ### 2.3 章末掌握物
 
