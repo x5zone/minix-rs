@@ -16,7 +16,7 @@
 
 > 本表的 I1–I4 是设计侧 wire 不变量；正文 §1.2 的 I1–I4 是接收侧交接不变量。两组编号相同、语义不同，引用时以所在文档为准。
 
-判据的落点代码注释遵守 Ch3 的落点注释纪律（英文、无台账编号/修复史、不写死 C 源行号）。
+判据的落点代码注释遵守 Ch3 的落点注释纪律（英文、无台账编号/修复史、不写死 C 源行号）；不写机器轮次/调试计数或跨仓文件行号。
 
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
@@ -38,7 +38,7 @@
 | P-7 | 直核面共享 `run_self_boot` `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 流程单源，两壳只留常量、各自的 bump 分配器与平台输出 | `bootface_common.rs:fn run_self_boot` |
 | P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 腿的差异在取件来源，不在载荷形状；文件腿共用 `FileLoader`，直核腿共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
 
-落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号；行号由工具派生；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted 之类的过程叙事与失败史。
+落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号；行号由工具派生；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史。
 
 ## Ch4. 接缝声明
 
