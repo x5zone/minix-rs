@@ -163,8 +163,7 @@ pub(crate) enum ValidationLevel {
     Standard,
     /// Production + provenance records (strict gate). The authority is not
     /// carried here: it is already a field of `KernelInfo`, and keeping a
-    /// second copy in the level would recreate the pair the no-argument
-    /// entry point removed.
+    /// second copy in the level would recreate a second copy of the authority.
     Strict,
 }
 
@@ -674,10 +673,8 @@ pub struct MemoryRegion {
 ///   `&[ProcNr; NR_BOOT_MODULES]`, so its length is structurally pinned here
 ///   (`os/kernel/src/proc.rs`).
 ///
-/// Before this constant lived here, both sides carried their own literal `12`
-/// and a change on one side would not fail to compile on the other. Housing
-/// the count in this crate makes such a drift a compile error in *both* crates
-/// at once. It locks the **count** only — the *order* remains a positional
+/// Housing the count in this crate makes a drift a compile error in *both*
+/// crates at once. It locks the **count** only — the *order* remains a positional
 /// contract that boot-shim's `MODULE_NAMES` must match against the kernel's
 /// `BOOT_MODULE_PROC_NRS` (authoritative C source:
 /// `minix3/minix/kernel/table.c` `image[]` user-space section).

@@ -109,7 +109,8 @@ impl WireSourceRecord {
     pub const KIND_RESERVED_REUSABLE: u8 = 5;
     /// A structurally valid descriptor outside both ordinary tables.
     pub const KIND_UEFI_EXCLUDED: u8 = 7;
-    // Kind 6 (startup object) is retired with the v10 startup-object set.
+    // Kind 6 (startup object) is reserved; the startup-object set is not part
+    // of the wire.
 
     /// `SourceOrigin` tags. Values are protocol constants: never renumber.
     pub const ORIGIN_MEMORY_NODE: u8 = 0;
@@ -118,7 +119,7 @@ impl WireSourceRecord {
     pub const ORIGIN_RESERVED_MEMORY_CHILD: u8 = 3;
     /// The final `GetMemoryMap` snapshot; `a` is the descriptor index.
     pub const ORIGIN_UEFI_DESCRIPTOR: u8 = 4;
-    // Origin 5 (startup object) is retired with the v10 startup-object set.
+    // Origin 5 (startup object) is reserved; it is not part of the wire.
 
     /// Encode one record. Total: every `PhysicalRange` is representable
     /// (`start` is 64-bit, `end_exclusive` splits into two halves).
@@ -386,9 +387,8 @@ pub const WIRE_SOURCES_END: usize =
 
 /// Whole-arena capacity: 8 pages (32 KiB) — envelope + wire payload up to
 /// `WIRE_END` and the 296-slot memory-source partition; 3584 bytes of design
-/// spare remain after `WIRE_SOURCES_END` (32768 − 29184). The ninth page the
-/// v8 layout needed (for the deleted semantic partition) is gone, and v10
-/// returned the 1440-byte startup partition to that spare.
+/// spare remain after `WIRE_SOURCES_END` (32768 − 29184). The spare is
+/// design headroom; the current layout uses seven of the eight pages.
 pub const ARENA_CAP: usize = 8 * 4096;
 
 // ── layout gate ──────────────────────────────────────────────────────────
@@ -454,13 +454,12 @@ mod tests {
     fn arena_partition_arithmetic_matches_the_design() {
         // 128×16 + 256×16 + 12×32 + 4×16 + 1024 = 7616 wire bytes.
         assert_eq!(WIRE_END - WIRE_OFFSET, 7616);
-        // The wires are the only map representation in the arena (v9); the
+        // The wires are the only map representation in the arena; the
         // source partition starts immediately after the payload.
         assert_eq!(WIRE_SOURCES_OFFSET, WIRE_END);
         assert_eq!(WIRE_SOURCES_END, 29184);
         // Envelope + wire + sources = 29184; the eight-page arena leaves
-        // 3584 bytes of design spare (v10 returned the 1440-byte startup
-        // partition to it).
+        // 3584 bytes of design spare.
         assert_eq!(ARENA_CAP - WIRE_SOURCES_END, 3584);
     }
 }

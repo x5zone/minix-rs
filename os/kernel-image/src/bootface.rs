@@ -31,8 +31,8 @@
 //!    primary, checking the in-table name against the expected literal is
 //!    secondary).
 //! 3. **real arch_boot gate**: build a borrowed `BootReport<'_>` (Sv39
-//!    `user_sp` comes from the boot constants; the old bootstrap reclaim
-//!    interval was deleted), then call `minix_kernel::arch_boot`
+//!    `user_sp` comes from the boot constants), then call
+//!    `minix_kernel::arch_boot`
 //!    — the receiver lands the report into its `.bss`, constructs the unique
 //!    `KernelInfo` (its slice fields are `&'static [T]`), and only then runs
 //!    `validate()` / `jump_to_kmain`; that is the half none of
@@ -113,16 +113,15 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 /// the span off a 2MiB multiple, breaking L5/L7 instead).
 const KERN_SIZE: u64 = 0x40_0000;
 
-/// The boot scratch page budget is gone: the 1 MiB scratch and the module size
-/// cap of the early two-stage copy were replaced by "copy directly from source
-/// + full-width `in_memmap_range` gate"; see `place_modules`.
+/// `place_modules` copies directly from the source and gates with
+/// `in_memmap_range`; there is no separate scratch page budget.
 
 // ── Entry ───────────────────────────────────────────────────────
 
 /// Rust-side entry of the self-boot form (`main.rs` riscv64 `_start` zeroes
 /// .bss, sets up the stack and `call`s in; a0/a1 become the two parameters per
-/// the RV64 ABI, and `call` does not touch them). The spare `a2` channel was
-/// retired: no in-repo producer ever set it.
+/// the RV64 ABI, and `call` does not touch them). The spare `a2` channel is
+/// unused: no in-repo producer sets it.
 pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
     say("### minix-rs kernel image: riscv64 self-boot\n");
     say("  boot hart 0x");
@@ -155,13 +154,8 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 
 // ── DTB face ────────────────────────────────────────────────────
 
-// (fill_memmap has moved to minix-boot `DtbMemoryMap`; the bound-clipping pure
-// functions moved in the same batch as the parameterized `clip_reserved`, with
-// their compile-time guards.)
-
-// (clip_firmware has moved to minix-boot's parameterized `clip_reserved`, and
-// its three compile-time guard assertions moved along (_FW_PURE/_FW_CROSS/
-// pass-through unchanged).)
+// Memory-table projection and bound clipping live in minix-boot
+// (`DtbMemoryMap` / `clip_reserved`), together with their compile-time guards.
 // ── BootFileTable consumption (kernel-image shape: sources copied straight
 //    into physical bump pages, zero heap) ──
 

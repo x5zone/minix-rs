@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条接缝：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（C 侧的 `mmap_size` 是已用槽位上界：`cut_memmap` 只把被裁条目的 `mm_length` 清零，槽位不复用；Rust 用切片长度）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（C 侧的 `mmap_size` 只增不减，是已用槽位上界；`cut_memmap` 把被裁条目的 base/length 清零，`add_memmap` 复用首个空槽；Rust 用切片长度表示活条目数）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **接缝**：`pre_init` 的 `get_parameters` 属 01，`pg_*` 五步属 02；`head.S` 第一跳属 01，第二跳属 02。
@@ -20,7 +20,7 @@
 |---|---|---|---|
 | I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组并加类型守卫测试 | 把 `&'static` 指针写进 wire |
 | I2 | 来源可追溯 | 每个投影字节有 `SourceRecord`；`audit_source_coverage` | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
-| I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与直核腿 source records 的单所有者，`fill_*` 一次提交；UEFI 腿的来源记录由接收侧 `.bss` 的 wire 槽承载，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
+| I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核腿 source records 的单所有者，`fill_*` 一次提交；UEFI 腿的来源记录由接收侧 `.bss` 的 wire 槽承载，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
 | I4 | 校验先于消费 | 直核面在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面在解码时跑 `validate_requiring_sources` + `check_boot_postconditions`，再 store 与建表；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth），之后才消费 | 非法布局进入建表 |
 
 ## Ch3. 决策清单

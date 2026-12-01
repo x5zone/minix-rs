@@ -830,7 +830,7 @@ mod tests {
         );
     }
 
-    // ── panel tests: a mid-image malformed PT_LOAD must
+    // ── tests: a mid-image malformed PT_LOAD must
     // reject the whole image, not shrink it silently. ──
 
     /// Build a two-segment ELF whose SECOND PT_LOAD's file bytes extend
@@ -901,7 +901,7 @@ mod tests {
     }
 
     /// Buffer load consumer: the error must propagate as `Err`, not fold
-    /// into "`0` segments" (the old `usize` return's blindness).
+    /// into "`0` segments" (a `usize` return would fold the error into `0`).
     #[test]
     fn test_load_segments_into_buffer_propagates_truncated_mid_segment() {
         let elf = build_two_segment_elf_second_truncated();
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(buf[0xC00], 0xC3, "sentinel past memsz untouched");
     }
 
-    /// F04: the buffer and physical-address loaders must agree byte-for-byte
+    /// The buffer and physical-address loaders must agree byte-for-byte
     /// on the copied file bytes and the zero-filled BSS tail. Both now derive
     /// their spans from `segment_spans`; this test loads the same ELF twice,
     /// once into a buffer at `buf_base_paddr` and once through the
@@ -1030,11 +1030,11 @@ mod tests {
         image
     }
 
-    /// the `InvalidSegment` error variant (in `compute_kernel_layout`
-    /// and `KernelImage::validate`) had no test constructing it. The overlap
-    /// guard runs before any copy, so validating an image with overlapping
-    /// segments returns `Err(InvalidSegment)` without dereferencing the
-    /// (unmapped) segment addresses — safe to invoke in a unit test. The
+    /// This test constructs the `InvalidSegment` error variant (in
+    /// `compute_kernel_layout` and `KernelImage::validate`). The overlap guard
+    /// runs before any copy, so validating an image with overlapping segments
+    /// returns `Err(InvalidSegment)` without dereferencing the (unmapped)
+    /// segment addresses — safe to invoke in a unit test. The
     /// `first_overlapping_pair` predicate that drives it already has
     /// dedicated tests; this one pins the variant is actually produced on the
     /// physical-load path.
@@ -1230,7 +1230,7 @@ mod tests {
 
     /// `load_boot_modules_into` trims an ELF module carrying trailing
     /// non-loaded bytes down to the last PT_LOAD's file end — the UEFI
-    /// leg's new behavior (its `read` returns the exact firmware length,
+    /// leg's behavior (its `read` returns the exact firmware length,
     /// which includes .comment/.symtab tails). A non-ELF sibling module
     /// keeps its full length.
     #[test]

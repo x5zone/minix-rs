@@ -22,9 +22,8 @@
 //!
 //! - The BSP is recorded by `_start`'s early election cell (MPIDR+1 stored into
 //!   [`BOOT_HART_ELECTED`], same cell and same name as the riscv half); losers
-//!   park locally in wfi (the `AP_GO` parking mailbox was deleted: it presupposed
-//!   "all CPUs enter the entry point", and the reading above disproves that
-//!   premise).
+//!   park locally in wfi (there is no `AP_GO` parking mailbox: it would presuppose
+//!   "all CPUs enter the entry point").
 //! - QEMU `arm_load_dtb` places the DTB at the RAM base (`info->dtb_start =
 //!   loader_start`, anchored in hw/arm/boot.c's ELF arm) = the fixed value
 //!   [`DTB_PA`].
@@ -128,8 +127,8 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
 // ── boot-time static slots (the boot face writes them exclusively, then read-only) ──
 
 /// Unified landing storage: modules, platform source, parameter
-/// buffer, memory tables and source records. One `static mut` plus one one-shot guard
-/// replaces four separate landing areas; `new()` is not all-zero, so this
+/// buffer, memory tables and source records. One `static mut` plus one
+/// one-shot guard owns all five landing areas; `new()` is not all-zero, so this
 /// lands in `.data` rather than zero-fill `.bss`. The size bound is asserted
 /// in `bootface_common`.
 

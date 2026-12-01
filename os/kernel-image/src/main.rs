@@ -30,8 +30,8 @@
 //! (`arch_boot_resume_v1`) decodes the payloads, lands them in this image's
 //! `.bss`, records the active root, adds Direct Map coverage, and enters
 //! `kmain`. Direct-boot faces (`bootface`/`bootface_a64`) go through
-//! `arch_boot`/`arch_boot_impl` instead. The historical "inlined kernel,
-//! in-process arch_boot" path remains only in the test carriers.
+//! `arch_boot`/`arch_boot_impl` instead. The test carriers keep an in-process
+//! `arch_boot` path.
 //!
 //! ## Link retention (anti-strip)
 //!
@@ -203,8 +203,7 @@ core::arch::global_asm!(
         // Loser core parks locally: secondary-core delivery is the kernel's
         // PSCI CPU_ON, which only affects cores still held by firmware.
         // A loser that has entered the payload has no delivery channel:
-        // permanent wfi is observably identical to the old "AP_GO mailbox
-        // that nobody publishes", minus the never-fulfilled GO contract.
+        // permanent wfi is the local parking state.
     2:  wfi
         b 2b
     4:
@@ -285,9 +284,8 @@ core::arch::global_asm!(
 
     # ── Loser hart local park: secondary delivery is SBI HSM hart_start,
     # which only reaches harts still in OpenSBI; a loser that entered the
-    # payload has no delivery channel. Permanent wfi matches the old
-    # unresolvable AP_GO mailbox in observable behavior, without the
-    # contract that was never fulfilled.
+    # payload has no delivery channel. Permanent wfi is the local parking
+    # state.
     .align 2
 park:
     wfi
@@ -395,8 +393,8 @@ fn rust_image_main(arena_pa: usize) -> ! {
 ///
 /// The direct-`-kernel` form is a **different build product**
 /// (`fw-aarch64-none`, whose entry is `bootface_a64::bootface_a64`);
-/// replaced the old `x0 == 0` run-time election because no firmware promises
-/// `x0` is zero on a direct boot. A stray zero here means the shim failed to
+/// a direct boot does not promise `x0 == 0`, so there is no run-time
+/// election. A stray zero here means the shim failed to
 /// hand off, not that another boot form was requested, so this halts honestly.
 #[cfg(all(target_arch = "aarch64", feature = "fw-aarch64-uefi-recv"))]
 fn rust_image_main(arena_pa: usize) -> ! {
@@ -535,7 +533,7 @@ fn panic(info: &PanicInfo) -> ! {
 // entry-wiring work and is not decided here.
 
 /// 1 MiB: sized for the link surface and minimal early boot, not a runtime
-/// quota promise. Raised from 128 KiB to 1 MiB: `.bss` is zeroed by the entry
+/// quota promise. `.bss` is zeroed by the entry
 /// asm (so the cursor is trustworthy), and any boot leg that uses the heap
 /// (including panic diagnostics) needs module-scale headroom; module copying
 /// itself goes through physical bump scratch pages and does not consume the
@@ -547,15 +545,10 @@ fn panic(info: &PanicInfo) -> ! {
 /// a 2 MiB multiple and breaks L5/L7 — tried and reverted).
 const IMAGE_HEAP_LEN: usize = 1024 * 1024;
 
-/// The image heap body. Confirmed issue: `static IMAGE_HEAP = [0; N]` that is
-/// only addressed via `as_ptr()` is treated by rustc as a read-only constant
-/// placed in `.rodata` — and the bump allocator writes into it! Use
-/// `static mut` instead (no safe references, only `&raw` address arithmetic);
-/// the zero-initialized object lands in `.bss`, matching "writable heap"
-/// semantics and removing the latent misbehavior of writing a read-only
-/// section once page protection is active (all three architectures benefit:
-/// x86/aarch64 currently go through boot-shim and do not expose it — latent
-/// debt).
+/// The image heap body. `IMAGE_HEAP` must be `static mut`: an immutable
+/// `static` addressed only via `as_ptr()` can land in `.rodata`, and the bump
+/// allocator writes into it. `static mut` keeps the object in `.bss` and
+/// matches writable-heap semantics.
 static mut IMAGE_HEAP: [u8; IMAGE_HEAP_LEN] = [0; IMAGE_HEAP_LEN];
 
 struct ImageBump {
@@ -589,13 +582,7 @@ unsafe impl GlobalAlloc for ImageBump {
             // concurrent references); the offset is explicitly bounded by
             // `end <= IMAGE_HEAP_LEN` above.
             //
-            // `fetch_update` returns the PREVIOUS cursor, not the new end
-            // (a previous revision subtracted `layout.size()` from it and
-            // handed out blocks *behind* the cursor: the first allocation
-            // underflowed to `-size`, and every later block overlapped its
-            // predecessor, so any two live allocations aliased — the
-            // test-shim bootmarks DM pass died on a corrupted candidate
-            // vector because of it).
+            // `fetch_update` returns the PREVIOUS cursor, not the new end.
             Ok(prev) => unsafe {
                 let aligned = (prev + layout.align() - 1) & !(layout.align() - 1);
                 (&raw const IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8

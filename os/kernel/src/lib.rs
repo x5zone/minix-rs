@@ -300,8 +300,8 @@ pub fn arch_boot(
 /// half, `jump_to_kmain`'s `{kmain}` resolves to the real high virtual address
 /// and execution proceeds immune to the first `switch_address_space` — the
 /// original root cause, fixed at its source.
-/// The additive-resume sequence shared by all cross-image entry points
-/// (D01-R1 D2-07): validate → DM plan → record root → store → register →
+/// The additive-resume sequence shared by all cross-image entry points:
+/// validate → DM plan → record root → store → register →
 /// establish DM → jump. Extracted for the same reason `arch_boot_finish`
 /// exists for the inline face — one sequence, three callers, zero drift.
 /// Architecture differences live only in the two type parameters; leg-specific
@@ -1538,7 +1538,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     minix_plat::arm64::early_console::use_high_mmio_window();
 }
 
-/// Land a boot-shim slice into a kernel `.bss` store (DESIGN-12).
+/// Land a boot-shim slice into a kernel `.bss` store.
 ///
 /// The capacity check is fail-closed; the same-address case is skipped so
 /// `resume_additive` can re-store the slices it decoded into the store
@@ -1816,7 +1816,7 @@ fn harden_kernel_text() {
 ///          dispatch; per-call work runs when syscalls arrive)
 /// Phase F: bsp_finish_booting (timer program+register+gate) + switch_to_user
 ///
-/// C: main.c:115-147
+/// C: `kmain` in minix3/minix/kernel/main.c
 #[cfg(all(not(feature = "mock"), not(feature = "qemu_test")))]
 pub fn kmain(kernel_info: &KernelInfo) -> ! {
 
@@ -1841,7 +1841,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     let kernel_info: &KernelInfo = stored;
     boot_stage!("kernel: kmain Phase A enter\n");
     // Phase A: Entry
-    // Final strict gate (DESIGN-02): every production form already
+    // Final strict gate: every production form already
     // passed the leg-level strict gate, but `KernelInfo.authority` can only
     // be re-audited after the receiver stored it. `kmain` is the single
     // common end point of all five boot forms.
@@ -3857,8 +3857,7 @@ pub(crate) fn ipc_filter_pool_with(
 /// 4. Initialize FPU
 /// 5. Call switch_to_user() — never returns
 ///
-/// The C kernel_may_alloc gate (main.c:105) has no Rust counterpart; the
-/// body's Step 8 records why (D01-F08 removed the C-shaped memmap ledger).
+/// The C `kernel_may_alloc` gate has no Rust counterpart.
 ///
 /// Design decision D7 (08 §3): returns `!` to express never-returning in the type system.
 /// Design decision D6 (08 §3): vm_running is CpuLocal for SMP correctness.

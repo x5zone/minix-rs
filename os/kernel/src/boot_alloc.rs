@@ -139,7 +139,7 @@ impl BootAlloc {
         // Rebuild the shared bump-region value from this instance's atomic
         // state, run the common arithmetic, and store the cursor back. Boot
         // is single-threaded, so the load/check/store sequence is equivalent
-        // to the former fetch_add/rollback pair.
+        // to the allocation's atomic step.
         let mut region = BumpRegion::resumed(
             self.base.load(Ordering::Acquire),
             self.next.load(Ordering::Acquire),
@@ -354,7 +354,7 @@ mod tests {
     }
 
     /// `region()` validates the same predicate: an inconsistent range that
-    /// `init` now validates the same consistency contract as `resume`, so an
+    /// `init` validates the same consistency contract as `resume`, so an
     /// inverted range fails at the call site instead of deferring to `region`.
     #[test]
     #[should_panic(expected = "BootAlloc::init")]

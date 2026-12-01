@@ -37,9 +37,8 @@
 use crate::kernel_info::MemoryRegion;
 use minix_types::PhysBytes;
 
-/// Capacity of the DTB memory map. Symmetric with kernel-image bootface's old
-/// `MEMMAP_MAX = 8` (the capacity moved with the migration; consumer semantics
-/// are unchanged).
+/// Capacity of the DTB memory map. Symmetric with the kernel-image bootface
+/// capacity; consumer semantics are unchanged.
 const DTB_MEMMAP_MAX: usize = 8;
 
 /// Capacity of the memory reservation block scan. A missing `{0, 0}`
@@ -555,8 +554,8 @@ pub enum InputObjectId {
     DtbBootInput,
     /// The `GetMemoryMap` snapshot taken by the EBS pairing loop.
     UefiMemoryMap,
-    // Numeric tag 2 is retired with the v10 startup-object set; it stays
-    // reserved so a future input class does not reuse it silently.
+    // Numeric tag 2 is reserved so a future input class does not reuse it
+    // silently.
 }
 
 /// The subset of input objects allowed to declare this boot's RAM authority.
@@ -1695,10 +1694,8 @@ mod tests {
     /// succeed. This is the shape UEFI's standard EBS retry forces on the
     /// EBS-side cross-check (`resv_claims::capture` runs once per attempt):
     /// the `'static` entry points would trip `DTB_COLLECT_TAKEN` on attempt 2
-    /// (and the guard is `cfg(not(test))`, so the old `collect_with_panorama`
-    /// path had this panic hidden from every test). Owned collections never
-    /// write the statics, so re-entry is safe — and this test proves it in
-    /// the same `cfg(test)` form that used to mask the defect.
+    /// (the guard is `cfg(not(test))`). Owned collections never write the
+    /// statics, so re-entry is safe; this test proves it.
     #[test]
     fn second_owned_collection_on_the_same_face_is_safe() {
         let blob = build_fdt(&[(0x8000_0000, 0x4000)], false);
@@ -3108,8 +3105,8 @@ mod tests {
     #[test]
     fn dtb_multi_region_and_unit_address_variant() {
         // The two spans must be disjoint: 0x8000_0000 + 0x4000_0000 would end
-        // at 0xC000_0000 and swallow the second span — the old fixture was an
-        // overlapping-RAM input that nothing checked before.
+        // at 0xC000_0000 and swallow the second span — an overlapping-RAM input
+        // would hide that.
         let blob = build_fdt(
             &[(0x8000_0000, 0x400_0000), (0x8800_0000, 0x1000_0000)],
             true,
@@ -3280,8 +3277,8 @@ mod tests {
         ));
     }
 
-    /// The same shape on the reservation side: a truncated `reg` used to yield
-    /// no tuple at all, so the pages it protects were freed silently.
+    /// The same shape on the reservation side: a truncated `reg` must not yield
+    /// no tuple at all, or the pages it protects would be freed silently.
     #[test]
     fn dtb_truncated_reserved_reg_is_rejected() {
         let blob = build_fdt_full_opts(

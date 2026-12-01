@@ -1,9 +1,9 @@
 //! Caller-owned boot-record storage and its borrowed view.
 //!
 //! The producer side of the cross-image handoff keeps ownership explicit:
-//! the UEFI legs borrow slices from the arena's semantic partition, and the
-//! loaders keep their `Vec`s alive for the duration of the boot. This module
-//! ties the report to its storage instead of asserting that it lives forever:
+//! the UEFI legs fill `BootStorage`; the classifier writes source records
+//! straight to the wire. This module ties the report to its storage instead
+//! of asserting that it lives forever:
 //!
 //! - [`BootStorage`] is the **owner**: fixed-capacity arrays the caller keeps
 //!   in its own static storage (`.data` when `new()` is not all-zero, or on its stack) and fills during boot preparation;
