@@ -1797,3 +1797,18 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
 
 **判定**：如果 `result` 报「规则指纹不符」，正确处理是记录原因、等该轮结束、开新一轮；
 **不允许**新增 `--accept-rule-change` 之类的豁免开关——那正是作者反复否决的逃逸出口。
+
+---
+
+## 22. 交接点（2026-12-01 22:00）
+
+- 供应商 `openDesign` 在长任务上异常慢（同任务 30 分钟 vs 2 小时），导致 scope r09/r10/r11 三轮都在
+  思考阶段停住、从未写报告。三轮都已终止，`recover` 确认无可回收产物。
+- 交接 prompt：`tmp/workflow-handover-prompt.md`（含逐单元状态表、首个动作、不可违反语义、自检命令）。
+- 规则冻结状态：`0a751e1a7a22d803`；`--self-test` 110 passed；工作区干净。
+- D01 状态：scope 1 条 P2 + 2 位置未覆盖；body-ch12 24 条阻断（去重 6 处、已修 5 处）；
+  fact/outline-ch12 只差重跑门；其余 9 单元未开始。
+- 新增工具级待办（等所有在飞轮次结束后一次性做）：
+  1. 把「先 Write 骨架再核对」写进 `engine._prompt` 的固定规则（现在只在 plan --notes 里）。
+  2. `audit` 的 stagnation 阈值目前是 3；三轮空转（r09–r11）说明还应统计「派发后无报告」的轮次，
+     并在 `next` 里对同一单元连续无报告给出显式提示。
