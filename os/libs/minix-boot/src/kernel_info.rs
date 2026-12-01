@@ -60,10 +60,11 @@ pub struct KernelInfo {
 
     /// Provenance records behind [`Self::memmap`] / [`Self::reserved_regions`]:
     /// one record per input declaration (or derived firmware prefix), naming
-    /// the object and the offset inside it. All five production legs carry
-    /// them across three writer sites (the two UEFI legs share the pairing
-    /// loop's per-descriptor records, the U-Boot shim has one site, and the
-    /// two direct-core faces share `run_self_boot`'s single site). A non-empty list is re-audited by
+    /// the object and the offset inside it. The three file legs and the two
+    /// direct-core legs all carry them across three writer sites (the two
+    /// UEFI legs share the pairing loop's per-descriptor records, the U-Boot
+    /// shim has one site, and the two direct-core faces share
+    /// `run_self_boot`'s single site). A non-empty list is re-audited by
     /// [`Self::validate`], so the consumer boundary refuses to boot on a
     /// projected span that no record explains; surfaces that know the wire
     /// contract was in force call [`Self::validate_requiring_sources`], which
@@ -1017,10 +1018,6 @@ mod tests {
         info.boot_modules = &OVERFLOW;
         info.validate();
     }
-
-    /// Without a startup record covering the kernel image, the
-    /// strict production gate fails closed even when source records cover
-    /// the memory projections.
 
     /// The kernel span must lie in a memmap or reserved span, so a map
     /// that covers neither must fail the strict gate.

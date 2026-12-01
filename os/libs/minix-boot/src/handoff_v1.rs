@@ -57,8 +57,8 @@ pub struct WireBootModule {
 
 /// Wire form of one platform descriptor source (16 B: kind tag + blob length
 /// + physical address). The kind is a bare `u32` so no Rust enum
-/// representation participates in the protocol. `len = 0` is the legacy
-/// producer's "unknown"; readers must then fall back to one 2 MiB piece.
+/// representation participates in the protocol. `len = 0` means "unknown
+/// length"; readers must then fall back to one 2 MiB piece.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WirePlatformDescSource {

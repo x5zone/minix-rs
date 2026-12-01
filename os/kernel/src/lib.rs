@@ -447,7 +447,7 @@ fn prepare_kernel_image_v1(
     // face names the type explicitly); the v1 sender names it here instead.
     #[cfg(target_arch = "riscv64")]
     use minix_arch::arch::boot_arch::Riscv64BootArch as BootArchImpl;
-    // Entry-state contract (T2): no maskable interrupt may run while the
+    // Entry-state contract: no maskable interrupt may run while the
     // bootstrap root is being built and activated. The firmware handed over
     // with IF=1; `paging.enable` switches CR3 before the image trampoline's
     // own `cli` would run, so close the window here, on the shim side.
@@ -676,8 +676,9 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
     let scalars = decode_envelope(arena)
         .unwrap_or_else(|e| panic!("kernel-image: handoff v1 envelope invalid: {e:?}"));
 
-    // Land the memmap and reserved lists directly into the T5 stores; the
-    // decoded values must survive the first process-root switch.
+    // Land the memmap and reserved lists directly into the memmap/reserved
+    // `.bss` landing stores; the decoded values must survive the first
+    // process-root switch.
     let memmap_store = unsafe { &mut *crate::globals::MEMMAP_REGION_STORE.get() };
     let memmap_len = decode_memmap(arena, &scalars, memmap_store)
         .unwrap_or_else(|e| panic!("kernel-image: handoff v1 memmap invalid: {e:?}"));

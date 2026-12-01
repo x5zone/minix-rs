@@ -296,8 +296,8 @@ pub fn prepare_boot<'a>(
         let owned = minix_boot::DtbMemoryMap::new(&fdt, KERN_PHYS_BASE)
             .collect_owned()
             .expect("boot-shim: DTB memmap rejected (capacity or reservation shape) — halting");
-        // Hold the source records and audit coverage before anything is
-        // projected; a span without a record behind it must halt.
+        // Audit coverage on the owned projection before it is stored or
+        // delivered; a span without a record behind it must halt.
         minix_boot::audit_source_coverage(owned.free(), owned.reserved(), owned.sources())
             .expect("boot-shim: a projected span has no source record — halting");
         assert!(
