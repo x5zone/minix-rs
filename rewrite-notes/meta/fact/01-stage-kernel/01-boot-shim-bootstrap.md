@@ -6,9 +6,10 @@
 
 - `minix3/minix/kernel/arch/i386/head.S`（标签 `multiboot_init`，`.S` 标签由汇编器
   定义，锚点取文件级）先调 `pre_init`，把返回值交给 `kmain`；`minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 返回内核 `.unpaged_bss`
-  的暂存 `kinfo`（`return &kinfo`），并把 `cbi->kmess` 指向 `pre_init` 自己的
-  `.unpaged_bss` `kmessages` 暂存（`cbi->kmess = &kmess`；`objcopy --prefix-symbols`
-  使该引用落到 `__k_unpaged_kmess`，不是最终全局副本）。
+  的暂存 `kinfo`（`return &kinfo`）。`pre_init` 调用的
+  `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 把 `cbi->kmess` 指向
+  `pre_init.c` 自己的 `.unpaged_bss` `kmessages` 暂存（`cbi->kmess = &kmess`；
+  `objcopy --prefix-symbols` 使该引用落到 `__k_unpaged_kmessages`，不是最终全局副本）。
 - `minix3/minix/kernel/main.c:kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`；入口先
   `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 复制到全局 `.usermapped` `kinfo`，再
   `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`。`param.h` 的字段名是
@@ -22,7 +23,8 @@
   `minix3/minix/kernel/glo.h`；`kinfo.boot_procs` 与它同元素类型。
 - `image[]` 是内核自带进程镜像表，不是 loader 载荷；`kmain` 在 `assert` 后用
   `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))` 覆盖全局 `kinfo.boot_procs`
-  （复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷）。`param_buf` 由 `pre_init` 的 `mb_set_param` 写入，是 `env_get`
+  （复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷）。`param_buf` 由 `pre_init` 调用的
+  `get_parameters` 经 `mb_set_param` 写入，是 `env_get`
   的键值串。
 
 覆盖: ML-1
@@ -39,14 +41,15 @@
 - 缺省有来源：`env_get(BOARDVARNAME)` 在键缺失时返回 NULL
   （`minix3/minix/kernel/main.c:get_value` 末尾 `return(NULL)`）；`kmain` 不做 NULL
   检查，直接把返回值交给 `get_board_id_by_name`
-  （`minix3/minix/include/minix/board.h:get_board_id_by_name` 的 `strncmp` 无 NULL 守卫）；（F-2548a3d07518/F-2bf0dfcff5fe）
-  `board` 键由生产侧 `pre_init` 在交接前用 `mb_set_param` 写入
-  （`minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param` 固定 `BOARD_ID_INTEL`；
-  `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 由 `machine.board_id` 查表；
+  （`minix3/minix/include/minix/board.h:get_board_id_by_name` 的 `strncmp` 无 NULL 守卫）。
+  `board` 键由生产侧 `pre_init` 在交接前写入：`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`
+  调 `mb_set_param` 时把 `BOARDVARNAME` 的实参固定为 `get_board_name(BOARD_ID_INTEL)`；
+  `minix3/minix/kernel/arch/earm/pre_init.c:get_parameters` 调 `mb_set_param` 时用
+  `machine.board_id` 查表；
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
-  不进入正常交接）。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
-  I4 不是“接收侧处理 NULL/缺省”。F-2548a3d07518 复核：C 源无 NULL 守卫，缺省由生产侧保证。F-2bf0dfcff5fe 复核：`kmain` 直接传 `env_get` 返回值给 `get_board_id_by_name`（`strncmp` 无 NULL 守卫）仍成立。F-71ccb2ac3b3f 复核：`kmain` 不经 NULL 检查直传 `env_get(BOARDVARNAME)` 返回值给 `get_board_id_by_name`，该风险在 C 源中仍成立。F-f4622ada5fa6 复核：`env_get` 缺键返回 NULL 且 `kmain` 直传 `get_board_id_by_name`（`strncmp` 无 NULL 守卫），C 源风险仍成立。F-e4e36166962d 复核：`kmain` 直传 `env_get(BOARDVARNAME)` 返回值给 `get_board_id_by_name`，无 NULL 守卫风险仍成立。
+  不进入正常交接。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
+  I4 不是“接收侧处理 NULL/缺省”。
 
 覆盖: ML-2
 
@@ -54,7 +57,7 @@
 
 - 各启动链（含 scope#ML-3 所列生产链与直核辅助面 `bootface`/`bootface_a64`）在项目侧如何到达接收形状属设计/正文（见 `fact#F4`）；本篇 C fact 只认领 `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状（含 `kinfo.boot_procs` 载荷字段）为收敛点，不是 `cstart` 的 `env_get` 键处理。（F-2fe16f160142）
 - `cstart` 的 `env_get` 键（`VERBOSEBOOTVARNAME`/`ac_layout`/`no_apic`/
-  `apic_timer_x`/`watchdog`/`no_smp`）到 `kinfo`/`kuserinfo` 的逐项填充属于
+  `apic_timer_x`/`watchdog`/`no_smp`）处理与 `kinfo`/`kuserinfo` 填充属于
   `03-kmain-cstart`；本篇只记边界（`minix3/minix/kernel/main.c:cstart` 仅作边界锚点）。
 
 覆盖: ML-3
@@ -71,14 +74,15 @@
 ## 非主线（不在本篇展开）
 
 - `cstart` 的 `prot_init`/`init_clock`/`intr_init`/`arch_init` 顺序与 env 键展开归 03；
-  APIC/watchdog/SMP 的硬件机制归 02/03 或架构实现，本篇只记其存在与依赖。
+  APIC/watchdog/SMP 的硬件机制归后续平台/时钟中断篇或架构实现，本篇只记其存在与依赖。
 - 跨模块契约与线格式的统一视图按 rerank G-13 归**待建**的
-  `32-cross-module-contracts`（当前尚未生成，旧 `32-stack-tracing` 已归档并入 26），
-  C fact 只记接收侧字段形状，不冒充该待建篇已存在。
+  `32-cross-module-contracts`（当前尚未生成；旧 `32-stack-tracing` 按 rerank C-34/C-35
+  拟归档并入 26），C fact 只记接收侧字段形状，不冒充该待建篇已存在。
 
 ## F4 边界：minix3 没有 UEFI
 
-- `minix3/` 是 C 源，不含 UEFI；UEFI/U-Boot 是项目启动链的设计与构建事实，
-  属 02/03 篇（`os/boot-shim` 构建目标、正文 §3.1.1/§3.6），不在本 fact 的 C 锚点范围。
+- `minix3/` 的 C 内核与 multiboot 启动路径不含 UEFI（`minix3/releasetools` 只是调用
+  外部 GRUB EFI 产物生成 EFI 分区）；UEFI/U-Boot 是项目启动链的设计与构建事实，
+  属本篇 Ch3（`os/boot-shim` 构建目标、正文 §3.1.1/§3.6），不在本 fact 的 C 锚点范围。
 - 本篇 C fact 只证明 `minix3/minix/kernel/main.c:kmain` 的接收形状；两条 UEFI 链的
   具体命名不得写成 C fact，只能引用设计/正文出处。
