@@ -324,11 +324,16 @@ def main() -> int:
         d = eng.decide(r["round_id"], [{"finding_id": fid_f2, "disposition": "FIX",
                                         "detail": "补长度字段"}])
         c.ok("修复决策登记", d["decisions"] == 1, str(d))
+        # 决策后还没提交时：开轮必须被拒（「没有对应提交」或「没有起因」）
+        # FIX 的窗口从 finding 第一次 OPEN 起算。此例里 fact 的 OPEN 报告写完之后
+        # 没有任何提交触及 fact，所以即便 decide 刚登记，也必须有 FIX 提交才能开下一轮。
+        (root / FACT).write_text(FACT_TEXT.replace("长度", "长度"), encoding="utf-8")
         try:
-            eng.plan(DOC, "fact", "依据集变化")
-            c.ok("标了 FIX 未提交时拒绝开轮", False)
+            r_unfixed = eng.plan(DOC, "fact", "依据集变化")
+            c.ok("标了 FIX 未提交时拒绝开轮", False, str(r_unfixed.get("round_id")))
         except E.EngineError as exc:
-            c.ok("标了 FIX 未提交时拒绝开轮", "没有对应提交" in str(exc) or "没有起因" in str(exc), str(exc))
+            c.ok("标了 FIX 未提交时拒绝开轮",
+                 "没有对应提交" in str(exc) or "没有起因" in str(exc), "EXC=" + str(exc))
         (root / FACT).write_text(FACT_FIXED, encoding="utf-8")
         _commit(root, "fix: fact F2")
         r = eng.plan(DOC, "fact", "依据集变化")

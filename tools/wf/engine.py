@@ -197,9 +197,19 @@ class Engine:
             errs.append("工作区与 HEAD 不一致，评审读到的将不是已提交的内容："
                         + ", ".join(v.dirty))
         # 上游收敛检查对所有起因都生效（旧实现只在「首次」检查，作者指令/重派可绕过）。
+        # 但「上游只是缺门 PASS」时不该锁死下游：先让调用方跑门。这里把「缺门」与
+        # 「真有未决/未覆盖」分开报，`next` 会先给上游 gates。
         for ik in unit.inputs:
-            if not self.verify(doc, ik)["converged"]:
-                errs.append(f"上游单元 {ik} 尚未收敛")
+            up = self.verify(doc, ik)
+            if not up["converged"]:
+                why = []
+                if up["gates_missing"]:
+                    why.append("门未过:" + ",".join(up["gates_missing"]))
+                if up["open_blocking"]:
+                    why.append("未决:P0/P1")
+                if any(up["uncovered"].values()):
+                    why.append("未覆盖")
+                errs.append(f"上游单元 {ik} 尚未收敛（{'；'.join(why) or '其它'}）")
         # 上一次修复决策里标了 FIX 的，必须已有触及该位置的提交
         pending = self._undone_fix_commits(doc, key)
         if pending:
@@ -1066,7 +1076,12 @@ class Engine:
         return first["deps"] != last["deps"] and last.get("round_id") != first.get("round_id")
 
     def _undone_fix_commits(self, doc: str, key: str) -> list[str]:
-        """上一次修复决策里每个标 FIX 的 finding，之后必须有触及该位置的提交。"""
+        """上一次修复决策里每个标 FIX 的 finding，之后必须有触及该位置的提交。
+
+        窗口不是从 decide 算起，而是从该 finding **第一次被报出**的那一轮的 head 算起：
+        先改对了再登记决策是正常顺序；要求决定之后再补一个提交，只会逼出空提交。
+        用 head 而不是时间戳：同一秒内的提交不会被误算进来。
+        """
         evs = self.events()
         decides = [e for e in evs if e["kind"] == "decide" and e.get("doc") == doc
                    and e.get("unit") == key]
@@ -1081,12 +1096,17 @@ class Engine:
                 continue
             fid = d["finding_id"]
             loc = next((x["location"] for x in self._all_findings(doc, bm) if x["id"] == fid), None)
-            recorded = next((e.get("path") for e in reversed(self.events())
+            recorded = next((e.get("path") for e in reversed(evs)
                              if e["kind"] == "finding" and e.get("finding_id") == fid), None)
             path = recorded or (v.location_path(loc) if loc else None)
-            base = last.get("head") or ""
-            new_commits = gitio.commits_touching([path], base, self.root) if (path and base) \
-                else (gitio.commits_touching_since(last["at"], [path], self.root) if path else [])
+            first_open = next((e for e in evs if e["kind"] == "verdict"
+                               and e.get("doc") == doc
+                               and e.get("finding_id") == fid
+                               and e.get("verdict") == "OPEN"), None)
+            rnd = next((e for e in evs if e["kind"] == "round"
+                        and e.get("round_id") == (first_open or {}).get("round_id")), None)
+            base = (rnd or {}).get("head") or last.get("head") or ""
+            new_commits = gitio.commits_touching([path], base, self.root) if (path and base) else []
             if not path or not new_commits:
                 undone.append(fid)
         return undone
