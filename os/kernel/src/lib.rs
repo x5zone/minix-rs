@@ -362,15 +362,10 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
 pub fn arch_boot_resume_high_half(kernel_info: &KernelInfo, root_page: PhysBytes) -> ! {
     use crate::aarch64::higher_half::AArch64HigherHalf;
     use crate::boot::HigherHalf;
-    // The aarch64 pre-establish landmark (grep'd by the U-Boot leg's gate
-    // script) is preserved via stage_label. After "DM ok, jumping" was
-    // merged into the common body, only the common print point remains.
-    // The landmark sits after establish; to keep the gate script's anchor,
-    // this shell keeps the first of the two lines, and the second is
-    // carried by resume_additive's stage print (for the aarch64 leg the
-    // label is the one before establish; removing the second line requires
-    // updating the gate script — see this round's L4 check of
-    // test-riscv64-uboot.sh's landmark list).
+    // The aarch64 pre-establish landmark (the gate script greps for it) is
+    // emitted through `stage_label`; the done label after establish comes
+    // from the common body. Keep both lines aligned with the gate script's
+    // landmark list.
     resume_additive::<CurrentBootArch, AArch64HigherHalf>(
         kernel_info,
         root_page,
@@ -422,7 +417,7 @@ struct PreparedJump {
     pub arena_pa: PhysBytes,
 }
 
-/// T1 2c/3b sender-side entry: build the bootstrap root, patch the runtime
+/// Sender-side entry: build the bootstrap root, patch the runtime
 /// fields into the already-serialized arena, then absolute-jump into the
 /// standalone image.
 ///
@@ -643,7 +638,7 @@ unsafe extern "sysv64" {
     fn __minix_x86_enter_image(entry: u64, arena_pa: u64) -> !;
 }
 
-/// T1 2c/3b receiver-side entry: read the v1 arena through the identity
+/// Receiver-side entry: read the v1 arena through the identity
 /// window, land all six payloads into this image's `.bss` stores, rebuild
 /// `KernelInfo`, then resume the additive high-half boot.
 ///
@@ -860,15 +855,10 @@ fn require_boot_region<A: BootArch>(region: Option<(u64, u64)>) -> (u64, u64) {
 
 /// The three kernel-layout scalars every boot entry has to validate.
 ///
-/// They used to be four **positional** parameters
-/// (`boot_validate_and_prepare::<A>(kern_virt_base, kern_phys_base,
-/// kern_size, kern_stack_top)`), with two of them (`kern_virt_base` and
-/// `kern_stack_top`) sharing the `VirBytes` newtype — so swapping those two
-/// still compiled, and the two alignment assertions inside the function
-/// (`vaddr % 0x1000`, `stack_top % 16`) both still passed. A function call's
-/// parameter names never appear at the call site, which makes this a
-/// passive-error surface; a struct literal must write the name and the value
-/// on the same line, which makes it an active one.
+/// `kern_stack_top` is derived from `kern_virt_base + kern_size` instead of
+/// being received, so a caller cannot pass a stack pointer that disagrees
+/// with the image span. The three values keep distinct newtypes where the
+/// coordinate space differs.
 ///
 fn boot_validate_and_prepare<A: BootArch>(
     kern_virt_base: VirBytes,
@@ -923,11 +913,11 @@ fn boot_validate_and_prepare<A: BootArch>(
     // The boot-stage page-table allocator must have been registered by the
     // caller before entering the kernel. Every production entry registers it
     // (UEFI x86_64/aarch64, U-Boot, both direct-core `bootface` legs), and so
-    // does every test kernel. There used to be a fallback that picked the
-    // first DM-admissible conventional-memory range out of the memmap when
-    // this check failed; that range can overlap the kernel image, the loaded
-    // modules or the arena, so it could hand out live pages. A missing
-    // registration means the caller skipped a required step — fail closed.
+    // does every test kernel. Falling back to the first DM-admissible
+    // conventional-memory range from the memmap would be unsafe: that range
+    // can overlap the kernel image, the loaded modules or the arena and hand
+    // out live pages. A missing registration means the caller skipped a
+    // required step — fail closed.
     vmark!("kernel: v1 asserts ok\n");
     require_boot_region::<A>(boot_alloc::boot_alloc_region());
     vmark!("kernel: v2 boot allocator registered\n");
@@ -957,7 +947,6 @@ fn boot_validate_and_prepare<A: BootArch>(
 /// for a test kernel).
 ///
 /// C: pg_clear() + pg_identity() + pg_mapkernel() + pg_load() + vm_enable_paging()
-///    pre_init.c:230-236, pg_utils.c:162/186/204/247
 /// Boot per-stage markers (EarlyConsole=COM1, same approach as debug.rs's
 /// CurrentEarlyConsole usage; compiled out entirely under mock builds).
 pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysBytes) -> &KernelInfo {
@@ -1396,7 +1385,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     }
 
     // Step 2: Kernel high-address mapping.
-    // C: pg_mapkernel() — pg_utils.c:186
+    // C: pg_mapkernel()
     //
     // When kern_virt_base == kern_phys_base, the kernel mapping is
     // identical to the identity mapping (Step 1). Skip it to avoid
@@ -1882,12 +1871,11 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     boot_stage!("kernel: kmain A.5 platform ok\n");
     // Phase B: cstart — protection + clock + interrupt
     // GS.BASE three-point sampling (kmain entry / after init_protection /
-    // before the RS switch). current_cpu_id's gs:0x10 identity anchor took a
-    // PF@cr2=0x10 after the first RS switch; this sampling determines whether
-    // GS was "never programmed" or "cleared midway".
-    // GS_BASE/KERNEL_GS_BASE are x86-only MSRs and rdmsr compiles only on
-    // x86_64 (the aarch64 carrier's kernel lib once failed to compile because
-    // this block lacked an arch gate).
+    // before the RS switch) distinguishes "GS was never programmed" from
+    // "GS was cleared midway": the sampled MSR values are discarded, but a
+    // wrong current_cpu_id gs:0x10 anchor surfaces at the first RS switch.
+    // GS_BASE/KERNEL_GS_BASE are x86-only MSRs, so the sampling block is
+    // compiled only for x86_64; aarch64 has no such registers.
     #[cfg(target_arch = "x86_64")]
     {
         // GS_BASE/KERNEL_GS_BASE read-only probes; values are intentionally discarded.
@@ -1923,10 +1911,9 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     }
     // Phase B.5: kernel information page — build, user-map, publish.
     // From here on the MINIX_KERNINFO IPC call (= 6) answers OK with the
-    // page address instead of EBADCALL (C: proc.c:685-693, publication at
-    // memory.c:913). Runs before proc_init so boot processes are born with
-    // the page already queryable, mirroring the C order where the cstart
-    // kuserinfo fill (main.c:438-440) precedes proc_init.
+    // page address instead of EBADCALL. Runs before proc_init so boot
+    // processes are born with the page already queryable, mirroring the C
+    // order where the cstart kuserinfo fill precedes proc_init.
     kerninfo::init_kerninfo(kernel_info);
 
     boot_stage!("kernel: kmain B.5 kerninfo page ok\n");
@@ -1935,7 +1922,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     init_proc_and_boot(kernel_info); // covered in 06
 
     // Phase C.5: IPCF_POOL_INIT — initialize IPC filter pool
-    // C: IPCF_POOL_INIT() — main.c:158-162 (called after proc_init)
+    // C: IPCF_POOL_INIT() (called after proc_init)
     // In C, this is memset(&ipc_filter_pool, 0, sizeof(ipc_filter_pool)).
     // In Rust, the pool is already zero-initialized (all slots = None),
     // but we explicitly create and store it for clarity and to match
@@ -1946,7 +1933,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     }
 
     // Phase C.6: krandom init — mark the global as ready for IRQ entropy.
-    // C: `krandom.random_sources = RANDOM_SOURCES;` — main.c:48.
+    // C: `krandom.random_sources = RANDOM_SOURCES;`.
     // In Rust, the static is already initialized via `const fn new()`, so
     // this just sets the init flag for `try_krandom()` callers. Must run
     // before the first IRQ could fire (IRQs are enabled in Phase B's
@@ -1955,14 +1942,14 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
 
     boot_stage!("kernel: kmain C proc_init ok\n");
     // Phase D: arch_post_init + memory_init → Direct Map readiness check.
-    // C: arch_post_init() — protect.c:370 (x86) / protect.c:97 (ARM)
-    // C: memory_init() — memory.c:707 (x86) / memory.c:612 (ARM)
+    // C: arch_post_init().
+    // C: memory_init().
     // SAFETY: boot is single-threaded before BKL exists.
     let proc_table = unsafe { crate::proc_table_boot_unchecked() };
     init_post_and_memory(proc_table); // covered in 07
 
     // Phase E: (no boot-time action) — C `system_init()` registered the
-    // syscall table (system.c:168-278 call_vec[]); in Rust the `enum
+    // syscall table (C's call_vec[]); in Rust the `enum
     // Syscall` + match dispatch IS the table, and the per-call work runs
     // when syscalls arrive. IrqManager (IRQ hook pool) and alarm-timer
     // initialization happen in Phase B / ClockState instead.
@@ -1996,7 +1983,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     //
     init_smp_state();
 
-    // C main.c:149 parity — the BKL is acquired ONCE, early in main, before
+    // C main() parity — the BKL is acquired ONCE, early in main, before
     // smp_start_aps: the AP bring-up path (wait_for_aps) does its
     // UNLOCK→wait→LOCK dance against this acquisition, and every AP that
     // enters the kernel expects the held-BKL convention. The guard leaks
@@ -2010,7 +1997,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     // suffices).
     harden_kernel_text();
 
-    // C main.c:311 parity — full SMP bring-up (smp_start_aps + wait_for_APs
+    // C main() parity — full SMP bring-up (smp_start_aps + wait_for_APs
     // inside). C: "if smp_init() returns it means that it failed and we try
     // to finish single CPU booting" — our smp_init embeds the same degrade-
     // and-continue semantics (per-AP timeout skip + tolerant wait), so

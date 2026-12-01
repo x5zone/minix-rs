@@ -283,17 +283,15 @@ pub(crate) static KERNEL_INFO: SyncUnsafeCell<Option<KernelInfo>> = SyncUnsafeCe
 /// The boot-shim builds that list in its (UEFI-pool-backed) heap and hands
 /// over a `&'static [MemoryRegion]`. Under the link-in execution model the
 /// kernel's own page tables do not replay the UEFI 1:1 mapping for those
-/// heap pages — after the higher-half jump the same VA reads back zeros
-/// (real machine 2026-09-21: `ident-windows res=127 zeroed=127`). The
+/// heap pages — after the higher-half jump the same VA reads back zeros. The
 /// store in `arch_boot`/`kmain` deep-copies the bytes here (kernel `.bss`,
 /// mapped for the whole run) and repoints the slice.
 ///
-/// 256 = the 127 reserved windows observed on the real machine
-/// (2026-09-21: `ident-windows res=127`), doubled and rounded up to the next
-/// power of two. It is an independent capacity: the VM handoff has no
-/// identity-window field (`kern_ident` is absent from the wire), so this
-/// store is not tied to a wire constant. Overflow fails fast in
-/// `store_kernel_info`, never truncates.
+/// 256 = twice the reserved-window high-water mark of the current boot legs,
+/// rounded up to the next power of two. It is an independent capacity: the
+/// VM handoff has no identity-window field (`kern_ident` is absent from the
+/// wire), so this store is not tied to a wire constant. Overflow fails fast
+/// in `store_kernel_info`, never truncates.
 pub(crate) const RESERVED_REGION_STORE_LEN: usize = 256;
 
 pub(crate) static RESERVED_REGION_STORE: SyncUnsafeCell<
@@ -306,24 +304,19 @@ pub(crate) static RESERVED_REGION_STORE: SyncUnsafeCell<
 );
 
 /// `.bss` landing pads for the [`KERNEL_INFO`] `memmap` and `boot_modules`
-/// payloads -- the same disease the `reserved_regions` pad fixed, now with
-/// real-machine proof.
+/// payloads, with the same lifetime constraint as the `reserved_regions`
+/// pad.
 ///
-/// All three slices are built in the boot-shim's UEFI-pool heap and handed
-/// over as `&'static`. Those pages do not survive the rest of boot: real
-/// machine run vh1 (`-smp 1`) showed all 15 conventional memmap entries
-/// still intact at DM-coverage establishment (Step 4 `dm-mem` probes) but
-/// reading back length 0 at the `vm_handoff::classify` point — the VM free
-/// list collapsed to zero regions and VM panicked at
-/// `servers/vm/src/boot.rs:159` (`BootParams: no free memory regions`).
-/// `store_kernel_info` deep-copies both payloads here (kernel `.bss`,
-/// mapped for the whole run) and repoints the global copy's slices, so no
-/// consumer ever dereferences firmware-heap memory past the handoff.
-/// C `MAXMEMMAP` = 40 (param.h:13); Rust raises it to 128 deliberately:
-/// UEFI firmware maps routinely exceed 40 entries and truncating the
-/// firmware map would silently drop RAM. Capacity divergence from C is
-/// input-shaped. (Home since D01-F08: the ledger module became
-/// `vm_handoff::FreeRangeSet`; only the store capacity survives here.)
+/// Both slices are built in the boot-shim's UEFI-pool heap and handed over
+/// as `&'static`. The firmware's 1:1 mapping is not replayed after the
+/// higher-half jump, so those pages read back as zero at the VM handoff and
+/// the free list would collapse. `store_kernel_info` deep-copies both
+/// payloads here (kernel `.bss`, mapped for the whole run) and repoints the
+/// global copy's slices, so no consumer ever dereferences firmware-heap
+/// memory past the handoff.
+/// C's `MAXMEMMAP` is 40; Rust raises it to 128 deliberately: UEFI firmware
+/// maps routinely exceed 40 entries and truncating the firmware map would
+/// silently drop RAM. Capacity divergence from C is input-shaped.
 pub(crate) const MEMMAP_REGION_STORE_LEN: usize = 128;
 
 pub(crate) static MEMMAP_REGION_STORE: SyncUnsafeCell<
