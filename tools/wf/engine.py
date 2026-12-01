@@ -1422,7 +1422,23 @@ class Engine:
             coverage[role.name] = cov
         all_findings = self._all_findings(doc, bm)
         own = {p.id for p in v.positions} | set(v.entries)
-        relevant = [f for f in all_findings if f["location"] in own]
+        _own_cache: dict[str, set[str]] = {key: own}
+        def _owns(unit_key: str, loc: str) -> bool:
+            if unit_key not in _own_cache:
+                try:
+                    vv = self.view(doc, unit_key)
+                    _own_cache[unit_key] = {p.id for p in vv.positions} | set(vv.entries)
+                except Exception:
+                    _own_cache[unit_key] = set()
+            return loc in _own_cache[unit_key]
+        relevant = []
+        for f in all_findings:
+            loc = f["location"]
+            if loc not in own:
+                continue
+            fu = f.get("unit", key)
+            if fu == key or not _owns(fu, loc):
+                relevant.append(f)
         open_blocking = [f for f in relevant if f["state"] == "open" and f["level"] in BLOCKING]
         backlog = [f for f in relevant if f["state"] == "open" and f["level"] not in BLOCKING]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
