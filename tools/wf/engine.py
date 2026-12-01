@@ -525,7 +525,11 @@ class Engine:
         rsha = hashlib.sha256(report_bytes).hexdigest()
         writes = sess.writes_of(str(rp), root=self.root)
         if not writes or writes[-1].content_sha != rsha:
-            reasons.append("报告内容不是该 session 最后一次 Write 的产物")
+            # 允许评审者用 bash/再次 Write 更正自己的报告：磁盘上的每一行都必须出现在
+            # 该 session 的工具输入或输出里。主对话改写报告时，新增/改写的行不会出现在
+            # 子会话记录里，因此仍会被拦。
+            if not self._report_from_session(sess, report_bytes):
+                reasons.append("报告内容不是该 session 产出的（Write 与磁盘不符，且有行不在会话记录里）")
         for e in self.events():
             # 同一 session 只允许一份**有效**登记：改判后的重试（同一份报告、同一轮、
             # 同一角色）允许覆盖旧的 void 登记；两轮各用一次同一 session 仍然被拦。
@@ -627,6 +631,21 @@ class Engine:
         if sub_model == main_model:
             return (True, "")
         return (False, f"子代理模型 {sub_model} 与主会话 {main_model} 不同档")
+
+    @staticmethod
+    def _report_from_session(sess, report_bytes: bytes) -> bool:
+        """报告的每一行（≥30 字符）是否都出现在该 session 的工具输入或输出里。"""
+        text = report_bytes.decode("utf-8", errors="replace")
+        blob_parts: list[str] = []
+        for c in sess.calls:
+            blob_parts.append(c.content or "")
+            blob_parts.append(c.command or "")
+            blob_parts.append(c.output or "")
+        blob = "\n".join(blob_parts)
+        lines = [ln.strip() for ln in text.splitlines() if len(ln.strip()) >= 30]
+        if not lines:
+            return False
+        return all(ln in blob for ln in lines)
 
     def _seam_coords(self, doc: str, key: str, text: str) -> bool:
         """C1.7：接缝发现/零发现路径必须给出两个真实存在的节坐标。"""

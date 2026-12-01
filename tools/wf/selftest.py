@@ -571,8 +571,10 @@ def main() -> int:
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-bad-file",
                       file_override=good + "\n多出来的一行\n")
         res = eng.result(r["round_id"], "r3", out, "s-bad-file")
-        c.ok("磁盘报告与 Write 不一致 → void",
-             res["void"] and any("Write" in x for x in res["reasons"]), str(res["reasons"]))
+        # 会话外新增的行（「多出来的一行」）会让整份报告无法解析，同样必须 void
+        c.ok("磁盘报告被会话外改写 → void",
+             res["void"] and any("无法解析" in x or "不是该 session 产出" in x
+                                 for x in res["reasons"]), str(res["reasons"]))
         # 4.6 正文里的散文编号行
         bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
         out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")

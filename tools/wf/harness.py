@@ -201,7 +201,8 @@ def _load_zcode(session_id: str) -> Session | None:
                 at_ms=int(p.get("time_created") or 0),
                 path=inp.get("file_path") or inp.get("path"),
                 offset=inp.get("offset"), limit=inp.get("limit"),
-                command=inp.get("command"), content=inp.get("content"),
+                command=inp.get("command"),
+                content=inp.get("content") or inp.get("new_string"),
                 output=st.get("output") if isinstance(st.get("output"), str) else "",
                 truncated=bool(st.get("isPartialView"))))
         s = Session(id=sid, source="zcode", parent_id=parent or "",
