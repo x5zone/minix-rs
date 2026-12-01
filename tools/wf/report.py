@@ -314,7 +314,7 @@ def _split_cite_blob(blob: str) -> list[str]:
         c = re.sub(r"^(对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
         if not c:
             continue
-        if c.startswith("§"):
+        if c.startswith("§") or re.match(r"^[A-Za-z0-9_.-]+:§", c):
             wholes.append(c)
         m = re.search(
             r"(F-[0-9a-f]{12}"

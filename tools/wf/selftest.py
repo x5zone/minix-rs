@@ -337,6 +337,9 @@ def main() -> int:
         c.ok("非数字节 id（§构件声明 / unit:§…）可解析",
              report._split_cite_blob("§构件声明, outline-ch12:§构件声明")
              == ["§构件声明", "outline-ch12:§构件声明"])
+        unit_whole = report._split_cite_blob("outline-ch12:§本质 / 大纲原则")
+        c.ok("unit:§ 含空格的节 id 整段保留",
+             "outline-ch12:§本质 / 大纲原则" in unit_whole, str(unit_whole))
         cites_whole = report._split_cite_blob(
             "§本质 / 大纲原则、§01-boot-shim-bootstrap — Ch1&&Ch2 大纲")
         c.ok("含空格/破折号的节 id 整段保留",
