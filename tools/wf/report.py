@@ -91,6 +91,7 @@ class Report:
     nonce: str
     findings: list[Finding] = field(default_factory=list)
     verdicts: list[VerdictLine] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # Findings 节里的散文行（如最强结构风险）
 
     def render(self) -> str:
         out = [f"DISPATCH-ID: {self.nonce}", "", "## Findings"]
@@ -168,13 +169,22 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
             + ", ".join(extra)]
     body = text[m.end():]
     rep = Report(nonce=nonce)
-    for section, sink, parser in (("Findings", rep.findings, _parse_finding),
-                                  ("Verdicts", rep.verdicts, _parse_verdict)):
-        for raw in _lines(_section(body, section)):
-            try:
-                sink.append(parser(raw))
-            except ReportFormatError as exc:
-                errs.append(f"[{section}] {exc}")
+    items, prose = _lines(_section(body, "Findings"))
+    rep.notes.extend(prose)
+    for item in items:
+        try:
+            rep.findings.append(_parse_finding(item))
+        except ReportFormatError as exc:
+            errs.append(f"[Findings] {exc}")
+    vitems, vprose = _lines(_section(body, "Verdicts"))
+    if vprose:
+        errs.append("[Verdicts] 有非列表行；所有 verdict 必须是列表项："
+                    + vprose[0][:60])
+    for item in vitems:
+        try:
+            rep.verdicts.append(_parse_verdict(item))
+        except ReportFormatError as exc:
+            errs.append(f"[Verdicts] {exc}")
     return rep, errs
 
 
@@ -183,18 +193,25 @@ def _section(body: str, name: str) -> str:
     return m.group(1) if m else ""
 
 
-def _lines(section_text: str) -> list[str]:
-    """一节里的列表项正文。空行与「（无）」/「(无)」不算项。"""
-    out: list[str] = []
+def _lines(section_text: str) -> tuple[list[str], list[str]]:
+    """一节里的（列表项正文, 散文行）。空行与「（无）」/「(无)」不算项。
+
+    Findings 节的散文行（brief 要求的「最强结构风险」等）保留为 report note：
+    它不是 finding（没有位置无法入账），但也不该让整份报告作废。
+    """
+    items: list[str] = []
+    prose: list[str] = []
     for raw in section_text.splitlines():
-        if not raw.strip():
+        if not raw.strip() or raw.strip() in ("（无）", "(无)"):
             continue
         m = _ITEM.match(raw)
-        item = m.group(1).strip() if m else raw.strip()
-        if item in ("（无）", "(无)"):
-            continue
-        out.append(item)
-    return out
+        if m:
+            body = m.group(1).strip()
+            if body and body not in ("（无）", "(无)"):
+                items.append(body)
+        else:
+            prose.append(raw.strip())
+    return items, prose
 
 
 _LEVEL_RE = re.compile(r"^\[(P[0-3]|HARD|SHOULD)\]\s*(.*)$", re.S)
@@ -205,10 +222,20 @@ _CHECK_RE = re.compile(r"\s*\[check:\s*(.*?)\]\s*$", re.S)
 _BASIS_RE = re.compile(r"依据[:：]\s*(.*)$", re.S)
 
 
+_PROBE_LINE = re.compile(r"^([\u4e00-\u9fffA-Za-z][^:：\n]{1,16})[:：]\s*(\S.*)$", re.S)
+
+
 def _parse_finding(raw: str) -> Finding:
     m = _LEVEL_RE.match(raw)
     if not m:
-        raise ReportFormatError(f"发现行缺级别，须以 [P0]…[P3] 开头（兼容 [HARD]→P1、[SHOULD]→P2）：{raw[:60]}")
+        # 角色探针式发现行（`结构冗余: §1.1 — …`、`前置缺口: …`）：没有级别但有「位置 — 主张」，
+        # 按 P2 收下，主张保留原前缀。P2 不阻断收敛、不占位置覆盖，不会变成逃生口。
+        pm = _PROBE_LINE.match(raw)
+        if pm and re.search(r"\s+—\s+", pm.group(2)):
+            m = _LEVEL_RE.match("[P2] " + raw)
+        else:
+            raise ReportFormatError(
+                f"发现行缺级别，须以 [P0]…[P3] 开头（兼容 [HARD]→P1、[SHOULD]→P2）：{raw[:60]}")
     level, rest = _LEVEL_ALIAS.get(m.group(1), m.group(1)), m.group(2)
     check = ""
     cm = _CHECK_RE.search(rest)
@@ -373,9 +400,11 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 line.cites = extracted
                 notes = [n for n in notes if not re.search(r"[#§]", n)]
         line.note = " — ".join(notes)
-        if not line.cites:
+        if not line.cites and not line.finding_id:
+            # OPEN 由某条 finding 造成时，依据在 finding 自己身上；只有既无 finding
+            # 又无依据的 OPEN 才拒收（空 OPEN 本来也不计覆盖）。
             raise ReportFormatError(
-                f"OPEN 行必须写「依据: <上游条目>」；说明段可有可无：{raw[:60]}")
+                f"OPEN 行必须写「依据: <上游条目>」，或引用造成它的 finding id：{raw[:60]}")
         seen = set(); deduped = []
         for c in line.cites:
             if c not in seen:

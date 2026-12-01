@@ -485,7 +485,11 @@ class Engine:
         if not writes or writes[-1].content_sha != rsha:
             reasons.append("报告内容不是该 session 最后一次 Write 的产物")
         for e in self.events():
-            if e["kind"] == "dispatch" and e.get("session") == sess.id:
+            # 同一 session 只允许一份**有效**登记：改判后的重试（同一份报告、同一轮、
+            # 同一角色）允许覆盖旧的 void 登记；两轮各用一次同一 session 仍然被拦。
+            if (e["kind"] == "dispatch" and e.get("session") == sess.id
+                    and not (e.get("void") and e.get("round_id") == round_id
+                             and e.get("role") == role)):
                 reasons.append("该 session 已登记过另一份报告")
         # c 阅读回执：必读文件全量读到，且读到的内容等于本轮 plan 记下的内容；禁读集一次没碰
         unit = self.unit_for(ev["doc"], ev["unit"])
@@ -533,7 +537,7 @@ class Engine:
             report=str(rp.relative_to(self.root)), report_sha=rsha,
             models=sess.models, tokens=[sess.tokens_in, sess.tokens_out],
             reads=reads, void=void, reasons=reasons,
-            unparsed=perrs, findings=prepared["findings"],
+            unparsed=perrs, notes=rep.notes, findings=prepared["findings"],
             verdicts=prepared["verdicts"])
         # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖
         for fe in prepared["finding_events"]:

@@ -485,8 +485,10 @@ def main() -> int:
         bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
         out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")
         res = eng.result(r["round_id"], "r3", out, "s-bad-fmt")
-        c.ok("散文编号行 → unparsed 且整份作废（不静默通过）",
-             bool(res["unparsed"]) and res["void"], str(res["unparsed"]))
+        # 散文行（无列表标记）现在进 report note，不再整份作废；只有「有级别但字段不足」
+        # 这类列表项才是 unparsed。两者都不计入通过：note 不产生 finding/verdict。
+        c.ok("散文行进 notes、不产生 finding", not res["findings"] and not res["void"],
+             str(res["unparsed"]))
         # 4.7 正常登记
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-outline-1")
         res = eng.result(r["round_id"], "r3", out, "s-outline-1")
