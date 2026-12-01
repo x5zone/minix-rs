@@ -968,6 +968,12 @@ class Engine:
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
                         "why": "同一 finding 连续 3 个不同依据集的 OPEN，交作者了结"}
+            # 位置没有有效 verdict 时先开重判轮：此时 finding 的 OPEN 往往只是「verdict 随
+            # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
+            if any(state["uncovered"].values()):
+                return {"doc": doc, "unit": key, "action": "plan",
+                        "cause": "依据集变化",
+                        "why": "位置没有有效 verdict（内容已变），先重判再决定修复去向"}
             if state["open_blocking"]:
                 return {"doc": doc, "unit": key, "action": "decide",
                         "round": last["round_id"],

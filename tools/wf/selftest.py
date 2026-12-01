@@ -792,8 +792,8 @@ def main() -> int:
         st = eng2.verify(doc2, "scope")
         c.ok("空 OPEN 不算覆盖", not st["coverage"]["r1"]["scope#rerank 来源"], str(st["coverage"]))
         nx = eng2.next_action(doc2)
-        c.ok("未覆盖位置的下一个动作是重派", nx.get("action") == "plan"
-             and nx.get("cause") == "重派", str(nx))
+        c.ok("未覆盖位置的下一个动作是重判/重派", nx.get("action") == "plan"
+             and nx.get("cause") in ("重派", "依据集变化"), str(nx))
         try:
             eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
                         level="P3", defer_until="2026-12-31", defer_consequence="出版前修")
