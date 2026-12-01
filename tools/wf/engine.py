@@ -451,11 +451,16 @@ class Engine:
             "- 收敛要求连续两轮「只出现 P3 或无发现」；确认轮请对每个位置给 OK 并只报 P3。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段；RETRACTED 行必须写「依据: …」"
             "（证明你原来的主张不成立的那条证据）。",
+            "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
+            "之后的那一项），且在该位置内唯一；不能引用别的位置来结掉本位置的 finding。"
+            "若修复方式是删句/移句，引用该位置里修复后仍然存在的唯一原文即可。",
+            "- 先落盘再补全：进会话后**先用 Write** 写一份报告骨架（每个位置一行 OK/OPEN、"
+            "每条 finding 一行 RESOLVED 骨架），再用 Edit 补引文；不要长时间思考后不落盘。",
             "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
             "",
             f"写报告：用 Write 工具把报告写到 {out_path}（相对仓库根："
             f"{Path(out_path).relative_to(self.root) if Path(out_path).is_absolute() else out_path}），"
-            "只写这一次，不要事后再改。写完后用一两句话结束。",
+            "报告必须完整；写完后用一两句话结束。",
         ]
         return "\n".join(lines) + "\n"
 
@@ -966,6 +971,17 @@ class Engine:
                           and not e.get("void")}
             missing = [r.name for r in unit.roles if r.name not in dispatched]
             if missing:
+                attempts = [e for e in self.events()
+                            if e["kind"] == "dispatch"
+                            and e.get("round_id") == last["round_id"]
+                            and e.get("role") in missing]
+                why = "本轮还有角色没有登记报告"
+                if attempts:
+                    why += f"（已有 {len(attempts)} 次无效派发"
+                    reasons = attempts[-1].get("reasons") or []
+                    if reasons:
+                        why += "；上次原因：" + "；".join(str(x) for x in reasons[:2])
+                    why += "）"
                 return {"doc": doc, "unit": key, "action": "dispatch",
                         "round": last["round_id"],
                         "roles": {r: plan.get("prompts", {}).get(r, {})
@@ -974,7 +990,7 @@ class Engine:
                                    for r in missing},
                         "out": {r: plan.get("prompts", {}).get(r, {}).get("out", "")
                                 for r in missing},
-                        "why": "本轮还有角色没有登记报告"}
+                        "why": why}
             need_clean = state.get("clean_rounds_required", 2)
             have_clean = state.get("clean_rounds", 0)
             if (not state["open_blocking"] and not missing
@@ -1704,6 +1720,8 @@ class Engine:
         units = {}
         product_commits = 0
         stagnation = []
+        no_report_stagnation = []
+        evs_all = self.events()
         for key in self.docs.get(doc, ()):
             stats = self._round_stats(doc, key)
             product_commits += sum(s["commits"] for s in stats)
@@ -1717,9 +1735,31 @@ class Engine:
                     run = 0
             if worst >= 3:
                 stagnation.append({"unit": key, "consecutive_empty_rounds": worst})
+            # 「派发后无有效报告」单独计数：轮询/供应商 stall 的指纹。最后一轮可能在飞，
+            # 没有 dispatch 事件时不计；它一旦被下一轮取代就会进入历史计数。
+            rounds = [e for e in evs_all if e["kind"] == "round"
+                      and e.get("doc") == doc and e.get("unit") == key]
+            no_report = 0
+            nr_run = 0
+            nr_worst = 0
+            for i, r in enumerate(rounds):
+                ok = any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
+                         and not e.get("void") for e in evs_all)
+                if ok:
+                    nr_run = 0
+                    continue
+                if i == len(rounds) - 1:
+                    continue
+                no_report += 1
+                nr_run += 1
+                nr_worst = max(nr_worst, nr_run)
+            if nr_worst >= 2:
+                no_report_stagnation.append({"unit": key,
+                                             "consecutive_no_report_rounds": nr_worst})
             units[key] = {"rounds": len(stats), "empty_rounds":
                           sum(1 for s in stats if s["findings"] == 0 and s["commits"] == 0),
-                          "max_consecutive_empty": worst}
+                          "max_consecutive_empty": worst,
+                          "no_report_rounds": no_report}
         paths = [u.path for u in (self.unit_for(doc, k) for k in self.docs[doc])]
         vs = gitio.numstat("3295f3733", paths, self.root)
         # 微提交：一次产品提交只改 1–2 行、且 message 带「复核/新增行/补…引文」。
@@ -1733,6 +1773,7 @@ class Engine:
                 micro.append({"hash": c["hash"], "subject": c["subject"],
                               "add": add, "del": dele})
         return {"doc": doc, "units": units, "stagnation": stagnation,
+                "no_report_stagnation": no_report_stagnation,
                 "product_commits": product_commits, "product_lines": vs,
                 "micro_commits": micro, "micro_commit_count": len(micro)}
 

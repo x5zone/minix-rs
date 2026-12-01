@@ -270,6 +270,10 @@ def main() -> int:
         # ---------- 1. scope：完整闭环 ----------
         r = eng.plan(DOC, "scope", "首次")
         nonce = r["event"]["nonce"]
+        prompt_text = (root / r["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+        c.ok("提示固定要求先 Write 骨架", "先用 Write" in prompt_text)
+        c.ok("提示固定要求 RESOLVED 引文取自 finding 自己的位置",
+             "该 finding 自己的位置" in prompt_text)
         pos = [p["id"] for p in r["plan"]["positions"] if p["has_content"]]
         text = _report_text(nonce, [f"- {p} OK" for p in pos], [])
         out = _script(hy, root, eng, r["round_id"], "r1", text, "s-scope-1")
@@ -493,6 +497,11 @@ def main() -> int:
         res = eng2.result(r["round_id"], "r1", out, "s-doc2-c")
         c.ok("中途追加消息的派发作废", res["void"])
         c.ok("作废派发的 OK 不计入覆盖", not eng2.verify(doc2, "scope")["converged"])
+        nx_void = eng2.next_action(doc2)
+        c.ok("同一轮有作废派发时 next 显示尝试次数与原因",
+             nx_void.get("action") == "dispatch"
+             and "无效派发" in nx_void.get("why", "")
+             and "非合成" in nx_void.get("why", ""), str(nx_void))
         out = _script(hy, root, eng2, r["round_id"], "r1",
                       _report_text(r["event"]["nonce"], [f"- {p} OK" for p in pos], []),
                       "s-doc2-d")
