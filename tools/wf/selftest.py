@@ -340,6 +340,11 @@ def main() -> int:
         unit_whole = report._split_cite_blob("outline-ch12:§本质 / 大纲原则")
         c.ok("unit:§ 含空格的节 id 整段保留",
              "outline-ch12:§本质 / 大纲原则" in unit_whole, str(unit_whole))
+        v_title = report._parse_verdict(
+            "§01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 对照: §Ch1. 核心抽象")
+        c.ok("位置 id 含 ` — ` 的 verdict 可解析",
+             v_title.location == "§01-design.v4 — 引导交接载荷（2026-11-21 重写轴）"
+             and v_title.verdict == "OK", str(v_title))
         cites_whole = report._split_cite_blob(
             "§本质 / 大纲原则、§01-boot-shim-bootstrap — Ch1&&Ch2 大纲")
         c.ok("含空格/破折号的节 id 整段保留",

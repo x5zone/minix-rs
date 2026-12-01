@@ -1240,7 +1240,12 @@ class Engine:
             rnd = next((e for e in evs if e["kind"] == "round"
                         and e.get("round_id") == (first_open or {}).get("round_id")), None)
             base = (rnd or {}).get("head") or last.get("head") or ""
-            new_commits = gitio.commits_touching([path], base, self.root) if (path and base) else []
+            # code 单元的 finding 锚在 design 文档上，但修复通常落在 os/ 实现里：
+            # 对 design 单元，触及 os/ 的提交也算触及该 finding 的落点。
+            watch = [path] if path else []
+            if path and self.unit_for(doc, key).kind == "design":
+                watch.append("os")
+            new_commits = gitio.commits_touching(watch, base, self.root) if (watch and base) else []
             if not path or not new_commits:
                 undone.append(fid)
         return undone

@@ -277,6 +277,8 @@ def _parse_finding(raw: str) -> Finding:
 
 
 _VERDICT_RE = re.compile(r"^(.*?)\s+(OK|OPEN|RESOLVED|RETRACTED)\s*$", re.S)
+_VERDICT_LINE = re.compile(
+    r"^(.*?)\s+(OK|OPEN|RESOLVED|RETRACTED)\s+—\s*(.*)$", re.S)
 _FID_RE = re.compile(r"^(F-[0-9a-f]{12})$")
 _QUOTE_RE = re.compile(r'^"(.*)"$', re.S)
 
@@ -340,19 +342,19 @@ def _split_cite_blob(blob: str) -> list[str]:
 
 
 def _parse_verdict(raw: str) -> VerdictLine:
-    m = _VERDICT_RE.match(raw.split(" — ")[0] if " — " in raw else raw)
-    if not m or not m.group(1).strip():
-        # fallback: old behavior
-        parts = [p.strip() for p in re.split(r"\s+—\s+", raw)]
-        m = _VERDICT_RE.match(parts[0])
-    if not m or not m.group(1).strip():
-        raise ReportFormatError(
-            f"verdict 行须为「<位置> OK|OPEN|RESOLVED|RETRACTED — …」：{raw[:60]}")
-    location, verdict = m.group(1).strip(), m.group(2)
-    # remainder after "location VERDICT" — keep original to preserve cite ids containing ' — '
-    prefix = m.group(0)
-    idx = raw.find(prefix)
-    remainder = raw[idx + len(prefix):].strip()
+    # 位置 id 本身可能含 ` — `（设计文档的标题位置）。先找 verdict 关键字 + ` — `，
+    # 关键字之前整段都是位置；这样 `§01-design.v4 — 引导交接载荷（…） OK — …` 不会
+    # 被首个 ` — ` 截断。
+    m = _VERDICT_LINE.match(raw)
+    if m and m.group(1).strip():
+        location, verdict, remainder = (m.group(1).strip(), m.group(2),
+                                        m.group(3).strip())
+    else:
+        m = _VERDICT_RE.match(raw)
+        if not m or not m.group(1).strip():
+            raise ReportFormatError(
+                f"verdict 行须为「<位置> OK|OPEN|RESOLVED|RETRACTED — …」：{raw[:60]}")
+        location, verdict, remainder = m.group(1).strip(), m.group(2), ""
     if remainder.startswith("—"):
         remainder = remainder[1:].strip()
     # split remainder by em-dash for structural fields, but we'll rejoin for cite blobs
