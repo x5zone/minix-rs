@@ -427,6 +427,44 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "exceeds capacity")]
+    fn fill_modules_past_capacity_panics() {
+        let mut storage = BootStorage::new();
+        storage.fill_modules(|_| WIRE_MODULE_CAP + 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds capacity")]
+    fn fill_platform_past_capacity_panics() {
+        let mut storage = BootStorage::new();
+        storage.fill_platform(|_| WIRE_PLATFORM_CAP + 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds capacity")]
+    fn fill_param_past_capacity_panics() {
+        let mut storage = BootStorage::new();
+        storage.fill_param(|_| PARAM_BUF_CAP + 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds capacity")]
+    fn fill_source_records_past_capacity_panics() {
+        let mut storage = BootStorage::new();
+        storage.fill_source_records(|_| DTB_SOURCE_CAP + 1);
+    }
+
+    #[test]
+    fn fill_source_records_exposes_the_committed_prefix() {
+        let mut storage = BootStorage::new();
+        storage.fill_source_records(|slots| {
+            slots[0] = EMPTY_SOURCE_RECORD;
+            1
+        });
+        assert_eq!(storage.report(VirBytes(0), PhysBytes(0), 0).source_records.len(), 1);
+    }
+
+    #[test]
     fn fill_map_tables_commits_both_prefixes_together() {
         let mut storage = BootStorage::new();
         storage.fill_map_tables(|memmap, reserved| {

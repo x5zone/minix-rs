@@ -488,6 +488,41 @@ mod tests {
         }
     }
 
+    /// A `'static` slice is the other way a pointer can reach the wire: the
+    /// storage-backed test above sees its own addresses, but a static would
+    /// not appear there. Serialize a report whose `param_buf` is a static and
+    /// scan for that static's address.
+    #[test]
+    fn envelope_contains_no_static_slice_pointers() {
+        static PARAM: [u8; 4] = *b"a=b\0";
+        let report = crate::boot_storage::BootReport {
+            memmap: &[],
+            reserved_regions: &[],
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &PARAM,
+            source_records: &[],
+            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+            kern_phys_base: PhysBytes(0x20_0000),
+            kern_size: 0x20_0000,
+        };
+        let mut arena = [0u8; ARENA_CAP];
+        {
+            let mut s = Serializer::new(
+                &mut arena,
+                crate::memmap_source::InputObjectId::DtbBootInput,
+            )
+            .unwrap();
+            s.write_envelope_report(&report).unwrap();
+        }
+        let ptr = PARAM.as_ptr() as usize;
+        let n = core::mem::size_of::<BootHandoffV1>();
+        for off in (0..n.saturating_sub(7)).step_by(8) {
+            assert_ne!(get_u64(&arena, off) as usize, ptr,
+                       "envelope offset {off} carries a static slice pointer");
+        }
+    }
+
     #[test]
     fn envelope_carries_header_and_scalars() {
         let mut arena = [0u8; ARENA_CAP];

@@ -752,6 +752,12 @@ class Engine:
                     hit = next((k for k in entries if k.endswith(":" + x)), None)
                     if hit:
                         out.add(hit)
+                        continue
+                    # 设计文档的标题条目形如 `§01-design.v4 — 副标题`；评审者常只写
+                    # `§01-design.v4`。唯一前缀命中按标题条目收下。
+                    pref = [k for k in entries if k.startswith(x + " — ")]
+                    if len(pref) == 1:
+                        out.add(pref[0])
             return out or None
 
         def locate(location: str) -> str | None:

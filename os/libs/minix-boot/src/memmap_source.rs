@@ -10,7 +10,7 @@
 //! DRAM region must not be delivered to the kernel directly — it is exactly the
 //! leak this contract closes).
 //!
-//! The contract is carried by the **result shape** that [`DtbMemoryMap::collect`]
+//! The contract is carried by the **result shape** that [`DtbMemoryMap::collect_owned`]
 //! returns, not by a trait. A trait here would advertise source substitutability
 //! that no call site uses: no consumer ever took the collector as a trait object
 //! or under a generic bound, the production UEFI leg cannot satisfy the
@@ -623,9 +623,9 @@ const fn clip_reserved(start: u64, len: u64, fw_end: u64) -> Option<(u64, u64)> 
     Some((fw_end, len - drop))
 }
 
-// Compile-time guards for the clipping arithmetic (migrated from the original
-// bootface `clip_firmware` assertion group; `fw_end` is passed explicitly as
-// 0x8020_0000 = the true value of the riscv leg's `KERN_PHYS_BASE`):
+// Compile-time guards for the clipping arithmetic (`fw_end` is passed
+// explicitly as 0x8020_0000 = the true value of the riscv leg's
+// `KERN_PHYS_BASE`):
 //   • a pure firmware span `[DRAM, FW_END)` → None
 const _FW_PURE: () = assert!(clip_reserved(0x8000_0000, 0x20_0000, 0x8020_0000).is_none());
 //   • a span entirely above the image → kept as is

@@ -1599,11 +1599,9 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
     unsafe {
         // The `reserved_regions` payload lives in the boot-shim's
         // UEFI-pool heap — a `&'static` slice whose backing pages are only
-        // mapped by the firmware's 1:1 table. After the higher-half jump
-        // the kernel's own tables do not replay that mapping and the same
-        // VA reads zeros (real machine: res=127 zeroed=127 when the
-        // classification point read the reserved entries). Land the bytes
-        // in kernel .bss — mapped
+        // mapped by the firmware's 1:1 table. After the higher-half jump the
+        // kernel's own tables do not replay that mapping and the same VA
+        // reads zeros. Land the bytes in kernel `.bss` — mapped
         // for the whole run — and hand the global copy that pointer.
         // `ptr::copy` (not `copy_nonoverlapping`) because a partially
         // overlapping source would be UB under the latter; the exact
@@ -1612,14 +1610,10 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         let store = &mut *crate::globals::RESERVED_REGION_STORE.get();
         let src = view.reserved_regions();
         land_slice(src, store, "reserved_regions");
-        // The same disease takes the `memmap` and
-        // `boot_modules` payloads — both live in the boot-shim's UEFI-pool
-        // heap and their pages do not survive the rest of boot (real
-        // machine vh1: all conventional memmap entries read back length 0
-        // at the `vm_handoff::classify` point while still intact at Step 4
-        // DM-coverage establishment → VM free list empty → VM panic at
-        // `servers/vm/src/boot.rs:159`). Land both here before publishing
-        // the global copy; module names go into a fixed byte pool, copied
+        // The same issue affects the `memmap` and `boot_modules` payloads:
+        // both live in the boot-shim's UEFI-pool heap and their pages do not
+        // survive the rest of boot. Land both here before publishing the
+        // global copy; module names go into a fixed byte pool, copied
         // strlcpy-style (15-byte bound, same as `vm_handoff::copy_name`).
         let mstore = &mut *crate::globals::MEMMAP_REGION_STORE.get();
         let msrc = view.memmap();

@@ -61,9 +61,9 @@ pub struct KernelInfo {
     /// Provenance records behind [`Self::memmap`] / [`Self::reserved_regions`]:
     /// one record per input declaration (or derived firmware prefix), naming
     /// the object and the offset inside it. All five production legs carry
-    /// them across four writer sites (the two UEFI legs share the pairing
+    /// them across three writer sites (the two UEFI legs share the pairing
     /// loop's per-descriptor records, the U-Boot shim has one site, and the
-    /// two direct-core faces have one each). A non-empty list is re-audited by
+    /// two direct-core faces share `run_self_boot`'s single site). A non-empty list is re-audited by
     /// [`Self::validate`], so the consumer boundary refuses to boot on a
     /// projected span that no record explains; surfaces that know the wire
     /// contract was in force call [`Self::validate_requiring_sources`], which

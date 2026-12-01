@@ -187,6 +187,12 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
             # 进 notes，不产生 finding、不作废整份报告。其余无级别列表项仍按 malformed finding 拒收。
             rep.notes.append(item)
             continue
+        # 误带了级别的探针行（`[P3] 删法: …`）与「无新增 finding」小结行也是 note：
+        # 位置不会是 `标签:` 形式，按 finding 解析只会得到无效位置。
+        if (re.match(r"^\[P[0-3]\]\s*[^\s:：]{1,12}\s*[:：]", item.strip())
+                or re.match(r"^(?:无新增|无发现|（无）)", item.strip())):
+            rep.notes.append(item)
+            continue
         try:
             rep.findings.append(_parse_finding(item))
         except ReportFormatError as exc:
