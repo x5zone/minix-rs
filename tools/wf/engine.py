@@ -728,37 +728,7 @@ class Engine:
         strict = bool(self.unit_for(ev["doc"], unit_key).strict_revalidate)
 
         def known_cites(cites: list[str]) -> set[str] | None:
-            """从 verdict/finding 的「依据」文本里提取真实存在的条目 id。
-
-            评审者常在引用后加说明（`scope#ML-3（与 03 同题）`、`对照 §1.3, fact#F1`），
-            所以按 id 模式提取而不是整串比较；**能认出几个就用几个**——某一段认不出
-            （标题片段、说明文字）只丢弃那一段，不再让整条 verdict 作废。
-            一个条目都提不出来时返回 None：依据集不能被散文架空。
-            """
-            out: set[str] = set()
-            for c in cites:
-                facts, scopes, secs = positions.normalize_citations(c)
-                cand = facts | scopes | secs
-                exact = c.strip()
-                if exact in entries or f"{unit_key}:{exact}" in pos_blobs:
-                    cand.add(exact)
-                for x in cand:
-                    if x in entries or f"{unit_key}:{x}" in pos_blobs:
-                        out.add(x)
-                        continue
-                    # 上游位置在 entries 里的键是 `<上游单元>:<位置 id>`；评审者按提示写成
-                    # `scope:§1.1` 或 `scope:scope#纳入范围`。按后缀归一，避免把上游位置
-                    # 引用整条判无效。
-                    hit = next((k for k in entries if k.endswith(":" + x)), None)
-                    if hit:
-                        out.add(hit)
-                        continue
-                    # 设计文档的标题条目形如 `§01-design.v4 — 副标题`；评审者常只写
-                    # `§01-design.v4`。唯一前缀命中按标题条目收下。
-                    pref = [k for k in entries if k.startswith(x + " — ")]
-                    if len(pref) == 1:
-                        out.add(pref[0])
-            return out or None
+            return resolve_cites(cites, entries, unit_key, pos_blobs)
 
         def locate(location: str) -> str | None:
             """位置 id 的容错：去掉包裹的反引号/引号、压空白，再试一次。"""
@@ -1953,6 +1923,44 @@ def finding_id_(doc: str, location: str, claim: str, unit: str = "") -> str:
     # 同一篇里 outline 与正文可能都有 §1.1；unit 进哈希，避免两条 finding 合成一条。
     h = hashlib.sha256(f"{doc}|{unit}|{location}|{norm}".encode("utf-8")).hexdigest()[:12]
     return f"F-{h}"
+
+
+def resolve_cites(cites: list[str], entries, unit_key: str,
+                  pos_blobs) -> set[str] | None:
+    """从 verdict/finding 的「依据」文本里提取真实存在的条目 id。
+
+    评审者常在引用后加说明（`scope#ML-3（与 03 同题）`、`对照 §1.3, fact#F1`），
+    所以按 id 模式提取而不是整串比较；**能认出几个就用几个**——某一段认不出
+    （标题片段、说明文字）只丢弃那一段，不再让整条 verdict 作废。
+    一个条目都提不出来时返回 None：依据集不能被散文架空。
+    """
+    out: set[str] = set()
+    for c in cites:
+        facts, scopes, secs = positions.normalize_citations(c)
+        cand = facts | scopes | secs
+        exact = c.strip()
+        if exact:
+            # 原样片段也要参与前缀归一：标题类 cite 的 `§N` 会先被
+            # normalize_citations 截成小节号（`§01-design.v4` → `§01`），
+            # 只靠改写后的候选会丢掉标题前缀。
+            cand.add(exact)
+        for x in cand:
+            if x in entries or f"{unit_key}:{x}" in pos_blobs:
+                out.add(x)
+                continue
+            # 上游位置在 entries 里的键是 `<上游单元>:<位置 id>`；评审者按提示写成
+            # `scope:§1.1` 或 `scope:scope#纳入范围`。按后缀归一，避免把上游位置
+            # 引用整条判无效。
+            hit = next((k for k in entries if k.endswith(":" + x)), None)
+            if hit:
+                out.add(hit)
+                continue
+            # 设计文档的标题条目形如 `§01-design.v4 — 副标题`；评审者常只写
+            # `§01-design.v4`。唯一前缀命中按标题条目收下。
+            pref = [k for k in entries if k.startswith(x + " — ")]
+            if len(pref) == 1:
+                out.add(pref[0])
+    return out or None
 
 
 # ---------------------------------------------------------------------------

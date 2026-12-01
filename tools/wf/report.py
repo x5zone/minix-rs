@@ -323,7 +323,10 @@ def _split_cite_blob(blob: str) -> list[str]:
         if not c:
             continue
         if c.startswith("§") or re.match(r"^[A-Za-z0-9_.-]+:§", c):
+            # 整段就是 id（可能含空格与 ' — '）；不再按 token 截断，避免把
+            # `§01-design.v4 — 副标题` 同时产出短前缀与完整标题两份。
             wholes.append(c)
+            continue
         m = re.search(
             r"(F-[0-9a-f]{12}"
             r"|(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+#"
@@ -410,6 +413,9 @@ def _parse_verdict(raw: str) -> VerdictLine:
     if verdict == "OPEN":
         line = VerdictLine(location=location, verdict=verdict)
         notes: list[str] = []
+        # 依据段可能被 em-dash 切碎（标题类 cite 形如 `§01-design.v4 — 副标题`）；
+        # 从重组后的整段里取「依据:」之后的全部文本，避免只拿到第一段。
+        rest_blob = " — ".join(parts)
         for extra in parts:
             if _FID_RE.match(extra):
                 if line.finding_id:
@@ -417,7 +423,9 @@ def _parse_verdict(raw: str) -> VerdictLine:
                 line.finding_id = extra
                 continue
             if extra.startswith("依据:"):
-                line.cites.extend(_split_cite_blob(extra[3:]))
+                idx = rest_blob.find(extra)
+                tail = rest_blob[idx + len("依据:"):] if idx >= 0 else extra[3:]
+                line.cites.extend(_split_cite_blob(tail))
                 continue
             notes.append(extra)
         if not line.cites and notes:

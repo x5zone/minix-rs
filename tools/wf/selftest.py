@@ -1040,6 +1040,13 @@ def main() -> int:
                 "- [SHOULD] §1.4 — 主张 — 修法 — 依据: fact#F3\n\n"
                 "## Verdicts\n- §1.3 OK — fact#F3\n",
                 lambda r: [f.level for f in r.findings] == ["P1", "P2"]),
+            "OPEN 带 F-id 与 em-dash 标题引用": (
+                f"DISPATCH-ID: {n}\n\n## Findings\n（无）\n\n## Verdicts\n"
+                "- §1.1 OPEN — F-0123456789ab — 依据: §01-design.v4 — "
+                "引导交接载荷（2026-11-21 重写轴）, fact#F1\n",
+                lambda r: r.verdicts[0].finding_id == "F-0123456789ab"
+                and set(r.verdicts[0].cites) == {
+                    "§01-design.v4 — 引导交接载荷（2026-11-21 重写轴）", "fact#F1"}),
         }
         for name, (text, check) in tolerant.items():
             try:
@@ -1047,6 +1054,13 @@ def main() -> int:
                 c.ok(f"真实形态可解析：{name}", check(rep2), str(rep2.findings))
             except report.ReportFormatError as exc:
                 c.ok(f"真实形态可解析：{name}", False, str(exc))
+        # 标题类 cite 的短前缀归一（评审者只写 `§01-design.v4`）
+        title = "§01-design.v4 — 引导交接载荷（2026-11-21 重写轴）"
+        ents = {title: "x", "§Ch1. 核心抽象": "y"}
+        got = E.resolve_cites(["§01-design.v4"], ents, "code", {})
+        c.ok("短标题 cite 归一为完整标题", got == {title}, str(got))
+        got2 = E.resolve_cites(["§Ch1. 核心抽象", "§01-design.v4"], ents, "code", {})
+        c.ok("短标题与普通标题混排都归一", got2 == {"§Ch1. 核心抽象", title}, str(got2))
         # 散文里一个 id 都抽不出：解析仍成功，但 cites 为空 → 引擎按「未写依据」判该行不作数
         rep3 = report.parse(_report_text(n, ["- §1.1 OK — 我觉得没问题"], []), n)
         c.ok("纯散文引用不丢整份报告、但 cites 为空", not rep3.verdicts[0].cites, str(rep3.verdicts))
