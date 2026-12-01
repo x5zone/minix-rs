@@ -413,7 +413,9 @@ class Engine:
             lines.append(f"{n}. {path} —— {label}")
         lines += [
             "",
-            f"禁读：不要读 {self.run_dir} 下任何 reports/ 目录里除你自己输出以外的文件，"
+            "阅读回执按覆盖率机械核对：任一必读文件覆盖不足 100%，整份报告作废。",
+            f"禁读：不要用 Read 打开 {self.run_dir} 下任何 reports/ 里的文件（包括你自己的报告；"
+            "要检查报告内容就重新 Write），"
             f"不要读 {self.ledger_dir}，不要读任何历史评审报告。"
             "你需要的「自己此前在本单元的未决 finding」已经列在下面。",
             "",
