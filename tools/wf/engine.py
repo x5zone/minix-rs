@@ -252,6 +252,10 @@ class Engine:
             if role.name in cross_need:
                 need[role.name] = cross_need[role.name]      # 跨单元提出者只判自己的 finding
                 continue
+            if cause == "确认":
+                # 确认轮不是「空转一轮」：要求全量重判，第二轮仍无 P0-P2 才算收敛。
+                need[role.name] = [p.id for p in v.required()]
+                continue
             cov = state["coverage"].get(role.name, {})
             need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
         if cause == "首次":
