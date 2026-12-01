@@ -170,7 +170,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 构造侧与接收侧要并着看：`pre_init` 在 `.unpaged_bss` 暂存 `kinfo_t` 时写入的字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。构造侧（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)）解析 multiboot 参数与内存信息：`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉保留区并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。这些字段是发送侧交给接收侧的内存记账。
 
-五条生产路径在发送侧各不相同；C 侧的接收形状同一：`kmain` 的 `local_cbi` 接收形状。字段若不按 §1.2 的 I1/I2/I4 在字段上的投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1–I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**：
+发送侧（三条生产链加两条直核辅助面）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `local_cbi`。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1–I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|
@@ -180,11 +180,11 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `bootstrap_start` / `bootstrap_len` / `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导占用记账缺失，03 篇回收/边界判断失去依据 |
 | `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，诊断缓冲定位失败 |
 | `kmessages` 消息缓冲区 | `pre_init` 暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
-| `boot_procs` | 暂存 `kinfo` 中为零值字段；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
+| `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 loader 载荷**）；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
 | `param_buf` | `pre_init` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 生产侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。未列字段的消费/展开属于 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
+`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。未列字段的消费/展开属于 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
 
 ### 2.3 章末掌握物
 
