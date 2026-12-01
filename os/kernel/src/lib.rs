@@ -1587,24 +1587,24 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
     // SAFETY: boot is single-threaded (before BKL exists); one write, then
     // read-only for the rest of the run.
     unsafe {
-        // The `reserved_regions` payload lives in the boot-shim's
-        // UEFI-pool heap — a `&'static` slice whose backing pages are only
-        // mapped by the firmware's 1:1 table. After the higher-half jump the
-        // kernel's own tables do not replay that mapping and the same VA
-        // reads zeros. Land the bytes in kernel `.bss` — mapped
-        // for the whole run — and hand the global copy that pointer.
+        // The `reserved_regions` payload may be backed by sender storage that
+        // does not outlive the handoff (UEFI legs: the shim's UEFI-pool heap,
+        // mapped only by the firmware's 1:1 table; after the higher-half jump
+        // the kernel's tables do not replay that mapping). Land the bytes in
+        // kernel `.bss` — mapped for the whole run — and hand the global copy
+        // that pointer.
         // `ptr::copy` (not `copy_nonoverlapping`) because a partially
         // overlapping source would be UB under the latter; the exact
-        // same-address case (resume_additive re-stores the decoded slices) is skipped by
-        // the equality guard below.
+        // same-address case (resume_additive re-stores the decoded slices) is
+        // skipped by the equality guard below.
         let store = &mut *crate::globals::RESERVED_REGION_STORE.get();
         let src = view.reserved_regions();
         land_slice(src, store, "reserved_regions");
-        // The same issue affects the `memmap` and `boot_modules` payloads:
-        // both live in the boot-shim's UEFI-pool heap and their pages do not
-        // survive the rest of boot. Land both here before publishing the
-        // global copy; module names go into a fixed byte pool, copied
-        // strlcpy-style (15-byte bound, same as `vm_handoff::copy_name`).
+        // The `memmap` and `boot_modules` payloads have the same lifetime
+        // requirement: their sender storage does not survive the rest of
+        // boot on every leg. Land both here before publishing the global
+        // copy; module names go into a fixed byte pool, copied strlcpy-style
+        // (15-byte bound, same as `vm_handoff::copy_name`).
         let mstore = &mut *crate::globals::MEMMAP_REGION_STORE.get();
         let msrc = view.memmap();
         land_slice(msrc, mstore, "memmap");
@@ -1665,12 +1665,10 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
             param.fill(0);
             param[..csrc.len()].copy_from_slice(csrc);
         }
-        // Provenance records are the last slice with the same disease:
-        // the v1 decoder already lands them in `.bss`, but the direct and
-        // auxiliary faces can hand over a firmware-pool pointer. Land it
-        // here so `store_kernel_info` really makes the snapshot self-contained.
-        // There is no startup-object class: its only reader was a strict-gate
-        // check, which the map tables now serve.
+        // Provenance records follow the same landing rule: the v1 decoder
+        // already lands them in `.bss`, but the direct and auxiliary faces
+        // can hand over a firmware-pool pointer. Land them here so
+        // `store_kernel_info` really makes the snapshot self-contained.
         let sstore = &mut *crate::globals::SOURCE_RECORD_STORE.get();
         let ssrc = view.source_records();
         land_slice(ssrc, sstore, "source_records");

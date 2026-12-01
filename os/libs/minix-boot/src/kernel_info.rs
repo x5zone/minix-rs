@@ -337,8 +337,8 @@ impl KernelInfo {
                 });
         }
 
-        // Ordered & pairwise disjoint . The input assumption
-        // is explicit : UEFI GetMemoryMap publishes descriptors
+        // Ordered & pairwise disjoint. The input assumption
+        // is explicit: UEFI GetMemoryMap publishes descriptors
         // in address order; DTB /memory's ordering is *not* spec-guaranteed,
         // so this repository accepts only the sorted subset — an unordered
         // (legal but pathological) DTB fails closed here rather than being

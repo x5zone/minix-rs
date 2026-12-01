@@ -1444,9 +1444,8 @@ mod tests {
 
     #[test]
     fn a_range_above_the_ram_ceiling_still_reaches_the_ordinary_tables() {
-        // Replaces the old "starts below the highest conventional end" filter:
-        // membership is answered by type and attributes, not by where the largest
-        // free region happens to stop.
+        // Membership is answered by type and attributes, not by where the
+        // largest free region happens to stop.
         let mut map = [0u8; 40];
         push_desc(&mut map, 0, 40, ty::LOADER_DATA, 0xFD_0000_0000, 0x100, WB);
         let mut storage = MapStorage::new();

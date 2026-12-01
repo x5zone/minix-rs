@@ -55,7 +55,7 @@ pub const EFI_INVALID_PARAMETER: usize = EFI_ERROR_BIT | 2;
 /// out-parameter holds the need.
 pub const EFI_BUFFER_TOO_SMALL: usize = EFI_ERROR_BIT | 5;
 
-/// Total `ExitBootServices` attempts allowed (round-9: fixed at 2).
+/// Total `ExitBootServices` attempts allowed (2).
 pub const EBS_ATTEMPT_LIMIT: u32 = 2;
 
 /// `EFI_GET_MEMORY_MAP` prototype (C ABI; EFIAPI == C on supported targets).

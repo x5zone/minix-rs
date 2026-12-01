@@ -374,7 +374,8 @@ static TEST_MAP_TABLES: TestMapTables = TestMapTables {
 /// Reserving the storage up front removes the condition instead of relying on
 /// the map not changing while boot services are alive.
 ///
-/// The kernel's first action in `arch_boot` is `store_kernel_info`, which
+/// The boot tail validates the report with `validate_before_tables` /
+/// `check_boot_postconditions`, then lands it with `store_kernel_info`, which
 /// deep-copies both tables into its own `.bss`. That copy guarantees the
 /// kernel's view cannot be overwritten by later shim allocations; it does not
 /// by itself guarantee the delivered free table contains no pages the shim is
@@ -543,11 +544,11 @@ const PAGE_SIZE: u64 = 4096;
 
 /// Physical address ceiling assumed by the map classification. aarch64 writes
 /// `TCR_EL1.IPS = 5` (48-bit PA); x86-64 4-level paging tops out at 52-bit.
-/// The planned `Paging::phys_addr_limit` accessor replaces this; until then the
-/// ceiling keeps the classifier from rejecting high-DRAM descriptors. It is the
-/// address width this boot face's own page table can represent, so it is read
-/// per architecture. A target with no UEFI boot face has no map to classify and
-/// no width to report: reaching this there is a wiring mistake, not a state.
+/// The ceiling keeps the classifier from rejecting high-DRAM descriptors. It is
+/// the address width this boot face's own page table can represent, so it is
+/// read per architecture. A target with no UEFI boot face has no map to
+/// classify and no width to report: reaching this there is a wiring mistake,
+/// not a state.
 #[cfg(target_arch = "aarch64")]
 fn pa_limit() -> u64 {
     1 << 48

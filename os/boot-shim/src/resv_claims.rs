@@ -19,7 +19,7 @@ use minix_boot::{MemoryRegion, SourceKind, SourceRecord};
 
 /// Capacity for emitted claims. The input bounds allow a pathological worst
 /// case of 8 declared reservations × 8 `/memory` spans + 16 MRB entries × 8
-/// spans = 192 intersections (D01-R5 D2-23; one claim per record × span
+/// spans = 192 intersections (one claim per record × span
 /// intersection is the most this module produces). 64 covers every real
 /// device tree seen so far; inputs beyond capacity are **refused** with
 /// `TooManyClaims` (fail-closed, never a silent drop). Raise this constant if
