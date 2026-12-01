@@ -435,7 +435,7 @@ unsafe fn build_shim_table() -> u64 {
 /// fatload targets); the shim builds its own MNXBOOT1 table in .bss with
 /// those addresses and hands it to `prepare_boot`.
 fn uboot_main(argc: usize, argv: *const *const u8) -> ! {
-    raw_serial_line("boot-shim: uboot leg enter (d73)");
+    raw_serial_line("boot-shim: uboot leg enter");
 
     let dtb_pa = match parse_hex_arg(argc, argv, 0) {
         Some(pa) => pa,
@@ -469,7 +469,7 @@ fn uboot_main(argc: usize, argv: *const *const u8) -> ! {
     // 0x82000000-0x84000000 (existing constants; inside the measured free band).
     let mut storage = minix_boot::BootStorage::new();
     let result = prepare_boot(&mut storage, boot_shim::BOOT_PT_BUMP_PAGES);
-    raw_serial_line("boot-shim: kernel + 12 modules loaded (d73)");
+    raw_serial_line("boot-shim: kernel + 12 modules loaded");
 
     // The bootstrap root's PT pages come from the reserved region prepare_boot
     // carved out of the same pool; register it before `enter_kernel_image_v1`

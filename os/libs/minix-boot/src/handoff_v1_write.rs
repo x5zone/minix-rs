@@ -601,8 +601,8 @@ mod tests {
         assert_eq!(get_u64(b, WIRE_MEMMAP_OFFSET + 24), 0x2000);
         // Descriptor = count × 16.
         assert_eq!(get_u64(b, offsets::MEMMAP_BYTE_LEN), 32);
-        // The deleted semantic partition's bytes are no longer part of the
-        // layout: the source partition starts right after the wire payload.
+        // The semantic partition is not part of the layout: the source
+        // partition starts right after the wire payload.
         assert_eq!(
             get_u64(b, offsets::SOURCES_BYTE_LEN),
             0,

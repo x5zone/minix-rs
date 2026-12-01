@@ -14,7 +14,7 @@
 //! lifetime parameter ties it to the storage. The kernel image keeps its
 //! [`crate::KernelInfo`] with genuine `'static` slices because it deep-copies
 //! the decoded payloads into its own `.bss` before first use
-//! (`store_kernel_info`); the senders never need that type any more.
+//! (`store_kernel_info`); the senders do not need that type.
 //!
 //! Capacities are the wire partition capacities — for **memmap / reserved /
 //! modules / platform / param** the storage is the single semantic source the
