@@ -334,6 +334,9 @@ def main() -> int:
              not errs_up and not prep_up["invalid"]
              and all(bool(v["cites"]) for v in prep_up["verdicts"]),
              f"{errs_up} {prep_up['invalid']}")
+        c.ok("非数字节 id（§构件声明 / unit:§…）可解析",
+             report._split_cite_blob("§构件声明, outline-ch12:§构件声明")
+             == ["§构件声明", "outline-ch12:§构件声明"])
         fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符", "fact")
         text = _report_text(
             nonce,
