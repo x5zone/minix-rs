@@ -640,18 +640,48 @@ class Engine:
 
     @staticmethod
     def _report_from_session(sess, report_bytes: bytes) -> bool:
-        """报告的每一行（≥30 字符）是否都出现在该 session 的工具输入或输出里。"""
+        """报告的每一行（≥30 字符）是否都出自该 session 的工具输入或输出。
+
+        允许「骨架 + Edit 片段补全」：一行可以由会话记录里的两个片段拼成——前缀来自
+        先前的 Write，插入/替换的片段来自后续 Edit 的 new_string。做法是：若整行不在
+        blob 里，逐个拿会话里的 Write/Edit 片段去截，剩余部分仍在 blob 里即算出自该会话。
+        主对话改写报告时，新增/改写的片段不在会话记录里，仍会被拦。
+        """
         text = report_bytes.decode("utf-8", errors="replace")
         blob_parts: list[str] = []
+        fragments: list[str] = []
         for c in sess.calls:
             blob_parts.append(c.content or "")
             blob_parts.append(c.command or "")
             blob_parts.append(c.output or "")
+            if c.tool in ("write", "edit") and c.content:
+                fragments.append(c.content.strip())
         blob = "\n".join(blob_parts)
         lines = [ln.strip() for ln in text.splitlines() if len(ln.strip()) >= 30]
         if not lines:
             return False
-        return all(ln in blob for ln in lines)
+        pieces = {f for f in fragments if len(f) >= 8}
+
+        def line_ok(ln: str) -> bool:
+            """整行能否由会话里的片段首尾相接拼出（每段 ≥8 字符）。
+
+            评审者按「骨架 + Edit 补引文」写报告时，最终的一行常常 = 先前 Write 的
+            前缀 + Edit 的 new_string；整行不在任何单条工具记录里，但每一段都出自会话。
+            主对话私加的文字不在任何片段里，拼不出来，仍会被拦。
+            """
+            n = len(ln)
+            reachable = [False] * (n + 1)
+            reachable[0] = True
+            for i in range(n):
+                if not reachable[i]:
+                    continue
+                for j in range(i + 8, n + 1):
+                    piece = ln[i:j]
+                    if piece in blob or piece in pieces:
+                        reachable[j] = True
+            return reachable[n]
+
+        return all(line_ok(ln) for ln in lines)
 
     def _seam_coords(self, doc: str, key: str, text: str) -> bool:
         """C1.7：接缝发现/零发现路径必须给出两个真实存在的节坐标。"""
@@ -691,8 +721,16 @@ class Engine:
                 exact = c.strip()
                 if exact in entries or f"{unit_key}:{exact}" in pos_blobs:
                     cand.add(exact)
-                out |= {x for x in cand
-                        if x in entries or f"{unit_key}:{x}" in pos_blobs}
+                for x in cand:
+                    if x in entries or f"{unit_key}:{x}" in pos_blobs:
+                        out.add(x)
+                        continue
+                    # 上游位置在 entries 里的键是 `<上游单元>:<位置 id>`；评审者按提示写成
+                    # `scope:§1.1` 或 `scope:scope#纳入范围`。按后缀归一，避免把上游位置
+                    # 引用整条判无效。
+                    hit = next((k for k in entries if k.endswith(":" + x)), None)
+                    if hit:
+                        out.add(hit)
             return out or None
 
         def locate(location: str) -> str | None:

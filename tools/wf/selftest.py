@@ -324,6 +324,15 @@ def main() -> int:
         # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
         r = eng.plan(DOC, "fact", "首次")
         nonce = r["event"]["nonce"]
+        # 上游位置按提示的 `scope:scope#位置` 形式引用，解析器截断后仍能按后缀归一
+        txt_up = (f"DISPATCH-ID: {nonce}\n\n## Findings\n（无）\n\n## Verdicts\n"
+                  "- fact#F1 OK — scope:scope#排除范围\n")
+        rep_up, errs_up = report.parse_partial(txt_up, nonce)
+        prep_up = eng._prepare_report(r["event"], r["plan"], "r2", rep_up)
+        c.ok("上游位置 scope:scope#… 引用可解析",
+             not errs_up and not prep_up["invalid"]
+             and bool(prep_up["verdicts"][0]["cites"]),
+             f"{errs_up} {prep_up['invalid']}")
         fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符", "fact")
         text = _report_text(
             nonce,
@@ -594,6 +603,21 @@ def main() -> int:
         c.ok("磁盘报告被会话外改写 → void",
              res["void"] and any("无法解析" in x or "不是该 session 产出" in x
                                  for x in res["reasons"]), str(res["reasons"]))
+        # 4.5b 「骨架 + Edit 片段补全」拼出的整行仍须判为出自该会话
+        sess_frag = H.Session(
+            id="s-frag", source="fake", parent_id="main-1", started_ms=0,
+            first_prompt="", models={"m": 1}, calls=[
+                H.ToolCall(tool="write", at_ms=1, path="/x/r.md",
+                           content="- fact#F1 OK — scope#ML-1，这是一段足够长的说明文字\n"),
+                H.ToolCall(tool="edit", at_ms=2, path="/x/r.md",
+                           content="补充：这一段引文是后加的"),
+            ])
+        composed = "- fact#F1 OK — scope#ML-1，这是一段足够长的说明文字补充：这一段引文是后加的\n"
+        c.ok("骨架 + Edit 片段拼成的行判为出自会话",
+             E.Engine._report_from_session(sess_frag, composed.encode()))
+        c.ok("会话外追加的片段仍被拦",
+             not E.Engine._report_from_session(
+                 sess_frag, (composed.rstrip() + "主对话私自加的一句足够长的话\n").encode()))
         # 4.6 正文里的散文编号行
         bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
         out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")
