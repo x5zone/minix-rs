@@ -1,6 +1,6 @@
-//! riscv64 U-Boot boot-shim — the D-73 loader-side adapter.
+//! riscv64 U-Boot boot-shim — the loader-side adapter.
 //!
-//! # Roles (D-73 frozen decision)
+//! # Roles
 //!
 //! - **U-Boot** is the loader: it stages the DTB, the kernel ELF and the
 //!   12 boot modules into RAM (fixed addresses from `uboot_layout` below —
@@ -140,7 +140,7 @@ static ALLOC: ShimBump = ShimBump::new();
 // survive the `la sp` (they are not touched again before `call`).
 //
 // Interrupts: U-Boot hands over with `sstatus.SIE` in whatever state its
-// trap handling left it; the T2 entry-state contract (no maskable
+// trap handling left it; the entry-state contract (no maskable
 // interrupt during root build) is honored by clearing SIE here, on the
 // shim side, before any Rust code runs.
 
@@ -150,12 +150,13 @@ core::arch::global_asm!(
     .section .text.boot, "ax"
     .globl _start
     _start:
-        # 中断静默（T2 入口态契约）：SIE = sstatus bit 1。
+        # Mask interrupts (entry-state contract): SIE = sstatus bit 1.
         li t2, 2
         csrc sstatus, t2
-        # .bss 清零：bootelf -p 的 NOBITS 清零不可依赖（U-Boot 版本行为
-        # 差异），而 SHIM_HEAP/游标与表指针都住在 .bss —— 与 kernel-image
-        # 续-88 甲案同形，先清再立栈。
+        # Zero .bss: bootelf -p does not reliably zero NOBITS (U-Boot
+        # versions differ), and SHIM_HEAP/cursors/table pointers live in
+        # .bss. Same shape as the kernel-image face: clear before
+        # establishing the stack.
         la t0, __bss_start
         la t1, __bss_end
     1:  bgeu t0, t1, 2f
@@ -173,7 +174,7 @@ core::arch::global_asm!(
     uboot_main = sym uboot_main,
 );
 
-/// D-73 U-Boot leg layout: the same addresses the boot.scr uses to
+/// U-Boot leg layout: the same addresses the boot.scr uses to
 /// `fatload` the files. All inside the bdinfo/lmb free band
 /// (0x80060000-0x8dea9fff for 256 MiB QEMU virt; the gate uses 512 MiB so
 /// the band is even wider). These are the single source for both the

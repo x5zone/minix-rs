@@ -127,7 +127,7 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
 
 // ── boot-time static slots (the boot face writes them exclusively, then read-only) ──
 
-/// Unified landing storage (DESIGN-09): modules, platform source, parameter
+/// Unified landing storage: modules, platform source, parameter
 /// buffer, memory tables and source records. One `static mut` plus one one-shot guard
 /// replaces four separate landing areas; `new()` is not all-zero, so this
 /// lands in `.data` rather than zero-fill `.bss`. The size bound is asserted
@@ -139,7 +139,7 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
 /// .bss, establishes the stack, selects the form at build time,
 /// then `bl`s into here).
 pub extern "C" fn bootface_a64() -> ! {
-    say("### minix-rs kernel image: aarch64 self-boot (NK4-C sec-406)\n");
+    say("### minix-rs kernel image: aarch64 self-boot\n");
 
     bootface_common::run_self_boot(
         bootface_common::SelfBootParams {

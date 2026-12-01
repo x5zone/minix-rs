@@ -27,12 +27,12 @@
 //!    self-test the whole chain, without waiting for the xtask install leg).
 //!    Entries carry the physical address/length of the staged file bytes; this
 //!    face copies module bytes into bump physical pages in contract order
-//!    (`MODULE_NAMES` = the 12 names in C `table.c:44-64`; position is
+//!    (`MODULE_NAMES` = the 12 names in C `table.c`; position is
 //!    primary, checking the in-table name against the expected literal is
 //!    secondary).
 //! 3. **real arch_boot gate**: build a borrowed `BootReport<'_>` (Sv39
 //!    `user_sp` comes from the boot constants; the old bootstrap reclaim
-//!    interval was deleted with D01-F03), then call `minix_kernel::arch_boot`
+//!    interval was deleted), then call `minix_kernel::arch_boot`
 //!    — the receiver lands the report into its `.bss`, constructs the unique
 //!    `KernelInfo` (its slice fields are `&'static [T]`), and only then runs
 //!    `validate()` / `jump_to_kmain`; that is the half none of
@@ -124,7 +124,7 @@ const KERN_SIZE: u64 = 0x40_0000;
 /// the RV64 ABI, and `call` does not touch them). The spare `a2` channel was
 /// retired: no in-repo producer ever set it.
 pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
-    say("### minix-rs kernel image: riscv64 self-boot (NK4-C jia-an)\n");
+    say("### minix-rs kernel image: riscv64 self-boot\n");
     say("  boot hart 0x");
     say_hex(boot_hart);
     say(" dtb 0x");
@@ -165,7 +165,7 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 // ── BootFileTable consumption (kernel-image shape: sources copied straight
 //    into physical bump pages, zero heap) ──
 
-/// Unified landing storage for the direct-boot face (DESIGN-09): modules,
+/// Unified landing storage for the direct-boot face: modules,
 /// platform source, parameter buffer, memory tables and source records live here.
 /// One `static mut` plus one one-shot guard replaces four separate landing
 /// areas; `new()` is not all-zero, so this lands in `.data` rather than

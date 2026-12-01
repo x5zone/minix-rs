@@ -43,7 +43,7 @@ struct CountingAllocator;
 std::thread_local! {
     // Per-thread counter: tests assert "this phase allocates nothing" while
     // cargo may run other tests concurrently. A process-wide counter would
-    // count their allocations too (R11 D2-01).
+    // count their allocations too.
     static TEST_ALLOCATIONS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
@@ -132,7 +132,7 @@ pub(crate) mod test_serial {
 pub mod uefi_helpers;
 
 // UEFI-leg descriptor walker/classifier for the v1 handoff pairing loop
-// (T1). Host-testable half; the raw GetMemoryMap/ExitBootServices ABI calls
+// Host-testable half; the raw GetMemoryMap/ExitBootServices ABI calls
 // stay in `uefi_helpers`.
 #[cfg(feature = "uefi")]
 pub mod ebs_map;

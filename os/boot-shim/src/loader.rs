@@ -54,7 +54,7 @@ pub const MODULES_DIR: &str = "/EFI/minix/modules";
 /// entry is a boot-time failure, not a cosmetic gap.
 ///
 /// The authoritative source is the C kernel boot image table
-/// `minix3/minix/kernel/table.c:44-64` (`struct boot_image image[]`). Its
+/// `minix3/minix/kernel/table.c` (`struct boot_image image[]`). Its
 /// user-space section, in order, is: `ds, rs, pm, sched, vfs, memory, tty,
 /// mib, vm, pfs, mfs, init`. This list reproduces exactly that order. Note
 /// that a module's process number is **not** its position — `BOOT_MODULE_PROC_NRS`
@@ -66,7 +66,7 @@ pub const MODULES_DIR: &str = "/EFI/minix/modules";
 /// must install a file with this exact name.
 /// The shared canonical list lives in `minix-boot` so the kernel's strict
 /// gate can compare `BootModule.name` against the same positions without
-/// depending on boot-shim (DESIGN-02). The array's type pins the count at
+/// depending on boot-shim. The array's type pins the count at
 /// compile time, so a count change fails both sides.
 pub use minix_boot::MODULE_NAMES;
 
@@ -197,7 +197,7 @@ impl<'a> KernelImage<'a> {
         if first_overlapping_pair(&self.segments).is_some() {
             return Err(minix_elf::ElfError::InvalidSegment);
         }
-        // D01-R9: the ELF bytes live in one heap allocation; under the boot
+        // The ELF bytes live in one heap allocation; under the boot
         // identity map the pointer value is physical. Any segment's
         // destination span (including its BSS zero-fill) must stay clear of
         // *every* segment's file bytes, not just its own: a cross-segment
@@ -326,7 +326,7 @@ fn elf_file_end(data: &[u8]) -> Option<usize> {
 /// addresses.
 ///
 /// Follows C's `libexec_load_elf`
-/// (`minix3/minix/lib/libexec/exec_elf.c:127`) two-loop shape —
+/// (`minix3/minix/lib/libexec/exec_elf.c`) two-loop shape —
 ///
 /// 1. **Sanity-check loop** (C: "sanity check binary before wiping out
 ///    the target process", `:160-165`): every segment is collected and
@@ -808,7 +808,7 @@ mod tests {
                 Err(minix_elf::ElfError::FileszExceedsMemsz)
             ),
             "filesz > memsz must be rejected with FileszExceedsMemsz \
-             (I-48 / D-084 moved the guard into the iterator, which reports \
+             (the guard lives in the iterator, which reports \
              the precise variant instead of the caller's generic InvalidSegment)"
         );
     }
@@ -830,7 +830,7 @@ mod tests {
         );
     }
 
-    // ── I-48 / D-084 panel tests: a mid-image malformed PT_LOAD must
+    // ── panel tests: a mid-image malformed PT_LOAD must
     // reject the whole image, not shrink it silently. ──
 
     /// Build a two-segment ELF whose SECOND PT_LOAD's file bytes extend
@@ -875,7 +875,7 @@ mod tests {
 
     /// Boot layout consumer: a truncated mid-image segment must bubble the
     /// iterator's error up (a smaller-but-bootable layout is the exact
-    /// silent failure I-48 exists to kill).
+    /// silent failure this guard exists to kill).
     #[test]
     fn test_compute_kernel_layout_rejects_truncated_mid_segment() {
         let elf = build_two_segment_elf_second_truncated();
@@ -944,7 +944,7 @@ mod tests {
 
     /// The pass-through case still loads and counts: a buffer that fits
     /// both file bytes and BSS produces count == segment count with correct
-    /// content (D-089 ③: count semantics settle automatically once every
+    /// content (count semantics settle automatically once every
     /// segment is proven to fit).
     #[test]
     fn test_load_segments_into_buffer_fitting_load_counts_all() {
@@ -1050,7 +1050,7 @@ mod tests {
         );
     }
 
-    /// D-7 negative control: when a segment's destination LMA overlaps the
+    /// Negative control: when a segment's destination LMA overlaps the
     /// ELF source buffer, the loader must stop before the first segment
     /// write. The proof is byte-for-byte: the destination points into the
     /// same allocation as the ELF bytes, so a write that ran before the
@@ -1198,13 +1198,13 @@ mod tests {
                 modules[i].name, *name,
                 "module {i} must keep contract order"
             );
-            // Non-ELF payloads keep the full length (I-36 / D-082: the ELF
+            // Non-ELF payloads keep the full length (the ELF
             // trim must not shorten a non-ELF module).
             assert_eq!(modules[i].len, 100);
         }
     }
 
-    // ── I-36 / D-082: the ELF trim lives in the module-loading layer ──
+    // ── The ELF trim lives in the module-loading layer ──
 
     /// `elf_file_end` returns one past the last PT_LOAD's file bytes.
     /// `build_minimal_elf`: single PT_LOAD at p_offset=0x1000, filesz=0x800.
@@ -1220,7 +1220,7 @@ mod tests {
         assert_eq!(elf_file_end(&[0x42u8; 100]), None);
     }
 
-    /// A malformed program header (I-48 `Err` item) makes the trim
+    /// A malformed program header (`Err` item) makes the trim
     /// untrustworthy → `None` → full length; the runtime parser rejects it.
     #[test]
     fn test_elf_file_end_malformed_segment_is_none() {

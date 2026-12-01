@@ -61,7 +61,7 @@ use crate::loader::{self, FileLoader};
 
 /// Bump-allocation region for boot modules in the U-Boot shim path.
 ///
-/// Actual topology (D01-R5 D2-19): DRAM starts at 0x8000_0000; this pool
+/// Actual topology: DRAM starts at 0x8000_0000; this pool
 /// occupies `0x8200_0000..0x8400_0000` (DRAM+32MB, 32MB) — *below* the
 /// shim itself (linked at 0x8450_0000, `riscv64-uboot.ld`) and below the
 /// kernel staging address (0x8600_0000, `uboot_layout::KERNEL_FILE_STAGE`).
@@ -264,7 +264,7 @@ pub fn prepare_boot<'a>(
     // exactly the leak surface being closed here).
     {
         let dtb_pa = dtb_ptr()
-            .expect("boot-shim: OpenSBI/U-Boot 未递 a1=DTB（I-22：memmap 源=DTB，无回退）");
+            .expect("boot-shim: OpenSBI/U-Boot did not pass a1=DTB (memmap source=DTB, no fallback)");
         // SAFETY: a1 is passed in by firmware; the first 8 bytes give
         // totalsize (same as bootface), `Fdt::new` checks the magic/size
         // gates, and a bad blob → expect halts.
@@ -289,7 +289,7 @@ pub fn prepare_boot<'a>(
             "boot-shim: DTB container invalid — halting"
         );
         let fdt =
-            fdt::Fdt::new(bytes).expect("boot-shim: DTB parse failed (a1) — halting (I-22)");
+            fdt::Fdt::new(bytes).expect("boot-shim: DTB parse failed (a1) — halting");
         // Owned tables: the storage below is the only owner, so the leg
         // keeps no `'static` collector tables alive. The source records
         // ride along.
@@ -335,7 +335,7 @@ pub fn prepare_boot<'a>(
     }
     let root_page = alloc_root_page();
     let (bump_base, bump_end) = alloc_bump_region(bump_pages);
-    // Runtime partition check (D-3): the pool's fixed partitions are
+    // Runtime partition check: the pool's fixed partitions are
     // handed out in one order — root page first, page-table subrange
     // second — and the kernel image resumes exactly that subrange from
     // the wire. If the order ever changes, the root page would sit inside
@@ -549,7 +549,7 @@ const BUMP_END: u64 = MODULE_REGION_BASE + MODULE_REGION_SIZE;
 #[cfg(target_arch = "riscv64")]
 const _: () = assert!(BUMP_END <= minix_arch::boot_dm_admissible_end());
 
-// Fixed partitions of the pool, asserted at compile time (D-3). The pool is
+// Fixed partitions of the pool, asserted at compile time. The pool is
 // handed out in allocation order: root page → page-table subrange → module
 // pages → arena. Only the extents known at compile time can be checked here;
 // module sizes are runtime, and `bump_alloc` returns `None` instead of
@@ -711,7 +711,7 @@ mod tests {
         assert_eq!(data.as_slice(), &[0xAA, 0xBB, 0xCC]);
         assert!(
             matches!(data, crate::loader::FileBytes::Borrowed(_)),
-            "the U-Boot leg already holds the bytes; a borrow is the D-4 contract"
+            "the U-Boot leg already holds the bytes; a borrow is the contract"
         );
         assert!(loader.read("/missing").is_none());
     }
@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(report.kern_virt_base, VirBytes(0xFFFF_FFFF_8000_0000));
         assert_eq!(report.kern_phys_base, PhysBytes(0x8000_0000));
         assert_eq!(report.kern_size, 0x100_000);
-        // Derived fields (v10 / D-062): `kern_stack_top` is an accessor,
+        // Derived fields: `kern_stack_top` is an accessor,
         // `user_sp` is the compile-time constant, and the syscall entry comes
         // from `syscall_entry_va()` — none of them is carried on the wire.
         assert_eq!(
@@ -839,7 +839,7 @@ mod tests {
         assert!(report.platform_sources.is_empty());
     }
 
-    // The bootstrap over-reclaim regression (D01-F03): C's
+    // The bootstrap over-reclaim regression: C's
     // `add_memmap(0, kern_phys_base)` hazard is structurally impossible
     // after the `bootstrap_start/len` fields left `KernelInfo` — there is
     // no caller-supplied reclaim range left to mistype.

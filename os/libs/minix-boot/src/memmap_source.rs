@@ -3432,7 +3432,7 @@ mod tests {
     fn direct_core_dtb_fixture_projects_nonempty_sources_for_both_fw_end_forms() {
         // Both direct-core faces consume this collector: aarch64 passes
         // fw_end=0, riscv64 passes KERN_PHYS_BASE (0x8020_0000). The
-        // strict kmain gate (DESIGN-02) relies on both forms carrying
+        // strict kmain gate relies on both forms carrying
         // non-empty provenance records.
         for fw_end in [0u64, 0x8020_0000] {
             let blob = build_fdt_ex(&[(0x8000_0000, 0x1000_0000)], false, &[], &[], 2);

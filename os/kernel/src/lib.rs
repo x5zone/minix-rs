@@ -1050,7 +1050,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: boot 最小恒等窗口；跨镜像腿只铺高半，不铺低 4 GiB]
+    // [ARCH: minimal boot identity window; cross-image legs map the high half only, not the low 4 GiB]
     build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
@@ -6565,17 +6565,17 @@ mod tests {
                 .cpu_time_left
                 .load(core::sync::atomic::Ordering::Acquire),
             8_000,
-            "quantum 被消费 2000（C 的 p_cpu_time_left -= tsc_delta）"
+            "quantum consumed by 2000 (C: p_cpu_time_left -= tsc_delta)"
         );
         assert_eq!(
             p.p_cycles.total.load(core::sync::atomic::Ordering::Acquire),
             2_000,
-            "总周期记到被打断的进程（此前只记 KERNEL）"
+            "total cycles charged to the interrupted process (previously KERNEL only)"
         );
         assert_eq!(
             p.p_cycles.tick.load(core::sync::atomic::Ordering::Acquire),
             2_000,
-            "cpuavg 的滴答账先累加（未攒够 tpt 时不推进均值）"
+            "cpuavg tick accounting accumulates first (mean not advanced until tpt)"
         );
         let local = crate::smp_state_with(&section)
             .cpu_local(crate::proc::CpuId::BSP)
@@ -6583,9 +6583,9 @@ mod tests {
         assert_eq!(
             local.tsc_per_state[crate::clock::CP_USER],
             2_000,
-            "状态桶按进程类别落 CP_USER"
+            "state bucket lands in CP_USER for a user process"
         );
-        assert_eq!(local.tsc_ctr_switch, 3000, "基线前移到本次读数");
+        assert_eq!(local.tsc_ctr_switch, 3000, "baseline advances to this reading");
         crate::smp::bkl_unlock();
     }
 
@@ -6612,7 +6612,7 @@ mod tests {
                     .cpu_time_left
                     .load(core::sync::atomic::Ordering::Acquire),
                 0,
-                "quantum 饱和到 0（不是回绕）"
+                "quantum saturates at 0 (no wraparound)"
             );
             crate::smp::bkl_unlock();
         }
@@ -6636,11 +6636,11 @@ mod tests {
                 .cpu_time_left
                 .load(core::sync::atomic::Ordering::Acquire)
                 > 0,
-            "内核调度支：政策把 quantum 补满（证明用尽被看见）"
+            "kernel scheduling branch: policy refills quantum (proves exhaustion was seen)"
         );
         assert!(
             !p.p_rts_flags.is_set(crate::proc::RtsFlagsBits::NO_QUANTUM),
-            "内核调度支不置 NO_QUANTUM（C 的 else 支）"
+            "kernel scheduling branch does not set NO_QUANTUM (C else branch)"
         );
         crate::smp::bkl_unlock();
     }
@@ -6668,7 +6668,7 @@ mod tests {
                 .unwrap()
                 .tsc_ctr_switch,
             1000,
-            "没有当前进程时连基线都不动（无账可结）"
+            "no current process: baseline unchanged (nothing to settle)"
         );
         crate::smp::bkl_unlock();
     }
@@ -7433,16 +7433,16 @@ mod tests {
 
         assert!(
             p.needs_tlb_refresh(Some(ProcNr(3))),
-            "旗标 + ptproc 匹配 → 刷新"
+            "flag + ptproc match -> refresh"
         );
         assert!(
             !p.needs_tlb_refresh(Some(ProcNr(4))),
-            "旗标在但 ptproc 是别的进程 → 本 CPU 不刷"
+            "flag set but ptproc is another process -> this CPU does not refresh"
         );
-        assert!(!p.needs_tlb_refresh(None), "无 ptproc 记录 → 不刷");
+        assert!(!p.needs_tlb_refresh(None), "no ptproc record -> no refresh");
 
         p.p_misc_flags.clear(crate::proc::MiscFlagsBits::FLUSH_TLB);
-        assert!(!p.needs_tlb_refresh(Some(ProcNr(3))), "无旗标 → 不刷");
+        assert!(!p.needs_tlb_refresh(Some(ProcNr(3))), "no flag -> no refresh");
     }
 
     #[test]

@@ -121,7 +121,7 @@ impl BootAlloc {
     /// Bytes handed out so far (`next − base`).
     ///
     /// Reported as `kernel_allocated_bytes_dynamic` in the VM boot handoff
-    /// (C: `cbi->n_dynamic`, pg_utils.c:154 — every boot page-table page
+    /// (C: `cbi->n_dynamic`, pg_utils.c — every boot page-table page
     /// the kernel allocated while mapping itself).
     pub fn used_bytes(&self) -> u64 {
         BumpRegion::resumed(

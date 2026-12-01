@@ -10,9 +10,9 @@
 //! are gone. The kernel itself is UEFI-free — it only receives KernelInfo.
 //!
 //! Corresponding Minix3 C:
-//! - pre_init() — pre_init.c:217 (multiboot → kinfo)
-//! - get_parameters() — pre_init.c:94 (parse GRUB data)
-//! - pg_alloc_page() — pg_utils.c:138 (allocate root page table)
+//! - pre_init() — pre_init.c (multiboot → kinfo)
+//! - get_parameters() — pre_init.c (parse GRUB data)
+//! - pg_alloc_page() — pg_utils.c (allocate root page table)
 
 #![no_std]
 #![no_main]

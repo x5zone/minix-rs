@@ -63,7 +63,7 @@
 compile_error!(
     "aarch64 kernel image must be built with -C target-feature=-neon,-fp-armv8 \
      (the lazy-FPU model requires a kernel that never touches Q0-Q31; \
-     see SD-23 and xtask/src/image.rs)"
+     see xtask/src/image.rs)"
 );
 
 // riscv64 sibling gate: sstatus.FS=Off gating has no per-mode split — any FP
@@ -73,7 +73,7 @@ compile_error!(
 compile_error!(
     "riscv64 kernel image must be built with -C target-feature=-f,-d \
      (the lazy-FPU model requires a kernel that never touches f0-f31; \
-     see SD-23 and xtask/src/image.rs)"
+     see xtask/src/image.rs)"
 );
 
 extern crate alloc;
@@ -140,7 +140,7 @@ core::arch::global_asm!(
     .section .text.boot, "ax"
     .globl _start
     _start:
-        // T2 entry contract: machine entry, not a called function. No return
+        // Entry contract: machine entry, not a called function. No return
         // address is pushed and no caller guarantees the flags/stack state.
         // `cli` before the first memory write; `cld` because the SysV ABI
         // (and the Rust code below) assumes DF=0.
@@ -241,25 +241,28 @@ core::arch::global_asm!(
     .section .text.boot, "ax"
     .globl _start
     _start:
-        # ── 早期 hart 选举（§续-400 起的保留格）：每个进 _start 的 hart
-        # 带着自身 hartid（a0），先到者当选存 hartid+1，落选者本地停车。
-        # 次级核的实际交付通道是内核 smp_init 的 SBI HSM hart_start（它
-        # 只作用于仍留在 OpenSBI 的 hart）；门读数（test-smp-aps-riscv64，
-        # ap-arrived=1）坐实现链无落选者——选举格退为身份记录，落选臂
-        # 只作防御性兜底。选举格在 .data（loader 按 filesz 写过初值 0，
-        # 非 NOBITS 侥幸）。amoswap.aq 给当选者 acquire 序。
+        # ── Early hart election: every hart entering _start carries its
+        # hartid in a0; the first one wins and stores hartid+1; losers park
+        # locally. Secondary cores are delivered through the kernel's
+        # smp_init SBI HSM hart_start (which only reaches harts still in
+        # OpenSBI); the gate (test-smp-aps-riscv64, ap-arrived=1) proves
+        # the chain has no losers, so the election is an identity record and
+        # the loser arm is defensive only. The election word lives in .data
+        # (the loader writes its zero filesz initializer; it is not NOBITS).
+        # amoswap.aq gives the winner acquire ordering.
         la t0, BOOT_HART_ELECTED
-        addi t5, a0, 1          # 存 hartid+1：hart 0 存 1，与「未选 0」恒可区分
+        addi t5, a0, 1          # store hartid+1: hart 0 stores 1, distinct from "not elected (0)"
         amoswap.d.aq t2, t5, (t0)
-        bnez t2, park           # t2=旧值非 0 ⇒ 已有 BSP ⇒ 落选停车路径
+        bnez t2, park           # t2=old value != 0 => BSP already elected => loser parks
 
-        # ── 当选 BSP：NK4-C 续-88 甲案 .bss 清零（原注释全保留）。
-        # OpenSBI 递入的是裸 RAM（NOBITS 不写），而镜像的 bump 分配器
-        # 游标/平台冻结全局就住在 .bss（NK4B M4.4 事实五），非零垃圾让
-        # 首次分配返回乱址——先清 .bss 再立栈（K10 载体先例的形式，bgeu
-        # 无符号界判定 + 8 字节步进）。清零循环全走 `la` 松弛后的 PC 相
-        # 对引用：执行视图 = 物理基址（medany，M4.3 实测事实），栈顶符
-        # 号同样按运行位址解析，清零只会扫自己下方的镜像内区域。
+        # ── Elected BSP: zero .bss. OpenSBI hands over bare RAM (NOBITS is
+        # not written), and the image's bump cursor / platform-frozen globals
+        # live in .bss; non-zero garbage would make the first allocation
+        # return a bogus address. Clear .bss before establishing the stack
+        # (unsigned bounds via bgeu, 8-byte steps). The loop uses PC-relative
+        # references after `la` relaxation: the execution view is the physical
+        # base (medany), and the stack-top symbol resolves at the running
+        # address too, so the clear only scans the image region below the stack.
         la t0, __bss_start
         la t1, __bss_end
     1:  bgeu t0, t1, 2f
@@ -270,20 +273,21 @@ core::arch::global_asm!(
         la sp, kernel_boot_stack_top
         li ra, 0
         li fp, 0
-        # 甲案交接：OpenSBI 递 a0 = boot hartid、a1 = DTB 物理指针；a2 的
-        # BootFileTable 备用通道已删除（仓内从未有生产者）。
-        # U-Boot shim 的入口是另一个二进制，用 a0/a1 收 (extra_argc, extra_argv)。
-        # 本 boot 面读 DTB /chosen/opensbi,boot-file-table。`call` 是 PC 相对，
-        # 不改动 a0–a2，前两个入参自然落位 Rust 面。
+        # Handoff: OpenSBI passes a0 = boot hartid, a1 = DTB physical
+        # pointer; the a2 BootFileTable fallback channel has no producer and
+        # is gone. The U-Boot shim is another binary and receives
+        # (extra_argc, extra_argv) in a0/a1. This boot face reads DTB
+        # /chosen/opensbi,boot-file-table. `call` is PC-relative and leaves
+        # a0-a2 intact, so the first two arguments land in the Rust entry.
         call {rust_image_main}
     3:  wfi
         j 3b
 
-    # ── 落选 hart 本地停车（SD-37 乙案）：次级核交付＝SBI HSM hart_start，
-    # 只作用于仍留在 OpenSBI 的 hart；进过 payload 的落选者没有任何可
-    # 投递通道——wfi 常驻与旧「无人发布的 AP_GO 邮箱」可观测行为一致，
-    # 仅去掉永不兑现的 GO 契约（旧 park 跳汇聚点时 a0 未按桩契约换成
-    # 记录 VA，本身残缺，从未被踩过）。
+    # ── Loser hart local park: secondary delivery is SBI HSM hart_start,
+    # which only reaches harts still in OpenSBI; a loser that entered the
+    # payload has no delivery channel. Permanent wfi matches the old
+    # unresolvable AP_GO mailbox in observable behavior, without the
+    # contract that was never fulfilled.
     .align 2
 park:
     wfi
@@ -292,7 +296,7 @@ park:
     rust_image_main = sym rust_image_main,
 );
 
-/// D-73 receiver product: `_start` takes `a0` = v1 handoff arena PA from the
+/// Receiver product: `_start` takes `a0` = v1 handoff arena PA from the
 /// boot-shim's `fence.i; jr` and runs the additive-only resume. No hart
 /// election (the U-Boot gate runs single-hart), no bootface fallback, no
 /// runtime product guessing — this product's only entry semantic is
@@ -304,9 +308,11 @@ core::arch::global_asm!(
     .section .text.boot, "ax"
     .globl _start
     _start:
-        # a0 = arena PA (shim 契约)；bss 清零循环不改动 a0（t0/t1 循环寄存器）。
-        # NK4-C 续-88 甲案 .bss 清零：OpenSBI/U-Boot 递入裸 RAM（NOBITS 不写），
-        # bump 游标/平台冻结全局在 .bss，先清再立栈（与直接面同形）。
+        # a0 = arena PA (shim contract); the bss clear loop leaves a0 intact
+        # (it uses t0/t1). Zero .bss: OpenSBI/U-Boot hand over bare RAM
+        # (NOBITS is not written); the bump cursor and platform-frozen globals
+        # live in .bss. Clear before establishing the stack (same shape as the
+        # direct face).
         la t0, __bss_start
         la t1, __bss_end
     1:  bgeu t0, t1, 2f
@@ -344,7 +350,7 @@ mod bootface_a64;
 /// Rust-surface entry (x86_64 shape; aarch64/riscv64 have their own wiring
 /// below): banner + x86-64 image entry: boot-shim builds the tables, enables
 /// paging, then jumps absolutely into this image's high-half `_start` with
-/// handoff register `rbx` = physical address of the T1 handoff arena. After
+/// handoff register `rbx` = physical address of the handoff arena. After
 /// clearing `.bss`, `_start`'s entry trampoline moves `rbx` into the SysV first
 /// argument `rdi`, so the Rust surface receives it like an ordinary function
 /// argument; `arena_pa == 0` only means the jumper did not hand off (x86 has no
@@ -375,13 +381,13 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 /// aarch64 image entry (v1 receiver product, `fw-aarch64-uefi-recv`): boot-shim
 /// builds the tables + enables translation, then jumps absolutely into this
-/// image's high-half `_start` with `x0` = physical address of the T1 handoff
+/// image's high-half `_start` with `x0` = physical address of the handoff
 /// arena (identity reachable). `_start`'s `bl` leaves `x0` untouched, so it
 /// arrives as the first argument.
 ///
 /// This image links at the high half (`aarch64.ld`'s `KERN_VIRT_BASE`) and
 /// hands over to `minix_kernel::arch_boot_resume_v1`: it decodes the seven
-/// payload partitions from the arena, copies them into the T5 landing area
+/// payload partitions from the arena, copies them into the landing area
 /// inside this image's `.bss`, validates `KernelInfo`, then runs the
 /// additive-only high-half resume (record root, build DM, jump to kmain) and
 /// **never rebuilds the root** — the root was built by boot-shim and is active
@@ -389,7 +395,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
 /// instruction-fetch mapping.
 ///
 /// The direct-`-kernel` form is a **different build product**
-/// (`fw-aarch64-none`, whose entry is `bootface_a64::bootface_a64`); D-61
+/// (`fw-aarch64-none`, whose entry is `bootface_a64::bootface_a64`);
 /// replaced the old `x0 == 0` run-time election because no firmware promises
 /// `x0` is zero on a direct boot. A stray zero here means the shim failed to
 /// hand off, not that another boot form was requested, so this halts honestly.
@@ -414,7 +420,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 /// aarch64 image entry (direct `-kernel` product, `fw-aarch64-none`): QEMU
 /// passes no handoff arena, so the image is its own bootstrapper through the
-/// `bootface_a64` self-bootstrap face. Built as a separate product per D-61 —
+/// `bootface_a64` self-bootstrap face. Built as a separate product —
 /// the entry form is decided at build time, never guessed from a register.
 #[cfg(all(target_arch = "aarch64", not(feature = "fw-aarch64-uefi-recv")))]
 fn rust_image_main(_arena_pa: usize) -> ! {
@@ -433,7 +439,7 @@ fn rust_image_main(boot_hart: u64, dtb_phys: u64) -> ! {
     bootface::bootface(boot_hart, dtb_phys)
 }
 
-/// D-73 receiver product: `a0` = v1 handoff arena PA from the boot-shim's
+/// Receiver product: `a0` = v1 handoff arena PA from the boot-shim's
 /// `enter_kernel_image_v1` jump (`fence.i; jr` with `a0` = arena). Same v1
 /// decoding and additive resume as x86_64/aarch64; the bootstrap root built
 /// by the boot-shim is already live and must never be rebuilt.

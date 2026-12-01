@@ -72,7 +72,7 @@ pub struct KernelInfo {
     pub source_records: &'static [SourceRecord],
 
     /// Kernel virtual base address.
-    /// C: kinfo.vir_kern_start = &_kern_vir_base — pre_init.c:113
+    /// C: kinfo.vir_kern_start = &_kern_vir_base — pre_init.c
     pub kern_virt_base: VirBytes,
 
     /// Kernel physical base address.
@@ -115,13 +115,13 @@ pub struct KernelInfo {
     /// Boot monitor parameter buffer — `key=value\0` pairs passed by the
     /// boot loader (multiboot command line, UEFI load options, or SBI
     /// boot hart argument). Returned to user space by `GET_INFO` with
-    /// `info_type = GET_MONPARAMS` (`do_getinfo.c:143-146`).
+    /// `info_type = GET_MONPARAMS` (`do_getinfo.c`).
     ///
-    /// C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` (param.h:28,
-    /// `MULTIBOOT_PARAM_BUF_SIZE = 1024` — earm/multiboot.h:240).
+    /// C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` (param.h,
+    /// `MULTIBOOT_PARAM_BUF_SIZE = 1024` — earm/multiboot.h).
     ///
     /// In Minix3 the buffer is populated by `mb_set_param()` in
-    /// `arch/i386/pre_init.c:144` / `arch/earm/pre_init.c:269`, parsing the
+    /// `arch/i386/pre_init.c` / `arch/earm/pre_init.c`, parsing the
     /// multiboot info structure's `cmdline` field into `key=value` pairs
     /// (e.g. `bootopts=...`, `memory=...`, `ht=...`).
     ///
@@ -318,7 +318,7 @@ impl KernelInfo {
         // Platform sources are physical pointers the kernel will dereference
         // before the Direct Map exists: reject null addresses, a zero kind
         // tag, and a blob span that overflows instead of letting the parser
-        // fault on forged boot input (RD4B-DESIGN-D2-05).
+        // fault on forged boot input.
         for (i, source) in view.platform_sources().iter().enumerate() {
             assert!(
                 source.phys_addr().0 != 0,
@@ -337,8 +337,8 @@ impl KernelInfo {
                 });
         }
 
-        // Ordered & pairwise disjoint (D01-R1 D2-05). The input assumption
-        // is explicit (D01-R4 D2-03): UEFI GetMemoryMap publishes descriptors
+        // Ordered & pairwise disjoint . The input assumption
+        // is explicit : UEFI GetMemoryMap publishes descriptors
         // in address order; DTB /memory's ordering is *not* spec-guaranteed,
         // so this repository accepts only the sorted subset — an unordered
         // (legal but pathological) DTB fails closed here rather than being
@@ -347,7 +347,7 @@ impl KernelInfo {
             for w in list.windows(2) {
                 assert!(
                     w[0].base.0 < w[1].base.0,
-                    "KernelInfo: {list_name} 未按基址升序（0x{:x} ≥ 0x{:x}）",
+                    "KernelInfo: {list_name} is not ascending by base (0x{:x} >= 0x{:x})",
                     w[0].base.0,
                     w[1].base.0
                 );
@@ -358,7 +358,7 @@ impl KernelInfo {
                     .expect("KernelInfo: memory region span overflows u64");
                 assert!(
                     w_end <= w[1].base.0,
-                    "KernelInfo: {list_name} 区间相交（[0x{:x}, 0x{:x}) 与 0x{:x} 起）",
+                    "KernelInfo: {list_name} has overlapping ranges ([0x{:x}, 0x{:x}) vs starting at 0x{:x})",
                     w[0].base.0,
                     w_end,
                     w[1].base.0
@@ -417,7 +417,7 @@ impl KernelInfo {
                     .expect("KernelInfo: boot module span overflows u64");
                 assert!(
                     me <= kbase || mb >= kend,
-                    "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) 与内核镜像 [0x{:x},0x{:x}) 相交",
+                    "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) overlaps the kernel image [0x{:x},0x{:x})",
                     i, m.name, mb, me, kbase, kend
                 );
                 for (j, prev) in view.boot_modules()[..i].iter().enumerate() {
@@ -427,7 +427,7 @@ impl KernelInfo {
                         .expect("KernelInfo: boot module span overflows u64");
                     assert!(
                         me <= pb || mb >= pe,
-                        "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) 与 boot_modules[{}] ({}) [0x{:x},0x{:x}) 相交",
+                        "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) overlaps boot_modules[{}] ({}) [0x{:x},0x{:x})",
                         i, m.name, mb, me, j, prev.name, pb, pe
                     );
                 }
@@ -435,7 +435,7 @@ impl KernelInfo {
         }
 
         // 4a. All memory regions must be non-empty and page-aligned.
-        //     DESIGN-09 (D01): zero-length or unaligned entries would be
+        //     zero-length or unaligned entries would be
         //     silently skipped by consumers, hiding boot-shim bugs.
         for (i, r) in view.memmap().iter().enumerate() {
             r.base.0
@@ -481,7 +481,7 @@ impl KernelInfo {
 
         // 6. Boot parameter buffer must fit in MULTIBOOT_PARAM_BUF_SIZE.
         //    C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` where
-        //    MULTIBOOT_PARAM_BUF_SIZE = 1024 (earm/multiboot.h:240).
+        //    MULTIBOOT_PARAM_BUF_SIZE = 1024 (earm/multiboot.h).
         //    The Rust variant uses a borrowed slice (`&'static [u8]`) so
         //    we enforce the same upper bound at validation time.
         const MULTIBOOT_PARAM_BUF_SIZE: usize = 1024;
@@ -629,7 +629,7 @@ fn check_boot_postconditions_view<V: KernelInfoView>(view: &V) {
     // `syscall_entry_va()`.
     assert!(
         view.kern_virt_base().0 > u64::from(u32::MAX),
-        "KernelInfo postcond: kern_virt_base (0x{:x}) 不大于 u32::MAX（4 GiB 下限）",
+        "KernelInfo postcond: kern_virt_base (0x{:x}) is not above u32::MAX (the 4 GiB floor)",
         view.kern_virt_base().0
     );
 }
@@ -680,26 +680,26 @@ pub struct MemoryRegion {
 /// at once. It locks the **count** only — the *order* remains a positional
 /// contract that boot-shim's `MODULE_NAMES` must match against the kernel's
 /// `BOOT_MODULE_PROC_NRS` (authoritative C source:
-/// `minix3/minix/kernel/table.c:44-64` `image[]` user-space section).
+/// `minix3/minix/kernel/table.c` `image[]` user-space section).
 ///
 /// C: `NR_BOOT_MODULES` — the user-module tail of `image[NR_BOOT_PROCS]`.
 pub const NR_BOOT_MODULES: usize = 12;
 
 /// One boot-module identity: install name plus the C process number it must
-/// receive. This is the single authoritative table (DESIGN-01, D-120).
+/// receive. This is the single authoritative table.
 #[derive(Debug, Clone, Copy)]
 pub struct BootModuleIdentity {
     pub name: &'static str,
     pub proc_nr: ProcNr,
 }
 
-/// Canonical boot-module order, names and C proc numbers (DESIGN-01).
+/// Canonical boot-module order, names and C proc numbers.
 ///
 /// This is the shared positional contract: boot-shim loads files in this
 /// order, the kernel binds positions to the same table, and the strict gate
 /// compares each `BootModule.name` against [`MODULE_NAMES`]. The array length
 /// pins the count at compile time. Authoritative C source:
-/// `minix3/minix/kernel/table.c:44-64` `image[]` user-space section; proc
+/// `minix3/minix/kernel/table.c` `image[]` user-space section; proc
 /// numbers from `minix3/minix/include/minix/com.h`.
 pub const BOOT_MODULE_IDENTITIES: [BootModuleIdentity; NR_BOOT_MODULES] = [
     BootModuleIdentity { name: "ds", proc_nr: ProcNr(6) },
@@ -875,7 +875,7 @@ mod tests {
     fn test_validate_requiring_sources_accepts_covering_records() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS;
-        // v10 (D-062): the strict gate no longer needs a startup record; it
+        // The strict gate no longer needs a startup record; it
         // now requires the kernel span to lie in a memmap or reserved span.
         // `make_valid_info`'s map already covers [0x100000, 0x1100000) +
         // [0x1da00000, +0x1000), and kern_phys_base 0x200000 + 0x200000 lands
@@ -884,17 +884,17 @@ mod tests {
         info.validate_requiring_sources();
     }
 
-    // v10 (D-062) deleted the derived `kern_stack_top` field and its
+    // The derived `kern_stack_top` field was deleted together with its
     // "stack top past the image end" relation; the remaining postcondition
     // negative control is `test_boot_postconditions_reject_low_virtual_base`
     // below.
 
 
 
-    /// D01-R1 D2-05: an out-of-order memmap violates the firmware delivery
+    /// An out-of-order memmap violates the firmware delivery
     /// contract and must fail fast at validate.
     #[test]
-    #[should_panic(expected = "未按基址升序")]
+    #[should_panic(expected = "not ascending by base")]
     fn test_validate_rejects_unordered_memmap() {
         static UNORDERED: [MemoryRegion; 2] = [
             MemoryRegion { base: PhysBytes(0x200_000), len: 0x10_000 },
@@ -905,9 +905,9 @@ mod tests {
         info.validate();
     }
 
-    /// D01-R1 D2-05: overlapping memmap entries are equally impossible.
+    /// Overlapping memmap entries are equally impossible.
     #[test]
-    #[should_panic(expected = "区间相交")]
+    #[should_panic(expected = "overlapping ranges")]
     fn test_validate_rejects_overlapping_memmap() {
         static OVERLAP: [MemoryRegion; 2] = [
             MemoryRegion { base: PhysBytes(0x100_000), len: 0x20_000 },
@@ -918,7 +918,7 @@ mod tests {
         info.validate();
     }
 
-    /// R16 DESIGN-10: a page that appears in both memmap and reserved_regions
+    /// A page that appears in both memmap and reserved_regions
     /// would let the PMM hand out a reserved frame. The cross-table check
     /// must catch it.
     #[test]
@@ -936,10 +936,10 @@ mod tests {
         info.validate();
     }
 
-    /// R18 DESIGN-D2-10: the receive side re-checks kernel-vs-module spans so
+    /// The receive side re-checks kernel-vs-module spans so
     /// a forged payload cannot hand the kernel a module over its own image.
     #[test]
-    #[should_panic(expected = "与内核镜像")]
+    #[should_panic(expected = "overlaps the kernel image")]
     fn test_validate_rejects_module_overlapping_kernel_image() {
         static OVER_KERNEL: [BootModule; 1] = [BootModule {
             name: "vm",
@@ -952,7 +952,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "相交")]
+    #[should_panic(expected = "overlaps boot_modules")]
     fn test_validate_rejects_modules_overlapping_each_other() {
         static OVERLAP: [BootModule; 2] = [
             BootModule { name: "vm", start: PhysBytes(0x400_000), len: 0x20_000 },
@@ -1022,11 +1022,11 @@ mod tests {
         info.validate();
     }
 
-    /// D01-F07: without a startup record covering the kernel image, the
+    /// Without a startup record covering the kernel image, the
     /// strict production gate fails closed even when source records cover
     /// the memory projections.
 
-    /// v10 (D-062) replacement for the deleted startup-record test: the
+    /// Replacement for the deleted startup-record test: the
     /// kernel span must lie in a memmap or reserved span, so a map that
     /// covers neither must fail the strict gate.
     #[test]
@@ -1119,9 +1119,9 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "不大于 u32::MAX")]
+    #[should_panic(expected = "not above u32::MAX")]
     fn test_boot_postconditions_reject_low_virtual_base() {
-        // v10 (D-062) removed the three derived-scalar relations this gate used
+        // The three derived-scalar relations this gate used
         // to read; the remaining assertion is `kern_virt_base > u32::MAX`.
         // This is its negative control (the positive side is exercised by
         // every boot path and by `make_valid_info`).

@@ -343,7 +343,7 @@ pub struct ArchMiscDesc {
 /// # Concurrency
 ///
 /// All implementors must be `Send + Sync`: the descriptor is written once
-/// at T2.5 (BKL held, single-threaded) and read by all CPUs thereafter.
+/// (BKL held, single-threaded) and read by all CPUs thereafter.
 pub trait PlatformDesc: Send + Sync + fmt::Debug {
     /// Interrupt controller descriptor (returns `&dyn` — see trait docs below).
     fn interrupt_controller(&self) -> &dyn InterruptControllerDesc;

@@ -19,7 +19,7 @@ const _: () = assert!(core::mem::size_of::<minix_boot::BootStorage>() <= 16 * 10
 
 /// `place_modules` writes `NR_BOOT_MODULES` slots; the storage's module
 /// partition must be at least that wide. Without this, a capacity mismatch
-/// becomes a boot-time panic instead of a compile error (DESIGN-D2-14).
+/// becomes a boot-time panic instead of a compile error.
 const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
@@ -47,7 +47,7 @@ const fn name_slot(name: &str) -> [u8; NAME_SLOT] {
     slot
 }
 
-/// 12 names × 16 B, ordering = C `table.c:44-64` = `MODULE_NAMES`.
+/// 12 names × 16 B, ordering = C `table.c` = `MODULE_NAMES`.
 ///
 /// Built from the contract list itself, so the pool has no hand-written
 /// second copy to drift. The byte pool remains pure data (no fat pointers).
@@ -181,10 +181,9 @@ pub(crate) fn dtb_bounded(
 
 /// The three physical addresses `place_modules` needs from the caller.
 ///
-/// They used to be three adjacent bare `u64` parameters, so swapping the
-/// name-pool address with a bump bound still compiled and produced a
-/// plausible-but-wrong placement. The struct makes the roles explicit and
-/// prevents that class of call-site error.
+/// A struct rather than three adjacent bare `u64` parameters keeps the
+/// roles explicit: swapping the name-pool address with a bump bound is a
+/// type error instead of a plausible-but-wrong placement.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlacementPool {
     /// Physical base of the 12 × 16 B module-name landing pool.
@@ -194,9 +193,8 @@ pub(crate) struct PlacementPool {
     /// One past the last byte of the caller's bump region.
     pub bump_end: u64,
     /// Kernel image physical span `[kern_start, kern_end)`. Module pages must
-    /// stay outside it; before this field existed the placement had no
-    /// relation to the kernel span, so a too-low pool base could hand out a
-    /// page inside a running image.
+    /// stay outside it; without this relation a too-low pool base could hand
+    /// out a page inside a running image.
     pub kern_start: u64,
     pub kern_end: u64,
 }
@@ -207,7 +205,7 @@ pub(crate) struct PlacementPool {
 /// Both self-boot faces use the exact same gates (position, basename, source
 /// width, bump-pool disjointness, pool exhaustion); only the bump allocator,
 /// pool addresses and console differ, so they arrive as a [`PlacementPool`]
-/// plus callbacks (DESIGN-10). `module_table` is the caller's exclusive
+/// plus callbacks. `module_table` is the caller's exclusive
 /// landing array.
 pub(crate) fn place_modules<B, S, H>(
     table: &BootFileTable,
@@ -517,7 +515,7 @@ where
         1
     });
 
-    // T3: DTB `/chosen/bootargs` is the direct-boot parameter source.
+    // The DTB `/chosen/bootargs` is the direct-boot parameter source.
     storage.fill_param(|out| {
         let input = fdt_bootargs(&fdt).unwrap_or("");
         let stats = minix_boot::normalize_param_buf(input.as_bytes(), None, out);

@@ -441,6 +441,50 @@ mod tests {
         }
     }
 
+    /// I1 guard: the envelope carries values, not sender addresses. A thin
+    /// reference is the same width as a `u64`, so the layout gate alone would
+    /// not catch a field that regressed to a pointer; scan the serialized
+    /// envelope for the sender's actual pointers.
+    #[test]
+    fn envelope_contains_no_sender_pointers() {
+        let mut storage = crate::boot_storage::BootStorage::new();
+        storage.fill_map_tables(|memmap, _reserved| {
+            memmap[0] = region(0x1000, 0x1000);
+            crate::boot_storage::MapCounts {
+                memmap: 1,
+                reserved: 0,
+            }
+        });
+        let report = storage.report(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x20_0000),
+            0x20_0000,
+        );
+        let mut arena = [0u8; ARENA_CAP];
+        {
+            let mut s = Serializer::new(
+                &mut arena,
+                crate::memmap_source::InputObjectId::DtbBootInput,
+            )
+            .unwrap();
+            s.write_envelope_report(&report).unwrap();
+        }
+        let ptrs = [
+            report.memmap.as_ptr() as usize,
+            report.reserved_regions.as_ptr() as usize,
+            report.source_records.as_ptr() as usize,
+            &storage as *const _ as usize,
+        ];
+        let n = core::mem::size_of::<BootHandoffV1>();
+        for off in (0..n.saturating_sub(7)).step_by(8) {
+            let word = get_u64(&arena, off) as usize;
+            assert!(
+                !ptrs.contains(&word),
+                "envelope offset {off} carries sender pointer 0x{word:x}"
+            );
+        }
+    }
+
     #[test]
     fn envelope_carries_header_and_scalars() {
         let mut arena = [0u8; ARENA_CAP];

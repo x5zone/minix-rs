@@ -1,9 +1,9 @@
-//! Caller-owned boot-record storage and its borrowed view (D-1).
+//! Caller-owned boot-record storage and its borrowed view.
 //!
-//! The producer side of the cross-image handoff used to fabricate `'static`
-//! slices: the UEFI legs pointed them into the arena's semantic partition and
-//! the loaders leaked their `Vec`s, so "the report lives forever" was asserted
-//! instead of owned. This module makes the ownership explicit:
+//! The producer side of the cross-image handoff keeps ownership explicit:
+//! the UEFI legs borrow slices from the arena's semantic partition, and the
+//! loaders keep their `Vec`s alive for the duration of the boot. This module
+//! ties the report to its storage instead of asserting that it lives forever:
 //!
 //! - [`BootStorage`] is the **owner**: fixed-capacity arrays the caller keeps
 //!   in its own static storage (`.data` when `new()` is not all-zero, or on its stack) and fills during boot preparation;
@@ -401,6 +401,30 @@ mod tests {
         let mut storage = BootStorage::new();
         storage.fill_modules(|_| 0);
         storage.fill_modules(|_| 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "platform length already committed")]
+    fn fill_platform_twice_is_refused() {
+        let mut storage = BootStorage::new();
+        storage.fill_platform(|_| 0);
+        storage.fill_platform(|_| 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "parameter length already committed")]
+    fn fill_param_twice_is_refused() {
+        let mut storage = BootStorage::new();
+        storage.fill_param(|_| 0);
+        storage.fill_param(|_| 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "source length already committed")]
+    fn fill_source_records_twice_is_refused() {
+        let mut storage = BootStorage::new();
+        storage.fill_source_records(|_| 0);
+        storage.fill_source_records(|_| 0);
     }
 
     #[test]

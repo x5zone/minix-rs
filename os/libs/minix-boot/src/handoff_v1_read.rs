@@ -623,7 +623,7 @@ mod tests {
         // The previous version (v8) has a different arena layout — it still
         // carries the deleted semantic partition. An exact match is required,
         // so an older sender is rejected rather than read with the new
-        // offsets (R18 D-2 negative control).
+        // offsets (negative control).
         put_u32(&mut arena, 4, BOOT_HANDOFF_V1_VERSION - 1);
         assert_eq!(
             decode_envelope(&arena).unwrap_err(),

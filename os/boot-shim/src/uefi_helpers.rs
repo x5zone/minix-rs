@@ -29,7 +29,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::loader::{self, FileBytes, FileLoader};
 
 /// Physical span of the loaded kernel image, recorded before any module page
-/// is allocated (D01-R7 D2-02).
+/// is allocated.
 ///
 /// The kernel is copied to its ELF physical LMAs, which firmware never marks
 /// as allocated. `AllocatePages` can therefore return overlapping pages under
@@ -90,7 +90,7 @@ fn reserve_kernel_span(kern: &loader::KernelLoadResult) {
 }
 
 /// Assert that a physical range does not overlap the loaded kernel image
-/// (D01-R7 D2-02). `kern_lo`/`kern_hi` are the kernel's physical span.
+/// `kern_lo`/`kern_hi` are the kernel's physical span.
 fn assert_range_clear_of_kernel(label: &str, lo: u64, hi: u64, kern_lo: u64, kern_hi: u64) {
     assert!(
         hi <= kern_lo || lo >= kern_hi,
@@ -98,7 +98,7 @@ fn assert_range_clear_of_kernel(label: &str, lo: u64, hi: u64, kern_lo: u64, ker
     );
 }
 
-/// Post-load check over the module layout (D01-R7 D2-02). Spans are
+/// Post-load check over the module layout. Spans are
 /// page-rounded defensively. With page-aligned module starts and a
 /// page-aligned kernel start, rounding cannot detect an overlap that the
 /// byte length misses, so it is not a second detection dimension.
@@ -327,7 +327,7 @@ fn collect_param_buf_into(out: &mut [u8; minix_boot::PARAM_BUF_CAP]) -> minix_bo
 /// `build_memmap()` semantics for the conventional list are unchanged
 /// (free RAM only, kernel/module occupancy NOT cut — the kernel's A2
 /// classification does that). The reserved list is exactly the
-/// `ReservedMapped` disposition set (D01-R5 D2-12): `LOADER_CODE`,
+/// `ReservedMapped` disposition set: `LOADER_CODE`,
 /// `LOADER_DATA`, `BOOT_SERVICES_CODE`, `BOOT_SERVICES_DATA`,
 /// `ACPI_RECLAIM` — all `WRITE_BACK` only. Runtime-services types,
 /// `ACPI_NVS`, `PERSISTENT`, and every non-write-back descriptor go to
@@ -683,7 +683,7 @@ pub fn alloc_bump_region(num_pages: usize) -> (u64, u64) {
 //
 // The UEFI legs do not snapshot the map and hand over a `BootHandoff`
 // blob. They allocate one handoff arena on the loader-data pages, serialize
-// the T1 protocol into it, classify the final map inside the EBS pairing
+// the protocol into it, classify the final map inside the EBS pairing
 // loop, build the bootstrap root, patch the runtime fields in place and jump
 // into the standalone image with `x0 = arena_pa` (aarch64) or
 // `rbx = arena_pa` (x86_64; the image trampoline moves it to `rdi`). The
@@ -852,7 +852,7 @@ fn report_memmap_source(dtb_blob: Option<&[u8]>, conventional: &[MemoryRegion]) 
     // claims capture inside the pairing loop); this post-EBS check is a later
     // consumer, so it takes the owned form and never writes those tables.
     let dtb_map = dtb_blob.map(|blob| {
-        let fdt = fdt::Fdt::new(blob).expect("boot-shim: dumpdtb.dtb 不可解析");
+        let fdt = fdt::Fdt::new(blob).expect("boot-shim: dumpdtb.dtb is not parseable");
         minix_boot::DtbMemoryMap::new(&fdt, 0)
             .collect_owned()
             .expect("boot-shim: DTB memmap rejected — halting")
@@ -951,14 +951,14 @@ fn load_dumpdtb_blob(file_loader: &dyn FileLoader) -> Option<Vec<u8>> {
         panic!("boot-shim: dumpdtb.dtb container invalid");
     }
     if fdt::Fdt::new(blob.as_slice()).is_err() {
-        panic!("boot-shim: dumpdtb.dtb 不可解析");
+        panic!("boot-shim: dumpdtb.dtb is not parseable");
     }
     Some(blob.into_owned())
 }
 
 /// x86_64 / aarch64 UEFI production entry for the v1 handoff.
 ///
-/// Order (frozen by the T1 design): root/bump → load kernel/modules →
+/// Order (frozen by the design): root/bump → load kernel/modules →
 /// platform sources → arena → envelope + non-map payloads → pairing loop
 /// (`GetMemoryMap` → classify → raw `ExitBootServices`) → bootstrap root →
 /// The shim's own PE image range (code/rodata/data/bss).
@@ -1065,7 +1065,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     );
     let kern = layout.layout();
     uefi::println!("boot-shim: kernel loaded (entry staged)");
-    // Same-family check (D01-R7): root/bump were allocated before the kernel
+    // Same-family check: root/bump were allocated before the kernel
     // copy, so they must not sit inside the kernel's LMA span.
     assert_range_clear_of_kernel(
         "root page",
@@ -1086,7 +1086,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
         loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots)
     });
     uefi::println!("boot-shim: 12 boot modules loaded");
-    // Same second line as `prepare_boot` (D01-R7 D2-02): the allocator refuses
+    // Same second line as `prepare_boot`: the allocator refuses
     // kernel-overlapping pages before copying; this verifies the returned
     // layout using the page-rounded spans the loader allocated.
     assert_modules_clear_of_kernel(
@@ -1112,7 +1112,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     );
 
     let arena_pa = alloc_arena();
-    // Defensive check (D01-R6 D2-13): the arena must not overlap the kernel
+    // Defensive check: the arena must not overlap the kernel
     // image's physical LMAs (firmware does not know they are occupied).
     assert_range_clear_of_kernel(
         "arena",
@@ -1360,14 +1360,14 @@ impl FileLoader for UefiFileLoader {
 /// UEFI page allocator used by `load_boot_modules_into`.
 ///
 /// Refuses any page range that would overlap the loaded kernel image
-/// (D01-R7 D2-02). The kernel is written to its ELF physical LMAs, which
+/// The kernel is written to its ELF physical LMAs, which
 /// firmware does not track as allocated, so `AllocatePages` may return such
 /// pages under memory pressure; the refusal happens **before** the loader
 /// copies module bytes, which is the only point where the overwrite can
 /// still be prevented (a post-copy check would only report it).
 fn alloc_module_pages(num_pages: usize) -> Option<u64> {
     let size = (num_pages as u64).checked_mul(PAGE_SIZE)?;
-    // T2: the kernel reads module blobs through the bootstrap identity window
+    // The kernel reads module blobs through the bootstrap identity window
     // while loading their ELF segments. Allocate below the same DM-admissible
     // bound as the root/bump pages, then verify the complete range end (not
     // just the start) stays under it.
@@ -1514,7 +1514,7 @@ mod tests {
         assert_bootstrap_outside_memmap(&MEMMAP, 0xffff_ffff_ffff_f000, 0x2000);
     }
 
-    // ── kernel-image overlap guards (D01-R7 D2-02) ──
+    // ── kernel-image overlap guards ──
 
     /// The reservation claim must be page-aligned at both ends. A non-page-
     /// aligned span is a linker-script bug that would make `AllocateAddress`

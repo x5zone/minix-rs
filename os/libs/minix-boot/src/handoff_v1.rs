@@ -3,7 +3,7 @@
 //! This module defines the **only** authoritative binary shape for data that
 //! crosses from a boot surface into a separately linked kernel image. The
 //! design rationale lives in `rewrite-notes/01-stage-kernel/01-code-design.md`
-//! (T1, v9): the envelope carries protocol header fields (`magic`/`version`/
+//! the envelope carries protocol header fields (`magic`/`version`/
 //! `size`), `arena_len`, the kernel scalars as fixed-width wire types, the
 //! runtime handoff fields patched in after the root switch, and one
 //! `byte_len` descriptor per payload partition. Payload addresses are *not*
@@ -314,7 +314,7 @@ pub struct BootHandoffV1 {
     pub sources_byte_len: u64,
 }
 
-/// Envelope field offsets, derived from the struct itself (DESIGN-06).
+/// Envelope field offsets, derived from the struct itself.
 ///
 /// Writer and reader both use these constants; a field rename/reorder changes
 /// the `offset_of!` result, so neither side can keep a stale bare number.
