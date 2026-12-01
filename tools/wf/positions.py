@@ -251,13 +251,22 @@ def doc_chapter_positions(text: str, chapters: tuple[str, ...], level: int = 3) 
     return out
 
 
-def doc_entries(text: str) -> dict[str, Position]:
-    """正文/代码/seam 单元的可引用条目：章级 `§N` + 节级 `§N.M`（同名取节级）。"""
+def doc_entries(text: str, chapters: tuple[str, ...] = ()) -> dict[str, Position]:
+    """正文/代码/seam 单元的可引用条目：章级 `§N` + 节级 `§N.M`（同名取节级）。
+
+    给了 `chapters` 时只保留这些章（单元只审切片，条目也应是切片内的）。
+    """
+    want = {str(c).rstrip(".") for c in chapters}
+    def _ok(pid: str) -> bool:
+        if not want:
+            return pid != "pre"
+        m = re.match(r"^§(\d+)", pid)
+        return bool(m and m.group(1) in want)
     out: dict[str, Position] = {}
     for p in markdown_sections(text, 2):
-        if p.id != "pre":
+        if _ok(p.id):
             out[p.id] = p
     for p in markdown_sections(text, 3):
-        if p.id != "pre":
+        if _ok(p.id):
             out[p.id] = p
     return out

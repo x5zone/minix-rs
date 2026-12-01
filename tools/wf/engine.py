@@ -96,7 +96,9 @@ def own_entries(text: str, unit) -> dict[str, positions.Position]:
         return positions.scope_entries(text)
     if kind == "fact":
         return {p.id: p for p in positions.fact_entries(text) if p.kind == "entry"}
-    if kind in ("doc", "seam", "design"):
+    if kind in ("doc", "seam"):
+        return positions.doc_entries(text, getattr(unit, "chapters", ()))
+    if kind == "design":
         return positions.doc_entries(text)
     return positions.outline_entries(text)
 
