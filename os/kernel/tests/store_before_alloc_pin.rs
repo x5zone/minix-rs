@@ -77,6 +77,21 @@ fn kernel_entries_store_before_any_page_allocation() {
                 "M4 pin: {marker} reaches {alloc_site} before the .bss store \
                  (deep copy must precede the first page allocation)"
             );
+            // I4: the direct-core receiver validates before it builds any
+            // table. Pin the calls *and* their position relative to the store.
+            if marker.contains("fn arch_boot_finish") {
+                let validate = body.find("validate_before_tables(").unwrap_or_else(|| {
+                    panic!("M4 pin: {marker} no longer calls validate_before_tables")
+                });
+                let post = body.find("check_boot_postconditions(").unwrap_or_else(|| {
+                    panic!("M4 pin: {marker} no longer calls check_boot_postconditions")
+                });
+                assert!(
+                    validate < store && post < store,
+                    "M4 pin: {marker} stores before validate_before_tables/\
+                     check_boot_postconditions (invalid layout would reach the tables)"
+                );
+            }
         }
     }
 

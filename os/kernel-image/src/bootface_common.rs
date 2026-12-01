@@ -1,6 +1,6 @@
 //! Helpers shared by the two self-boot faces (`bootface.rs` / `bootface_a64.rs`).
 //!
-//! N-4 duplicate-surface cleanup: the functions below and the module-name pool
+//! the functions below and the module-name pool
 //! are architecture-neutral and were byte-identical in both faces. The shared
 //! flow itself lives in [`run_self_boot`]; anything whose value is genuinely
 //! per-arch (DRAM base, kernel bases, DTB placement, bump pool bounds) arrives

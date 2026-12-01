@@ -483,7 +483,7 @@ impl SourceRange {
 /// virtual start, snapshot identity, local source index) so a failed boot
 /// can still explain why a range was classified as it was. Absence of a
 /// normal-path reader is not evidence that a field is dead. Keep the 72 B
-/// layout and wire v11 unchanged; reopen a field only with measured arena
+/// layout and wire v10 unchanged; reopen a field only with measured arena
 /// pressure and field-by-field proof that it has no independent diagnostic
 /// value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1578,7 +1578,7 @@ mod tests {
     #[test]
     fn dtb_single_memory_region_fw_end_zero() {
         let blob = build_fdt(&[(0x8000_0000, 0x4000_0000)], false);
-        let fdt = fdt::Fdt::new(&blob).expect("规范形 stub 必须可解析");
+        let fdt = fdt::Fdt::new(&blob).expect("canonical stub must parse");
         let owned1 = DtbMemoryMap::new(&fdt, 0)
             .collect_owned()
             .expect("test map fits DTB_MEMMAP_MAX");
@@ -1586,7 +1586,7 @@ mod tests {
         assert_eq!(conv.len(), 1);
         assert_eq!(conv[0].base.0, 0x8000_0000);
         assert_eq!(conv[0].len, 0x4000_0000 as usize);
-        assert!(res.is_empty(), "fw_end=0 不产生 reserved");
+        assert!(res.is_empty(), "fw_end=0 produces no reserved span");
     }
 
     #[test]
@@ -3114,12 +3114,12 @@ mod tests {
             &[(0x8000_0000, 0x400_0000), (0x8800_0000, 0x1000_0000)],
             true,
         );
-        let fdt = fdt::Fdt::new(&blob).expect("stub 必须可解析");
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned9 = DtbMemoryMap::new(&fdt, 0)
             .collect_owned()
             .expect("test map fits DTB_MEMMAP_MAX");
         let (conv, _res) = (owned9.free(), owned9.reserved());
-        assert_eq!(conv.len(), 2, "两段 /memory → 2 条（含 unit-address 变体）");
+        assert_eq!(conv.len(), 2, "two /memory nodes -> two entries (including the unit-address variant)");
         assert_eq!(conv[0].base.0, 0x8000_0000);
         assert_eq!(conv[1].base.0, 0x8800_0000);
     }
@@ -3129,15 +3129,15 @@ mod tests {
         // /memory = [0x8000_0000, +64MiB), fw_end = 0x8020_0000 (2MiB OpenSBI)
         // → free = [0x8020_0000, +62MiB), reserved = [0x8000_0000, 2MiB)
         let blob = build_fdt(&[(0x8000_0000, 0x400_0000)], false);
-        let fdt = fdt::Fdt::new(&blob).expect("stub 必须可解析");
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned10 = DtbMemoryMap::new(&fdt, 0x8020_0000)
             .collect_owned()
             .expect("test map fits DTB_MEMMAP_MAX");
         let (conv, res) = (owned10.free(), owned10.reserved());
         assert_eq!(conv.len(), 1);
-        assert_eq!(conv[0].base.0, 0x8020_0000, "削界后 free 起点抬到 fw_end");
+        assert_eq!(conv[0].base.0, 0x8020_0000, "after trimming, the free range starts at fw_end");
         assert_eq!(conv[0].len, (0x400_0000 - 0x20_0000) as usize);
-        assert_eq!(res.len(), 1, "削掉的固件段进 reserved");
+        assert_eq!(res.len(), 1, "the trimmed firmware span lands in reserved");
         assert_eq!(res[0].base.0, 0x8000_0000);
         assert_eq!(res[0].len, 0x20_0000 as usize);
     }
@@ -3148,14 +3148,14 @@ mod tests {
         // → free is empty and reserved holds the whole span (a bootface-side
         // consumer seeing an empty table halts honestly).
         let blob = build_fdt(&[(0x8000_0000, 0x10_0000)], false);
-        let fdt = fdt::Fdt::new(&blob).expect("stub 必须可解析");
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned11 = DtbMemoryMap::new(&fdt, 0x8020_0000)
             .collect_owned()
             .expect("test map fits DTB_MEMMAP_MAX");
         let (conv, res) = (owned11.free(), owned11.reserved());
         assert!(
             conv.is_empty(),
-            "整段固件区 → free 空（诚实停机由消费方判）"
+            "whole firmware range -> empty free list (the consumer decides to halt honestly)"
         );
         assert_eq!(res.len(), 1);
     }
@@ -3163,12 +3163,12 @@ mod tests {
     #[test]
     fn dtb_no_memory_node_yields_empty() {
         let blob = build_fdt(&[], false);
-        let fdt = fdt::Fdt::new(&blob).expect("stub 必须可解析");
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned12 = DtbMemoryMap::new(&fdt, 0)
             .collect_owned()
             .expect("test map fits DTB_MEMMAP_MAX");
         let (conv, res) = (owned12.free(), owned12.reserved());
-        assert!(conv.is_empty(), "无 /memory → 空（诚实停机由消费方判）");
+        assert!(conv.is_empty(), "no /memory -> empty (the consumer decides to halt honestly)");
         assert!(res.is_empty());
     }
 

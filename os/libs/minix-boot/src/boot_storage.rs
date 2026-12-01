@@ -82,7 +82,7 @@ pub struct MapCounts {
 /// **Ordering rule**: a `fill_*` call borrows `&mut self` for its duration,
 /// so two families cannot be interleaved ("write A, write B, then commit
 /// both"). Every production call site is strictly "write one family, commit
-/// it, move on", which is also what the retired two-step API relied on.
+/// it, move on".
 pub struct BootStorage {
     memmap: [MemoryRegion; WIRE_MEMMAP_CAP],
     memmap_len: usize,
@@ -393,8 +393,7 @@ mod tests {
     }
 
     /// A second fill of the same family is refused: the one-shot commit
-    /// flags survive (`fill_*` replaced the old "slots now, length later"
-    /// pair, but the commit is still once per boot face).
+    /// flags make the commit once per boot face.
     #[test]
     #[should_panic(expected = "module length already committed")]
     fn fill_modules_twice_is_refused() {

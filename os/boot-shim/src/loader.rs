@@ -776,7 +776,7 @@ mod tests {
         assert!(result.is_err(), "should panic on missing kernel");
     }
 
-    /// T-9: `compute_kernel_layout` must surface `NoLoadSegments` for an
+    /// `compute_kernel_layout` must surface `NoLoadSegments` for an
     /// image with no `PT_LOAD`. Flip the single program header from
     /// `PT_LOAD` to `PT_NULL` so the PT_LOAD iterator yields nothing — the
     /// same `!found_load` path in `compute_kernel_layout` that
@@ -1030,7 +1030,7 @@ mod tests {
         image
     }
 
-    /// T-9: the `InvalidSegment` error variant (in `compute_kernel_layout`
+    /// the `InvalidSegment` error variant (in `compute_kernel_layout`
     /// and `KernelImage::validate`) had no test constructing it. The overlap
     /// guard runs before any copy, so validating an image with overlapping
     /// segments returns `Err(InvalidSegment)` without dereferencing the

@@ -7,12 +7,14 @@
 
 内核接手时只需要三份数据，外加一条接缝：
 
-1. **内存表**：`memmap`/`mmap_size` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未扣除的 conventional 投影，不是“已可用”清单；内核镜像、bootstrap root、bump 区间等由消费侧扣除。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（C 侧的 `mmap_size` 是 `memmap` 的条目数，Rust 用切片长度）；内核镜像在直核/自举腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **接缝**：`pre_init` 的 `get_parameters` 属 01，`pg_*` 五步属 02；`head.S` 第一跳属 01，第二跳属 02。
 
 ## Ch2. 四条不变量
+
+> 本表的 I1–I4 是设计侧 wire 不变量；正文 §1.2 的 I1–I4 是接收侧交接不变量。两组编号相同、语义不同，引用时以所在文档为准。
 
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
@@ -31,12 +33,12 @@
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
 | P-5 | `BootStorage` 单所有者 + `fill_*` | 半提交不可表示 | `boot_storage.rs:struct BootStorage` |
 | P-6 | 分配器换手用 `init`/`resume` | 跨镜像续游标，不重发页 | `boot_alloc.rs:fn init_boot_pt_alloc`、`boot_alloc.rs:fn resume_boot_pt_alloc` |
-| P-7 | 直核面共享 `run_self_boot` | 流程单源，两壳只留常量与平台输出 | `bootface_common.rs:fn run_self_boot` |
+| P-7 | 直核面共享 `run_self_boot` | 流程单源，两壳只留常量、各自的 bump 分配器与平台输出 | `bootface_common.rs:fn run_self_boot` |
 | P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛 | 腿的差异在取件来源，不在载荷形状；文件腿共用 `FileLoader`，直核腿共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
 
 ## Ch4. 接缝声明
 
-- 01 管：取到字节、记账、构造载荷、发送；直核发送面在建表前跑 `validate_before_tables`，跨镜像发送面只做分类/序列化与 `ExitBootServices` 前的交付，严格校验由接收侧在解码时执行。
+- 01 管：取到字节、记账、构造载荷、发送；直核发送面在交接前跑 `validate_requiring_sources`，跨镜像发送面只做分类/序列化与 `ExitBootServices` 前的交付，严格校验由接收侧在解码时执行；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。

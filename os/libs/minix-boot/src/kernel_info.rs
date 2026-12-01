@@ -875,8 +875,8 @@ mod tests {
     fn test_validate_requiring_sources_accepts_covering_records() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS;
-        // The strict gate no longer needs a startup record; it
-        // now requires the kernel span to lie in a memmap or reserved span.
+        // The strict gate requires the kernel span to lie in a memmap or
+        // reserved span; a startup record is not part of the criterion.
         // `make_valid_info`'s map already covers [0x100000, 0x1100000) +
         // [0x1da00000, +0x1000), and kern_phys_base 0x200000 + 0x200000 lands
         // inside the first one, so the call below passes on the map tables
@@ -884,8 +884,7 @@ mod tests {
         info.validate_requiring_sources();
     }
 
-    // The derived `kern_stack_top` field was deleted together with its
-    // "stack top past the image end" relation; the remaining postcondition
+    // The postcondition set has no derived `kern_stack_top` relation; its
     // negative control is `test_boot_postconditions_reject_low_virtual_base`
     // below.
 
@@ -1026,9 +1025,8 @@ mod tests {
     /// strict production gate fails closed even when source records cover
     /// the memory projections.
 
-    /// Replacement for the deleted startup-record test: the
-    /// kernel span must lie in a memmap or reserved span, so a map that
-    /// covers neither must fail the strict gate.
+    /// The kernel span must lie in a memmap or reserved span, so a map
+    /// that covers neither must fail the strict gate.
     #[test]
     #[should_panic(expected = "must lie in a memmap or reserved_regions span")]
     fn test_validate_requiring_sources_rejects_kernel_span_outside_map() {
@@ -1100,7 +1098,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "exceeds MULTIBOOT_PARAM_BUF_SIZE")]
     fn test_validate_rejects_oversized_param_buf() {
-        // P9-1: param_buf length must not exceed MULTIBOOT_PARAM_BUF_SIZE (1024).
+        // param_buf length must not exceed MULTIBOOT_PARAM_BUF_SIZE (1024).
         // We cannot construct a `&'static [u8]` of length 1025 at compile time
         // without a `const` slice; instead we use a static buffer and slice it.
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
@@ -1111,7 +1109,7 @@ mod tests {
 
     #[test]
     fn test_validate_accepts_max_param_buf() {
-        // P9-1: param_buf length == 1024 (exactly MULTIBOOT_PARAM_BUF_SIZE) is OK.
+        // param_buf length == 1024 (exactly MULTIBOOT_PARAM_BUF_SIZE) is OK.
         static MAX_BUF: [u8; 1024] = [0; 1024];
         let mut info = make_valid_info();
         info.param_buf = &MAX_BUF[..];
