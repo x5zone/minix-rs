@@ -1089,12 +1089,14 @@ class Engine:
         for k, blob in deps.items():
             if bm.get(k) == blob:
                 continue
-            # 兼容旧 deps：纯位置键（如 §1.3）会被其他单元同名位置覆盖；
+            # 兼容旧 deps：纯位置键（如 §1.3）会被其他单元同名位置覆盖。
             # 若同 deps 已含限定键 <unit>:<k> 且其当前，则忽略该歧义纯键。
-            if ":" not in k and "#" not in k and any(
-                dk.endswith(f":{k}") and bm.get(dk) == dv for dk, dv in deps.items()
-            ):
-                continue
+            if ":" not in k and "#" not in k:
+                if any(dk.endswith(f":{k}") and bm.get(dk) == dv for dk, dv in deps.items()):
+                    continue
+                # 无限定键时，若该 blob 仍是文档内某单元同名位置的当前 blob，则接受。
+                if any(bm.get(dk) == blob for dk in bm if dk.endswith(f":{k}")):
+                    continue
             return False
         return True
 
