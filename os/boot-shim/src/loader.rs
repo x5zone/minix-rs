@@ -329,7 +329,7 @@ fn elf_file_end(data: &[u8]) -> Option<usize> {
 /// (`minix3/minix/lib/libexec/exec_elf.c`) two-loop shape —
 ///
 /// 1. **Sanity-check loop** (C: "sanity check binary before wiping out
-///    the target process", `:160-165`): every segment is collected and
+///    the target process"): every segment is collected and
 ///    checked against the buffer *before any byte is written*. A malformed
 ///    program header (an `Err` item) or a segment whose destination
 ///    extent does not fit in `[0, buf.len())` fails the whole load with
@@ -780,8 +780,8 @@ mod tests {
     /// image with no `PT_LOAD`. Flip the single program header from
     /// `PT_LOAD` to `PT_NULL` so the PT_LOAD iterator yields nothing — the
     /// same `!found_load` path in `compute_kernel_layout` that
-    /// `load_kernel_with_loader` reports. Covers the previously-untested
-    /// `NoLoadSegments` variant.
+    /// `load_kernel_with_loader` reports. Covers the `NoLoadSegments`
+    /// variant.
     #[test]
     fn test_compute_kernel_layout_rejects_image_without_load_segments() {
         let mut elf = build_minimal_elf();
@@ -835,7 +835,7 @@ mod tests {
 
     /// Build a two-segment ELF whose SECOND PT_LOAD's file bytes extend
     /// past the image end (the classic truncation/corruption shape). The
-    /// first segment is fully valid — the old silent-skip behavior would
+    /// first segment is fully valid — a silent skip would
     /// produce a one-segment layout with a smaller `kern_size` and boot
     /// anyway.
     fn build_two_segment_elf_second_truncated() -> Vec<u8> {
@@ -1154,7 +1154,7 @@ mod tests {
         for i in 0..filesz as usize {
             assert_eq!(buf[i], 0xAB, "file bytes must be preserved at offset {i}");
         }
-        // (b) BSS region is all zero — this is the contract fix #3 asserts.
+        // (b) BSS region is all zero — this is the contract the loader asserts.
         for i in filesz as usize..memsz as usize {
             assert_eq!(
                 buf[i], 0x00,
@@ -1263,7 +1263,7 @@ mod tests {
     fn test_load_boot_modules_panics_on_missing() {
         // The kernel consumes modules positionally and asserts the count is
         // 12, so a missing module must fail fast here — not be silently
-        // skipped (the old behaviour, which deferred the error to an opaque
+        // skipped (deferring the error to an opaque
         // kernel assert). Drop the last contract module ("init").
         let mut loader = MockLoader::new();
         for name in &MODULE_NAMES[..MODULE_NAMES.len() - 1] {

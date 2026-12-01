@@ -357,9 +357,8 @@ mod bootface_a64;
 /// direct-boot self-bootstrap face), in which case we halt honestly instead of
 /// dereferencing a null pointer.
 ///
-/// Before the handoff protocol was wired up this used to be an "print one line
-/// and park" observation point; it now calls `arch_boot_resume_v1`, sharing the
-/// same v1 decoding and additive resume with aarch64.
+/// This entry calls `arch_boot_resume_v1`, sharing the same v1 decoding and
+/// additive resume with aarch64.
 #[cfg(target_arch = "x86_64")]
 fn rust_image_main(arena_pa: usize) -> ! {
     // Touch the anchor: reference it once on the run path so the anchor static
@@ -433,7 +432,7 @@ fn rust_image_main(_arena_pa: usize) -> ! {
 /// common precondition), and a0/a1 land as two arguments; the real work is
 /// in `bootface`: decode the DTB memmap from a1 → BootFileTable (DTB /chosen,
 /// gated by magic) → load 12 modules → `minix_kernel::arch_boot` passes the
-/// validation gate. The spare `a2` channel was retired (no in-repo producer).
+/// validation gate. The spare `a2` channel is unused (no in-repo producer).
 #[cfg(all(target_arch = "riscv64", not(feature = "fw-riscv64-uboot")))]
 fn rust_image_main(boot_hart: u64, dtb_phys: u64) -> ! {
     bootface::bootface(boot_hart, dtb_phys)

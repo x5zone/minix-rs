@@ -473,6 +473,9 @@ mod tests {
             report.memmap.as_ptr() as usize,
             report.reserved_regions.as_ptr() as usize,
             report.source_records.as_ptr() as usize,
+            report.boot_modules.as_ptr() as usize,
+            report.platform_sources.as_ptr() as usize,
+            report.param_buf.as_ptr() as usize,
             &storage as *const _ as usize,
         ];
         let n = core::mem::size_of::<BootHandoffV1>();

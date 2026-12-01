@@ -153,8 +153,8 @@ pub struct KernelInfo {
 
 /// Validation strictness for the shared `validate_view` body.
 ///
-/// Replaces the two-`bool` encoding that allowed four combinations
-/// but only three were semantically valid.
+/// Encodes exactly three valid states; a two-`bool` encoding would admit
+/// a fourth, invalid combination.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
@@ -570,7 +570,7 @@ impl KernelInfo {
             };
             assert!(
                 covered(view.memmap()) || covered(view.reserved_regions()),
-                "KernelInfo: the kernel image span [{kern_lo:#x}, {kern_hi:#x}) must lie in a memmap or reserved_regions span (v10 derives this from the map tables)"
+                "KernelInfo: the kernel image span [{kern_lo:#x}, {kern_hi:#x}) must lie in a memmap or reserved_regions span"
             );
         }
     }
@@ -1119,8 +1119,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "not above u32::MAX")]
     fn test_boot_postconditions_reject_low_virtual_base() {
-        // The three derived-scalar relations this gate used
-        // to read; the remaining assertion is `kern_virt_base > u32::MAX`.
+        // The gate asserts `kern_virt_base > u32::MAX`.
         // This is its negative control (the positive side is exercised by
         // every boot path and by `make_valid_info`).
         let mut info = make_valid_info();
