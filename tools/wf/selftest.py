@@ -641,6 +641,12 @@ def main() -> int:
         c.ok("无级别的列表探针进 notes、不产生 finding",
              not errs_probe and not rep_probe.findings and bool(rep_probe.notes),
              f"{errs_probe} {rep_probe.findings}")
+        rep_read, errs_read = report.parse_partial(
+            f"DISPATCH-ID: {nonce}\n\n## Findings\n- 回读: §2.2 的全集只能回读 §1.1\n\n"
+            "## Verdicts\n- §1.1 OK — §1.2\n", nonce)
+        c.ok("自造标签（回读:）的无级别列表项也进 notes",
+             not errs_read and not rep_read.findings and bool(rep_read.notes),
+             f"{errs_read} {rep_read.findings}")
         # 4.7 正常登记
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-outline-1")
         res = eng.result(r["round_id"], "r3", out, "s-outline-1")

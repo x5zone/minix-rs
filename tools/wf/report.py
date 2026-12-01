@@ -176,6 +176,12 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
     items, prose = _lines(_section(body, "Findings"))
     rep.notes.extend(prose)
     for item in items:
+        # 无级别的「标签: 说明」列表项（`回读: …`、`未读懂处: …`）是角色探针，不是 finding。
+        # 带 ` — ` 的标签行仍走 _parse_finding（按 P2 收下，避免探针夹带发现逃过级别）。
+        pm = _PROBE_LINE.match(item.strip())
+        if pm and " — " not in pm.group(2):
+            rep.notes.append(item)
+            continue
         if _PROBE_LABEL.match(item.strip()):
             # brief 要求的角色探针/自评行（`未读懂处:`、`可删句:`…）常被写成列表项：
             # 进 notes，不产生 finding、不作废整份报告。其余无级别列表项仍按 malformed finding 拒收。
