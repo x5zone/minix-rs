@@ -53,30 +53,30 @@
 ### 3.6 三条生产链与两条直核辅助面
 
 - 三架构: §3.6 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
-- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核两壳共享 `run_self_boot`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
+- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核两壳共享 `run_self_boot`；U-Boot shim 在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
 - 学会什么：能说出五条路径的名字与 3+2 分组，并解释“为什么直核辅助面不等于生产链”；能指出“实现各异、语义同一”的两侧落点。
 - 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`（文件腿）、`os/kernel-image/src/bootface_common.rs:run_self_boot`（直核腿）。
 - 教学要点：一张五行表（路径/CPU 架构/引导面/发送侧落点/分组）；先列名再讲收敛，避免“五类来源”不列名的空话。
 
 ### 3.7 所有权与校验门链
 
-- 讲什么：四道校验按序分层、互不替代：版本/长度门在 wire 头部检查（`check_header` 的 magic/version/各分区长度）；布局门 `validate_before_tables` 在直核面建表前；来源门 `validate_requiring_sources` 在跨镜像解码时与 `kmain` 复核；后置门 `check_boot_postconditions` 在建表完成之后、消费之前。`BootStorage` 的所有权保证（每族一次 `fill_*`、`report()` 只读已提交前缀）；I4 为什么不能由 I1–I3 代替。
-- 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）。
-- 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`。
-- 教学要点：按失败形态逐道讲；给“绕开一道门”的边界例，说明门链不是可交换的集合。
+- 讲什么：四道校验按序分层、互不替代：头部门 `check_header` 只校验 magic/version/envelope SIZE/arena 边界；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；直核发送面在交接前跑 `validate_requiring_sources`；跨镜像接收面在解码时跑 `validate_requiring_sources` + `check_boot_postconditions`，再 store 与建表；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth）。`BootStorage` 的所有权保证（每族一次 `fill_*`、`report()` 只读已提交前缀）；I4 为什么不能由 I1–I3 代替。
+- 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
+- 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`。
+- 教学要点：按失败形态逐道讲；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按设计 I4 分开写。
 
 ### 3.8 失败对照
 
 - 讲什么：四类有学习价值的失败反例：发送侧只传指针（违反 I1）、来源缺失或 authority 错配（违反 I2）、重复 fill/借用逃逸（违反 I3）、先消费再校验（违反 I4）；每条给“违反哪条不变量 + 正确做法 + 代码落点”。与正文 §3.8 实际交付同名同序。
 - 学会什么：把每类反例对位到被违反的不变量与门链，并能指出 I3 的失败形态（第二次 `fill_*` panic、slice 活过 backing）。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_source_records`（I3 二次提交 panic）、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`（I2/I4 门）。
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_source_records`（I3 二次提交 panic）、`os/libs/minix-boot/src/handoff_v1.rs:WireBootModule`（I1 的 wire 只有标量/数组、无指针）、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`（I2/I4 门）。
 - 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念。
 
 ## Ch4 大纲（实现）
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧 `arch_boot_finish`/`arch_boot_resume_v1` → `store_boot_report`/`kmain`。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`，跨镜像面 `arch_boot_resume_v1` → 解码 → `store_boot_report`，两条链在 `kmain` 消费前汇合。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
 - 学会什么：能从入口名判断它属于哪条腿，并指出共同下游与 01/02 的责任分界。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/kernel/src/lib.rs:arch_boot_finish`。
 - 教学要点：先给链，再按腿分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
@@ -91,7 +91,7 @@
 ### 4.3 取件函数与两种来源
 
 - 讲什么：`FileLoader` 的两种实现如何取 kernel ELF 与模块；`FileBytes` 的借用/复制差异；新增来源要改哪一层；`load_kernel_with_loader` 如何把“取件”与“装载段”解耦。
-- 学会什么：判断新来源该改实现还是通用 loader，能指出 `UefiFileLoader` 与 `UbootFileLoader` 的差异点。
+- 学会什么：能对照两种实现定位取件与复制边界在代码中的差异（层选择判断归 §3.5，本节只考代码差异），能指出 `UefiFileLoader` 与 `UbootFileLoader` 的差异点。
 - 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先展示共用部分，再对照两种实现；不把 `BootReport` 当锚点。
 
@@ -118,8 +118,8 @@
 
 ### 4.7 与 C 函数落点对照
 
-- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`/`kmain`。设计 Ch4 的接缝还写明 `pre_init.get_parameters` 属 01、`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照：复制先于使用、来源、所有权、校验顺序。
-- 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工。
+- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`/`kmain`。设计 Ch4 的接缝还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照：复制先于使用、来源、所有权、校验顺序。
+- 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工（含页表建立函数归 02）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
 
@@ -139,4 +139,4 @@
 
 ## 审查
 
-大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。冻结后正文据以撰写。自检：每个核心概念有可检查问法；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.6；构件声明逐章表格化；失败对照只在 Ch3.8。
+大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。大纲未收敛不得写正文（R-14）；冻结后正文据以撰写。自检：每个核心概念有可检查问法；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.6；构件声明逐章表格化；失败对照只在 Ch3.8。
