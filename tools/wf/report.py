@@ -200,7 +200,9 @@ def _lines(section_text: str) -> list[str]:
 _LEVEL_RE = re.compile(r"^\[(P[0-3]|HARD|SHOULD)\]\s*(.*)$", re.S)
 _LEVEL_ALIAS = {"HARD": "P1", "SHOULD": "P2"}
 _CHECK_RE = re.compile(r"\s*\[check:\s*(.*?)\]\s*$", re.S)
-_BASIS_RE = re.compile(r"^依据[:：]\s*(.*)$", re.S)
+# 只在「依据:」处切一次：它之后整段都是依据。文档标题自带字段分隔符（如
+# `§01-boot-shim-bootstrap — Ch1&&Ch2 大纲`），先按 ` — ` 切会把标题拆成多余字段。
+_BASIS_RE = re.compile(r"依据[:：]\s*(.*)$", re.S)
 
 
 def _parse_finding(raw: str) -> Finding:
@@ -212,19 +214,18 @@ def _parse_finding(raw: str) -> Finding:
     cm = _CHECK_RE.search(rest)
     if cm:
         check, rest = cm.group(1).strip(), rest[:cm.start()].rstrip().rstrip("—-").rstrip()
-    parts = [p.strip() for p in re.split(r"\s+—\s+", rest)]
-    if len(parts) < 3:
+    basis: list[str] = []
+    bm = _BASIS_RE.search(rest)
+    if bm:
+        rest, basis_blob = rest[:bm.start()], bm.group(1)
+        basis = [b.strip() for b in re.split(r"[,，]", basis_blob) if b.strip()]
+    parts = [p.strip() for p in re.split(r"\s+—\s+", rest) if p.strip()]
+    if len(parts) < 2:
         raise ReportFormatError(
             f"发现行字段不足，须为「位置 — 主张 — 最小修法 — 依据: …」：{raw[:60]}")
-    location, claim, fix = parts[0], parts[1], parts[2]
-    basis: list[str] = []
-    for extra in parts[3:]:
-        bm = _BASIS_RE.match(extra)
-        if bm:
-            basis += [b.strip() for b in re.split(r"[,，]", bm.group(1)) if b.strip()]
-        else:
-            raise ReportFormatError(f"发现行多出无法识别的字段「{extra[:30]}」；"
-                                    "依据要写成 `依据: <上游条目>`")
+    location, claim = parts[0], parts[1]
+    # 只写了「位置 — 主张 — 依据」的行：修法留空，不整行拒收（修法空着没有逃生价值）。
+    fix = " — ".join(parts[2:]) if len(parts) > 2 else ""
     if level in BLOCKING and not basis:
         raise ReportFormatError(f"{level} 发现必须写明依据的上游条目（依据: …）：{raw[:60]}")
     if not location or location in ("-", "—"):
@@ -236,6 +237,28 @@ def _parse_finding(raw: str) -> Finding:
 _VERDICT_RE = re.compile(r"^(.*?)\s+(OK|OPEN|RESOLVED|RETRACTED)\s*$", re.S)
 _FID_RE = re.compile(r"^(F-[0-9a-f]{12})$")
 _QUOTE_RE = re.compile(r'^"(.*)"$', re.S)
+
+
+_SECTION_CITE = re.compile(r"§\d+(?:\.\d+)*")
+_FACT_CITE = re.compile(r"\bfact#F-?\d+\b")
+_SCOPE_CITE = re.compile(r"\bscope#ML-\d+\b")
+_FINDING_CITE = re.compile(r"\bF-[0-9a-f]{12}\b")
+
+
+def extract_cites(text: str) -> list[str]:
+    """从一段散文里抽出引用 id，按出现顺序、去重。
+
+    评审者把引用写成散文是常态（`对照 §1.3, scope#ML-3：内容与大纲不符`），
+    解析器不能只接受「整段就是 id」。抽不到 id 时返回空表，由调用方决定
+    「这条不作数」还是「整份作废」——依据集不能靠散文建立，但也不该因此丢整份报告。
+    """
+    found: list[str] = []
+    for pat in (_FINDING_CITE, _FACT_CITE, _SCOPE_CITE, _SECTION_CITE):
+        for m in pat.finditer(text):
+            tok = m.group(0)
+            if tok not in found:
+                found.append(tok)
+    return found
 
 
 def _split_cite_blob(blob: str) -> list[str]:
@@ -251,13 +274,12 @@ def _split_cite_blob(blob: str) -> list[str]:
         m = re.search(r"(F-[0-9a-f]{12}|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
         if m:
             cites.append(m.group(1))
-        elif c.startswith("§") or re.search(r"^ML-\d+$|^F\d+$|^Ch\d", c):
-            cites.append(c)
-        elif re.search(r"[#§]", c):
-            m2 = re.search(r"(§[^,，;；]+|[A-Za-z0-9_.-]+#[A-Za-z0-9_.:：-]+)", c)
-            if m2:
-                cites.append(m2.group(1).strip())
-        # else: 非 id 噪声丢弃（如被 em-dash 拆碎的标题片段）
+            continue
+        for tok in extract_cites(c):
+            if tok.startswith("F-") or tok.startswith("fact#") or tok.startswith("scope#"):
+                continue          # 上面已按段处理
+            cites.append(tok)
+        # 非 id 噪声丢弃（如被 em-dash 拆碎的标题片段）
     return cites
 
 

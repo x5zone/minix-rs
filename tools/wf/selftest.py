@@ -790,6 +790,34 @@ def main() -> int:
             "多余节": good_rep + "## 其他\n- x\n",
             "RETRACTED 缺证据": _report_text(n, ["- §1.1 RETRACTED — F-0123456789ab"], []),
         }
+        # 真实失败形态（2026-12-01 夜间实验的 50+ 次 void 来源）
+        tolerant = {
+            "依据里含 em-dash 标题": (
+                f"DISPATCH-ID: {n}\n\n## Findings\n"
+                "- [P2] §1.1 — 主张 — 修法 — 依据: §01-boot-shim-bootstrap — Ch1&&Ch2 大纲, fact#F1\n\n"
+                "## Verdicts\n- §1.1 OK — fact#F1\n",
+                lambda r: r.findings[0].basis == ["§01-boot-shim-bootstrap — Ch1&&Ch2 大纲", "fact#F1"]),
+            "OPEN 带散文引用": (
+                f"DISPATCH-ID: {n}\n\n## Findings\n"
+                "- [P2] §1.2 — 主张 — 修法 — 依据: fact#F2\n\n"
+                "## Verdicts\n- §1.2 OPEN — 对照 §1.3, scope#ML-3：内容与大纲不符\n",
+                lambda r: r.verdicts[0].verdict == "OPEN"),
+            "HARD/SHOULD 兼容映射": (
+                f"DISPATCH-ID: {n}\n\n## Findings\n"
+                "- [HARD] §1.3 — 主张 — 修法 — 依据: fact#F3\n"
+                "- [SHOULD] §1.4 — 主张 — 修法 — 依据: fact#F3\n\n"
+                "## Verdicts\n- §1.3 OK — fact#F3\n",
+                lambda r: [f.level for f in r.findings] == ["P1", "P2"]),
+        }
+        for name, (text, check) in tolerant.items():
+            try:
+                rep2 = report.parse(text, n)
+                c.ok(f"真实形态可解析：{name}", check(rep2), str(rep2.findings))
+            except report.ReportFormatError as exc:
+                c.ok(f"真实形态可解析：{name}", False, str(exc))
+        # 散文里一个 id 都抽不出：解析仍成功，但 cites 为空 → 引擎按「未写依据」判该行不作数
+        rep3 = report.parse(_report_text(n, ["- §1.1 OK — 我觉得没问题"], []), n)
+        c.ok("纯散文引用不丢整份报告、但 cites 为空", not rep3.verdicts[0].cites, str(rep3.verdicts))
         for name, text in neg.items():
             try:
                 report.parse(text, n)

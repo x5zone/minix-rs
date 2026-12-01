@@ -608,8 +608,10 @@ class Engine:
         def known_cites(cites: list[str]) -> set[str] | None:
             """从 verdict/finding 的「依据」文本里提取真实存在的条目 id。
 
-            评审者常在引用后加说明（`scope#ML-3（与 03 同题）`），所以按 id 模式提取而不是
-            整串比较；一个条目都提不出来时返回 None（这条 verdict 不作数，依据集不能被架空）。
+            评审者常在引用后加说明（`scope#ML-3（与 03 同题）`、`对照 §1.3, fact#F1`），
+            所以按 id 模式提取而不是整串比较；**能认出几个就用几个**——某一段认不出
+            （标题片段、说明文字）只丢弃那一段，不再让整条 verdict 作废。
+            一个条目都提不出来时返回 None：依据集不能被散文架空。
             """
             out: set[str] = set()
             for c in cites:
@@ -618,24 +620,36 @@ class Engine:
                 exact = c.strip()
                 if exact in entries or f"{unit_key}:{exact}" in pos_blobs:
                     cand.add(exact)
-                keep = {x for x in cand
+                out |= {x for x in cand
                         if x in entries or f"{unit_key}:{x}" in pos_blobs}
-                if not keep:
-                    return None
-                out |= keep
-            return out
+            return out or None
+
+        def locate(location: str) -> str | None:
+            """位置 id 的容错：去掉包裹的反引号/引号、压空白，再试一次。"""
+            cands = [location]
+            stripped = location.strip().strip("`'\"“”")
+            if stripped != location:
+                cands.append(stripped)
+            squeezed = re.sub(r"\s+", " ", stripped)
+            if squeezed not in cands:
+                cands.append(squeezed)
+            for c in cands:
+                if f"{unit_key}:{c}" in pos_blobs or c in entries:
+                    return c
+            return None
 
         def deps_for(location: str, cites: list[str]) -> tuple[dict | None, str | None]:
             deps: dict[str, str] = {}
-            lk = f"{unit_key}:{location}"
+            loc = locate(location)
+            if loc is None:
+                return None, "location"
+            lk = f"{unit_key}:{loc}"
             if strict and f"{unit_key}:__unit__" in pos_blobs:
                 deps[f"{unit_key}:__unit__"] = pos_blobs[f"{unit_key}:__unit__"]
             if lk in pos_blobs:
                 deps[lk] = pos_blobs[lk]
-            elif location in entries:
-                deps[location] = entries[location]
             else:
-                return None, "location"
+                deps[loc] = entries[loc]
             if cites:
                 cid_set = known_cites(cites)
                 if cid_set is None:
