@@ -171,8 +171,12 @@ class Engine:
             itext = _read(iu.path, self.root)
             ilines = itext.split("\n")
             for p in own_entries(itext, iu).values():
-                if p.id in v.entries:
-                    continue      # 正文单元自己的 §N.M 优先于同名的大纲节点
+                if p.id in v.entries and unit.kind in ("doc", "seam"):
+                    # 正文单元自己的 §N.M 优先；但上游条目要能被引用，所以用
+                    # `<unit>:§N.M` 的限定 id 同时登记（提示里只给这两种写法）。
+                    v.blobs[f"{ik}:{p.id}"] = p.blob(ilines)
+                    v._entries_owner[f"{ik}:{p.id}"] = iu.path
+                    continue
                 v.blobs[p.id] = p.blob(ilines)
                 v._entries_owner[p.id] = iu.path
             for p in split_positions(itext, iu.kind):
@@ -394,6 +398,12 @@ class Engine:
         lines += ["", "可引用的上游条目（verdict 行的「依据」与「对照」只能用这些 id）："]
         for k in cite_ids:
             lines.append(f"- {k}")
+        for ik in unit.inputs:
+            iu = self.unit_for(doc, ik)
+            iids = [x for x in v.blobs if x.startswith(f"{ik}:") and not x.endswith("__unit__")]
+            if iids:
+                lines.append(f"  上游 {ik} 的位置也可引用（写成 `{ik}:§N.M`）：")
+                lines += [f"  - {x}" for x in sorted(iids)[:20]]
         lines += ["", "你此前在本单元的未决 finding（对每一条写一行 RESOLVED 或 OPEN）："]
         lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
                   for f in pending_own] or ["- （无）"]
