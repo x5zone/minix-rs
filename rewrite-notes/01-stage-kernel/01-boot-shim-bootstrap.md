@@ -20,11 +20,11 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核 `.unpaged_bss` 里构建它的暂存副本（四条不变量见 §1.2），`local_cbi` 指向这份副本；它在 [kinfo_t](minix3/minix/include/minix/param.h) 中定义，装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `pre_init` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
+第一个对象是 `kinfo_t`。`pre_init` 在内核 `.unpaged_bss` 里构建它的暂存副本（四条不变量见 §1.2；`.unpaged_bss`/`.usermapped` 是链接段名，只用于区分 staging/final 副本，链接布局细节归 02 篇），`local_cbi` 指向这份副本；它在 [kinfo_t](minix3/minix/include/minix/param.h) 中定义，装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `pre_init` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
 
 第二个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`；`image[]` 在 [image](minix3/minix/kernel/table.c) 中定义、在 [glo.h](minix3/minix/kernel/glo.h) 中声明，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。`image[]` 是内核自带表，**不是 loader 载荷**。
 
-第三个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核 `.unpaged_bss` 里放一份暂存缓冲承载内核诊断消息；它的参数 `cbi`（即 `kinfo_t *cbi`，`pre_init`/`get_parameters` 用来接收暂存 `kinfo` 的形参）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
+第三个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核 `.unpaged_bss` 里放一份暂存缓冲承载内核诊断消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
 
 三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本在 `.unpaged_bss` 暂存里，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2 的 I1）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。
 
@@ -177,14 +177,14 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `mbi` | 构造侧由 `get_parameters` 写入；接收侧随 `kinfo` 整体复制 | I1 | loader 引导信息头丢失，后续模块/内存信息无法追溯 |
 | `memmap` / `mmap_size` | 构造侧由 `add_memmap`/`cut_memmap` 写入并维护；接收侧随 `kinfo` 整体复制 | I1 | 内存区间为空或错裁，后续分配器无可用页 |
 | `module_list` | 构造侧写入；接收侧随 `kinfo` 整体复制，`kmain` 后段消费 | I1 | 模块区间错位，启动模块取错或取空 |
-| `bootstrap_start` / `bootstrap_len` / `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导占用记账缺失，03 篇回收/边界判断失去依据 |
+| `bootstrap_start` / `bootstrap_len` / `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导占用记账缺失，08 篇回收/边界判断失去依据 |
 | `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，诊断缓冲定位失败 |
 | `kmessages` 消息缓冲区 | `pre_init` 暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
 | `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 loader 载荷**）；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
 | `param_buf` | `pre_init` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 生产侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。未列字段的消费/展开属于 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
+`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。未列字段的消费/展开按 scope 的四路分派：`bootstrap_*` 的 `kmain` 尾段回收归 08 篇、`image[]` 的 17 项内容与 boot 循环的 12 个动作归 06 篇、链接布局/ELF 摆放/进入高半归 02 篇、`cstart` 内部与 env 键归 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
 
 ### 2.3 章末掌握物
 
