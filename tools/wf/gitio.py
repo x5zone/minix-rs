@@ -81,12 +81,16 @@ def numstat(since: str, paths: list[str], root: Path) -> tuple[int, int]:
     return add, dele
 
 
-def commits_touching_since(iso_time: str, paths: list[str], root: Path) -> list[str]:
-    """自某个时间点（不含）之后触及 paths 的提交哈希。"""
+def commits_touching_since(iso_time: str, paths: list[str], root: Path,
+                           until: str | None = None) -> list[str]:
+    """自 since（不含）至 until（不含，可空）之间触及 paths 的提交哈希。"""
     if not paths or not iso_time:
         return []
-    out = _git("log", "--reverse", "--format=%H", f"--since={iso_time}", "HEAD", "--", *paths,
-               root=root)
+    args = ["log", "--reverse", "--format=%H", f"--since={iso_time}"]
+    if until:
+        args.append(f"--until={until}")
+    args += ["HEAD", "--", *paths]
+    out = _git(*args, root=root)
     return [c for c in out.split() if c]
 
 

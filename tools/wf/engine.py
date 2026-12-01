@@ -1560,6 +1560,54 @@ class Engine:
         return state
 
     # -- progress -----------------------------------------------------------
+    def _round_stats(self, doc: str, key: str) -> list[dict]:
+        """每一轮的「有效工作」：新 finding 数、触及本单元产物的产品提交、净行数。
+
+        「空转」不靠感觉：一轮既没有新 finding、也没有触及本单元产物的提交，
+        就是空转轮；连续三轮即标 stagnation，`progress` 与 `next` 都会显示。
+        """
+        evs = self.events()
+        unit = self.unit_for(doc, key)
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        out: list[dict] = []
+        for i, r in enumerate(rounds):
+            nxt = rounds[i + 1] if i + 1 < len(rounds) else None
+            fid_here = {e["finding_id"] for e in evs
+                        if e["kind"] == "finding" and e.get("doc") == doc
+                        and e.get("unit") == key and e.get("round_id") == r["round_id"]}
+            lo, hi = r["at"], (nxt["at"] if nxt else None)
+            commits = gitio.commits_touching_since(lo, [unit.path], self.root, until=hi)
+            out.append({"round": r["round_id"], "cause": r.get("cause"),
+                        "findings": len(fid_here), "commits": len(commits)})
+        return out
+
+    def audit(self, doc: str) -> dict:
+        """产品/元工作的体量与空转统计。只读。"""
+        units = {}
+        product_commits = 0
+        stagnation = []
+        for key in self.docs.get(doc, ()):
+            stats = self._round_stats(doc, key)
+            product_commits += sum(s["commits"] for s in stats)
+            run = 0
+            worst = 0
+            for s in stats:
+                if s["findings"] == 0 and s["commits"] == 0:
+                    run += 1
+                    worst = max(worst, run)
+                else:
+                    run = 0
+            if worst >= 3:
+                stagnation.append({"unit": key, "consecutive_empty_rounds": worst})
+            units[key] = {"rounds": len(stats), "empty_rounds":
+                          sum(1 for s in stats if s["findings"] == 0 and s["commits"] == 0),
+                          "max_consecutive_empty": worst}
+        paths = [u.path for u in (self.unit_for(doc, k) for k in self.docs[doc])]
+        vs = gitio.numstat("3295f3733", paths, self.root)
+        return {"doc": doc, "units": units, "stagnation": stagnation,
+                "product_commits": product_commits, "product_lines": vs}
+
     def progress(self, doc: str) -> dict:
         evs = self.events()
         rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc]

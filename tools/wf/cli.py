@@ -83,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("recover", help="回收本轮 nonce 下未登记的子会话报告")
     p.add_argument("--round", required=True)
 
+    p = sub.add_parser("audit", help="空转与产品体量统计（只读）")
+    p.add_argument("--doc", required=True)
+
     p = sub.add_parser("next", help="按依赖顺序给出下一个动作（无人值守编排）")
     p.add_argument("--doc", required=True)
     p.add_argument("--json", action="store_true")
@@ -173,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
                                      defer_until=args.defer_until,
                                      defer_consequence=args.defer_consequence)
             print(f"AUTHOR {args.act}: {json.dumps(a, ensure_ascii=False)}")
+            return 0
+        if args.cmd == "audit":
+            a = _engine(args).audit(args.doc)
+            print(json.dumps(a, ensure_ascii=False, indent=1))
             return 0
         if args.cmd == "next":
             nxt = _engine(args).next_action(args.doc)
