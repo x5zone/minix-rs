@@ -1767,3 +1767,15 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
   的轮计数；「加一行凑引文」这类微提交要靠 §19 判据，已改。
 - **D01 仍未全篇完成**：还剩 body-ch12 的 1 条 P1 与 9 个单元；本次运行在 08:30 前后
   被合同/工具问题拖住，未进入 D02–D10。
+
+### 20.5 复盘后追加的量化（audit 命令）
+
+`python3 -m tools.wf audit --doc 01-stage-kernel/01-boot-shim-bootstrap`：
+
+- 每单元轮次：scope 5（空 1）、fact 12（空 2）、outline-ch12 8（空 0）、body-ch12 6（空 4，**连续 4**）。
+- `stagnation`：`body-ch12` 连续 4 轮既无新 finding 也无产品提交——这正是「合同/工具卡住」
+  的空转指纹，audit 现在能自动指出来。
+- **微提交 5 个**（1–2 行，message 含「复核/新增行/引文」）：`7a70e0b97`、`568a8b800`、
+  `14cca2287`、`3ec86d88a`、`49281e439`。它们是 §19 判据逼出来的假工作的直接证据；
+  判据改成按位置后，这类提交不再能算 RESOLVED。
+- 产品净行数：+77/−108（19 个产品提交，scope 3 / fact 9 / outline 6 / body 1）。
