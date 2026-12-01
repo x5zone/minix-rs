@@ -952,6 +952,14 @@ class Engine:
                         "out": {r: plan.get("prompts", {}).get(r, {}).get("out", "")
                                 for r in missing},
                         "why": "本轮还有角色没有登记报告"}
+            need_clean = state.get("clean_rounds_required", 2)
+            have_clean = state.get("clean_rounds", 0)
+            if (not state["open_blocking"] and not missing
+                    and not any(state["uncovered"].values()) and state["gates_ok"]
+                    and have_clean < need_clean):
+                return {"doc": doc, "unit": key, "action": "plan", "cause": "确认",
+                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现，"
+                               f"当前 {have_clean} 轮"}
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
