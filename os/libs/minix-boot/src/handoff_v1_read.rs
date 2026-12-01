@@ -620,10 +620,10 @@ mod tests {
             HandoffV1ReadError::BadMagic
         );
         let mut arena = build_arena();
-        // The previous version (v8) has a different arena layout — it still
-        // carries the deleted semantic partition. An exact match is required,
-        // so an older sender is rejected rather than read with the new
-        // offsets (negative control).
+        // An arena carrying any other version has a different layout (the
+        // semantic partition is not part of the current one). An exact match is
+        // required, so a mismatched sender is rejected rather than read with
+        // the new offsets (negative control).
         put_u32(&mut arena, 4, BOOT_HANDOFF_V1_VERSION - 1);
         assert_eq!(
             decode_envelope(&arena).unwrap_err(),

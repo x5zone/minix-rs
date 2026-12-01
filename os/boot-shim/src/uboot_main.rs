@@ -25,11 +25,10 @@
 //!
 //! The `MNXBOOT1` `BootFileTable` is **not** staged by U-Boot: the shim
 //! builds its own table in .bss (`build_shim_table`) from the same layout
-//! constants. A pre-built table fatloaded by U-Boot read garbage in its
-//! `phys_addr` field on the first QEMU run (the `len` field was correct —
-//! a staging-vs-table coherency issue), so the script only stages the
-//! files and the shim fills the table itself; the DTB address goes through
-//! argv for the same reason (no table entry to mis-read).
+//! constants. A pre-built table fatloaded by U-Boot can read garbage in its
+//! `phys_addr` field (a staging-vs-table coherency issue), so the script only
+//! stages the files and the shim fills the table itself; the DTB address goes
+//! through argv for the same reason (no table entry to mis-read).
 //!
 //! # Physical execution
 //!

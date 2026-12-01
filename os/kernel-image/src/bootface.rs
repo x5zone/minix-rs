@@ -104,10 +104,9 @@ const KERN_PHYS_BASE: u64 = 0x8020_0000;
 const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 
 /// Image span (= tail LMA delta after the 2MiB rounding of the last segment;
-/// currently 4 MiB). Hard-coding the 2MiB copy once let an `IMAGE_HEAP` growth
-/// push the real span to 4MiB — the high half then mapped only half the image
-/// and `kern_stack_top` landed mid-.bss (silent corruption). This literal is
-/// the single source of truth; `check-layout.sh` L9 reconciles the measured ELF
+/// currently 4 MiB). The 2MiB copy is not hard-coded: an `IMAGE_HEAP` growth
+/// changes the real span, and the high half must map the whole image or
+/// `kern_stack_top` lands mid-.bss. This literal is the single source of truth; `check-layout.sh` L9 reconciles the measured ELF
 /// span against it (heap width change → span change → L9 goes red on the spot);
 /// no separate symbol section in `.ld` (tried before: one extra PT_LOAD pushed
 /// the span off a 2MiB multiple, breaking L5/L7 instead).

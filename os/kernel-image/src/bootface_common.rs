@@ -1,11 +1,10 @@
 //! Helpers shared by the two self-boot faces (`bootface.rs` / `bootface_a64.rs`).
 //!
-//! the functions below and the module-name pool
-//! are architecture-neutral and were byte-identical in both faces. The shared
-//! flow itself lives in [`run_self_boot`]; anything whose value is genuinely
-//! per-arch (DRAM base, kernel bases, DTB placement, bump pool bounds) arrives
-//! as [`SelfBootParams`], and the `say`/`say_hex` pair stays in each shell
-//! because its console implementation differs by arch.
+//! The functions below and the module-name pool are architecture-neutral and
+//! identical in both faces. The shared flow lives in [`run_self_boot`]; anything
+//! whose value is genuinely per-arch (DRAM base, kernel bases, DTB placement,
+//! bump pool bounds) arrives as [`SelfBootParams`], and the `say`/`say_hex`
+//! pair stays in each shell because its console implementation differs by arch.
 
 use minix_boot::{
     BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,

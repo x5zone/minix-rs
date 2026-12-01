@@ -74,11 +74,11 @@ const MODULE_REGION_SIZE: u64 = 0x0200_0000; // 32 MB
 /// value `kernel-image/src/bootface.rs` pins as `KERN_PHYS_BASE`). Passed to
 /// `DtbMemoryMap::new` as `firmware_reserve_end`: everything below it is the
 /// S-mode firmware's territory (OpenSBI) and must stay out of the memmap —
-/// the same functional trim bootface applies on the direct leg. Missed here,
-/// `[DRAM_BASE, KERN_PHYS_BASE)` leaked into VM's free list and VM picked it
-/// as the PMM metadata donor (first region under the DM-window bound); the
-/// metadata store into DM(0x80000000) then page-faulted, because the kernel's
-/// DM plan correctly refuses to map the firmware range.
+/// the same functional trim bootface applies on the direct leg. If
+/// `[DRAM_BASE, KERN_PHYS_BASE)` leaks into VM's free list, VM may pick it as
+/// the PMM metadata donor (first region under the DM-window bound) and then
+/// page-fault on the metadata store, because the kernel's DM plan correctly
+/// refuses to map the firmware range.
 const KERN_PHYS_BASE: u64 = 0x8020_0000;
 
 /// Upper bound of the kernel image's physical LMA span.

@@ -816,6 +816,18 @@ class Engine:
                                        finding_id=fid, deps=deps, round_id=ev["round_id"],
                                        quote="", cites=f.basis))
         has_inputs = bool(self.unit_for(ev["doc"], ev["unit"]).inputs)
+
+        def downgrade_p3(v):
+            """P3 是记录级：引文/依据集不成立时降为 OPEN，不拖累整份报告。
+
+            P0/P1/P2 仍按严格规则整份 VOID；只有 P3 的 RESOLVED 误用被降级。
+            """
+            if self._finding_level(ev["doc"], v.finding_id) == "P3":
+                return report.VerdictLine(location=v.location, verdict="OPEN",
+                                          cites=list(v.cites),
+                                          finding_id=v.finding_id)
+            return None
+
         for v in rep.verdicts:
             cites_n = [c for c in v.cites]
             if v.verdict == "OK" and not cites_n and has_inputs:
@@ -863,28 +875,39 @@ class Engine:
                         f"{last_open['location']} 不一致")
                     continue
                 if v.verdict == "RESOLVED" and last_open["deps"] == deps:
-                    invalid.append(
-                        f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
-                    continue
+                    nv = downgrade_p3(v)
+                    if nv is None:
+                        invalid.append(
+                            f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
+                        continue
+                    v = nv
                 if v.verdict == "RESOLVED":
                     quote = re.sub(r"\s+", "", v.quote)
                     if len(quote) < 8:
-                        invalid.append(f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
-                        continue
-                    unit_obj = self.unit_for(ev["doc"], ev["unit"])
-                    if getattr(unit_obj, "strict_quote", False):
-                        ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
-                                                      last_open, v.quote)
-                        reason = ("引文不在修复提交的新增行里"
-                                  "（引用修复后的原文，且必须是提交里新增的那几行）")
-                    else:
-                        ok_quote = self._quote_in_position(ev, plan, v.finding_id, v.location,
-                                                           last_open, v.quote)
-                        reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
-                                  "或引文在该位置不唯一")
-                    if not ok_quote:
-                        invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
-                        continue
+                        nv = downgrade_p3(v)
+                        if nv is None:
+                            invalid.append(
+                                f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
+                            continue
+                        v = nv
+                    if v.verdict == "RESOLVED":
+                        unit_obj = self.unit_for(ev["doc"], ev["unit"])
+                        if getattr(unit_obj, "strict_quote", False):
+                            ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
+                                                          last_open, v.quote)
+                            reason = ("引文不在修复提交的新增行里"
+                                      "（引用修复后的原文，且必须是提交里新增的那几行）")
+                        else:
+                            ok_quote = self._quote_in_position(
+                                ev, plan, v.finding_id, v.location, last_open, v.quote)
+                            reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
+                                      "或引文在该位置不唯一")
+                        if not ok_quote:
+                            nv = downgrade_p3(v)
+                            if nv is None:
+                                invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
+                                continue
+                            v = nv
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
                              "quote": v.quote[:80]})
@@ -991,6 +1014,14 @@ class Engine:
                     and e.get("finding_id") == fid and e.get("verdict") == "OPEN"):
                 last = e
         return last
+
+    def _finding_level(self, doc: str, fid: str) -> str | None:
+        level = None
+        for e in self.events():
+            if (e["kind"] == "finding" and e.get("doc") == doc
+                    and e.get("finding_id") == fid):
+                level = e.get("level")
+        return level
 
     def _finding_by(self, doc: str, fid: str) -> str | None:
         by = None
