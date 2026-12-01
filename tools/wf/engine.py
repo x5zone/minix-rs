@@ -1626,24 +1626,23 @@ class Engine:
         return state
 
     def _clean_rounds(self, doc: str, key: str) -> int:
-        """从最后一轮往前数，连续「确认轮且只出现 P3/无发现」的轮数。
+        """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。
 
-        作者 2026-12-01 裁决：P0/P1/P2 当轮必须修完；连续两轮只出现 P3 才算收敛。
-        只把 `确认` 轮计入，避免修复轮/重派轮被误当成「洁净」。
+        作者 2026-12-01 裁决：P0/P1/P2 必须当轮修完；连续两轮只出现 P3（或无发现）才算收敛。
+        「轮」是任何真实派发过的轮次（首次/重派/依据集变化/清扫/确认都算），
+        只要该轮没有产生阻断级 finding 就是洁净轮；没有派发的轮不计。
         """
         evs = self.events()
         rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
                   and e.get("unit") == key]
         n = 0
         for r in reversed(rounds):
-            if r.get("cause") != "确认":
+            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
+                       and not e.get("void") for e in evs):
                 break
             new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
                    and e.get("round_id") == r["round_id"]]
             if any(e.get("level") in BLOCKING for e in new):
-                break
-            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
-                       and not e.get("void") for e in evs):
                 break
             n += 1
         return n
