@@ -2,139 +2,141 @@
 
 ## 本质 / 大纲原则
 
-C 侧靠调用顺序维持的交接约定，在 Rust 侧变成类型约束：字段私有的 `KernelInfo` 只能由唯一构造函数产生。机制差异留在架构层，通用层只看见 OS 语义。
+01 的职责不是“传地址”，而是把引导侧一次性、来源可追、随时会失效的输入，收敛成接收侧可校验、可追责、与发送方生命周期解耦的静态快照：跨镜像腿先收敛成固定宽度的 `BootHandoffV1` wire，直核腿先收敛成借用视图 `BootReport<'_>`，接收侧再统一落进内核 `.bss` 的 `KernelInfo`。类型边界是：`BootStorage` 才是字段私有、每族 `fill_*` 只接受一次调用的所有者类型；`KernelInfo` 是字段全 `pub`、由接收侧直接构造的公开快照，不存在“唯一构造函数”。
+
+编号契约：本大纲的 I1–I4 是设计侧 wire 不变量（I1 值可跨镜像、I2 来源可追溯、I3 所有权明确、I4 校验先于消费）；正文 §1.2 的 I1–I4 是接收侧交接不变量（复制先于使用、形状一致、下游顺序、缺省有来源）。两组同号不同义，引用必须带文档限定，不把本大纲的 I2/I3/I4 直接写进正文 Ch1&&Ch2。
 
 ## 构件声明
 
-- 章首第一句：前面已经知道“必须复制、必须带来源”，这一章回答用什么结构让这些要求无法被绕过。
-- 小结声明：需要 —— 设计取舍与否决理由是第 4 章实现的输入，后续不重述。
-- 术语候选：发送视图：借用而非拥有的交接数据视图；wire：跨镜像传递的字节表示；门链：按序执行的校验组合
-- 失败对照位置：Ch3.8
+| Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
+|----|----------------------|------|----------------------|---------|
+| Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— 四个设计决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | Ch3.8（四类反例） |
+| Ch4 | 实现章把 Ch3 的四个类型落到五条生产路径、六个落地区与两条接收路径上。 | 需要 —— 五条路径的发送侧、六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`store_kernel_info` 的六个 `.bss` 目标；arena：跨镜像腿一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
 
 ## Ch3 大纲（设计决策）
 
 ### 3.1 协议换代
 
-- 讲什么：固件接口替换 Multiboot，架构层与通用层分工。
-- 学会什么：说明为什么机制差异不能进入通用层。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`
-- 教学要点：先讲分工，再看字段。
+- 讲什么：01 的语义边界：从固件/引导器手里接过一次性的字节与标量，收敛成跨镜像腿的 `BootHandoffV1` wire 或直核腿的 `BootReport<'_>`，交给 02 做镜像解释、映射与进入。项目启动链从 Multiboot 换到 UEFI/U-Boot/直核三面，但 `minix3` C 侧仍是 Multiboot——这里只说项目侧换代，不改写 C 事实。架构层（UEFI 服务、U-Boot 文件表、OpenSBI）与通用层（`minix-boot` 的 `BootStorage`、wire 编解码、校验）的分工是本节的落点。
+- 学会什么：能说明“为什么固件机制不能进入通用层”，并能指出 01 的语义边界止于 wire/`BootReport`，02 才开始解释与映射；能说出 C 侧 Multiboot 与本篇协议换代的边界。
+- 代码锚点：`os/libs/minix-boot/src/handoff_v1.rs:struct BootHandoffV1`（wire 形状）、`os/libs/minix-boot/src/boot_storage.rs:struct BootReport`（发送视图）。
+- 教学要点：先给“接过来的是什么、交给谁”两问，再讲分工；用一句“C 侧仍是 Multiboot”钉住边界，不把项目换代写成 C 侧事实。
 
 ### 3.2 按值交接与字段台账
 
-- 讲什么：私有字段、唯一构造入口、C 字段逐项去向。
-- 学会什么：用字段台账判断一个新字段该不该进交接结构。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：用表格代替逐字段叙述。
+- 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（wire 标量/分区、接收侧重建、或不进交接）。
+- 学会什么：拿到一个新字段，能用台账判断它该进 wire、进 `BootStorage`、还是只留在接收侧；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口。
+- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:struct KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:struct BootStorage`。
+- 教学要点：先给台帐三列（字段/载体/理由），再用反例“把 `KernelInfo` 当唯一构造入口”开场纠正；不把 P-5 的私有字段说成 `KernelInfo` 的属性。
 
 ### 3.3 两张内存表与来源记录
 
-- 讲什么：可用表与保留表的语义差别，来源字段如何承载 I2。
-- 学会什么：解释“未预过滤”为什么是正确语义。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：先讲语义差别，再看表结构。
+- 讲什么：`KernelInfo.memmap`（可用 RAM 投影，未预过滤）与 `reserved_regions`（保留区间）的语义差别；每个投影字节由 `SourceRecord` 解释（输入对象、种类、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账；混合来源腿按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符。
+- 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能指出设计侧 I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义。
+- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:struct SourceRecord`、`os/libs/minix-boot/src/kernel_info.rs:fn audit_source_coverage`。
+- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”。
 
 ### 3.4 bootstrap 区间与分配器换手
 
-- 讲什么：启动期 arena 的唯一交棒点，机制字段为何不进 wire。
-- 学会什么：说明 I3 如何成为所有权问题。
-- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`
-- 教学要点：把换手画成时间线。
+- 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire，这一区分是 I3 所有权判据的落点。
+- 学会什么：说明 I3 如何成为所有权问题（谁拥有 bump 区间、为什么续游标不重发页），并能区分“机制对象”与“机制标量”。
+- 代码锚点：`os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc`。
+- 教学要点：把换手画成时间线；把旧表述“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 I3 的主体是 `BootStorage`/bump 区间的所有权。
 
 ### 3.5 取件抽象与依赖方向
 
-- 讲什么：两种文件来源背后的同一“给一段字节”语义。
-- 学会什么：判断依赖方向是否单向。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`
-- 教学要点：先讲语义，再讲 trait。
+- 讲什么：`FileLoader` trait 与 `UefiFileLoader`/`UbootFileLoader` 两种实现背后的同一“给一段字节”语义；`FileBytes` 的所有权策略（借用还是复制）由谁决定；依赖方向：通用 loader 只依赖 trait，不依赖 UEFI/U-Boot 类型。
+- 学会什么：判断新增一种文件来源应改 `FileLoader` 实现还是通用 loader，并能说明依赖为什么必须单向。
+- 代码锚点：`os/boot-shim/src/loader.rs:trait FileLoader`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`。
+- 教学要点：先讲“给一段字节”的语义，再给两种实现的差异表；不把 `BootReport` 当作取件抽象的锚点。
 
 ### 3.6 五条生产路径与发送侧
 
-- 讲什么：五类来源如何汇成一份发送视图。
-- 学会什么：解释借用为何不跨构造。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`
-- 教学要点：用生命周期图说明边界。
+- 三架构: §3.6 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
+- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核两壳共享 `run_self_boot`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
+- 学会什么：能说出五条路径的名字与 3+2 分组，并解释“为什么直核辅助面不等于生产链”；能指出“实现各异、语义同一”的两侧落点。
+- 代码锚点：`os/boot-shim/src/loader.rs:trait FileLoader`（文件腿）、`os/kernel-image/src/bootface_common.rs:fn run_self_boot`（直核腿）。
+- 教学要点：一张五行表（路径/CPU 架构/引导面/发送侧落点/分组）；先列名再讲收敛，避免“五类来源”不列名的空话。
 
 ### 3.7 所有权与校验门链
 
-- 讲什么：版本、长度、布局、来源四道检查的顺序与互斥。
-- 学会什么：说明 I4 为何不能由 I1-I3 代替。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：按失败形态逐道讲。
+- 讲什么：四道校验按序分层（版本/长度/布局/来源），不是互斥：`validate_before_tables`（直核面建表前）、`validate_requiring_sources`（跨镜像解码时与 `kmain` 复核）、`check_boot_postconditions`（建表后消费前）；`BootStorage` 的所有权保证（每族一次 `fill_*`、`report()` 只读已提交前缀）；I4 为什么不能由 I1–I3 代替。
+- 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别。
+- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:fn validate_before_tables`、`os/libs/minix-boot/src/boot_storage.rs:fn fill_map_tables`。
+- 教学要点：按失败形态逐道讲；给“绕开一道门”的边界例，说明门链不是可交换的集合。
 
 ### 3.8 失败对照
 
-- 讲什么：三类有学习价值的失败反例——发送侧只传指针（违反 I1）、接收侧不看 authority（违反 I2）、先消费再校验（违反 I4）；与正文 §3.8 实际交付同名同序。
-- 学会什么：把每类反例对位到被违反的不变量与正确做法。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：只讲有学习价值的反例；另附一句被否决的“boot-shim 与内核并成一个 UEFI 二进制”。
+- 讲什么：四类有学习价值的失败反例：发送侧只传指针（违反 I1）、来源缺失或 authority 错配（违反 I2）、半提交/二次 fill/借用逃逸（违反 I3）、先消费再校验（违反 I4）；每条给“违反哪条不变量 + 正确做法 + 代码落点”。与正文 §3.8 实际交付同名同序。
+- 学会什么：把每类反例对位到被违反的不变量与门链，并能指出 I3 的失败形态（第二次 `fill_*` panic、slice 活过 backing）。
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fn fill_source_records`（I3 二次提交 panic）、`os/libs/minix-boot/src/kernel_info.rs:fn validate_requiring_sources`（I2/I4 门）。
+- 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念。
 
 ## Ch4 大纲（实现）
 
 ### 4.1 入口与调用链
 
-- 讲什么：UEFI/DTB 路径到 `KernelInfo` 的调用顺序。
-- 学会什么：指出与 C 侧入口的对应与差异。
-- 代码锚点：`os/kernel/src/lib.rs:kmain`
-- 教学要点：先给链，再讲细节。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧 `arch_boot_finish`/`arch_boot_resume_v1` → `store_boot_report`/`kmain`。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
+- 学会什么：能从入口名判断它属于哪条腿，并指出共同下游与 01/02 的责任分界。
+- 代码锚点：`os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image`、`os/kernel/src/lib.rs:fn arch_boot_finish`。
+- 教学要点：先给链，再按腿分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
 
 ### 4.2 UEFI 路径九个动作
 
-- 讲什么：每个动作的产出、归属与失手现象。
-- 学会什么：按产出归属定位责任层。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`
-- 教学要点：用四列表替代流水账。
+- 讲什么：九个动作逐一列出：取内存图 → 分类/预留 → 加载 kernel ELF → 加载 boot modules → 分配 arena → 序列化 wire → 发送侧边界/覆盖审计 → `ExitBootServices` → 跳入镜像。每个动作给产出、归属（01 发送侧/02 接收侧）与失手现象。
+- 学会什么：按产出归属定位责任层，并能指出第几步之后 01 不再负责。
+- 代码锚点：`os/boot-shim/src/ebs_pair.rs:fn pair_and_classify`（分类）、`os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image`（链）。
+- 教学要点：四列表（动作/产出/归属/失手），不写“九个动作”而不列名；序列化与审计的顺序按代码。
 
 ### 4.3 取件函数与两种来源
 
-- 讲什么：机制差异收在 trait 后面。
-- 学会什么：判断新来源该改哪一层。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`
-- 教学要点：先展示共用部分。
+- 讲什么：`FileLoader` 的两种实现如何取 kernel ELF 与模块；`FileBytes` 的借用/复制差异；新增来源要改哪一层；`load_kernel_with_loader` 如何把“取件”与“装载段”解耦。
+- 学会什么：判断新来源该改实现还是通用 loader，能指出 `UefiFileLoader` 与 `UbootFileLoader` 的差异点。
+- 代码锚点：`os/boot-shim/src/loader.rs:fn load_kernel_with_loader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
+- 教学要点：先展示共用部分，再对照两种实现；不把 `BootReport` 当锚点。
 
 ### 4.4 发送视图与接收构造
 
-- 讲什么：`BootReport<'_>` 到 `KernelInfo` 的真实字段对照。
-- 学会什么：解释 `'static` 切片背后的 wire + arena 机制。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：纠正“一次结构拷贝”的误解。
+- 讲什么：`BootReport<'_>` 到 `KernelInfo` 的两条构造路径：跨镜像腿经 wire 解码（`handoff_v1_read`）重建切片；直核腿把栈上 `BootStorage` 的 `BootReport` 交给 `store_boot_report` 深拷贝进 `.bss`；`'static` 切片背后的两类 backing。两条路径共用同一接收类型，但备份方式不同。
+- 学会什么：解释“一次结构拷贝”为什么不够，能区分 wire 解码与 `.bss` landing 两条路径，并说明直核腿没有 wire。
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:struct BootReport`、`os/kernel/src/lib.rs:fn store_boot_report`。
+- 教学要点：先给两条路径图，再讲共同落点；把“wire + arena”限定为跨镜像腿，直核腿用 `.bss` landing。
 
 ### 4.5 六个落地区
 
-- 讲什么：结果落到哪六处，新增字段如何对账。
-- 学会什么：用落地区清单审查字段。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：表格化。
+- 讲什么：六个 `.bss` landing store：`RESERVED_REGION_STORE`、`MEMMAP_REGION_STORE`、`BOOT_MODULE_STORE`（伴生 `BOOT_MODULE_NAME_STORE`）、`PLATFORM_SOURCE_STORE`、`PARAM_BUF_STORE`、`SOURCE_RECORD_STORE`；每个 store 的容量、写入者、消费字段与“为什么必须落地”。
+- 学会什么：用落地区清单审查新增字段，能指出某字段该落哪个 store、容量不够时为什么会 fail-closed。
+- 代码锚点：`os/kernel/src/globals.rs:MEMMAP_REGION_STORE`、`os/kernel/src/lib.rs:fn land_and_store`。
+- 教学要点：表格化（store/容量/写入者/消费字段）；把 `BOOT_MODULE_NAME_STORE` 作为 module store 的伴生池说明。
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：交棒点唯一的代码形态。
-- 学会什么：识别双重所有权。
-- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`
-- 教学要点：对照 Ch3 的时间线。
+- 讲什么：交棒点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页。
+- 学会什么：识别双重所有权，能指出“重发页”与“续游标”的区别，并说明 arena 一次性语义。
+- 代码锚点：`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
+- 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
 
 ### 4.7 与 C 函数落点对照
 
-- 讲什么：两侧回答同一组问题的不同实现。
-- 学会什么：避免把机制差异当语义差异。
-- 代码锚点：`minix3/minix/kernel/main.c:cstart`
-- 教学要点：先语义后机制。
+- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`/`kmain`。语义对照：复制先于使用、来源、所有权、校验顺序。
+- 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点。
+- 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`os/kernel/src/lib.rs:fn arch_boot_finish`（Rust 直核接收）。
+- 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
 
 ### 4.8 Direct Map 概念入口
 
-- 讲什么：交接后物理区间如何成为可访问地址。
-- 学会什么：知道本篇止于何处。
-- 代码锚点：`os/kernel/src/lib.rs:kmain`
-- 教学要点：不展开映射机制。
+- 讲什么：交接后“可访问地址”的边界概念：01 只保证 `root_page` 与 arena 在交接时可被接收侧使用；Direct Map 的建立、映射粒度与页表内容归 02。本节只给概念入口与锚点，不写映射机制。
+- 学会什么：知道本篇止于何处，能指出 DM 建立代码不属于 01。
+- 代码锚点：`os/kernel/src/lib.rs:fn arch_boot_finish`（交接边界）、`os/kernel/src/dm_coverage.rs:fn establish_boot_dm`（仅指出归 02，不展开）。
+- 教学要点：点到为止；明确“概念入口≠实现讲解”。
 
-### 4.9 反例与边界
+### 4.9 边界与归属
 
-- 讲什么：顺序打乱、借用逃逸、双重交棒的后果。
-- 学会什么：把 Ch3 失败形态落到代码。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
-- 教学要点：只给具体反例。
+- 讲什么：本章的边界清单：哪些失败形态属于 Ch3.8（不在 Ch4 重复）、哪些机制属于 02（页表、映射、ELF 布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
+- 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
+- 代码锚点：`os/kernel/src/lib.rs:fn store_boot_report`（01 的落盘终点）。
+- 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8。
 
 ## 审查
 
-大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3；
-`INPUT-SHA256` 等于大纲 sha。冻结后正文据以撰写。
+大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3；`INPUT-SHA256` 等于大纲 sha。冻结后正文据以撰写。自检：每个核心概念有可检查问法；每节锚点唯一且支持“学会什么”（锚点唯一率 ≥0.6）；`三架构:` 行在 §3.6；构件声明逐章表格化；失败对照只在 Ch3.8。
