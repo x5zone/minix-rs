@@ -1743,18 +1743,22 @@ class Engine:
                     run = 0
             if worst >= 3:
                 stagnation.append({"unit": key, "consecutive_empty_rounds": worst})
-            # 「派发后无有效报告」单独计数：轮询/供应商 stall 的指纹。最后一轮可能在飞，
+            # 「派发后无有效报告」与「全 void」分开计数：前者是供应商/轮询 stall 的指纹，
+            # 后者是合同/工具问题（代理确实工作了，报告没通过）。最后一轮可能在飞，
             # 没有 dispatch 事件时不计；它一旦被下一轮取代就会进入历史计数。
             rounds = [e for e in evs_all if e["kind"] == "round"
                       and e.get("doc") == doc and e.get("unit") == key]
             no_report = 0
+            void_only = 0
             nr_run = 0
             nr_worst = 0
             for i, r in enumerate(rounds):
-                ok = any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
-                         and not e.get("void") for e in evs_all)
-                if ok:
+                ds = [e for e in evs_all if e["kind"] == "dispatch"
+                      and e.get("round_id") == r["round_id"]]
+                if ds:
                     nr_run = 0
+                    if not any(not e.get("void") for e in ds):
+                        void_only += 1
                     continue
                 if i == len(rounds) - 1:
                     continue
@@ -1767,7 +1771,8 @@ class Engine:
             units[key] = {"rounds": len(stats), "empty_rounds":
                           sum(1 for s in stats if s["findings"] == 0 and s["commits"] == 0),
                           "max_consecutive_empty": worst,
-                          "no_report_rounds": no_report}
+                          "no_report_rounds": no_report,
+                          "void_only_rounds": void_only}
         paths = [u.path for u in (self.unit_for(doc, k) for k in self.docs[doc])]
         vs = gitio.numstat("3295f3733", paths, self.root)
         # 微提交：一次产品提交只改 1–2 行、且 message 带「复核/新增行/补…引文」。
