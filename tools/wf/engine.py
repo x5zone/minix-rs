@@ -322,7 +322,8 @@ class Engine:
             pending_own = [
                 {"id": f["id"], "level": f["level"], "location": f["location"],
                  "claim": f["claim"], "fix": f["fix"]}
-                for f in state["open_findings"] if f["by"] == role.name]
+                for f in state["open_findings"]
+                if f["by"] == role.name and f["state"] == "open"]
             read_paths = self._read_paths(doc, unit, role, v, rdir)
             read_paths_by_role[role.name] = read_paths
             text = self._prompt(doc, unit, v, role, need[role.name], rid, cause,

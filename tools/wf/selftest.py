@@ -363,8 +363,11 @@ def main() -> int:
         out = _script(hy, root, eng, r["round_id"], "r2", text, "s-fact-2")
         res = eng.result(r["round_id"], "r2", out, "s-fact-2")
         c.ok("RESOLVED 登记成功", not res["void"], str(res["reasons"]))
-        # 引文不在新增行里 → 不作数
+        # 已 resolved 的 finding 不应再出现在下一轮提示的「未决 finding」里
         r_bad = eng.plan(DOC, "fact", "清扫")
+        c.ok("已 resolved 的 finding 不进入下一轮提示",
+             fid_f2 not in (root / r_bad["plan"]["prompts"]["r2"]["path"]).read_text(
+                 encoding="utf-8"))
         bad_text = _report_text(r_bad["event"]["nonce"],
                                 [f"- fact#F2 RESOLVED — {fid_f2} — \"旧的那句话，没有被新增\" — 依据: scope#ML-2"],
                                 [])
