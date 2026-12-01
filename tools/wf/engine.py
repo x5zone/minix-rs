@@ -1393,24 +1393,32 @@ class Engine:
                       if e["kind"] == "dispatch" and e.get("doc") == doc
                       and e.get("unit") == key and not e.get("void")}
         missing_roles = [r.name for r in unit.roles if r.name not in dispatched]
+        fid_level = {f["id"]: f["level"] for f in all_findings_pre}
         coverage: dict[str, dict[str, bool]] = {}
         for role in unit.roles:
             cov: dict[str, bool] = {}
             for p in v.required():
-                latest = None
+                latest_ok = None
+                blocking_open = False
                 for e in evs:
-                    if (e["kind"] == "verdict" and e.get("doc") == doc
+                    if not (e["kind"] == "verdict" and e.get("doc") == doc
                             and e.get("unit") == key and e.get("role") == role.name
                             and e.get("location") == p.id
                             and not e.get("void")
                             and self._deps_current(e.get("deps") or {}, bm)):
-                        latest = e
-                if latest is None:
-                    cov[p.id] = False
-                elif latest["verdict"] in ("OK", "RESOLVED"):
-                    cov[p.id] = True
-                else:      # OPEN 一律不算覆盖：P2/P3 是 backlog，不能替代位置上的 OK/RESOLVED
-                    cov[p.id] = False
+                        continue
+                    if e["verdict"] in ("OK", "RESOLVED"):
+                        latest_ok = e
+                        blocking_open = False
+                    elif e["verdict"] == "OPEN":
+                        fid = e.get("finding_id")
+                        if fid and fid_level.get(fid) not in BLOCKING:
+                            # P2/P3 backlog OPEN 不剥夺位置覆盖
+                            pass
+                        else:
+                            blocking_open = True
+                            latest_ok = None
+                cov[p.id] = bool(latest_ok) and not blocking_open
             coverage[role.name] = cov
         all_findings = self._all_findings(doc, bm)
         own = {p.id for p in v.positions} | set(v.entries)
