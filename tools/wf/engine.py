@@ -465,6 +465,8 @@ class Engine:
             "另开「此前 finding 处置」之类的小节会被整份拒收。",
             "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
+            "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；"
+            "「见 Findings 的 [P2…]」之类不算依据，会导致整份报告作废。",
             "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
             "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
             "- 收敛要求连续两轮「只出现 P3 或无发现」；确认轮请对每个位置给 OK 并只报 P3。",
@@ -1963,6 +1965,14 @@ def resolve_cites(cites: list[str], entries, unit_key: str,
             pref = [k for k in entries if k.startswith(x + " — ")]
             if len(pref) == 1:
                 out.add(pref[0])
+                continue
+            # 引用也可能是已知 id 加括号/逗号说明（`§Ch2. 四条不变量（I1–I4）`）：
+            # 已知 id 是引用的前缀，且下一字符不是 id 字符时收下该条目。
+            hit2 = next((k for k in entries
+                         if x.startswith(k)
+                         and (len(x) == len(k) or x[len(k)] in "（(，,、;； ")), None)
+            if hit2:
+                out.add(hit2)
     return out or None
 
 

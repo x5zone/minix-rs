@@ -1061,6 +1061,11 @@ def main() -> int:
         c.ok("短标题 cite 归一为完整标题", got == {title}, str(got))
         got2 = E.resolve_cites(["§Ch1. 核心抽象", "§01-design.v4"], ents, "code", {})
         c.ok("短标题与普通标题混排都归一", got2 == {"§Ch1. 核心抽象", title}, str(got2))
+        got3 = E.resolve_cites(["§Ch2. 四条不变量（I1–I4）"], {"§Ch2. 四条不变量": "x"},
+                               "code", {})
+        c.ok("已知 id 带括号说明可归一", got3 == {"§Ch2. 四条不变量"}, str(got3))
+        got4 = E.resolve_cites(["§3.10"], {"§3.1": "x"}, "code", {})
+        c.ok("前缀不误匹配 §3.10→§3.1", got4 is None, str(got4))
         # 散文里一个 id 都抽不出：解析仍成功，但 cites 为空 → 引擎按「未写依据」判该行不作数
         rep3 = report.parse(_report_text(n, ["- §1.1 OK — 我觉得没问题"], []), n)
         c.ok("纯散文引用不丢整份报告、但 cites 为空", not rep3.verdicts[0].cites, str(rep3.verdicts))
