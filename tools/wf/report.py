@@ -28,6 +28,10 @@ LEVELS = ("P0", "P1", "P2", "P3")
 BLOCKING = ("P0", "P1")
 _PLACEHOLDER = re.compile(
     r"<(?:级别|位置|主张|最小修法|上游条目|修复后原文片段|OK\|OPEN|RESOLVED|RETRACTED)>")
+# brief 要求的角色探针/自评行：写成列表项时进 notes，不当作 malformed finding。
+_PROBE_LABEL = re.compile(
+    r"^(?:未读懂处|会困惑|可删句|跳读点|缺数字|未落地前置|结构冗余|前置缺口|"
+    r"盲重建分歧|变异|反例|最强事实风险|最强结构风险|读者问句)\s*[:：]")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -172,6 +176,11 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
     items, prose = _lines(_section(body, "Findings"))
     rep.notes.extend(prose)
     for item in items:
+        if _PROBE_LABEL.match(item.strip()):
+            # brief 要求的角色探针/自评行（`未读懂处:`、`可删句:`…）常被写成列表项：
+            # 进 notes，不产生 finding、不作废整份报告。其余无级别列表项仍按 malformed finding 拒收。
+            rep.notes.append(item)
+            continue
         try:
             rep.findings.append(_parse_finding(item))
         except ReportFormatError as exc:

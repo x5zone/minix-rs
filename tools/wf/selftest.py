@@ -635,6 +635,12 @@ def main() -> int:
         # 这类列表项才是 unparsed。两者都不计入通过：note 不产生 finding/verdict。
         c.ok("散文行进 notes、不产生 finding", not res["findings"] and not res["void"],
              str(res["unparsed"]))
+        rep_probe, errs_probe = report.parse_partial(
+            f"DISPATCH-ID: {nonce}\n\n## Findings\n- 未读懂处: §1.1 卡点\n\n"
+            "## Verdicts\n- §1.1 OK — §1.2\n", nonce)
+        c.ok("无级别的列表探针进 notes、不产生 finding",
+             not errs_probe and not rep_probe.findings and bool(rep_probe.notes),
+             f"{errs_probe} {rep_probe.findings}")
         # 4.7 正常登记
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-outline-1")
         res = eng.result(r["round_id"], "r3", out, "s-outline-1")
