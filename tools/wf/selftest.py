@@ -326,12 +326,13 @@ def main() -> int:
         nonce = r["event"]["nonce"]
         # 上游位置按提示的 `scope:scope#位置` 形式引用，解析器截断后仍能按后缀归一
         txt_up = (f"DISPATCH-ID: {nonce}\n\n## Findings\n（无）\n\n## Verdicts\n"
-                  "- fact#F1 OK — scope:scope#排除范围\n")
+                  "- fact#F1 OK — scope:scope#排除范围\n"
+                  "- pre OK — scope:pre\n")
         rep_up, errs_up = report.parse_partial(txt_up, nonce)
         prep_up = eng._prepare_report(r["event"], r["plan"], "r2", rep_up)
-        c.ok("上游位置 scope:scope#… 引用可解析",
+        c.ok("上游位置 scope:scope#… / scope:pre 引用可解析",
              not errs_up and not prep_up["invalid"]
-             and bool(prep_up["verdicts"][0]["cites"]),
+             and all(bool(v["cites"]) for v in prep_up["verdicts"]),
              f"{errs_up} {prep_up['invalid']}")
         fid_f2 = E.finding_id_(DOC, "fact#F2", "C 的断言与 C 源不符", "fact")
         text = _report_text(

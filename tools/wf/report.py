@@ -299,8 +299,10 @@ def _split_cite_blob(blob: str) -> list[str]:
         if not c:
             continue
         m = re.search(
-            r"(F-[0-9a-f]{12}|(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+#"
-            r"[A-Za-z0-9_.:：\u4e00-\u9fff-]+)", c)
+            r"(F-[0-9a-f]{12}"
+            r"|(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_.-]+#"
+            r"[A-Za-z0-9_.:：\u4e00-\u9fff-]+"
+            r"|[A-Za-z0-9_.-]+:(?:pre|§[0-9]+(?:\.[0-9]+)?))", c)
         if m:
             cites.append(m.group(1))
             continue
