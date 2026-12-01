@@ -396,6 +396,17 @@ def main() -> int:
         c.ok("已 resolved 的 finding 不进入下一轮提示",
              fid_f2 not in (root / r_bad["plan"]["prompts"]["r2"]["path"]).read_text(
                  encoding="utf-8"))
+        # 轮外 finding（位置本轮不重判）不能给 RESOLVED 骨架：否则评审者照着写，
+        # 未变位置的 RESOLVED 会把整份报告拖成 void。
+        _u = eng.unit_for(DOC, "fact")
+        _t = eng._prompt(DOC, _u, eng.view(DOC, "fact"), _u.roles[0], ["fact#F2"],
+                         "r-test", "重派", root / "tmp/report.md",
+                         [{"id": "F-aaaaaaaaaaaa", "level": "P3", "location": "fact#F1",
+                           "claim": "记录级问题", "fix": ""}], "",
+                         "abcd1234abcd1234", [])
+        c.ok("轮外 finding 只要求 OPEN、不出 RESOLVED 骨架",
+             "F-aaaaaaaaaaaa [P3] fact#F1" in _t and "不要写 RESOLVED" in _t
+             and 'F-aaaaaaaaaaaa — "' not in _t)
         bad_text = _report_text(r_bad["event"]["nonce"],
                                 [f"- fact#F2 RESOLVED — {fid_f2} — \"旧的那句话，没有被新增\" — 依据: scope#ML-2"],
                                 [])

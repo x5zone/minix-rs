@@ -426,15 +426,23 @@ class Engine:
             if iids:
                 lines.append(f"  上游 {ik} 的位置也可引用（写成 `{ik}:§N.M`）：")
                 lines += [f"  - {x}" for x in sorted(iids)[:20]]
-        lines += ["", "你此前在本单元的未决 finding（对每一条写一行 RESOLVED 或 OPEN）："]
+        need_set = {p.id for p in req}
+        in_scope = [f for f in pending_own if f["location"] in need_set]
+        out_scope = [f for f in pending_own if f["location"] not in need_set]
+        lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
         lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
-                  for f in pending_own] or ["- （无）"]
+                  for f in in_scope] or ["- （无）"]
+        if out_scope:
+            lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
+                      "对每一条写一行 OPEN，不要写 RESOLVED："]
+            lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
+                      for f in out_scope]
         if notes:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
         tpl = report.template(nonce, [p.id for p in req],
                               cite_ids[:2] or ["<上游条目>"],
                               req[0].id if req else "位置",
-                              [(f["id"], f["location"]) for f in pending_own])
+                              [(f["id"], f["location"]) for f in in_scope])
         lines += [
             "",
             "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
