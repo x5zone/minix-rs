@@ -17,8 +17,8 @@
 //! LP64 adaptation: on i386 the six flag words plus eight pointers total
 //! 56 bytes; with 8-byte pointers the natural size is 88 bytes (the six
 //! `u32` flags happen to occupy exactly 24 bytes, which is 8-aligned, so
-//! no new padding word is needed). The kernel for this rewrite is x86-64
-//! only, so the 88-byte layout is the wire truth here.
+//! no new padding word is needed). The supported 64-bit targets use this
+//! layout, so the 88-byte layout is the wire truth here.
 
 /// Magic number stamped into a genuine kernel information page.
 ///

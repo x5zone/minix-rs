@@ -791,7 +791,7 @@ mod tests {
         );
     }
 
-    /// A record word the encoder always zeroes (the reserved tail) means the
+    /// A payload word the encoder always zeroes means the
     /// image did not come from [`WireSourceRecord::encode`]; the receiver
     /// fails closed instead of carrying a guessed record.
     /// A non-physical record (EFI type 12) is provenance only: it decodes as

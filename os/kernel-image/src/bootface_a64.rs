@@ -126,11 +126,9 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
 
 // ── boot-time static slots (the boot face writes them exclusively, then read-only) ──
 
-/// Unified landing storage: modules, platform source, parameter
-/// buffer, memory tables and source records. One `static mut` plus one
-/// one-shot guard owns all five landing areas; `new()` is not all-zero, so this
-/// lands in `.data` rather than zero-fill `.bss`. The size bound is asserted
-/// in `bootface_common`.
+/// The direct-boot face's landing storage is the caller-owned `BootStorage`
+/// in `run_self_boot`; this module keeps no separate static landing area.
+/// The size bound is asserted in `bootface_common`.
 
 // ── Entry ──────────────────────────────────────────────────────
 

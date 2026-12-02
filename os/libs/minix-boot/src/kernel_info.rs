@@ -1,7 +1,8 @@
-//! KernelInfo — shared struct passed from boot-loader to kernel.
+//! KernelInfo — the in-process `kinfo_t` snapshot shared by the boot code
+//! and `kmain`.
 //!
 //! Corresponds to Minix3's `kinfo_t` (minix/param.h, pre_init.c).
-//! Stripped of multiboot-specific fields — UEFI provides memory map directly.
+//! Stripped of multiboot-specific fields — UEFI provides the memory map directly.
 
 use minix_types::{PhysBytes, ProcNr, VirBytes};
 
