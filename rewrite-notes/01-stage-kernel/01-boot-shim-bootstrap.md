@@ -310,12 +310,12 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | C 来源 / 概念 | 载体 | 判断理由 |
 |---|---|---|
 | `memmap`、`reserved_regions` | wire 分区 + `fill_map_tables`；接收侧 `.bss` | 两个列表都要跨镜像按值交付；`fill_map_tables` 一次提交两张表，避免两表来自不同一轮分类 |
-| `boot_modules` | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量，名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
+| `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量，名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
 | `platform_sources` | wire 分区 + `fill_platform`；接收侧 `.bss` | 16 B 句柄（kind/len/phys_addr）可固定宽度写入；解析归 04 篇 |
 | `param_buf` | wire 分区 + `fill_param`；接收侧 `.bss` | 字节缓冲，容量固定 1024；发送侧先规范化再提交 |
 | `source_records` | DTB 与直核面走 `fill_source_records`；UEFI 面由分类器直写 wire；接收侧 `.bss` | UEFI 的分类结果在 EBS 配对循环里已经写到 wire，再复制进 storage 只会多一道半提交面 |
 | `authority` | wire 信封的 `ram_authority` 标量；直核面作为 `arch_boot` 实参；接收侧 `KernelInfo.authority` | 权威是枚举标签，不是指针；放进结构体后“图和它的声明”成为同一个值 |
-| `kern_virt_base`、`kern_phys_base`、`kern_size` | wire 信封的三个标量；直核面的 `BootReport` 字段；接收侧 `KernelInfo` 字段 | 固定宽度标量；发送侧从 ELF 的 PT_LOAD 算出，接收侧不再解析 ELF |
+| `kern_virt_base`、`kern_phys_base`、`kern_size` | wire 信封的三个标量；直核面的 `BootReport` 字段；接收侧 `KernelInfo` 字段 | 固定宽度标量；文件腿发送侧从 ELF 的 PT_LOAD 算出，两个直核面取链接期常量；接收侧不再解析 ELF |
 | `entry_point` | 不进交接 | 发送侧只用来断言 `e_entry == kern_virt_base`；接收侧从 `kern_virt_base` 进入 |
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
 | 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见 §3.2.2 |
@@ -689,7 +689,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 设计侧 I3 与 I4 在实现上是两条相邻的检查：**载荷先落到自己的存储，再发布；接收侧校验在消费（建表/映射/分配）之前完成**。发送侧的建根只依赖装载/分类门已经保证的报告，不在接收侧门链内。
 
-门链按失败形态分层，互不替代。跨镜像接收面的第一道门是**头部门** `check_header`：只校验 arena 长度、`magic`、`version`、信封 `size` 与 `arena_len`；它在任何载荷切片构造之前失败，拦的是“wire 本身不是本协议的合法映像”。直核面没有 wire，因此没有头部门。
+门链按失败形态分层，互不替代。跨镜像接收面的第一道门是**头部门** `check_header`：只校验 `magic`、`version`、信封 `size`，以及 `arena_len` 与实际 arena 长度相符；它在任何载荷切片构造之前失败，拦的是“wire 本身不是本协议的合法映像”。直核面没有 wire，因此没有头部门。
 
 其后按路径分两条：
 
@@ -765,7 +765,7 @@ x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留�
 
 `arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
 
-建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。本章只保留三套编号：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；`D1–D5` 不是本篇编号。
+建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与十条参数分歧是节内局部编号；`D1–D5` 不是本篇编号。
 
 x86_64 UEFI 一条路径的完整路标如下（失败落点在后文各节展开）：
 
@@ -814,7 +814,7 @@ UEFI 固件
 
 分类与 [os/boot-shim/src/ebs_map.rs:fn adjudicate](os/boot-shim/src/ebs_map.rs) 源码注释逐行对应，是五步加两道内联闸（[os/boot-shim/src/ebs_map.rs:fn classify](os/boot-shim/src/ebs_map.rs) 负责整图）：
 
-判据里有几个令牌要先立住：`LAST_KNOWN` 是 `UNACCEPTED`（15），类型大于它落 `UnknownType`；`KNOWN` 是全部已识别属性位的并集；`AMBIGUOUS` 是两套官方文本对同一位置命名冲突的位（`WRITE_PROTECT`/`READ_PROTECT`/`EXECUTE_PROTECT`/`NON_VOLATILE`/`MORE_RELIABLE`），任一置位即拒绝；`PROFILE_ONLY` 是只存在于某一固件编码的位（`READ_ONLY`/`SPECIAL_PURPOSE`/`CPU_CRYPTO`）；`TYPE_INDEPENDENT` 是 `RUNTIME | NON_VOLATILE | SPECIAL_PURPOSE`。当前只有 `RUNTIME` 能到达判定步 4——另两位在步 1 已被拦下。
+判据里有几个令牌要先立住：`LAST_KNOWN` 是 `UNACCEPTED`（15），类型大于它落 `UnknownType`；`KNOWN` 是全部已识别属性位的并集；`AMBIGUOUS` 是两套官方文本对同一位置命名冲突的位（`WRITE_PROTECT`/`READ_PROTECT`/`EXECUTE_PROTECT`/`NON_VOLATILE`/`MORE_RELIABLE`），任一置位即拒绝；`PROFILE_ONLY` 是只存在于某一固件编码的位（`READ_ONLY`/`SPECIAL_PURPOSE`/`CPU_CRYPTO`）；`TYPE_INDEPENDENT` 是 `RUNTIME | NON_VOLATILE | SPECIAL_PURPOSE`；`WRITE_BACK` 是 write-back 缓存属性位；「ISA 掩码」指架构专用属性位。当前只有 `RUNTIME` 能到达判定步 4——另两位在步 1 已被拦下。
 
 | 步 | 判据 | 命中 | 未命中 |
 |---|---|---|---|
@@ -880,7 +880,7 @@ pub struct BootReport<'a> {
 }
 ```
 
-这份定义展示设计侧 I1 的难点：发送视图里的字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。接收侧不是简单地把借用变成拥有型结构：跨镜像路径由发送侧把 `BootReport` 序列化进 wire，接收侧从 wire 解码并复制进 `.bss`；直核路径由 `store_boot_report` 直接深拷。两种路径的 `'static` 切片都由内核 `.bss` 支撑，不指向 arena。
+这份定义展示设计侧 I1 的难点：发送视图里除三个跨度标量外，字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。接收侧不是简单地把借用变成拥有型结构：跨镜像路径由发送侧把 `BootReport` 序列化进 wire，接收侧从 wire 解码并复制进 `.bss`；直核路径由 `store_boot_report` 直接深拷。两种路径的 `'static` 切片都由内核 `.bss` 支撑，不指向 arena。
 
 两条构造路径的 backing 不同：
 
@@ -893,12 +893,12 @@ pub struct BootReport<'a> {
 |---|---|
 | `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`，aarch64 直核读固定 `DTB_PA` |
 | `reserved_regions` | UEFI 用 `ReservedMapped` 列表；U-Boot 与 riscv64 直核用 DTB 以 `KERN_PHYS_BASE` 裁剪的保留段；aarch64 直核 `fw_end = 0` |
-| 三个镜像跨度字段 | 装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出；装载器另断言 `e_entry == min(vaddr)` |
+| 三个镜像跨度字段 | 文件腿的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
 | `source_records` | U-Boot shim 与两个直核路径填 `BootReport`；两条 UEFI 路径由分类器直写 wire（storage 切片为空）；接收侧按路径落 `.bss` |
 | `authority` | 直核面 `store_boot_report` 传 `RamAuthority::DTB`；U-Boot shim 发送侧为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
-| `platform_sources` | UEFI：Configuration Table 扫描结果（DTB/RSDP，带 `len`）；OpenSBI：`[DTB]` 或空；直核面：DTB |
-| `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，OpenSBI 与直核读 DTB `/chosen/bootargs` |
+| `platform_sources` | UEFI：Configuration Table 扫描结果（DTB/RSDP，带 `len`）；U-Boot shim：`[DTB]` 或空；直核面：DTB |
+| `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
 | v10 起不再是字段 | `user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
 
 `kern_stack_top` 有三条语义。**两个对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 2 MiB 减 16。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
@@ -939,7 +939,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 #### 4.4.1 门与失败类
 
-路径间实际执行序见 §3.7；同名五道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`）不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未展开的窗口上限、共享校验体细节、strict 变体的模块名核对与规划期说明：
+路径间实际执行序见 §3.7；同名六道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`、只在直核面跑的 `authority_has_source_record`）不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未展开的窗口上限、共享校验体细节、strict 变体的模块名核对与规划期说明：
 
 | 门 | 校验点 | 挡的 bug |
 |---|---|---|
@@ -969,7 +969,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 `land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
-三个容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved 翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [os/kernel/src/vm_handoff.rs:struct FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_NAME_LEN = 16` 与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
+六项容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved 翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [os/kernel/src/vm_handoff.rs:struct FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_NAME_LEN = 16` 与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
 
 ### 4.6 arena 与分配器换手的落地
 
