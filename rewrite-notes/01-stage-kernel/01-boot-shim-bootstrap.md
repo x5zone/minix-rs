@@ -184,7 +184,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 本节把 C 参考路径的写入方统一称「构造侧」；§1.2/§2.1 的「生产侧」与本节「构造侧」同指 `pre_init` 一侧；「发送侧」只指本篇设计章的三条生产链加两条辅助面。
 
-五条路径（三条生产链加两条直核辅助面，名字与分组见 §1.3）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）；表中的「构造/接收」列就是 §1.1 所说的生产者/消费者投影：
+五条路径（三条生产链加两条直核辅助面，名字与分组见 §1.3）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）；表中的「构造/接收」列就是 §1.1 所说的生产者/消费者投影：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|
@@ -199,7 +199,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `param_buf` | `get_parameters` 经 `mb_set_param` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 构造侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 的覆盖不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。表中字段的后续消费与未列字段的展开按主题归属：`mbi` 的 boot 模块计数、`module_list` 的 boot 循环与 `boot_procs` 的进程表使用归 [06 篇](06-proc-init-boot-proc.md)、`memmap` 的分配器消费与 `bootstrap_*` 的 `kmain` 尾段回收归 [08 篇](08-system-init-boot-finish.md)、`image[]` 的 17 项内容与 boot 循环的 12 个动作归 [06 篇](06-proc-init-boot-proc.md)、链接布局/ELF 摆放/进入高半归 [02 篇](02-higher-half-kernel.md)、`cstart` 内部与 env 键归 [03 篇](03-kmain-cstart.md)、`kernel_allocated_bytes` 的 VM 交接记录归 [09 篇](09-vm-boot-protocol.md)（[init_vm](minix3/minix/servers/vm/main.c:init_vm) 计费）。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在本篇设计章。
+`boot_procs` 的覆盖不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。表中字段的后续消费与未列字段的展开按主题归属。`mbi` 的 boot 模块计数、`module_list` 的 boot 循环、`boot_procs` 的进程表使用，以及 `image[]` 的 17 项内容与 boot 循环的 12 个动作归 [06 篇](06-proc-init-boot-proc.md)。`memmap` 的分配器消费与 `bootstrap_*` 的 `kmain` 尾段回收归 [08 篇](08-system-init-boot-finish.md)；链接布局/ELF 摆放/进入高半归 [02 篇](02-higher-half-kernel.md)；`cstart` 内部与 env 键归 [03 篇](03-kmain-cstart.md)；`kernel_allocated_bytes` 的 VM 交接记录归 [09 篇](09-vm-boot-protocol.md)（[init_vm](minix3/minix/servers/vm/main.c:init_vm) 计费）。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在本篇设计章。
 
 ### 2.3 章末掌握物
 
