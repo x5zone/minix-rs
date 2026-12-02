@@ -223,6 +223,8 @@ Ch2 的代码接收检查清单只有五步，按顺序走：
 
 前两章说明了交接必须复制、必须带来源、必须收敛，但没有回答用什么结构保证。本章回答三个问题：为什么是这四个类型、为什么所有权落在 `BootStorage`、为什么校验必须排成一条链。它不是第 4 章接收代码的复述，而是把四条设计侧不变量变成可检查的类型与门。
 
+标题里的「三个接收对象」就是这三份数据：内存表（`memmap`/`reserved_regions` 与来源记录）、内核位置记录（`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量）、交接结构（`KernelInfo`/`BootReport`/`BootHandoffV1`）；本章的四个类型是承载这三个对象的 Rust 载体，不是第四个对象。
+
 编号契约先立住：本章的 I1–I4 是**设计侧 wire 不变量**——I1 值可跨镜像，I2 来源可追溯，I3 所有权明确，I4 校验先于消费；第 1 章 §1.2 的 I1–I4 是**接收侧交接不变量**（复制先于使用、形状一致、下游顺序、缺省有来源）。两组编号相同、语义不同；本章首次出现时写「设计侧 I1」，不把本章的 I2/I3/I4 回写成 Ch1–Ch2 的接收侧含义。
 
 类型边界也只有一条，先纠正一个常见误读：字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的，是 `BootStorage`；`KernelInfo` 是字段全 `pub`、由接收侧从已校验切片直接构造的公开快照，不存在“唯一构造函数”。`BootReport<'_>` 是发送侧借用视图，`BootHandoffV1` 是固定宽度 wire。四个类型各司其职，本章后续所有“所有权”“快照”说法都按这条边界读。
@@ -487,7 +489,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 先给三条结论，后文按它们展开：
 
 - 页表对象本身不跨镜像，wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 四个标量——**机制对象不进 wire，机制标量进 wire**。
-- `init_boot_pt_alloc` 建立 bump 游标，`resume_boot_pt_alloc` 跨镜像续上游标而不重发页；这是分配器换手（设计 P-6），不是 I3 的主体。
+- `init_boot_pt_alloc` 建立 bump 游标，`resume_boot_pt_alloc`（`BootAlloc::resume` 的注册包装）跨镜像续上游标而不重发页；这是分配器换手（设计 P-6），不是 I3 的主体。
 - 设计侧 I3 的主体仍是 `BootStorage` 的存储所有权：每族 `fill_*` 一次、`report()` 只读已提交前缀；bump 区间归 P-6。
 
 #### 3.4.1 `bootstrap_start/len`：从可回收区间到字段删除
@@ -662,7 +664,7 @@ grep -nE 'boot-shim|uefi' os/kernel/Cargo.toml || echo 'no boot-shim/uefi depend
 
 三条 v1 路径的发送侧复用同一个公开入口 `enter_kernel_image_v1`。它把“虚拟入口”与“物理 arena 基址”收进一个值对象，按字段名承载：此前它们是一对相邻的裸 `u64`，交换后仍能编译，跳转目标会变成 arena 的物理地址，分页刚开后第一次取指就故障。`PreparedJump`、`prepare_kernel_image_v1`、`jump_kernel_image_v1` 都是 crate 内私有实现，唯一公开入口是 `enter_kernel_image_v1`；它不是 wire 类型，只在本仓两处相邻调用之间传递。
 
-riscv64 的直核自引导是这一形态的出生地：内核镜像自己就是引导体——在没有 U-Boot 与文件系统的 `-kernel` 场景里，入口是 [main.rs](os/kernel-image/src/main.rs) 按架构分道的 `rust_image_main`，riscv64 的实现是 [os/kernel-image/src/bootface.rs:fn bootface](os/kernel-image/src/bootface.rs)（aarch64 的对应面是 `bootface_a64.rs` 的 [os/kernel-image/src/bootface_a64.rs:fn bootface_a64](os/kernel-image/src/bootface_a64.rs)）。它从设备树解析内存、按 `BootFileTable` 取模块——模块来源只有表这一条，表的**地址**只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（仓库内六个脚本都用 `fdtput` 注入表址）。备用 `a2` 参数通道在启动裁决中删除（仓内从未有生产者：QEMU/OpenSBI 只约定 `a0`/`a1`）；表址先过 `in_memmap_range` 再过魔数，失败即 halt。
+riscv64 的直核自引导是这一形态的出生地：内核镜像自己就是引导体——在没有 U-Boot 与文件系统的 `-kernel` 场景里，入口是 [main.rs](os/kernel-image/src/main.rs) 按架构分道的 `rust_image_main`，riscv64 的实现是 [os/kernel-image/src/bootface.rs:fn bootface](os/kernel-image/src/bootface.rs)（aarch64 的对应面是 `bootface_a64.rs` 的 [os/kernel-image/src/bootface_a64.rs:fn bootface_a64](os/kernel-image/src/bootface_a64.rs)）。它从设备树解析内存、按 `BootFileTable` 取模块——模块来源只有表这一条，表的**地址**只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（仓库内六个脚本都用 `fdtput` 注入表址）。备用 `a2` 参数通道在 §3.1 的协议换代裁决中删除（仓内从未有生产者：QEMU/OpenSBI 只约定 `a0`/`a1`）；表址先过 `in_memmap_range` 再过魔数，失败即 halt。
 
 U-Boot shim 路径自建表、不经过此通道——它用自建表取件，把模块描述表（`BootModule`：name/start/len）与 memmap 等载荷序列化进 arena；`BootFileTable` 与模块字节留在物理内存；arena 交给接收镜像的 `arch_boot_resume_v1`；调 `arch_boot` 的是两个直核面。
 
@@ -695,7 +697,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 - `BootStorage` 拥有 U-Boot shim 路径上的六类载荷；UEFI 路径只拥有五类（四个 `fill_*` 调用：`fill_map_tables` 一次提交两表；`fill_source_records` 在 U-Boot shim 与两个直核路径使用，UEFI 路径不走它）。
 - 两个直核路径各拥有一份栈上的 `BootStorage`，六类载荷齐全（包括经 `fill_source_records` 写入的 source 记录）。
-- UEFI 路径的 source 分区由两个阶段直写 wire：分类器先写 UEFI 记录；EBS 配对循环在 `authorize_and_copy` 返回 `OwnedDtb` 后调用 `resv_claims::capture` 生成 DTB `/reserved-memory`/MRB 记录，再经 `push_dtb_sources` 追加并二次 `finish_sources()`。storage 的 source 切片为空；strict 审计按 `authority` 过滤。
+- UEFI 路径的 source 分区由两个阶段直写 wire：分类器先写 UEFI 记录；EBS 配对循环在 `authorize_and_copy`（把配置表拷成自有的 `OwnedDtb`）返回后调用 `resv_claims::capture`（从 DTB 提取 `/reserved-memory`/MRB 保留区）生成记录，再经 `push_dtb_sources` 追加并由 `finish_sources()` 封口。storage 的 source 切片为空；strict 审计按 `authority` 过滤。
 - `fill_modules`/`fill_platform`/`fill_param`/`fill_map_tables`/`fill_source_records` 各自在闭包返回时提交计数，族内半提交状态不可表示；跨族半提交由接收侧的 `memmap`/模块/来源覆盖检查兜住。
 
 `BootReport<'a>` 只是借用视图；跨镜像发送侧把它序列化进 wire，接收侧在自己的 `.bss` 重建切片。接收侧先把切片深拷进自己的 `.bss`，再构造 `KernelInfo`；`'static` 只由这些 `.bss` 落地区支撑，不从堆上“泄漏”出来。UEFI 路径的 source 记录由分类器与 DTB claims 两阶段直写 wire，不经过 `fill_source_records`；因此“第二次 fill 会 panic”只对实际走 `fill_*` 的路径成立。
@@ -783,7 +785,7 @@ UEFI 固件
 | 5 | `fill_modules` 加载 12 个 boot modules | `BootModule` 表与名字 | 01 发送 | 缺件、容量或越界 → panic |
 | 6 | `fill_platform` 采集平台源，`fill_param` 归一化参数 | `PlatformDescSource` 列表与 `param_buf` | 01 发送 | 源缺失 → 空表；参数逐条拒绝/整条丢弃 |
 | 7 | 分配 arena 并序列化信封、模块、平台源、参数 | `BootHandoffV1` 信封与四个非内存图分区 | 01 发送 | 容量不足 → panic |
-| 8 | `fill_map_tables` 内 `pair_and_classify` 分类并 `ExitBootServices`（同一 MapKey） | 两张内存表、source 记录、退出固件 | 01 发送 | MapKey 失效/缓冲不足 → 重试或 halt |
+| 8 | `fill_map_tables` 内 `pair_and_classify`（配对循环）分类并 `ExitBootServices`（同一 MapKey） | 两张内存表、source 记录、退出固件 | 01 发送 | MapKey 失效/缓冲不足 → 重试或 halt |
 | 9 | EBS 后 `cross_validate_config_dtb`、`assert_bootstrap_outside_memmap`、`report_memmap_source`，再建根、补运行期字段、跳转 | 复核结果与 `enter_kernel_image_v1` 调用 | 01 发送 → 02 接收 | 边界/配置不一致 → halt |
 
 顺序上有三条硬边界：序列化在 EBS 之前（动作 7 早于动作 8），分类与 EBS 是同一个步骤（动作 8），EBS 之后的复核与跳转是动作 9。分类不是开场动作，也不能挪到 ELF 加载之前。
@@ -949,7 +951,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect` 按握手协议要求 ASCII（不合法即 panic）。`store_kernel_info` 对同址的 v1 切片跳过拷贝，不重写名字。
 
-`land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
+`land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
 三个容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved 翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [os/kernel/src/vm_handoff.rs:struct FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_NAME_LEN = 16` 与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
 
@@ -980,7 +982,7 @@ self.next.store(next, Ordering::Release);
 | `bump_next` | 64 | 同上 | `resume` 的续接游标 |
 | `bump_end` | 72 | 同上 | `BootAlloc` 区间终点 |
 
-偏移常量由 [os/libs/minix-boot/src/handoff_v1.rs:const BUMP_NEXT](os/libs/minix-boot/src/handoff_v1.rs) 所在的 `envelope_offsets` 模块用 `offset_of!` 派生；接收侧调用 `resume_boot_pt_alloc(scalars.bump_base, scalars.bump_next, scalars.bump_end)`，`bump_next` 的合法性（`base < end`、`base ≤ next ≤ end`）由 `decode_envelope` 在构造任何引用之前检查。顺序反了，Step 0 会看到 `boot_alloc_region()` 为 `None`——没有从内存图切兜底区间的路径，后果是 fail-closed 停机，而不是把游标重置回某段内存图的起点。
+偏移常量由 [os/libs/minix-boot/src/handoff_v1.rs:const BUMP_NEXT](os/libs/minix-boot/src/handoff_v1.rs) 所在的 `envelope_offsets` 模块用 `offset_of!` 派生；接收侧调用 `resume_boot_pt_alloc`（§3.4 的 `BootAlloc::resume` 注册包装，参数同 `resume`）`(scalars.bump_base, scalars.bump_next, scalars.bump_end)`，`bump_next` 的合法性（`base < end`、`base ≤ next ≤ end`）由 `decode_envelope` 在构造任何引用之前检查。顺序反了，Step 0 会看到 `boot_alloc_region()` 为 `None`——没有从内存图切兜底区间的路径，后果是 fail-closed 停机，而不是把游标重置回某段内存图的起点。
 
 扣除表的读法：`build_vm_handoff` 把“内核保留”与“引导已用”两类区间收进同一份记录，其中 bump 区是**整段**（UEFI 路径这条是空操作，因为 bump 区不在 conventional；自引导与 U-Boot 路径才实际扣）；`VmBootAllocator` 的已用后缀是同段内的另一笔。两份记录随交接页交给 VM，VM 在消费侧校验 `LiveBootstrap ∩ VM-free = ∅`——内核记账对不对不由 kernel 单方面声明，而是在 VM 侧再复核一次。
 
@@ -1000,7 +1002,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 |---|---|---|---|---|
 | `multiboot_init` | [os/boot-shim/src/main.rs:fn main](os/boot-shim/src/main.rs) | 01 | 改型 | 引导器跳内核入口 → 固件跳 boot-shim 入口 |
 | `pre_init(magic, ebx)` | `prepare_and_enter_kernel_image` 与 `opensbi_helpers::prepare_boot` | 01 | 改型 | 八条语句拆成固件入口与共享 builder |
-| `get_parameters(ebx, cbi)` | `prepare_and_enter_kernel_image` 加 `pair_and_classify`，直核面另有 `BootReport` 发送侧 | 01 | 改型 | 拷一份引导器结构体 → 调固件接口拿两份内存列表 |
+| `get_parameters(ebx, cbi)` | `prepare_and_enter_kernel_image` 加 `pair_and_classify`（§4.2 的配对循环），直核面另有 `BootReport` 发送侧 | 01 | 改型 | 拷一份引导器结构体 → 调固件接口拿两份内存列表 |
 | `mb_set_param` | [os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) 加 `param_buf` | 01 | 改型 | 统一分词、拒绝与整条丢弃规则；UEFI 与 DTB 两源共用 |
 | `add_memmap` | `pair_and_classify` 与 `build_memmaps`；内核侧 `FreeRangeSet` | 01/02 | 改型 | 构建侧改配对循环分类，内核侧按有序不相交区间集合记账 |
 | `cut_memmap` | [os/kernel/src/vm_handoff.rs:struct FreeRangeSet](os/kernel/src/vm_handoff.rs) 的切割 | 02 | 改型 | C 的结束地址与长度混用被区间类型分开 |
