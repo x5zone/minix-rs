@@ -721,6 +721,8 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 第 3 章给了四个类型、这套所有权与这条校验链；本章把它们落到三条生产链加两条直核辅助面（五条路径）、六个 `.bss` 落地区与两条接收路径上。发送侧在 `os/boot-shim` 与 `os/kernel-image`，共享类型与校验在 `os/libs/minix-boot`，接收侧在 `os/kernel`。下面的片段是示意与节选，不是逐字源码；准确性以锚点指向的仓库代码为准。
 
+三个实现助手名先在这里给出一句释义：`land_slice` 是 `land_and_store` 的单切片助手，`resume_boot_pt_alloc` 是 `BootAlloc::resume` 的注册包装，`pair_and_classify` 是 §4.2 的配对循环。
+
 ### 4.1 入口与调用链
 
 五条路径的入口、下游与落盘入口放在一张表里。读这张表先看“落盘入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
