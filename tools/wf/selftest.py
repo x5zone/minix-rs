@@ -1157,6 +1157,123 @@ def main() -> int:
         stc3 = eng.verify(DOC, "fact")
         c.ok("P3 反复 OPEN 不算争议（记录级 backlog）",
              not any(x["id"] == fid_p3 for x in stc3["contested"]), str(stc3["contested"]))
+
+        # ---------- 11. codebuddy harness 适配器（合成 transcript） ----------
+        cb_root = Path(tempfile.mkdtemp(prefix="wf-cb-"))
+        old_projects = H.CODEBUDDY_PROJECTS
+        old_slug = os.environ.get("WF_CODEBUDDY_PROJECT_SLUG")
+        try:
+            H.CODEBUDDY_PROJECTS = cb_root / "projects"
+            os.environ["WF_CODEBUDDY_PROJECT_SLUG"] = "cbtest"
+            proj = H.CODEBUDDY_PROJECTS / "cbtest"
+            (proj / "main-1" / "subagents").mkdir(parents=True)
+            tdir = proj / "main-1" / "subagents" / "cbtest-agent-1" / "tool-results"
+            tdir.mkdir(parents=True)
+            target = cb_root / "read.txt"
+            target.write_text("line1\nline2\n", encoding="utf-8")
+            target2 = cb_root / "persist.txt"
+            target2.write_text("p1\n", encoding="utf-8")
+            cb_report = cb_root / "report.md"
+            report_text = "DISPATCH-ID: nonce-XYZ\n\n## Findings\n（无）\n\n## Verdicts\n- §1 OK\n"
+            cb_report.write_text(report_text, encoding="utf-8")
+            persisted = tdir / "cb-persist.txt"
+            persisted.write_text(json.dumps(
+                {"content": '   1→p1\n<system-reminder data-role="tool-hint">Read lines 1-1 of 1</system-reminder>'},
+                ensure_ascii=False), encoding="utf-8")
+            bag_main = {"baggage": "codebuddy.session_id=main-1"}
+            main_recs = [
+                {"type": "session-meta", "id": "mm", "sessionId": "main-1", "timestamp": 1000},
+                {"type": "message", "id": "u1", "role": "user",
+                 "content": [{"type": "input_text", "text": "MAIN nonce-XYZ"}],
+                 "providerData": {}, "sessionId": "main-1", "timestamp": 1001, "_meta": bag_main},
+                {"type": "message", "id": "u2", "role": "user",
+                 "content": [{"type": "input_text", "text": '<system-reminder data-role="command-caveat">x'}],
+                 "providerData": {"skipRun": True}, "sessionId": "main-1", "timestamp": 1002,
+                 "_meta": bag_main},
+                {"type": "function_call", "id": "fa", "name": "Agent",
+                 "arguments": json.dumps({"prompt": "digest abc"}), "callId": "ca",
+                 "timestamp": 999, "providerData": {"model": "hy4-flash-free"},
+                 "sessionId": "main-1", "_meta": bag_main},
+            ]
+            (proj / "main-1.jsonl").write_text(
+                "\n".join(json.dumps(r, ensure_ascii=False) for r in main_recs) + "\n", encoding="utf-8")
+            bag_sub = {"baggage": "codebuddy.session_id=main-1"}
+            sub_recs = [
+                {"type": "session-meta", "id": "ss", "sessionId": "sub-internal",
+                 "storeId": "cbtest-agent-1", "timestamp": 1100},
+                {"type": "message", "id": "su1", "role": "user",
+                 "content": [{"type": "input_text", "text": "SUB nonce-XYZ"}],
+                 "providerData": {}, "sessionId": "sub-internal", "timestamp": 1101,
+                 "_meta": bag_sub},
+                {"type": "function_call", "id": "c1f", "name": "Read",
+                 "arguments": json.dumps({"file_path": str(target)}), "callId": "c1",
+                 "timestamp": 1102, "providerData": {"model": "hy4-flash-free"}, "_meta": bag_sub},
+                {"type": "function_call_result", "id": "c1r", "name": "Read", "callId": "c1",
+                 "output": {"type": "text", "text": '   1→line1\n   2→line2\n<system-reminder data-role="tool-hint">Read lines 1-2 of 2</system-reminder>'},
+                 "timestamp": 1103, "_meta": bag_sub},
+                {"type": "function_call", "id": "c2f", "name": "Write",
+                 "arguments": json.dumps({"file_path": str(cb_report), "content": report_text}),
+                 "callId": "c2", "timestamp": 1104,
+                 "providerData": {"model": "hy4-flash-free"}, "_meta": bag_sub},
+                {"type": "function_call_result", "id": "c2r", "name": "Write", "callId": "c2",
+                 "output": {"type": "text", "text": "ok"}, "timestamp": 1105, "_meta": bag_sub},
+                {"type": "function_call", "id": "c3f", "name": "Read",
+                 "arguments": json.dumps({"file_path": str(target2)}), "callId": "c3",
+                 "timestamp": 1106, "providerData": {"model": "hy4-flash-free"}, "_meta": bag_sub},
+                {"type": "function_call_result", "id": "c3r", "name": "Read", "callId": "c3",
+                 "output": {"type": "text", "text": f"<persisted-output>\nFull output saved to: {persisted}\n</persisted-output>"},
+                 "timestamp": 1107, "_meta": bag_sub},
+                {"type": "message", "id": "su2", "role": "user",
+                 "content": [{"type": "input_text", "text": "<command-name>/new</command-name>"}],
+                 "providerData": {}, "sessionId": "sub-internal", "timestamp": 1108,
+                 "_meta": bag_sub},
+            ]
+            subfile = proj / "main-1" / "subagents" / "cbtest-agent-1.jsonl"
+            subfile.write_text(
+                "\n".join(json.dumps(r, ensure_ascii=False) for r in sub_recs) + "\n", encoding="utf-8")
+
+            c.ok("codebuddy 箭头行解析",
+                 H.parse_numbered_output("   1→a\n  12→b\n<system-reminder>x") == [(1, "a"), (12, "b")],
+                 "arrow regex")
+            s = H.load_session("cbtest-agent-1")
+            c.ok("codebuddy 子代理按 storeId 可读",
+                 s is not None and s.is_subagent and s.parent_id == "main-1"
+                 and s.first_prompt == "SUB nonce-XYZ" and s.later_user_messages == [],
+                 "storeId/subagent/prompt")
+            c.ok("codebuddy 内部 sessionId 也能解析",
+                 H.load_session("sub-internal") is not None, "internal id")
+            c.ok("codebuddy 主会话不误判为子代理",
+                 not H.load_session("main-1").is_subagent, "main parent")
+            c.ok("codebuddy Write 产物 sha 绑定",
+                 bool(s.writes_of(str(cb_report), root=cb_root))
+                 and s.writes_of(str(cb_report), root=cb_root)[-1].content_sha
+                 == hashlib.sha256(report_text.encode("utf-8")).hexdigest(), "write sha")
+            r1 = H.covered_ranges(s.calls, str(target), target.read_text(encoding="utf-8").split("\n"),
+                                  root=cb_root)
+            c.ok("codebuddy Read 箭头行覆盖 100%",
+                 H.covered_fraction(r1, 1, 2) == 1.0, str(r1))
+            r2 = H.covered_ranges(s.calls, str(target2), target2.read_text(encoding="utf-8").split("\n"),
+                                  root=cb_root)
+            c.ok("codebuddy persisted-output 全文回退",
+                 H.covered_fraction(r2, 1, 1) == 1.0, str(r2))
+            c.ok("codebuddy latest_model 父子同档",
+                 H.latest_model("cbtest-agent-1") == H.latest_model("main-1") == "hy4-flash-free",
+                 "model tier")
+            c.ok("codebuddy nonce 反查含子代理",
+                 "cbtest-agent-1" in H.sessions_mentioning("nonce-XYZ", 0), "nonce")
+            mu_s, mu_m = H.user_message("su1"), H.user_message("u1")
+            c.ok("codebuddy user_message 区分父子会话",
+                 bool(mu_s and mu_m and mu_s["is_subagent"] and not mu_m["is_subagent"]
+                      and mu_m["text"] == "MAIN nonce-XYZ"), "user message")
+            c.ok("codebuddy agent 输入反查",
+                 "main-1" in H.agent_inputs_mentioning("digest abc", 2000), "agent inputs")
+        finally:
+            H.CODEBUDDY_PROJECTS = old_projects
+            if old_slug is None:
+                os.environ.pop("WF_CODEBUDDY_PROJECT_SLUG", None)
+            else:
+                os.environ["WF_CODEBUDDY_PROJECT_SLUG"] = old_slug
+            shutil.rmtree(cb_root, ignore_errors=True)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

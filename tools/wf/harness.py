@@ -19,7 +19,13 @@ opencode 库（~/.local/share/opencode/opencode.db）：
   session_part(id, message_id, session_id, ordinal, type, time_created, data)
     工具调用：data.state.input、data.state.content（文本块列表）与 data.state.metadata
 
-两个库都只以 `mode=ro` 打开。本模块没有任何写路径。
+codebuddy（~/.codebuddy/projects/<slug>/）：
+  <sessionId>.jsonl                             主会话 transcript（逐行 JSON）
+  <sessionId>/subagents/agent-<uuid>.jsonl      子代理 transcript
+  记录类型：session-meta / message / reasoning / function_call / function_call_result / …
+  function_call.arguments 是 JSON 字符串；Read 输出行格式为「  N→原文」。
+  子代理父子关系在 _meta.baggage 的 codebuddy.session_id，或由目录层级推断。
+  全部只读打开。本模块没有任何写路径。
 """
 from __future__ import annotations
 
@@ -34,6 +40,8 @@ from pathlib import Path
 ZCODE_DB = Path(os.environ.get("WF_ZCODE_DB", str(Path.home() / ".zcode/cli/db/db.sqlite")))
 OPENCODE_DB = Path(os.environ.get(
     "WF_OPENCODE_DB", str(Path.home() / ".local/share/opencode/opencode.db")))
+CODEBUDDY_PROJECTS = Path(os.environ.get(
+    "WF_CODEBUDDY_PROJECTS", str(Path.home() / ".codebuddy/projects")))
 
 # opencode 把子代理会话的任务提示包装成首条 user 消息时，会在前面注入这一行固定前缀。
 # 这是 harness 自身行为，不是主对话注入；只对白名单里的字面前缀做一次剥离。
@@ -96,9 +104,11 @@ class Session:
 # 行号输出解析：Read 的输出形态
 #   zcode     "   1\t<line>\n   2\t<line>"
 #   opencode  "Read file <p>, lines 1-59\n1: <line>\n2: <line>"
+#   codebuddy "   1→<line>\n   2→<line>"（箭头，末尾另有无行号的 tool-hint）
 # ---------------------------------------------------------------------------
 _ZCODE_LINE = re.compile(r"^\s*(\d+)\t(.*)$")
 _OC_LINE = re.compile(r"^(\d+): ?(.*)$")
+_CB_LINE = re.compile(r"^\s*(\d+)→(.*)$")
 
 
 def parse_numbered_output(text: str) -> list[tuple[int, str]]:
@@ -110,6 +120,10 @@ def parse_numbered_output(text: str) -> list[tuple[int, str]]:
             out.append((int(m.group(1)), m.group(2)))
             continue
         m = _OC_LINE.match(raw)
+        if m:
+            out.append((int(m.group(1)), m.group(2)))
+            continue
+        m = _CB_LINE.match(raw)
         if m:
             out.append((int(m.group(1)), m.group(2)))
     return out
@@ -352,10 +366,246 @@ def _load_opencode_legacy(con: sqlite3.Connection, session_id: str) -> Session |
 
 
 # ---------------------------------------------------------------------------
+# codebuddy（逐行 JSON transcript，只读）
+# ---------------------------------------------------------------------------
+_CB_SYNTHETIC_PREFIXES = (
+    "<command-name>", "<local-command-stdout>",
+    '<system-reminder data-role="command-caveat">',
+)
+_CB_PARENT = re.compile(r"codebuddy\.session_id=([^,;\s]+)")
+_CB_PERSISTED_PATH = re.compile(r"Full output saved to:\s*(\S+\.txt)")
+
+
+def _cb_projects() -> list[Path]:
+    """当前工作目录对应的项目目录优先；其他目录兜底（跨 cwd 接续时用）。"""
+    base = CODEBUDDY_PROJECTS
+    if not base.is_dir():
+        return []
+    slug = os.environ.get("WF_CODEBUDDY_PROJECT_SLUG") or os.getcwd().strip("/").replace("/", "-")
+    primary = base / slug
+    out = [primary] if primary.is_dir() else []
+    try:
+        out += [p for p in base.iterdir() if p.is_dir() and p != primary]
+    except OSError:
+        pass
+    return out
+
+
+def _cb_files() -> list[Path]:
+    out: list[Path] = []
+    for d in _cb_projects():
+        try:
+            out += sorted(d.rglob("*.jsonl"))
+        except OSError:
+            continue
+    return out
+
+
+def _cb_find(session_id: str) -> Path | None:
+    """接受内部 sessionId（uuid）、storeId/目录名（agent-<uuid>）与主会话 id。"""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return None
+    for d in _cb_projects():
+        direct = d / f"{sid}.jsonl"
+        if direct.is_file():
+            return direct
+    for p in _cb_files():
+        if p.stem == sid:
+            return p
+        try:
+            with p.open("r", encoding="utf-8", errors="replace") as fh:
+                for _ in range(40):
+                    line = fh.readline()
+                    if not line:
+                        break
+                    try:
+                        r = json.loads(line)
+                    except Exception:
+                        continue
+                    if not isinstance(r, dict):
+                        continue
+                    if str(r.get("sessionId") or "") == sid or str(r.get("storeId") or "") == sid:
+                        return p
+        except OSError:
+            continue
+    return None
+
+
+def _cb_records(path: Path) -> list[dict]:
+    out: list[dict] = []
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(r, dict):
+                    out.append(r)
+    except OSError:
+        pass
+    return out
+
+
+def _cb_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(x.get("text", "")) for x in content
+                         if isinstance(x, dict) and x.get("type") in ("input_text", "output_text"))
+    return ""
+
+
+def _cb_synthetic(rec: dict) -> bool:
+    pd = rec.get("providerData") or {}
+    if isinstance(pd, dict) and pd.get("skipRun"):
+        return True
+    text = _cb_text(rec.get("content")).lstrip()
+    return any(text.startswith(p) for p in _CB_SYNTHETIC_PREFIXES)
+
+
+def _cb_output(rec: dict | None, path: Path) -> str:
+    """function_call_result.output.text；大输出从 tool-results 全文回退。"""
+    if not rec:
+        return ""
+    out = rec.get("output")
+    if isinstance(out, dict):
+        text = str(out.get("text") or "")
+    else:
+        text = out if isinstance(out, str) else ""
+    if "<persisted-output>" not in text:
+        return text
+    m = _CB_PERSISTED_PATH.search(text)
+    cands: list[Path] = []
+    if m:
+        cands.append(Path(m.group(1)))
+    call_id = str(rec.get("callId") or "")
+    if call_id:
+        for d in (path.parent / "tool-results", path.parent / path.stem / "tool-results"):
+            cands += sorted(d.glob(f"{call_id}-*.txt"))
+    for p in cands:
+        try:
+            raw = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if raw.lstrip().startswith("{"):
+            try:
+                raw = str(json.loads(raw).get("content") or "")
+            except Exception:
+                continue
+        if raw:
+            return raw
+    return text
+
+
+def _load_codebuddy(session_id: str) -> Session | None:
+    path = _cb_find(session_id)
+    if path is None:
+        return None
+    recs = _cb_records(path)
+    if not recs:
+        return None
+    # 会话 id：优先 storeId（agent-<uuid>），其次 transcript 内部 sessionId。
+    sid = ""
+    for r in recs:
+        if r.get("type") == "session-meta" and r.get("storeId"):
+            sid = str(r["storeId"])
+            break
+    if not sid:
+        for r in recs:
+            if r.get("sessionId"):
+                sid = str(r["sessionId"])
+                break
+    sid = sid or path.stem
+    # 父子：baggage 优先，其次目录层级 <parent>/subagents/<agent>.jsonl。
+    parent = ""
+    for r in recs:
+        meta = r.get("_meta") or {}
+        bag = meta.get("baggage") if isinstance(meta, dict) else ""
+        m = _CB_PARENT.search(str(bag or ""))
+        if m:
+            parent = m.group(1)
+            break
+    if not parent and "subagents" in path.parts:
+        i = path.parts.index("subagents")
+        if i >= 1:
+            parent = path.parts[i - 1]
+    # 主会话的 baggage 里 codebuddy.session_id 指向自己，不能当成父会话。
+    if parent in (sid, path.stem):
+        parent = ""
+    # user 消息：跳过合成消息（/new、命令回执、caveat 提醒）。
+    first_prompt = ""
+    later: list[str] = []
+    seen = 0
+    for r in recs:
+        if r.get("type") != "message" or r.get("role") != "user" or _cb_synthetic(r):
+            continue
+        text = _cb_text(r.get("content"))
+        seen += 1
+        if seen == 1:
+            first_prompt = text
+        else:
+            later.append(text)
+    # calls：function_call 与 function_call_result 按 callId 对齐。
+    results = {str(r.get("callId")): r for r in recs
+               if r.get("type") == "function_call_result"}
+    calls: list[ToolCall] = []
+    for r in recs:
+        if r.get("type") != "function_call":
+            continue
+        name = str(r.get("name") or "").lower()
+        tool = {"read": "read", "write": "write", "edit": "edit", "bash": "bash",
+                "grep": "grep", "glob": "glob"}.get(name, "other")
+        args = r.get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except Exception:
+                args = {}
+        if not isinstance(args, dict):
+            args = {}
+        calls.append(ToolCall(
+            tool=tool, at_ms=int(r.get("timestamp") or 0),
+            path=args.get("file_path") or args.get("path"),
+            offset=args.get("offset"), limit=args.get("limit"),
+            command=args.get("command"),
+            content=args.get("content") or args.get("new_string"),
+            output=_cb_output(results.get(str(r.get("callId"))), path)))
+    # models / tokens：同一请求的多条记录共享 rawUsage，按 (request, step) 去重。
+    models: dict[str, int] = {}
+    tokens_in = tokens_out = 0
+    seen_usage: set[tuple[str, str]] = set()
+    for r in recs:
+        pd = r.get("providerData") or {}
+        if not isinstance(pd, dict):
+            continue
+        model = pd.get("model") or pd.get("requestModelId")
+        if model:
+            key = str(model)
+            models[key] = models.get(key, 0) + 1
+        usage = pd.get("rawUsage") or {}
+        if isinstance(usage, dict) and (usage.get("prompt_tokens") or usage.get("completion_tokens")):
+            key = (str(pd.get("conversationRequestId") or ""), str(pd.get("stepSeq") or ""))
+            if key not in seen_usage:
+                seen_usage.add(key)
+                tokens_in += int(usage.get("prompt_tokens") or 0)
+                tokens_out += int(usage.get("completion_tokens") or 0)
+    return Session(id=sid, source="codebuddy", parent_id=parent,
+                   started_ms=int(recs[0].get("timestamp") or 0),
+                   first_prompt=first_prompt, later_user_messages=later,
+                   models=models, tokens_in=tokens_in, tokens_out=tokens_out,
+                   calls=calls)
+
+
+# ---------------------------------------------------------------------------
 # 对外接口
 # ---------------------------------------------------------------------------
 def load_session(session_id: str) -> Session | None:
-    """按 id 找会话：先 zcode（含 agent_ → sess_subagent_agent_ 变体），再 opencode。
+    """按 id 找会话：先 zcode，再 opencode，最后 codebuddy transcript。
     都查不到返回 None。库不可读抛 HarnessError。"""
     sid = str(session_id or "").strip()
     if not sid:
@@ -369,11 +619,14 @@ def load_session(session_id: str) -> Session | None:
     except sqlite3.Error as exc:      # 库损坏 / 被锁：按不可核验处理
         raise HarnessError(f"zcode 库查询失败：{exc}") from exc
     try:
-        return _load_opencode(sid)
+        s = _load_opencode(sid)
+        if s is not None:
+            return s
     except HarnessError:
         raise
     except sqlite3.Error as exc:
         raise HarnessError(f"opencode 库查询失败：{exc}") from exc
+    return _load_codebuddy(sid)
 
 
 def _zcode_sessions_with_prompt(fragment: str, since_ms: int) -> list[str]:
@@ -413,6 +666,23 @@ def sessions_mentioning(fragment: str, since_ms: int) -> list[str]:
             out += fn(fragment, since_ms)
         except sqlite3.Error as exc:
             raise HarnessError(f"nonce 反查失败：{exc}") from exc
+    for p in _cb_files():
+        recs = _cb_records(p)
+        if not recs:
+            continue
+        sid = ""
+        for r in recs:
+            if r.get("type") == "session-meta" and r.get("storeId"):
+                sid = str(r["storeId"])
+                break
+        if not sid:
+            sid = str(recs[0].get("sessionId") or p.stem)
+        for r in recs:
+            if r.get("type") != "message" or r.get("role") != "user" or _cb_synthetic(r):
+                continue
+            if int(r.get("timestamp") or 0) >= since_ms and fragment in _cb_text(r.get("content")):
+                out.append(sid)
+                break
     return list(dict.fromkeys(out))
 
 
@@ -555,6 +825,22 @@ def user_message(message_id: str) -> dict | None:
                         "is_subagent": bool(sess and sess[0])}
         finally:
             con.close()
+    for p in _cb_files():
+        recs = _cb_records(p)
+        for r in recs:
+            if r.get("type") != "message" or r.get("role") != "user" or str(r.get("id") or "") != mid:
+                continue
+            sid = ""
+            for m in recs:
+                if m.get("type") == "session-meta" and m.get("storeId"):
+                    sid = str(m["storeId"])
+                    break
+            if not sid:
+                sid = str(r.get("sessionId") or p.stem)
+            return {"id": mid, "session": sid, "text": _cb_text(r.get("content")),
+                    "created_ms": int(r.get("timestamp") or 0),
+                    "is_subagent": "subagents" in p.parts,
+                    "synthetic": _cb_synthetic(r)}
     return None
 
 
@@ -588,6 +874,16 @@ def agent_inputs_mentioning(fragment: str, before_ms: int) -> list[str]:
             out += [r[0] for r in rows]
         finally:
             con.close()
+    for p in _cb_files():
+        for r in _cb_records(p):
+            if r.get("type") != "function_call" or int(r.get("timestamp") or 0) >= before_ms:
+                continue
+            args = r.get("arguments")
+            if frag not in (args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)):
+                continue
+            sid = str(r.get("sessionId") or p.stem)
+            out.append(sid)
+            break
     return list(dict.fromkeys(out))
 
 
@@ -617,4 +913,18 @@ def latest_model(session_id: str) -> str:
                 return str(m.get("id") or row[0])
         finally:
             con.close()
+    path = _cb_find(sid)
+    if path is not None:
+        best_ms = -1
+        best = ""
+        for r in _cb_records(path):
+            pd = r.get("providerData") or {}
+            if not isinstance(pd, dict):
+                continue
+            model = pd.get("model") or pd.get("requestModelId")
+            ts = int(r.get("timestamp") or 0)
+            if model and ts >= best_ms:
+                best_ms, best = ts, str(model)
+        if best:
+            return best
     return ""
