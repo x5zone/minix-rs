@@ -12,11 +12,11 @@
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **接缝**：`pre_init` 的 `get_parameters` 属 01，`pg_*` 五步属 02；`head.S` 第一跳属 01，第二跳属 02。
 
+三份数据与一条接缝的落点注释纪律见 Ch3。
+
 ## Ch2. 四条不变量
 
 > 本表的 I1–I4 是设计侧交接不变量；正文 §1.2 的 I1–I4 是接收侧交接不变量。两组编号相同、语义不同，引用时以所在文档为准。
-
-判据的落点代码注释纪律见 Ch3。
 
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
@@ -44,9 +44,8 @@
 
 ## Ch4. 接缝声明
 
-- 01 管：取到字节、记账、构造载荷、发送；直核发送面在交接前跑 `validate_requiring_sources`；跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置/边界校验（`cross_validate_config_dtb`、`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付；U-Boot shim 腿没有 EBS，按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；严格校验由接收侧在解码时执行；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables`。
+- 01 管：取到字节、记账、构造载荷、发送；直核发送面在交接前跑 `validate_requiring_sources`；跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付；U-Boot shim 腿没有 EBS，按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；严格校验由接收侧在解码时执行；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。
 - `head.S`：`load_stack_start → pre_init` 属 01；`k_initial_stktop → kmain` 属 02。
-- 两侧的落点代码遵守 Ch3 的落点注释纪律（含行号由工具派生）。

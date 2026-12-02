@@ -416,7 +416,7 @@ impl ProcInfoBuild for ProcInfoStruct {
             // `struct proc` (do_getinfo.c), while this row is the narrow
             // variant; these four fields are the only source for the MIB's
             // `l_slptime`/`l_pctcpu`/`mpd_*_cycles` columns
-            // (C `mib/proc.c/453/1277-1279`).
+            // (C `mib/proc.c`).
             p_kipc_cycles: p.p_cycles.kipc.load(Ordering::Acquire),
             p_kcall_cycles: p.p_cycles.kcall.load(Ordering::Acquire),
             p_dequeued: p.p_dequeued.load(Ordering::Acquire),

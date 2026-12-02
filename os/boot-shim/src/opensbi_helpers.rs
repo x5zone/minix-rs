@@ -29,7 +29,7 @@
 //! `(extra_argc, extra_argv)` in `a0`/`a1` (the DTB address arrives as
 //! `argv[0]`). The `MNXBOOT1` [`BootFileTable`] is **built by the shim
 //! itself** (`uboot_main::build_shim_table`) — not staged by U-Boot (see
-//! `uboot_main.rs` for the coherency finding that froze this).
+//! `uboot_main.rs` for the coherency rationale).
 //!
 //! Inside the boot-shim, [`UbootFileLoader`] looks files up in that table.
 //! Once it has the bytes, the rest of the loading pipeline
