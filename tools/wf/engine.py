@@ -1365,7 +1365,8 @@ class Engine:
         return True
 
     def _finding_location_changed(self, doc: str, f: dict,
-                                  bm: dict[str, str]) -> bool:
+                                  bm: dict[str, str],
+                                  commit_probe: dict[str, bool] | None = None) -> bool:
         """finding 最后一次 OPEN 之后，它指向的位置是否真的变过。
 
         作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开一圈确认；已修 P3
@@ -1394,10 +1395,20 @@ class Engine:
         base = (rnd or {}).get("head") or ""
         if not base:
             return False
-        if unit.kind == "design" and gitio.commits_touching(["os"], base, self.root):
+
+        def touches(paths: list[str]) -> bool:
+            ck = "|".join(paths) + "@" + base
+            if commit_probe is not None and ck in commit_probe:
+                return commit_probe[ck]
+            hit = bool(gitio.commits_touching(paths, base, self.root))
+            if commit_probe is not None:
+                commit_probe[ck] = hit
+            return hit
+
+        if unit.kind == "design" and touches(["os"]):
             return True
         # 旧账本里偶有 OPEN 不带位置 deps：退回「报出后有过触及产物的提交」。
-        if not keys and gitio.commits_touching([unit.path], base, self.root):
+        if not keys and touches([unit.path]):
             return True
         return False
 
@@ -1727,9 +1738,12 @@ class Engine:
         bm = self.blobmap(doc)
         all_findings_pre = self._all_findings(doc, bm)
         deferred = self._deferred_ids(doc)
+        own = {p.id for p in v.positions} | set(v.entries)
+        commit_probe: dict[str, bool] = {}
         handled = {f["id"] for f in all_findings_pre
-                   if f["state"] != "open" or f["id"] in deferred
-                   or self._finding_location_changed(doc, f, bm)}
+                   if f["location"] in own
+                   and (f["state"] != "open" or f["id"] in deferred
+                        or self._finding_location_changed(doc, f, bm, commit_probe))}
         dispatched = {e.get("role") for e in evs
                       if e["kind"] == "dispatch" and e.get("doc") == doc
                       and e.get("unit") == key and not e.get("void")}
@@ -1776,8 +1790,7 @@ class Engine:
                             latest_ok = None
                 cov[p.id] = bool(latest_ok) and not blocking_open
             coverage[role.name] = cov
-        all_findings = self._all_findings(doc, bm)
-        own = {p.id for p in v.positions} | set(v.entries)
+        all_findings = all_findings_pre
         _own_cache: dict[str, set[str]] = {key: own}
         def _owns(unit_key: str, loc: str) -> bool:
             if unit_key not in _own_cache:
