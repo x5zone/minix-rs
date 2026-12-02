@@ -31,7 +31,7 @@ _PLACEHOLDER = re.compile(
 # brief 要求的角色探针/自评行：写成列表项时进 notes，不当作 malformed finding。
 _PROBE_LABEL = re.compile(
     r"^(?:未读懂处|会困惑|可删句|跳读点|缺数字|未落地前置|结构冗余|前置缺口|"
-    r"盲重建分歧|变异|反例|最强事实风险|最强结构风险|读者问句)\s*[:：]")
+    r"回读|盲重建分歧|变异|反例|最强事实风险|最强结构风险|读者问句)\s*[:：]")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
