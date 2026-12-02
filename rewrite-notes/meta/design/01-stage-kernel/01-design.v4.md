@@ -36,7 +36,9 @@
 | P-5 | `BootStorage` 单所有者 + `fill_*` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
 | P-6 | 分配器换手用 `init`/`resume` | 跨镜像续游标，不重发页 | `boot_alloc.rs:fn init_boot_pt_alloc`、`boot_alloc.rs:fn resume_boot_pt_alloc` |
 | P-7 | 直核面共享 `run_self_boot` `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 流程单源，两壳只留常量、各自的 bump 池与平台输出；分配器以回调传入（riscv64 复用 `opensbi_helpers` 的游标） | `bootface_common.rs:fn run_self_boot` |
-| P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 腿的差异在取件来源，不在载荷形状；文件腿共用 `FileLoader`，直核腿共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
+| P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 差异在取件来源，不在载荷形状；文件路径共用 `FileLoader`，直核路径共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
+| P-9 | `[ARCH: GET_KINFO 载荷收窄为五个 used 字段 + 两个 C 布局占位；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段与两个 C 布局位 | `os/libs/minix-types/src/types/kinfo.rs`、`os/libs/minix-types/src/types/kerninfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
+| P-10 | `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]` | C 的 `mb_set_param` 边写边删、重复键语义分裂；Rust 统一分词、拒绝与整条丢弃规则，UEFI 与 DTB 两源共用 | `os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf` |
 
 落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号，行号由工具派生；不写机器轮次/调试计数或跨仓文件行号；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史。
 
