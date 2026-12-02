@@ -441,6 +441,25 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memmap_source::{
+        AddressDomain, InputObjectId, SourceKind, SourceOrigin, SourceRange, SourceRecord,
+    };
+
+    fn valid_record() -> SourceRecord {
+        SourceRecord {
+            id: 1,
+            kind: SourceKind::Memory,
+            origin: SourceOrigin::MemoryNode { node: 0, reg: 0 },
+            range: SourceRange::new(0x10_0000, 0x20_0000),
+            input_object: InputObjectId::DtbBootInput,
+            local_source: 0,
+            snapshot_id: 0,
+            attribute: 0,
+            virtual_start: 0,
+            address_domain: AddressDomain::Physical,
+            raw_type: 0,
+        }
+    }
 
     #[test]
     fn wire_element_sizes_are_the_protocol_values() {
@@ -462,5 +481,87 @@ mod tests {
         // Envelope + wire + sources = 29184; the eight-page arena leaves
         // 3584 bytes of design spare.
         assert_eq!(ARENA_CAP - WIRE_SOURCES_END, 3584);
+    }
+
+    #[test]
+    fn wire_source_decode_rejects_noncanonical_images() {
+        let base = WireSourceRecord::encode(&valid_record());
+        assert!(base.decode().is_some());
+
+        let mut w = base;
+        w.end_hi = 2;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.input_object = 0xFF;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.address_domain = 0xFF;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.kind = 6;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.origin_tag = 5;
+        assert!(w.decode().is_none());
+
+        // Origin payload words the encoder leaves at zero must stay zero.
+        let mut w = base;
+        w.origin_tag = WireSourceRecord::ORIGIN_FIRMWARE_PREFIX;
+        w.b = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.origin_tag = WireSourceRecord::ORIGIN_MRB_ENTRY;
+        w.b = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.origin_tag = WireSourceRecord::ORIGIN_MRB_ENTRY;
+        w.cut = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.cut = 1;
+        assert!(w.decode().is_none());
+
+        // DTB-only canonical zero words.
+        let mut w = base;
+        w.snapshot = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.attribute = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.virtual_start = 1;
+        assert!(w.decode().is_none());
+
+        // UEFI canonical form: cut/b zero and local == a.
+        let uefi = WireSourceRecord::encode(&SourceRecord {
+            input_object: InputObjectId::UefiMemoryMap,
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::Memory,
+            origin: SourceOrigin::UefiDescriptor { index: 3 },
+            local_source: 3,
+            snapshot_id: 7,
+            raw_type: 6,
+            ..valid_record()
+        });
+        assert!(uefi.decode().is_some());
+        let mut w = uefi;
+        w.local = 4;
+        assert!(w.decode().is_none());
+        let mut w = uefi;
+        w.cut = 1;
+        assert!(w.decode().is_none());
+        let mut w = uefi;
+        w.b = 1;
+        assert!(w.decode().is_none());
+
+        // A non-physical record is provenance only; only `UefiExcluded` may
+        // carry that domain.
+        let mut w = base;
+        w.address_domain = AddressDomain::Virtual.tag();
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.kind = WireSourceRecord::KIND_UEFI_EXCLUDED;
+        w.address_domain = AddressDomain::Virtual.tag();
+        assert!(w.decode().is_some());
     }
 }

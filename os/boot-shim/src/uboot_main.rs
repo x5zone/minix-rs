@@ -13,7 +13,7 @@
 //!   serializes the frozen `BootHandoffV1` arena and jumps into the
 //!   `kernel-uboot` receiver image.
 //!
-//! # Entry ABI (probe-verified 2026-10-31)
+//! # Entry ABI
 //!
 //! `bootelf -p <img> [args…]` passes the arguments after the image address
 //! to the entry as `(extra_argc, extra_argv)` in `a0`/`a1` — `argv[0]` is
@@ -21,7 +21,7 @@
 //! passes exactly one argument:
 //!   - `argv[0]`: hex DTB physical address
 //! `autostart=yes` must be set in the U-Boot environment or bootelf only
-//! loads and returns (probe finding).
+//! loads and returns.
 //!
 //! The `MNXBOOT1` `BootFileTable` is **not** staged by U-Boot: the shim
 //! builds its own table in .bss (`build_shim_table`) from the same layout
@@ -178,7 +178,7 @@ core::arch::global_asm!(
 /// (0x80060000-0x8dea9fff for 256 MiB QEMU virt; the gate uses 512 MiB so
 /// the band is even wider). These are the single source for both the
 /// boot.scr generation and the shim's file reads — no MNXBOOT1 table file
-/// is needed for the first gate (the shim builds its own table in `.bss` with
+/// is needed (the shim builds its own table in `.bss` with
 /// correct values, see below).
 pub mod uboot_layout {
     /// kernel-uboot ELF file staging (fatload target).
@@ -463,7 +463,7 @@ fn uboot_main(argc: usize, argv: *const *const u8) -> ! {
     // prepare_boot: root page + PT region + kernel copy + 12 module landings
     // + semantic tables (memmap/reserved/sources/param from the argv DTB),
     // all written into the caller-owned storage. The bump pool lives at
-    // 0x82000000-0x84000000 (existing constants; inside the measured free band).
+    // 0x82000000-0x84000000 (existing constants; inside the free band).
     let mut storage = minix_boot::BootStorage::new();
     let result = prepare_boot(&mut storage, boot_shim::BOOT_PT_BUMP_PAGES);
     raw_serial_line("boot-shim: kernel + 12 modules loaded");

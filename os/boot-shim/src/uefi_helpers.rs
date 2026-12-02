@@ -273,7 +273,7 @@ pub fn find_platform_sources_into(out: &mut [PlatformDescSource]) -> usize {
     out[..sources.len()].copy_from_slice(&sources);
     // Record the DTB address only: reading its header needs a snapshot that
     // already accepted the header pages, and no memory map has been read yet
-    // (brief O-11). The preflight stage reads it once the first map is in
+    // The preflight stage reads it once the first map is in
     // hand; a missing DTB leaves the stage idle and
     // `cross_validate_config_dtb` owns the absence diagnostic.
     #[cfg(target_arch = "aarch64")]
@@ -1131,7 +1131,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
         let buffer_ptr = alloc_map_buffer(buffer_bytes);
         // SAFETY: fresh pool allocation of `buffer_bytes` bytes.
         let buffer = unsafe { core::slice::from_raw_parts_mut(buffer_ptr, buffer_bytes) };
-        // O-11 preflight snapshot: it authorizes the DTB header read and the
+        // Preflight snapshot: it authorizes the DTB header read and the
         // copy allocation. Both happen before the pairing loop's own read, so
         // the copy's LOADER_DATA pages are already re-labeled in the final
         // snapshot. With no configuration-table DTB this is a no-op.

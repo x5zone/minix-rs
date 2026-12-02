@@ -5911,11 +5911,10 @@ mod tests {
     }
 
     /// Regression: `store_kernel_info` must deep-land the
-    /// firmware-heap payloads (`memmap`, `boot_modules`) into the kernel
+    /// firmware payloads (`memmap`, `boot_modules`) into the kernel
     /// `.bss` pads — the published global copy may never keep pointing at
-    /// boot-shim heap memory (real machine vh1: every conventional memmap
-    /// entry read back length 0 at the `vm_handoff::classify` point,
-    /// collapsing VM's free list to zero regions).
+    /// sender storage (otherwise VM's free list collapses to zero regions at
+    /// the `vm_handoff::classify` point).
     #[test]
     fn test_store_kernel_info_lands_firmware_slices() {
         let _boot = crate::test_sync::lock_boot_globals();
@@ -6007,7 +6006,7 @@ mod tests {
         }));
         assert!(
             result.is_err(),
-            "a second store must fail closed on the I-35(a) one-shot guard"
+            "a second store must fail closed on the one-shot guard"
         );
         // Release the one-shot slot for other boot-global tests.
         // SAFETY: boot-globals lock held; single writer.
@@ -6291,8 +6290,7 @@ mod tests {
     fn test_kernel_info_riscv64_identity() {
         // riscv64.ld: KERNEL_VIRT_BASE is the Sv39 canonical high half,
         // KERNEL_PHYS_BASE is the QEMU virt DRAM load address. They are not
-        // equal; the old fixture used the DRAM base for both and asserted a
-        // 1 GiB alignment that the real phys base (0x8020_0000) does not have.
+        // equal; the real phys base (0x8020_0000) is not 1 GiB-aligned.
         let kern_phys_base: u64 = 0x8020_0000;
         let kern_virt_base: u64 = 0xFFFF_FFC0_0000_0000;
         assert_ne!(

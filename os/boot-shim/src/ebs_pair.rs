@@ -96,10 +96,10 @@ pub enum PairError {
     /// Two EBS attempts were both rejected with `EFI_INVALID_PARAMETER`.
     RetryExhausted,
     /// The configuration-table DTB pages are not `EfiACPIReclaimMemory`, or a
-    /// page carries a conflicting type (brief O-11).
+    /// page carries a conflicting type.
     DtbPages(crate::dtb_copy::DtbPageError),
     /// The DTB's static reservations are not covered by EFI descriptors of
-    /// the type their semantics require (brief O-11). The map paired with the
+    /// the type their semantics require. The map paired with the
     /// key is real but contradicts the platform description, so the boot
     /// stops before `ExitBootServices` rather than accepting it.
     ReservationCoverage(crate::resv_claims::ClaimError),
@@ -182,12 +182,12 @@ pub unsafe fn pair_and_classify(
         let classification = storage
             .classify_into_handoff(pa_limit, serializer, memmap_out, reserved_out)
             .map_err(PairError::Map)?;
-        // O-11: static `/reserved-memory` and MRB claims must be covered by
+        // Static `/reserved-memory` and MRB claims must be covered by
         // descriptors of the type their semantics require. The claims were
         // captured from the configuration-table DTB before this loop; checking
         // them before `ExitBootServices` keeps the failure while firmware
         // services can still print.
-        // O-11: the header was read under the preflight snapshot; this is the
+        // The header was read under the preflight snapshot; this is the
         // final snapshot. Re-authorize the whole range here, copy the body
         // once, then build the reservation claims from the copy. Nothing
         // between this point and `ExitBootServices` may allocate.
@@ -956,7 +956,7 @@ mod tests {
         assert_eq!(out[1].input_object, InputObjectId::DtbBootInput);
     }
 
-    /// O-11 timing: a configuration-table DTB costs exactly one preflight
+    /// Timing: a configuration-table DTB costs exactly one preflight
     /// `GetMemoryMap` before the pairing loop, and the loop's own read is the
     /// final snapshot whose key `ExitBootServices` receives.
     #[test]

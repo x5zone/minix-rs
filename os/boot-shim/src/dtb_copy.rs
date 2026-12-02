@@ -1,4 +1,4 @@
-//! O-11 two-snapshot discipline for the configuration-table DTB.
+//! Two-snapshot discipline for the configuration-table DTB.
 //!
 //! The DTB is firmware memory whose page types are only known from a memory
 //! map. Reading it before a policy accepted the pages would trust firmware
@@ -146,7 +146,7 @@ pub fn preflight(descs: &[DescriptorRef]) -> Result<(), DtbPageError> {
                 );
                 check_pages(descs, (pa, header_end))?;
                 // SAFETY: the header pages were accepted by the snapshot just
-                // read, and this is the single header read (brief O-11).
+                // read, and this is the single header read.
                 let mut header = [0u8; HEADER_LEN];
                 core::ptr::copy_nonoverlapping(pa as *const u8, header.as_mut_ptr(), HEADER_LEN);
                 let len = checked_total(pa, &header);

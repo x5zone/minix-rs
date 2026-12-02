@@ -39,21 +39,18 @@
 //!    kernel LMA, bootstrap pool, firmware tables, device windows), so
 //!    instruction and data fetches flow there, but a `kernel_phys_to_virt`
 //!    (DM alias) access into a region outside sources 1–3 faults not-present
-//!    (forensics from the `-smp4` early-boot #PFs: CR2 was the DM alias of
-//!    stack PAs in the gap between installed candidates — `covered_by=NONE`
-//!    on every reproducing round).
+//!    when the PA falls in a gap between installed candidates.
 //! 5. **Kernel image span** — `kern_phys_base`/`kern_size`, the
 //!    reserved-class fact the kernel owns directly. It is installed as its
 //!    own source so the DM alias of every image page exists even when the
 //!    KernelInfo's memmap/reserved tables do not describe the image (the
-//!    synthetic QEMU carriers) — the A1 `dispatch_diagctl` DstPageFault was
-//!    a kernel-stack local whose PA sat above the declared memmap.
+//!    synthetic QEMU carriers).
 //!
 //! A candidate overlapping an earlier source is normalized by priority
 //! interval difference: memmap is highest, then the bootstrap tree, boot
 //! modules, the kernel image span, and finally reserved regions — each
 //! source contributes only its non-overlapping remainders, so no leaf is
-//! installed twice and no non-overlapping tail is dropped (D-59 gate).
+//! installed twice and no non-overlapping tail is dropped.
 //! Source 5 is kernel-DM only. Source 4 is kernel-DM only as well (the VM
 //! PMM eligibility filter keeps its memmap-based semantics).
 //!
@@ -338,7 +335,7 @@ fn kernel_image_range(kernel_info: &KernelInfo) -> DmRange {
 
 /// Compute `range − subs` into `out`, returning the piece count.
 ///
-/// This is the D-59 priority-interval difference: the subtracted union may
+/// This is the priority-interval difference: the subtracted union may
 /// touch a range anywhere, and the non-overlapping remainders must survive
 /// as their own segments instead of the whole range being dropped.
 ///
@@ -478,7 +475,7 @@ fn reserved_piece_count(
 /// `covered_by=NONE` CR2s observed from the crashing rounds
 /// (`0x5d96360`/`0x5d92360`).
 ///
-/// Priority-interval difference (D-59 coverage-loss gate): a reserved
+/// Priority-interval difference (coverage-loss gate): a reserved
 /// range is laid against the union of the earlier candidates (memmap ∪
 /// root/bump ∪ surviving modules ∪ the image span) and only its
 /// non-overlapping remainders are installed as their own segments.
@@ -936,7 +933,7 @@ mod tests {
         };
         boot_alloc::init_boot_pt_alloc(0x2000, 0x100_0000); // inside memmap → source 2 drops
         let cands = reserved_pieces_vec(&info, PhysBytes(0x1000));
-        // D-59 coverage-loss gate semantics: the memmap-contained range
+        // Coverage-loss gate semantics: the memmap-contained range
         // vanishes entirely (union), the module-overlapping range survives
         // as its NON-OVERLAPPING TAIL ([0x1de5_0000, 0x1de5_1000) — the
         // part the module candidate does not already cover), and the gap

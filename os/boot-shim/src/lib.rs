@@ -137,14 +137,14 @@ pub mod uefi_helpers;
 #[cfg(feature = "uefi")]
 pub mod ebs_map;
 
-// Scheme-B pairing loop (GetMemoryMap -> classify -> ExitBootServices) with
+// Pairing loop (GetMemoryMap -> classify -> ExitBootServices) with
 // injected firmware calls; host-testable retry/buffer discipline.
 #[cfg(feature = "uefi")]
 pub mod dtb_copy;
 #[cfg(feature = "uefi")]
 pub mod ebs_pair;
 
-// O-11 static-reservation coverage: consumed by the UEFI pairing loop only,
+// Static-reservation coverage: consumed by the UEFI pairing loop only,
 // and it names the ebs_map types, so it follows the same feature gate.
 #[cfg(feature = "uefi")]
 pub mod resv_claims;

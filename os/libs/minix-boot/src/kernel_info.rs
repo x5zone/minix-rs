@@ -23,9 +23,9 @@ use crate::platform::PlatformDescSource;
 pub struct KernelInfo {
     /// Free physical memory regions — **not** pre-filtered.
     /// What lands here per leg: the kernel image is in this list on the
-    /// self-boot legs (its LMAs are carved from conventional RAM) and absent
-    /// on UEFI legs, where `reserve_kernel_span` claims its span as
-    /// `LOADER_DATA` before any other allocation. Module blobs are
+    /// self-boot and U-Boot shim legs (its LMAs are carved from conventional
+    /// RAM) and absent on UEFI legs, where `reserve_kernel_span` claims its
+    /// span as `LOADER_DATA` before any other allocation. Module blobs are
     /// in it on the U-Boot / direct-core legs (bump pages) but absent on UEFI
     /// legs (`LOADER_DATA`). Each consumer deducts the occupied ranges it must
     /// not touch (see `vm_handoff::classify` and `vm_boot_exclusions` for the
@@ -42,7 +42,7 @@ pub struct KernelInfo {
     ///    including the bump region and module blobs). Consumed as DM coverage
     ///    source 4 (`dm_coverage.rs`).
     ///
-    /// What each production leg passes here:
+    /// What each boot leg passes here:
     ///
     /// - UEFI legs: non-empty — the pairing loop's five-step classification
     ///   routes `ReservedMapped` descriptors (LOADER_*/BOOT_SERVICES_*/

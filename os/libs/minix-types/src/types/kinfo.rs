@@ -1,14 +1,12 @@
 //! `GET_KINFO` kernel-info snapshot — the single Rust authority for the
 //! wire layout of the kernel `GET_KINFO` payload.
 //!
-//! E-ISPROD: replaces the kernel's former message encoding, which packed
-//! nr_procs/nr_tasks/user_sp/freepde_start/vir_kern_start into
-//! `MessageM4` registers, with a struct copy — C parity: do_getinfo.c
-//! GET_KINFO copies `sizeof(kinfo)` from the kernel's `kinfo` struct, and
-//! the IS `kernel` dump reads `release`/`version`/`nr_procs`/`nr_tasks`
-//! (dmp_kernel.c) which the register form could not carry.
+//! `GET_KINFO` carries the kernel-info snapshot as a struct copy, matching
+//! C's `do_getinfo.c` GET_KINFO (`sizeof(kinfo)` from the kernel's `kinfo`),
+//! because the IS `kernel` dump reads `release`/`version`/`nr_procs`/
+//! `nr_tasks` (`dmp_kernel.c`).
 //!
-//! Not a mirror of C `struct kinfo` (include/minix/param.h:14-54): it is
+//! Not a mirror of C `struct kinfo` (include/minix/param.h): it is
 //! the used-fields subset — the multiboot blobs, `param_buf` and the
 //! `kmessages` pointer stay kernel-private.
 //!
@@ -26,12 +24,12 @@
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KinfoStruct {
     /// C: `freepde_start` — lowest PDE unused by the kernel mapping
-    /// (pre_init.c:233).
+    /// (pre_init.c).
     pub freepde_start: i64,
     /// C: `user_sp` — where the kernel wants the user stack set
-    /// (pre_init.c:156 USR_STACKTOP).
+    /// (pre_init.c USR_STACKTOP).
     pub user_sp: i64,
-    /// C: `vir_kern_start` — kernel address space start (pre_init.c:113).
+    /// C: `vir_kern_start` — kernel address space start (pre_init.c).
     pub vir_kern_start: i64,
     /// C: `nr_procs` — number of user processes.
     pub nr_procs: i32,

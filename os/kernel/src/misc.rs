@@ -48,10 +48,10 @@ use crate::errno::*;
 
 /// GETINFO sub-request types.
 ///
-/// C: `GET_*` macros — com.h:316-339.
+/// C: `GET_*` macros — com.h.
 ///
 /// Only includes the 19 sub-requests that C `do_getinfo` actually handles
-/// (do_getinfo.c:60-207). Macros defined but NOT handled by C —
+/// (do_getinfo.c). Macros defined but NOT handled by C —
 /// `GET_KADDRESSES=9`, `GET_SCHEDINFO=10`, `GET_LOCKTIMING=13`,
 /// `GET_BIOSBUFFER=14`, and undefined value `7` — fall through to C's
 /// `default: return EINVAL`. Rust replicates this: values not in the enum
@@ -64,47 +64,47 @@ use crate::errno::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum GetInfoRequest {
-    /// Kernel information structure. C: `GET_KINFO = 0` (com.h:316)
+    /// Kernel information structure. C: `GET_KINFO = 0` (com.h)
     KInfo = 0,
-    /// System boot image table. C: `GET_IMAGE = 1` (com.h:317)
+    /// System boot image table. C: `GET_IMAGE = 1` (com.h)
     Image = 1,
-    /// Entire kernel process table. C: `GET_PROCTAB = 2` (com.h:318)
+    /// Entire kernel process table. C: `GET_PROCTAB = 2` (com.h)
     ProcTab = 2,
-    /// Randomness buffer (all bins). C: `GET_RANDOMNESS = 3` (com.h:319)
+    /// Randomness buffer (all bins). C: `GET_RANDOMNESS = 3` (com.h)
     Randomness = 3,
-    /// Boot monitor parameters. C: `GET_MONPARAMS = 4` (com.h:320)
+    /// Boot monitor parameters. C: `GET_MONPARAMS = 4` (com.h)
     MonParams = 4,
-    /// Kernel message ring. C: com.h:315-345 leaves slot 7 unassigned; this
+    /// Kernel message ring. C: com.h leaves slot 7 unassigned; this
     /// is the new arm (chapter 04 §4.1, taking an unused slot; the number is
     /// documented in kmess.rs).
     KMessages = 7,
-    /// IRQ hook table. C: `GET_IRQHOOKS = 6` (com.h:322)
+    /// IRQ hook table. C: `GET_IRQHOOKS = 6` (com.h)
     IrqHooks = 6,
-    /// Kernel privilege table. C: `GET_PRIVTAB = 8` (com.h:323)
+    /// Kernel privilege table. C: `GET_PRIVTAB = 8` (com.h)
     PrivTab = 8,
-    /// Single process slot. C: `GET_PROC = 11` (com.h:326)
+    /// Single process slot. C: `GET_PROC = 11` (com.h)
     Proc = 11,
-    /// Machine information. C: `GET_MACHINE = 12` (com.h:327)
+    /// Machine information. C: `GET_MACHINE = 12` (com.h)
     Machine = 12,
-    /// Load average information. C: `GET_LOADINFO = 15` (com.h:330)
+    /// Load average information. C: `GET_LOADINFO = 15` (com.h)
     LoadInfo = 15,
-    /// IRQ active masks. C: `GET_IRQACTIDS = 16` (com.h:331)
+    /// IRQ active masks. C: `GET_IRQACTIDS = 16` (com.h)
     IrqActids = 16,
-    /// Single privilege structure. C: `GET_PRIV = 17` (com.h:332)
+    /// Single privilege structure. C: `GET_PRIV = 17` (com.h)
     Priv = 17,
-    /// System HZ value. C: `GET_HZ = 18` (com.h:333)
+    /// System HZ value. C: `GET_HZ = 18` (com.h)
     Hz = 18,
-    /// Own name, endpoint, and privileges. C: `GET_WHOAMI = 19` (com.h:334)
+    /// Own name, endpoint, and privileges. C: `GET_WHOAMI = 19` (com.h)
     WhoAmI = 19,
-    /// One randomness bin (by index). C: `GET_RANDOMNESS_BIN = 20` (com.h:335)
+    /// One randomness bin (by index). C: `GET_RANDOMNESS_BIN = 20` (com.h)
     RandomnessBin = 20,
-    /// Cumulative idle TSC. C: `GET_IDLETSC = 21` (com.h:336)
+    /// Cumulative idle TSC. C: `GET_IDLETSC = 21` (com.h)
     IdleTsc = 21,
-    /// Per-CPU information. C: `GET_CPUINFO = 23` (com.h:337)
+    /// Per-CPU information. C: `GET_CPUINFO = 23` (com.h)
     CpuInfo = 23,
-    /// General process registers. C: `GET_REGS = 24` (com.h:338)
+    /// General process registers. C: `GET_REGS = 24` (com.h)
     Regs = 24,
-    /// Per-state CPU ticks. C: `GET_CPUTICKS = 25` (com.h:339)
+    /// Per-state CPU ticks. C: `GET_CPUTICKS = 25` (com.h)
     CpuTicks = 25,
 }
 
@@ -142,10 +142,10 @@ impl TryFrom<i32> for GetInfoRequest {
 
 /// TRACE sub-request types.
 ///
-/// C: `T_*` macros — ptrace.h:225-250.
+/// C: `T_*` macros — ptrace.h.
 ///
 /// Only includes the 13 sub-requests that C `do_trace` actually handles
-/// (do_trace.c:88-204). Requests handled by the Process Manager (PM)
+/// (do_trace.c). Requests handled by the Process Manager (PM)
 /// instead of the kernel — `T_OK=0`, `T_EXIT=8`, `T_ATTACH=9`,
 /// `T_SETOPT=105`, `T_GETRANGE=106`, `T_SETRANGE=107` — are NOT in this
 /// enum. If they reach the kernel syscall path, they fall through to
@@ -158,33 +158,33 @@ impl TryFrom<i32> for GetInfoRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum TraceRequest {
-    /// Stop the process. C: `T_STOP = -1` (ptrace.h:238)
+    /// Stop the process. C: `T_STOP = -1` (ptrace.h)
     Stop = -1,
-    /// Return value from instruction space. C: `T_GETINS = PT_READ_I = 1` (ptrace.h:227)
+    /// Return value from instruction space. C: `T_GETINS = PT_READ_I = 1` (ptrace.h)
     GetIns = 1,
-    /// Return value from data space. C: `T_GETDATA = PT_READ_D = 2` (ptrace.h:228)
+    /// Return value from data space. C: `T_GETDATA = PT_READ_D = 2` (ptrace.h)
     GetData = 2,
-    /// Set value in instruction space. C: `T_SETINS = PT_WRITE_I = 4` (ptrace.h:229)
+    /// Set value in instruction space. C: `T_SETINS = PT_WRITE_I = 4` (ptrace.h)
     SetIns = 4,
-    /// Set value in data space. C: `T_SETDATA = PT_WRITE_D = 5` (ptrace.h:230)
+    /// Set value in data space. C: `T_SETDATA = PT_WRITE_D = 5` (ptrace.h)
     SetData = 5,
-    /// Resume execution. C: `T_RESUME = PT_CONTINUE = 7` (ptrace.h:231)
+    /// Resume execution. C: `T_RESUME = PT_CONTINUE = 7` (ptrace.h)
     Resume = 7,
-    /// Detach tracer. C: `T_DETACH = PT_DETACH = 10` (ptrace.h:235)
+    /// Detach tracer. C: `T_DETACH = PT_DETACH = 10` (ptrace.h)
     Detach = 10,
-    /// Trace system call. C: `T_SYSCALL = PT_SYSCALL = 14` (ptrace.h:233)
+    /// Trace system call. C: `T_SYSCALL = PT_SYSCALL = 14` (ptrace.h)
     Syscall = 14,
     /// Read a byte from instruction space (untraced, root-only).
-    /// C: `T_READB_INS = 100` (ptrace.h:239)
+    /// C: `T_READB_INS = 100` (ptrace.h)
     ReadBIns = 100,
     /// Write a byte in instruction space (untraced, root-only).
-    /// C: `T_WRITEB_INS = 101` (ptrace.h:242)
+    /// C: `T_WRITEB_INS = 101` (ptrace.h)
     WriteBIns = 101,
-    /// Return value from user process table. C: `T_GETUSER = 102` (ptrace.h:245)
+    /// Return value from user process table. C: `T_GETUSER = 102` (ptrace.h)
     GetUser = 102,
-    /// Set value in user process table. C: `T_SETUSER = 103` (ptrace.h:246)
+    /// Set value in user process table. C: `T_SETUSER = 103` (ptrace.h)
     SetUser = 103,
-    /// Set trace bit (single-step). C: `T_STEP = 104` (ptrace.h:247)
+    /// Set trace bit (single-step). C: `T_STEP = 104` (ptrace.h)
     Step = 104,
 }
 
@@ -259,7 +259,7 @@ fn write_trace_reply_data(msg: &mut Message, value: i64) {
 /// so the layout is deterministic. `core::ptr::read` (not `read_unaligned`)
 /// is sound because the caller checks `tr_addr & (sizeof(long)-1) == 0`
 /// before invoking this helper (mirrors C's alignment check at
-/// do_trace.c:106).
+/// do_trace.c).
 fn read_word_at_offset<T>(val: &T, offset: usize) -> u64 {
     let base = val as *const T as *const u8;
     // SAFETY: caller validates `offset` is aligned to `size_of::<u64>()`
@@ -285,7 +285,7 @@ fn msg_getinfo(msg: &Message) -> MessLsysKrnSysGetinfo {
 
 // ── GETINFO C-compatible structs ──
 
-/// C: `struct loadinfo` — type.h:98-102
+/// C: `struct loadinfo` — type.h
 /// `_LOAD_HISTORY` = 150 (15 minutes / 6 seconds per slot)
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -298,7 +298,7 @@ struct LoadInfoStruct {
     last_clock: u64,
 }
 
-/// C: `struct machine` — type.h:122-131
+/// C: `struct machine` — type.h
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct MachineStruct {
@@ -317,7 +317,7 @@ struct MachineStruct {
 }
 
 /// Wire record for GET_CPUINFO — C: `struct cpu_info` (i386
-/// archtypes.h:39-46: vendor/family/model/stepping/freq/flags). Same C-ABI
+/// archtypes.h: vendor/family/model/stepping/freq/flags). Same C-ABI
 /// convention as the other GetInfo structs in this file (e.g. MachineStruct
 /// mirrors the C i386 layout): one canonical kernel-call ABI shape, with the
 /// running arch's identity mapped into it by [`From<CpuIdentity>`].
@@ -328,7 +328,7 @@ struct MachineStruct {
 #[derive(Clone, Copy, Default)]
 struct CpuInfoEntry {
     /// C: `vendor` — CPU_VENDOR_INTEL=0 / CPU_VENDOR_AMD=2 /
-    /// CPU_VENDOR_UNKNOWN=0xff (i386 archconst.h:134-136).
+    /// CPU_VENDOR_UNKNOWN=0xff (i386 archconst.h).
     vendor: u8,
     /// C: `family` — CPUID leaf-1 EAX[11:8], extended by [27:20] when base == 0xF.
     family: u8,
@@ -346,7 +346,7 @@ struct CpuInfoEntry {
     flags: [u32; 2],
 }
 
-/// C vendor encodings — i386 archconst.h:134-136.
+/// C vendor encodings — i386 archconst.h.
 const CPU_VENDOR_INTEL: u8 = 0;
 const CPU_VENDOR_AMD: u8 = 2;
 const CPU_VENDOR_UNKNOWN: u8 = 0xff;
@@ -379,8 +379,8 @@ impl From<CpuIdentity> for CpuInfoEntry {
     }
 }
 
-/// E-ISPROD:the GET_PROC/GET_PROCTAB snapshot layout
-/// (`ProcInfoStruct`) moved to `minix-types::types::proc_info` — one
+/// The GET_PROC/GET_PROCTAB snapshot layout
+/// (`ProcInfoStruct`) lives in `minix-types::types::proc_info` — one
 /// authority shared with the IS/MIB consumers; this module keeps only
 /// the `KProcess`-reading builder ([`ProcInfoBuild`]) and the chunked
 /// copy loops.
@@ -413,10 +413,10 @@ impl ProcInfoBuild for ProcInfoStruct {
             p_priv_id: p.priv_id.map(|id| id as i32).unwrap_or(-1),
             _padding: [0; 4],
             // Four extra fields: C's GET_PROCTAB copies the whole
-            // `struct proc` (do_getinfo.c:96-100), while this row is the narrow
+            // `struct proc` (do_getinfo.c), while this row is the narrow
             // variant; these four fields are the only source for the MIB's
             // `l_slptime`/`l_pctcpu`/`mpd_*_cycles` columns
-            // (C `mib/proc.c:438/453/1277-1279`).
+            // (C `mib/proc.c/453/1277-1279`).
             p_kipc_cycles: p.p_cycles.kipc.load(Ordering::Acquire),
             p_kcall_cycles: p.p_cycles.kcall.load(Ordering::Acquire),
             p_dequeued: p.p_dequeued.load(Ordering::Acquire),
@@ -439,10 +439,10 @@ impl ProcInfoBuild for ProcInfoStruct {
 /// - `s_sig_mgr`, `s_notify_pending`, `s_sig_pending` — signals
 /// - `s_grant_entries` — grant table
 ///
-/// C: `struct priv` — include/minix/priv.h:76-110
+/// C: `struct priv` — include/minix/priv.h
 //
-// PrivInfoStruct/IrqHookStruct/BootImageStruct moved to `minix_types::types`
-// (E-ISPROD single authority); the kernel-side constructor half hangs off
+// PrivInfoStruct/IrqHookStruct/BootImageStruct live in `minix_types::types`
+// with a single authority; the kernel-side constructor half hangs off
 // the `PrivInfoBuild` extension trait (ProcInfoBuild precedent). The trait
 // stays crate-private: its signature exposes the crate-private `KPriv`.
 trait PrivInfoBuild {
@@ -472,20 +472,20 @@ impl PrivInfoBuild for PrivInfoStruct {
 }
 
 /// Number of per-state CPU tick counters.
-/// C: `#define MINIX_CPUSTATES 5` — const.h:176. pub(crate): CpuLocal's
+/// C: `#define MINIX_CPUSTATES 5` — const.h. pub(crate): CpuLocal's
 /// `tsc_per_state` (tick-1) is sized by it.
 pub(crate) const MINIX_CPUSTATES: usize = 5;
 
 // ── C-compatible IRQ hook struct (GET_IRQHOOKS) ──
 
-// IrqHookStruct/BootImageStruct moved to `minix_types::types` (E-ISPROD
-// single authority — the IS dumps consume the same definition); the hook
+// IrqHookStruct/BootImageStruct live in `minix_types::types` with a single
+// authority — the IS dumps consume the same definition; the hook
 // fill in `getinfo_irq_hooks` uses the imported type's own `Default`
 // (sentinels irq=-1 / proc_nr_e=NONE live there).
 
 /// Copy a kernel-stack struct to the caller's `val_ptr` via `write_to_process_vmcheck`.
 ///
-/// Implements the C `do_getinfo` common tail (do_getinfo.c:209-217): the
+/// Implements the C `do_getinfo` common tail (do_getinfo.c): the
 /// `val_len` E2BIG check followed by the kernel→user copy. The source is a
 /// kernel local read **directly** by virtual address (C's `SELF` source —
 /// kernel stack/data VAs live in the higher-half kernel window, outside
@@ -502,7 +502,7 @@ fn copy_struct_to_caller<T>(
     val_ptr: u64,
     val_len: i32,
 ) -> KcallResult {
-    // C: do_getinfo.c:210-212 — if val_len > 0 and length > val_len, return E2BIG
+    // C: do_getinfo.c — if val_len > 0 and length > val_len, return E2BIG
     let length = core::mem::size_of::<T>();
     if val_len > 0 && (length as i64) > (val_len as i64) {
         return KcallResult::Ok(E2BIG);
@@ -541,7 +541,7 @@ fn copy_struct_to_caller<T>(
 /// Build the C-compatible boot image table exposed by GET_IMAGE.
 ///
 /// C: `struct boot_image image[NR_BOOT_PROCS]` — table.c, copied verbatim
-/// by do_getinfo.c:86-90. The layout follows boot image order: the
+/// by do_getinfo.c. The layout follows boot image order: the
 /// `NR_TASKS` kernel tasks first (proc_nr -5..-1, no module), then the
 /// `NR_BOOT_MODULES` user-space modules in their boot image order
 /// (DS, RS, PM, SCHED, VFS, MEM, TTY, MIB, VM, PFS, MFS, INIT — mapping
@@ -604,7 +604,7 @@ pub fn dispatch_getinfo(
     clock_state: &ClockState,
 ) -> KcallResult {
     let gi = msg_getinfo(msg);
-    // C: do_getinfo.c:22-24 — extract parameters
+    // C: do_getinfo.c — extract parameters
     let request = gi.request; // m_lsys_krn_sys_getinfo.request
     let val_ptr = gi.val_ptr; // m_lsys_krn_sys_getinfo.val_ptr
     let val_len = gi.val_len; // m_lsys_krn_sys_getinfo.val_len
@@ -653,7 +653,7 @@ pub fn dispatch_getinfo(
 
 /// GET_WHOAMI — caller's own endpoint/name/priv flags in the reply message.
 ///
-/// C: do_getinfo.c:132-141 — GET_WHOAMI
+/// C: do_getinfo.c — GET_WHOAMI
 /// This is special: it writes directly into the reply message,
 /// no data_copy_vmcheck needed.
 fn getinfo_whoami(
@@ -666,7 +666,7 @@ fn getinfo_whoami(
         .get(caller_nr)
         .and_then(|c| c.priv_id)
         .and_then(|pid| priv_table.get(pid))
-        // C: do_getinfo.c:139 — `privflags = priv(caller)->s_flags` (u16
+        // C: do_getinfo.c — `privflags = priv(caller)->s_flags` (u16
         // wire width); to_wire strips the kernel-only extension bits.
         .map(|priv_| {
             (
@@ -702,12 +702,10 @@ fn getinfo_whoami(
 
 /// GET_KINFO — kernel info snapshot (struct copy).
 ///
-/// C: do_getinfo.c:41-70 — copy `sizeof(kinfo)` to the caller
-/// (param.h:14-54). The former Rust encoding packed five fields into
-/// message registers, which could not carry `release`/`version` and
-/// diverged from the C struct-copy contract; E-ISPROD replaced it with a
-/// [`KinfoStruct`] copy (used-fields subset, minix-types single authority
-/// — field order preserves C kinfo relative order).
+/// C: `do_getinfo.c` GET_KINFO — copy `sizeof(kinfo)` to the caller
+/// (`param.h`). The Rust payload is a [`KinfoStruct`] copy (used-fields
+/// subset, minix-types single authority; field order preserves C kinfo
+/// relative order).
 fn getinfo_kinfo(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -756,7 +754,7 @@ fn str_to_kinfo_field(s: &str) -> [u8; 6] {
 
 /// GET_PROC — copy a single process table entry to the caller.
 ///
-/// C: do_getinfo.c:107-114 — copy single process table entry.
+/// C: do_getinfo.c — copy single process table entry.
 /// C: nr_e = (val_len2_e == SELF) ? caller->p_endpoint : val_len2_e
 /// C: if(!isokendpt(nr_e, &nr)) return EINVAL
 fn getinfo_proc(
@@ -791,7 +789,7 @@ fn getinfo_proc(
 
 /// GET_PROCTAB — copy the entire process table (chunked per-entry copies).
 ///
-/// C: do_getinfo.c:102-130 — copy entire process table.
+/// C: do_getinfo.c — copy entire process table.
 /// NR_PROCS + NR_TASKS entries; each copied separately to avoid
 /// a large stack buffer (261 * sizeof(ProcInfoStruct) ≈ 27KB,
 /// which would overflow the typical 8-16KB kernel stack).
@@ -852,7 +850,7 @@ fn getinfo_proc_tab(
 
 /// GET_PRIVTAB — copy the privilege table (chunked per-entry copies).
 ///
-/// C: do_getinfo.c:132-150 — copy privilege table.
+/// C: do_getinfo.c — copy privilege table.
 /// NR_SYS_PROCS entries; each copied separately (same chunked
 /// approach as GET_PROCTAB to keep stack usage bounded).
 fn getinfo_priv_tab(
@@ -911,7 +909,7 @@ fn getinfo_priv_tab(
 
 /// GET_LOADINFO — copy the load-average history window.
 ///
-/// C: do_getinfo.c:71-75 — copy load info
+/// C: do_getinfo.c — copy load info
 fn getinfo_load_info(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -935,7 +933,7 @@ fn getinfo_load_info(
 
 /// GET_PRIV — copy a single privilege structure.
 ///
-/// C: do_getinfo.c:115-122 — copy single privilege structure.
+/// C: do_getinfo.c — copy single privilege structure.
 /// Same endpoint validation as GET_PROC.
 fn getinfo_priv(
     caller_nr: ProcNr,
@@ -971,7 +969,7 @@ fn getinfo_priv(
 
 /// GET_REGS — copy the target's CPU context as raw bytes.
 ///
-/// C: do_getinfo.c:123-131 — copy general process registers (p_reg).
+/// C: do_getinfo.c — copy general process registers (p_reg).
 /// The register state is arch-private (CurrentCpuContext). Expose
 /// it as raw bytes, matching C's `sizeof(p->p_reg)` behavior.
 fn getinfo_regs(
@@ -1045,7 +1043,7 @@ fn getinfo_regs(
 
 /// GET_CPU_TICKS — per-state CPU tick counters for one CPU.
 ///
-/// C: do_getinfo.c:192-202 — per-state CPU ticks.
+/// C: do_getinfo.c — per-state CPU ticks.
 /// val_len2_e is the CPU index, not an endpoint.
 fn getinfo_cpu_ticks(
     caller_nr: ProcNr,
@@ -1060,7 +1058,7 @@ fn getinfo_cpu_ticks(
     if cpu >= 256 {
         return KcallResult::Ok(EINVAL);
     }
-    // C: get_cpu_ticks(cpu, ticks) (arch_clock.c:433) — ticks[i] =
+    // C: get_cpu_ticks(cpu, ticks) (arch_clock.c) — ticks[i] =
     // tsc_per_state[cpu][i] / tsc_per_tick[cpu]. The Rust
     // per-CPU accumulator lives in `CpuLocal.tsc_per_state`; the divisor
     // derives from the calibrated TSC rate (TSC_PER_MS cycles/ms) and the
@@ -1088,7 +1086,7 @@ fn getinfo_cpu_ticks(
 
 /// GET_HZ — copy the system clock frequency.
 ///
-/// C: do_getinfo.c:81-84 — copy system_hz
+/// C: do_getinfo.c — copy system_hz
 fn getinfo_hz(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1102,7 +1100,7 @@ fn getinfo_hz(
 
 /// GET_MACHINE — processor count, BSP id, APIC mode, and ACPI RSDP.
 ///
-/// C: do_getinfo.c:61-65 — copy machine info
+/// C: do_getinfo.c — copy machine info
 /// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
 /// try_smp_state() returns None before boot init (e.g. in unit
 /// tests); fall back to single-CPU defaults in that case.
@@ -1150,13 +1148,13 @@ fn getinfo_machine(
 
 /// GET_CPUINFO — copy the whole cpu_info[] array (unprobed slots zeroed).
 ///
-/// C: do_getinfo.c:76-80 — copy the whole cpu_info[] array
+/// C: do_getinfo.c — copy the whole cpu_info[] array
 /// (length = sizeof(cpu_info) = CONFIG_MAX_CPUS × struct cpu_info,
 /// including unprobed slots, which C leaves zero-filled).
 ///
 /// The DATA IS PRODUCED by the kernel, mirroring C: smp::cpu_identify()
 /// fills the global CPU_INFO table at boot (BSP: bsp_finish_booting
-/// Step 0 — C main.c:45; APs: ap_finish_booting — C arch_smp.c:232,
+/// Step 0 — C main.c; APs: ap_finish_booting — C arch_smp.c,
 /// pending SMP bring-up in 16-smp.md). Unprobed slots convert to the
 /// all-zero record (C zero-fill behavior); see CpuInfoEntry for the
 /// wire layout and the non-x86 mapping note.
@@ -1180,11 +1178,11 @@ fn getinfo_cpu_info(
 
 /// GET_IRQACTIDS — snapshot the IRQ handler-availability table.
 ///
-/// C: do_getinfo.c:179-183 — copy irq_actids[] array.
+/// C: do_getinfo.c — copy irq_actids[] array.
 ///
 /// C: `sys_datacopy_check(caller_ptr, val_ptr, KERNEL, (vir_bytes)
 ///     irq_actids, sizeof(irq_actids))` where `irq_actids` is a
-///     `u32_t[NR_IRQ_VECTORS]` global (glo.h:49).
+///     `u32_t[NR_IRQ_VECTORS]` global (glo.h).
 ///
 /// We snapshot the global `IRQ_MANAGER.actids` under BKL and copy
 /// it to the caller. If `IRQ_MANAGER` is not yet initialized
@@ -1218,7 +1216,7 @@ fn getinfo_irq_actids(
 
 /// GET_IDLETSC — the IDLE process's accumulated cycles.
 ///
-/// C: do_getinfo.c:184-191 — copy IDLE process's p_cycles.
+/// C: do_getinfo.c — copy IDLE process's p_cycles.
 ///
 /// C: `update_idle_time()` resets `idl->p_cycles = 0` then sums
 /// all CPUs' `idle_proc.p_cycles`. In single-CPU Rust, we read
@@ -1242,7 +1240,7 @@ fn getinfo_idle_tsc(
 
 /// GET_RANDOMNESS — copy the whole krandom struct, then wipe all bins.
 ///
-/// C: do_getinfo.c:148-160 — copy entire krandom struct, then
+/// C: do_getinfo.c — copy entire krandom struct, then
 /// wipe all bins.
 ///
 /// C uses a static `copy` variable to preserve counters while
@@ -1268,7 +1266,7 @@ fn getinfo_randomness(
 
 /// GET_RANDOMNESS_BIN — copy one randomness bin by index, then wipe it.
 ///
-/// C: do_getinfo.c:161-178 — copy one randomness bin by index,
+/// C: do_getinfo.c — copy one randomness bin by index,
 /// then wipe that bin after successful copy.
 ///
 /// val_len2_e is the bin index (not an endpoint).
@@ -1281,7 +1279,7 @@ fn getinfo_randomness_bin(
 ) -> KcallResult {
     let bin = val_len2_e;
     // C: if(bin < 0 || bin >= RANDOM_SOURCES) return EINVAL
-    // RANDOM_SOURCES = 16 (include/minix/type.h:182).
+    // RANDOM_SOURCES = 16 (include/minix/type.h).
     if bin < 0 || bin >= crate::krandom::RANDOM_SOURCES as i32 {
         return KcallResult::Ok(EINVAL);
     }
@@ -1306,7 +1304,7 @@ fn getinfo_randomness_bin(
 
 /// GET_IRQHOOKS — snapshot the IRQ hook table.
 ///
-/// C: do_getinfo.c:91-95 — copy irq_hooks[] array.
+/// C: do_getinfo.c — copy irq_hooks[] array.
 ///
 /// C: `length = sizeof(struct irq_hook) * NR_IRQ_HOOKS`
 ///     `src_vir = (vir_bytes) irq_hooks`
@@ -1346,7 +1344,7 @@ fn getinfo_irq_hooks(
 
 /// GET_IMAGE — copy the boot image table.
 ///
-/// C: do_getinfo.c:86-90 — copy boot image table.
+/// C: do_getinfo.c — copy boot image table.
 ///
 /// C: `length = sizeof(struct boot_image) * NR_BOOT_PROCS`
 ///     `src_vir = (vir_bytes) image`
@@ -1369,19 +1367,19 @@ fn getinfo_image(
 
 /// GET_MONPARAMS — boot monitor parameter buffer.
 ///
-/// C: do_getinfo.c:143-146 — copy boot monitor parameter buffer.
+/// C: do_getinfo.c — copy boot monitor parameter buffer.
 ///
 /// C: `src_vir = (vir_bytes) kinfo.param_buf`
 ///     `length = sizeof(kinfo.param_buf)`
 ///
 /// `kinfo.param_buf` is a fixed `MULTIBOOT_PARAM_BUF_SIZE` (1024,
-/// param.h:28) array: C always copies the full 1024 bytes, zero-padded
+/// param.h) array: C always copies the full 1024 bytes, zero-padded
 /// past the parameter string (`kinfo` is static storage). Rust's
 /// `KernelInfo.param_buf` (minix-boot/src/kernel_info.rs:129) carries
 /// only the bytes the boot-shim forwarded (empty until UEFI load options
 /// are wired); the zero padding reproduces C's fixed-size copy, so a
 /// consumer that sizes its buffer with `MULTIBOOT_PARAM_BUF_SIZE` (C
-/// syslib.h:187 `sys_getmonparams(v,vl)` macro) never sees E2BIG no
+/// syslib.h `sys_getmonparams(v,vl)` macro) never sees E2BIG no
 /// matter how many parameters booted.
 ///
 /// Before boot (`kernel_info()` = None, unit tests only) there is no
@@ -1398,14 +1396,14 @@ fn getinfo_mon_params(
     }
 }
 
-/// C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` (param.h:28;
-/// `MULTIBOOT_PARAM_BUF_SIZE = 1024` — earm multiboot.h:240).
+/// C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` (param.h;
+/// `MULTIBOOT_PARAM_BUF_SIZE = 1024` — earm multiboot.h).
 const MULTIBOOT_PARAM_BUF_SIZE: usize = 1024;
 
 /// Zero-padded fixed-size snapshot of the boot parameter buffer.
 ///
 /// The GET_MONPARAMS wire length is the *buffer* length, not the string
-/// length (do_getinfo.c:145 `length = sizeof(kinfo.param_buf)`), so the
+/// length (do_getinfo.c `length = sizeof(kinfo.param_buf)`), so the
 /// tail past the forwarded bytes must read as zeros exactly like C's
 /// static array.
 fn monparams_snapshot(param_buf: &[u8]) -> [u8; MULTIBOOT_PARAM_BUF_SIZE] {
@@ -1432,43 +1430,43 @@ fn copy_monparams(
 
 /// Dispatch SYS_TRACE.
 ///
-/// C: `do_trace()` — do_trace.c:20-208
+/// C: `do_trace()` — do_trace.c
 ///
 /// Process tracing (ptrace). Validates the target endpoint and request
 /// type, then delegates to request-specific handlers.
 ///
 /// # Input validation (implemented)
 ///
-/// 1. Parse and validate `TraceRequest` (C do_trace.c:88).
-/// 2. Validate target endpoint via `isokendpt` (C do_trace.c:83).
-/// 3. Reject kernel processes with EPERM (C do_trace.c:84).
-/// 4. Reject empty process slots with EINVAL (C do_trace.c:87).
+/// 1. Parse and validate `TraceRequest` (C do_trace.c).
+/// 2. Validate target endpoint via `isokendpt` (C do_trace.c).
+/// 3. Reject kernel processes with EPERM (C do_trace.c).
+/// 4. Reject empty process slots with EINVAL (C do_trace.c).
 ///
 /// # Input validation + flag/state mutation (implemented)
 ///
 /// Steps 1-4 (validate request type, target endpoint, iskerneln, isemptyp)
-/// match C do_trace.c:83-87.
+/// match C do_trace.c.
 ///
 /// Steps 5 (request-specific handler) is **partially implemented**:
 ///
 /// ## Implemented (pure flag/RTS operations + reply data writeback)
 ///
-/// - `T_STOP`     → `RTS_SET(rp, RTS_P_STOP)` + clear `MF_SC_TRACE|MF_STEP` (C: do_trace.c:89-93)
-/// - `T_RESUME`   → `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c:174-177)
-/// - `T_STEP`     → set `MF_STEP` + `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c:179-183)
-/// - `T_SYSCALL`  → set `MF_SC_TRACE` + `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c:185-189)
-/// - `T_DETACH`   → clear `MF_SC_ACTIVE` + fall through to `T_RESUME` behavior (C: do_trace.c:170-177)
+/// - `T_STOP`     → `RTS_SET(rp, RTS_P_STOP)` + clear `MF_SC_TRACE|MF_STEP` (C: do_trace.c)
+/// - `T_RESUME`   → `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c)
+/// - `T_STEP`     → set `MF_STEP` + `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c)
+/// - `T_SYSCALL`  → set `MF_SC_TRACE` + `RTS_UNSET(rp, RTS_P_STOP)` + write `data=0` (C: do_trace.c)
+/// - `T_DETACH`   → clear `MF_SC_ACTIVE` + fall through to `T_RESUME` behavior (C: do_trace.c)
 ///
 /// ## Cross-address-space copy (wired to `data_copy_vmcheck`)
 ///
 /// - `T_GETINS` / `T_GETDATA` → copy `sizeof(long)` bytes from target to kernel,
-///   write result to reply. C: COPYFROMPROC (do_trace.c:95-103).
+///   write result to reply. C: COPYFROMPROC (do_trace.c).
 /// - `T_SETINS` / `T_SETDATA` → copy `sizeof(long)` bytes from kernel to target,
-///   write `data=0` to reply. C: COPYTOPROC (do_trace.c:126-134).
+///   write `data=0` to reply. C: COPYTOPROC (do_trace.c).
 /// - `T_READB_INS` → copy 1 byte from target to kernel, write result to reply.
-///   C: do_trace.c:191-194.
+///   C: do_trace.c.
 /// - `T_WRITEB_INS` → copy 1 byte from kernel to target, write `data=0` to reply.
-///   C: do_trace.c:196-200.
+///   C: do_trace.c.
 ///
 /// VMSUSPEND: if the target's page is not yet faulted in, `data_copy_vmcheck`
 /// suspends the caller (debugger) and the syscall is retried after VM resolves
@@ -1480,11 +1478,11 @@ fn copy_monparams(
 /// - Reads a `u64` (C `long`) from the process struct or priv struct at byte
 ///   offset `tr_addr`.
 /// - Proc-struct branch: builds a `ProcInfoStruct` snapshot from `KProcess`,
-///   then reads at offset (C: do_trace.c:108-111).
+///   then reads at offset (C: do_trace.c).
 /// - Priv-struct branch: aligns `sizeof(ProcInfoStruct)` up to `sizeof(long)`,
 ///   subtracts to get priv offset, builds `PrivInfoStruct` from `KPriv` (via
-///   `priv_table`), then reads at offset (C: do_trace.c:117-123).
-/// - C: do_trace.c:105-124.
+///   `priv_table`), then reads at offset (C: do_trace.c).
+/// - C: do_trace.c.
 ///
 /// ## T_SETUSER (fully implemented)
 ///
@@ -1494,7 +1492,7 @@ fn copy_monparams(
 /// - Arch layer handles segment register protection (x86: forbid
 ///   cs/ds/es/gs/fs/ss; PSW masked with user-bit mask) and offset mapping
 ///   (arm64/riscv64: psr/pc/sp/a0 + gp_regs[0..30]).
-/// - C: do_trace.c:136-168.
+/// - C: do_trace.c.
 ///
 /// All 13 TRACE requests are fully implemented.
 pub fn dispatch_trace(
@@ -1504,7 +1502,7 @@ pub fn dispatch_trace(
     priv_table: &PrivTable,
 ) -> KcallResult {
     let tr = msg_trace(msg);
-    // C: do_trace.c:50-51 — extract parameters from mess_lsys_krn_sys_trace
+    // C: do_trace.c — extract parameters from mess_lsys_krn_sys_trace
     // IMPORTANT: Do NOT use msg_m1 here. The m1 overlay would swap
     // request/endpt and misread address/data (P0 field-mapping bug).
     let tr_proc_nr_e: i32 = tr.endpt;
@@ -1512,29 +1510,29 @@ pub fn dispatch_trace(
     let tr_addr = tr.address;
     let tr_data = tr.data;
 
-    // C: do_trace.c:88 — validate request type
+    // C: do_trace.c — validate request type
     let req = match TraceRequest::try_from(request) {
         Ok(r) => r,
         Err(()) => return KcallResult::Ok(EINVAL),
     };
 
-    // C: do_trace.c:83 — isokendpt(tr_proc_nr_e, &tr_proc_nr)
+    // C: do_trace.c — isokendpt(tr_proc_nr_e, &tr_proc_nr)
     let target_endpoint = Endpoint(tr_proc_nr_e);
     let target_nr = match proc_table.endpoint_to_nr(target_endpoint) {
         Some(nr) => nr,
         None => return KcallResult::Ok(EINVAL),
     };
 
-    // C: do_trace.c:84 — iskerneln(proc_nr) → EPERM
+    // C: do_trace.c — iskerneln(proc_nr) → EPERM
     if ProcessTable::is_kernel(target_nr) {
         return KcallResult::Ok(EPERM);
     }
 
-    // C: do_trace.c:87 — isemptyp(rp) → EINVAL.
+    // C: do_trace.c — isemptyp(rp) → EINVAL.
     // A process slot is "empty" if its RTS flags contain SLOT_FREE.
     // endpoint_to_nr succeeded, so the slot is not empty.
 
-    // C: do_trace.c:88-208 — switch on request type.
+    // C: do_trace.c — switch on request type.
     // We need &KProcess to mutate RTS/MiscFlags atomically.
     // RtsFlags::set/clear and MiscFlags::set/clear take &self (atomic),
     // so &ProcessTable is sufficient.
@@ -1550,7 +1548,7 @@ pub fn dispatch_trace(
     match req {
         // ── Implemented: pure flag/RTS operations ───────────────────
 
-        // C: do_trace.c:89-93 — T_STOP: set RTS_P_STOP, clear trace flags.
+        // C: do_trace.c — T_STOP: set RTS_P_STOP, clear trace flags.
         // C returns OK directly (no data writeback for T_STOP).
         TraceRequest::Stop => {
             target.p_rts_flags.set(RtsFlagsBits::PROC_STOP);
@@ -1560,7 +1558,7 @@ pub fn dispatch_trace(
             KcallResult::Ok(0)
         }
 
-        // C: do_trace.c:170-177 — T_DETACH: clear MF_SC_ACTIVE, fall through
+        // C: do_trace.c — T_DETACH: clear MF_SC_ACTIVE, fall through
         // to T_RESUME (clear RTS_P_STOP), write data=0.
         TraceRequest::Detach => {
             target.p_misc_flags.clear(MiscFlagsBits::SC_ACTIVE);
@@ -1569,14 +1567,14 @@ pub fn dispatch_trace(
             KcallResult::Ok(0)
         }
 
-        // C: do_trace.c:174-177 — T_RESUME: clear RTS_P_STOP, write data=0.
+        // C: do_trace.c — T_RESUME: clear RTS_P_STOP, write data=0.
         TraceRequest::Resume => {
             target.p_rts_flags.clear(RtsFlagsBits::PROC_STOP);
             write_trace_reply_data(msg, 0);
             KcallResult::Ok(0)
         }
 
-        // C: do_trace.c:179-183 — T_STEP: set MF_STEP + clear RTS_P_STOP,
+        // C: do_trace.c — T_STEP: set MF_STEP + clear RTS_P_STOP,
         // write data=0.
         TraceRequest::Step => {
             target.p_misc_flags.set(MiscFlagsBits::STEP);
@@ -1585,7 +1583,7 @@ pub fn dispatch_trace(
             KcallResult::Ok(0)
         }
 
-        // C: do_trace.c:185-189 — T_SYSCALL: set MF_SC_TRACE + clear
+        // C: do_trace.c — T_SYSCALL: set MF_SC_TRACE + clear
         // RTS_P_STOP, write data=0.
         TraceRequest::Syscall => {
             target.p_misc_flags.set(MiscFlagsBits::SC_TRACE);
@@ -1603,7 +1601,7 @@ pub fn dispatch_trace(
         // via VMSUSPEND (C's virtual_copy fails with EFAULT on unmapped
         // pages; data_copy_vmcheck asks VM to fault them in).
 
-        // C: do_trace.c:95-103 — T_GETINS / T_GETDATA:
+        // C: do_trace.c — T_GETINS / T_GETDATA:
         // COPYFROMPROC(tr_addr, &tr_data, sizeof(long)).
         TraceRequest::GetIns | TraceRequest::GetData => trace_copy_word_from_proc(
             caller_nr,
@@ -1614,7 +1612,7 @@ pub fn dispatch_trace(
             tr_addr,
         ),
 
-        // C: do_trace.c:126-134 — T_SETINS / T_SETDATA:
+        // C: do_trace.c — T_SETINS / T_SETDATA:
         // COPYTOPROC(tr_addr, &tr_data, sizeof(long)).
         TraceRequest::SetIns | TraceRequest::SetData => trace_copy_word_to_proc(
             caller_nr,
@@ -1626,7 +1624,7 @@ pub fn dispatch_trace(
             tr_data,
         ),
 
-        // C: do_trace.c:191-194 — T_READB_INS:
+        // C: do_trace.c — T_READB_INS:
         // COPYFROMPROC(tr_addr, &ub, 1) — byte-level copy.
         TraceRequest::ReadBIns => trace_copy_byte_from_proc(
             caller_nr,
@@ -1637,7 +1635,7 @@ pub fn dispatch_trace(
             tr_addr,
         ),
 
-        // C: do_trace.c:196-200 — T_WRITEB_INS:
+        // C: do_trace.c — T_WRITEB_INS:
         // COPYTOPROC(tr_addr, &ub, 1) — byte-level copy.
         TraceRequest::WriteBIns => trace_copy_byte_to_proc(
             caller_nr,
@@ -1649,10 +1647,10 @@ pub fn dispatch_trace(
             tr_data,
         ),
 
-        // C: do_trace.c:105-124 — T_GETUSER: read from proc/priv struct.
+        // C: do_trace.c — T_GETUSER: read from proc/priv struct.
         TraceRequest::GetUser => trace_get_user(proc_table, priv_table, target_nr, msg, tr_addr),
 
-        // C: do_trace.c:136-168 — T_SETUSER: write to p_reg (register area).
+        // C: do_trace.c — T_SETUSER: write to p_reg (register area).
         TraceRequest::SetUser => trace_set_user(proc_table, target_nr, msg, tr_addr, tr_data),
     }
 }
@@ -1665,7 +1663,7 @@ const TRACE_WORD_MASK: u64 = TRACE_WORD_SIZE - 1;
 
 /// T_GETINS / T_GETDATA — read one C `long` from the target's address space.
 ///
-/// C: do_trace.c:95-103 — `COPYFROMPROC(tr_addr, &tr_data, sizeof(long))`.
+/// C: do_trace.c — `COPYFROMPROC(tr_addr, &tr_data, sizeof(long))`.
 /// The read goes through `data_copy_vmcheck` (Direct Map + PTE walk); a page
 /// fault on an unmapped page suspends the caller for VM handling (C fails
 /// with EFAULT there — see the dispatcher's cross-space copy note).
@@ -1715,7 +1713,7 @@ fn trace_copy_word_from_proc(
 
 /// T_SETINS / T_SETDATA — write one C `long` into the target's address space.
 ///
-/// C: do_trace.c:126-134 — `COPYTOPROC(tr_addr, &tr_data, sizeof(long))`.
+/// C: do_trace.c — `COPYTOPROC(tr_addr, &tr_data, sizeof(long))`.
 fn trace_copy_word_to_proc(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1762,7 +1760,7 @@ fn trace_copy_word_to_proc(
 
 /// T_READB_INS — read one byte from the target's instruction stream.
 ///
-/// C: do_trace.c:191-194 — `COPYFROMPROC(tr_addr, &ub, 1)` — byte-level copy.
+/// C: do_trace.c — `COPYFROMPROC(tr_addr, &ub, 1)` — byte-level copy.
 fn trace_copy_byte_from_proc(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1802,7 +1800,7 @@ fn trace_copy_byte_from_proc(
 
 /// T_WRITEB_INS — write one byte into the target's instruction stream.
 ///
-/// C: do_trace.c:196-200 — `COPYTOPROC(tr_addr, &ub, 1)` — byte-level copy.
+/// C: do_trace.c — `COPYTOPROC(tr_addr, &ub, 1)` — byte-level copy.
 fn trace_copy_byte_to_proc(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1842,7 +1840,7 @@ fn trace_copy_byte_to_proc(
 
 /// T_GETUSER — read a C `long` from the target's proc/priv struct image.
 ///
-/// C: do_trace.c:105-124. C explicitly checks alignment:
+/// C: do_trace.c. C explicitly checks alignment:
 /// `if ((tr_addr & (sizeof(long)-1)) != 0) return(EFAULT)`.
 /// Step 2: if offset <= sizeof(proc) - WORD_SIZE → read from proc.
 ///         else → offset -= round_up(sizeof(proc)); if within priv → read priv.
@@ -1854,11 +1852,11 @@ fn trace_get_user(
     msg: &mut Message,
     tr_addr: u64,
 ) -> KcallResult {
-    // C: do_trace.c:106 — alignment check
+    // C: do_trace.c — alignment check
     if tr_addr & TRACE_WORD_MASK != 0 {
         return KcallResult::Ok(EFAULT);
     }
-    // C: do_trace.c:108-111 — read long from proc struct at offset.
+    // C: do_trace.c — read long from proc struct at offset.
     // Build a ProcInfoStruct snapshot, then read a u64 at the offset.
     let proc_info = proc_table
         .get(target_nr)
@@ -1868,7 +1866,7 @@ fn trace_get_user(
     let word: u64 = if tr_addr + TRACE_WORD_SIZE <= proc_size {
         read_word_at_offset(&proc_info, tr_addr as usize)
     } else {
-        // C: do_trace.c:117-123 — read from priv struct.
+        // C: do_trace.c — read from priv struct.
         // Align proc_size up to sizeof(long) boundary, then
         // subtract to get the priv-struct offset.
         let priv_offset = tr_addr - ((proc_size + TRACE_WORD_MASK) & !TRACE_WORD_MASK);
@@ -1890,7 +1888,7 @@ fn trace_get_user(
 
 /// T_SETUSER — write a C `long` into the target's register area (p_reg).
 ///
-/// C: do_trace.c:136-168. C checks alignment + bounds:
+/// C: do_trace.c. C checks alignment + bounds:
 /// `tr_addr & (sizeof(reg_t)-1) != 0 || tr_addr > sizeof(stackframe_s) - sizeof(reg_t)` → EFAULT.
 ///
 /// Implementation: alignment check matches C. The actual register
@@ -1908,7 +1906,7 @@ fn trace_set_user(
     tr_addr: u64,
     tr_data: i64,
 ) -> KcallResult {
-    // C: do_trace.c:136-138 — alignment + bounds check.
+    // C: do_trace.c — alignment + bounds check.
     if tr_addr & TRACE_WORD_MASK != 0 {
         return KcallResult::Ok(EFAULT);
     }
@@ -1940,17 +1938,17 @@ fn trace_set_user(
 
 /// Dispatch SYS_UPDATE.
 ///
-/// C: `do_update()` — do_update.c:37-180
+/// C: `do_update()` — do_update.c
 ///
 /// Update a process (used by RS for live update). Swaps two process slots
 /// so that the new version of a system service replaces the old one.
 ///
 /// # Input validation (implemented)
 ///
-/// 1. Validate source endpoint via `isokendpt` (C do_update.c:55-57).
-/// 2. Validate source is a SYS_PROC (C do_update.c:60-62).
-/// 3. Validate destination endpoint via `isokendpt` (C do_update.c:65-67).
-/// 4. Validate destination is a SYS_PROC (C do_update.c:70-72).
+/// 1. Validate source endpoint via `isokendpt` (C do_update.c).
+/// 2. Validate source is a SYS_PROC (C do_update.c).
+/// 3. Validate destination endpoint via `isokendpt` (C do_update.c).
+/// 4. Validate destination is a SYS_PROC (C do_update.c).
 /// 5. Validate `src != dst` — Rust explicit (C would corrupt state).
 /// 6. Validate `proc_is_updatable(src) && proc_is_updatable(dst)`.
 /// 7. Extract `flags` (SYS_UPD_ROLLBACK) for abort behavior.
@@ -1975,7 +1973,7 @@ fn trace_set_user(
 /// `swap_memreq` (vmrequest chain) IS wired: the chain anchors processes
 /// by slot, and a slot-anchored entry goes stale across the content swap
 /// when the requesting process moves (`ProcessTable::vm_swap_requestor`,
-/// C do_update.c:313-337) — non-runnability does NOT imply absence from
+/// C do_update.c) — non-runnability does NOT imply absence from
 /// the chain (RTS_VMREQUEST processes are stopped, hence updatable).
 /// `adjust_asyn_table` (async message table copy via data_copy) is skipped:
 /// it is non-fatal in C (warning on failure), requires data_copy between
@@ -1987,7 +1985,7 @@ pub fn dispatch_update(
     msg: &Message,
     priv_table: &mut PrivTable,
 ) -> KcallResult {
-    // C: do_update.c:9-11 — SYS_UPDATE uses message format 1:
+    // C: do_update.c — SYS_UPDATE uses message format 1:
     //   m1i1 = SYS_UPD_SRC_ENDPT
     //   m1i2 = SYS_UPD_DST_ENDPT
     //   m1i3 = SYS_UPD_FLAGS
@@ -1999,14 +1997,14 @@ pub fn dispatch_update(
     let (src_e, dst_e, flags): (i32, i32, i32) =
         unsafe { (msg.m_u.m_m1.m1i1, msg.m_u.m_m1.m1i2, msg.m_u.m_m1.m1i3) };
 
-    // C: do_update.c:55-57 — isokendpt(src_e, &src_p)
+    // C: do_update.c — isokendpt(src_e, &src_p)
     let src_endpoint = Endpoint(src_e);
     let src_nr = match proc_table.endpoint_to_nr(src_endpoint) {
         Some(nr) => nr,
         None => return KcallResult::Ok(EINVAL),
     };
 
-    // C: do_update.c:60-62 — src must be SYS_PROC
+    // C: do_update.c — src must be SYS_PROC
     let src_is_sys = proc_table
         .get(src_nr)
         .and_then(|p| p.priv_id)
@@ -2016,14 +2014,14 @@ pub fn dispatch_update(
         return KcallResult::Ok(EPERM);
     }
 
-    // C: do_update.c:65-67 — isokendpt(dst_e, &dst_p)
+    // C: do_update.c — isokendpt(dst_e, &dst_p)
     let dst_endpoint = Endpoint(dst_e);
     let dst_nr = match proc_table.endpoint_to_nr(dst_endpoint) {
         Some(nr) => nr,
         None => return KcallResult::Ok(EINVAL),
     };
 
-    // C: do_update.c:70-72 — dst must be SYS_PROC
+    // C: do_update.c — dst must be SYS_PROC
     let dst_is_sys = proc_table
         .get(dst_nr)
         .and_then(|p| p.priv_id)
@@ -2034,7 +2032,7 @@ pub fn dispatch_update(
     }
 
     // Rust-specific check: reject src == dst explicitly → EINVAL.
-    // C does NOT check this — C's do_update.c:73 has a different assert:
+    // C does NOT check this — C's do_update.c has a different assert:
     //   `assert(!proc_is_runnable(src) && !proc_is_runnable(dst))`
     // which checks non-runnability (debug-only). Rust adds the self-swap
     // guard because a swapped-with-itself operation is nonsensical and
@@ -2044,7 +2042,7 @@ pub fn dispatch_update(
         return KcallResult::Ok(EINVAL);
     }
 
-    // C: do_update.c:77-79 — `proc_is_updatable(p)` macro:
+    // C: do_update.c — `proc_is_updatable(p)` macro:
     //   (RTS_NO_PRIV) || (RTS_SIG_PENDING)
     //   || (RTS_RECEIVING && !RTS_SENDING)
     // Either src or dst not "updatable" (i.e. doing something) → EBUSY.
@@ -2060,7 +2058,7 @@ pub fn dispatch_update(
         return KcallResult::Ok(EBUSY);
     }
 
-    // C: do_update.c:93-105 — inherit_priv_irq/io/mem.
+    // C: do_update.c — inherit_priv_irq/io/mem.
     // Copy IRQ hooks, I/O ranges, and memory ranges from src's priv to
     // dst's priv. dst inherits src's hardware access permissions.
     let src_priv_id = proc_table.get(src_nr).and_then(|p| p.priv_id);
@@ -2106,8 +2104,8 @@ pub fn dispatch_update(
             }
         }
 
-        // C: do_update.c:107-112 — inherit the source's IPC target mask,
-        // bit by bit through `set_sendto_bit` (system.c:307-330): a set
+        // C: do_update.c — inherit the source's IPC target mask,
+        // bit by bit through `set_sendto_bit` (system.c): a set
         // bit grants dst → id and, when id can reply, the reciprocal
         // id → dst; unassociated slots are never granted (the guard
         // degrades to an unset). A mask union would pre-authorize slots
@@ -2128,7 +2126,7 @@ pub fn dispatch_update(
         }
     }
 
-    // C: do_update.c:117 — `if (flags & SYS_UPD_ROLLBACK) abort_proc_ipc_send(src)`.
+    // C: do_update.c — `if (flags & SYS_UPD_ROLLBACK) abort_proc_ipc_send(src)`.
     // Abort any pending send() on src: clear RTS_SENDING, remove src
     // from its send target's caller_q.
     if (flags & SYS_UPD_ROLLBACK) != 0 {
@@ -2146,14 +2144,14 @@ pub fn dispatch_update(
                     .clear(crate::proc::MiscFlagsBits::SENDING_FROM_KERNEL);
             }
             // Remove src from target's caller_q (intrusive chain walk —
-            // C: abort_proc_ipc_send, do_update.c:226-234: walk the
+            // C: abort_proc_ipc_send, do_update.c: walk the
             // target's p_caller_q chain via p_q_link, unlink src).
             if let Some(target_nr) = proc_table.endpoint_to_nr(sendto_e)
                 && let Some(target_idx) = crate::proc_table::nr_to_idx(target_nr)
             {
                 crate::ipc::caller_q_remove_by_nr(proc_table.procs_slice_mut(), target_idx, src_nr);
                 // Clear src's own link (C: rp->p_q_link = NULL —
-                // do_update.c:230; `caller_q_remove_by_nr` already
+                // do_update.c; `caller_q_remove_by_nr` already
                 // clears it when the unlink succeeds — this is the
                 // not-found fallback, matching C's break-less exit).
                 if let Some(src) = proc_table.get_mut(src_nr) {
@@ -2163,13 +2161,13 @@ pub fn dispatch_update(
         }
     }
 
-    // C: do_update.c:114-118 — Save identity fields before swap.
+    // C: do_update.c — Save identity fields before swap.
     //
     // We save the "identity" fields that adjust_proc_slot/adjust_priv_slot
     // will restore after the swap (all Copy — direct value save).
     // `caller_q_head`/`caller_q_tail` are identity: the queue head belongs
     // to the slot, not the content (C: `rp->p_caller_q =
-    // from_rp->p_caller_q` — do_update.c:249). `send_q_link` is content —
+    // from_rp->p_caller_q` — do_update.c). `send_q_link` is content —
     // it swaps with the rest of the slot (C's `*src_rp = orig_dst_proc`
     // copies the link; adjust_proc_slot does not restore it).
     let src_endpoint = proc_table
@@ -2234,7 +2232,7 @@ pub fn dispatch_update(
         dst_priv_id.and_then(|pid| priv_table.get(pid).map(|p| p.signals.s_sig_pending));
     let src_diag_sig = src_priv_id.and_then(|pid| priv_table.get(pid).map(|p| p.mem.s_diag_sig));
     let dst_diag_sig = dst_priv_id.and_then(|pid| priv_table.get(pid).map(|p| p.mem.s_diag_sig));
-    // C: do_update.c:292 — s_alarm_timer is the 7th adjust_priv_slot field.
+    // C: do_update.c — s_alarm_timer is the 7th adjust_priv_slot field.
     // The alarm node is chain-anchored by PrivId (ClockState::timers_head +
     // `AlarmTimerNode::next: Option<PrivId>`), so the chain stays coherent
     // only if each slot keeps its own timer value across the content swap:
@@ -2246,13 +2244,13 @@ pub fn dispatch_update(
     let dst_alarm_timer =
         dst_priv_id.and_then(|pid| priv_table.get(pid).map(|p| p.runtime.s_alarm_timer));
 
-    // C: do_update.c:129-133 — Swap slots.
+    // C: do_update.c — Swap slots.
     proc_table.swap_slots(src_nr, dst_nr);
     if let (Some(src_pid), Some(dst_pid)) = (src_priv_id, dst_priv_id) {
         priv_table.swap_slots(src_pid, dst_pid);
     }
 
-    // C: do_update.c:135-137 — adjust_proc_slot.
+    // C: do_update.c — adjust_proc_slot.
     // Restore identity fields: endpoint, nr, priv_id, caller_q, scheduler,
     // cpu, cpu_mask stay with their original slot.
     if let Some(p) = proc_table.get_mut(src_nr) {
@@ -2276,7 +2274,7 @@ pub fn dispatch_update(
         p.caller_q_tail = dst_q_tail;
     }
 
-    // C: do_update.c:139-141 — adjust_priv_slot.
+    // C: do_update.c — adjust_priv_slot.
     // Restore identity fields on priv slots.
     if let (Some(src_pid), Some(dst_pid)) = (src_priv_id, dst_priv_id) {
         if let Some(p) = priv_table.get_mut(src_pid) {
@@ -2329,12 +2327,12 @@ pub fn dispatch_update(
         }
     }
 
-    // C: do_update.c:144 — swap_proc_slot_pointer(get_cpulocal_var_ptr(ptproc), src_rp, dst_rp)
+    // C: do_update.c — swap_proc_slot_pointer(get_cpulocal_var_ptr(ptproc), src_rp, dst_rp)
     // No-op: both src and dst are non-runnable (checked by proc_is_updatable),
     // so the per-CPU "currently running process" pointer (ptproc) never
     // points to either. The swap would be a no-op in C as well.
 
-    // C: do_update.c:147 (do_update.c:313-337) — swap_memreq(src_rp, dst_rp).
+    // C: do_update.c (do_update.c) — swap_memreq(src_rp, dst_rp).
     // The vmrequest chain anchors processes by slot: if the requesting
     // process moved to the other slot in the content swap above, its chain
     // entry is stale and must be re-anchored. Reachable for updatable
@@ -2349,7 +2347,7 @@ pub fn dispatch_update(
 /// Check whether a process is "updatable" (i.e. quiescent enough for
 /// its slot to be swapped with another).
 ///
-/// C: `proc_is_updatable(p)` macro — do_update.c:18
+/// C: `proc_is_updatable(p)` macro — do_update.c
 ///
 /// The macro evaluates:
 /// ```c
@@ -2382,7 +2380,7 @@ pub fn proc_is_updatable(p: &crate::proc::KProcess) -> bool {
 
 /// `SYS_UPD_ROLLBACK` flag: abort any pending `send()` on src before swap.
 ///
-/// C: `#define SYS_UPD_ROLLBACK 0x01` — com.h:447
+/// C: `#define SYS_UPD_ROLLBACK 0x01` — com.h
 const SYS_UPD_ROLLBACK: i32 = 0x01;
 
 // ── SPROF types ──
@@ -2435,7 +2433,7 @@ impl TryFrom<i32> for ProfIntrType {
 
 /// Profiling info struct copied to user space on PROF_STOP.
 ///
-/// C: `struct sprof_info_s` — minix/profile.h:18-24.
+/// C: `struct sprof_info_s` — minix/profile.h.
 ///
 /// Five `int` fields = 20 bytes on all architectures.
 #[repr(C)]
@@ -2455,7 +2453,7 @@ pub struct SprofInfo {
 
 /// Sample buffer size for statistical profiling.
 ///
-/// C: `SAMPLE_BUFFER_SIZE = (64 << 20)` = 64 MB — profile.h:10.
+/// C: `SAMPLE_BUFFER_SIZE = (64 << 20)` = 64 MB — profile.h.
 ///
 /// Rust uses a smaller buffer (256 KB) because:
 /// 1. 64 MB of BSS in a `no_std` kernel is excessive for typical
@@ -2467,7 +2465,7 @@ pub const SAMPLE_BUFFER_SIZE: usize = 256 * 1024;
 /// Global profiling state (set during PROF_START, read during PROF_STOP).
 ///
 /// C: `sprof_ep`, `sprof_info_addr_vir`, `sprof_data_addr_vir`,
-/// `sprof_mem_size`, `sprof_info` — profile.h:15-18, do_sprofile.c:23.
+/// `sprof_mem_size`, `sprof_info` — profile.h, do_sprofile.c.
 ///
 // The `SPROF_*` declarations moved to `globals.rs` (the single
 // audit point for kernel statics) and the two `static mut`s were upgraded
@@ -2489,7 +2487,7 @@ use crate::globals::{
 /// - PROF_STOP while not running → EBUSY
 ///
 /// The actual profiling body (timer setup, data_copy) is deferred.
-/// C: `clean_seen_flag()` — do_sprofile.c:25-31. Clears `MF_SPROF_SEEN`
+/// C: `clean_seen_flag()` — do_sprofile.c. Clears `MF_SPROF_SEEN`
 /// on every proc slot (matching C's `NR_TASKS + NR_PROCS` loop), so the
 /// "first sample" gating in `profile_sample` saves proc records again for
 /// this run. Called at PROF_START (fresh state) and PROF_STOP (clean up).
@@ -2511,7 +2509,7 @@ pub fn dispatch_profile(
 
     match ProfAction::try_from(sprof.action) {
         Ok(ProfAction::Start) => {
-            // C: do_sprofile.c:46 — `if (sprofiling) return EBUSY`.
+            // C: do_sprofile.c — `if (sprofiling) return EBUSY`.
             // `compare_exchange` provides SMP-safe check-and-set:
             // if sprofiling is already 1, we see EBUSY; if 0, we set 1.
             if SPROFILING
@@ -2521,7 +2519,7 @@ pub fn dispatch_profile(
                 return KcallResult::Ok(EBUSY);
             }
 
-            // C: do_sprofile.c:52 — `if(!isokendpt(endpt, &proc_nr)) return EINVAL`.
+            // C: do_sprofile.c — `if(!isokendpt(endpt, &proc_nr)) return EINVAL`.
             if proc_table.endpoint_to_nr(Endpoint(sprof.endpt)).is_none() {
                 // Roll back the state we set above so a future PROF_START
                 // is not poisoned by a failed validation.
@@ -2529,7 +2527,7 @@ pub fn dispatch_profile(
                 return KcallResult::Ok(EINVAL);
             }
 
-            // C: do_sprofile.c:72-82 — validate intr_type.
+            // C: do_sprofile.c — validate intr_type.
             let intr_type = match ProfIntrType::try_from(sprof.intr_type) {
                 Ok(t) => t,
                 Err(()) => {
@@ -2538,7 +2536,7 @@ pub fn dispatch_profile(
                 }
             };
 
-            // C: do_sprofile.c:59-72 — store profiling parameters.
+            // C: do_sprofile.c — store profiling parameters.
             // Atomics: BKL held, but atomics document the cross-CPU visibility.
             SPROF_EP.store(sprof.endpt, Ordering::Relaxed);
             SPROF_INFO_ADDR.store(sprof.ctl_ptr, Ordering::Relaxed);
@@ -2547,14 +2545,14 @@ pub fn dispatch_profile(
                 (sprof.mem_size as usize).min(SAMPLE_BUFFER_SIZE),
                 Ordering::Relaxed,
             );
-            // C: do_sprofile.c:64-68 — reset counters.
+            // C: do_sprofile.c — reset counters.
             // SAFETY: BKL is held; SPROFILING was just set to true (exclusive access).
             let info = SPROF_INFO.get();
             unsafe {
                 *info = SprofInfo::default();
             }
 
-            // C: do_sprofile.c:75-82 — intr-specific initialization.
+            // C: do_sprofile.c — intr-specific initialization.
             //   PROF_RTC → init_profile_clock(freq)
             //   PROF_NMI → nmi_watchdog_start_profiling(freq)
             match intr_type {
@@ -2562,7 +2560,7 @@ pub fn dispatch_profile(
                     // C: init_profile_clock(freq) — arch-specific timer setup.
                     match crate::clock::init_profile_clock(sprof.freq as u32) {
                         Ok(()) => {
-                            // C: do_sprofile.c:91 — clean_seen_flag() clears
+                            // C: do_sprofile.c — clean_seen_flag() clears
                             // MF_SPROF_SEEN before profiling starts, so
                             // profile_sample saves proc records again this run.
                             clean_seen_flag(proc_table);
@@ -2583,7 +2581,7 @@ pub fn dispatch_profile(
                     // arch-specific entry points that bypass the standard IRQ path.
                     //
                     // Minix3 itself wraps the entire `profile.c` in `#if SPROFILE`
-                    // and the NMI handler `nmi_sprofile_handler` (profile.c:128)
+                    // and the NMI handler `nmi_sprofile_handler` (profile.c)
                     // is a separate code path from `profile_clock_handler`.
                     //
                     // The non-NMI profile path (`ProfIntrType::Clock`) is fully
@@ -2600,7 +2598,7 @@ pub fn dispatch_profile(
             }
         }
         Ok(ProfAction::Stop) => {
-            // C: do_sprofile.c:82 — `if (!sprofiling) return EBUSY`.
+            // C: do_sprofile.c — `if (!sprofiling) return EBUSY`.
             // compare_exchange(true → false) returns Err if sprofiling
             // was already false (i.e., STOP before START).
             if SPROFILING
@@ -2610,12 +2608,12 @@ pub fn dispatch_profile(
                 return KcallResult::Ok(EBUSY);
             }
 
-            // C: do_sprofile.c:82 — stop_profile_clock()
+            // C: do_sprofile.c — stop_profile_clock()
             // Only PROF_RTC was supported in START (PROF_NMI returns ENOSYS),
             // so unconditionally call stop_profile_clock() here.
             crate::clock::stop_profile_clock();
 
-            // C: do_sprofile.c:117-120 — copy sprof_info + sample buffer to user.
+            // C: do_sprofile.c — copy sprof_info + sample buffer to user.
             //
             // data_copy(KERNEL, &sprof_info, sprof_ep, sprof_info_addr_vir, sizeof(sprof_info));
             // data_copy(KERNEL, sprof_sample_buffer, sprof_ep, sprof_data_addr_vir, sprof_info.mem_used);
@@ -2714,14 +2712,14 @@ pub fn dispatch_profile(
                 }
             }
 
-            // C: do_sprofile.c:122 — clean_seen_flag() clears MF_SPROF_SEEN
+            // C: do_sprofile.c — clean_seen_flag() clears MF_SPROF_SEEN
             // after the run, so a subsequent PROF_START starts fresh.
             clean_seen_flag(proc_table);
 
             KcallResult::Ok(OK)
         }
         Err(()) => {
-            // C: do_sprofile.c:100 — `default: return EINVAL`.
+            // C: do_sprofile.c — `default: return EINVAL`.
             KcallResult::Ok(EINVAL)
         }
     }
@@ -2729,7 +2727,7 @@ pub fn dispatch_profile(
 
 /// Global "statistical profiling is running" flag.
 ///
-/// C: `int sprofiling` — `minix/kernel/profile.h:13` (declared but defined in
+/// C: `int sprofiling` — `minix/kernel/profile.h` (declared but defined in
 /// `sprofile.c`). The kernel treats this as a single global bool.
 ///
 /// # SMP safety (SMP/BKL)
@@ -2748,7 +2746,7 @@ pub static SPROFILING: AtomicBool = AtomicBool::new(false);
 
 // ── Statistical profiling sample collection ──────────────────────────────
 //
-// C: profile.c:51-126 — sprof_save_sample, sprof_save_proc, profile_sample,
+// C: profile.c — sprof_save_sample, sprof_save_proc, profile_sample,
 // profile_clock_handler.
 //
 // These functions run in interrupt context (the profile clock ISR) and
@@ -2757,7 +2755,7 @@ pub static SPROFILING: AtomicBool = AtomicBool::new(false);
 
 /// A single profiling sample: process endpoint + program counter.
 ///
-/// C: `struct sprof_sample { endpoint_t proc; void *pc; }` — include/minix/profile.h:27-30.
+/// C: `struct sprof_sample { endpoint_t proc; void *pc; }` — include/minix/profile.h.
 ///
 /// `#[repr(C)]` ensures the layout matches the C struct so the user-space
 /// profiling tool can decode the buffer. On 64-bit, `proc` (4 bytes) is
@@ -2775,7 +2773,7 @@ pub struct SprofSample {
 /// A process record: endpoint + name (saved once per process).
 ///
 /// C: `struct sprof_proc { endpoint_t proc; char name[PROC_NAME_LEN]; }`
-/// — include/minix/profile.h:32-35.
+/// — include/minix/profile.h.
 ///
 /// Written to the sample buffer the first time a system process is
 /// sampled (gated by `MF_SPROF_SEEN`). The user-space profiling tool
@@ -2791,7 +2789,7 @@ pub struct SprofProc {
 
 /// Save a profiling sample (endpoint + PC) to the sample buffer.
 ///
-/// C: `sprof_save_sample()` — profile.c:51-61.
+/// C: `sprof_save_sample()` — profile.c.
 ///
 /// Writes a `SprofSample` record at the current `mem_used` offset in
 /// `SPROF_SAMPLE_BUFFER`, then advances `mem_used` by `sizeof(SprofSample)`.
@@ -2822,7 +2820,7 @@ unsafe fn sprof_save_sample(endpoint: i32, pc: u64) {
 
 /// Save a process record (endpoint + name) to the sample buffer.
 ///
-/// C: `sprof_save_proc()` — profile.c:63-73.
+/// C: `sprof_save_proc()` — profile.c.
 ///
 /// Writes a `SprofProc` record at the current `mem_used` offset, then
 /// advances `mem_used` by `sizeof(SprofProc)`. Called once per process
@@ -2854,7 +2852,7 @@ unsafe fn sprof_save_proc(proc: &KProcess) {
 
 /// Collect a profiling sample for the current process.
 ///
-/// C: `profile_sample()` — profile.c:75-110.
+/// C: `profile_sample()` — profile.c.
 ///
 /// Called on every tick of the profiling clock. Classifies the sample
 /// as idle / system / user and writes it to the sample buffer (system
@@ -2874,12 +2872,12 @@ pub unsafe fn profile_sample(proc: &KProcess, pc: u64, priv_table: &PrivTable) {
         // SAFETY: BKL held; access via addr_of_mut! avoids static_mut_refs.
         let info = SPROF_INFO.get();
 
-        // C: profile.c:80-81 — are we profiling, and not full?
+        // C: profile.c — are we profiling, and not full?
         if !SPROFILING.load(Ordering::Acquire) || (*info).mem_used == -1 {
             return;
         }
 
-        // C: profile.c:84-89 — check if enough memory available before writing.
+        // C: profile.c — check if enough memory available before writing.
         //
         // C code checks: mem_used + sizeof(sprof_info) + 2*sizeof(sprof_sample)
         //                + 2*sizeof(sprof_sample) > sprof_mem_size
@@ -2898,14 +2896,14 @@ pub unsafe fn profile_sample(proc: &KProcess, pc: u64, priv_table: &PrivTable) {
             return;
         }
 
-        // C: profile.c:92-107 — classify the sample.
+        // C: profile.c — classify the sample.
         let endpoint = proc.p_endpoint.get();
 
         if endpoint == Endpoint::IDLE.get() {
-            // C: profile.c:93 — idle sample.
+            // C: profile.c — idle sample.
             (*info).idle_samples += 1;
         } else if endpoint == Endpoint::KERNEL.get() || (is_sys_proc_runnable(proc, priv_table)) {
-            // C: profile.c:94-103 — runnable system process.
+            // C: profile.c — runnable system process.
             //
             // Save proc record if this is the first time we see it
             // (gated by MF_SPROF_SEEN, matching C's p_misc_flags check).
@@ -2916,18 +2914,18 @@ pub unsafe fn profile_sample(proc: &KProcess, pc: u64, priv_table: &PrivTable) {
             sprof_save_sample(endpoint, pc);
             (*info).system_samples += 1;
         } else {
-            // C: profile.c:106 — user process.
+            // C: profile.c — user process.
             (*info).user_samples += 1;
         }
 
-        // C: profile.c:109 — total samples (always, unless early return).
+        // C: profile.c — total samples (always, unless early return).
         (*info).total_samples += 1;
     }
 }
 
 /// Check if a process is a runnable system process.
 ///
-/// C: `priv(p)->s_flags & SYS_PROC && proc_is_runnable(p)` — profile.c:95.
+/// C: `priv(p)->s_flags & SYS_PROC && proc_is_runnable(p)` — profile.c.
 ///
 /// Extracted as a helper for clarity. Returns `true` if the process has
 /// `SYS_PROC` privilege AND is currently runnable.
@@ -2945,7 +2943,7 @@ fn is_sys_proc_runnable(proc: &KProcess, priv_table: &PrivTable) -> bool {
 
 /// Profile clock interrupt handler.
 ///
-/// C: `profile_clock_handler()` — profile.c:115-126.
+/// C: `profile_clock_handler()` — profile.c.
 ///
 /// Called by the trap entry path on each profile clock tick. Collects
 /// a sample for the currently running process, then acknowledges the
@@ -2976,10 +2974,10 @@ pub unsafe fn profile_clock_handler(proc: &KProcess, pc: u64, priv_table: &PrivT
     }
 }
 
-// ── Profile clock IRQ wiring (C profile.c:22-49) ─────────────────────────
+// ── Profile clock IRQ wiring (C profile.c) ─────────────────────────
 //
 // C installs `profile_clock_handler` as the hook on the profile clock IRQ
-// line (profile.c:34) and reads the sampled PC from `p->p_reg.pc`, which
+// line (profile.c) and reads the sampled PC from `p->p_reg.pc`, which
 // the assembler entry saved into the process context before the handler
 // ran. The Rust IRQ path never saves the trap frame into the process
 // context, so the PC travels through a one-shot slot instead: the trap
@@ -3008,7 +3006,7 @@ pub fn stash_profile_pc(pc: u64) {
 
 /// The profile clock's entry in the IRQ hook chain.
 ///
-/// C: `profile_clock_handler(irq_hook_t *hook)` — profile.c:115-126, the
+/// C: `profile_clock_handler(irq_hook_t *hook)` — profile.c, the
 /// hook `init_profile_clock` installs on CMOS_CLOCK_IRQ. The `IrqHandler`
 /// fn-pointer signature cannot carry a BKL witness (same constraint as
 /// `clock_irq_handler`), so the root re-takes it here: the chain runs
@@ -3030,7 +3028,7 @@ pub fn profile_clock_hook(_ctx: &mut IrqHookContext) -> IrqAction {
 /// [`profile_clock_hook`].
 ///
 /// Samples the running process at the stashed PC, then acknowledges the
-/// clock line. C profile.c:120-123 samples `proc_ptr` at `p->p_reg.pc`
+/// clock line. C profile.c samples `proc_ptr` at `p->p_reg.pc`
 /// and acks on every tick; the ack is unconditional because the RTC stops
 /// generating interrupts entirely once register C goes unread. A tick
 /// with no stashed PC (fire outside an active run) or no running process
@@ -3062,7 +3060,7 @@ mod tests {
 
     #[test]
     fn test_getinfo_request_try_from() {
-        // C: com.h:316-339 — GET_* macro values
+        // C: com.h — GET_* macro values
         assert_eq!(GetInfoRequest::try_from(0), Ok(GetInfoRequest::KInfo));
         assert_eq!(GetInfoRequest::try_from(11), Ok(GetInfoRequest::Proc));
         assert_eq!(GetInfoRequest::try_from(15), Ok(GetInfoRequest::LoadInfo));
@@ -3095,7 +3093,7 @@ mod tests {
 
     // ── GET_CPUINFO wire record ──
 
-    /// C ABI layout: `struct cpu_info` (i386 archtypes.h:39-46) is
+    /// C ABI layout: `struct cpu_info` (i386 archtypes.h) is
     /// 4 × u8 + u32 + u32[2] with natural (unpacked) alignment — 16 bytes,
     /// `freq` at offset 4, `flags` at offset 8. A wrong layout would
     /// silently corrupt every user-space reader of GET_CPUINFO.
@@ -3111,7 +3109,7 @@ mod tests {
     }
 
     /// X86 identity maps onto the C record: vendor codes
-    /// (archconst.h:134-136: INTEL=0 / AMD=2 / UNKNOWN=0xff), identity
+    /// (archconst.h: INTEL=0 / AMD=2 / UNKNOWN=0xff), identity
     /// fields copied, ECX/EDX feature bits split across flags[2], freq
     /// stays 0 (no TSC calibration backfill yet).
     #[test]
@@ -3175,9 +3173,9 @@ mod tests {
 
     #[test]
     fn test_build_boot_image_matches_c_layout() {
-        // C: table.c:44-64 — image[] in boot image order; the i-th multiboot
+        // C: table.c — image[] in boot image order; the i-th multiboot
         // module corresponds to image[NR_TASKS + i] and keeps its fixed
-        // com.h proc number (com.h:59-72), which is not the image order.
+        // com.h proc number (com.h), which is not the image order.
         let mut proc_table = crate::test_helpers::test_proc_table();
         for &(name, nr) in crate::proc::KERNEL_TASKS.iter() {
             proc_table.get_mut(nr).unwrap().set_boot_name(name);
@@ -3290,12 +3288,12 @@ mod tests {
 
     #[test]
     fn test_monparams_snapshot_zero_pads_to_c_buffer_size() {
-        // C: do_getinfo.c:145 `length = sizeof(kinfo.param_buf)` — the wire
-        // length is the fixed 1024-byte buffer (param.h:28), not the string:
+        // C: do_getinfo.c `length = sizeof(kinfo.param_buf)` — the wire
+        // length is the fixed 1024-byte buffer (param.h), not the string:
         // the tail past the forwarded bytes reads as zeros (static storage).
         let snap = monparams_snapshot(b"processor=2\n");
         assert_eq!(snap.len(), MULTIBOOT_PARAM_BUF_SIZE);
-        assert_eq!(MULTIBOOT_PARAM_BUF_SIZE, 1024); // multiboot.h:240
+        assert_eq!(MULTIBOOT_PARAM_BUF_SIZE, 1024); // multiboot.h
         assert_eq!(&snap[..12], b"processor=2\n");
         assert!(snap[12..].iter().all(|&b| b == 0));
         // Exact-size input fills the buffer verbatim.
@@ -3312,9 +3310,9 @@ mod tests {
 
     #[test]
     fn test_getinfo_monparams_copy_uses_c_buffer_length() {
-        // C: do_getinfo.c:143-146 — src = kinfo.param_buf, length =
+        // C: do_getinfo.c — src = kinfo.param_buf, length =
         // sizeof(kinfo.param_buf) = 1024 regardless of the string length;
-        // the common tail (do_getinfo.c:210-212) E2BIGs when val_len is
+        // the common tail (do_getinfo.c) E2BIGs when val_len is
         // shorter. A full-size buffer passes the E2BIG gate and reaches the
         // cross-space copy, which in mock mode misses the PTE walk →
         // VmSuspend. (Earlier revisions returned EINVAL unconditionally.)
@@ -3339,7 +3337,7 @@ mod tests {
 
     #[test]
     fn test_trace_request_try_from() {
-        // C: ptrace.h:225-250 — T_* macro values
+        // C: ptrace.h — T_* macro values
         assert_eq!(TraceRequest::try_from(-1), Ok(TraceRequest::Stop));
         assert_eq!(TraceRequest::try_from(1), Ok(TraceRequest::GetIns)); // PT_READ_I
         assert_eq!(TraceRequest::try_from(7), Ok(TraceRequest::Resume)); // PT_CONTINUE
@@ -3390,7 +3388,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_resume_clears_proc_stop() {
-        // C: do_trace.c:174-177 — T_RESUME: clear RTS_P_STOP, write data=0.
+        // C: do_trace.c — T_RESUME: clear RTS_P_STOP, write data=0.
         let mut proc_table = make_proc_table_with_user(0, 100);
         proc_table
             .get_mut(ProcNr(0))
@@ -3414,7 +3412,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_stop_sets_proc_stop_and_clears_trace_flags() {
-        // C: do_trace.c:89-93 — T_STOP: set RTS_P_STOP + clear MF_SC_TRACE|MF_STEP.
+        // C: do_trace.c — T_STOP: set RTS_P_STOP + clear MF_SC_TRACE|MF_STEP.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
         msg.m_type = Syscall::Trace as i32;
@@ -3435,7 +3433,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_detach_clears_sc_active_and_proc_stop() {
-        // C: do_trace.c:170-177 — T_DETACH: clear MF_SC_ACTIVE + RTS_P_STOP.
+        // C: do_trace.c — T_DETACH: clear MF_SC_ACTIVE + RTS_P_STOP.
         let mut proc_table = make_proc_table_with_user(0, 100);
         proc_table
             .get_mut(ProcNr(0))
@@ -3465,7 +3463,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_syscall_sets_sc_trace_and_clears_proc_stop() {
-        // C: do_trace.c:185-189 — T_SYSCALL: set MF_SC_TRACE + clear RTS_P_STOP.
+        // C: do_trace.c — T_SYSCALL: set MF_SC_TRACE + clear RTS_P_STOP.
         let mut proc_table = make_proc_table_with_user(0, 100);
         proc_table
             .get_mut(ProcNr(0))
@@ -3490,7 +3488,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_exit_returns_einval() {
-        // C: do_trace.c:202-204 — T_EXIT (PT_KILL=8) is NOT in the kernel's
+        // C: do_trace.c — T_EXIT (PT_KILL=8) is NOT in the kernel's
         // switch; it falls to `default: return EINVAL`. T_EXIT is handled
         // by the Process Manager (PM) via SIGKILL, not the kernel.
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3509,7 +3507,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getins_wired_to_data_copy_vmcheck() {
-        // C: do_trace.c:95-103 — T_GETINS: COPYFROMPROC(tr_addr, &tr_data, sizeof(long)).
+        // C: do_trace.c — T_GETINS: COPYFROMPROC(tr_addr, &tr_data, sizeof(long)).
         // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). In mock mode
         // the PTE walk always misses (MockPteWalk::walk returns None), so the
         // copy suspends with a Src page fault → KcallResult::VmSuspend, and
@@ -3547,7 +3545,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getins_unaligned_no_alignment_check() {
-        // C: do_trace.c:96 — COPYFROMPROC is byte-level (no alignment check).
+        // C: do_trace.c — COPYFROMPROC is byte-level (no alignment check).
         // Unaligned address must NOT return EFAULT. Wired path suspends
         // (Src page fault) rather than rejecting the address — proving the
         // byte-level copy semantics match C.
@@ -3575,7 +3573,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getdata_aligned_wired_to_data_copy_vmcheck() {
-        // C: do_trace.c:100-103 — T_GETDATA: COPYFROMPROC with aligned addr.
+        // C: do_trace.c — T_GETDATA: COPYFROMPROC with aligned addr.
         // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock PTE walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3602,7 +3600,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_setins_unaligned_no_alignment_check() {
-        // C: do_trace.c:127 — COPYTOPROC is byte-level (no alignment check).
+        // C: do_trace.c — COPYTOPROC is byte-level (no alignment check).
         // Unaligned address must NOT return EFAULT. Wired path suspends
         // (Dst page fault) rather than rejecting the address.
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3629,7 +3627,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_setdata_aligned_wired_to_data_copy_vmcheck() {
-        // C: do_trace.c:131-134 — T_SETDATA: COPYTOPROC with aligned addr.
+        // C: do_trace.c — T_SETDATA: COPYTOPROC with aligned addr.
         // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock PTE walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3657,7 +3655,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getuser_rejects_unaligned_address() {
-        // C: do_trace.c:106 — `if ((tr_addr & (sizeof(long) - 1)) != 0) return(EFAULT)`.
+        // C: do_trace.c — `if ((tr_addr & (sizeof(long) - 1)) != 0) return(EFAULT)`.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
         msg.m_type = Syscall::Trace as i32;
@@ -3675,7 +3673,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_setuser_rejects_unaligned_address() {
-        // C: do_trace.c:137 — alignment check before offset range check.
+        // C: do_trace.c — alignment check before offset range check.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
         msg.m_type = Syscall::Trace as i32;
@@ -3713,7 +3711,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_setuser_rejects_segment_register() {
         // T_SETUSER writing to cs (offset 8 on x86_64) is protected → EFAULT.
-        // C: do_trace.c:145-151 — segment registers (cs/ds/es/fs/gs/ss) are
+        // C: do_trace.c — segment registers (cs/ds/es/fs/gs/ss) are
         // protected because writing them could crash the kernel at context
         // switch.
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3812,7 +3810,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getuser_priv_struct() {
-        // C: do_trace.c:117-123 — T_GETUSER reading from priv struct.
+        // C: do_trace.c — T_GETUSER reading from priv struct.
         // When tr_addr exceeds sizeof(ProcInfoStruct) (aligned up), the
         // read should fall through to the priv struct snapshot.
         let (mut proc_table, priv_table) = make_two_sys_procs(0, 100, 1, 200);
@@ -3840,7 +3838,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_trace_getuser_priv_struct_out_of_range() {
-        // C: do_trace.c:120 — priv-struct offset beyond sizeof(struct priv)
+        // C: do_trace.c — priv-struct offset beyond sizeof(struct priv)
         // returns EFAULT.
         let (mut proc_table, priv_table) = make_two_sys_procs(0, 100, 1, 200);
         let mut msg = Message::default();
@@ -3897,7 +3895,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_update_rejects_none_src_endpoint() {
-        // C: do_update.c:55-57 — isokendpt fails → EINVAL.
+        // C: do_update.c — isokendpt fails → EINVAL.
         let (mut proc_table, mut priv_table) = make_two_sys_procs(0, 100, 1, 200);
         let mut msg = Message::default();
         msg.m_u.m_m1.m1i1 = minix_types::Endpoint::NONE.0; // src = NONE
@@ -3922,7 +3920,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_update_rejects_busy_process() {
-        // C: do_update.c:77-79 — proc_is_updatable returns false
+        // C: do_update.c — proc_is_updatable returns false
         // when the process has NO_PRIV unset AND no SIG_PENDING AND
         // not in (RECEIVING && !SENDING) state. Make src be in
         // "kernel mode" (NO_PRIV unset), no sig pending, no receiving.
@@ -3967,7 +3965,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_update_reanchors_vmrequest_chain_entry() {
-        // C: do_update.c:147 + do_update.c:313-337 — end-to-end wiring: a
+        // C: do_update.c + do_update.c — end-to-end wiring: a
         // VMREQUEST process suspended in the vmrequest chain is updated; the
         // content swap moves it to the other slot and the chain entry must
         // be re-anchored to that slot (a lost re-anchor leaves the chain
@@ -4031,7 +4029,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_update_preserves_alarm_timers_per_slot() {
-        // C: do_update.c:292 — adjust_priv_slot restores s_alarm_timer so the
+        // C: do_update.c — adjust_priv_slot restores s_alarm_timer so the
         // armed alarm stays with its PRIV SLOT across the content swap. The
         // clock chain (ClockState::timers_head + AlarmTimerNode::next, both
         // PrivId-anchored) references slots, so a lost restore would make the
@@ -4099,7 +4097,7 @@ mod tests {
 
     #[test]
     fn test_proc_is_updatable_user_mode_returns_true() {
-        // C: do_update.c:18 — `RTS_NO_PRIV` set means user-mode (no
+        // C: do_update.c — `RTS_NO_PRIV` set means user-mode (no
         // kernel privilege). proc_is_updatable allows user-mode processes.
         let mut proc_table = crate::test_helpers::test_proc_table();
         use crate::proc::RtsFlagsBits;
@@ -4229,7 +4227,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_getinfo_proc_invalid_endpoint_returns_einval() {
-        // C: do_getinfo.c:107-114 — GET_PROC with invalid endpoint → EINVAL.
+        // C: do_getinfo.c — GET_PROC with invalid endpoint → EINVAL.
 
         let mut proc_table = crate::test_helpers::test_proc_table();
         let priv_table = crate::test_helpers::test_priv_table();
@@ -4371,7 +4369,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_getinfo_regs_invalid_endpoint_returns_einval() {
-        // C: do_getinfo.c:123-131 — GET_REGS with invalid endpoint → EINVAL.
+        // C: do_getinfo.c — GET_REGS with invalid endpoint → EINVAL.
 
         let mut proc_table = crate::test_helpers::test_proc_table();
         let priv_table = crate::test_helpers::test_priv_table();
@@ -4391,7 +4389,7 @@ mod tests {
 
     #[test]
     fn test_getinfo_priv_rejects_invalid_endpoint() {
-        // C: do_getinfo.c:115-122 — GET_PRIV: same endpoint validation as GET_PROC.
+        // C: do_getinfo.c — GET_PRIV: same endpoint validation as GET_PROC.
 
         let mut proc_table = crate::test_helpers::test_proc_table();
         let priv_table = crate::test_helpers::test_priv_table();
@@ -4531,7 +4529,7 @@ mod tests {
 
     #[test]
     fn test_sprof_start_clears_seen_flags() {
-        // C: do_sprofile.c:91 — clean_seen_flag() clears MF_SPROF_SEEN on
+        // C: do_sprofile.c — clean_seen_flag() clears MF_SPROF_SEEN on
         // every proc before profiling starts, so profile_sample's
         // "first sample" gating saves proc records again this run.
         let _lock = sprof_test_setup();
@@ -4565,7 +4563,7 @@ mod tests {
 
     #[test]
     fn test_sprof_stop_returns_ebusy_when_not_running() {
-        // C: do_sprofile.c:82 — PROF_STOP without prior PROF_START → EBUSY.
+        // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
         // (Renamed from test_sprof_stop_returns_enosys: now that the
         // SPROFILING state machine is implemented, STOP-without-START
         // returns EBUSY, not ENOSYS. To reach ENOSYS, the test must
@@ -4621,7 +4619,7 @@ mod tests {
 
     #[test]
     fn test_sprof_double_start_returns_ebusy() {
-        // C: do_sprofile.c:46 — second PROF_START while already running → EBUSY.
+        // C: do_sprofile.c — second PROF_START while already running → EBUSY.
         // We simulate "already running" by manually setting SPROFILING=true
         // (mimicking the timer init that would have set it).
         let _lock = sprof_test_setup();
@@ -4639,7 +4637,7 @@ mod tests {
 
     #[test]
     fn test_sprof_stop_without_start_returns_ebusy() {
-        // C: do_sprofile.c:82 — PROF_STOP without prior PROF_START → EBUSY.
+        // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
         let _lock = sprof_test_setup();
         let mut proc_table = crate::test_helpers::test_proc_table();
         let mut msg = Message::default();
@@ -4705,7 +4703,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_noop_when_not_profiling() {
-        // C: profile.c:80 — `if (!sprofiling) return`.
+        // C: profile.c — `if (!sprofiling) return`.
         let _lock = sprof_test_setup();
         // SPROFILING is false (not set).
         let priv_table = crate::test_helpers::test_priv_table();
@@ -4724,7 +4722,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_noop_when_buffer_full() {
-        // C: profile.c:81 — `if (sprof_info.mem_used == -1) return`.
+        // C: profile.c — `if (sprof_info.mem_used == -1) return`.
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
         // SAFETY: BKL is held; SPROF_INFO accessed via addr_of_mut!.
         let info = SPROF_INFO.get();
@@ -4745,7 +4743,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_idle_increments_idle_samples() {
-        // C: profile.c:93 — `if (p->p_endpoint == IDLE) idle_samples++`.
+        // C: profile.c — `if (p->p_endpoint == IDLE) idle_samples++`.
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
         let priv_table = crate::test_helpers::test_priv_table();
         let proc = KProcess::new(ProcNr(0), Endpoint::IDLE);
@@ -4765,7 +4763,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_kernel_endpoint_saves_system_sample() {
-        // C: profile.c:94 — `if (p->p_endpoint == KERNEL)`.
+        // C: profile.c — `if (p->p_endpoint == KERNEL)`.
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
         let priv_table = crate::test_helpers::test_priv_table();
         let proc = KProcess::new(ProcNr(0), Endpoint::KERNEL);
@@ -4786,7 +4784,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_user_process_increments_user_samples() {
-        // C: profile.c:106 — user process (not SYS_PROC or not runnable).
+        // C: profile.c — user process (not SYS_PROC or not runnable).
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
         let priv_table = crate::test_helpers::test_priv_table();
         // A user process with no priv_id → is_sys_proc_runnable returns false.
@@ -4807,7 +4805,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_runnable_sys_proc_saves_sample_and_proc() {
-        // C: profile.c:95 — `priv(p)->s_flags & SYS_PROC && proc_is_runnable(p)`.
+        // C: profile.c — `priv(p)->s_flags & SYS_PROC && proc_is_runnable(p)`.
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
         let mut priv_table = crate::test_helpers::test_priv_table();
         // Set up privilege slot 0 with SYS_PROC flag.
@@ -4835,7 +4833,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_second_sample_does_not_resave_proc() {
-        // C: profile.c:97-100 — MF_SPROF_SEEN gates proc record saving.
+        // C: profile.c — MF_SPROF_SEEN gates proc record saving.
         // On the second sample for the same process, only SprofSample is written
         // (not SprofProc again).
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
@@ -4880,7 +4878,7 @@ mod tests {
 
     #[test]
     fn test_profile_clock_tick_samples_stashed_pc() {
-        // C profile.c:120 — the hook samples `proc_ptr` at the stashed PC
+        // C profile.c — the hook samples `proc_ptr` at the stashed PC
         // (the interrupted context's rip). The tick must record the pc it
         // was handed, not a placeholder.
         let _guard = profile_sample_setup(SAMPLE_BUFFER_SIZE);
@@ -4946,7 +4944,7 @@ mod tests {
 
     #[test]
     fn test_profile_sample_buffer_full_marks_mem_used_minus1() {
-        // C: profile.c:84-89 — space check fails → mem_used = -1.
+        // C: profile.c — space check fails → mem_used = -1.
         // Set SPROF_MEM_SIZE to a very small value so the space check fails.
         let _guard = profile_sample_setup(10);
         let priv_table = crate::test_helpers::test_priv_table();

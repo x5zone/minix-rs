@@ -1,4 +1,4 @@
-//! UEFI ↔ DTB static-reservation type coverage (brief O-11).
+//! UEFI ↔ DTB static-reservation type coverage.
 //!
 //! The DTB's `/reserved-memory` children and memory-reservation-block entries
 //! must appear in the final `GetMemoryMap` snapshot under the type their
@@ -194,7 +194,7 @@ impl IntervalSet {
 /// `dtb` is the raw `[start, end)` of the configuration-table DTB: a page
 /// inside it may be covered by `EfiACPIReclaimMemory` regardless of the
 /// reservation type, because the standard DTB table's type is mandatory and
-/// outranks the MRB's `should` (brief O-11).
+/// outranks the MRB's `should`.
 pub fn check(
     claims: &[Claim],
     descs: &[DescriptorRef],
