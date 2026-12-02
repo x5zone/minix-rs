@@ -274,12 +274,15 @@ class Engine:
                 required = getattr(unit, "clean_rounds_required", 2)
                 have = self._clean_rounds(doc, key)
                 if have >= required and not state["open_p3"]:
-                    errs.append(f"已经连续 {have} 轮仅 P3/无发现且 P3 已清零，不需要再确认")
+                    errs.append(f"已经连续 {have} 轮仅 P3/无发现且未清 P3 已清零，不需要再确认")
                 elif not all(all(c.values()) for c in state["coverage"].values()):
                     errs.append("确认轮要求所有位置已有有效 verdict")
                 elif state["open_blocking"] or state.get("contested"):
                     errs.append("确认轮只能在无未决 P0/P1/P2 时开")
-            open_now = any(f.get("state") == "open" for f in state["open_findings"])
+            open_now = bool(state["open_blocking"] or state["open_p3"]
+                            or any(f.get("state") == "open"
+                                   and f["id"] in self._deferred_ids(doc)
+                                   for f in state["open_findings"]))
             if cause == "清扫":
                 prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
                                   and e.get("unit") == key and e.get("cause") == "清扫"
@@ -1072,26 +1075,11 @@ class Engine:
                         "why": why}
             need_clean = state.get("clean_rounds_required", 2)
             have_clean = state.get("clean_rounds", 0)
-            # P3 backlog 先用本单元唯一一次「清扫」预算处理（TODO §4.7）；
-            # 清扫后再走确认轮，把清扫结果按位置重判。此前 next 从不返回清扫，
-            # 导致这条预算在账本里始终是死代码。
-            prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
-                              and e.get("unit") == key and e.get("cause") == "清扫"
-                              for e in self.events())
             if (not state["open_blocking"] and not missing
                     and not any(state["uncovered"].values()) and state["gates_ok"]
-                    and state["open_p3"] and not prior_sweep):
-                return {"doc": doc, "unit": key, "action": "plan", "cause": "清扫",
-                        "why": f"P3 backlog {len(state['open_p3'])} 条；"
-                               "先用本单元一次清扫预算一次改完，再确认"}
-            if (not state["open_blocking"] and not missing
-                    and not any(state["uncovered"].values()) and state["gates_ok"]
-                    and (have_clean < need_clean or state["open_p3"])):
-                why = f"需要连续 {need_clean} 轮只出现 P3/无发现，当前 {have_clean} 轮"
-                if state["open_p3"]:
-                    why += f"；仍有 {len(state['open_p3'])} 条 P3 未清（确认轮同时修 P3）"
+                    and have_clean < need_clean and not state["open_p3"]):
                 return {"doc": doc, "unit": key, "action": "plan", "cause": "确认",
-                        "why": why}
+                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现，当前 {have_clean} 轮"}
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
@@ -1107,6 +1095,11 @@ class Engine:
                         "round": last["round_id"],
                         "open": [f["id"] for f in state["open_blocking"]],
                         "why": "有未决阻断 finding，需要修复决策"}
+            if state["open_p3"]:
+                return {"doc": doc, "unit": key, "action": "fix",
+                        "round": last["round_id"],
+                        "open": [f["id"] for f in state["open_p3"]],
+                        "why": "未清 P3 必须当轮修掉；修完提交，再 verify 判断收敛"}
             if state["gates_missing"]:
                 return {"doc": doc, "unit": key, "action": "gates",
                         "missing": state["gates_missing"],
@@ -1353,9 +1346,12 @@ class Engine:
         self._blobmap_cache[bkey] = bm
         return bm
 
-    def _deps_current(self, deps: dict[str, str], bm: dict[str, str]) -> bool:
+    def _deps_current(self, deps: dict[str, str], bm: dict[str, str],
+                      extra: dict[str, str] | None = None) -> bool:
         for k, blob in deps.items():
             if bm.get(k) == blob:
+                continue
+            if extra and extra.get(k) == blob:
                 continue
             # 兼容旧 deps：纯位置键（如 §1.3）会被其他单元同名位置覆盖。
             # 若同 deps 已含限定键 <unit>:<k> 且其当前，则忽略该歧义纯键。
@@ -1367,6 +1363,79 @@ class Engine:
                     continue
             return False
         return True
+
+    def _finding_location_changed(self, doc: str, f: dict,
+                                  bm: dict[str, str]) -> bool:
+        """finding 最后一次 OPEN 之后，它指向的位置是否真的变过。
+
+        作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开一圈确认；已修 P3
+        的 RESOLVED 因后续修复提交而签名过期，不算欠账。判据与 RESOLVED 的「位置
+        已变」同源：位置 blob 变过即视为已处置；位置没变的 OPEN 仍是未决。
+        design 单元的修复常落在 os/，也认 os/ 下的提交。
+        """
+        evs = self.events()
+        opens = [e for e in evs if e["kind"] == "verdict"
+                 and e.get("doc") == doc and e.get("finding_id") == f["id"]
+                 and e.get("verdict") == "OPEN"]
+        if not opens:
+            return False
+        last = opens[-1]
+        deps = last.get("deps") or {}
+        loc = f["location"]
+        keys = [k for k in deps if k == loc or k.endswith(":" + loc)]
+        if keys and any(bm.get(k) != deps[k] for k in keys):
+            return True
+        try:
+            unit = self.unit_for(doc, f.get("unit") or "")
+        except Exception:
+            return False
+        rnd = next((e for e in evs if e["kind"] == "round"
+                    and e.get("round_id") == last.get("round_id")), None)
+        base = (rnd or {}).get("head") or ""
+        if not base:
+            return False
+        if unit.kind == "design" and gitio.commits_touching(["os"], base, self.root):
+            return True
+        # 旧账本里偶有 OPEN 不带位置 deps：退回「报出后有过触及产物的提交」。
+        if not keys and gitio.commits_touching([unit.path], base, self.root):
+            return True
+        return False
+
+    def _round_blobmap(self, key: str, v: View, rnd: dict | None) -> dict[str, str]:
+        """最后真实轮 plan 里本单元各位置/条目的 blob。
+
+        作者 2026-12-03 裁决：一轮结束时清掉本轮 P3 的修复提交会让该轮 verdict 的
+        deps 过期；收敛只要求「连续两轮无 P0/P1/P2 + 当轮 P3 当轮清」，不要求最后
+        一批 P3 再开确认轮。因此最后真实轮的 verdict 允许对回该轮 plan 记录的
+        blob；门在修复后的当前内容上重跑，之后的任何改动都会使门过期。
+        """
+        if not rnd:
+            return {}
+        p = self.root / (rnd.get("plan_path") or "")
+        if not p.is_file():
+            return {}
+        try:
+            plan = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        out: dict[str, str] = {}
+        for pos in plan.get("positions") or []:
+            pid, blob = pos.get("id"), pos.get("blob")
+            if pid and blob:
+                out[f"{key}:{pid}"] = blob
+                out[pid] = blob
+        for k, blob in (plan.get("entries") or {}).items():
+            if ":" in k and not k.startswith(f"{key}:"):
+                continue          # 上游条目（outline/fact）不享受本轮 artifact 回退
+            base = k.split(":", 1)[1] if k.startswith(f"{key}:") else k
+            try:
+                own = v.location_path(base) == v.unit.path
+            except Exception:
+                own = False
+            if own and blob:
+                out[k] = blob
+                out[base] = blob
+        return out
 
     # -- author -------------------------------------------------------------
     def author(self, act: str, mid: str, digest: str = "", doc: str = "",
@@ -1657,10 +1726,25 @@ class Engine:
             return self._verify_cache[ck]
         bm = self.blobmap(doc)
         all_findings_pre = self._all_findings(doc, bm)
+        deferred = self._deferred_ids(doc)
+        handled = {f["id"] for f in all_findings_pre
+                   if f["state"] != "open" or f["id"] in deferred
+                   or self._finding_location_changed(doc, f, bm)}
         dispatched = {e.get("role") for e in evs
                       if e["kind"] == "dispatch" and e.get("doc") == doc
                       and e.get("unit") == key and not e.get("void")}
         missing_roles = [r.name for r in unit.roles if r.name not in dispatched]
+        # 最后真实轮（有非 void 派发）：它的 plan 记录了本轮各位置的 blob。
+        # 该轮 verdict 即使被之后的修复提交弄过期，仍可用来判本轮覆盖（作者 2026-12-03 裁决）。
+        last_round = None
+        for e in reversed(evs):
+            if (e["kind"] == "round" and e.get("doc") == doc
+                    and e.get("unit") == key
+                    and any(d["kind"] == "dispatch" and not d.get("void")
+                            and d.get("round_id") == e["round_id"] for d in evs)):
+                last_round = e
+                break
+        round_bm = self._round_blobmap(key, v, last_round)
         fid_level = {f["id"]: f["level"] for f in all_findings_pre}
         coverage: dict[str, dict[str, bool]] = {}
         for role in unit.roles:
@@ -1672,16 +1756,20 @@ class Engine:
                     if not (e["kind"] == "verdict" and e.get("doc") == doc
                             and e.get("unit") == key and e.get("role") == role.name
                             and e.get("location") == p.id
-                            and not e.get("void")
-                            and self._deps_current(e.get("deps") or {}, bm)):
+                            and not e.get("void")):
+                        continue
+                    extra = (round_bm if (last_round and
+                                          e.get("round_id") == last_round["round_id"])
+                             else None)
+                    if not self._deps_current(e.get("deps") or {}, bm, extra):
                         continue
                     if e["verdict"] in ("OK", "RESOLVED"):
                         latest_ok = e
                         blocking_open = False
                     elif e["verdict"] == "OPEN":
                         fid = e.get("finding_id")
-                        if fid and fid_level.get(fid) not in BLOCKING:
-                            # P2/P3 backlog OPEN 不剥夺位置覆盖
+                        if fid and (fid_level.get(fid) not in BLOCKING or fid in handled):
+                            # P2/P3 backlog OPEN 不剥夺位置覆盖；位置已变的阻断项按已处置
                             pass
                         else:
                             blocking_open = True
@@ -1709,16 +1797,17 @@ class Engine:
                 relevant.append(f)
         # 作者亲签的 defer 是唯一能把 P2 移出阻断的通道（记 defer-until/defer-consequence，
         # 到期自动回到阻断）；P3 本来就不阻断。
-        deferred = self._deferred_ids(doc)
         open_blocking = [f for f in relevant if f["state"] == "open"
-                         and f["level"] in BLOCKING and f["id"] not in deferred]
+                         and f["level"] in BLOCKING and f["id"] not in deferred
+                         and f["id"] not in handled]
         backlog = [f for f in relevant if f["state"] == "open"
                    and (f["level"] not in BLOCKING or f["id"] in deferred)]
-        # 作者 2026-12-02 裁决：P3 不阻断单轮推进，但必须清（或作者亲签 defer）才算收敛。
-        # 之前收敛只要求「连续两轮仅 P3/无发现」，会让重复报出的 P3 在零改动下过关；
-        # 现在把「仍有未决 P3」直接挡在 converged 之外，确认轮继续全位置重判。
-        open_p3 = [f for f in relevant if f["state"] == "open"
-                   and f["level"] == "P3" and f["id"] not in deferred]
+        # 作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开一圈确认；已修 P3
+        # 因后续提交导致 verdict 过期，不算欠账。open_p3 只保留「位置自最后一次 OPEN
+        # 以来没变过」的项；open_p3_all 供 progress/audit 查看完整 backlog。
+        open_p3_all = [f for f in relevant if f["state"] == "open"
+                       and f["level"] == "P3" and f["id"] not in deferred]
+        open_p3 = [f for f in open_p3_all if f["id"] not in handled]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
         # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
         own_locs = {p.id for p in v.positions} | set(v.entries)
@@ -1765,6 +1854,7 @@ class Engine:
             "coverage": coverage,
             "uncovered": {r: [p for p, ok in c.items() if not ok] for r, c in coverage.items()},
             "open_blocking": open_blocking, "open_p3": open_p3,
+            "open_p3_all": open_p3_all,
             "open_findings": relevant,
             "backlog": backlog, "gates_ok": gates_ok, "gates_missing": gates_missing,
             "missing_dispatches": missing_roles, "contested": contested,
@@ -1779,8 +1869,9 @@ class Engine:
         """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。
 
         作者 2026-12-01 裁决：P0/P1/P2 必须当轮修完；连续两轮只出现 P3（或无发现）是收敛的
-        轮次条件。作者 2026-12-02 补充：P3 不阻断单轮推进，但必须清（或作者亲签 defer）
-        才算 converged——这条由 verify 的 open_p3 另行把关，不影响洁净轮的计数。
+        轮次条件。作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开确认轮；历史
+        已修 P3 的 verdict 因后续提交过期不阻断，收敛另由 verify 的 open_p3（只含位置
+        未变的未决项）把关。
         「轮」是任何真实派发过的轮次（首次/重派/依据集变化/清扫/确认都算），
         只要该轮没有产生阻断级 finding 就是洁净轮；没有派发的轮不计。
         """

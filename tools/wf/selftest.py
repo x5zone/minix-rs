@@ -466,8 +466,9 @@ def main() -> int:
              json.dumps({"conv": stp["converged"], "p3": [f["id"] for f in stp["open_p3"]]},
                         ensure_ascii=False))
         nxt = eng.next_action(DOC)
-        c.ok("清扫预算已用时 P3 backlog 走确认轮",
-             nxt.get("action") == "plan" and nxt.get("cause") == "确认", str(nxt))
+        c.ok("未清 P3 走修复动作",
+             nxt.get("action") == "fix" and fid_p3_keep in (nxt.get("open") or []),
+             str(nxt))
         ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
                       location="fact#F2", verdict="RESOLVED", finding_id=fid_p3_keep,
                       deps=deps_p3, round_id="test-p3", quote="修掉它", cites=[])
@@ -1182,6 +1183,29 @@ def main() -> int:
         stc3 = eng.verify(DOC, "fact")
         c.ok("P3 反复 OPEN 不算争议（记录级 backlog）",
              not any(x["id"] == fid_p3 for x in stc3["contested"]), str(stc3["contested"]))
+
+        # ---------- 10.1 最后真实轮的 verdict 可对回轮内 artifact（作者 2026-12-03 裁决） ----------
+        facts = eng.events()
+        lastr = next((e for e in reversed(facts)
+                      if e["kind"] == "round" and e.get("doc") == DOC
+                      and e.get("unit") == "fact"
+                      and any(d["kind"] == "dispatch" and not d.get("void")
+                              and d.get("round_id") == e["round_id"] for d in facts)), None)
+        rbm = eng._round_blobmap("fact", eng.view(DOC, "fact"), lastr)
+        old_blob = rbm.get("fact:fact#F2")
+        c.ok("最后真实轮的 plan 记录位置 blob", bool(old_blob), str(rbm))
+        p = root / FACT
+        p.write_text(p.read_text(encoding="utf-8") + "\n<!-- p3 fix -->\n", encoding="utf-8")
+        _commit(root, "simulate final P3 fix")
+        bm2 = eng.blobmap(DOC)
+        deps = {"fact:fact#F2": old_blob}
+        c.ok("修复提交使 deps 过期但轮内 artifact blob 仍被接受",
+             not eng._deps_current(deps, bm2)
+             and eng._deps_current(deps, bm2, extra=rbm),
+             f"{bm2.get('fact:fact#F2')} vs {old_blob}")
+        p.write_text(p.read_text(encoding="utf-8").replace("\n<!-- p3 fix -->\n", ""),
+                     encoding="utf-8")
+        _commit(root, "restore fixture fact")
 
         # ---------- 11. codebuddy harness 适配器（合成 transcript） ----------
         cb_root = Path(tempfile.mkdtemp(prefix="wf-cb-"))

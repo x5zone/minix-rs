@@ -52,7 +52,7 @@ python3 -m tools.wf --self-test
 
 ## 无人值守循环（主对话按 `next` 执行）
 
-1. `next --doc D` → `{action: plan|dispatch|decide|gates|done}`。
+1. `next --doc D` → `{action: plan|dispatch|decide|fix|gates|done}`。
 2. `plan`：按返回的 `cause` 开轮；读生成的 `*.prompt.md`。
 3. `dispatch`：用 Agent 工具**逐字**把提示文件内容作为子代理的首条消息（不要增删一行），
    报告写到 `out` 指定路径；子代理模型与主对话同档。
@@ -60,18 +60,23 @@ python3 -m tools.wf --self-test
    该会话 Write 的产物、模型不同档、报告格式不合、`unparsed` 非空——整轮 void，
    finding 保留（P11）。
 5. `decide`：每个未决 P0/P1/P2 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
-6. 修复 → 提交 → `gates` → 回到 1（原角色复审，按位置继承）。
+6. `fix`：未清 P3 当轮修掉（同样要有提交）；修完 → `gates` → 回到 1。
 
-`verify` 的 `converged` 要求（作者裁决，2026-12-01）：
+`verify` 的 `converged` 要求（作者裁决，2026-12-01；P3 语义 2026-12-03 修订）：
 
-1. 每个位置有有效 OK/RESOLVED（OPEN 一律不算覆盖）；
+1. 每个位置有有效 OK/RESOLVED（OPEN 一律不算覆盖）；**最后真实轮**的 verdict 允许
+   对回该轮 plan 记录的位置 blob——该轮 P3 的修复提交会让 verdict 的 deps 过期，
+   这不等于没评过，不算欠账；
 2. **无未决 P0/P1/P2**——P2 是阻断级，必须当轮修；只有作者亲签 `author defer`
    （记 `defer-until` / `defer-consequence`，到期自动回到阻断）能把它移出阻断；
-   另有 **P3 backlog 必须清零**（同样可用作者亲签 defer 移出）：P3 不阻断单轮推进，
-   但「仍有未决 P3」不算 converged，确认轮要同时修 P3（作者 2026-12-02 裁决）；
-3. **连续两轮「只出现 P3 或无发现」**（`--cause 确认` 的确认轮；`clean_rounds >= 2`）；
+   **P3 必须当轮修掉**，但修完不需要再开确认轮。判据是 finding 的位置在最后一次
+   OPEN 之后变过（design 单元也认 `os/` 下的提交）；位置没变的 P3 仍是未决、继续阻断。
+   已修 P3 因后续提交而 RESOLVED 签名过期，不重新变成欠账；
+3. **连续两轮「只出现 P3 或无发现」**（`clean_rounds >= 2`；轮次要有非 void 派发，
+   且该轮没有产生新的 P0/P1/P2）；
 4. 每个角色至少一次非 void 派发；5. 门在当前切片/内容上通过；6. 上游全部 converged；
-7. 工作区干净。
+7. 工作区干净。门在修复后的当前内容上重跑，因此收敛之后的任何改动都会让门过期，
+   必须重新开轮；最后一批 P3 的修复提交本身不会再触发确认轮。
 
 ## 报告合同（P9）
 
