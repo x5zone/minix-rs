@@ -190,7 +190,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `param_buf` | `get_parameters` 经 `mb_set_param` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 构造侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 的覆盖不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。表中字段的后续消费与未列字段的展开分四路归属：`bootstrap_*` 的 `kmain` 尾段回收归 [08 篇](08-system-init-boot-finish.md)、`image[]` 的 17 项内容与 boot 循环的 12 个动作归 [06 篇](06-proc-init-boot-proc.md)、链接布局/ELF 摆放/进入高半归 02 篇、`cstart` 内部与 env 键归 03 篇。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
+`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。`boot_procs` 的覆盖不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。表中字段的后续消费与未列字段的展开按主题归属：`memmap` 的分配器消费与 `bootstrap_*` 的 `kmain` 尾段回收归 [08 篇](08-system-init-boot-finish.md)、`image[]` 的 17 项内容与 boot 循环的 12 个动作归 [06 篇](06-proc-init-boot-proc.md)、链接布局/ELF 摆放/进入高半归 [02 篇](02-higher-half-kernel.md)、`cstart` 内部与 env 键归 [03 篇](03-kmain-cstart.md)。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在 Ch3。
 
 ### 2.3 章末掌握物
 
