@@ -1384,7 +1384,13 @@ class Engine:
         last = opens[-1]
         deps = last.get("deps") or {}
         loc = f["location"]
-        keys = [k for k in deps if k == loc or k.endswith(":" + loc)]
+        own_key = f"{f.get('unit')}:{loc}" if f.get("unit") else ""
+        if own_key and own_key in deps:
+            # 同名位置在不同单元里都是 §N.M；只认 finding 自己单元的限定键，
+            # 否则别单元的 §N.M 会把本条误判成「位置已变」。
+            keys = [own_key]
+        else:
+            keys = [k for k in deps if k == loc or k.endswith(":" + loc)]
         if keys and any(bm.get(k) != deps[k] for k in keys):
             return True
         try:
