@@ -465,6 +465,9 @@ def main() -> int:
              not stp["converged"] and any(f["id"] == fid_p3_keep for f in stp["open_p3"]),
              json.dumps({"conv": stp["converged"], "p3": [f["id"] for f in stp["open_p3"]]},
                         ensure_ascii=False))
+        nxt = eng.next_action(DOC)
+        c.ok("清扫预算已用时 P3 backlog 走确认轮",
+             nxt.get("action") == "plan" and nxt.get("cause") == "确认", str(nxt))
         ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
                       location="fact#F2", verdict="RESOLVED", finding_id=fid_p3_keep,
                       deps=deps_p3, round_id="test-p3", quote="修掉它", cites=[])

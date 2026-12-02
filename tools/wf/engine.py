@@ -1065,6 +1065,18 @@ class Engine:
                         "why": why}
             need_clean = state.get("clean_rounds_required", 2)
             have_clean = state.get("clean_rounds", 0)
+            # P3 backlog 先用本单元唯一一次「清扫」预算处理（TODO §4.7）；
+            # 清扫后再走确认轮，把清扫结果按位置重判。此前 next 从不返回清扫，
+            # 导致这条预算在账本里始终是死代码。
+            prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
+                              and e.get("unit") == key and e.get("cause") == "清扫"
+                              for e in self.events())
+            if (not state["open_blocking"] and not missing
+                    and not any(state["uncovered"].values()) and state["gates_ok"]
+                    and state["open_p3"] and not prior_sweep):
+                return {"doc": doc, "unit": key, "action": "plan", "cause": "清扫",
+                        "why": f"P3 backlog {len(state['open_p3'])} 条；"
+                               "先用本单元一次清扫预算一次改完，再确认"}
             if (not state["open_blocking"] and not missing
                     and not any(state["uncovered"].values()) and state["gates_ok"]
                     and (have_clean < need_clean or state["open_p3"])):
