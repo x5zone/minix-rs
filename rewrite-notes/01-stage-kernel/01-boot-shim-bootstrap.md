@@ -252,7 +252,7 @@ C 侧仍是 Multiboot：`minix3` 的引导协议、`head.S` 与 `pre_init.c` 的
 | 方案 | 结论与理由 |
 |---|---|
 | 保留 Multiboot，做 64 位扩展（Multiboot2） | 否决：两个新架构没有等价协议；`head.S` 那套“引导器填结构体 + 寄存器传参”在 aarch64/riscv64 上要各写一份，等于三份引导协议 |
-| 各架构独立引导（x86 用 Multiboot、ARM 用 PSCI、RISC-V 用 SBI） | 否决：分叉的是架构名，不是语义——四步里只有“接收引导参数”随引导器变，重写把它收进 §3.5 的取件抽象，其余步骤共享同一套语义 |
+| 各架构独立引导（x86 沿用 Multiboot、ARM 与 RISC-V 各自沿用固件与引导器接口） | 否决：分叉的是架构名，不是语义——这五步里只有“接收引导参数”随引导器变，退出固件服务的差异由引导面形态吸收；重写把取数收进 §3.5 的取件抽象，其余步骤共享同一套语义 |
 | 内核自带 stub（UEFI 形态：把 boot-shim 链接进内核镜像） | 否决，理由是依赖方向：boot-shim 与内核并成一个二进制，内核就得认识固件类型、把 `uefi` 拉进自己的依赖表，与 §3.5“内核不依赖引导层”的单向边界冲突 |
 | 内核自带 stub（opensbi 形态：固件直接跳下一级镜像） | **采纳**：它就是 §3.6 的直核自引导形态（riscv64 真板 `FW_PAYLOAD`、QEMU `-kernel`；aarch64 `-kernel` 测试通道）。它不违反依赖方向——`kernel-image` 反向依赖的是 boot-shim 的库函数（取件表、memmap 源），不是引导器产物 |
 
@@ -264,7 +264,7 @@ C 侧仍是 Multiboot：`minix3` 的引导协议、`head.S` 与 `pre_init.c` 的
 >
 > | 路径 | 接线状态 | 覆盖与理由 |
 > |---|---|---|
-> | x86_64 / aarch64 UEFI 产线 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 切换依据见 §3.2 的收口记录与 02 篇的 4.5 节 |
+> | x86_64 / aarch64 UEFI 产线 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 切换结果与旧方案收口见 §3.2 的收口记录；接线状态见 02 篇的 4.5 节 |
 > | riscv64 U-Boot shim | 已接线：U-Boot 用 `bootelf` 装载 `riscv64-uboot-shim`，shim 建根后跳进 `kernel-uboot` 的高半入口 | 门脚本 `test-riscv64-uboot-shim.sh` 的六个串口路标全部出现 |
 > | riscv64 UEFI shim | **未接线**，原因是工具链事实而非工程欠账：Rust 编译器至今没有提供 riscv64 的 UEFI 目标 | 等编译器支持后再接 |
 > | riscv64 直核自引导 | 辅助/嵌入式形态（非主线）；QEMU 的 `test-kernel-image-riscv64-bootface.sh` 走它 | 它是硬件规范支持的真实形态，但该门只验证 DTB 表址与模块定位失败的错误路径；“启动成功”的主线证据是 riscv64 U-Boot shim 的六路标门 |
@@ -366,33 +366,33 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 - `platform_sources`：固件描述符来源列表（DTB / RSDP），按 boot-shim 的偏好排序，内核取第一个解析成功的源。每个 `PlatformDescSource` 是 16 B 句柄 `{ kind: PlatformDescKind, len: Option<NonZeroU32>, phys_addr: PhysBytes }`；`len = None` 表示生产者未记录 blob 长度。wire 侧仍写 `u32`：`None` 编码为 0，解码时 0 还原为 `None`，窗口构建回退到该地址所在的 2 MiB 片。解析归 `04-platform-discovery.md`，本篇只讲它怎么被放进结构体。
 - `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 2.3 那张参数表在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成，`BOARD` 只有真实来源才生成（当前生产调用没有可靠来源，显式传 `None` 省略，不伪造）。
 
-与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]`：
+与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`（编号供下表索引）：
 
-- 重复键——C 的“已存在先删”只对首条记录生效，且结果分两支：首个副本是第一条时旧条被删、新值追加，后写胜出；首个副本不是第一条时旧条留在原位、新值追加到末尾，读取返回第一条。Rust 统一为首条生效、后者逐条拒绝。
-- 命令行里的 `ARCH=`/`BOARD=` 词——C 不拒；Rust 一律拒绝外部输入覆盖内部键，检查大小写不敏感。
-- `BOARD`——C 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽；Rust 按来源生成、无来源则省略。
-- 容量耗尽——Rust 一条放不下就丢弃它及其后全部记录，C 只丢当前条，后面的词逐条再试。
-- 内部键拼写——Rust 生成大写 `ARCH=`/`BOARD=`，C 写小写 `arch=`/`board=`。
-- 分隔符集合——Rust 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词，C 只按空格。
-- 字符集——Rust 拒绝非 ASCII/不可打印记录，C 原样存。
-- 空键——Rust 拒绝 `=value`，C 存成一条 `=value`，并可能截断后续记录的值。
-- `ARCH` 取值——C（i386 路径）写 `arch=i386`，ARM 侧写 `arch=earm` 一类；Rust 写 `ARCH=x86_64`（编译目标）。
-- 记录顺序——C 先放命令行记录、后写内核生成键；Rust 生成键在前、外部记录按输入序在后。
+1. 重复键——C 的“已存在先删”只对首条记录生效，且结果分两支：首个副本是第一条时旧条被删、新值追加，后写胜出；首个副本不是第一条时旧条留在原位、新值追加到末尾，读取返回第一条。Rust 统一为首条生效、后者逐条拒绝。
+2. 命令行里的 `ARCH=`/`BOARD=` 词——C 不拒；Rust 一律拒绝外部输入覆盖内部键，检查大小写不敏感。
+3. `BOARD`——C 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽；Rust 按来源生成、无来源则省略。
+4. 容量耗尽——Rust 一条放不下就丢弃它及其后全部记录，C 只丢当前条，后面的词逐条再试。
+5. 内部键拼写——Rust 生成大写 `ARCH=`/`BOARD=`，C 写小写 `arch=`/`board=`。
+6. 分隔符集合——Rust 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词，C 只按空格。
+7. 字符集——Rust 拒绝非 ASCII/不可打印记录，C 原样存。
+8. 空键——Rust 拒绝 `=value`，C 存成一条 `=value`，并可能截断后续记录的值。
+9. `ARCH` 取值——C（i386 路径）写 `arch=i386`，ARM 侧写 `arch=earm` 一类；Rust 写 `ARCH=x86_64`（编译目标）。
+10. 记录顺序——C 先放命令行记录、后写内核生成键；Rust 生成键在前、外部记录按输入序在后。
 
-每条分歧在 `GET_MONPARAMS` 返回缓冲上的可观察结果：
+每条的可观察结果（编号同上）：
 
-| 分歧 | `GET_MONPARAMS` 上看到什么 |
+| # | `GET_MONPARAMS` 上看到什么 |
 |---|---|
-| 重复键 | Rust 返回首条的值；C 返回首条或后写值，取决于首个副本是否第一条 |
-| 命令行 `ARCH=`/`BOARD=` | Rust 输出里没有外部覆盖值；C 外部值可覆盖或遮蔽生成键 |
-| `BOARD` | Rust 无真实来源时不出现该键；C 无条件出现一条（可能被外部同名键遮蔽） |
-| 容量耗尽 | Rust 中该条及其后的键都不出现；C 只缺当前条，后面的键仍逐个尝试 |
-| 内部键拼写 | Rust 键名为大写 `ARCH=`/`BOARD=`；C 为小写 `arch=`/`board=` |
-| 分隔符集合 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 把它们并入前一条的值 |
-| 字符集 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
-| 空键 | `=value` 在 Rust 不出现；C 存成一条空键记录 |
-| `ARCH` 取值 | Rust 为 `ARCH=x86_64`（编译目标）；C 为 `arch=i386`/`arch=earm` 一类 |
-| 记录顺序 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
+| 1 | Rust 返回首条的值；C 返回首条或后写值，取决于首个副本是否第一条 |
+| 2 | Rust 输出里没有外部覆盖值；C 外部值可覆盖或遮蔽生成键 |
+| 3 | Rust 无真实来源时不出现该键；C 无条件出现一条（可能被外部同名键遮蔽） |
+| 4 | Rust 中该条及其后的键都不出现；C 只缺当前条，后面的键仍逐个尝试 |
+| 5 | Rust 键名为大写 `ARCH=`/`BOARD=`；C 为小写 `arch=`/`board=` |
+| 6 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 把它们并入前一条的值 |
+| 7 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
+| 8 | `=value` 在 Rust 不出现；C 存成一条空键记录 |
+| 9 | Rust 为 `ARCH=x86_64`（编译目标）；C 为 `arch=i386`/`arch=earm` 一类 |
+| 10 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的 `fn normalize_param_buf` 两处以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
@@ -452,7 +452,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 真机记录给了这一现象的两组读数（`[观测]`），零化时点不同：`res=127 zeroed=127`（`res` 是到达分类点的 `reserved_regions` 条目数，`zeroed` 是其中因长度读回零而被拒的条数），以及“15 条 conventional 条目在建立 Direct Map 覆盖时还完好、到 VM 交接分类点长度全读成 0”。后者的后果不是某个字段错，而是 VM 的自由内存清单塌成零条——VM 在启动参数校验处 panic，而“内存图丢了”这件事在 panic 输出里看不到。两组读数指向同一个设计结论：值必须在入口尽早深拷（`[预防性不变量]`）。
 
-机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射（[os/kernel/src/globals.rs:static RESERVED_REGION_STORE](os/kernel/src/globals.rs) 的容量注释）。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 N-5 探针是 print-only，不参与 PASS 判据。两者都未排除（`[观测]`；结论见 §5.3）。
+机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 N-5 探针是 print-only，不参与 PASS 判据。两者都未排除（`[观测]`；结论见 §5.3）。
 
 ### 3.3 两张内存表与来源记录（设计侧 I2）
 
@@ -693,7 +693,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 其后按路径分两条：
 
-- **直核面**：发送侧在调 `arch_boot` 之前跑 `validate_requiring_sources`；接收侧 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；然后 `store_boot_report`、`boot_validate_and_prepare`、建根开分页；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth）。
+- **直核面**：发送侧在调 `arch_boot` 之前跑 `validate_requiring_sources`；接收侧 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`，再跑 `authority_has_source_record` 可信链断言；然后 `store_boot_report`、`boot_validate_and_prepare`、建根开分页；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth）。
 - **跨镜像接收面**：解码时先 `check_header`，再按六个 `byte_len` 解码进 `.bss`；构造 `KernelInfo` 后跑 `validate_requiring_sources` + `check_boot_postconditions`；`resume_boot_pt_alloc`；`resume_additive` 内的 `boot_validate_and_prepare`；`store_kernel_info`；建 DM；`jump_to_kmain`；`kmain` 再复核。v1 接收面不经过 `validate_before_tables`。
 
 “顺序”不是“互斥”：
@@ -703,6 +703,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 | `check_header` | 错 magic/version、信封 size 不符、arena 长度不符；wire 不是本协议的合法映像 |
 | `validate_before_tables` | `kern_size == 0`、`memmap` 为空、`param_buf` 超 1024、平台源空址/溢出；共享校验体还查两表升序/两两不相交、内核与模块不重叠 |
 | `check_boot_postconditions` | `kern_virt_base <= u32::MAX`，内核镜像落进 4 GiB 以下 |
+| `authority_has_source_record` | 直核面声明的 RAM 权威与实际来源记录脱钩（store 之前的可信链断言） |
 | `validate_requiring_sources` | 声明了没有记录的权威、来源记录不覆盖投影、生产内核 `boot_modules` 为空、内核物理跨度无人解释；strict 分支还按位置核模块名 |
 | `boot_validate_and_prepare` | 布局常量错、基址未页对齐、栈顶未 16 字节对齐、bump 区间未注册、页大小能力缺失 |
 
@@ -764,7 +765,7 @@ x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留�
 
 `arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
 
-建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（2b 高半设备别名、2c 设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。本章只保留三套编号：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；`D1–D5` 不是本篇编号。
+建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。本章只保留三套编号：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；`D1–D5` 不是本篇编号。
 
 x86_64 UEFI 一条路径的完整路标如下（失败落点在后文各节展开）：
 
@@ -806,6 +807,8 @@ UEFI 固件
 | 9 | EBS 后 `cross_validate_config_dtb`、`assert_bootstrap_outside_memmap`、`report_memmap_source`，再建根、补运行期字段、跳转 | 复核结果与 `enter_kernel_image_v1` 调用 | 01 发送 → 02 接收 | 边界/配置不一致 → halt |
 
 顺序上有三条硬边界：序列化在 EBS 之前（动作 7 早于动作 8），分类与 EBS 是同一个步骤（动作 8），EBS 之后的复核与跳转是动作 9。分类不是开场动作，也不能挪到 ELF 加载之前。
+
+动作 9 的 `assert_bootstrap_outside_memmap` 里的 bootstrap 指 root 页、bump 区与 arena 三笔引导期分配，不是 §3.4.1 已删除的 `bootstrap_start`/`bootstrap_len` 字段；下文的 `bootstrap_alloc_limit()` 也指这三笔分配的上限。
 
 #### 4.2.1 描述符分类：五步判定与两道内联闸
 
@@ -916,7 +919,7 @@ unsafe { H::jump_to_kmain(kinfo) }
 分配器与布局门在 `boot_validate_and_prepare`（[os/kernel/src/lib.rs:fn boot_validate_and_prepare](os/kernel/src/lib.rs)）；它在各路径上的执行位置见 §3.7 的门链，这里只列它检查什么：
 
 ```rust
-// 节选（校验段；诊断宏与窗口检查删节），os/kernel/src/lib.rs:fn boot_validate_and_prepare。
+// 节选（校验段；其余断言、分配器注册与能力探测删节），os/kernel/src/lib.rs:fn boot_validate_and_prepare。
 assert!(ks > 0, "arch_boot: kern_size must be > 0");
 assert!(
     kp.is_multiple_of(0x1000),
@@ -936,7 +939,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 #### 4.4.1 门与失败类
 
-路径间实际执行序见 §3.7；同名五道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`）不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未覆盖的三项与 strict 变体的模块名核对：
+路径间实际执行序见 §3.7；同名五道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`）不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未展开的窗口上限、共享校验体细节、strict 变体的模块名核对与规划期说明：
 
 | 门 | 校验点 | 挡的 bug |
 |---|---|---|
@@ -970,7 +973,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 ### 4.6 arena 与分配器换手的落地
 
-四个名字先立住：arena 是三条 v1 路径交接用的八页物理区，属于 wire；`BootAlloc` 是接收镜像的页表页游标，属于内核分配器；`VmBootAllocator` 是 VM 启动期的取页游标，属于 VM 交接；`LiveBootstrap` 是 VM 消费侧用来复核的“内核仍活着的引导区间”集合。VM 在 `os/servers/vm/src/boot.rs` 读交接页时校验 `LiveBootstrap ∩ VM-free = ∅`。
+四个名字先立住：arena 是三条 v1 路径交接用的八页物理区，属于 wire；`BootAlloc` 是页表页游标（每个镜像各链接一份副本）；`VmBootAllocator` 是 VM 启动期的取页游标，属于 VM 交接；`LiveBootstrap` 是 VM 消费侧用来复核的“内核仍活着的引导区间”集合。VM 在 `os/servers/vm/src/boot.rs` 读交接页时校验 `LiveBootstrap ∩ VM-free = ∅`。
 
 `BootAlloc` 这个类型有两种进入方式：boot-shim 侧的 `init` 与跨镜像接收侧的 `resume`；每个镜像各链接一份副本，游标不共享。
 
@@ -1043,7 +1046,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ### 4.9 边界与归属
 
-本章的边界清单按归属分四组：
+为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单按归属分四组：
 
 - **失败形态归 §3.8**：I1 只传指针、I2 来源/权威错配、I3 重复提交/借用逃逸、I4 先消费再校验。第 4 章不重复这些反例；需要复述时回指 §3.8。
 - **02 的机制**：页表建立、映射、虚拟地址布置、VM 交接之后的物理内存管理。LMA 段拷贝（§4.2 动作 4）属 01 的发送准备，不是布置。本篇只交 `root_page`、arena 与 `KernelInfo`，不写这些机制的实现。
