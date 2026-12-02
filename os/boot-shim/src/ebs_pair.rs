@@ -1,4 +1,4 @@
-//! GetMemoryMap → classify → ExitBootServices pairing loop (scheme B, T1).
+//! GetMemoryMap → classify → ExitBootServices pairing loop.
 //!
 //! The loop runs while Boot Services are alive: it obtains the memory map into
 //! a caller-owned buffer, classifies it into the handoff arena, and calls

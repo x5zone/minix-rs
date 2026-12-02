@@ -282,7 +282,7 @@ const EMPTY_ENTRY: BootFileEntry = BootFileEntry {
 /// The shim-built MNXBOOT1 table lives here (written at boot, before
 /// `prepare_boot` reads it). The type is `BootFileTable` itself, so the
 /// layout and the 8-byte alignment the receiver's `&BootFileTable` needs
-/// come from the compiler instead of a hand-maintained byte-offset mirror.
+/// come from the compiler, not from a separately maintained byte layout.
 static mut SHIM_TABLE: BootFileTable = BootFileTable {
     magic: 0,
     entry_count: 0,
@@ -365,10 +365,9 @@ unsafe fn staged_elf_used_len(pa: u64, slot: u64) -> Option<u64> {
 ///
 /// The table is the real `opensbi_helpers::BootFileTable`; the U-Boot script
 /// only `fatload`s the files to the fixed staging addresses, and the shim
-/// fills the typed fields with those same addresses (the compiler owns the
-/// layout and the 8-byte alignment). This avoids both the staging-coherency
-/// issue observed with a pre-built table binary and the byte-offset mirror
-/// the first version kept.
+/// fills the typed fields with those same addresses. The compiler owns the
+/// layout and the 8-byte alignment; the shim writes the table in `.bss` and
+/// the script stages only the files.
 unsafe fn build_shim_table() -> u64 {
     let magic = boot_shim::opensbi_helpers::boot_file_table_magic();
     // SAFETY: writes into the shim's own .bss; single-threaded boot.

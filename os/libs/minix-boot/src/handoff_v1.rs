@@ -75,8 +75,9 @@ pub struct WirePlatformDescSource {
 /// anything else). `a`/`b`/`cut` are the variant payload of the origin:
 /// `(node, reg)` for node-derived origins, `(memory_id, 0)` plus `cut` for
 /// the derived firmware prefix, and `(entry, 0)` for an MRB entry. The
-/// trailing word is reserved and written as zero, so a future field can take
-/// it without changing the record size.
+/// trailing word carries the firmware's own `EFI_MEMORY_DESCRIPTOR.Type`
+/// (0 for non-UEFI input); it is part of the current protocol, not a reserved
+/// slot.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WireSourceRecord {
@@ -350,8 +351,8 @@ pub const ENVELOPE_CAP: usize = 256;
 
 /// Wire partition capacities, in elements (`128×16 + 256×16 + 12×32 + 4×16
 /// + 1024 = 7616` bytes).
-/// 128 is a conservative bound derived from `MAX_MAP_DESCRIPTORS = 256`
-/// (conventional spans are at most every other descriptor). Kept in lockstep
+/// 128 and 256 are explicit cap choices that fail closed at classification
+/// time; they are not derived from `MAX_MAP_DESCRIPTORS`. Kept in lockstep
 /// with the kernel landing store by a compile-time equality in
 /// `os/kernel/src/globals.rs`.
 pub const WIRE_MEMMAP_CAP: usize = 128;

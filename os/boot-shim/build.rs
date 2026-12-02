@@ -1,4 +1,4 @@
-//! Link-script wiring for the D-73 U-Boot leg shim bin.
+//! Link-script wiring for the U-Boot leg shim bin.
 //!
 //! The UEFI bin needs no script (PE/UEFI handles its own load address); the
 //! riscv64 U-Boot bin is physically linked — VMA == LMA == `0x84500000` — by

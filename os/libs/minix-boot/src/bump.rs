@@ -4,10 +4,9 @@
 //! boot-shim's fixed pool (root page, page-table subrange, module pages,
 //! arena) and the kernel image's resumed page-table allocator (the
 //! page-table subrange only). They are deliberately *separate instances over
-//! disjoint fixed partitions* — merging their cursors was tried and breaks
-//! the partition semantics: the shim's cursor moves past the subrange end
+//! disjoint fixed partitions*: the shim's cursor moves past the subrange end
 //! (modules and the arena follow it), so resuming the kernel allocator from
-//! that cursor makes `BootAlloc::resume` see `next > end`.
+//! that cursor would make `BootAlloc::resume` see `next > end`.
 //!
 //! What the two instances do share is this arithmetic core, so the monotonic
 //! cursor and its bounds check cannot drift between them. An instance is a

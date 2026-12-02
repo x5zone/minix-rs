@@ -620,10 +620,9 @@ mod tests {
             HandoffV1ReadError::BadMagic
         );
         let mut arena = build_arena();
-        // An arena carrying any other version has a different layout (the
-        // semantic partition is not part of the current one). An exact match is
-        // required, so a mismatched sender is rejected rather than read with
-        // the new offsets (negative control).
+        // Any version other than the exact current value is rejected: a
+        // mismatched sender has a different layout, so reading it with these
+        // offsets would be unsafe (negative control).
         put_u32(&mut arena, 4, BOOT_HANDOFF_V1_VERSION - 1);
         assert_eq!(
             decode_envelope(&arena).unwrap_err(),
@@ -635,6 +634,12 @@ mod tests {
             decode_envelope(&arena).unwrap_err(),
             HandoffV1ReadError::UnsupportedVersion,
             "a future version is rejected too, not read optimistically"
+        );
+        let mut arena = build_arena();
+        put_u32(&mut arena, offsets::RAM_AUTHORITY, 2);
+        assert_eq!(
+            decode_envelope(&arena).unwrap_err(),
+            HandoffV1ReadError::BadRamAuthority
         );
         let mut arena = build_arena();
         put_u32(&mut arena, 8, 1);
@@ -888,6 +893,83 @@ mod tests {
     }
 
     #[test]
+    fn rejects_module_platform_source_descriptor_shapes() {
+        // Modules: 13 × 32 overflows the partition; 16 is not a multiple of 32.
+        let mut arena = build_arena();
+        put_u64(
+            &mut arena,
+            offsets::MODULES_BYTE_LEN,
+            ((WIRE_MODULE_CAP + 1) * 32) as u64,
+        );
+        let s = decode_envelope(&arena).unwrap();
+        let mut modules = [WireBootModule {
+            name: [0u8; 16],
+            start: 0,
+            len: 0,
+        }; WIRE_MODULE_CAP];
+        assert_eq!(
+            decode_modules(&arena, &s, &mut modules).unwrap_err(),
+            HandoffV1ReadError::DescriptorOverflowsPartition
+        );
+        let mut arena = build_arena();
+        put_u64(&mut arena, offsets::MODULES_BYTE_LEN, 16);
+        let s = decode_envelope(&arena).unwrap();
+        let mut modules = [WireBootModule {
+            name: [0u8; 16],
+            start: 0,
+            len: 0,
+        }; WIRE_MODULE_CAP];
+        assert_eq!(
+            decode_modules(&arena, &s, &mut modules).unwrap_err(),
+            HandoffV1ReadError::DescriptorNotDivisible
+        );
+
+        // Platform sources: 5 × 16 overflows; 8 is not a multiple of 16.
+        let mut arena = build_arena();
+        put_u64(
+            &mut arena,
+            offsets::PLATFORM_BYTE_LEN,
+            ((WIRE_PLATFORM_CAP + 1) * 16) as u64,
+        );
+        let s = decode_envelope(&arena).unwrap();
+        let mut platforms = [PlatformDescSource::new(DTB, PhysBytes(0)); WIRE_PLATFORM_CAP];
+        assert_eq!(
+            decode_platform_sources(&arena, &s, &mut platforms).unwrap_err(),
+            HandoffV1ReadError::DescriptorOverflowsPartition
+        );
+        let mut arena = build_arena();
+        put_u64(&mut arena, offsets::PLATFORM_BYTE_LEN, 8);
+        let s = decode_envelope(&arena).unwrap();
+        let mut platforms = [PlatformDescSource::new(DTB, PhysBytes(0)); WIRE_PLATFORM_CAP];
+        assert_eq!(
+            decode_platform_sources(&arena, &s, &mut platforms).unwrap_err(),
+            HandoffV1ReadError::DescriptorNotDivisible
+        );
+
+        // Source records: 297 × 72 overflows; 36 is not a multiple of 72.
+        let mut arena = build_arena();
+        put_u64(
+            &mut arena,
+            offsets::SOURCES_BYTE_LEN,
+            ((WIRE_SOURCES_CAP + 1) * WIRE_SOURCE_RECORD_SIZE) as u64,
+        );
+        let s = decode_envelope(&arena).unwrap();
+        let mut sources = [RECORDS[0]; WIRE_SOURCES_CAP];
+        assert_eq!(
+            decode_sources(&arena, &s, &mut sources).unwrap_err(),
+            HandoffV1ReadError::DescriptorOverflowsPartition
+        );
+        let mut arena = build_arena();
+        put_u64(&mut arena, offsets::SOURCES_BYTE_LEN, 36);
+        let s = decode_envelope(&arena).unwrap();
+        let mut sources = [RECORDS[0]; WIRE_SOURCES_CAP];
+        assert_eq!(
+            decode_sources(&arena, &s, &mut sources).unwrap_err(),
+            HandoffV1ReadError::DescriptorNotDivisible
+        );
+    }
+
+    #[test]
     fn rejects_small_output_buffers() {
         let arena = build_arena();
         let s = decode_envelope(&arena).unwrap();
@@ -902,6 +984,25 @@ mod tests {
         let mut param = [0u8; 4];
         assert_eq!(
             decode_param_buf(&arena, &s, &mut param).unwrap_err(),
+            HandoffV1ReadError::OutputTooSmall
+        );
+        let mut modules = [WireBootModule {
+            name: [0u8; 16],
+            start: 0,
+            len: 0,
+        }; 1];
+        assert_eq!(
+            decode_modules(&arena, &s, &mut modules).unwrap_err(),
+            HandoffV1ReadError::OutputTooSmall
+        );
+        let mut platforms = [PlatformDescSource::new(DTB, PhysBytes(0)); 1];
+        assert_eq!(
+            decode_platform_sources(&arena, &s, &mut platforms).unwrap_err(),
+            HandoffV1ReadError::OutputTooSmall
+        );
+        let mut sources = [RECORDS[0]];
+        assert_eq!(
+            decode_sources(&arena, &s, &mut sources).unwrap_err(),
             HandoffV1ReadError::OutputTooSmall
         );
     }

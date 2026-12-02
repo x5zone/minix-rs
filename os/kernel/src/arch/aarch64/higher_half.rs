@@ -7,7 +7,7 @@
 //!
 //! The `kinfo` pointer is passed in X0 (AAPCS64 first argument).
 //!
-//! Corresponds to Minix3 earm/head.S:34-40.
+//! Corresponds to Minix3 earm/head.S (higher-half jump).
 //! See 02-higher-half-kernel.md §4.3 for design rationale.
 
 use crate::boot::higher_half::HigherHalf;
@@ -27,7 +27,7 @@ impl HigherHalf for AArch64HigherHalf {
         // `kmain`; keeping it out of the signature removes the second source
         // that could disagree with the image span.
         let stack_top = kinfo.kern_stack_top();
-        // Production-path ABI check (R02-T04): AAPCS64 requires SP to be
+        // ABI check: AAPCS64 requires SP to be
         // 16-byte aligned at kmain entry; the asm's `and` keeps it aligned,
         // and this asserts the value handed in.
         assert_eq!(

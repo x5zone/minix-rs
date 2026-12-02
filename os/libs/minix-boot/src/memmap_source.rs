@@ -1464,9 +1464,9 @@ mod tests {
             }
             // The root declares cells 2/2, so reg is a full 128-bit pair
             // [hi(base), lo(base), hi(size), lo(size)]; for values below 2^32 the
-            // high words are zero, exactly as the hand-written encoding.
-            // A lesson from real hardware: a short 1/1 encoding is truncated under
-            // 2/2 semantics (size=None) → the region is silently skipped.
+            // high words are zero, matching the 2/2 cell encoding. A 1/1
+            // encoding would be truncated under 2/2 semantics (size=None) and
+            // the region silently skipped.
             let mut reg: Vec<u8> = Vec::new();
             reg.extend_from_slice(&((*base >> 32) as u32).to_be_bytes());
             reg.extend_from_slice(&(*base as u32).to_be_bytes());

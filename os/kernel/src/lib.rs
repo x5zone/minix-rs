@@ -1588,11 +1588,10 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
     // read-only for the rest of the run.
     unsafe {
         // The `reserved_regions` payload may be backed by sender storage that
-        // does not outlive the handoff (UEFI legs: the shim's UEFI-pool heap,
-        // mapped only by the firmware's 1:1 table; after the higher-half jump
-        // the kernel's tables do not replay that mapping). Land the bytes in
-        // kernel `.bss` — mapped for the whole run — and hand the global copy
-        // that pointer.
+        // does not outlive the handoff: the caller-owned `BootStorage` on the
+        // direct leg, or the v1 decoder's landing store on the cross-image
+        // leg. Land the bytes in kernel `.bss` — mapped for the whole run —
+        // and hand the global copy that pointer.
         // `ptr::copy` (not `copy_nonoverlapping`) because a partially
         // overlapping source would be UB under the latter; the exact
         // same-address case (resume_additive re-stores the decoded slices) is
@@ -1647,9 +1646,10 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
                 };
             }
         }
-        // The platform-source list and the boot parameter bytes live
-        // in the same firmware pool as the three payloads above, so they get
-        // the same landing treatment.
+        // The platform-source list and the boot parameter bytes share the
+        // same source discipline as the three payloads above: caller-owned
+        // `BootStorage` on the direct leg, or this image's `.bss` landing
+        // store on the v1 leg. They get the same landing treatment.
         let pstore = &mut *crate::globals::PLATFORM_SOURCE_STORE.get();
         let psrc = view.platform_sources();
         land_slice(psrc, pstore, "platform_sources");
@@ -1667,8 +1667,8 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         }
         // Provenance records follow the same landing rule: the v1 decoder
         // already lands them in `.bss`, but the direct and auxiliary faces
-        // can hand over a firmware-pool pointer. Land them here so
-        // `store_kernel_info` really makes the snapshot self-contained.
+        // can hand over a caller-owned `BootStorage` pointer. Land them here
+        // so `store_kernel_info` really makes the snapshot self-contained.
         let sstore = &mut *crate::globals::SOURCE_RECORD_STORE.get();
         let ssrc = view.source_records();
         land_slice(ssrc, sstore, "source_records");
@@ -2147,7 +2147,7 @@ pub fn init_smp_state() {
         }
     }
     // The BSP's ptproc slot = VM (C: arch_post_init
-    // `get_cpulocal_var(ptproc) = vm` — protect.c:372; each AP installs its
+    // `get_cpulocal_var(ptproc) = vm` — protect.c; each AP installs its
     // own in smp_ap_tail). The SMP state must exist before the slot can be
     // written — hence this install lives in Phase D, not Phase C.
     if let Some(local) = smp_state.cpu_local_mut(smp_state.bsp_cpu_id()) {
@@ -2342,7 +2342,7 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
 /// (`install_trap_stubs`), configured for SYSCALL, and loaded here; there is
 /// no later recreate-and-discard phase.
 ///
-/// C: prot_init() — protect.c:321 (x86) / protect.c:77 (ARM)
+/// C: prot_init() — protect.c (x86) / protect.c (ARM)
 #[cfg(not(feature = "mock"))]
 /// Protection + trap-entry bring-up — C prot_init/idt_init parity (kmain
 /// Phase B). `pub`: the production phase is reused verbatim by the L4
@@ -2364,7 +2364,7 @@ pub fn init_protection(kernel_info: &KernelInfo) {
 
     // Step 1: Initialize protection structures.
     // x86-64: GDT + TSS; aarch64: SP_EL1; riscv64: sscratch
-    // C: tss_init(0, &k_boot_stktop) — protect.c:338
+    // C: tss_init(0, &k_boot_stktop) — protect.c
     // Lifetime fix: the instance moves into the PROTECTION
     // global BEFORE load() — the trait's load() contract requires the tables
     // to stay put for as long as they are loaded ("kept in a static/global
@@ -2394,19 +2394,19 @@ pub fn init_protection(kernel_info: &KernelInfo) {
     // Step 2: Prepare the trap entry table metadata.
     // x86-64: IDT metadata + SYSCALL MSR; aarch64: VBAR_EL1 metadata;
     // riscv64: stvec metadata.
-    // C: idt_init() sets gate metadata with real handler addresses — protect.c:245-268;
+    // C: idt_init() sets gate metadata with real handler addresses — protect.c;
     //     Rust populates the gates with the real stub addresses via
     //     install_trap_stubs and loads the table below.
-    // C: SYSCALL MSR setup — protect.c:189-205
+    // C: SYSCALL MSR setup — protect.c
     let mut trap = CurrentTrapEntry::init();
 
     // The entry stubs exist — install their addresses into
-    // every gate (C: idt_init() fills real entry addresses, protect.c:245-268),
+    // every gate (C: idt_init() fills real entry addresses, protect.c),
     // point LSTAR at the kernel's own SYSCALL asm entry (C parity: tss_init
-    // uses the asm label, protect.c:189-205 — KernelInfo.syscall_entry is
+    // uses the asm label, protect.c — KernelInfo.syscall_entry is
     // reference-only boot metadata), register the kernel-side dispatch bodies
     // with the arch entry gate, and only then make the table live
-    // (C: idt_reload(), protect.c:268). Stage invariant from here on: no
+    // (C: idt_reload(), protect.c). Stage invariant from here on: no
     // empty-vector / empty-handler gate, kernel runs IF=0 except at
     // explicitly controlled sti points (all gates are interrupt gates).
     use minix_arch::{install_trap_stubs, syscall_entry_va};
@@ -2507,14 +2507,14 @@ pub(crate) fn with_trap_entry<R>(f: impl FnOnce(&mut CurrentTrapEntry) -> R) -> 
 
 /// Initialize clock and interrupt controller.
 ///
-/// C: init_clock() + intr_init(0) + arch_init() — main.c:403-481
+/// C: init_clock() + intr_init(0) + arch_init() — main.c
 /// Covered in detail in 05-clock-interrupt-init.md.
 ///
 /// **Hardware timer programming is NOT done here**:
-/// C `init_clock()` (clock.c:48-66) is pure software, and the hardware
+/// C `init_clock()` (clock.c) is pure software, and the hardware
 /// timer is programmed + its handler registered + its gates opened — in
 /// that order — at the C `boot_cpu_init_timer` position
-/// (`bsp_finish_booting` Step 6, clock.c:294). An earlier revision called
+/// (`bsp_finish_booting` Step 6, clock.c). An earlier revision called
 /// `ClockArch::init_timer` here, which on aarch64/riscv64 also opened the
 /// timer gate (`CNTP_CTL_EL0.Enable` / `sie.STIE`), leaving a live
 /// interrupt source running through the rest of boot with no handler.
@@ -2547,12 +2547,12 @@ pub fn init_clock_and_interrupts() {
     let pd = platform_desc();
 
     // Step 1: Initialize clock state (software).
-    // C: init_clock() — clock.c:48
+    // C: init_clock() — clock.c
     let clock = ClockState::new();
     // No env_get("hz") needed — DEFAULT_HZ is compile-time constant.
 
     // Step 2: Initialize interrupt controller.
-    // C: intr_init(0) — i8259.c:28 / omap_intr.c:24
+    // C: intr_init(0) — i8259.c / omap_intr.c
     //
     // Instance-based design: construct the interrupt controller from the
     // interrupt controller descriptor, then call `init` on the instance.
@@ -2629,8 +2629,8 @@ pub fn init_clock_and_interrupts() {
     }
     intr.init(); // mask_all() called internally
 
-    // D10: Store the interrupt controller in the global `IRQ_MANAGER`.
-    // This replaces the previous pattern of dropping `intr` after init.
+    // Store the interrupt controller in the global `IRQ_MANAGER`; the
+    // initialized controller must outlive this function.
     // SAFETY: Boot is single-threaded before BKL exists; no concurrent access.
     unsafe {
         *IRQ_MANAGER.get() = Some(crate::irq_manager::IrqManager::new(intr));
@@ -2652,7 +2652,7 @@ pub fn init_clock_and_interrupts() {
     }
 
     // Step 3: Architecture-specific initialization.
-    // C: arch_init() — arch_system.c:246 / earm/arch_system.c:101
+    // C: arch_init() — arch_system.c / earm/arch_system.c
     //
     // Instance-based design: construct the arch-init from the arch-misc
     // descriptor, then call `init` on the instance.
@@ -2671,16 +2671,16 @@ pub fn init_clock_and_interrupts() {
 /// Initialize process table and boot processes.
 ///
 /// This is the Rust equivalent of C's `proc_init()` + the boot image loop
-/// in `main.c:157-282`. It:
+/// in `main.c`. It:
 /// 1. Creates the process table (all slots SLOT_FREE, p_nr/p_endpoint set)
 /// 2. Creates the privilege table (all slots free)
 /// 3. Iterates over boot modules, assigning privileges and initializing
 ///    each boot process
 /// 4. Loads VM ELF into the bootstrap page table (architecture-specific)
 ///
-/// C: proc_init() — proc.c:119
-/// C: boot image loop — main.c:157-282
-/// C: arch_boot_proc() — protect.c:388 (x86) / protect.c:115 (ARM)
+/// C: proc_init() — proc.c
+/// C: boot image loop — main.c
+/// C: arch_boot_proc() — protect.c (x86) / protect.c (ARM)
 ///
 /// Occupied ranges the VM bootstrap allocator must never hand out.
 ///
@@ -2766,7 +2766,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
     let proc_table = unsafe { crate::proc_table_boot_unchecked() };
     let priv_table = unsafe { crate::priv_table_boot_unchecked() };
 
-    // C: NR_BOOT_MODULES check — main.c:160-162
+    // C: NR_BOOT_MODULES check — main.c
     // Use getter method (preferred API).
     assert_eq!(
         kernel_info.boot_modules.len(),
@@ -2787,8 +2787,8 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
         proc.set_boot_name(name);
 
         // Kernel tasks are always schedulable.
-        // C: schedulable_proc = iskerneln(proc_nr) — main.c:173
-        // C: priv(rp)->s_flags = (nr==IDLE ? IDL_F : TSK_F) — main.c:188-189
+        // C: schedulable_proc = iskerneln(proc_nr) — main.c
+        // C: priv(rp)->s_flags = (nr==IDLE ? IDL_F : TSK_F) — main.c
         // C: TSK_M = NO_M (no IPC), TSK_KC = NO_C (no kernel calls).
         // 06-proc-init-boot-proc.md §3.2 — grant_capability replaces assign_static
         // + configure_boot_priv pair; template encodes flags + masks by construction.
@@ -2841,16 +2841,16 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
         // Determine if this process is immediately schedulable.
         // C: schedulable_proc = (iskerneln(proc_nr) || isrootsysn(proc_nr) ||
         //                         proc_nr == VM_PROC_NR)
-        // C: main.c:173-174
+        // C: main.c
         let is_root_sys = nr == proc_nr::RS_PROC_NR;
         let is_vm = nr == proc_nr::VM_PROC_NR;
         let schedulable = is_root_sys || is_vm;
 
         if schedulable {
             // Assign static privilege + boot flags via capability template.
-            // C: get_priv(rp, static_priv_id(proc_nr)) — main.c:200
-            // C: priv(rp)->s_flags = VM_F (VM) or RSYS_F (RS) — main.c:179-209
-            // C: ipc_to_m = SRV_M = ALL_M; kcalls = SRV_KC = ALL_C — main.c:184-213
+            // C: get_priv(rp, static_priv_id(proc_nr)) — main.c
+            // C: priv(rp)->s_flags = VM_F (VM) or RSYS_F (RS) — main.c
+            // C: ipc_to_m = SRV_M = ALL_M; kcalls = SRV_KC = ALL_C — main.c
             // 06-proc-init-boot-proc.md §3.2 — single template call encodes all of these.
             let template = if is_vm {
                 crate::capability::CapabilityTemplate::Vm
@@ -2866,7 +2866,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
             proc.priv_id = Some(priv_id);
         } else {
             // Don't let the process run for now.
-            // C: RTS_SET(rp, RTS_NO_PRIV | RTS_NO_QUANTUM) — main.c:253
+            // C: RTS_SET(rp, RTS_NO_PRIV | RTS_NO_QUANTUM) — main.c
             proc.p_rts_flags
                 .set(RtsFlagsBits::NO_PRIV | RtsFlagsBits::NO_QUANTUM);
         }
@@ -2933,7 +2933,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                         .unwrap_or_else(|e| {
                             panic!("load_vm_elf: VM ELF is required at boot: {e:?}")
                         });
-                // C: protect.c:450-451 clears the module's mod_start/
+                // C: protect.c clears the module's mod_start/
                 // mod_end to hand its pages back to the boot allocator. The
                 // Rust port keeps every module blob reserved instead: the
                 // A2 deduction record covers it, and the kernel's boot-exec
@@ -2961,7 +2961,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 //
                 // After the ELF is loaded, the VM module's physical memory
                 // is reclaimed via `add_memmap` (undoes the `cut_memmap`
-                // from Phase A.2), matching C: protect.c:450-451.
+                // from Phase A.2), matching C: protect.c.
                 use minix_arch::CurrentPaging;
                 use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion};
                 use minix_arch::paging::Paging as _;
@@ -3003,7 +3003,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                             panic!("load_vm_elf: VM ELF is required at boot: {e:?}")
                         });
 
-                // C: protect.c:450-451 reclaims the module's pages; this
+                // C: protect.c reclaims the module's pages; this
                 // port keeps the whole blob reserved (see the mock branch
                 // above and the A2 deduction record).
                 // Vacate the boot-identity leftovers under
@@ -3143,23 +3143,23 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
 
         // VM inhibit: all user processes except VM must wait for VM to
         // create their page tables.
-        // C: main.c:264-267
+        // C: main.c
         if nr != proc_nr::VM_PROC_NR {
             proc.p_rts_flags
                 .set(RtsFlagsBits::VMINHIBIT | RtsFlagsBits::BOOTINHIBIT);
         }
 
         // All boot processes start stopped.
-        // C: rp->p_rts_flags |= RTS_PROC_STOP — main.c:272
+        // C: rp->p_rts_flags |= RTS_PROC_STOP — main.c
         proc.p_rts_flags.set(RtsFlagsBits::PROC_STOP);
 
         // Mark slot as in use.
-        // C: rp->p_rts_flags &= ~RTS_SLOT_FREE — main.c:273
+        // C: rp->p_rts_flags &= ~RTS_SLOT_FREE — main.c
         proc.p_rts_flags.clear(RtsFlagsBits::SLOT_FREE);
     }
 
     // Step 4: Update boot procs info for VM.
-    // C: memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs)) — main.c:282
+    // C: memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs)) — main.c
     // In Rust, kernel_info is immutable and boot_modules already contains this info.
     //
     // The global `PROC_TABLE` / `PRIV_TABLE` statics now hold the initialized
@@ -3176,21 +3176,21 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
 ///    write happens in `switch_address_space`, and the CpuLocal slot is
 ///    installed in `init_smp_state` — this step records nothing itself) so
 ///    `dispatch_vmctl(SetAddrSpace)` Step 3 can decide whether to reload
-///    the hardware root register (C: `setcr3()`, arch_do_vmctl.c:19-33; the
+///    the hardware root register (C: `setcr3()`, arch_do_vmctl.c; the
 ///    `p == ptproc` check is at :25).
 /// 3. Assert the VM Direct Map base is configured.
 ///
-/// The C behavior this replaces — `arch_post_init`'s `ptproc = VM` + `pg_info`
-/// and `memory_init`'s freepdes allocation — is intentionally absent:
-/// Direct Map is a permanent mapping, so no temporary-window allocation or
-/// borrowed page-directory registration is needed (ARCH: Direct Map, see
+/// C's `arch_post_init` sets `ptproc = VM` and `pg_info`; `memory_init`
+/// allocates freepdes. The Rust path intentionally omits both: Direct Map is
+/// a permanent mapping, so no temporary-window allocation or borrowed
+/// page-directory registration is needed (ARCH: Direct Map, see
 /// 07-cross-space-init.md §3.5).
 ///
 /// Must be called after `init_proc_and_boot()` (Phase C), because VM's
 /// process slot and page table must already be initialized.
 ///
-/// C: arch_post_init() — protect.c:370 (x86) / protect.c:97 (ARM)
-/// C: memory_init() — memory.c:707 (x86) / memory.c:612 (ARM)
+/// C: arch_post_init() — protect.c (x86) / protect.c (ARM)
+/// C: memory_init() — memory.c (x86) / memory.c (ARM)
 #[cfg(not(feature = "mock"))]
 pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
     use minix_arch::{CurrentDirectMap, DirectMapArch};
@@ -3217,7 +3217,7 @@ pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
     // Step 2: Confirm the kernel-level ptproc is already recorded (this step
     // itself records nothing — see the note below).
     //
-    // C: get_cpulocal_var(ptproc) = vm — protect.c:372 (x86) / protect.c:99 (ARM)
+    // C: get_cpulocal_var(ptproc) = vm — protect.c (x86) / protect.c (ARM)
     //
     // This is the kernel-level counterpart of C's per-CPU `ptproc`: it lets
     // `dispatch_vmctl(SetAddrSpace)` Step 3 decide whether to reload the
@@ -3302,7 +3302,7 @@ pub fn try_clock_state() -> Option<&'static mut crate::clock::ClockState> {
     unsafe { (*CLOCK_STATE.get()).as_mut() }
 }
 
-/// Set the kbill_kcall marker (C system.c:160) with BKL witness.
+/// Set the kbill_kcall marker (C system.c) with BKL witness.
 pub fn set_kbill_kcall_with(nr: crate::proc::ProcNr, _section: &crate::smp::BklSection<'_>) {
     // SAFETY: BklSection witness proves the BKL is held.
     unsafe { *KBILL_KCALL.get() = Some(nr) };
@@ -3330,12 +3330,12 @@ pub fn kbill_kcall_raw_with(_section: &crate::smp::BklSection<'_>) -> Option<cra
 
 /// Consume the kbill_kcall marker: attribute `delta` TSC cycles to the
 /// in-flight kernel call's process `p_cycles.kcall`, then clear the
-/// marker (C arch_clock.c:279-281). Returns `true` if a marker was
+/// marker (C arch_clock.c). Returns `true` if a marker was
 /// present and consumed.
 ///
 /// Called from the context_stop equivalents (`finish_and_restore` /
 /// `idle`) while the BKL is still held — C consumes after its early BKL
-/// release (arch_clock.c:226-233 vs :279), a window Rust's single-lock
+/// release (arch_clock.c vs :279), a window Rust's single-lock
 /// discipline closes; single-CPU semantics are identical.
 pub(crate) fn consume_kbill_kcall(
     table: &mut crate::proc_table::ProcessTable,
@@ -3354,13 +3354,13 @@ pub(crate) fn consume_kbill_kcall(
     true
 }
 
-/// Set the kbill_ipc marker (C `proc.c:607`) with BKL witness.
+/// Set the kbill_ipc marker (C `proc.c`) with BKL witness.
 ///
 /// `dispatch_ipc` sets it **before** the permission/trace checks (C sets
 /// `kbill_ipc = caller_ptr` at `do_ipc` entry); it is a separate marker from
 /// `kbill_kcall` — when IPC is issued inside a kernel call both are present,
 /// and C's consumption block adds the same delta once each to the same
-/// process's `kipc` and `kcall` (`arch_clock.c:274-281` rough estimate).
+/// process's `kipc` and `kcall` (`arch_clock.c` rough estimate).
 pub fn set_kbill_ipc_with(nr: crate::proc::ProcNr, _section: &crate::smp::BklSection<'_>) {
     // SAFETY: BklSection witness proves the BKL is held.
     unsafe { *KBILL_IPC.get() = Some(nr) };
@@ -3379,7 +3379,7 @@ pub unsafe fn kbill_ipc_raw() -> Option<crate::proc::ProcNr> {
 
 /// Consume the kbill_ipc marker: attribute `delta` TSC cycles to the
 /// in-flight IPC's process `p_cycles.kipc`, then clear the marker
-/// (C arch_clock.c:274-277). Returns `true` if a marker was
+/// (C arch_clock.c). Returns `true` if a marker was
 /// present and consumed.
 ///
 /// Called from the same context_stop equivalents as
@@ -3429,7 +3429,7 @@ pub(crate) fn consume_kbill_ipc(
 ///
 /// Settling does four things (all following C's `context_stop`): quantum
 /// decrement ([`crate::clock::decrement_quantum_in_with_delta`],
-/// `arch_clock.c:326-330`), state bucket + total cycles + cpuavg
+/// `arch_clock.c`), state bucket + total cycles + cpuavg
 /// ([`account_process_stop`]), and consumption of the kcall/kipc markers
 /// (C consumes at both sites; the rough-estimate method is copied verbatim).
 ///
@@ -3457,7 +3457,7 @@ pub(crate) fn account_interrupt_stop_with(section: &crate::smp::BklSection<'_>, 
         let Some(p) = table.get_mut(nr) else {
             return;
         };
-        // C `arch_clock.c:314`: kernel/idle tasks are quantum-exempt, but the
+        // C `arch_clock.c`: kernel/idle tasks are quantum-exempt, but the
         // delta is still returned (total cycles and cpuavg are recorded for
         // them too — C's common tail does not distinguish types).
         let (_exhausted, delta) =
@@ -3468,13 +3468,13 @@ pub(crate) fn account_interrupt_stop_with(section: &crate::smp::BklSection<'_>, 
         return;
     }
     account_process_stop(table, smp, nr, delta, section);
-    // C `arch_clock.c:274-281`: both markers are consumed at **every**
+    // C `arch_clock.c`: both markers are consumed at **every**
     // context_stop.
     consume_kbill_ipc(table, delta, section);
     consume_kbill_kcall(table, delta, section);
 }
 
-// ── Panic diagnostic (C utility.c:22-50) ───────────────────────────────
+// ── Panic diagnostic (C utility.c) ───────────────────────────────
 
 /// Re-entrancy guard for [`kernel_panic_diagnostic`] (borne out at first
 /// boot): if a `util_stacktrace` frame-chain read in the panic context takes
@@ -3490,7 +3490,7 @@ static PANIC_DIAG_ACTIVE: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
 /// Kernel panic renderer: C's `panic()` body minus the shutdown
-/// (C utility.c:30-39; `minix_shutdown(0)` at :49 stays deferred — zero
+/// (C utility.c; `minix_shutdown(0)` at :49 stays deferred — zero
 /// Rust foundation, see 27-kernel-utility.md §6.3). Invoked by the
 /// minix-rt `#[panic_handler]` through the registered diagnostic hook
 /// (dependency direction: the handler lives in minix-rt, which cannot
@@ -3503,10 +3503,10 @@ static PANIC_DIAG_ACTIVE: core::sync::atomic::AtomicBool =
 fn kernel_panic_diagnostic(message: &str) {
     use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
 
-    // C utility.c:30-36 — "kernel panic: " + formatted message.
+    // C utility.c — "kernel panic: " + formatted message.
     Console::write_str("kernel panic: ");
     Console::write_str(message);
-    // C utility.c:38 — "kernel on CPU %d: ". Single-CPU build: always
+    // C utility.c — "kernel on CPU %d: ". Single-CPU build: always
     // the BSP (per-CPU id lands with the pending todo item); SMP_STATE
     // uninitialized (panic before init_proc_and_boot) falls back to 0.
     // Correction: the original implementation used
@@ -3521,7 +3521,7 @@ fn kernel_panic_diagnostic(message: &str) {
     Console::write_str("kernel on CPU ");
     Console::write_hex(cpu);
     Console::write_str(": ");
-    // C utility.c:39 — util_stacktrace(). Re-entrancy guard: a panic that
+    // C utility.c — util_stacktrace(). Re-entrancy guard: a panic that
     // enters again inside the hook (typical: a page fault during the stack
     // walk → the exception arm sees SMP uninitialized) only stops the walk
     // and does not expand a second diagnostic.
@@ -3827,7 +3827,7 @@ pub(crate) fn ipc_filter_pool_with(
 
 /// BSP finish booting — the last step of kmain.
 ///
-/// C: bsp_finish_booting() in main.c:38-97
+/// C: bsp_finish_booting() in main.c
 ///
 /// Transitions the kernel from "initialization" to "running" state:
 /// 1. Set vm_running = false (VM not yet started)
@@ -3846,19 +3846,19 @@ pub(crate) fn ipc_filter_pool_with(
 /// step 4 (RTS_PROC_STOP unset) operate on it.
 /// Program the boot clock source, register the clock IRQ hook, and open the
 /// timer gate — the C `boot_cpu_init_timer(system_hz)` three-part sequence
-/// (clock.c:294), extracted from `bsp_finish_booting` Step 6 so the L3
+/// (clock.c), extracted from `bsp_finish_booting` Step 6 so the L3
 /// bring-up test (`test-timer-irq`) reuses the production wiring verbatim.
 ///
 /// Order contract (the reason this is one function):
 /// program the source, register the handler, open the gate. Reordering any
 /// two steps leaves a live, unhandled interrupt source across boot.
 ///
-/// C: boot_cpu_init_timer — clock.c:294 (init_local_timer +
+/// C: boot_cpu_init_timer — clock.c (init_local_timer +
 ///    register_local_timer_handler); intr_init/apic gates.
 pub fn boot_init_timer() {
     // Step 6: boot_cpu_init_timer(system_hz)
-    // C: boot_cpu_init_timer(system_hz) — clock.c:294, called from
-    // bsp_finish_booting (main.c:73). This is the
+    // C: boot_cpu_init_timer(system_hz) — clock.c, called from
+    // bsp_finish_booting (main.c). This is the
     // ONLY place the boot clock source's hardware is touched, and it
     // mirrors the C three-part sequence exactly:
     //   (a) program the source — C `init_local_timer(freq)`:
@@ -3866,9 +3866,9 @@ pub fn boot_init_timer() {
     //       CNTP_CTL_EL0 = Enable=0/IMASK=1) on aarch64, mtimecmp
     //       (gate `sie.STIE` untouched) on riscv64.
     //   (b) register the handler — C `register_local_timer_handler`
-    //       → `put_irq_handler` (arch_clock.c:190); the Rust
+    //       → `put_irq_handler` (arch_clock.c); the Rust
     //       `IrqManager::register_hook` carries the same first-handler
-    //       unmask rule (interrupt.c:65), which opens the controller-side
+    //       unmask rule (interrupt.c), which opens the controller-side
     //       delivery gate (IOAPIC input 2 for ISA IRQ0 / GICR_ISENABLER0
     //       bit 30 / no PLIC line for the local timer) under
     //       `minix_plat::TIMER_IRQ`.
@@ -3946,33 +3946,33 @@ fn bsp_finish_booting(
     use crate::proc::{ProcNr, RtsFlagsBits, proc_nr};
 
     // Step -1: register the kernel panic diagnostic (C
-    // utility.c:22-50) — as early as the diagnostic context (EarlyConsole,
+    // utility.c) — as early as the diagnostic context (EarlyConsole,
     // SMP_STATE, util_stacktrace) is usable. Panics before this point fall
     // back to minix-rt's stage-1 sink path (message only).
     register_panic_diagnostic();
 
     // Step 0: cpu_identify() — probe BSP CPU identity into the global table.
-    // C: cpu_identify() — main.c:45, the first statement of bsp_finish_booting;
-    // i386 impl arch_system.c:212-243 (CPUID leaves 0/1 → cpu_info[cpu]).
+    // C: cpu_identify() — main.c, the first statement of bsp_finish_booting;
+    // i386 impl arch_system.c (CPUID leaves 0/1 → cpu_info[cpu]).
     // Rust: the register read is the arch crate's CurrentCpuIdentity probe
     // (x86 CPUID / aarch64 MIDR_EL1 / riscv64 marchid·mimpid); the result is
     // recorded into the kernel-side CPU_INFO table (smp.rs) — the Rust
     // counterpart of C's cpu_info[CONFIG_MAX_CPUS] (glo.h).
-    // AP path: C identifies APs in ap_finish_booting (arch_smp.c:232); the
+    // AP path: C identifies APs in ap_finish_booting (arch_smp.c); the
     // same helper will be called there once SMP bring-up lands (16-smp.md),
     // so single-CPU boot fills only the BSP slot.
     crate::smp::cpu_identify();
 
     // Step 1: vm_running = 0
-    // C: vm_running = 0 — main.c:47 (declared glo.h:74)
+    // C: vm_running = 0 — main.c (declared glo.h)
     // Rust: global `VM_RUNNING: AtomicBool` (definition below).
-    // C keeps vm_running as a plain global (glo.h:74) — the Rust mirror is
+    // C keeps vm_running as a plain global (glo.h) — the Rust mirror is
     // a global AtomicBool with identical semantics. A future per-CPU split
     // would diverge from C and needs an [ARCH] marker if ever proposed.
     VM_RUNNING.store(false, Ordering::Release);
 
     // Step 2: bill_ptr = proc_ptr = idle_proc
-    // C: get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc) — main.c:54-55
+    // C: get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc) — main.c
     // Rust: CpuLocal::set_running(IDLE) — see `CpuLocal::set_running` in smp.rs.
     // We plumb this through the (single-CPU) SmpState when one exists. For now
     // we record the intent by setting the bill pointer inside proc_table via
@@ -3980,7 +3980,7 @@ fn bsp_finish_booting(
     proc_table.set_bill_to_idle();
 
     // Step 3: announce() — print MINIX banner
-    // C: announce() in main.c:60 — printf("MINIX %s ...\n", OS_RELEASE)
+    // C: announce() in main.c — printf("MINIX %s ...\n", OS_RELEASE)
     // Rust: print to EarlyConsole so QEMU serial captures it.
     use crate::kmess::{EarlyConsole, KernelConsole as Console};
     Console::write_str("\nMINIX-RS 0.1.0 (rust rewrite) — scheduling live\n");
@@ -4049,14 +4049,14 @@ fn bsp_finish_booting(
         bsp_local.fpu_presence = true;
     }
 
-    // Step 8: C's kernel_may_alloc = 0 (main.c:105) has no Rust
+    // Step 8: C's kernel_may_alloc = 0 (main.c) has no Rust
     // counterpart: the switch's only reader is the add_memmap assertion;
     // with the ledger replaced by FreeRangeSet, the boot-vs-runtime write
     // permission is guaranteed by the call graph and needs no runtime
     // boolean.
 
     // Step 8.5: BKL held.
-    // C: BKL_LOCK() — main.c:149, early in main(). The acquisition moved to
+    // C: BKL_LOCK() — main.c, early in main(). The acquisition moved to
     // kmain before smp_init (this function's only caller): wait_for_aps's
     // UNLOCK→wait→LOCK dance ends with the BKL held, so re-acquiring here
     // would deadlock the non-reentrant CAS lock. Debug-pinned so a future
@@ -4076,7 +4076,7 @@ fn bsp_finish_booting(
     switch_to_user()
 }
 
-/// Read the `vm_running` flag. C: `EXTERN int vm_running` — glo.h:74.
+/// Read the `vm_running` flag. C: `EXTERN int vm_running` — glo.h.
 pub fn vm_running() -> bool {
     VM_RUNNING.load(Ordering::Acquire)
 }
@@ -4098,7 +4098,7 @@ pub fn set_vm_running(v: bool) {
 
 /// The ptproc proc-nr moved from the `CURRENT_PTPROC_NR`
 /// global atomic to the `CpuLocal.ptproc` field — C is per-CPU
-/// (`get_cpulocal_var(ptproc)`, protect.c:372); the global was a
+/// (`get_cpulocal_var(ptproc)`, protect.c); the global was a
 /// single-CPU-era simplification. Each CPU's own slot is written by its own
 /// bring-up path (BSP: `init_proc_and_boot`; AP: `smp_ap_tail`), and read
 /// back on the same CPU, so plain non-atomic access under the BKL contract
@@ -4156,7 +4156,7 @@ pub fn current_ptproc_nr() -> Option<crate::proc::ProcNr> {
 /// Set THIS CPU's ptproc proc-nr.
 ///
 /// Called by the CPU's own bring-up path: BSP in `init_proc_and_boot`
-/// (C: `get_cpulocal_var(ptproc) = vm` — protect.c:372), each AP in its
+/// (C: `get_cpulocal_var(ptproc) = vm` — protect.c), each AP in its
 /// tail. (The arch-level ptproc state C also installs here has no Rust
 /// counterpart — it recorded `virt_root` for the createpde temporary
 /// window, superseded by Direct Map.)
@@ -4329,15 +4329,15 @@ pub(crate) fn set_active_root_tracked(root: PhysBytes) {
 
 /// Pick the next runnable process and update the bill pointer.
 ///
-/// C: `pick_proc()` — proc.c:1785-1813, including the `bill_ptr` side
+/// C: `pick_proc()` — proc.c, including the `bill_ptr` side
 /// effect: when the picked process's privilege is BILLABLE, it becomes the
 /// recipient of system-time accounting (`get_cpulocal_var(bill_ptr) = rp`
-/// — proc.c:1809). The C function reads the *local CPU's* run queues
-/// (`get_cpulocal_var(run_q_head)`, proc.c:1801); Rust mirrors this with
+/// — proc.c). The C function reads the *local CPU's* run queues
+/// (`get_cpulocal_var(run_q_head)`, proc.c); Rust mirrors this with
 /// the per-CPU `ProcessTable::sched[cpu]` array indexed by `cpu`.
 ///
 /// Returns `None` when every queue is empty — the caller falls into
-/// `idle()` (C: `while (!(p = pick_proc())) idle();` — proc.c:338).
+/// `idle()` (C: `while (!(p = pick_proc())) idle();` — proc.c).
 fn pick_and_bill(
     table: &mut crate::proc_table::ProcessTable,
     smp: &mut crate::smp::SmpState,
@@ -4346,7 +4346,7 @@ fn pick_and_bill(
 ) -> Option<crate::proc::ProcNr> {
     let picked = table.sched_for_cpu(cpu).pick_proc(table.procs_slice())?;
 
-    // C: proc.c:1808-1809 — `if (priv(rp)->s_flags & BILLABLE)
+    // C: proc.c — `if (priv(rp)->s_flags & BILLABLE)
     // get_cpulocal_var(bill_ptr) = rp;`
     if is_billable(table, priv_table, picked)
         && let Some(local) = smp.cpu_local_mut(cpu)
@@ -4358,7 +4358,7 @@ fn pick_and_bill(
 
 /// Whether a process's privilege is BILLABLE (receives CPU-time billing).
 ///
-/// C: `priv(p)->s_flags & BILLABLE` — proc.c:186 (idle) / proc.c:1808
+/// C: `priv(p)->s_flags & BILLABLE` — proc.c (idle) / proc.c
 /// (pick_proc). Kernel tasks like IDLE are billable (IDL_F = SYS_PROC |
 /// BILLABLE); a missing priv slot or priv id means "not billable".
 fn is_billable(
@@ -4375,16 +4375,16 @@ fn is_billable(
 
 /// Re-queue a PREEMPTED process according to its remaining quantum.
 ///
-/// C: proc.c:322-330 (inside `not_runnable_pick_new`). The flag is cleared
+/// C: proc.c (inside `not_runnable_pick_new`). The flag is cleared
 /// with the raw flag primitive — deliberately NOT `rts_unset`, whose
 /// auto-enqueue is tail-only; C re-decides head-vs-tail from
 /// `p_cpu_time_left` (a process preempted mid-quantum re-enters at the
 /// HEAD of its priority queue to finish its slice). Both the head and tail
 /// re-enqueue target the process's assigned CPU (`rp->p_cpu`, C
-/// proc.c:1688/1614), not a hardcoded one.
+/// proc.c/1614), not a hardcoded one.
 ///
 /// A process that is not runnable after the clear (blocked again by the
-/// preempting work) is left alone — C: proc.c:324 guards the enqueue the
+/// preempting work) is left alone — C: proc.c guards the enqueue the
 /// same way.
 fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::proc::ProcNr) {
     use crate::proc::RtsFlagsBits;
@@ -4411,7 +4411,7 @@ fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::
         if has_quantum {
             table.sched_enqueue_head(nr, cpu_id);
         } else {
-            // C proc.c:326-330 — the slice is spent, so the process
+            // C proc.c — the slice is spent, so the process
             // re-enters at the TAIL via enqueue(p), which also evaluates
             // preemption against the CPU-local current.
             table.sched_enqueue(nr, cpu_id);
@@ -4421,11 +4421,11 @@ fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::
 
 /// The CPU has nothing to run: become IDLE until the next interrupt.
 ///
-/// C: `idle()` — proc.c:175-229. Sequence and single-CPU parity:
+/// C: `idle()` — proc.c. Sequence and single-CPU parity:
 ///
 /// 1. `proc_ptr = idle_proc` (C:185) and `bill_ptr = idle_proc` when IDLE
 ///    is billable (C:186-187) — idle time is billed to IDLE.
-/// 2. `switch_address_space_idle()` (C: proc.c:190 → 161-171) is
+/// 2. `switch_address_space_idle()` (C: proc.c → 161-171) is
 ///    `CONFIG_SMP`-only in C. On the multi-CPU build (`ncpus > 1`) the Rust
 ///    port mirrors it — switch to VM's address space before halting so the
 ///    wake interrupt finds kernel + VM pages mapped (C comment: this "is only
@@ -4434,7 +4434,7 @@ fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::
 /// 3. `cpu_is_idle = 1` (C:192); on the multi-CPU build the AP branch masks
 ///    the local timer (`stop_local_timer()`, C:194-196) so a halted AP stays
 ///    quiet until an interrupt wakes it — this was restored (it had
-///    been omitted alongside the adjacent proc.c:190 step). The BSP branch
+///    been omitted alongside the adjacent proc.c step). The BSP branch
 ///    calls `restart_local_timer()` (C:198-204) — see that helper: on the
 ///    periodic PIT clock source it is a no-op in C too.
 /// 4. `context_stop(KERNEL)` (C:207) starts idle-time accounting: the
@@ -4452,7 +4452,7 @@ fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::
 /// # BKL
 ///
 /// C's `context_stop(KERNEL)` releases the BKL before the halt (the
-/// `must_bkl_unlock` branch — arch_clock.c:226-233); the interrupt that
+/// `must_bkl_unlock` branch — arch_clock.c); the interrupt that
 /// ends the idle window re-acquires it at handler entry. Rust mirrors the
 /// release before `idle_halt()` and re-acquires on wake, so every shared-
 /// state region in the scheduler loop keeps its "runs under BKL" contract
@@ -4483,7 +4483,7 @@ fn idle(
         local.bill_ptr = Some(idle_nr);
     }
 
-    // 2. switch_address_space_idle() (C: proc.c:190 → 161-171) — `CONFIG_SMP`
+    // 2. switch_address_space_idle() (C: proc.c → 161-171) — `CONFIG_SMP`
     //    in C. Before halting, point this CPU at VM's address space so the
     //    kernel + VM pages are guaranteed mapped when the wake interrupt runs;
     //    C's own comment is explicit that this matters "only if more than 1
@@ -4499,15 +4499,15 @@ fn idle(
     }
 
     // 3. cpu_is_idle = 1 (C:192-193) + the AP stop-local-timer branch
-    //    (C: proc.c:194-196 — `if (cpuid != bsp_cpu_id) stop_local_timer();
+    //    (C: proc.c — `if (cpuid != bsp_cpu_id) stop_local_timer();
     //    else restart_local_timer();`). C masks a halted AP's LAPIC timer so
     //    the AP stays quiet until an interrupt wakes it (C's `context_stop_idle`
     //    at interrupt entry then restarts it). The one-shot local timer is
     //    re-armed unconditionally by `local_tick` on every CPU, so without this
     //    mask a halted AP keeps taking timer ticks forever and never truly
     //    idles. The mask pairs with the adjacent
-    //    `switch_address_space_idle` (proc.c:190), completing parity with
-    //    proc.c:176-206. The BSP branch keeps
+    //    `switch_address_space_idle` (proc.c), completing parity with
+    //    proc.c. The BSP branch keeps
     //    `restart_local_timer`
     //    (a no-op on the auto-reloading clock sources — see the helper).
     if let Some(local) = smp.cpu_local_mut(cpu) {
@@ -4515,14 +4515,14 @@ fn idle(
     }
     if smp.ncpus() > 1 && cpu != smp.bsp_cpu_id() {
         // C pairs this AP timer mask with `context_stop_idle`
-        // (arch_clock.c:351-369): the wake entries call
+        // (arch_clock.c): the wake entries call
         // `context_stop_idle_current`, which clears `cpu_is_idle` and runs
         // `restart_local_timer` (C2D-WAKETIMER), so a woken AP resumes
         // ticking. The C2D prerequisites are all in place (AP tails in
         // `scheduler_loop`, SGI/SWI flag application, riscv RFENCE, bounded
         // ack/READY), and C2E removed the BSP affinity clamp on
         // x86_64/aarch64: the caller's cpu lands on an AP, and
-        // `sched_enqueue_with` sends the C `proc.c:1647` SCHED IPI to a
+        // `sched_enqueue_with` sends the C `proc.c` SCHED IPI to a
         // different idle CPU. riscv64 keeps a narrow clamp (in `sched_proc`)
         // because its default firmware does not deliver a cross-hart SSIP;
         // `test-smp-ipi-riscv64` passes only with `aclint=on`. That is a
@@ -4534,10 +4534,10 @@ fn idle(
 
     // 4. context_stop(KERNEL) — charge the kernel-execution delta and
     // advance the TSC baseline (C:207; the quantum decrement itself is
-    // skipped for the endpoint < 0 pseudo-process, arch_clock.c:314).
+    // skipped for the endpoint < 0 pseudo-process, arch_clock.c).
     // # Resolution note: C also accumulates `kernel_ticks[cpu]`
-    // and `p->p_cycles` here (arch_clock.c:231-232). `kernel_ticks[cpu]`
-    // (glo.h:86) is deliberately NOT wired — a whole-C-tree grep shows no
+    // and `p->p_cycles` here (arch_clock.c). `kernel_ticks[cpu]`
+    // (glo.h) is deliberately NOT wired — a whole-C-tree grep shows no
     // reader anywhere (declare-only in glo.h, accumulate-only in
     // arch_clock.c), so wiring it would be write-only state (the
     // no-write-only-state standard). `p_cycles` IS observable (GET_PROC, misc.rs) and the
@@ -4572,12 +4572,12 @@ fn idle(
     crate::smp::bkl_lock().transfer();
 
     // No end-of-idle accounting here — C measures idle time from the NEXT
-    // context_stop after the interrupt (proc.c:221-222 comment).
+    // context_stop after the interrupt (proc.c comment).
 }
 
 /// Re-arm this CPU's local timer after an idle wake.
 ///
-/// C: `restart_local_timer()` — arch_clock.c:168-175. The BSP keeps its
+/// C: `restart_local_timer()` — arch_clock.c. The BSP keeps its
 /// PIT/auto-reloading clock source (an `[ARCH]` choice; restarting its LAPIC
 /// here would conflict with that source), so the kernel guards the BSP out.
 /// APs use the one-shot local timer that `idle()` masks via
@@ -4602,7 +4602,7 @@ fn restart_local_timer() {
     }
 }
 
-/// C `context_stop_idle` (arch_clock.c:351-369): at interrupt entry, read and
+/// C `context_stop_idle` (arch_clock.c): at interrupt entry, read and
 /// clear this CPU's `cpu_is_idle`; if it *was* set, restart the local timer.
 /// The clearing half alone leaves a woken AP with its one-shot still masked.
 /// Caller holds the BKL.
@@ -4617,7 +4617,7 @@ pub(crate) fn context_stop_idle_current() {
 /// Switch the active address space to `nr`'s page-table root.
 ///
 /// C: `switch_address_space(p)` → `__switch_address_space(p, &ptproc)` —
-/// klib.S:605-626 (i386) / arch_system.c:196-226 (earm). Three outcomes,
+/// klib.S:605-626 (i386) / arch_system.c (earm). Three outcomes,
 /// preserved exactly:
 ///
 /// 1. `p_cr3 == 0` (kernel task): no-op — the process has no own root, so
@@ -4689,10 +4689,10 @@ fn switch_address_space(table: &crate::proc_table::ProcessTable, nr: crate::proc
 
 /// Final dispatch: last scheduler bookkeeping, then transfer to user mode.
 ///
-/// C: proc.c:437-474 (from `arch_finish_switch_to_user()` to
+/// C: proc.c (from `arch_finish_switch_to_user()` to
 /// `restore_user_context()`). Steps in C order, with the Rust mapping:
 ///
-/// 1. `arch_finish_switch_to_user()` (arch_system.c:495-513) has two
+/// 1. `arch_finish_switch_to_user()` (arch_system.c) has two
 ///    effects: (a) store the process pointer at the kernel-stack top for
 ///    the assembly restore path — no Rust counterpart, the Rust restore
 ///    receives state as values, not via stack layout; (b) OR `IF_MASK`
@@ -4704,7 +4704,7 @@ fn switch_address_space(table: &crate::proc_table::ProcessTable, nr: crate::proc
 ///    the KERNEL pseudo-process and advance the TSC baseline — the Rust
 ///    `decrement_quantum_in` (quantum-exempt for endpoint < 0). On SMP this
 ///    is also where C releases the BKL (`must_bkl_unlock`,
-///    arch_clock.c:226-233); Rust releases it explicitly right after.
+///    arch_clock.c); Rust releases it explicitly right after.
 /// 3. FPU ownership (C:443-446): a non-owner gets the FP-exception trap
 ///    (`enable_fpu_exception` sets CR0.TS — Rust `FpuArch::disable`), the
 ///    owner runs FP instructions directly (`disable_fpu_exception` = clts
@@ -4715,7 +4715,7 @@ fn switch_address_space(table: &crate::proc_table::ProcessTable, nr: crate::proc
 /// 5. `MF_FLUSH_TLB` consume (C:458-464): when the pick point found the
 ///    process's translations resident on this CPU and flagged stale, flush
 ///    the local TLB; the flag clears either way. C gates the flag itself on
-///    `CONFIG_SMP` (do_vmctl.c:134 sets it only there); the Rust build sets
+///    `CONFIG_SMP` (do_vmctl.c sets it only there); the Rust build sets
 ///    it on the local vminhibit path unconditionally, so the consume runs
 ///    unconditionally too — a TLB flush is semantically transparent to user
 ///    code (it changes which translations are cached, never their values).
@@ -4737,11 +4737,11 @@ fn switch_address_space(table: &crate::proc_table::ProcessTable, nr: crate::proc
 /// The context_stop KERNEL-branch accounting shared by both C:440/C:208
 /// call-site equivalents (finish_and_restore step 2 / idle step 4): the
 /// pseudo-process's TSC delta lands in the CP_INTR per-state bucket
-/// (arch_clock.c:340) and in its `p_cycles` (arch_clock.c:232/250).
+/// (arch_clock.c) and in its `p_cycles` (arch_clock.c/250).
 ///
 /// Closure note: before this helper the per-state bucket was missing. This
 /// helper performs the **cycle accounting of the context_stop common tail**
-/// (C `arch_clock.c:290-340`: the cpuavg block and the state bucket) and
+/// (C `arch_clock.c`: the cpuavg block and the state bucket) and
 /// charges it per process.
 ///
 /// Three things, all following C's shape:
@@ -4757,7 +4757,7 @@ fn switch_address_space(table: &crate::proc_table::ProcessTable, nr: crate::proc
 ///    once ([`minix_types::cpuavg::increment`]).
 ///
 /// **Call sites** (C's two context_stop sources, mirrored one-to-one):
-/// - the three kernel-context sites (`proc.c:208` idle / `:440`
+/// - the three kernel-context sites (`proc.c` idle / `:440`
 ///   `switch_to_user` tail / `:1956`) → charge **KERNEL** (see the calls in
 ///   `idle`/`finish_and_restore`);
 /// - the assembly interrupt entry (`mpx.S:77-90` pushes the interrupted
@@ -4777,7 +4777,7 @@ fn account_process_stop(
     if tsc_delta == 0 {
         return;
     }
-    // 1. State bucket + 2. total cycles: C `arch_clock.c:271` (`p->p_cycles +=
+    // 1. State bucket + 2. total cycles: C `arch_clock.c` (`p->p_cycles +=
     //    delta`) and `:334-340` (`tsc_per_state[cpu][counter] += delta`).
     //    `smp` is passed in by the caller (it cannot be fetched again through
     //    `smp_state_with` — that would be a second `&mut` alias, which Rust's
@@ -4802,7 +4802,7 @@ fn account_process_stop(
     let uptime = clock.uptime();
     let tsc_per_ms = crate::globals::TSC_PER_MS.load(core::sync::atomic::Ordering::Acquire);
     // C earm's `tsc_per_tick[0] = tsc_per_ms[0] * 1000 / system_hz`
-    // (arch_clock.c:44); i386's `cpu_get_freq(cpu) / system_hz` is the same
+    // (arch_clock.c); i386's `cpu_get_freq(cpu) / system_hz` is the same
     // quantity.
     let tpt = tsc_per_ms.saturating_mul(1000) / hz;
 
@@ -4867,7 +4867,7 @@ fn account_process_stop(
 
 /// Consume `MF_FLUSH_TLB` at the switch-to-user boundary.
 ///
-/// C: proc.c:459-463 — the flag means "this process's translations may be
+/// C: proc.c — the flag means "this process's translations may be
 /// stale"; at dispatch it is consumed: when the pick point determined the
 /// translations are resident on this CPU (`must_refresh`), the TLB is
 /// flushed; the flag clears either way (another CPU holding the process as
@@ -4947,17 +4947,17 @@ fn finish_and_restore(
     // code here missed BOTH the per-state bucket and the p_cycles accumulation
     // that the idle site had).
     account_process_stop(table, smp, crate::proc::proc_nr::KERNEL, tsc_delta, section);
-    // C arch_clock.c:279-281 — consume kbill_kcall with the same
+    // C arch_clock.c — consume kbill_kcall with the same
     // whole-delta context_stop uses; must run before the BKL release
     // below (see consume_kbill_kcall doc).
     if tsc_delta > 0 {
-        // Same order as idle above (C arch_clock.c:274-281, the two parallel
+        // Same order as idle above (C arch_clock.c, the two parallel
         // blocks).
         consume_kbill_ipc(table, tsc_delta, section);
         consume_kbill_kcall(table, tsc_delta, section);
     }
     // C releases the BKL inside context_stop (must_bkl_unlock,
-    // arch_clock.c:226-233); the restore below is the last kernel act.
+    // arch_clock.c); the restore below is the last kernel act.
     crate::smp::bkl_unlock();
 
     // 3. FPU ownership — C:443-446.
@@ -4992,7 +4992,7 @@ fn finish_and_restore(
     // is unprotected (FP disabling only covered kernel↔user). The fix is
     // FS_OFF for a non-owner. A live write suffices on aarch64 (CPACR is not
     // in the frame); riscv must go through ctx — both architectures' policy
-    // points sit in their respective carriers, mirroring C proc.c:443-446.
+    // points sit in their respective carriers, mirroring C proc.c.
     #[cfg(target_arch = "riscv64")]
     if let Some(p) = table.get_mut(picked) {
         let fs = riscv_lazy_fs_field(fpu_owner == Some(picked));
@@ -5012,7 +5012,7 @@ fn finish_and_restore(
         consume_flush_tlb_flag(p, tlb_must_refresh, || {
             // SAFETY: paging is enabled (kernel code is executing, about to
             // return to user mode); the flush is CPU-local — C refresh_tlb
-            // (earm cpufunc.h:162-168; i386 write_cr3(read_cr3())).
+            // (earm cpufunc.h; i386 write_cr3(read_cr3())).
             unsafe { CurrentTlbArch::flush_all() };
         });
     }
@@ -5021,7 +5021,7 @@ fn finish_and_restore(
 
     // 7. Dispatch on the recorded entry style, then rebuild the frame from
     // the arch-private context and restore.
-    // C: restore_user_context (arch_system.c:577-610) — read the recorded
+    // C: restore_user_context (arch_system.c) — read the recorded
     // trap style, clear it (C:585), and select the register restore sequence.
     let (ctx, return_seq, fault_flush_va) = {
         let p = table
@@ -5053,7 +5053,7 @@ fn finish_and_restore(
         Some(ReturnSequence::FastSyscall) => {
             panic!("restore_user_context: fast-syscall return sequence lands with S-8")
         }
-        // C: arch_system.c:597-598 — panic("no entry trap style known").
+        // C: arch_system.c — panic("no entry trap style known").
         None => panic!("no entry trap style known"),
     }
     let mut frame = <CurrentCpuContextArch as CpuContextArch>::TrapFrame::default();
@@ -5137,7 +5137,7 @@ fn finish_and_restore(
 
 /// Entry point for the scheduling loop — never returns to the caller.
 ///
-/// C: `switch_to_user()` — proc.c:299-474 (`NOT_REACHABLE` at 473). All
+/// C: `switch_to_user()` — proc.c (`NOT_REACHABLE` at 473). All
 /// three kernel re-entry paths (hardware interrupt, CPU exception,
 /// syscall) funnel into this loop; it is the single place where the kernel
 /// hands the CPU back to user code. Design decision D10-1: `-> !` — Rust
@@ -5150,7 +5150,7 @@ fn finish_and_restore(
 /// points C does:
 ///
 /// - inside `context_stop(KERNEL)` on the dispatch tail
-///   (`finish_and_restore` step 2 — arch_clock.c:226-233), i.e. just
+///   (`finish_and_restore` step 2 — arch_clock.c), i.e. just
 ///   before user code runs; the next trap entry re-acquires it
 ///   (`kernel_call_dispatch` / `dispatch_ipc_entry`);
 /// - around the idle halt (`idle` step 5), where C's interrupt handlers
@@ -5174,11 +5174,11 @@ fn finish_and_restore(
 ///
 /// | Stage | C lines | Rust |
 /// |-------|---------|------|
-/// | probe current process | proc.c:309-315 | runnability check on `proc_ptr` |
-/// | not_runnable_pick_new | proc.c:321-349 | requeue + pick-or-idle + `switch_address_space` |
-/// | check_misc_flags | proc.c:351-415 | `process_misc_flags` (bool return replaces goto) |
-/// | quantum check | proc.c:421-428 | `check_quantum` (folded re-check) |
-/// | finish + restore | proc.c:437-474 | `finish_and_restore` |
+/// | probe current process | proc.c | runnability check on `proc_ptr` |
+/// | not_runnable_pick_new | proc.c | requeue + pick-or-idle + `switch_address_space` |
+/// | check_misc_flags | proc.c | `process_misc_flags` (bool return replaces goto) |
+/// | quantum check | proc.c | `check_quantum` (folded re-check) |
+/// | finish + restore | proc.c | `finish_and_restore` |
 ///
 /// # Safety (global accessors)
 ///
@@ -5192,14 +5192,14 @@ fn finish_and_restore(
 /// Boot tail: enter the scheduling loop and restore the first runnable
 /// process to user mode. Public for QEMU test kernels, which boot the
 /// production phases and then hand the CPU to user mode exactly like the
-/// production `kmain` tail does (C main.c:73 `bsp_finish_booting`).
+/// production `kmain` tail does (C main.c `bsp_finish_booting`).
 pub fn switch_to_user() -> ! {
     // T1 contract marker (test-cmd-smoke.sh stage-3 gate): the point where
     // the kernel enters the scheduling loop and hands the CPU over to
-    // user-mode process scheduling (C main.c:73 bsp_finish_booting tails into
+    // user-mode process scheduling (C main.c bsp_finish_booting tails into
     // the scheduling loop).
     boot_stage!("entering scheduler\n");
-    // C main.c:73 — bsp_finish_booting tails into switch_to_user with the
+    // C main.c — bsp_finish_booting tails into switch_to_user with the
     // BKL held. The loop body is the shared `scheduler_loop`; the BSP
     // flavor only names its own CPU (seed + loop are per-CPU now).
     let cpu = unsafe { crate::smp_state_boot_unchecked() }.bsp_cpu_id();
@@ -5229,7 +5229,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
     use crate::proc::proc_nr;
 
     // A1: the BKL is held on entry (boot: acquired before smp_init per
-    // C main.c:149; AP: acquired in smp_ap_tail after ap_finish_booting).
+    // C main.c; AP: acquired in smp_ap_tail after ap_finish_booting).
     // `assume_held` turns that convention into a debug-asserted witness;
     // everything below consumes `*_with(&section)` accessors, so a lost
     // lock panics instead of silently corrupting the tables.
@@ -5244,7 +5244,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
         local.sched_loop_entered = true;
     }
 
-    // Seed proc_ptr = IDLE (C: main.c:54 — bsp_finish_booting step 2's
+    // Seed proc_ptr = IDLE (C: main.c — bsp_finish_booting step 2's
     // per-CPU half; the accounting half lives in `set_bill_to_idle`).
     // IDLE is never queued (RTS_PROC_STOP), so the first pass falls
     // through to the pick path — the same first-dispatch behavior as C.
@@ -5254,35 +5254,35 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
 
     loop {
         // ── Stage 1+2: probe current process / pick a new one ──
-        // C: proc.c:309-349. `current` is the per-CPU proc_ptr snapshot;
+        // C: proc.c. `current` is the per-CPU proc_ptr snapshot;
         // None (or a non-runnable process) routes into the pick path.
         let mut current: Option<crate::proc::ProcNr> = smp.cpu_local(cpu).and_then(|l| l.proc_ptr);
 
-        // C: proc.c:314 — `if (proc_is_runnable(p)) goto check_misc_flags;`
+        // C: proc.c — `if (proc_is_runnable(p)) goto check_misc_flags;`
         // The current process is re-dispatched only when it is still
         // runnable; anything else (None seed, blocked, stopped) enters the
         // pick path below.
         let need_pick = current.is_none_or(|nr| !table.get(nr).is_some_and(|p| p.is_runnable()));
-        // C: proc.c:306 — `tlb_must_refresh` is schedule()-local.
+        // C: proc.c — `tlb_must_refresh` is schedule()-local.
         let mut tlb_must_refresh = false;
         if need_pick {
-            // not_runnable_pick_new — C: proc.c:321-330.
+            // not_runnable_pick_new — C: proc.c.
             if let Some(cur) = current {
                 requeue_if_preempted(table, cur);
             }
-            // C: proc.c:338-340 — `while (!(p = pick_proc())) idle();`
+            // C: proc.c — `while (!(p = pick_proc())) idle();`
             let picked = loop {
                 if let Some(p) = pick_and_bill(table, smp, priv_table, cpu) {
                     break p;
                 }
                 idle(&section, table, smp, priv_table, cpu);
             };
-            // C: proc.c:343 — `get_cpulocal_var(proc_ptr) = p;`
+            // C: proc.c — `get_cpulocal_var(proc_ptr) = p;`
             current = Some(picked);
             if let Some(local) = smp.cpu_local_mut(cpu) {
                 local.proc_ptr = Some(picked);
             }
-            // C: proc.c:345-347 — if the picked process carries MF_FLUSH_TLB
+            // C: proc.c — if the picked process carries MF_FLUSH_TLB
             // and IS this CPU's ptproc, its translations are resident here
             // and possibly stale: switch_to_user must refresh the TLB even
             // when the root looks unchanged. Computed BEFORE
@@ -5290,12 +5290,12 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
             tlb_must_refresh = table
                 .get(picked)
                 .is_some_and(|p| p.needs_tlb_refresh(crate::current_ptproc_nr()));
-            // C: proc.c:349 — switch_address_space(p).
+            // C: proc.c — switch_address_space(p).
             switch_address_space(table, picked);
         }
         let picked = current.expect("scheduler loop: proc_ptr seeded or picked above");
 
-        // ── Stage 3a: KCALL_RESUME consume (C system.c:612-638
+        // ── Stage 3a: KCALL_RESUME consume (C system.c
         // kernel_call_resume) ──
         // After VM finishes servicing (memreq_reply sets KCALL_RESUME and
         // clears VMREQUEST), a suspended kernel call is re-dispatched here:
@@ -5325,7 +5325,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
             match resumed {
                 crate::vm::VmCheckResult::Ok => {
                     // C: kernel_call_resume re-dispatches with saved.reqmsg
-                    // (system.c:627: assert m_source then directly
+                    // (system.c: assert m_source then directly
                     // kernel_call_dispatch(caller, &saved.reqmsg)), not by
                     // copying again from user space — saved_msg was stored by
                     // the VmSuspend arm of the previous finish.
@@ -5359,7 +5359,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
                         &section,
                     );
                     // C: kernel_call_resume tail kernel_call_finish
-                    // (system.c:636) — it performs the completion half's
+                    // (system.c) — it performs the completion half's
                     // reply copy / VmSuspend re-suspension bookkeeping /
                     // NoReply dequeue.
                     // Review fix (P1): the door ownership read from the
@@ -5438,16 +5438,16 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
         }
 
         // ── Stage 3: misc flags (check_misc_flags) ──
-        // C: proc.c:351-415. Runs under the BKL (the contract documented
+        // C: proc.c. Runs under the BKL (the contract documented
         // on process_misc_flags / arch_do_syscall). A `false` return is
-        // C's `goto not_runnable_pick_new` (proc.c:413-414): the process
+        // C's `goto not_runnable_pick_new` (proc.c): the process
         // became non-runnable while being serviced.
         if !table.process_misc_flags(picked, &crate::ipc::KernelUserCopy, priv_table) {
             continue;
         }
 
         // ── Stage 4: quantum check ──
-        // C: proc.c:421-428. `check_quantum` folds both C checks:
+        // C: proc.c. `check_quantum` folds both C checks:
         // `proc_no_time` when the quantum is exhausted (with its
         // scheduler-notify policy split) and the post-quantum runnability
         // re-check (C:427-428) — one `false` exit back to the pick path.
@@ -5612,7 +5612,7 @@ mod tests {
 
     /// Full boot-flow integration test with MockPaging.
     /// Verifies: identity mapping + kernel mapping + enable → no panic.
-    /// C arch_clock.c:279-281: consuming the kbill marker
+    /// C arch_clock.c: consuming the kbill marker
     /// attributes the whole context_stop delta to the in-flight call's
     /// process `p_cycles.kcall` and clears the marker; with no marker
     /// the consumption is a no-op.
@@ -5653,7 +5653,7 @@ mod tests {
 
     /// The kipc half is shaped like the kcall half — set the marker, record
     /// delta into `p_cycles.kipc`, clear the marker; a second consumption
-    /// records nothing. C `arch_clock.c:274-277`.
+    /// records nothing. C `arch_clock.c`.
     #[test]
     fn test_consume_kbill_ipc_attributes_delta() {
         let mut table = crate::test_helpers::test_proc_table();
@@ -6522,7 +6522,7 @@ mod tests {
 
     /// The interrupt entry settles the "interrupted segment" against the
     /// interrupted process — four things in one shot: quantum decrement (C
-    /// `arch_clock.c:326-330`), state bucket (CP_USER), total cycles, and the
+    /// `arch_clock.c`), state bucket (CP_USER), total cycles, and the
     /// cpuavg tick accumulation (`p_cycles.tick`).
     #[test]
     fn test_interrupt_stop_charges_interrupted_process() {
@@ -6569,7 +6569,7 @@ mod tests {
 
     /// quantum exhaustion → the next `switch_to_user`'s Stage 4 sees
     /// `check_quantum` return false and sets `RTS_NO_QUANTUM` (C
-    /// `proc.c:418-428`) — only with the consuming half wired does this
+    /// `proc.c`) — only with the consuming half wired does this
     /// preemption chain actually trigger.
     #[test]
     fn test_interrupt_stop_exhausts_quantum_then_policy_applies() {
@@ -6598,7 +6598,7 @@ mod tests {
         // on the production path), and applies C `proc_no_time`'s **policy**:
         // this process has `p_sched.scheduler == None` (kernel scheduling) →
         // else arm tops the quantum back up and does not set NO_QUANTUM (C
-        // proc.c:1893-1910).
+        // proc.c).
         // The user-scheduled + preemptible arm (set NO_QUANTUM + notify the
         // scheduler) needs a live scheduler process and IPC, and is covered
         // by proc_table.rs's existing `sched_proc_no_time` tests.
@@ -6996,11 +6996,11 @@ mod tests {
         table.get_mut(nr).unwrap().priv_id = Some(priv_id);
     }
 
-    // ── requeue_if_preempted (C: proc.c:322-330) ──
+    // ── requeue_if_preempted (C: proc.c) ──
 
     #[test]
     fn test_requeue_preempted_with_quantum_reenters_queue_head() {
-        // C: proc.c:324-327 — PREEMPTED + runnable + cpu_time_left > 0
+        // C: proc.c — PREEMPTED + runnable + cpu_time_left > 0
         // → enqueue_head: a process preempted mid-quantum finishes its
         // slice before equal-priority peers run.
         let mut table = crate::test_helpers::test_proc_table();
@@ -7044,7 +7044,7 @@ mod tests {
 
     #[test]
     fn test_requeue_preempted_without_quantum_reenters_queue_tail() {
-        // C: proc.c:327-328 — PREEMPTED + runnable + no time left →
+        // C: proc.c — PREEMPTED + runnable + no time left →
         // enqueue (tail): it must yield to peers that still have a slice.
         let mut table = crate::test_helpers::test_proc_table();
         let mut priv_table = crate::test_helpers::test_priv_table();
@@ -7087,7 +7087,7 @@ mod tests {
 
     #[test]
     fn test_requeue_preempted_unrunnable_not_enqueued() {
-        // C: proc.c:324 — the enqueue is guarded by proc_is_runnable; a
+        // C: proc.c — the enqueue is guarded by proc_is_runnable; a
         // process blocked again by the preempting work stays off the queue.
         let mut table = crate::test_helpers::test_proc_table();
         let mut priv_table = crate::test_helpers::test_priv_table();
@@ -7121,7 +7121,7 @@ mod tests {
 
     #[test]
     fn test_requeue_not_preempted_is_noop() {
-        // C: proc.c:322 — the whole block is guarded by proc_is_preempted.
+        // C: proc.c — the whole block is guarded by proc_is_preempted.
         let mut table = crate::test_helpers::test_proc_table();
         let mut priv_table = crate::test_helpers::test_priv_table();
         make_runnable_billable(
@@ -7143,7 +7143,7 @@ mod tests {
         );
     }
 
-    // ── pick_and_bill (C: pick_proc — proc.c:1785-1813) ──
+    // ── pick_and_bill (C: pick_proc — proc.c) ──
 
     #[test]
     fn test_pick_and_bill_sets_bill_ptr_for_billable_process() {
@@ -7167,7 +7167,7 @@ mod tests {
         assert_eq!(
             smp.cpu_local(bsp).unwrap().bill_ptr,
             Some(ProcNr(0)),
-            "BILLABLE picked process becomes the bill pointer (C: proc.c:1809)"
+            "BILLABLE picked process becomes the bill pointer"
         );
     }
 
@@ -7275,11 +7275,11 @@ mod tests {
         );
     }
 
-    // ── idle (C: idle — proc.c:175-229) ──
+    // ── idle (C: idle — proc.c) ──
 
     #[test]
     fn test_idle_marks_cpu_idle_and_bills_idle_proc() {
-        // C: proc.c:185-187,192 — proc_ptr = idle_proc, bill_ptr = idle
+        // C: proc.c,192 — proc_ptr = idle_proc, bill_ptr = idle
         // when billable, cpu_is_idle = 1. The kernel-task billable check
         // needs a privilege slot; without one, bill_ptr keeps its old
         // value (C: the BILLABLE test fails and bill_ptr is untouched).
@@ -7335,7 +7335,7 @@ mod tests {
         );
         table.get_mut(ProcNr(0)).unwrap().p_seg.phys_root = minix_types::PhysBytes(0x5000);
         // Simulate a prior kernel entry: the return gate refuses to dispatch
-        // on NoEntry (C: arch_system.c:597-598), so the fixture records the
+        // on NoEntry (C: arch_system.c), so the fixture records the
         // full-context style the entry path would stamp.
         table.get_mut(ProcNr(0)).unwrap().trap_style = TrapStyle::IntHard;
 
@@ -7346,7 +7346,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "no entry trap style known")]
     fn test_finish_and_restore_refuses_dispatch_without_entry_style() {
-        // C: arch_system.c:597-598 — restore_user_context panics on a
+        // C: arch_system.c — restore_user_context panics on a
         // process with no recorded entry style: dispatching would restore
         // an arbitrary register file. A fresh slot has never entered the
         // kernel, so trap_style stays NoEntry and the gate must fire before
@@ -7400,7 +7400,7 @@ mod tests {
 
     // ── MF_FLUSH_TLB: the pick-point decision and the switch_to_user consume ──
 
-    /// C: proc.c:345-347 — both halves are required: the flag must be set
+    /// C: proc.c — both halves are required: the flag must be set
     /// and the picked process must be this CPU's ptproc (translations
     /// resident) before a refresh is needed; if the flag is set but ptproc is
     /// another process, the refresh belongs to that CPU's scheduling point.
@@ -7425,7 +7425,7 @@ mod tests {
 
     #[test]
     fn test_consume_flush_tlb_flag_flushes_and_clears() {
-        // C: proc.c:459-463 — flag set + pick point says resident → flush
+        // C: proc.c — flag set + pick point says resident → flush
         // runs, flag cleared.
         let mut p = crate::proc::KProcess::new(ProcNr(3), minix_types::Endpoint(3));
         p.p_misc_flags.set(crate::proc::MiscFlagsBits::FLUSH_TLB);
@@ -7503,7 +7503,7 @@ mod tests {
             table.get_mut(ProcNr(0)).unwrap().trap_style = TrapStyle::IntHard;
             // make_runnable_billable only clears SLOT_FREE; the run queue
             // must be populated explicitly (C's boot path reaches the same
-            // state via RTS_UNSET(PROC_STOP) auto-enqueue — proc.h:216-224).
+            // state via RTS_UNSET(PROC_STOP) auto-enqueue — proc.h).
             table.sched_enqueue_with(ProcNr(0), None, CpuId::BSP);
         }
 

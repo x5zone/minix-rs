@@ -375,7 +375,7 @@ static TEST_MAP_TABLES: TestMapTables = TestMapTables {
 /// the map not changing while boot services are alive.
 ///
 /// The boot tail validates the report with `validate_before_tables` /
-/// `check_boot_postconditions`, then lands it with `store_kernel_info`, which
+/// `check_boot_postconditions`, then lands it with `store_boot_report`, which
 /// deep-copies both tables into its own `.bss`. That copy guarantees the
 /// kernel's view cannot be overwritten by later shim allocations; it does not
 /// by itself guarantee the delivered free table contains no pages the shim is

@@ -7,7 +7,7 @@
 //!
 //! The `kinfo` pointer is passed in RDI (System V ABI first argument).
 //!
-//! Corresponds to Minix3 head.S:78-87.
+//! Corresponds to Minix3 head.S (higher-half jump).
 //! See 02-higher-half-kernel.md §4.3 for design rationale.
 
 use crate::boot::higher_half::HigherHalf;
@@ -27,7 +27,7 @@ impl HigherHalf for X86_64HigherHalf {
         // `kmain`; keeping it out of the signature removes the second source
         // that could disagree with the image span.
         let stack_top = kinfo.kern_stack_top();
-        // Production-path ABI check (R02-T04): the qemu_test carrier checks
+        // ABI check: the qemu_test carrier checks
         // the entry SP after the jump; this is the same invariant on the
         // production path, before the asm runs. stack_top is 16-aligned and
         // the asm's `and`/`push`/`sub` sequence makes entry RSP 8 mod 16.

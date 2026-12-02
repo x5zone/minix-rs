@@ -208,8 +208,8 @@ pub unsafe fn establish_boot_dm<A: BootArch>(
 /// boot modules ∪ reserved regions (source-4 candidates after the same
 /// union filter). `build_vm_handoff` derives `kern_dm_pages` from this so
 /// VM's `map_kernel` covers what the kernel actually accesses through
-/// its Direct Map — the previous hardcoded 4-page sentinel left every
-/// address above 16 KiB not-present after the first CR3 switch.
+/// its Direct Map — a fixed 4-page sentinel would leave every address above
+/// 16 KiB not-present after the first CR3 switch.
 ///
 /// Returned value is page-rounded up (a `map()`-ready page count times
 /// [`PAGE_SIZE`]); 0 only if there are no candidates at all (no real
@@ -283,7 +283,7 @@ pub fn kernel_dm_pa_end(kernel_info: &KernelInfo, root: PhysBytes) -> u64 {
 ///
 /// Heap-free by necessity: this runs inside `arch_boot` before the kernel
 /// heap exists — a `collect` here is a 64-byte `handle_alloc_error` boot
-/// failure (a self-inflicted regression fixed on 2026-09-21).
+/// failure. Keep this path allocation-free.
 fn boot_module_candidates<'a>(
     kernel_info: &'a KernelInfo,
     root: PhysBytes,
@@ -523,11 +523,12 @@ fn memmap_candidates(kernel_info: &KernelInfo) -> impl Iterator<Item = DmRange> 
 /// - **Root allocated separately, above the bump** (the UEFI shim's
 ///   `MaxAddress` allocations descend: `alloc_root_page` runs first and
 ///   lands at the top of free low memory, the bump below it): the ranges
-///   are disjoint, so the FULL bump range needs its own coverage. The
-///   previous unconditional `max(base, root_end)` trim underflowed here —
-///   `end − start` wrapped below base and the candidate became a silent
-///   zero-iteration no-op, leaving every runtime-allocated page-table page
-///   outside the kernel DM window (the first walker access then #PFs).
+///   are disjoint, so the FULL bump range needs its own coverage. The trim
+///   must be conditional: an unconditional `max(base, root_end)` underflows
+///   when the root is above the bump, `end − start` wraps below base, and
+///   the candidate becomes a silent zero-iteration no-op — every
+///   runtime-allocated page-table page would then fall outside the kernel
+///   DM window.
 ///
 /// A root page strictly inside the bump (neither first nor disjoint) would
 /// split the bump into two disjoint coverage ranges; no current allocator
@@ -679,11 +680,8 @@ mod tests {
     /// Disjoint shape (UEFI shim): `alloc_root_page` runs first with
     /// `MaxAddress` and lands ABOVE the later-allocated bump region, so the
     /// root page is not inside the bump at all. The full bump range must
-    /// survive as a candidate — the old unconditional `max(base, root_end)`
-    /// trim underflowed (`end − start` wrapped) and the candidate silently
-    /// established nothing, leaving every runtime page-table page outside
-    /// the kernel DM window (live #PF: walk of the user-top PDPT at
-    /// PA 0x0dfb4000 through DM 0xffff8080_0dfb4ff8, test-user-trap E8).
+    /// survive as a candidate; the trim must be conditional, otherwise
+    /// `end − start` wraps and the candidate establishes nothing.
     #[test]
     #[cfg(feature = "mock")]
     fn test_union_keeps_full_bump_when_root_above_bump() {
@@ -773,7 +771,7 @@ mod tests {
     /// `kernel_dm_pa_end` returns the page-rounded highest end of
     /// the same candidate union `establish_boot_dm` installs into the
     /// kernel window — here the out-of-memmap module blob (0x1de0e000 +
-    /// 0x42000), which the old 4-page sentinel never covered.
+    /// 0x42000).
     #[test]
     #[cfg(feature = "mock")]
     fn test_kernel_dm_pa_end_covers_all_sources() {

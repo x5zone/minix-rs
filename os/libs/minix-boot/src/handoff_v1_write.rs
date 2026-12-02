@@ -636,8 +636,8 @@ mod tests {
         assert_eq!(get_u64(b, WIRE_MEMMAP_OFFSET + 24), 0x2000);
         // Descriptor = count × 16.
         assert_eq!(get_u64(b, offsets::MEMMAP_BYTE_LEN), 32);
-        // The semantic partition is not part of the layout: the source
-        // partition starts right after the wire payload.
+        // The source partition starts right after the wire payload; its
+        // descriptor stays zero until the producer writes records.
         assert_eq!(
             get_u64(b, offsets::SOURCES_BYTE_LEN),
             0,
@@ -787,6 +787,65 @@ mod tests {
         assert_eq!(
             s.push_memmap(region(0, 0x1000)),
             Err(HandoffV1WriteError::TooManyMemmap)
+        );
+        // 257 reserved regions
+        let reserved = [region(0, 0x1000); WIRE_RESERVED_CAP + 1];
+        assert_eq!(
+            s.write_reserved_regions(&reserved),
+            Err(HandoffV1WriteError::TooManyReservedRegions)
+        );
+        // 5 platform sources
+        let platforms = [PlatformDescSource::new(DTB, PhysBytes(0)); WIRE_PLATFORM_CAP + 1];
+        assert_eq!(
+            s.write_platform_sources(&platforms),
+            Err(HandoffV1WriteError::TooManyPlatformSources)
+        );
+        // 297 source records
+        const REC: SourceRecord = SourceRecord {
+            input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+            address_domain: crate::memmap_source::AddressDomain::Physical,
+            local_source: 0,
+            snapshot_id: 0,
+            attribute: 0,
+            virtual_start: 0,
+            id: 0,
+            raw_type: 0,
+            kind: crate::memmap_source::SourceKind::Memory,
+            origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 0 },
+            range: crate::memmap_source::SourceRange::new(0x10_0000, 0x20_0000),
+        };
+        let records = [REC; WIRE_SOURCES_CAP + 1];
+        assert_eq!(
+            s.write_sources(&records),
+            Err(HandoffV1WriteError::TooManySourceRecords)
+        );
+
+        // The incremental producers hit the same guards.
+        let mut arena2 = [0u8; ARENA_CAP];
+        let mut s2 = Serializer::new(
+            &mut arena2,
+            crate::memmap_source::InputObjectId::DtbBootInput,
+        )
+        .unwrap();
+        for _ in 0..WIRE_RESERVED_CAP {
+            s2.push_reserved(region(0, 0x1000)).unwrap();
+        }
+        assert_eq!(
+            s2.push_reserved(region(0, 0x1000)),
+            Err(HandoffV1WriteError::TooManyReservedRegions)
+        );
+        let mut arena3 = [0u8; ARENA_CAP];
+        let mut s3 = Serializer::new(
+            &mut arena3,
+            crate::memmap_source::InputObjectId::DtbBootInput,
+        )
+        .unwrap();
+        for _ in 0..WIRE_SOURCES_CAP {
+            s3.push_source(&REC).unwrap();
+        }
+        assert_eq!(
+            s3.push_source(&REC),
+            Err(HandoffV1WriteError::TooManySourceRecords)
         );
     }
 

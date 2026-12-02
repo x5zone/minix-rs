@@ -502,4 +502,14 @@ mod tests {
         });
     }
 
+    #[test]
+    #[should_panic(expected = "reserved length")]
+    fn fill_map_tables_past_reserved_capacity_panics() {
+        let mut storage = BootStorage::new();
+        storage.fill_map_tables(|_, _| MapCounts {
+            memmap: 0,
+            reserved: WIRE_RESERVED_CAP + 1,
+        });
+    }
+
 }

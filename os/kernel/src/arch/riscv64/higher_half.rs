@@ -30,7 +30,7 @@ impl HigherHalf for Riscv64HigherHalf {
         // `kmain`; keeping it out of the signature removes the second source
         // that could disagree with the image span.
         let stack_top = kinfo.kern_stack_top();
-        // Production-path ABI check (R02-T04): the RISC-V psABI requires SP
+        // ABI check: the RISC-V psABI requires SP
         // to be 16-byte aligned at kmain entry; the asm's `and` keeps it
         // aligned, and this asserts the value handed in.
         assert_eq!(
@@ -60,15 +60,13 @@ impl HigherHalf for Riscv64HigherHalf {
         //   `delta = kern_virt_base - kern_phys_base` (the whole image is
         //   loaded at PA = VMA - delta, so kmain_VMA = kmain_runtime_low +
         //   delta) must be added, landing PC at kmain's true high-half VMA —
-        //   the same invariant x86_64/aarch64 rely on, making
-        //   `map_kernel`'s high-half proc-root mapping correct. Verified on
-        //   real hardware: PC now reads 0xffffffc0... (was 0x8020...).
-        // - **Resume leg** (`arch_boot_resume_v1`, D-73): the boot-shim's
+        //   the same invariant x86_64/aarch64 rely on, so
+        //   `map_kernel`'s high-half proc-root mapping is correct.
+        // - **Resume leg** (`arch_boot_resume_v1`): the boot-shim's
         //   `enter_kernel_image_v1` already jumped to the receiver's
         //   high-half `_start`, so `la` resolved to kmain's linked VMA
-        //   directly. Adding delta again corrupted the target
-        //   (0xffffffc00000477a + 0xffffffbf7ffe0000 → instruction page
-        //   fault at 0xffffff7f7fe0477a).
+        //   directly. Applying delta again would mis-target the jump: the
+        //   linked VMA plus delta is not mapped in this leg.
         //
         // One jump for both legs: probe the current PC (`auipc t3, 0`) and
         // apply delta only when executing below the linked VMA. The
@@ -89,7 +87,7 @@ impl HigherHalf for Riscv64HigherHalf {
         // IMPORTANT: Do NOT use a0/a7/a6 inside this asm block!
         // a0 holds kinfo (passed via in("a0") constraint), and must
         // be preserved until kmain is reached. SBI ecall clobbers a0.
-        // Code-review note: `checked_sub` makes the
+        // `checked_sub` makes the
         // `kern_virt_base >= kern_phys_base` invariant explicit — a violated
         // higher-half layout panics here at boot instead of wrapping to a bogus
         // delta that would mis-target the jump (under the release build

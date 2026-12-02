@@ -475,9 +475,8 @@ core::arch::global_asm! {
     // own live frames at that depth (the same collision closed on the
     // `restore_to_user` side). Pick the vector
     // from the saved SPP instead — the kernel leg for an S-return, the
-    // user leg for a U-return (the latter mirrors the old unconditional
-    // `la` below; an SPP==1 return still on the kernel leg is exactly
-    // the invariant this closes). SPP is sstatus bit 8; the test branches
+    // user leg for a U-return (an SPP==1 return still on the kernel leg is
+    // exactly the invariant this closes). SPP is sstatus bit 8; the test branches
     // rather than arithmetically selects — the two legs are `.align 2`
     // siblings in one section but NOT adjacent, so their distance is a
     // layout artifact the epilogue must not depend on.

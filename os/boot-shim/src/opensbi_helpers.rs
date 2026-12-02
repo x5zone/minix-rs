@@ -839,8 +839,7 @@ mod tests {
         assert!(report.platform_sources.is_empty());
     }
 
-    // The bootstrap over-reclaim regression: C's
-    // `add_memmap(0, kern_phys_base)` hazard is structurally impossible
+    // C's `add_memmap(0, kern_phys_base)` hazard is structurally impossible
     // after the `bootstrap_start/len` fields left `KernelInfo` — there is
     // no caller-supplied reclaim range left to mistype.
     /// The `(base, end)` returned by `alloc_bump_region(n)` satisfies:

@@ -280,12 +280,12 @@ pub(crate) static KERNEL_INFO: SyncUnsafeCell<Option<KernelInfo>> = SyncUnsafeCe
 
 /// `.bss` landing pad for the [`KERNEL_INFO`] `reserved_regions` payload.
 ///
-/// The boot-shim builds that list in its (UEFI-pool-backed) heap and hands
-/// over a `&'static [MemoryRegion]`. Under the link-in execution model the
-/// kernel's own page tables do not replay the UEFI 1:1 mapping for those
-/// heap pages — after the higher-half jump the same VA reads back zeros. The
-/// store in `arch_boot`/`kmain` deep-copies the bytes here (kernel `.bss`,
-/// mapped for the whole run) and repoints the slice.
+/// The boot finish path builds that list in sender-owned storage (caller
+/// `BootStorage` on the direct leg, or this image's `.bss` decode store on the
+/// v1 leg) and hands over a `&'static [MemoryRegion]`. The store in
+/// `arch_boot`/`kmain` deep-copies the bytes here (kernel `.bss`, mapped for
+/// the whole run) and repoints the slice, so no consumer dereferences
+/// sender-owned storage past the handoff.
 ///
 /// 256 = twice the reserved-window high-water mark of the current boot legs,
 /// rounded up to the next power of two. It is an independent capacity: the
@@ -307,13 +307,13 @@ pub(crate) static RESERVED_REGION_STORE: SyncUnsafeCell<
 /// payloads, with the same lifetime constraint as the `reserved_regions`
 /// pad.
 ///
-/// Both slices are built in the boot-shim's UEFI-pool heap and handed over
-/// as `&'static`. The firmware's 1:1 mapping is not replayed after the
-/// higher-half jump, so those pages read back as zero at the VM handoff and
-/// the free list would collapse. `store_kernel_info` deep-copies both
-/// payloads here (kernel `.bss`, mapped for the whole run) and repoints the
-/// global copy's slices, so no consumer ever dereferences firmware-heap
-/// memory past the handoff.
+/// Both slices are built in sender-owned `BootStorage` (direct leg) or the v1
+/// decoder's `.bss` landing store, and handed over as `&'static`. The caller's
+/// storage does not outlive the handoff, so those pages cannot be read at the
+/// VM handoff and the free list would collapse. `store_kernel_info`
+/// deep-copies both payloads here (kernel `.bss`, mapped for the whole run)
+/// and repoints the global copy's slices, so no consumer ever dereferences
+/// sender-owned storage past the handoff.
 /// C's `MAXMEMMAP` is 40; Rust raises it to 128 deliberately: UEFI firmware
 /// maps routinely exceed 40 entries and truncating the firmware map would
 /// silently drop RAM. Capacity divergence from C is input-shaped.

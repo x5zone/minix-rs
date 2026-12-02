@@ -281,11 +281,6 @@ fn emit_byte(b: u8) {
     // Evidence: polling is bounded (~100k iterations then give up, the byte
     // is still written) — if LSR misbehaves individual bytes are dropped,
     // never the whole panic message.
-    // Errata (2026-10-06): the old implementation read 0x3F9 = IER (interrupt
-    // enable register, only bits 0-3 valid, bit5 always 0) — every byte spun
-    // to the full limit and was then written anyway. After the port
-    // correction THRE is really awaited (early serial speedup by an order of
-    // magnitude).
     unsafe {
         let mut spins: u32 = 0;
         loop {

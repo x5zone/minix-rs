@@ -160,9 +160,9 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 
 /// Unified landing storage for the direct-boot face: modules,
 /// platform source, parameter buffer, memory tables and source records live here.
-/// One `static mut` plus one one-shot guard replaces four separate landing
-/// areas; `new()` is not all-zero, so this lands in `.data` rather than
-/// zero-fill `.bss`. The size bound is asserted in `bootface_common`.
+/// One `static mut` plus one one-shot guard holds all of them; `new()` is not
+/// all-zero, so this lands in `.data` rather than zero-fill `.bss`. The size
+/// bound is asserted in `bootface_common`.
 // ── Console face (no heap: fixed-length strings + hand-written hex) ─────────
 //
 // `say` / `say_hex` are character-for-character identical to the aarch64 half,

@@ -16,17 +16,22 @@
 //! legitimate boots.
 
 const SRC: &str = include_str!("../src/lib.rs");
+const BOOTFACE: &str = include_str!("../../kernel-image/src/bootface_common.rs");
 
 /// Slice from `marker` to the first column-0 closing brace (function end).
-fn fn_body(marker: &str) -> &'static str {
-    let start = SRC
+fn fn_body_in(src: &'static str, marker: &str) -> &'static str {
+    let start = src
         .find(marker)
-        .unwrap_or_else(|| panic!("M4 pin: entry marker not found in lib.rs: {marker}"));
-    let rest = &SRC[start..];
+        .unwrap_or_else(|| panic!("M4 pin: entry marker not found: {marker}"));
+    let rest = &src[start..];
     let end = rest
         .find("\n}\n")
         .unwrap_or_else(|| panic!("M4 pin: function body end not found after: {marker}"));
     &rest[..end + 1]
+}
+
+fn fn_body(marker: &str) -> &'static str {
+    fn_body_in(SRC, marker)
 }
 
 #[test]
@@ -90,6 +95,14 @@ fn kernel_entries_store_before_any_page_allocation() {
                     "M4 pin: {marker} stores before validate_before_tables/\
                      check_boot_postconditions (invalid layout would reach the tables)"
                 );
+                let authority = body.find("authority_has_source_record(").unwrap_or_else(|| {
+                    panic!("M4 pin: {marker} no longer checks authority_has_source_record")
+                });
+                assert!(
+                    authority < store,
+                    "M4 pin: {marker} stores before authority_has_source_record \
+                     (authority binding must be checked before the snapshot is published)"
+                );
             }
         }
     }
@@ -102,6 +115,9 @@ fn kernel_entries_store_before_any_page_allocation() {
         let validate = body
             .find("validate_requiring_sources(")
             .unwrap_or_else(|| panic!("M4 pin: arch_boot_resume_v1 never validates (update the pin)"));
+        let post = body
+            .find("check_boot_postconditions(")
+            .unwrap_or_else(|| panic!("M4 pin: arch_boot_resume_v1 never checks postconditions"));
         let resume_reg = body
             .find("resume_boot_pt_alloc(")
             .unwrap_or_else(|| panic!("M4 pin: arch_boot_resume_v1 never calls resume_boot_pt_alloc"));
@@ -109,8 +125,44 @@ fn kernel_entries_store_before_any_page_allocation() {
             .find("resume_after_v1_decode(")
             .unwrap_or_else(|| panic!("M4 pin: arch_boot_resume_v1 never delegates (update the pin)"));
         assert!(
-            validate < resume_reg && resume_reg < delegate,
-            "M4 pin: arch_boot_resume_v1 sequence drift — expected validate < resume_boot_pt_alloc < resume_after_v1_decode"
+            validate < post && post < resume_reg && resume_reg < delegate,
+            "M4 pin: arch_boot_resume_v1 sequence drift — expected validate < \
+             check_boot_postconditions < resume_boot_pt_alloc < resume_after_v1_decode"
+        );
+    }
+
+    // I4 at the common end point: kmain re-runs both checks on the stored
+    // copy before the first consumer (the early console).
+    {
+        let body = fn_body("pub fn kmain");
+        let validate = body
+            .find("validate_requiring_sources(")
+            .unwrap_or_else(|| panic!("M4 pin: kmain never validates (update the pin)"));
+        let post = body
+            .find("check_boot_postconditions(")
+            .unwrap_or_else(|| panic!("M4 pin: kmain never checks postconditions"));
+        let consume = body
+            .find("Console::init()")
+            .unwrap_or_else(|| panic!("M4 pin: kmain does not initialize the early console"));
+        assert!(
+            validate < post && post < consume,
+            "M4 pin: kmain must validate and check postconditions before Console::init"
+        );
+    }
+
+    // The direct-core sender validates the report before handing it to
+    // `arch_boot`; keep that ordering pinned at the sender.
+    {
+        let body = fn_body_in(BOOTFACE, "pub(crate) fn run_self_boot");
+        let validate = body
+            .find("validate_requiring_sources(")
+            .unwrap_or_else(|| panic!("M4 pin: run_self_boot never validates (update the pin)"));
+        let boot = body
+            .find("arch_boot(")
+            .unwrap_or_else(|| panic!("M4 pin: run_self_boot never calls arch_boot"));
+        assert!(
+            validate < boot,
+            "M4 pin: run_self_boot must validate before arch_boot"
         );
     }
 
