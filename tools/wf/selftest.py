@@ -450,6 +450,28 @@ def main() -> int:
             {"uncovered": v["uncovered"], "open": v["open_blocking"],
              "gates": v["gates_missing"], "up": v["upstream"], "clean": v["clean"]},
             ensure_ascii=False))
+        # 作者 2026-12-02 裁决：P3 不阻断单轮推进，但未清 P3 不算 converged。
+        fid_p3_keep = E.finding_id_(DOC, "fact#F2", "P3 未清不得收敛", "fact")
+        deps_p3: dict[str, str] = {}
+        ledger.append(eng.ledger_dir, "finding", finding_id=fid_p3_keep, doc=DOC,
+                      unit="fact", level="P3", location="fact#F2",
+                      claim="P3 未清不得收敛", fix="修掉它", basis=[], check="",
+                      by="r2", round_id="test-p3")
+        ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
+                      location="fact#F2", verdict="OPEN", finding_id=fid_p3_keep,
+                      deps=deps_p3, round_id="test-p3", quote="", cites=[])
+        stp = eng.verify(DOC, "fact")
+        c.ok("未清 P3 使 converged 为假",
+             not stp["converged"] and any(f["id"] == fid_p3_keep for f in stp["open_p3"]),
+             json.dumps({"conv": stp["converged"], "p3": [f["id"] for f in stp["open_p3"]]},
+                        ensure_ascii=False))
+        ledger.append(eng.ledger_dir, "verdict", doc=DOC, unit="fact", role="r2",
+                      location="fact#F2", verdict="RESOLVED", finding_id=fid_p3_keep,
+                      deps=deps_p3, round_id="test-p3", quote="修掉它", cites=[])
+        stp2 = eng.verify(DOC, "fact")
+        c.ok("P3 清掉后恢复 converged", stp2["converged"],
+             json.dumps({"conv": stp2["converged"],
+                         "p3": [f["id"] for f in stp2["open_p3"]]}, ensure_ascii=False))
 
         # ---------- 2.5 §19 引文判据：位置文本 + 位置变过 + 唯一 ----------
         # 正例：改半句（位置变、引文在当前位置且唯一）→ RESOLVED 成立

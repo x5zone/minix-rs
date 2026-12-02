@@ -67,6 +67,8 @@ python3 -m tools.wf --self-test
 1. 每个位置有有效 OK/RESOLVED（OPEN 一律不算覆盖）；
 2. **无未决 P0/P1/P2**——P2 是阻断级，必须当轮修；只有作者亲签 `author defer`
    （记 `defer-until` / `defer-consequence`，到期自动回到阻断）能把它移出阻断；
+   另有 **P3 backlog 必须清零**（同样可用作者亲签 defer 移出）：P3 不阻断单轮推进，
+   但「仍有未决 P3」不算 converged，确认轮要同时修 P3（作者 2026-12-02 裁决）；
 3. **连续两轮「只出现 P3 或无发现」**（`--cause 确认` 的确认轮；`clean_rounds >= 2`）；
 4. 每个角色至少一次非 void 派发；5. 门在当前切片/内容上通过；6. 上游全部 converged；
 7. 工作区干净。

@@ -273,8 +273,8 @@ class Engine:
             if cause == "确认":
                 required = getattr(unit, "clean_rounds_required", 2)
                 have = self._clean_rounds(doc, key)
-                if have >= required:
-                    errs.append(f"已经连续 {have} 轮仅 P3/无发现，满足收敛要求，不需要再确认")
+                if have >= required and not state["open_p3"]:
+                    errs.append(f"已经连续 {have} 轮仅 P3/无发现且 P3 已清零，不需要再确认")
                 elif not all(all(c.values()) for c in state["coverage"].values()):
                     errs.append("确认轮要求所有位置已有有效 verdict")
                 elif state["open_blocking"] or state.get("contested"):
@@ -1067,10 +1067,12 @@ class Engine:
             have_clean = state.get("clean_rounds", 0)
             if (not state["open_blocking"] and not missing
                     and not any(state["uncovered"].values()) and state["gates_ok"]
-                    and have_clean < need_clean):
+                    and (have_clean < need_clean or state["open_p3"])):
+                why = f"需要连续 {need_clean} 轮只出现 P3/无发现，当前 {have_clean} 轮"
+                if state["open_p3"]:
+                    why += f"；仍有 {len(state['open_p3'])} 条 P3 未清（确认轮同时修 P3）"
                 return {"doc": doc, "unit": key, "action": "plan", "cause": "确认",
-                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现，"
-                               f"当前 {have_clean} 轮"}
+                        "why": why}
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
@@ -1693,6 +1695,11 @@ class Engine:
                          and f["level"] in BLOCKING and f["id"] not in deferred]
         backlog = [f for f in relevant if f["state"] == "open"
                    and (f["level"] not in BLOCKING or f["id"] in deferred)]
+        # 作者 2026-12-02 裁决：P3 不阻断单轮推进，但必须清（或作者亲签 defer）才算收敛。
+        # 之前收敛只要求「连续两轮仅 P3/无发现」，会让重复报出的 P3 在零改动下过关；
+        # 现在把「仍有未决 P3」直接挡在 converged 之外，确认轮继续全位置重判。
+        open_p3 = [f for f in relevant if f["state"] == "open"
+                   and f["level"] == "P3" and f["id"] not in deferred]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
         # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
         own_locs = {p.id for p in v.positions} | set(v.entries)
@@ -1730,6 +1737,7 @@ class Engine:
         clean = not v.dirty
         need_clean = getattr(unit, "clean_rounds_required", 2)
         converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
+                     and not open_p3
                      and not contested and not missing_roles and gates_ok
                      and all(upstream.values()) and clean
                      and clean_rounds >= need_clean)
@@ -1737,7 +1745,8 @@ class Engine:
             "doc": doc, "unit": key, "converged": converged,
             "coverage": coverage,
             "uncovered": {r: [p for p, ok in c.items() if not ok] for r, c in coverage.items()},
-            "open_blocking": open_blocking, "open_findings": relevant,
+            "open_blocking": open_blocking, "open_p3": open_p3,
+            "open_findings": relevant,
             "backlog": backlog, "gates_ok": gates_ok, "gates_missing": gates_missing,
             "missing_dispatches": missing_roles, "contested": contested,
             "high_frequency": high_frequency,
@@ -1750,7 +1759,9 @@ class Engine:
     def _clean_rounds(self, doc: str, key: str) -> int:
         """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。
 
-        作者 2026-12-01 裁决：P0/P1/P2 必须当轮修完；连续两轮只出现 P3（或无发现）才算收敛。
+        作者 2026-12-01 裁决：P0/P1/P2 必须当轮修完；连续两轮只出现 P3（或无发现）是收敛的
+        轮次条件。作者 2026-12-02 补充：P3 不阻断单轮推进，但必须清（或作者亲签 defer）
+        才算 converged——这条由 verify 的 open_p3 另行把关，不影响洁净轮的计数。
         「轮」是任何真实派发过的轮次（首次/重派/依据集变化/清扫/确认都算），
         只要该轮没有产生阻断级 finding 就是洁净轮；没有派发的轮不计。
         """
