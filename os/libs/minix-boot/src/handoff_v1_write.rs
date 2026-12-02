@@ -455,6 +455,38 @@ mod tests {
                 reserved: 0,
             }
         });
+        storage.fill_modules(|slots| {
+            slots[0] = BootModule {
+                name: "m",
+                start: PhysBytes(0x2000),
+                len: 0x1000,
+            };
+            1
+        });
+        storage.fill_platform(|slots| {
+            slots[0] = PlatformDescSource::new(DTB, PhysBytes(0x3000));
+            1
+        });
+        storage.fill_param(|slots| {
+            slots[..3].copy_from_slice(b"a=b");
+            3
+        });
+        storage.fill_source_records(|slots| {
+            slots[0] = crate::memmap_source::SourceRecord {
+                id: 0,
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x1000, 0x2000),
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                local_source: 0,
+                snapshot_id: 0,
+                attribute: 0,
+                virtual_start: 0,
+                address_domain: crate::memmap_source::AddressDomain::Physical,
+                raw_type: 0,
+            };
+            1
+        });
         let report = storage.report(
             VirBytes(0xFFFF_8000_0000_0000),
             PhysBytes(0x20_0000),
@@ -468,6 +500,11 @@ mod tests {
             )
             .unwrap();
             s.write_envelope_report(&report).unwrap();
+            s.write_reserved_regions(report.reserved_regions).unwrap();
+            s.write_boot_modules(report.boot_modules).unwrap();
+            s.write_platform_sources(report.platform_sources).unwrap();
+            s.write_param_buf(report.param_buf).unwrap();
+            s.write_sources(report.source_records).unwrap();
         }
         let ptrs = [
             report.memmap.as_ptr() as usize,
@@ -478,12 +515,11 @@ mod tests {
             report.param_buf.as_ptr() as usize,
             &storage as *const _ as usize,
         ];
-        let n = core::mem::size_of::<BootHandoffV1>();
-        for off in (0..n.saturating_sub(7)).step_by(8) {
+        for off in (0..WIRE_SOURCES_END.saturating_sub(7)).step_by(8) {
             let word = get_u64(&arena, off) as usize;
             assert!(
                 !ptrs.contains(&word),
-                "envelope offset {off} carries sender pointer 0x{word:x}"
+                "wire offset {off} carries sender pointer 0x{word:x}"
             );
         }
     }
@@ -514,12 +550,12 @@ mod tests {
             )
             .unwrap();
             s.write_envelope_report(&report).unwrap();
+            s.write_param_buf(&PARAM).unwrap();
         }
         let ptr = PARAM.as_ptr() as usize;
-        let n = core::mem::size_of::<BootHandoffV1>();
-        for off in (0..n.saturating_sub(7)).step_by(8) {
+        for off in (0..WIRE_SOURCES_END.saturating_sub(7)).step_by(8) {
             assert_ne!(get_u64(&arena, off) as usize, ptr,
-                       "envelope offset {off} carries a static slice pointer");
+                       "wire offset {off} carries a static slice pointer");
         }
     }
 
