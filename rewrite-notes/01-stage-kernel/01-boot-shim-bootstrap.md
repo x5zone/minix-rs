@@ -741,7 +741,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 ### 4.1 入口与调用链
 
-五条路径的入口、下游与落盘入口放在一张表里。读这张表先看“落盘入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
+三条发送入口与两条接收面的入口、下游与落盘入口放在一张表里；本表按入口列，不是按五条路径逐行对应。读这张表先看“落盘入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
 
 | 入口 | 所属路径 | 下游 | 落盘入口 |
 |---|---|---|---|
@@ -824,7 +824,7 @@ UEFI 固件
 - `WRITE_BACK`：write-back 缓存属性位。
 - ISA 掩码：架构专用属性位。
 
-当前只有 `RUNTIME` 能到达判定步 4——另两位在步 1 已被拦下。
+当前只有 `RUNTIME` 能到达判定步 4——另两位（`NON_VOLATILE`/`SPECIAL_PURPOSE`）在步 1 已被拦下。
 
 | 步 | 判据 | 命中 | 未命中 |
 |---|---|---|---|
@@ -872,7 +872,7 @@ U-Boot 路径的 `FileLoader` 是查表，匹配条件把“路径必须 NUL 结
 
 ### 4.4 发送视图与接收构造
 
-五条路径在数据形状上收敛：发送侧都只构造 `BootReport<'_>`——两个直核面直接借用栈上的 `BootStorage`，三条 v1 路径把它序列化进 arena 协议；接收侧统一走 `land_and_store`：两个直核路径经 `store_boot_report`，三条 v1 路径经 `arch_boot_resume_v1` 解码后由 `store_kernel_info` 包装。两条路径都先把切片深拷进内核 `.bss`，再生成 `KernelInfo`。发送侧不构造 `KernelInfo`。每条路径仍各自产出自己的两张表，共享的是形状而不是一个构造函数。
+五条路径在数据形状上收敛：发送侧都只构造 `BootReport<'_>`——两个直核面直接借用栈上的 `BootStorage`，三条 v1 路径把它序列化进 arena 协议；接收侧统一走 `land_and_store`：两个直核路径经 `store_boot_report`，三条 v1 路径经 `arch_boot_resume_v1` 解码后由 `store_kernel_info` 包装。两类落盘入口都先把切片深拷进内核 `.bss`，再生成 `KernelInfo`。发送侧不构造 `KernelInfo`。每条路径仍各自产出自己的两张表，共享的是形状而不是一个构造函数。
 
 ```rust
 // 节选（字段顺序与省略的派生访问器见源码），os/libs/minix-boot/src/boot_storage.rs:struct BootReport。
@@ -890,7 +890,7 @@ pub struct BootReport<'a> {
 }
 ```
 
-这份定义展示设计侧 I1 的难点：发送视图里除三个跨度标量外，字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。接收侧不是简单地把借用变成拥有型结构；两种路径的 `'static` 切片都由内核 `.bss` 支撑，不指向 arena。
+这份定义展示设计侧 I1 的难点：发送视图里除三个跨度标量外，字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。接收侧不是简单地把借用变成拥有型结构。
 
 两条构造路径的 backing 不同：
 
@@ -901,7 +901,7 @@ pub struct BootReport<'a> {
 
 | 字段 | 谁填 / 值从哪来 |
 |---|---|
-| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`，aarch64 直核读固定 `DTB_PA` |
+| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址），aarch64 直核读固定 `DTB_PA`（链接期常量） |
 | `reserved_regions` | UEFI 用 `ReservedMapped` 列表；U-Boot 与 riscv64 直核用 DTB 以 `KERN_PHYS_BASE` 裁剪的保留段；aarch64 直核 `fw_end = 0` |
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
