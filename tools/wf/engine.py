@@ -744,6 +744,11 @@ class Engine:
             squeezed = re.sub(r"\s+", " ", stripped)
             if squeezed not in cands:
                 cands.append(squeezed)
+            # 评审报告常把位置的描述一起抄进来（如 "§2.2 构造侧与接收侧共同字段"）；
+            # 若整串不是已知位置，取开头的 §N.M 再试一次。
+            m = re.match(r"^(§\d+(?:\.\d+)*)\s+\S", squeezed)
+            if m and m.group(1) not in cands:
+                cands.append(m.group(1))
             for c in cands:
                 if f"{unit_key}:{c}" in pos_blobs or c in entries:
                     return c
@@ -774,6 +779,7 @@ class Engine:
 
         seam = self.unit_for(ev["doc"], unit_key).kind == "seam"
         for f in rep.findings:
+            f.location = locate(f.location) or f.location
             deps, derr = deps_for(f.location, f.basis)
             if deps is None:
                 if derr == "cite":
@@ -817,6 +823,7 @@ class Engine:
             return None
 
         for v in rep.verdicts:
+            v.location = locate(v.location) or v.location
             cites_n = [c for c in v.cites]
             if v.verdict == "OK" and not cites_n and has_inputs:
                 invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
