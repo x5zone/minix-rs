@@ -53,7 +53,7 @@
 ### 3.6 三条生产链与两条直核辅助面
 
 - 三架构: §3.6 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
-- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核两壳共享 `run_self_boot`；U-Boot shim 在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
+- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核两壳共享 `run_self_boot`；U-Boot shim 腿没有 EBS，按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
 - 学会什么：能说出五条路径的名字与 3+2 分组，并解释“为什么直核辅助面不等于生产链”；能指出“实现各异、语义同一”的两侧落点。
 - 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`（文件腿）、`os/kernel-image/src/bootface_common.rs:run_self_boot`（直核腿）。
 - 教学要点：一张五行表（路径/CPU 架构/引导面/发送侧落点/分组）；先列名再讲收敛，避免“五类来源”不列名的空话。
@@ -62,7 +62,7 @@
 
 - 讲什么：四道校验按序分层、互不替代：头部门 `check_header` 只校验 magic/version/envelope SIZE/arena 边界；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；直核发送面在交接前跑 `validate_requiring_sources`；跨镜像接收面在解码时跑 `validate_requiring_sources` + `check_boot_postconditions`，再 store 与建表；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth）。`BootStorage` 的所有权保证（每族一次 `fill_*`、`report()` 只读已提交前缀）；I4 为什么不能由 I1–I3 代替。
 - 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
-- 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`。
+- 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`、`os/libs/minix-boot/src/kernel_info.rs:check_boot_postconditions`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`。
 - 教学要点：按失败形态逐道讲；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按设计 I4 分开写。
 
 ### 3.8 失败对照
@@ -76,9 +76,9 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`，跨镜像面 `arch_boot_resume_v1` → 解码 → `store_boot_report`，两条链在 `kmain` 消费前汇合。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
-- 学会什么：能从入口名判断它属于哪条腿，并指出共同下游与 01/02 的责任分界。
-- 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/kernel/src/lib.rs:arch_boot_finish`。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码 → 构造 `KernelInfo` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
+- 学会什么：能从入口名判断它属于哪条腿，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核腿的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
+- 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:arch_boot_resume_v1`。
 - 教学要点：先给链，再按腿分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
 
 ### 4.2 UEFI 路径九个动作
