@@ -296,6 +296,7 @@ class Engine:
             else:
                 actionable = (open_now
                               or state["missing_dispatches"] or state["gates_missing"]
+                              or any(state["uncovered"].values())
                               or state.get("contested") or state.get("high_frequency"))
                 if not actionable:
                     errs.append("没有需要重判/重派的对象：所有位置有有效 verdict、无未决 finding、"
