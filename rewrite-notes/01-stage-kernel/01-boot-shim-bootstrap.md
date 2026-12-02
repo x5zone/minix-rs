@@ -178,7 +178,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 这里的构造侧是 **minix3 i386 的 C 参考路径**（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)），不是三条生产链/两条辅助面的 Rust 发送侧（后者归本篇设计章）。它解析 multiboot（i386 参考路径的引导协议，提供内存图与模块表）参数与内存信息。
 
-`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉保留区（引导侧内存图中不可分配的区间）并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（引导段在物理内存中的起始地址与长度），并由 `_kern_size`（链接器导出的内核镜像大小）与 `bootstrap_len` 计算 `kernel_allocated_bytes`。
+`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（引导段在物理内存中的起始地址与长度），并由 `_kern_size`（链接器导出的内核镜像大小）与 `bootstrap_len` 计算 `kernel_allocated_bytes`。
 
 `param_buf` 由 `get_parameters` 经 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param) 写入键值串。这些字段中，`memmap`/`bootstrap_*`/`kernel_allocated_bytes` 是构造侧交给接收侧的内存记账；`param_buf` 是键值串，不属于内存记账。
 
