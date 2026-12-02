@@ -39,7 +39,7 @@ pub struct ParamStats {
 
 /// Name of the compile-target architecture, used for the generated `ARCH`
 /// key. The value is display/diagnostic data: no in-repo consumer reads it
-/// (the C-side `env_get_param` users are the only historical readers).
+/// (the C-side `env_get_param` users are the only readers).
 pub const fn arch_name() -> &'static str {
     #[cfg(target_arch = "x86_64")]
     {

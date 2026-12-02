@@ -2514,10 +2514,10 @@ pub(crate) fn with_trap_entry<R>(f: impl FnOnce(&mut CurrentTrapEntry) -> R) -> 
 /// C `init_clock()` (clock.c) is pure software, and the hardware
 /// timer is programmed + its handler registered + its gates opened — in
 /// that order — at the C `boot_cpu_init_timer` position
-/// (`bsp_finish_booting` Step 6, clock.c). An earlier revision called
-/// `ClockArch::init_timer` here, which on aarch64/riscv64 also opened the
-/// timer gate (`CNTP_CTL_EL0.Enable` / `sie.STIE`), leaving a live
-/// interrupt source running through the rest of boot with no handler.
+/// (`bsp_finish_booting` Step 6, clock.c). Calling `ClockArch::init_timer`
+/// here would also open the timer gate on aarch64/riscv64
+/// (`CNTP_CTL_EL0.Enable` / `sie.STIE`), leaving a live interrupt source
+/// running through the rest of boot with no handler.
 ///
 /// **Order still matters** (cf. 05-clock-interrupt-init.md §1.1):
 /// 1. The controller is initialized with every line masked
@@ -3222,9 +3222,9 @@ pub fn init_post_and_memory(proc_table: &crate::proc_table::ProcessTable) {
     // This is the kernel-level counterpart of C's per-CPU `ptproc`: it lets
     // `dispatch_vmctl(SetAddrSpace)` Step 3 decide whether to reload the
     // hardware root register when the target process is the current ptproc.
-    // It is NOT part of the createpde temporary-window mechanism (that arch
-    // layer is gone — `PostInitArch`/`MemoryInitArch` were superseded by
-    // Direct Map), so it survives Direct Map (07-cross-space-init.md §1.4, P9-4).
+    // It is NOT part of the createpde temporary-window mechanism (the
+    // arch-level `PostInitArch`/`MemoryInitArch` are absent), so it survives
+    // Direct Map (07-cross-space-init.md §1.4).
     //
     // SAFETY: BKL is held during boot, only this CPU accesses the global.
     // The slot lives in CpuLocal — installed for the BSP in
@@ -4896,9 +4896,8 @@ fn consume_flush_tlb_flag(p: &mut crate::proc::KProcess, must_refresh: bool, flu
 /// `riscv64_illegal_insn_is_fpu_trap` (trap_dispatch.rs): only `FS == Off`
 /// makes scause=2 count as an FP rotation trap. A non-owner must therefore
 /// write `Off` (first FP traps → rotation leg); writing Initial/Clean/Dirty
-/// makes the rotation leg unreachable (root cause of the old implementation
-/// writing Initial). The owner writes Dirty (live registers continue + need
-/// saving).
+/// makes the rotation leg unreachable. The owner writes Dirty (live registers
+/// continue + need saving).
 ///
 /// Pure function, host-testable (regression pin).
 #[cfg(any(target_arch = "riscv64", test))]
@@ -5140,9 +5139,8 @@ fn finish_and_restore(
 /// C: `switch_to_user()` — proc.c (`NOT_REACHABLE` at 473). All
 /// three kernel re-entry paths (hardware interrupt, CPU exception,
 /// syscall) funnel into this loop; it is the single place where the kernel
-/// hands the CPU back to user code. Design decision D10-1: `-> !` — Rust
-/// expresses "never returns" in the type system instead of C's
-/// `NOT_REACHABLE` comment.
+/// hands the CPU back to user code. The `-> !` return type expresses "never
+/// returns" in the type system instead of C's `NOT_REACHABLE` comment.
 ///
 /// # BKL (Big Kernel Lock)
 ///
@@ -6667,7 +6665,7 @@ mod tests {
         assert!(!ap1.fpu_presence, "AP CPU should have fpu_presence = false");
     }
 
-    // ── ptproc tracking tests (P9-4: SetAddrSpace write_cr3 support) ──
+    // ── ptproc tracking tests (SetAddrSpace write_cr3 support) ──
 
     /// Install a fresh two-CPU global SmpState for ptproc tests (the
     /// accessors are per-CPU CpuLocal reads/writes now — the test drives the
@@ -6823,7 +6821,7 @@ mod tests {
         );
     }
 
-    // ── Bootstrap root tracking tests (P9-5: VM ELF loading at boot) ──
+    // ── Bootstrap root tracking tests (VM ELF loading at boot) ──
 
     /// Reset `CURRENT_ROOT_PHYS` to the unset sentinel.
     /// Helper for root-phys tests so they don't leak state across each other.

@@ -163,7 +163,7 @@ where
     Ok(())
 }
 
-/// Establish both DM windows on the bootstrap root (§6.1 D8-②).
+/// Establish both DM windows on the bootstrap root.
 ///
 /// Windows and page sizes come from one validated [`DmPagePolicy`]; this
 /// function never re-derives either. All candidate geometry is preflighted

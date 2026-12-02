@@ -482,9 +482,9 @@ impl SourceRange {
 /// virtual start, snapshot identity, local source index) so a failed boot
 /// can still explain why a range was classified as it was. Absence of a
 /// normal-path reader is not evidence that a field is dead. Keep the 72 B
-/// layout and wire v10 unchanged; reopen a field only with measured arena
-/// pressure and field-by-field proof that it has no independent diagnostic
-/// value.
+/// layout and the v1 wire record unchanged; reopen a field only with measured
+/// arena pressure and field-by-field proof that it has no independent
+/// diagnostic value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceRecord {
     /// Stable within one input object; cross-input references need
