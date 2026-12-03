@@ -444,12 +444,12 @@ class Engine:
         in_scope = [f for f in pending_own if f["location"] in need_set]
         out_scope = [f for f in pending_own if f["location"] not in need_set]
         lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
-        lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
+        lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60].strip()}"
                   for f in in_scope] or ["- （无）"]
         if out_scope:
             lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
                       "对每一条写一行 OPEN，不要写 RESOLVED："]
-            lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60]}"
+            lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60].strip()}"
                       for f in out_scope]
         if notes:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
