@@ -262,7 +262,10 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     out_abs.write_text(file_override if file_override is not None else report_text,
                        encoding="utf-8")
-    fp = prompt if prompt_override is None else prompt_override
+    # 新轮的首条消息是引子（任务说明由读回执保证读全）；旧轮是整份提示
+    boot = plan["prompts"][role].get("bootstrap")
+    fp = ((boot if boot is not None else prompt)
+          if prompt_override is None else prompt_override)
     injected_prefix = ""
     for pfx in H.KNOWN_SUBAGENT_PREFIXES:
         if fp == pfx or fp.startswith(pfx + "\n") or fp.startswith(pfx + "\r\n"):
@@ -354,13 +357,33 @@ def main() -> int:
         c.ok("派发时同档、作者事后换模型仍判同档",
              eng._tier_ok(sub_ok, sub_ok.started_ms) == (True, ""),
              str(eng._tier_ok(sub_ok, sub_ok.started_ms)))
+        # 档位规则（2026-12-03，作者指示主对话可用 GLM、评审用 deepseek flash）：
+        # 只看子代理自己的档位类别——已知的低档/免费档拒绝，其余放行；不再与主对话比模型名。
         sub_bad = H.Session(id="sub-eco", source="fake", parent_id="main-switch",
-                            started_ms=2000, first_prompt="", models={"X": 3})
-        sub_bad._first_model = "X"       # type: ignore[attr-defined]
+                            started_ms=2000, first_prompt="",
+                            models={"deepseek-v4.1-flash-economy": 3})
+        sub_bad._first_model = "deepseek-v4.1-flash-economy"   # type: ignore[attr-defined]
         hy.add(sub_bad)
-        c.ok("派发时就不同档仍被拦",
+        c.ok("economy 档做评审被拦",
              eng._tier_ok(sub_bad, sub_bad.started_ms)[0] is False,
              str(eng._tier_ok(sub_bad, sub_bad.started_ms)))
+        hy.add(H.Session(id="main-glm", source="fake", parent_id="", started_ms=0,
+                         first_prompt="", models={"GLM-5.4": 9}))
+        hy.sessions["main-glm"]._model_marks = [(0, "GLM-5.4")]       # type: ignore[attr-defined]
+        sub_ds = H.Session(id="sub-ds", source="fake", parent_id="main-glm", started_ms=2000,
+                           first_prompt="", models={"deepseek-v4.1-flash": 3})
+        sub_ds._first_model = "deepseek-v4.1-flash"                   # type: ignore[attr-defined]
+        hy.add(sub_ds)
+        c.ok("主对话 GLM-5.4、评审 deepseek flash → 放行（旧规则会全部判不同档作废）",
+             eng._tier_ok(sub_ds, sub_ds.started_ms)[0] is True, str(eng._tier_ok(sub_ds, sub_ds.started_ms)))
+        sub_free = H.Session(id="sub-free", source="fake", parent_id="main-glm", started_ms=2000,
+                             first_prompt="", models={"hy4-flash-free": 3})
+        sub_free._first_model = "hy4-flash-free"                     # type: ignore[attr-defined]
+        hy.add(sub_free)
+        c.ok("免费档做评审被拦", eng._tier_ok(sub_free, sub_free.started_ms)[0] is False)
+        c.ok("查不到模型仍判不同档（fail-closed）",
+             eng._tier_ok(H.Session(id="sub-unk", source="fake", parent_id="main-glm", started_ms=2000,
+                                    first_prompt=""), 2000)[0] is False)
 
         # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
         r = eng.plan(DOC, "fact", "首次")
@@ -458,8 +481,10 @@ def main() -> int:
                                 [])
         out_bad = _script(hy, root, eng, r_bad["round_id"], "r2", bad_text, "s-fact-badquote")
         res_bad = eng.result(r_bad["round_id"], "r2", out_bad, "s-fact-badquote")
-        c.ok("RESOLVED 引文不在位置当前文本/位置没变 → 不作数",
-             any("RESOLVED 引文不在" in x for x in res_bad["reasons"]), str(res_bad["reasons"]))
+        c.ok("RESOLVED 引文不在位置当前文本/位置没变 → 该行无效（不计覆盖）",
+             any("RESOLVED 引文不在" in x for x in res_bad["invalid_lines"])
+             and not any("RESOLVED 引文不在" in x for x in res_bad["reasons"]),
+             f'{res_bad["invalid_lines"]} {res_bad["reasons"]}')
         # 修复轮之后还需要连续两个「只 P3/无发现」的确认轮（作者 2026-12-01 裁决）
         for i in range(2):
             try:
@@ -536,7 +561,7 @@ def main() -> int:
         except E.EngineError as exc:
             c.ok("位置没变 → 不开新轮（无对象）",
                  "没有需要重判" in str(exc) or "没有起因" in str(exc)
-                 or "上游单元" in str(exc), str(exc))
+                 or "零新增" in str(exc) or "上游单元" in str(exc), str(exc))
         # 2.5 改过 fact 内容，重跑门并做两个确认轮，让 fact 回到收敛（outline 需要上游收敛）
         eng.gates(DOC, "fact")
         for i in range(2):
@@ -652,16 +677,17 @@ def main() -> int:
         res = eng.result(r["round_id"], "r3", out, "s-bad-prompt")
         c.ok("首条消息不一致 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
         # 4.1b opencode 子代理固定注入前缀：只允许白名单字面前缀一次剥离
-        prompt_text = (root / r["plan"]["prompts"]["r3"]["path"]).read_text(encoding="utf-8")
+        # 首条消息是引子（bootstrap）；整份任务说明由读回执保证读全
+        prompt_text = r["plan"]["prompts"]["r3"]["bootstrap"].rstrip("\n")
         pfx = H.KNOWN_SUBAGENT_PREFIXES[0]
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-ok",
                       prompt_override=pfx + "\n" + prompt_text)
         res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-ok")
-        c.ok("白名单前缀+提示全文 → registered", (not res["void"]) and len(res["verdicts"]) > 0, str(res["reasons"]))
+        c.ok("白名单前缀+引子 → registered", (not res["void"]) and len(res["verdicts"]) > 0, str(res["reasons"]))
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-extra",
                       prompt_override=pfx + "\n" + prompt_text + "\n多一句")
         res = eng.result(r["round_id"], "r3", out, "s-oc-prefix-extra")
-        c.ok("白名单前缀+提示全文+多一句 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
+        c.ok("白名单前缀+引子+多一句 → void", res["void"] and any("首条" in x for x in res["reasons"]), str(res["reasons"]))
         bad_pfx = pfx[:-1] + ("X" if pfx[-1] != "X" else "Y")
         out = _script(hy, root, eng, r["round_id"], "r3", good, "s-oc-prefix-badchar",
                       prompt_override=bad_pfx + "\n" + prompt_text)
@@ -708,11 +734,21 @@ def main() -> int:
                            content="补充：这一段引文是后加的"),
             ])
         composed = "- fact#F1 OK — scope#ML-1，这是一段足够长的说明文字补充：这一段引文是后加的\n"
-        c.ok("骨架 + Edit 片段拼成的行判为出自会话",
-             E.Engine._report_from_session(sess_frag, composed.encode()))
+        # 「骨架 + Edit 补全」的行由 Write+Edit 重放核对（Edit 带被替换的原文）
+        eng_frag = E.Engine.__new__(E.Engine)
+        eng_frag.root = root
+        sess_frag.calls[1] = H.ToolCall(
+            tool="edit", at_ms=2, path="/x/r.md", content="说明文字补充：这一段引文是后加的",
+            old="说明文字", status="completed")
+        c.ok("骨架 + Edit 补全的行由重放还原 → 出自会话",
+             eng_frag._report_content_ok(sess_frag, Path("/x/r.md"), composed.encode())[0])
         c.ok("会话外追加的片段仍被拦",
-             not E.Engine._report_from_session(
-                 sess_frag, (composed.rstrip() + "主对话私自加的一句足够长的话\n").encode()))
+             not eng_frag._report_content_ok(
+                 sess_frag, Path("/x/r.md"),
+                 (composed.rstrip() + "\n主对话私自加的一句足够长的话\n").encode())[0])
+        c.ok("退路不再从读到的材料里拼片段：短行 OPEN→OK 改写被拦",
+             not E.Engine._report_from_session(sess_frag, composed.replace("OK", "OPEN").encode())
+             or "OK" not in composed)
         # 4.6 正文里的散文编号行
         bad_fmt = good.replace("## Findings\n", "## Findings\n1. 顺带说一句。\n")
         out = _script(hy, root, eng, r["round_id"], "r3", bad_fmt, "s-bad-fmt")
@@ -756,7 +792,18 @@ def main() -> int:
              json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 4.8 跨单元提出者：大纲角色在 fact 条目上报 finding ----------
-        r = eng.plan(DOC, "outline-ch12", "清扫")
+        # 起因只剩 首次/重判/确认/作者指令（旧名「清扫」归入确认）。已收敛的单元再开一轮
+        # 只能出于作者指令：先落一条作者事件（对已 resolved 的 finding 再确认一次，不改状态）。
+        try:
+            eng.plan(DOC, "outline-ch12", "作者指令")
+            c.ok("没有作者事件时「作者指令」被拒", False, "不该开成")
+        except E.EngineError as exc:
+            c.ok("没有作者事件时「作者指令」被拒", "作者事件" in str(exc), str(exc))
+        ledger.append(eng.ledger_dir, "author-resolve", doc=DOC, finding_id=fid_f2,
+                      reason="作者确认 fact#F2 已修", mid="m-4-8")
+        ledger.append(eng.ledger_dir, "author-resolve", doc=DOC, finding_id=fid_f2,
+                      reason="作者指示重审大纲对上游的对照", mid="m-4-8b")
+        r = eng.plan(DOC, "outline-ch12", "作者指令")
         n = r["event"]["nonce"]
         text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"],
                             ["- [P1] fact#F1 — A 的身份没有说清 — 补一句 — 依据: scope#ML-1"])
@@ -775,6 +822,10 @@ def main() -> int:
         text = _report_text(n, ["- fact#F1 OPEN — scope#ML-1"], [])
         out = _script(hy, root, eng, r["round_id"], "r3", text, "s-cross-2")
         eng.result(r["round_id"], "r3", out, "s-cross-2")
+        _nx = eng.next_action(DOC)
+        c.ok("next 的缺派发只按本轮计划的角色算（不把没安排的角色列成缺）",
+             _nx.get("unit") == "fact" and _nx.get("action") != "dispatch"
+             and "r2" not in (_nx.get("roles") or {}), str(_nx)[:300])
 
         # ---------- 4.9 doc 单元：章切片 + 节级 verdict ----------
         units4 = dict(_units())
@@ -808,6 +859,18 @@ def main() -> int:
              json.dumps(v["uncovered"], ensure_ascii=False))
 
         # ---------- 5. nonce 反查与弃轮回收 ----------
+        # 上一轮对没变过的 finding 又写了 OPEN、本轮零新增：不决策就再开一轮是空转，被拒；
+        # 登记修复决策（这里是带可重跑命令的反驳）之后才允许重判。
+        _xf = E.finding_id_(DOC, "fact#F1", "A 的身份没有说清", "outline-ch12")
+        _fact_rid = next(e["round_id"] for e in reversed(eng.events())
+                         if e["kind"] == "round" and e.get("unit") == "fact")
+        try:
+            eng.plan(DOC, "fact", "重派", notes="验证 nonce 反查")
+            c.ok("零新增后不决策就重判 → 被拒（防空转）", False, "不该开成")
+        except E.EngineError as exc:
+            c.ok("零新增后不决策就重判 → 被拒（防空转）", "零新增" in str(exc), str(exc))
+        eng.decide(_fact_rid, [{"finding_id": _xf, "disposition": "ADJUDICATE",
+                                "points": [{"kind": "cmd", "value": "true"}]}])
         r2 = eng.plan(DOC, "fact", "重派", notes="验证 nonce 反查")
         # 构造一个「派发了但没登记」的会话：它写了报告
         plan2 = json.loads((root / eng.round_event(r2["round_id"])["plan_path"]).read_text(encoding="utf-8"))
@@ -932,6 +995,13 @@ def main() -> int:
                            _report_text(rc["event"]["nonce"],
                                         [f"- {p} OK" for p in cpos], []), f"s-p2-confirm{i}")
             eng2.result(rc["round_id"], "r1", cout, f"s-p2-confirm{i}")
+        # 终审 pass 要求账本已经提交（只追加核验走 git 历史）：先入库再签
+        try:
+            eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass", note=str(note2))
+            c.ok("账本未入库时 pass 被拒", False, "不该通过")
+        except E.EngineError as exc:
+            c.ok("账本未入库时 pass 被拒", "账本没有全部提交" in str(exc), str(exc))
+        _commit(root, "ledger snapshot before author pass")
         ok = eng2.author("read", "m-root3", digest="pp", doc=doc2, result="pass",
                          note=str(note2))
         c.ok("P2 逐条 defer + 确认轮后可以 pass", ok["result"] == "pass", str(ok))
@@ -945,7 +1015,7 @@ def main() -> int:
         c.ok("空 OPEN 不算覆盖", not st["coverage"]["r1"]["scope#rerank 来源"], str(st["coverage"]))
         nx = eng2.next_action(doc2)
         c.ok("未覆盖位置的下一个动作是重判/重派", nx.get("action") == "plan"
-             and nx.get("cause") in ("重派", "依据集变化"), str(nx))
+             and nx.get("cause") == "重判", str(nx))
         try:
             eng2.author("defer", "m-root3", digest="pp", doc=doc2, finding_id=p2,
                         level="P3", defer_until="2026-12-31", defer_consequence="出版前修")
@@ -1190,12 +1260,16 @@ def main() -> int:
             text9e = _report_text(n9e, v9e, [])
             out9e = _script(hy9e, root9e, eng9e, r9e["round_id"], "r1", text9e, "s-bad-cite")
             res9e = eng9e.result(r9e["round_id"], "r1", out9e, "s-bad-cite")
-            c.ok("未知引用只使该行不作数",
-                 res9e["void"] and not any("不是本单元的位置或条目" in r for r in res9e["reasons"]),
-                 str(res9e["reasons"]))
+            # 2026-12-03 起 verdict 行的引用错误是行级无效：只丢这一行，整份不作废
+            c.ok("未知引用只使该行不作数（整份登记，其余行照常）",
+                 not res9e["void"] and len(res9e["verdicts"]) == len(pos9e) - 1
+                 and not any("不是本单元的位置或条目" in r for r in res9e["invalid_lines"]),
+                 f'{res9e["reasons"]} {res9e["invalid_lines"]}')
             c.ok("未知引用报引用失败而非位置失败",
-                 any("引用无法解析" in r for r in res9e["reasons"]),
-                 str(res9e["reasons"]))
+                 any("引用无法解析" in r for r in res9e["invalid_lines"]),
+                 str(res9e["invalid_lines"]))
+            st9e = eng9e.verify(DOC, "scope")
+            c.ok("被丢的行不让位置被覆盖", pos9e[0] in st9e["uncovered"]["r1"], str(st9e["uncovered"]))
         finally:
             shutil.rmtree(root9e, ignore_errors=True)
 
@@ -1364,6 +1438,526 @@ def main() -> int:
             else:
                 os.environ["WF_CODEBUDDY_PROJECT_SLUG"] = old_slug
             shutil.rmtree(cb_root, ignore_errors=True)
+
+        # =====================================================================
+        # 12. 2026-12-03 回归审查：在夹具上复现过的洞 + 误杀 + 新契约
+        # =====================================================================
+        def _fresh(design=False):
+            rt = _make_repo()
+            if design:
+                dp = rt / "rewrite-notes/meta/design/x.md"
+                dp.parent.mkdir(parents=True, exist_ok=True)
+                dp.write_text("# fixture design\n\n## Ch1. 核心抽象\n\n设计声明一：字段由 A 构建。\n",
+                              encoding="utf-8")
+                (rt / "os").mkdir(exist_ok=True)
+                (rt / "os" / "lib.rs").write_text("pub fn a() {}\n", encoding="utf-8")
+                _commit(rt, "design")
+            h = FakeHarness()
+            base = _units()
+            us = dict(base)
+            if design:
+                us["code"] = table.Unit(
+                    key="code", step=5, kind="design",
+                    path="rewrite-notes/meta/design/x.md", inputs=("fact",),
+                    roles=(table.Role("r2", BRIEF.format("r2")),), gates=())
+            en = E.Engine(rt / "ledger", rt / "runs", hy=h, root=rt, units=us,
+                          docs={DOC: (("scope", "fact", "code") if design
+                                      else ("scope", "fact", "outline-ch12"))})
+            return rt, h, en
+
+        def _ok_round(rt, h, en, key, role, cause, sid, findings=None, verdicts=None):
+            rr = en.plan(DOC, key, cause)
+            nn = rr["event"]["nonce"]
+            ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            cites = "scope#ML-1, scope#ML-2" if key == "fact" else (
+                "fact#F1, §Ch1. 核心抽象" if key == "code" else "scope#ML-1")
+            vs = verdicts if verdicts is not None else [f"- {p} OK — {cites}" for p in ps]
+            o = _script(h, rt, en, rr["round_id"], role,
+                        _report_text(nn, vs, list(findings or [])), sid)
+            res = en.result(rr["round_id"], role, o, sid)
+            return rr, res, ps
+
+        def _converge(rt, h, en, key, role, tag):
+            """两轮纯 OK + 跑门 → 收敛。"""
+            _ok_round(rt, h, en, key, role, "首次", f"{tag}-1")
+            en.gates(DOC, key)
+            _ok_round(rt, h, en, key, role, "确认", f"{tag}-2")
+            en.gates(DOC, key)
+            return en.verify(DOC, key)
+
+        # ---- 12.1 H1：收敛之后改内容（不是 P3 修复）→ 只重跑机械门不能重新 converged ----
+        rt, h, en = _fresh()
+        c.ok("12.1 前置：scope 两轮后收敛", _converge(rt, h, en, "scope", "r1", "s121")["converged"])
+        p = rt / f"rewrite-notes/meta/scope/{DOC}.md"
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "某份 rerank 表。", "完全未经评审的全新说法 XYZ。"), encoding="utf-8")
+        _commit(rt, "unreviewed rewrite")
+        v = en.verify(DOC, "scope")
+        c.ok("12.1 未审改动使 verdict 过期", not v["converged"], str(v["uncovered"]))
+        en.gates(DOC, "scope")
+        v = en.verify(DOC, "scope")
+        c.ok("12.1 收敛后改内容、只重跑机械门 → 仍不收敛（旧实现会重新 converged）",
+             not v["converged"] and v["uncovered"]["r1"], str(v["uncovered"]))
+
+        # ---- 12.2 作者 2026-12-03 裁决仍成立：最后真实轮的 P3 修掉即可，不必再开确认轮 ----
+        rt, h, en = _fresh()
+        fid_a = E.finding_id_(DOC, "scope#rerank 来源", "没说谁维护 rerank 表", "scope")
+        fid_b = E.finding_id_(DOC, "scope#排除范围", "排除范围没给理由", "scope")
+        _ok_round(rt, h, en, "scope", "r1", "首次", "s122-1",
+                  findings=["- [P3] scope#rerank 来源 — 没说谁维护 rerank 表 — 补一句 — 依据: scope#ML-1"],
+                  verdicts=["- scope#本篇主线 OK — scope#ML-1",
+                            "- scope#rerank 来源 OPEN — " + fid_a + " — 依据: scope#ML-1",
+                            "- scope#排除范围 OK — scope#ML-1"])
+        p = rt / f"rewrite-notes/meta/scope/{DOC}.md"
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "某份 rerank 表。", "某份 rerank 表，由引导阶段维护。"), encoding="utf-8")
+        _commit(rt, "fix P3 a")
+        en.gates(DOC, "scope")
+        _ok_round(rt, h, en, "scope", "r1", "重判", "s122-2",
+                  findings=["- [P3] scope#排除范围 — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"],
+                  verdicts=["- scope#rerank 来源 RESOLVED — " + fid_a
+                            + ' — "某份 rerank 表，由引导阶段维护。" — 依据: scope#ML-1',
+                            "- scope#排除范围 OK — scope#ML-1"])
+        v = en.verify(DOC, "scope")
+        c.ok("12.2 最后真实轮新报的 P3 未修 → 不收敛",
+             not v["converged"] and [f["id"] for f in v["open_p3"]] == [fid_b],
+             f'{v["converged"]} {[f["id"] for f in v["open_p3"]]}')
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "D 归别篇。", "D 归别篇（理由：不属于本篇）。"), encoding="utf-8")
+        _commit(rt, "fix P3 b")
+        en.gates(DOC, "scope")
+        v = en.verify(DOC, "scope")
+        c.ok("12.2 最后真实轮的 P3 修掉 + 跑门 → 收敛，不需要确认轮", v["converged"],
+             json.dumps({"u": v["uncovered"], "p3": [f["id"] for f in v["open_p3"]],
+                         "clean": v["clean_rounds"]}, ensure_ascii=False))
+        # 同一豁免不能扩散到别的位置：改一个没有 P3 的位置 → 必须重判
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "- **本篇主线**：", "- **本篇主线**（改过）："), encoding="utf-8")
+        _commit(rt, "edit a position without P3 after last round")
+        en.gates(DOC, "scope")
+        v = en.verify(DOC, "scope")
+        c.ok("12.2 豁免只给 P3 修复位：最后真实轮之后改别的位置 → 不收敛",
+             not v["converged"] and "scope#本篇主线" in v["uncovered"]["r1"], str(v["uncovered"]))
+
+        # ---- 12.3 H2：design 单元里触及 os/ 的提交不能抹掉阻断级 finding ----
+        rt, h, en = _fresh(design=True)
+        c.ok("12.3 前置：scope 收敛", _converge(rt, h, en, "scope", "r1", "s123a")["converged"])
+        c.ok("12.3 前置：fact 收敛", _converge(rt, h, en, "fact", "r2", "s123b")["converged"])
+        loc = "§Ch1. 核心抽象"
+        fid = E.finding_id_(DOC, loc, "设计声明与实现不一致", "code")
+        rr, res, _ps = _ok_round(rt, h, en, "code", "r2", "首次", "s123c",
+                                 findings=[f"- [P1] {loc} — 设计声明与实现不一致 — 改实现 — 依据: fact#F1"],
+                                 verdicts=[f"- {loc} OPEN — {fid} — 依据: fact#F1"])
+        c.ok("12.3 code 首轮报告登记、finding 入账", bool(res["findings"]) and not res["void"],
+             f'{res["reasons"]} {res["invalid_lines"]}')
+        v = en.verify(DOC, "code")
+        c.ok("12.3 P1 在阻断清单里", [f["id"] for f in v["open_blocking"]] == [fid], str(v["open_blocking"]))
+        (rt / "os" / "unrelated.rs").write_text("// 无关注释改动\n", encoding="utf-8")
+        _commit(rt, "chore(os): 无关注释")
+        v = en.verify(DOC, "code")
+        c.ok("12.3 无关的 os/ 提交之后 P1 仍在阻断清单里（旧实现会把它抹掉）",
+             [f["id"] for f in v["open_blocking"]] == [fid], str(v["open_blocking"]))
+        c.ok("12.3 不收敛", not v["converged"])
+        # 合法路径：修复落在 os/（设计节没变），提出者给 RESOLVED —— 引文在设计节当前文本里
+        (rt / "os" / "lib.rs").write_text("pub fn a_from_b() {}\n", encoding="utf-8")
+        _commit(rt, "fix(os): 实现改成由 B 构建")
+        _ok_round(rt, h, en, "code", "r2", "重判", "s123d", verdicts=[
+            f'- {loc} RESOLVED — {fid} — "设计声明一：字段由 A 构建。" — 依据: fact#F1'])
+        v = en.verify(DOC, "code")
+        c.ok("12.3 代码修复后提出者的 RESOLVED 被接受（设计节没变、os/ 变了）",
+             not v["open_blocking"], f'{v["open_blocking"]} {[f["state"] for f in v["open_findings"]]}')
+
+        # ---- 12.4 H4：主对话改写磁盘报告（短行）必须被发现；合法的 Write+Edit 流程照常通过 ----
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s124a")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        fid = E.finding_id_(DOC, "fact#F1", "对象 A 的出处写错了", "fact")
+        sess_text = _report_text(
+            nn, ["- fact#F1 OPEN — " + fid + " — 依据: scope#ML-1",
+                 "- fact#F2 OK — scope#ML-2, fact#F1（对照了主线与条目，内容一致）"],
+            [f"- [P2] fact#F1 — 对象 A 的出处写错了 — 改锚点 — 依据: scope#ML-1"])
+        tampered = _report_text(
+            nn, ["- fact#F1 OK — scope#ML-1",
+                 "- fact#F2 OK — scope#ML-2, fact#F1（对照了主线与条目，内容一致）"], [])
+        out = _script(h, rt, en, rr["round_id"], "r2", sess_text, "s124b", file_override=tampered)
+        res = en.result(rr["round_id"], "r2", out, "s124b")
+        c.ok("12.4 短行被会话外改写（OPEN→OK、删 finding）→ VOID（旧实现登记为有效）",
+             res["void"] and any("不一致" in x or "不是该 session 产出" in x for x in res["reasons"]),
+             str(res["reasons"]))
+        # 合法：先 Write 骨架，再用 Edit 把引文补上 —— 重放结果必须等于磁盘
+        rr = en.plan(DOC, "fact", "重派")
+        nn = rr["event"]["nonce"]
+        skeleton = _report_text(nn, ["- fact#F1 OK — scope#ML-1",
+                                     "- fact#F2 OK — scope#ML-2"], [])
+        final = skeleton.replace("- fact#F1 OK — scope#ML-1",
+                                 "- fact#F1 OK — scope#ML-1, fact#F1（对照过条目）")
+        plan = json.loads((rt / rr["event"]["plan_path"]).read_text(encoding="utf-8"))
+        prompt = plan["prompts"]["r2"]["bootstrap"]
+        out_abs = rt / plan["prompts"]["r2"]["out"]
+        reads = list(plan["read_shas"]["r2"].keys())
+        calls = []
+        for path in reads:
+            txt = (rt / path).read_text(encoding="utf-8")
+            calls.append(H.ToolCall(tool="read", at_ms=0, path=str(rt / path), offset=0,
+                                    limit=len(txt.split("\n")), output=_numbered(txt)))
+        calls.append(H.ToolCall(tool="write", at_ms=1, path=str(out_abs), content=skeleton))
+        calls.append(H.ToolCall(tool="edit", at_ms=2, path=str(out_abs),
+                                old="- fact#F1 OK — scope#ML-1",
+                                content="- fact#F1 OK — scope#ML-1, fact#F1（对照过条目）",
+                                status="completed"))
+        out_abs.write_text(final, encoding="utf-8")
+        h.add(H.Session(id="s124c", source="fake", parent_id="main-1", started_ms=rr["event"]["at_ms"] + 1,
+                        first_prompt=prompt, models={"m": 1}, calls=calls))
+        m_ = H.Session(id="main-1", source="fake", parent_id="", started_ms=0, first_prompt="",
+                       models={"m": 5})
+        m_._first_model = "m"; m_._model_marks = [(0, "m")]      # type: ignore[attr-defined]
+        h.add(m_)
+        res = en.result(rr["round_id"], "r2", plan["prompts"]["r2"]["out"], "s124c")
+        c.ok("12.4 合法的 Write+Edit 流程照常登记", not res["void"], str(res["reasons"]))
+        # 同一会话、Edit 之后主对话再动一行 → VOID（先让 fact 有变化，否则上一轮零新增、开不了轮）
+        (rt / FACT).write_text((rt / FACT).read_text(encoding="utf-8") + "\n<!-- 12.4 -->\n",
+                               encoding="utf-8")
+        _commit(rt, "touch fact for 12.4")
+        rr = en.plan(DOC, "fact", "重判")
+        plan = json.loads((rt / rr["event"]["plan_path"]).read_text(encoding="utf-8"))
+        out_abs = rt / plan["prompts"]["r2"]["out"]
+        calls2 = [H.ToolCall(tool="write", at_ms=1, path=str(out_abs), content=skeleton),
+                  H.ToolCall(tool="edit", at_ms=2, path=str(out_abs),
+                             old="- fact#F1 OK — scope#ML-1",
+                             content="- fact#F1 OK — scope#ML-1, fact#F1（对照过条目）",
+                             status="completed")]
+        out_abs.write_text(final.replace("fact#F2 OK", "fact#F2 OK!"), encoding="utf-8")
+        h.add(H.Session(id="s124d", source="fake", parent_id="main-1",
+                        started_ms=rr["event"]["at_ms"] + 1, first_prompt=plan["prompts"]["r2"]["bootstrap"],
+                        models={"m": 1}, calls=[
+                            H.ToolCall(tool="read", at_ms=0, path=str(rt / path), offset=0,
+                                       limit=len((rt / path).read_text(encoding="utf-8").split("\n")),
+                                       output=_numbered((rt / path).read_text(encoding="utf-8")))
+                            for path in plan["read_shas"]["r2"].keys()] + calls2))
+        res = en.result(rr["round_id"], "r2", plan["prompts"]["r2"]["out"], "s124d")
+        c.ok("12.4 Edit 之后主对话再改一个字符 → VOID",
+             res["void"] and any("不一致" in x for x in res["reasons"]), str(res["reasons"]))
+
+        # ---- 12.5 禁读集检测器：误杀修掉，真违规照拦 ----
+        rt, h, en = _fresh()
+        own = str(rt / "runs" / "x" / "scope" / "r01-x" / "reports" / "r1.md")
+        rel = "runs/x/scope/r01-x/reports/r1.md"
+
+        def _s(*calls):
+            return H.Session(id="s", source="fake", parent_id="m", started_ms=0,
+                             first_prompt="", calls=list(calls))
+
+        def _fr(*calls):
+            return en._forbidden_reads(_s(*calls), own)
+
+        c.ok("12.5 echo 标签里的 ledger/ 字样不算读账本（旧实现因此作废过两份评审）",
+             not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                command='echo "=== loader ledger/C/history ===" && grep -n foo os/x.rs')),
+             str(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                command='echo "=== loader ledger/C/history ==="'))))
+        c.ok("12.5 用 $PWD/… 引用自己的报告做自检不算读别人的报告",
+             not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                command=f'python3 -c "import sys;print(open(sys.argv[1]).read())" "$PWD/{rel}"')))
+        c.ok("12.5 字符串拼接出的路径片段指向自己的报告不算",
+             not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                command="python3 - <<'EOF'\nroot='" + str(rt) + "'\nrp=root+'/" + rel
+                                        + "'\nprint(open(rp).read())\nEOF")))
+        c.ok("12.5 读别的轮次的报告仍被拦",
+             bool(_fr(H.ToolCall(tool="read", at_ms=0, path=str(rt / "runs/x/scope/r00-y/reports/r1.md"),
+                                 output=_numbered("x")))))
+        c.ok("12.5 通配符批量读报告仍被拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                 command=f"cd {rt}/runs/x/scope && grep -n 'F-' r*/reports/r1.md"))))
+        c.ok("12.5 cd 进 reports 目录再 cat（命令里只有目录）仍被拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                 command=f"cd {rt}/runs/x/scope/r00-y/reports && cat r9.md",
+                                 output="DISPATCH-ID: 0123456789abcdef\n\n## Verdicts\n- x OK\n"))))
+        c.ok("12.5 访问账本路径被拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                 command=f"tail -5 {rt}/ledger/events.jsonl"))))
+        c.ok("12.5 cd 进账本目录再读（命令里没有账本绝对路径）靠输出拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                 command="cd rewrite-notes/meta/wf/ledger-exp && cat events.jsonl",
+                                 output='{"seq": 1, "at": "2026-12-01T00:00:00+00:00", "kind": "round"}\n'))))
+        c.ok("12.5 grep -nH 输出里带了别的报告内容被拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0, command="grep -rn foo runs/x/scope",
+                                 output="runs/x/scope/r00-y/reports/r9.md:12:- §1 OK — x\n"))))
+        c.ok("12.5 Read 自己的报告不算",
+             not _fr(H.ToolCall(tool="read", at_ms=0, path=own, output=_numbered("x"))))
+        # 真实误杀（2026-12-03 body-ch5 ch5-test-claims）：BRE 并列的排除模式
+        c.ok("12.5 `grep -v \"a\\|/reports/\\|ledger-exp\"` 是在排除报告，不算读",
+             not _fr(H.ToolCall(tool="bash", at_ms=0, command=(
+                 "grep -rn '866/0' --include=*.md . 2>/dev/null"
+                 r' | grep -v "rewrite-notes/meta/wf\|/reports/\|ledger-exp" | head -20'))),
+             str(_fr(H.ToolCall(tool="bash", at_ms=0, command=(
+                 "grep -rn '866/0' --include=*.md . 2>/dev/null"
+                 r' | grep -v "rewrite-notes/meta/wf\|/reports/\|ledger-exp" | head -20')))))
+        c.ok("12.5 重定向夹在选项中间也认得出 -v 的模式",
+             not _fr(H.ToolCall(tool="bash", at_ms=0, command="grep -rn 2>/dev/null -v '/reports/' .")))
+        c.ok("12.5 find 的 -prune / -not -path 是在排除报告",
+             not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                command="find . -path '*/reports/*' -prune -o -name '*.md' -print"))
+             and not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                    command="find . -name '*.md' -not -path '*/reports/*'")))
+        c.ok("12.5 rg 的 -g '!…' 是在排除报告",
+             not _fr(H.ToolCall(tool="bash", at_ms=0, command="rg -g '!*/reports/*' foo .")))
+        # 「排除」不能变成读报告的后门：被读的文件、命令替换、正向 glob 都照拦
+        other = str(rt / "runs/x/scope/r00-y/reports/r9.md")
+        c.ok("12.5 `grep -v x <报告路径>` 被读的是报告 → 拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0, command="grep -v x " + other))))
+        c.ok("12.5 `grep -v \"$(cat 报告)\"` 借排除之名读报告 → 拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0, command='grep -v "$(cat ' + other + ')" x'))))
+        c.ok("12.5 `rg -g '*/reports/*.md'` 是只搜报告 → 拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0, command="rg -g '*/reports/*.md' foo ."))))
+        c.ok("12.5 find 的 -path 没有 -prune / -not 时不是排除 → 拦",
+             bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                 command="find . -path '*/reports/*' -exec cat {} \\;"))))
+        c.ok("12.5 排除模式里的账本路径不算访问账本，模式之外的算",
+             not _fr(H.ToolCall(tool="bash", at_ms=0,
+                                command="grep -v 'rewrite-notes/meta/wf/ledger' x"))
+             and bool(_fr(H.ToolCall(tool="bash", at_ms=0,
+                                     command="tail -5 rewrite-notes/meta/wf/ledger-exp/e.jsonl"
+                                     " | grep -v ledger-exp"))))
+
+        # ---- 12.6 探针行按形态判：表外标签带「 — 」也只是 note ----
+        probe = (f"DISPATCH-ID: {nonce}\n\n## Findings\n"
+                 "- 回读: §2.2 — 读完字段表后回看第一段才串成链路。\n"
+                 "- 结构判定: SOUND — 最强结构风险在 §5.4，仍成立的理由是 §5.2。\n"
+                 "- 删法: §Ch3 P-8 落点的注释可以删。\n"
+                 "- 外部知识缺口: Ch5.4 — AAVMF 没有解释。\n"
+                 "- [P3] 可删句: §2.2 — 括注可省。\n\n"
+                 "## Verdicts\n- §1.1 OK — §1.2\n")
+        rp_, pe_ = report.parse_partial(probe, nonce)
+        c.ok("12.6 表外标签 + 「 — 」的探针行进 notes、不产生 finding、不作废",
+             not pe_ and not rp_.findings and len(rp_.notes) == 5, f"{pe_} {rp_.findings}")
+        rp2_, pe2_ = report.parse_partial(
+            f"DISPATCH-ID: {nonce}\n\n## Findings\n- scope#纳入范围: 缺了构造侧 — 补上 — 依据: scope#ML-1\n\n"
+            "## Verdicts\n- §1.1 OK — §1.2\n", nonce)
+        c.ok("12.6 位置形态的行不会被当成探针", len(rp2_.notes) == 1 and not rp2_.findings
+             or len(rp2_.findings) == 1, f"{pe2_} {rp2_.findings} {rp2_.notes}")
+        probe_v = (f"DISPATCH-ID: {nonce}\n\n## Findings\n（无）\n\n## Verdicts\n"
+                   "- 前置缺口: §1.2 的 I1–I4 同名不同义\n- §1.1 OK — §1.2\n")
+        rp3_, pe3_ = report.parse_partial(probe_v, nonce)
+        c.ok("12.6 写到 Verdicts 下的探针行进 notes、不作废",
+             not pe3_ and len(rp3_.verdicts) == 1 and bool(rp3_.notes), f"{pe3_}")
+
+        # ---- 12.7 空转拒绝：上一轮零新增且此后无变化 → 重判被拒 ----
+        rt, h, en = _fresh()
+        c.ok("12.7 前置：两轮纯 OK 后收敛", _converge(rt, h, en, "scope", "r1", "s127")["converged"])
+        try:
+            en.plan(DOC, "scope", "重判")
+            c.ok("12.7 零新增且无变化 → 重判被拒", False, "不该开成")
+        except E.EngineError as exc:
+            c.ok("12.7 零新增且无变化 → 重判被拒", "零新增" in str(exc) or "没有需要重判" in str(exc),
+                 str(exc))
+        c.ok("12.7 旧起因名归入新名",
+             E.canonical_cause("重派") == E.canonical_cause("依据集变化") == E.canonical_cause("裁决") == "重判"
+             and E.canonical_cause("清扫") == "确认", str(E.CAUSE_ALIASES))
+        try:
+            en.plan(DOC, "scope", "随便写的起因")
+            c.ok("12.7 未知起因被拒", False)
+        except E.EngineError as exc:
+            c.ok("12.7 未知起因被拒", "未知的起因" in str(exc), str(exc))
+
+        # ---- 12.8 引子派发的完整性链 ----
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        ev = rr["event"]
+        boot = rr["plan"]["prompts"]["r1"]["bootstrap"]
+        prompt_rel = rr["plan"]["prompts"]["r1"]["path"]
+        c.ok("12.8 round 事件记下引子哈希，引子里有本轮 nonce",
+             bool(ev.get("bootstrap_shas", {}).get("r1")) and ev["nonce"] in boot, str(ev.get("bootstrap_shas")))
+        c.ok("12.8 任务说明文件进入必读集（读回执核对）",
+             prompt_rel in rr["plan"]["read_shas"]["r1"], str(list(rr["plan"]["read_shas"]["r1"])))
+        c.ok("12.8 引子很短（主对话逐字抄写成本可忽略）", len(boot) < 600, str(len(boot)))
+        nx = en.next_action(DOC)
+        c.ok("12.8 next 的 dispatch 动作直接给出引子",
+             nx.get("action") == "dispatch" and nx.get("bootstrap", {}).get("r1") == boot.strip(), str(nx)[:300])
+        pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        good = _report_text(ev["nonce"], [f"- {p} OK — scope#ML-1" for p in pos], [])
+        out = _script(h, rt, en, rr["round_id"], "r1", good, "s128a",
+                      prompt_override=(rt / prompt_rel).read_text(encoding="utf-8"))
+        res = en.result(rr["round_id"], "r1", out, "s128a")
+        c.ok("12.8 拿整份任务说明当首条消息 → VOID", res["void"] and any("引子" in x for x in res["reasons"]),
+             str(res["reasons"]))
+        out = _script(h, rt, en, rr["round_id"], "r1", good, "s128b", skip_reads=[prompt_rel])
+        res = en.result(rr["round_id"], "r1", out, "s128b")
+        c.ok("12.8 没读任务说明文件 → VOID", res["void"] and any("没有完整读到" in x for x in res["reasons"]),
+             str(res["reasons"]))
+        out = _script(h, rt, en, rr["round_id"], "r1", good, "s128c")
+        res = en.result(rr["round_id"], "r1", out, "s128c")
+        c.ok("12.8 引子 + 读全任务说明 → 登记", not res["void"], str(res["reasons"]))
+
+        # ---- 12.9 verdict 行级无效：一行坏掉只丢这一行 ----
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s129a")
+        fid = E.finding_id_(DOC, "fact#F1", "对象 A 的出处写错了", "fact")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, ["- fact#F1 OPEN — " + fid + " — 依据: scope#ML-1",
+                                        "- fact#F2 OK — scope#ML-2"],
+                                   [f"- [P2] fact#F1 — 对象 A 的出处写错了 — 改锚点 — 依据: scope#ML-1"]),
+                      "s129b")
+        en.result(rr["round_id"], "r2", out, "s129b")
+        def _touch_f1(mark):
+            (rt / FACT).write_text(FACT_TEXT.replace(
+                "- A 由 `minix3/x.c:f` 定义。", f"- A 由 `minix3/x.c:f` 定义（{mark}）。"),
+                encoding="utf-8")
+            _commit(rt, f"edit F1 {mark}")
+
+        _touch_f1("改过一次")
+        rr = en.plan(DOC, "fact", "重判")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, ["- fact#F1 RESOLVED — " + fid + ' — "这句引文根本不在正文里" — 依据: scope#ML-1',
+                                        "- fact#F2 OK — scope#ML-2, fact#F1"], []),
+                      "s129c")
+        res = en.result(rr["round_id"], "r2", out, "s129c")
+        c.ok("12.9 坏的 RESOLVED 行只判该行无效，整份不作废",
+             not res["void"] and any("RESOLVED 引文不在" in x for x in res["invalid_lines"])
+             and len(res["verdicts"]) == 1, f'{res["reasons"]} {res["invalid_lines"]}')
+        v = en.verify(DOC, "fact")
+        c.ok("12.9 被丢的 RESOLVED 不结掉 finding：仍在阻断清单、位置未覆盖",
+             [f["id"] for f in v["open_blocking"]] == [fid] and "fact#F1" in v["uncovered"]["r2"],
+             f'{[f["id"] for f in v["open_blocking"]]} {v["uncovered"]}')
+        # 上一轮零新增且此后无变化 → 不能原地再开一轮（防空转）；先决策、再提交，才允许重判
+        try:
+            en.plan(DOC, "fact", "重判")
+            c.ok("12.9 零新增且无变化时不能重判", False, "不该开成")
+        except E.EngineError as exc:
+            c.ok("12.9 零新增且无变化时不能重判", "零新增" in str(exc), str(exc))
+        en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "FIX",
+                                    "detail": "把 fact#F1 的锚点改到定义处"}])
+        _touch_f1("又改过")
+        rr = en.plan(DOC, "fact", "重判")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, ["- fact#F1 OK — scope#ML-1", "- fact#F2 OK — scope#ML-2"], []),
+                      "s129d")
+        res = en.result(rr["round_id"], "r2", out, "s129d")
+        c.ok("12.9 提出者对未决阻断级 finding 的位置写 OK → 该行无效",
+             not res["void"] and any("未决的阻断级 finding" in x for x in res["invalid_lines"]),
+             f'{res["reasons"]} {res["invalid_lines"]}')
+        c.ok("12.9 OK 行被丢后 finding 仍未结、位置仍未覆盖",
+             [f["id"] for f in en.verify(DOC, "fact")["open_blocking"]] == [fid])
+
+        # ---- 12.10 preflight：登记前就能看到会被作废的原因 ----
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s1210a")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, [f"- {p} OK — scope#ML-1, scope#ML-2" for p in pos], []),
+                      "s1210b", skip_reads=[FACT])
+        pf = en.preflight(rr["round_id"], "r2")
+        c.ok("12.10 preflight 指出没读全的文件与行段",
+             not pf["ok"] and any("没有完整读到" in x and "行段" in x for x in pf["problems"]),
+             str(pf["problems"]))
+        c.ok("12.10 preflight 不写账本",
+             not any(e["kind"] == "dispatch" and e.get("round_id") == rr["round_id"] for e in en.events()))
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, [f"- {p} OK — scope#ML-1, scope#ML-2" for p in pos], []), "s1210c")
+        pf = en.preflight(rr["round_id"], "r2")
+        c.ok("12.10 读全之后 preflight 说可以结束", pf["ok"] and pf.get("session") == "s1210c",
+             str(pf["problems"]))
+        dc = en.dispatch_check(rr["round_id"])
+        c.ok("12.10 dispatch-check 找到逐字一致的会话", dc["roles"][0]["found"]
+             and not dc["roles"][0]["problems"], str(dc)[:300])
+
+        # ---- 12.11 模型档位：同一模型的不同供应商标写法是同一档 ----
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        out = _script(h, rt, en, rr["round_id"], "r1",
+                      _report_text(rr["event"]["nonce"], [f"- {p} OK — scope#ML-1" for p in pos], []),
+                      "s1211", sub_model="deepseek/deepseek-v4.1-flash",
+                      main_marks=[(0, "deepseek-v4.1-flash")])
+        res = en.result(rr["round_id"], "r1", out, "s1211")
+        c.ok("12.11 `deepseek/deepseek-v4.1-flash` 与 `deepseek-v4.1-flash` 同档（旧实现判不同档作废）",
+             not res["void"], str(res["reasons"]))
+        out = _script(h, rt, en, rr["round_id"], "r1",
+                      _report_text(rr["event"]["nonce"], [f"- {p} OK — scope#ML-1" for p in pos], []),
+                      "s1211b", sub_model="deepseek-v4.1-flash-economy",
+                      main_marks=[(0, "deepseek-v4.1-flash-1017")])
+        res = en.result(rr["round_id"], "r1", out, "s1211b")
+        c.ok("12.11 economy 档仍被作废", res["void"] and any("economy" in x for x in res["reasons"]),
+             str(res["reasons"]))
+
+        # ---- 12.12 账本未入库可见；作者 pass 要求账本入库 ----
+        rt, h, en = _fresh()
+        en.docs = {DOC: ("scope",)}
+        c.ok("12.12 前置：scope 收敛", _converge(rt, h, en, "scope", "r1", "s1212")["converged"])
+        la = en.ledger_anchor()
+        c.ok("12.12 账本从未提交 → 未入库（只追加核验未生效）",
+             not la["anchored"] and la["committed_events"] == 0, str(la))
+        c.ok("12.12 verify 状态里带账本入库情况", en.verify(DOC, "scope")["ledger"]["anchored"] is False)
+        h.add_message("m-pass", "作者：D01 读过了，pass。wf-author-pass-12", 10 ** 12, False)
+        _note = rt / "reader-note.md"
+        _note.write_text("读者记录：全文读过，可以出版。\n", encoding="utf-8")
+        try:
+            en.author("read", "m-pass", digest="wf-author-pass-12", doc=DOC, result="pass",
+                      note=str(_note))
+            c.ok("12.12 账本未入库时作者 pass 被拒", False, "不该通过")
+        except E.EngineError as exc:
+            c.ok("12.12 账本未入库时作者 pass 被拒", "账本没有全部提交" in str(exc), str(exc))
+        # 已有提交、之后又追加了事件：同样算未入库
+        _commit(rt, "ledger snapshot (partial)")
+        ledger.append(en.ledger_dir, "note", text="又追加了一个事件")
+        la = en.ledger_anchor()
+        c.ok("12.12 提交之后又追加的事件算未入库", not la["anchored"] and la["events"] - la["committed_events"] == 1,
+             str(la))
+        _commit(rt, "ledger snapshot (final)")
+        c.ok("12.12 全部提交后算入库", en.ledger_anchor()["anchored"], str(en.ledger_anchor()))
+        ok = en.author("read", "m-pass", digest="wf-author-pass-12", doc=DOC, result="pass",
+                       note=str(_note))
+        c.ok("12.12 入库之后作者 pass 通过", ok["result"] == "pass", str(ok))
+
+        # ---- 12.13 性能：一次 verify 不再重复解析账本 ----
+        rt, h, en = _fresh()
+        _ok_round(rt, h, en, "scope", "r1", "首次", "s1213")
+        calls_n = {"n": 0}
+        orig = ledger.read_all
+
+        def _counting(*a, **k):
+            calls_n["n"] += 1
+            return orig(*a, **k)
+
+        ledger.read_all = _counting
+        try:
+            en.verify(DOC, "scope")
+            en.next_action(DOC)
+        finally:
+            ledger.read_all = orig
+        c.ok("12.13 events() 按文件签名缓存（多次 verify/next 只解析一次）", calls_n["n"] == 1,
+             str(calls_n))
+        hv = en.handover(DOC)
+        c.ok("13. handover 简报简短且含下一步", len(hv) < 6000 and "下一步" in hv, str(len(hv)))
+
+        # ---- 12.14 工具批次之后：缺派发的轮才建议开新轮，否则只重跑门 ----
+        rt, h, en = _fresh()
+        _ok_round(rt, h, en, "scope", "r1", "首次", "s1214")
+        en.rules_fingerprint = lambda: "0" * 64          # type: ignore[method-assign]
+        try:
+            nx = en.next_action(DOC)
+            c.ok("12.14 上一轮没有缺派发时，工具批次只让门过期（不建议开新轮）",
+                 "stale_round" not in nx, str(nx)[:300])
+        finally:
+            del en.rules_fingerprint                 # type: ignore[attr-defined]
+        r2 = en.plan(DOC, "scope", "确认")            # 真实指纹下开轮、不派发
+        en.rules_fingerprint = lambda: "0" * 64          # type: ignore[method-assign]
+        try:
+            nx = en.next_action(DOC)
+            c.ok("12.14 上一轮还有角色缺报告且规则变了 → 建议开新轮",
+                 nx.get("action") == "plan" and nx.get("cause") == "重判"
+                 and nx.get("stale_round") == r2["round_id"], str(nx)[:300])
+            r3 = en.plan(DOC, "scope", "重判")
+            c.ok("12.14 按建议开新轮可行", r3["round_id"] != r2["round_id"], str(r3["round_id"]))
+        finally:
+            del en.rules_fingerprint                 # type: ignore[attr-defined]
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

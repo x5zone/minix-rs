@@ -29,9 +29,11 @@ BLOCKING = ("P0", "P1")
 _PLACEHOLDER = re.compile(
     r"<(?:级别|位置|主张|最小修法|上游条目|修复后原文片段|OK\|OPEN|RESOLVED|RETRACTED)>")
 # brief 要求的角色探针/自评行：写成列表项时进 notes，不当作 malformed finding。
-_PROBE_LABEL = re.compile(
-    r"^(?:未读懂处|会困惑|可删句|跳读点|缺数字|未落地前置|结构冗余|前置缺口|"
-    r"盲重建分歧|变异|反例|最强事实风险|最强结构风险|读者问句)\s*[:：]")
+# 旧实现用一张封闭词表，提示里自己举的例子 `回读:` 都不在表里；表外的标签只要带「 — 」
+# 就被当成 finding、位置又解析不了，整份报告作废（账本里 12 份、约 71M token）。
+# 现在按形态判：无级别、以「短标签:」开头的列表项一律是探针。标签里不许出现 # § / . - 等，
+# 以免 `scope#纳入范围: …`、`§2.2: …` 这种真·位置行被当成探针。
+_PROBE_ITEM = re.compile(r"^[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_ ]{0,11}[:：](?=\s*\S)")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -176,15 +178,10 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
     items, prose = _lines(_section(body, "Findings"))
     rep.notes.extend(prose)
     for item in items:
-        # 无级别的「标签: 说明」列表项（`回读: …`、`未读懂处: …`）是角色探针，不是 finding。
-        # 带 ` — ` 的标签行仍走 _parse_finding（按 P2 收下，避免探针夹带发现逃过级别）。
-        pm = _PROBE_LINE.match(item.strip())
-        if pm and " — " not in pm.group(2):
-            rep.notes.append(item)
-            continue
-        if _PROBE_LABEL.match(item.strip()):
-            # brief 要求的角色探针/自评行（`未读懂处:`、`可删句:`…）常被写成列表项：
-            # 进 notes，不产生 finding、不作废整份报告。其余无级别列表项仍按 malformed finding 拒收。
+        # 无级别的「标签: 说明」列表项（`回读: …`、`未读懂处: …`、`结构判定: SOUND — …`）
+        # 是 brief 要求的角色探针/自评行：一律进 notes，不产生 finding，也不作废整份报告。
+        # 需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行（提示里写明）。
+        if is_probe_item(item):
             rep.notes.append(item)
             continue
         # 误带了级别的探针行（`[P3] 删法: …`）与「无新增 finding」小结行也是 note：
@@ -202,11 +199,19 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
         errs.append("[Verdicts] 有非列表行；所有 verdict 必须是列表项："
                     + vprose[0][:60])
     for item in vitems:
+        if is_probe_item(item):
+            rep.notes.append(item)       # 探针行写到了 Verdicts 下：进 notes，不作废
+            continue
         try:
             rep.verdicts.append(_parse_verdict(item))
         except ReportFormatError as exc:
             errs.append(f"[Verdicts] {exc}")
     return rep, errs
+
+
+def is_probe_item(item: str) -> bool:
+    """无级别、以「短标签:」开头的列表项是不是角色探针/自评行。"""
+    return bool(_PROBE_ITEM.match(item)) and not _LEVEL_RE.match(item)
 
 
 def _section(body: str, name: str) -> str:

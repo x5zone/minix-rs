@@ -30,6 +30,21 @@ BLOCKING = ("P0", "P1", "P2")
 # ESCALATE 只接受的阻断类型（封闭列表）。不在表里的「修不了」不算升级理由。
 BLOCKERS = ("code-unfreeze", "fact-unobtainable")
 
+# 开轮起因只有四种（2026-12-03 简化；旧名仍然接受，归入新名，账本里旧轮次的字符串不动）：
+#   首次      本单元还没有轮次
+#   重判      有活可干：位置没有有效 verdict、缺派发、有未决 finding、门缺、规则变了……
+#   确认      无未决 P0–P2、全覆盖之后的整份重判（计入「连续两轮仅 P3/无发现」）
+#   作者指令  作者在本轮之后亲自下过 author 事件
+# 旧的 重派 / 依据集变化 / 规则变化 / 裁决 都是「有活可干」的同一种轮，各自的准入条件互有出入，
+# 实际运行里「plan 拒绝后换起因硬开」就出在这里；清扫在 P2 阻断、P3 当轮修的现行语义下就是确认轮。
+CAUSES = ("首次", "重判", "确认", "作者指令")
+CAUSE_ALIASES = {"重派": "重判", "依据集变化": "重判", "规则变化": "重判", "裁决": "重判",
+                 "清扫": "确认"}
+
+
+def canonical_cause(cause: str) -> str:
+    return CAUSE_ALIASES.get(cause, cause)
+
 
 class EngineError(RuntimeError):
     pass
@@ -122,7 +137,14 @@ class Engine:
         self._view_cache: dict[tuple, View] = {}
         self._verify_cache: dict[tuple, dict] = {}
         self._blobmap_cache: dict[tuple, dict] = {}
+        self._events: list[dict] | None = None
+        self._events_sig: tuple | None = None
+        self._fp: str | None = None
+        self._fp_sig: tuple | None = None
         errs = ledger.verify_append_only(self.ledger_dir, self.root)
+        self._ledger_errs = errs
+        # 「还没有任何提交」只是未入库（ledger_anchor 另行报告）；其余任何一条都是硬错误，
+        # 包括工作区账本相对最后一次提交不是只追加。
         hard = [e for e in errs if "还没有任何提交" not in e]
         if hard:
             raise EngineError("账本只追加核验失败：" + "；".join(hard[:3]))
@@ -194,10 +216,82 @@ class Engine:
         return v
 
     def events(self) -> list[dict]:
-        return ledger.read_all(self.ledger_dir)
+        """账本事件。按文件 (mtime_ns, size) 缓存：账本只追加，文件一变签名就变。
+
+        没有缓存时一次 verify 要把十几 MB 的 JSONL 重新读取并解析几百遍
+        （实测 491 遍 / 108 秒，全部花在重复解析上），每个命令都要付这笔时间。
+        """
+        p = self.ledger_dir / ledger.EVENTS
+        try:
+            st = p.stat()
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        if self._events is not None and sig == self._events_sig:
+            return self._events
+        evs = ledger.read_all(self.ledger_dir)
+        self._events, self._events_sig = evs, sig
+        return evs
 
     # -- plan ---------------------------------------------------------------
+    def _last_round(self, doc: str, key: str) -> dict | None:
+        return next((e for e in reversed(self.events())
+                     if e["kind"] == "round" and e.get("doc") == doc
+                     and e.get("unit") == key), None)
+
+    def _author_events_since(self, doc: str, last: dict) -> list[dict]:
+        """上一轮之后、发生在本篇上的作者事件（不含主对话自己登记的 decide）。"""
+        return [e for e in self.events()
+                if e.get("doc") == doc and e.get("seq", 0) > last.get("seq", 0)
+                and e["kind"] in ("author-read", "author-defer", "author-resolve",
+                                  "reclassify")]
+
+    def _idle_since_last_round(self, doc: str, key: str, last: dict) -> bool:
+        """上一轮之后是否「什么都没发生」。
+
+        全部成立才算空转：上一轮每个计划角色都有有效报告；上一轮没有登记任何新 finding；
+        上一轮开轮时的 head 之后没有提交触及本单元或它的上游；没有 decide / 作者事件；
+        规则指纹没变。
+        这时再开一轮不可能带来新信息——作者的要求是「任一轮零新增有效结论即停并报告」。
+        """
+        evs = self.events()
+        rid = last["round_id"]
+        ds = [e for e in evs if e["kind"] == "dispatch" and e.get("round_id") == rid]
+        planned = set(last.get("roles") or ())
+        got = {e.get("role") for e in ds if not e.get("void")}
+        if not ds or (planned and not planned <= got):
+            return False                  # 没派发过，或还有角色缺有效报告：需要补
+        if any(e["kind"] == "finding" and e.get("doc") == doc and e.get("round_id") == rid
+               for e in evs):
+            return False
+        unit = self.unit_for(doc, key)
+        watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs]
+        if unit.kind == "design":
+            watch.append("os")               # code 单元的修复落在 os/
+        if any(e.get("doc") == doc and e.get("seq", 0) > last.get("seq", 0)
+               and e["kind"] in ("decide", "author-read", "author-defer", "author-resolve",
+                                 "reclassify") for e in evs):
+            return False
+        try:
+            ppath = self.root / (last.get("plan_path") or "")
+            if not ppath.is_file():
+                return False
+            lplan = json.loads(ppath.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if lplan.get("rules") != self.rules_fingerprint():
+            return False
+        # 「此后有提交」按提交区间算（上一轮 plan 时的 head..HEAD），不按时间戳：
+        # `git commit` 之后立刻开轮是常态，同一秒里的提交用时间戳分不出先后。
+        base = lplan.get("head") or last.get("head") or ""
+        if not base or gitio.commits_touching(watch, base, self.root):
+            return False
+        return True
+
     def plan(self, doc: str, key: str, cause: str, notes: str = "") -> dict:
+        cause = canonical_cause(cause)
+        if cause not in CAUSES:
+            raise EngineError(f"未知的起因 {cause}：只能是 " + " / ".join(CAUSES))
         unit = self.unit_for(doc, key)
         v = self.view(doc, key)
         errs: list[str] = []
@@ -223,24 +317,15 @@ class Engine:
         if pending:
             errs.append("上一次修复决策里标了 FIX 却没有对应提交："
                         + ", ".join(pending))
-        # 开轮必须有起因：非首次、非重派/裁决/作者指令的轮，需要自上一轮以来有提交
-        # 触及本单元或它的上游
-        if cause not in ("首次", "重派", "裁决", "作者指令", "清扫", "确认"):
-            last_round = next((e for e in reversed(self.events())
-                               if e["kind"] == "round" and e.get("doc") == doc
-                               and e.get("unit") == key), None)
-            if last_round:
-                watch = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs]
-                if not gitio.commits_touching_since(last_round["at"], watch, self.root):
-                    errs.append(f"没有起因：自上一轮（{last_round['round_id']}）以来没有任何"
-                                f"提交触及本单元或它的上游；内容没变的位置不需要重判")
+        last_round = self._last_round(doc, key)
         state = self.verify(doc, key)
         roles = list(unit.roles)
         known = {r.name for r in roles}
         own_locs = {p.id for p in v.positions} | set(v.entries)
         cross_need: dict[str, list[str]] = {}
         for f in state["open_findings"]:
-            if f["state"] == "open" and f["by"] not in known and f["location"] in own_locs:
+            if (f["state"] == "open" and f["by"] not in known and f["by"] != "author"
+                    and f["location"] in own_locs):
                 brief = table.role_brief(self, f["by"])
                 roles.append(table.Role(f["by"], brief))
                 known.add(f["by"])
@@ -261,60 +346,47 @@ class Engine:
             # 角色自己的未决 finding 必须留在本轮必判位置里：否则上游依赖变化
             # 让旧 RESOLVED 过期时，角色拿到的是「轮外，写 OPEN」，永远结不掉。
             for f in state["open_findings"]:
-                if (f["by"] == role.name and f["state"] == "open"
-                        and f["location"] in own_locs
-                        and f["location"] not in need[role.name]):
+                if (f["state"] == "open" and f["location"] in own_locs
+                        and f["location"] not in need[role.name]
+                        and (f["by"] == role.name or f["by"] == "author")):
+                    # 作者退回的 finding 由本单元每个角色重判（没有名为 author 的评审角色）
                     need[role.name].append(f["location"])
         if cause == "首次":
-            if any(e["kind"] == "round" and e.get("doc") == doc and e.get("unit") == key
-                   for e in self.events()):
-                errs.append("首次只能用于没有轮次的单元；已有轮次请用 重派/依据集变化/裁决")
+            if last_round:
+                errs.append("首次只能用于没有轮次的单元；已有轮次请用 重判 / 确认 / 作者指令")
+        elif cause == "确认":
+            required = getattr(unit, "clean_rounds_required", 2)
+            have = self._clean_rounds(doc, key)
+            if have >= required and not state["open_p3"]:
+                errs.append(f"已经连续 {have} 轮仅 P3/无发现且未清 P3 已清零，不需要再确认")
+            elif not all(all(c.values()) for c in state["coverage"].values()):
+                errs.append("确认轮要求所有位置已有有效 verdict")
+            elif state["open_blocking"] or state.get("contested"):
+                errs.append("确认轮只能在无未决 P0/P1/P2 时开")
+        elif cause == "作者指令":
+            if last_round and not self._author_events_since(doc, last_round):
+                errs.append("作者指令需要上一轮之后的作者事件"
+                            "（author read/defer/resolve/reclassify）作为依据")
         else:
-            if cause == "确认":
-                required = getattr(unit, "clean_rounds_required", 2)
-                have = self._clean_rounds(doc, key)
-                if have >= required and not state["open_p3"]:
-                    errs.append(f"已经连续 {have} 轮仅 P3/无发现且未清 P3 已清零，不需要再确认")
-                elif not all(all(c.values()) for c in state["coverage"].values()):
-                    errs.append("确认轮要求所有位置已有有效 verdict")
-                elif state["open_blocking"] or state.get("contested"):
-                    errs.append("确认轮只能在无未决 P0/P1/P2 时开")
+            # 重判：只要求「有活可干」，且上一轮之后发生过点什么
+            if last_round is None:
+                errs.append("本单元还没有开过轮；第一次请用 首次")
+            else:
+                if self._idle_since_last_round(doc, key, last_round):
+                    errs.append(f"上一轮（{last_round['round_id']}）零新增，且此后没有任何变化"
+                                "（无新 finding、无触及本单元或上游的提交、无 decide/作者事件、"
+                                "规则未变、无缺派发）：不要为空转开轮")
             open_now = bool(state["open_blocking"] or state["open_p3"]
                             or any(f.get("state") == "open"
                                    and f["id"] in self._deferred_ids(doc)
                                    for f in state["open_findings"]))
-            if cause == "清扫":
-                prior_sweep = any(e["kind"] == "round" and e.get("doc") == doc
-                                  and e.get("unit") == key and e.get("cause") == "清扫"
-                                  for e in self.events())
-                if prior_sweep:
-                    errs.append("本单元的清扫预算（一次）已用完")
-            elif cause == "确认":
-                pass                      # 确认轮的准入条件在上面单独判
-            elif cause == "作者指令":
-                pass                      # 作者显式要求开轮；只要求上一轮之后有 author 事件
-            else:
-                actionable = (open_now
-                              or state["missing_dispatches"] or state["gates_missing"]
-                              or any(state["uncovered"].values())
-                              or state.get("contested") or state.get("high_frequency"))
-                if not actionable:
-                    errs.append("没有需要重判/重派的对象：所有位置有有效 verdict、无未决 finding、"
-                                "无缺派发、门也过了；不要为空转开轮")
-            last_round = next((e for e in reversed(self.events())
-                               if e["kind"] == "round" and e.get("doc") == doc
-                               and e.get("unit") == key), None)
-            if cause in ("裁决", "作者指令") and last_round:
-                auth = [e for e in self.events()
-                        if e.get("doc") == doc
-                        and e["kind"] in ("decide", "author-read", "author-defer",
-                                          "author-resolve", "reclassify")
-                        and e["at"] >= last_round["at"]]
-                if not auth:
-                    errs.append(f"{cause} 需要上一轮之后的 decide/author 事件作为依据")
-            if (cause == "重派" and not state["missing_dispatches"] and not open_now
-                    and not any(state["uncovered"].values())):
-                errs.append("重派需要至少一个缺派发角色、未决 finding 或未覆盖位置")
+            actionable = (open_now
+                          or state["missing_dispatches"] or state["gates_missing"]
+                          or any(state["uncovered"].values())
+                          or state.get("contested") or state.get("high_frequency"))
+            if not actionable:
+                errs.append("没有需要重判/重派的对象：所有位置有有效 verdict、无未决 finding、"
+                            "无缺派发、门也过了；不要为空转开轮")
         if errs:
             raise EngineError("；".join(errs))
         n_round = 1 + sum(1 for e in self.events()
@@ -334,17 +406,26 @@ class Engine:
                 {"id": f["id"], "level": f["level"], "location": f["location"],
                  "claim": f["claim"], "fix": f["fix"]}
                 for f in state["open_findings"]
-                if f["by"] == role.name and f["state"] == "open"]
+                if f["by"] == role.name and f["state"] == "open"
+            ]
             read_paths = self._read_paths(doc, unit, role, v, rdir)
-            read_paths_by_role[role.name] = read_paths
             text = self._prompt(doc, unit, v, role, need[role.name], rid, cause,
                                 out_path, pending_own, notes, nonce, read_paths)
             ppath = rdir / f"{role.name}.prompt.md"
             ppath.write_text(text, encoding="utf-8")
+            prompt_rel = str(ppath.relative_to(self.root))
+            out_rel = str(out_path.relative_to(self.root))
+            boot = self._bootstrap(doc, unit, role, rid, nonce, prompt_rel, out_rel)
+            (rdir / f"{role.name}.bootstrap.txt").write_text(boot, encoding="utf-8")
+            # 任务说明本身也是必读：读回执要求子代理把它 100% 读完，且读到的必须就是
+            # 账本记下的那一份（内容哈希与 plan 一致）。首条消息因此只需一段几十字的引子，
+            # 主对话不必再把上万字的提示读进自己的上下文、再逐字抄一遍。
+            read_paths_by_role[role.name] = [(prompt_rel, "你的任务说明")] + read_paths
             prompts[role.name] = {
-                "path": str(ppath.relative_to(self.root)),
+                "path": prompt_rel,
                 "sha": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                "out": str(out_path.relative_to(self.root)),
+                "out": out_rel,
+                "bootstrap": boot,
                 "positions": need[role.name]}
         read_shas: dict[str, dict[str, str]] = {}
         for r in roles:
@@ -376,14 +457,38 @@ class Engine:
                            plan_path=str((rdir / "plan.json").relative_to(self.root)),
                            plan_sha=plan_sha,
                            prompt_shas={r: p["sha"] for r, p in prompts.items()},
+                           bootstrap_shas={r: hashlib.sha256(
+                               p["bootstrap"].encode("utf-8")).hexdigest()
+                               for r, p in prompts.items()},
                            roles=list(prompts), notes=notes)
         return {"round_id": rid, "plan": plan_obj, "event": ev,
                 "need": need, "rounds_before": n_round - 1}
 
+    @staticmethod
+    def _bootstrap(doc: str, unit, role, rid: str, nonce: str, prompt_rel: str,
+                   out_rel: str) -> str:
+        """子代理的首条消息：只负责让它去读工具生成的任务说明。
+
+        完整性链：任务说明的内容哈希记在 round 事件里 → 读回执证明子代理逐行读到的
+        就是这一份 → 首条消息必须逐字等于这段引子（主对话无法夹带「全部写 OK」之类的话）。
+        nonce 写在引子里，`recover` 仍能按 nonce 反查未登记的子会话。
+        """
+        return "\n".join([
+            f"你是 {doc} 的评审角色 {role.name}，审「{unit.key}」。本轮 {rid}；nonce {nonce}。",
+            "第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），"
+            "然后严格按它执行；它就是你这一轮的全部指令：",
+            prompt_rel,
+            f"报告用 Write 工具写到：{out_rel}",
+            "不要向任何人提问，也不要等待后续消息。",
+        ]) + "\n"
+
     def rules_fingerprint(self) -> str:
         """规则指纹：覆盖所有会到达评审者或门的东西——本包、表里引用的 brief、门工具、
-        注入子代理的技能。任何一处变了，指纹就变。"""
-        h = hashlib.sha256()
+        注入子代理的技能。任何一处变了，指纹就变。
+
+        按这些文件的 (mtime_ns, size) 缓存：一次 verify 会对每个单元算一遍门绑定，
+        每遍都把几百 KB 的规则文件重新读一遍哈希；文件一变签名就变，结论不受缓存影响。
+        """
         files: list[Path] = []
         for p in sorted((ROOT / "tools" / "wf").rglob("*.py")):
             if "samples" not in p.parts and p.name != "selftest.py":
@@ -397,11 +502,23 @@ class Engine:
         skills = ROOT / ".agents" / "skills"
         if skills.is_dir():
             files += sorted(p for p in skills.rglob("*.md"))
+        sig = []
+        for p in files:
+            try:
+                st = p.stat()
+                sig.append((str(p), st.st_mtime_ns, st.st_size))
+            except OSError:
+                sig.append((str(p), 0, 0))
+        sig_t = tuple(sig)
+        if self._fp is not None and sig_t == self._fp_sig:
+            return self._fp
+        h = hashlib.sha256()
         for p in files:
             if p.is_file():
                 h.update(str(p).encode())
                 h.update(p.read_bytes())
-        return h.hexdigest()[:16]
+        self._fp_sig, self._fp = sig_t, h.hexdigest()[:16]
+        return self._fp
 
     def _prompt(self, doc, unit, v: View, role, need, rid, cause, out_path,
                 pending_own, notes, nonce, read_paths) -> str:
@@ -422,6 +539,8 @@ class Engine:
             "要检查报告内容就重新 Write），"
             f"不要读 {self.ledger_dir}，不要读任何历史评审报告；也不要经 shell（grep/find/cat 等）"
             "间接搜索或读取账本、历史报告与 reports/ 目录。"
+            "全仓库搜索时把它们排除掉，例如 `grep -rn 模式 . | grep -v '/reports/\\|ledger'`"
+            " 或 `rg -g '!*/reports/*' 模式 .`；这类排除写法不算读取。",
             "你需要的「自己此前在本单元的未决 finding」已经列在下面。",
             "",
             "你要逐条给 verdict 的位置（每个位置一行，一行都不能少；位置 id 原样照抄）：",
@@ -443,14 +562,19 @@ class Engine:
         need_set = {p.id for p in req}
         in_scope = [f for f in pending_own if f["location"] in need_set]
         out_scope = [f for f in pending_own if f["location"] not in need_set]
+        # 未决 finding 给全文（主张 + 最小修法）。以前截到 60 字，评审者要判断「修没修好」
+        # 就得回头翻自己上一轮的报告——那又触犯禁读集，整份作废。
+        def _pending(f):
+            t = f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'].strip()}"
+            if f.get("fix"):
+                t += f"\n  最小修法：{f['fix'].strip()}"
+            return t
         lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
-        lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60].strip()}"
-                  for f in in_scope] or ["- （无）"]
+        lines += [_pending(f) for f in in_scope] or ["- （无）"]
         if out_scope:
             lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
                       "对每一条写一行 OPEN，不要写 RESOLVED："]
-            lines += [f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'][:60].strip()}"
-                      for f in out_scope]
+            lines += [_pending(f) for f in out_scope]
         if notes:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
         tpl = report.template(nonce, [p.id for p in req],
@@ -470,7 +594,9 @@ class Engine:
             "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
             "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；"
-            "「见 Findings 的 [P2…]」之类不算依据，会导致整份报告作废。",
+            "「见 Findings 的 [P2…]」之类不算依据，该行不作数（位置保持未覆盖）。",
+            "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。"
+            "P0 只给事实错误；措辞、括注、指路这类不影响正确性的问题一律 [P3]。",
             "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
             "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
             "- 收敛要求连续两轮「只出现 P3 或无发现」；确认轮请对每个位置给 OK 并只报 P3。",
@@ -480,13 +606,22 @@ class Engine:
             "之后的那一项），且在该位置内唯一；不能引用别的位置来结掉本位置的 finding。"
             "若修复方式是删句/移句，引用该位置里修复后仍然存在的唯一原文即可。",
             "- **无需改动的 finding 写 OPEN（或 RETRACTED），不要写 RESOLVED**：RESOLVED 要求该位置"
-            "自上次 OPEN 之后变过（有修复提交或内容变化）；位置没变时 RESOLVED 不作数，还会拖累整份报告。",
-            "- brief 要求的角色探针/自评行写在 `## Findings` 下，用列表项或散文，且必须以简短的"
-            "「标签:」开头（如 `未读懂处:`、`可删句:`、`回读:`）；解析器把这类无级别的标签行当 note，"
-            "不产生 finding。`## Verdicts` 下只能有列表项，散文行会被整份拒收。",
+            "自上次 OPEN 之后变过（有修复提交或内容变化）；位置没变时 RESOLVED 不作数"
+            "（该行无效，finding 仍未决）。",
+            "- brief 要求的角色探针/自评行写在 `## Findings` 下：无级别、以「短标签:」开头"
+            "（如 `未读懂处:`、`可删句:`、`回读:`、`结构判定:`）的行一律当 note，不产生 finding。"
+            "**需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行**——写进探针行里不会被处理。"
+            "`## Verdicts` 下只能有列表项，散文行会被整份拒收。",
             "- `DISPATCH-ID` 必须逐字照抄模板里的 nonce（含末位）；抄错一位整份报告作废。",
             "- 先落盘再补全：进会话后**先用 Write** 写一份报告骨架（每个位置一行 OK/OPEN、"
-            "每条 finding 一行 RESOLVED 骨架），再用 Edit 补引文；不要长时间思考后不落盘。",
+            "每条 finding 一行 RESOLVED 骨架），再用 Edit 补引文；不要长时间思考后不落盘。"
+            "报告只用 Write/Edit 工具修改，不要用 shell 或 python 脚本改写报告文件。",
+            "- 读材料要省：必读集按上面的要求读全；其余材料（Rust/C 源码等）先 grep 定位，"
+            "再用 Read 的 offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。"
+            "核实主张所需的范围要读够。",
+            f"- 写完报告先自检：运行 `python3 -m tools.wf preflight --round {rid} --role {role.name}`，"
+            "它用与登记时完全相同的规则报告哪里会被作废/判无效（必读没读全的行段、禁读、"
+            "引文与引用问题）；按提示改到它说可以再结束。不要自己写脚本去调解析器。",
             "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
             "",
             f"写报告：用 Write 工具把报告写到 {out_path}（相对仓库根："
@@ -508,38 +643,12 @@ class Engine:
                 return e
         raise EngineError(f"没有这一轮：{round_id}")
 
-    def result(self, round_id: str, role: str, report_path: str, session_id: str) -> dict:
-        ev = self.round_event(round_id)
-        if role not in ev["roles"]:
-            raise EngineError(f"{role} 不在本轮角色里")
-        plan_bytes = ((self.root / ev["plan_path"]).read_bytes()
-                      if ev.get("plan_path") else b"")
-        plan = json.loads(plan_bytes.decode("utf-8")) if plan_bytes else None
-        if plan is None:
-            raise EngineError("缺 plan.json")
-        want_out = plan["prompts"][role]["out"]
-        rp = Path(report_path)
-        rp = rp if rp.is_absolute() else self.root / rp
-        if str(rp.resolve()) != str((self.root / want_out).resolve()):
-            raise EngineError(f"报告路径须是本轮指定的输出 {want_out}")
-        if not rp.is_file():
-            raise EngineError(f"报告不存在：{rp}")
-        sess = self.hy.load_session(session_id)
-        if sess is None:
-            raise EngineError(f"会话库里查无该 session：{session_id}")
-        prompt_text = (self.root / plan["prompts"][role]["path"]).read_text(encoding="utf-8")
-        reasons: list[str] = []
-        if ev.get("plan_sha") and hashlib.sha256(plan_bytes).hexdigest() != ev["plan_sha"]:
-            reasons.append("plan.json 在本轮开始后变了（内容与账本记下的哈希不符）")
-        want_prompt = (ev.get("prompt_shas") or {}).get(role)
-        if want_prompt and hashlib.sha256(prompt_text.encode("utf-8")).hexdigest() != want_prompt:
-            reasons.append("提示文件在本轮开始后变了（内容与账本记下的哈希不符）")
-        # a 首条消息逐字等于工具生成的提示；之后没有非合成的 user 消息。
-        # opencode 子代理会在首条 user 消息前注入固定一行 harness 前缀；只对白名单
-        # 里的字面前缀做一次剥离，剥完后必须与提示逐字全等。多一个字符、重复前缀、
-        # 换别的前缀，或提示正文有任何差异，一律仍判 VOID。
+    @staticmethod
+    def _first_user_text(sess) -> str:
+        """子代理的首条 user 消息。opencode 会在首条 user 消息前注入固定一行 harness 前缀；
+        只对白名单里的字面前缀做一次剥离，剥完后必须与工具生成的文本逐字全等。
+        多一个字符、重复前缀、换别的前缀，或正文有任何差异，一律仍判 VOID。"""
         actual = sess.first_prompt.strip()
-        want = prompt_text.strip()
         pfx = (sess.injected_prefix or "").strip()
         if pfx and pfx in harness.KNOWN_SUBAGENT_PREFIXES and actual.startswith(pfx):
             rest = actual.removeprefix(pfx)
@@ -548,24 +657,72 @@ class Engine:
             elif rest.startswith("\n"):
                 rest = rest[1:]
             actual = rest
-        if actual != want:
-            reasons.append("首条 user 消息与工具生成的提示不一致")
+        return actual
+
+    def _report_file(self, ev: dict, plan: dict, role: str, report_path: str) -> Path:
+        want_out = plan["prompts"][role]["out"]
+        rp = Path(report_path)
+        rp = rp if rp.is_absolute() else self.root / rp
+        if str(rp.resolve()) != str((self.root / want_out).resolve()):
+            raise EngineError(f"报告路径须是本轮指定的输出 {want_out}")
+        if not rp.is_file():
+            raise EngineError(f"报告不存在：{rp}")
+        return rp
+
+    def _evaluate(self, round_id: str, role: str, report_path: str,
+                  session_id: str) -> dict:
+        """对一份报告做登记时的全部核对，但不写账本。`result` 登记它的结果，
+        `preflight` 把它原样交给评审者自检——两处用同一套规则，不存在「自检能过、登记作废」。
+
+        作废分两类：
+        · 整份作废（void）：首条消息不符、后续 user 消息、报告不是该会话写出来的、必读没读全、
+          读禁读集、模型档位、规则/内容在轮中变了、nonce/节结构不对、有解析不了的行、
+          **有 finding 被丢弃**（丢掉的 finding 可能挡着一次假通过，不能只作废那一行）。
+        · 行级无效（line_invalid）：verdict 行自身的证据不成立——引用解析不了、RESOLVED 的引文/
+          位置/身份不对、位置不是本单元的。这一行不计覆盖，位置保持未覆盖；其余行照常登记。
+          以前这里整份作废：账本里 45 份（1.1 亿 input token）报告只因一行引文/引用写错就被扔掉重跑。
+        """
+        ev = self.round_event(round_id)
+        if role not in ev["roles"]:
+            raise EngineError(f"{role} 不在本轮角色里")
+        plan_bytes = ((self.root / ev["plan_path"]).read_bytes()
+                      if ev.get("plan_path") else b"")
+        plan = json.loads(plan_bytes.decode("utf-8")) if plan_bytes else None
+        if plan is None:
+            raise EngineError("缺 plan.json")
+        rp = self._report_file(ev, plan, role, report_path)
+        report_bytes = rp.read_bytes()
+        sess = self.hy.load_session(session_id)
+        if sess is None:
+            raise EngineError(f"会话库里查无该 session：{session_id}")
+        reasons: list[str] = []
+        # a 首条消息逐字等于工具生成的文本；之后没有非合成的 user 消息。
+        # 新轮（账本里有 bootstrap_shas）：首条消息是几十字的引子，完整任务说明由读回执保证
+        # 「逐行读到且就是账本记下的那一份」。旧轮：首条消息就是整份提示。
+        boot_sha = (ev.get("bootstrap_shas") or {}).get(role)
+        if boot_sha:
+            boot = plan["prompts"][role].get("bootstrap") or ""
+            if hashlib.sha256(boot.encode("utf-8")).hexdigest() != boot_sha:
+                reasons.append("plan 里的引子与账本记下的哈希不符")
+            if self._first_user_text(sess) != boot.strip():
+                reasons.append("首条 user 消息与工具生成的引子不一致"
+                               "（逐字照抄 next 给出的 bootstrap，不加不减一个字符）")
+        else:
+            prompt_text = (self.root / plan["prompts"][role]["path"]).read_text(encoding="utf-8")
+            want_prompt = (ev.get("prompt_shas") or {}).get(role)
+            if want_prompt and hashlib.sha256(prompt_text.encode("utf-8")).hexdigest() != want_prompt:
+                reasons.append("提示文件在本轮开始后变了（内容与账本记下的哈希不符）")
+            if self._first_user_text(sess) != prompt_text.strip():
+                reasons.append("首条 user 消息与工具生成的提示不一致")
+        if ev.get("plan_sha") and hashlib.sha256(plan_bytes).hexdigest() != ev["plan_sha"]:
+            reasons.append("plan.json 在本轮开始后变了（内容与账本记下的哈希不符）")
         if sess.later_user_messages:
             reasons.append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息")
-        # b 子代理、晚于 plan、报告是该 session 的 Write 产物、一个 session 只登记一份
+        # b 子代理、晚于 plan、一个 session 只登记一份
         if not sess.is_subagent:
             reasons.append("不是子代理会话")
         if sess.started_ms < ev["at_ms"] - 5_000:
             reasons.append("会话早于本轮 plan")
-        report_bytes = rp.read_bytes()
-        rsha = hashlib.sha256(report_bytes).hexdigest()
-        writes = sess.writes_of(str(rp), root=self.root)
-        if not writes or writes[-1].content_sha != rsha:
-            # 允许评审者用 bash/再次 Write 更正自己的报告：磁盘上的每一行都必须出现在
-            # 该 session 的工具输入或输出里。主对话改写报告时，新增/改写的行不会出现在
-            # 子会话记录里，因此仍会被拦。
-            if not self._report_from_session(sess, report_bytes):
-                reasons.append("报告内容不是该 session 产出的（Write 与磁盘不符，且有行不在会话记录里）")
         for e in self.events():
             # 同一 session 只允许一份**有效**登记：改判后的重试（同一份报告、同一轮、
             # 同一角色）允许覆盖旧的 void 登记；两轮各用一次同一 session 仍然被拦。
@@ -573,16 +730,74 @@ class Engine:
                     and not (e.get("void") and e.get("round_id") == round_id
                              and e.get("role") == role)):
                 reasons.append("该 session 已登记过另一份报告")
-        # c 阅读回执：必读文件全量读到，且读到的内容等于本轮 plan 记下的内容；禁读集一次没碰
-        unit = self.unit_for(ev["doc"], ev["unit"])
+        # c 规则在轮中没变；必读全读到且读到的就是 plan 记下的内容；禁读集一次没碰
         if plan.get("rules") and plan["rules"] != self.rules_fingerprint():
             reasons.append("规则在本轮开始后变了（规则指纹不符）——这一轮的通过作废，finding 保留")
-        reads = {}
+        reads, gaps, rr = self._read_receipt(ev, plan, role, sess)
+        reasons += rr
+        forbidden = self._forbidden_reads(sess, str(rp))
+        if forbidden:
+            reasons.append("读了禁读集：" + "; ".join(forbidden[:3]))
+        # d 模型档位：按子代理派发时刻两侧的档位比较（作者事后换模型不影响已派发的评审）
+        tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
+        if tier is not None and not tier[0]:
+            reasons.append(tier[1])
+        # e 报告内容必须就是该会话自己写出来的东西
+        content_ok, content_why = self._report_content_ok(sess, rp, report_bytes)
+        if not content_ok:
+            reasons.append(content_why)
+        # f 解析与逐行核对
+        text = report_bytes.decode("utf-8")
+        rep, perrs = report.parse_partial(text, ev["nonce"])
+        prepared = self._prepare_report(ev, plan, role, rep)
+        reasons += prepared["invalid"]
+        if perrs:
+            # P11 的反面：解析不了的行不能静默留在 unparsed 里继续算通过；
+            # 整份作废，报告原文与 unparsed 都入账，复审者按模板重写。
+            reasons.append(f"报告有 {len(perrs)} 行无法解析：{perrs[0][:80]}")
+        return {"void": bool(reasons), "reasons": reasons, "unparsed": perrs,
+                "invalid_lines": prepared["line_invalid"], "notes": rep.notes,
+                "findings": prepared["findings"], "verdicts": prepared["verdicts"],
+                "reads": reads, "gaps": gaps, "forbidden": forbidden,
+                "tier": tier, "session": sess, "report_sha": hashlib.sha256(report_bytes).hexdigest(),
+                "report": str(rp.relative_to(self.root)), "_prepared": prepared}
+
+    def result(self, round_id: str, role: str, report_path: str, session_id: str) -> dict:
+        ev = self.round_event(round_id)
+        r = self._evaluate(round_id, role, report_path, session_id)
+        sess, prepared, void = r["session"], r["_prepared"], r["void"]
+        d = ledger.append(
+            self.ledger_dir, "dispatch", round_id=round_id, doc=ev["doc"],
+            unit=ev["unit"], role=role, session=sess.id, source=sess.source,
+            report=r["report"], report_sha=r["report_sha"],
+            models=sess.models, tokens=[sess.tokens_in, sess.tokens_out],
+            reads=r["reads"], void=void, reasons=r["reasons"],
+            invalid_lines=r["invalid_lines"],
+            unparsed=r["unparsed"], notes=r["notes"], findings=prepared["findings"],
+            verdicts=prepared["verdicts"])
+        # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖
+        for fe in prepared["finding_events"]:
+            ledger.append(self.ledger_dir, "finding", dispatch=d["seq"], **fe)
+        for ve in prepared["verdict_events"]:
+            ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
+        return {"void": void, "reasons": r["reasons"], "unparsed": r["unparsed"],
+                "invalid_lines": r["invalid_lines"],
+                "findings": prepared["findings"], "verdicts": prepared["verdicts"],
+                "reads": r["reads"], "seq": d["seq"]}
+
+    def _read_receipt(self, ev: dict, plan: dict, role: str, sess) -> tuple[dict, dict, list[str]]:
+        """必读文件全量读到，且读到的内容等于本轮 plan 记下的内容。
+
+        返回 (每文件覆盖率, 每文件没读到的行段, 作废原因)。行段给 preflight 用：
+        评审者据此补读，而不是写完上千万 token 的报告后才被作废。
+        """
+        reads: dict[str, float] = {}
+        gaps: dict[str, list[tuple[int, int]]] = {}
+        reasons: list[str] = []
         for path, want_sha in ((plan.get("read_shas") or {}).get(role) or {}).items():
             fp = self.root / path
             if not fp.is_file():
                 reasons.append(f"必读文件不存在：{path}")
-                raise_ok = False
                 continue
             fdata = fp.read_bytes()
             if want_sha and hashlib.sha256(fdata).hexdigest() != want_sha:
@@ -596,131 +811,217 @@ class Engine:
             frac = self.hy.covered_fraction(ranges, 1, max(1, n_content))
             reads[path] = round(frac, 3)
             if frac < 1.0:
-                reasons.append(f"没有完整读到 {path}（覆盖 {frac:.1%}）")
-        forbidden = self._forbidden_reads(sess, str(rp))
-        if forbidden:
-            reasons.append("读了禁读集：" + "; ".join(forbidden[:3]))
-        # 模型档位：按子代理派发时刻两侧的档位比较（作者事后换模型不影响已派发的评审）
-        tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
-        if tier is not None and not tier[0]:
-            reasons.append(tier[1])
-        text = report_bytes.decode("utf-8")
-        rep, perrs = report.parse_partial(text, ev["nonce"])
-        prepared = self._prepare_report(ev, plan, role, rep)
-        reasons += prepared["invalid"]
-        if perrs:
-            # P11 的反面：解析不了的行不能静默留在 unparsed 里继续算通过；
-            # 整份作废，报告原文与 unparsed 都入账，复审者按模板重写。
-            reasons.append(f"报告有 {len(perrs)} 行无法解析：{perrs[0][:80]}")
-        void = bool(reasons)
-        d = ledger.append(
-            self.ledger_dir, "dispatch", round_id=round_id, doc=ev["doc"],
-            unit=ev["unit"], role=role, session=sess.id, source=sess.source,
-            report=str(rp.relative_to(self.root)), report_sha=rsha,
-            models=sess.models, tokens=[sess.tokens_in, sess.tokens_out],
-            reads=reads, void=void, reasons=reasons,
-            unparsed=perrs, notes=rep.notes, findings=prepared["findings"],
-            verdicts=prepared["verdicts"])
-        # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖
-        for fe in prepared["finding_events"]:
-            ledger.append(self.ledger_dir, "finding", dispatch=d["seq"], **fe)
-        for ve in prepared["verdict_events"]:
-            ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
-        return {"void": void, "reasons": reasons, "unparsed": perrs,
-                "findings": prepared["findings"], "verdicts": prepared["verdicts"],
-                "reads": reads, "seq": d["seq"]}
+                gaps[path] = uncovered_ranges(ranges, 1, max(1, n_content))
+                reasons.append(f"没有完整读到 {path}（覆盖 {frac:.1%}；没读到的行段："
+                               + format_ranges(gaps[path]) + "）")
+        return reads, gaps, reasons
+
+    # reports/ 下的路径片段：允许 $PWD/、~/、相对、绝对、字符串拼接前缀
+    _REPORT_TOKEN = re.compile(
+        r"[A-Za-z0-9_$~.+/\\-]*?/reports/[A-Za-z0-9_$~.+/\\*?\[\]{}-]*"
+        r"|(?:^|[\s'\"=$(])reports/[A-Za-z0-9_$~./*?{}\[\]-]+")
+    _REPORT_WILDCARD = re.compile(r"[*?{}][^\s'\";|&]*?/reports/")
+    # grep -nH / rg 式输出：路径在前、行号与内容在后
+    _REPORT_GREP_LINE = re.compile(
+        r"(?m)^\s*(?:\x1b\[[0-9;]*m)*(\S*/reports/[A-Za-z0-9_.-]+\.md):(\d+)?(?::|\s*$)(.*)$")
+
+    def _same_report(self, tok: str, own: str) -> bool:
+        """引用的是不是评审者自己的报告文件。
+
+        评审者自检自己的报告是鼓励的行为，写法很多：绝对路径、相对路径、`$PWD/…`、
+        Python 里 `root + '/tmp/…'`。旧检测器把后两种判成「读别人的报告」，
+        两份合计 2500 万 input token 的评审因此作废。
+        """
+        t = tok.strip().strip("'\"`,;:()")
+        for pre in ("$PWD/", "${PWD}/", "PWD/", "~/", "$HOME/"):
+            if t.startswith(pre):
+                t = t[len(pre):]
+                break
+        if t.startswith("./"):
+            t = t[2:]
+        if "*" in t or "?" in t or "{" in t or t.endswith("/"):
+            return False                      # 通配或目录：可能读到别人的报告
+        if os.path.isabs(t):
+            if os.path.realpath(t) == own:
+                return True
+        elif os.path.realpath(os.path.join(self.root, t)) == own:
+            return True
+        return own.endswith("/" + t.lstrip("/"))   # 字符串拼接：`root + '/tmp/…/reports/x.md'`
+
+    @staticmethod
+    def _output_is_ledger(text: str) -> bool:
+        return bool(re.search(r'(?m)^\s*\{\s*"seq"\s*:\s*\d+\s*,\s*"at"\s*:\s*"', text or ""))
+
+    @staticmethod
+    def _output_is_report(text: str) -> bool:
+        return bool(re.search(r"(?m)^DISPATCH-ID: [0-9a-f]{8,32}\s*$", text or ""))
 
     def _forbidden_reads(self, sess, own_report: str) -> list[str]:
-        """禁读集：本轮与历史评审报告、账本目录。自己的报告输出路径不算。"""
+        """禁读集：本轮与历史评审报告、账本。自己的报告输出路径不算。
+
+        判「读了」看三样东西：工具入参里的路径、shell 命令里的路径片段、以及**工具输出**——
+        命令里只有目录（`cd …/reports && grep … x.md`）时，输出里的报告行/账本行才是证据。
+        `echo "=== ledger/C/history ==="` 这种标签文字不再算：旧规则把任何 ` ledger/` 字样
+        都当成访问账本，而现行账本目录叫 `ledger-exp-…`，那条规则对真读一次也拦不住。
+        """
         hits: list[str] = []
         own = str(Path(own_report).resolve())
+        ledger_abs = str(Path(self.ledger_dir).resolve())
         for c in sess.calls:
             blob = " ".join(x for x in (c.path or "", c.command or "") if x)
-            for tok in re.findall(r"[A-Za-z0-9_./-]*/reports/[A-Za-z0-9_./-]+", blob):
-                if str(Path(tok.strip("'\"`,;()[]")).resolve()) == own:
-                    continue          # 自己的输出文件（含 shell 里带引号的写法）
-                hits.append(tok[:80])
-            if re.search(r"(?:^|[\s'\"=])(?:\./)?(?:rewrite-notes/meta/wf/)?ledger/", blob):
-                hits.append("相对路径访问账本")
-            if str(self.ledger_dir) in blob:
-                hits.append(blob[:80])
+            # 排除模式的区间按命令串算；blob 里命令串前面还拼了工具入参路径，要错开。
+            off = len(c.path or "") + (1 if c.path and c.command else 0)
+            excl = [(s + off, e + off) for s, e in _exclusion_spans(c.command or "")]
+
+            def excluded(a: int, b: int) -> bool:
+                return any(s <= a and b <= e for s, e in excl)
+
+            mentions_own = False
+            for m in self._REPORT_TOKEN.finditer(blob):
+                if excluded(*m.span()):
+                    continue                  # `grep -v "a\|/reports/\|b"`：在排除报告
+                t = m.group(0).strip()
+                if t.endswith("/"):
+                    continue                  # 只是目录（`ls …/reports/` 列文件名，不是读内容）
+                if "*" in t or "?" in t or "{" in t:
+                    continue                  # 通配片段交给下面带「排除模式」判断的规则
+                if self._same_report(t, own):
+                    mentions_own = True
+                else:
+                    hits.append("访问了别的评审报告：" + t[:90])
+            for m in self._REPORT_WILDCARD.finditer(blob):
+                if excluded(*m.span()):
+                    continue                  # `-not -path '*/reports/*'`：在排除报告
+                hits.append("用通配符批量读取评审报告：" + m.group(0)[:80])
+            for m in self._REPORT_GREP_LINE.finditer(c.output or ""):
+                if not self._same_report(m.group(1), own):
+                    hits.append("命令输出里带了别的评审报告的内容：" + m.group(1)[-70:])
+                    break
+            if (c.tool == "bash" and not mentions_own and self._output_is_report(c.output)
+                    and re.search(r"(?:^|[\s/'\"])reports(?:/|[\s&|;)]|$)", blob)):
+                hits.append("经 shell 读取了未指名的评审报告：" + blob[:80])
+            if any(not excluded(*m.span())
+                   for pat in (re.escape(ledger_abs),
+                               r"(?:^|[\s'\"=])(?:\./)?rewrite-notes/meta/wf/ledger",
+                               r"wf/ledger(?!\.py)[-\w]*(?:/|$|[\s'\";&)])")
+                   for m in re.finditer(pat, blob)):
+                # `tools/wf/ledger.py` 是工具源码，不是账本数据；账本目录是 `wf/ledger-…/`
+                hits.append("访问账本路径：" + blob[:80])
+            if self._output_is_ledger(c.output):
+                hits.append("工具输出里出现了账本事件行")
         return hits
 
     def _tier_ok(self, sess, at_ms: int | None = None):
-        """子代理派发时的模型档位应与主会话在同一时刻的档位相同（作者裁决：与主对话同档）。
+        """评审子代理的模型不得低于评审档位。
 
-        比较的是**派发时刻**两侧的档位：子代理取它第一条请求的模型，主会话取 at_ms
-        （本轮 round 事件时间）之前最后一条请求的模型。作者事后换模型不该倒过来把
-        已按正确档位跑完的评审判成不同档——此前用「登记时刻各自的最近模型」比较，
-        换档就会误杀。查不到主会话时不判，返回 None。"""
+        旧规则（WF-ADR-B7，provisional）要求「与主对话同档」并按模型名整串比较，带来两类误杀：
+        同一个模型的不同供应商标写被判成不同档；作者让主对话用 GLM-5.4、评审用 deepseek flash 时
+        所有派发都会作废。现行判据只看子代理自己的档位类别：**已知的低档/免费档一律拒绝**
+        （economy、eco、free、mini、lite），其余放行。主对话用什么模型与评审质量无关。
+        查不到子代理模型时仍判不同档（fail-closed）。
+        """
         if not sess.parent_id:
-            return None
-        parent = self.hy.load_session(sess.parent_id)
-        if parent is None:
-            return None
-        main_model = ""
-        if hasattr(self.hy, "model_at") and at_ms is not None:
-            main_model = self.hy.model_at(sess.parent_id, at_ms)
-        if not main_model:
-            main_model = (self.hy.latest_model(sess.parent_id)
-                          if hasattr(self.hy, "latest_model") else "") \
-                or (max(parent.models.items(), key=lambda kv: kv[1])[0]
-                    if parent.models else "")
-        if not main_model:
             return None
         sub_model = (self.hy.first_model(sess.id) if hasattr(self.hy, "first_model") else "") \
             or (self.hy.latest_model(sess.id) if hasattr(self.hy, "latest_model") else "") \
             or (max(sess.models.items(), key=lambda kv: kv[1])[0] if sess.models else "")
         if not sub_model:
             return (False, "会话库里查不到该子代理的模型")
-        if sub_model == main_model:
-            return (True, "")
-        return (False, f"子代理模型 {sub_model} 与主会话 {main_model} 不同档")
+        low = model_tier(sub_model)
+        if low:
+            return (False, f"子代理模型 {sub_model} 属于{low}档，不能做评审（换 deepseek flash 或更高的档位重派）")
+        return (True, "")
+
+    def _report_content_ok(self, sess, report_path, report_bytes: bytes) -> tuple[bool, str]:
+        """磁盘上的报告是否就是该 session 自己写出来的东西。
+
+        1) 按时间序重放它对该文件的全部 Write / Edit（Edit 用会话库里记下的 old→new 原文替换），
+           结果等于磁盘内容（忽略行尾空白、末尾换行、不换行空格）→ 直接通过。
+        2) 否则（评审者用 shell/python 改过自己的报告、没有 Write 记录、Edit 缺被替换的原文）
+           退回整行出处核对：磁盘上**每一行**内容行都必须作为完整的一行出自该会话自己写出的
+           文本，且该会话用 Edit 删掉的行不得在磁盘上复活。
+        旧实现只核对 ≥30 字符的行，而 `- fact#F1 OK — scope#ML-1` 只有 25 个字符：
+        主对话把它从 OPEN 改成 OK、再删掉 finding 行，登记照常通过（夹具上已复现）。
+        """
+        text = report_bytes.decode("utf-8", errors="replace")
+        ops = sess.report_ops(str(report_path), root=self.root)
+        final = self._replay_ops(ops)
+        if final is not None and _norm_ws(final) == _norm_ws(text):
+            return True, ""
+        if self._report_from_session(sess, report_bytes):
+            return True, ""
+        if final is not None:
+            return False, ("报告内容与该 session 的 Write/Edit 结果不一致，且有内容行不出自该会话的"
+                           "工具输入/输出（磁盘上的报告有会话之外的改动）")
+        return False, "报告内容不是该 session 产出的（有内容行不出自该会话的工具输入/输出）"
+
+    @staticmethod
+    def _replay_ops(ops) -> str | None:
+        """从最后一次 Write 起、按序应用其后的 Edit。并列顺序不确定时做小规模回溯。"""
+        writes = [i for i, c in enumerate(ops) if c.tool == "write"]
+        if not writes:
+            return None
+        start = writes[-1]
+        cur = ops[start].content or ""
+        rest = [c for c in ops[start + 1:]
+                if c.tool == "edit" and c.status in (None, "completed")]
+        budget = [20000]
+
+        def go(text: str, rem: list):
+            if not rem:
+                return text
+            if budget[0] <= 0:
+                return None
+            for k, c in enumerate(rem):
+                if not c.old or c.old not in text:
+                    continue
+                budget[0] -= 1
+                got = go(text.replace(c.old, c.content or "", -1 if c.replace_all else 1),
+                         rem[:k] + rem[k + 1:])
+                if got is not None:
+                    return got
+            return None
+
+        return go(cur, rest)
 
     @staticmethod
     def _report_from_session(sess, report_bytes: bytes) -> bool:
-        """报告的每一行（≥30 字符）是否都出自该 session 的工具输入或输出。
+        """退路：磁盘上每一行内容行，都必须作为**完整的一行**出现在该会话自己写出的文本里
+        （Write 的全文、Edit 的新文本、shell 命令的正文）。
 
-        允许「骨架 + Edit 片段补全」：一行可以由会话记录里的两个片段拼成——前缀来自
-        先前的 Write，插入/替换的片段来自后续 Edit 的 new_string。做法是：若整行不在
-        blob 里，逐个拿会话里的 Write/Edit 片段去截，剩余部分仍在 blob 里即算出自该会话。
-        主对话改写报告时，新增/改写的片段不在会话记录里，仍会被拦。
+        以前允许「从会话读到的材料里拼片段」，那太弱：把 OPEN 改成 OK 的短行
+        （`- fact#F1 OK — scope#ML-1`）恰好能由同一份报告里别的行拼出来（夹具上验证过）。
+        「骨架 + Edit 补全」的行从来不会作为整行出现，但那种流程由重放核对，走不到这里。
         """
         text = report_bytes.decode("utf-8", errors="replace")
-        blob_parts: list[str] = []
-        fragments: list[str] = []
+        own_lines: set[str] = set()
+        kept: set[str] = set()
         for c in sess.calls:
-            blob_parts.append(c.content or "")
-            blob_parts.append(c.command or "")
-            blob_parts.append(c.output or "")
-            if c.tool in ("write", "edit") and c.content:
-                fragments.append(c.content.strip())
-        blob = "\n".join(blob_parts)
-        lines = [ln.strip() for ln in text.splitlines() if len(ln.strip()) >= 30]
+            src = c.content if c.tool in ("write", "edit") else (
+                c.command if c.tool == "bash" else None)
+            if not src:
+                continue
+            ls = {x.strip() for x in src.splitlines() if x.strip()}
+            own_lines |= ls
+            if c.tool in ("write", "edit"):
+                kept |= ls
+        lines = [ln.strip() for ln in text.splitlines()
+                 if ln.strip() and not ln.strip().startswith("DISPATCH-ID:")
+                 and ln.strip() not in ("## Findings", "## Verdicts")]
         if not lines:
             return False
-        pieces = {f for f in fragments if len(f) >= 8}
-
-        def line_ok(ln: str) -> bool:
-            """整行能否由会话里的片段首尾相接拼出（每段 ≥8 字符）。
-
-            评审者按「骨架 + Edit 补引文」写报告时，最终的一行常常 = 先前 Write 的
-            前缀 + Edit 的 new_string；整行不在任何单条工具记录里，但每一段都出自会话。
-            主对话私加的文字不在任何片段里，拼不出来，仍会被拦。
-            """
-            n = len(ln)
-            reachable = [False] * (n + 1)
-            reachable[0] = True
-            for i in range(n):
-                if not reachable[i]:
-                    continue
-                for j in range(i + 8, n + 1):
-                    piece = ln[i:j]
-                    if piece in blob or piece in pieces:
-                        reachable[j] = True
-            return reachable[n]
-
-        return all(line_ok(ln) for ln in lines)
+        for ln in lines:
+            if ln not in own_lines:
+                return False
+        # 会话用 Edit 明确删掉/改掉的行，不能在磁盘上原样出现（骨架行被 Edit 改成 OPEN，
+        # 事后又被改回 OK：骨架行本身出自会话，单看「整行出处」拦不住）。
+        for c in sess.calls:
+            if c.tool == "edit" and c.old:
+                for ln in c.old.splitlines():
+                    ln = ln.strip()
+                    if len(ln) >= 12 and ln in lines and ln not in kept:
+                        return False
+        return True
 
     def _seam_coords(self, doc: str, key: str, text: str) -> bool:
         """C1.7：接缝发现/零发现路径必须给出两个真实存在的节坐标。"""
@@ -737,13 +1038,26 @@ class Engine:
         if plan.get("unit_blob"):
             pos_blobs[f"{unit_key}:__unit__"] = plan["unit_blob"]
         entries = plan["entries"]
-        invalid: list[str] = []
+        invalid: list[str] = []            # 整份作废类：有 finding 被丢弃
+        line_invalid: list[str] = []       # 行级无效：这一行不计覆盖，其余照常登记
         findings: list[dict] = []
         verdicts: list[dict] = []
         finding_events: list[dict] = []
         verdict_events: list[dict] = []
 
         strict = bool(self.unit_for(ev["doc"], unit_key).strict_revalidate)
+        unit_obj = self.unit_for(ev["doc"], unit_key)
+        known_ids = sorted(
+            [k.split(":", 1)[1] for k in pos_blobs
+             if k.startswith(f"{unit_key}:") and not k.endswith(":__unit__")] + list(entries),
+            key=len, reverse=True)
+        # 该位置上「提出者自己还没结掉」的阻断级 finding（含作者退回的）。
+        # 提出者对这种位置写 OK 不作数：要么 RESOLVED / RETRACTED（带证据），要么继续 OPEN。
+        mine_key = "author" if role == "author" else role
+        open_blocking_here: dict[tuple[str, str], list[str]] = {}
+        for f in self.verify(ev["doc"], unit_key)["open_blocking"]:
+            for who in {f["by"], "author"} if f["by"] == "author" else {f["by"]}:
+                open_blocking_here.setdefault((who, f["location"]), []).append(f["id"])
 
         def known_cites(cites: list[str]) -> set[str] | None:
             return resolve_cites(cites, entries, unit_key, pos_blobs)
@@ -762,6 +1076,15 @@ class Engine:
             m = re.match(r"^(§\d+(?:\.\d+)*)\s+\S", squeezed)
             if m and m.group(1) not in cands:
                 cands.append(m.group(1))
+            # `Ch4.4`、`Ch3.2` 是评审者对 §4.4、§3.2 的习惯写法
+            mc = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", squeezed)
+            if mc and f"§{mc.group(1)}" not in cands:
+                cands.append(f"§{mc.group(1)}")
+            # 位置后面带括注或说明（`§3.4（§4、§4.6 同）`）：已知 id 是它的前缀时取最长的
+            for kid in known_ids:
+                if squeezed.startswith(kid) and kid not in cands:
+                    cands.append(kid)
+                    break
             for c in cands:
                 if f"{unit_key}:{c}" in pos_blobs or c in entries:
                     return c
@@ -839,7 +1162,7 @@ class Engine:
             v.location = locate(v.location) or v.location
             cites_n = [c for c in v.cites]
             if v.verdict == "OK" and not cites_n and has_inputs:
-                invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
+                line_invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
                 continue
             deps, derr = deps_for(v.location, cites_n)
             if deps is None and derr == "cite":
@@ -854,38 +1177,40 @@ class Engine:
                         cites_n = filtered
             if deps is None:
                 if derr == "cite":
-                    invalid.append(f"verdict 的引用无法解析（{v.location}）：{', '.join(cites_n)[:80]}")
+                    line_invalid.append(
+                        f"verdict 的引用无法解析（{v.location}）：{', '.join(cites_n)[:80]}")
                 else:
-                    invalid.append(f"verdict 的位置 {v.location} 不是本单元的位置或条目")
+                    line_invalid.append(f"verdict 的位置 {v.location} 不是本单元的位置或条目")
                 continue
             if seam and v.verdict in ("OK", "OPEN") and not self._seam_coords(
                     ev["doc"], unit_key, " ".join(cites_n)):
-                invalid.append(
+                line_invalid.append(
                     f"接缝 verdict 的「依据」必须给两个真实节坐标：{v.location}")
                 continue
             if v.verdict in ("RESOLVED", "RETRACTED"):
                 by = self._finding_by(ev["doc"], v.finding_id)
-                unit_roles = {r.name for r in self.unit_for(ev["doc"], ev["unit"]).roles}
+                unit_roles = {r.name for r in unit_obj.roles}
                 if by is None:
-                    invalid.append(f"{v.verdict} 引用的 {v.finding_id} 不存在")
+                    line_invalid.append(f"{v.verdict} 引用的 {v.finding_id} 不存在")
                     continue
                 if not (role == by or (by == "author" and role in unit_roles)):
-                    invalid.append(
+                    line_invalid.append(
                         f"{v.verdict} 只能由提出者（{by}）或作者 finding 的本单元角色做出")
                     continue
                 last_open = self._last_open_any(ev["doc"], v.finding_id)
                 if last_open is None:
-                    invalid.append(f"{v.verdict} 引用的 {v.finding_id} 没有 OPEN 记录")
+                    line_invalid.append(f"{v.verdict} 引用的 {v.finding_id} 没有 OPEN 记录")
                     continue
                 if v.location != last_open["location"]:
-                    invalid.append(
+                    line_invalid.append(
                         f"{v.verdict} 的位置 {v.location} 与 finding 的位置 "
                         f"{last_open['location']} 不一致")
                     continue
-                if v.verdict == "RESOLVED" and last_open["deps"] == deps:
+                code_fixed = self._design_code_changed(unit_obj, last_open)
+                if v.verdict == "RESOLVED" and last_open["deps"] == deps and not code_fixed:
                     nv = downgrade_p3(v)
                     if nv is None:
-                        invalid.append(
+                        line_invalid.append(
                             f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
                         continue
                     v = nv
@@ -894,12 +1219,11 @@ class Engine:
                     if len(quote) < 8:
                         nv = downgrade_p3(v)
                         if nv is None:
-                            invalid.append(
+                            line_invalid.append(
                                 f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
                             continue
                         v = nv
                     if v.verdict == "RESOLVED":
-                        unit_obj = self.unit_for(ev["doc"], ev["unit"])
                         if getattr(unit_obj, "strict_quote", False):
                             ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
                                                           last_open, v.quote)
@@ -907,15 +1231,23 @@ class Engine:
                                       "（引用修复后的原文，且必须是提交里新增的那几行）")
                         else:
                             ok_quote = self._quote_in_position(
-                                ev, plan, v.finding_id, v.location, last_open, v.quote)
+                                ev, plan, v.finding_id, v.location, last_open, v.quote,
+                                allow_unchanged=code_fixed)
                             reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
                                       "或引文在该位置不唯一")
                         if not ok_quote:
                             nv = downgrade_p3(v)
                             if nv is None:
-                                invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
+                                line_invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
                                 continue
                             v = nv
+            if v.verdict == "OK" and v.location not in ("__unit__",):
+                mine = open_blocking_here.get((mine_key, v.location), [])
+                if mine:
+                    line_invalid.append(
+                        f"{v.location} 的 OK 不作数：提出者在该位置有未决的阻断级 finding "
+                        f"{', '.join(mine)}；对每一条写 RESOLVED / RETRACTED / OPEN")
+                    continue
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
                              "quote": v.quote[:80]})
@@ -925,14 +1257,31 @@ class Engine:
                                        round_id=ev["round_id"], quote=v.quote[:400],
                                        cites=v.cites))
         return {"findings": findings, "verdicts": verdicts, "invalid": invalid,
+                "line_invalid": line_invalid,
                 "finding_events": finding_events, "verdict_events": verdict_events}
 
+    def _design_code_changed(self, unit_obj, last_open: dict) -> bool:
+        """design（code）单元：finding 的修复常落在 os/ 实现而不是设计文档。设计节没变、
+        但 os/ 自该 finding 上次 OPEN 的那一轮之后有提交，也算「改了再来」。
+
+        以前的做法更宽：任何一次触及 os/ 的提交都直接把 code 单元里**所有**未决 finding
+        （含 P1）标成已处置，从阻断清单里抹掉——哪怕提交只是改了一行无关注释（夹具上已复现）。
+        现在「已处置」只认提出者的 RESOLVED / RETRACTED；这条只是让 RESOLVED 能被合法地给出。
+        """
+        if unit_obj.kind != "design":
+            return False
+        rnd = next((e for e in self.events() if e["kind"] == "round"
+                    and e.get("round_id") == last_open.get("round_id")), None)
+        base = (rnd or {}).get("head") or ""
+        return bool(base and gitio.commits_touching(["os"], base, self.root))
+
     def _quote_in_position(self, ev, plan, fid: str, location: str, last_open: dict,
-                           quote: str) -> bool:
+                           quote: str, allow_unchanged: bool = False) -> bool:
         """§19 判据：引文必须在该位置的**当前文本**里，且该位置的 blob 自上次 OPEN 后变过。
 
         不再要求「必须是 diff 的 + 行」——那会逼出「在旁边加一行凑引文」的假工作。
         位置文本里引文必须唯一，避免 `cstart()` 这类到处出现的短串。
+        `allow_unchanged`：design 单元的修复落在 os/ 时，设计节没变也接受（引文仍须在、且唯一）。
         """
         loc = location.strip()
         key = f"{ev['unit']}:{loc}"
@@ -946,8 +1295,8 @@ class Engine:
                 blob = v2.blobs.get(f"{finding['unit']}:{loc}")
         if blob is None:
             return False
-        if last_open.get("deps", {}).get(key) == blob \
-                and last_open.get("deps", {}).get(loc) == blob:
+        if (not allow_unchanged and last_open.get("deps", {}).get(key) == blob
+                and last_open.get("deps", {}).get(loc) == blob):
             return False
         pos = next((p for p in v.positions if p.id == loc), None)
         if pos is None:
@@ -1061,7 +1410,19 @@ class Engine:
             dispatched = {e.get("role") for e in self.events()
                           if e["kind"] == "dispatch" and e.get("round_id") == last["round_id"]
                           and not e.get("void")}
-            missing = [r.name for r in unit.roles if r.name not in dispatched]
+            # 按**本轮计划的角色**算缺派发。以前按单元的全部角色算：本轮没安排的角色
+            # 也被列成「缺」，`next` 给出一个没有提示文件可派的 dispatch，主对话只能绕开它。
+            planned = list(last.get("roles") or plan.get("prompts", {}).keys())
+            missing = [r for r in planned if r not in dispatched]
+            stale = self._round_stale(plan) if missing else ""
+            if missing and stale:
+                # 要补派的那一轮开轮之后规则/必读内容变了：按它的提示派发的报告登记时一律作废，
+                # 不如现在就开新轮（否则主对话会把这一轮重新派一遍再全部作废）。
+                # 没有缺派发时不走这里：已评审的 verdict 不因工具批次过期，缺的只是重跑门。
+                return {"doc": doc, "unit": key, "action": "plan", "cause": "重判",
+                        "stale_round": last["round_id"],
+                        "why": f"上一轮（{last['round_id']}）还有 {len(missing)} 个角色缺报告，且{stale}；"
+                               "它的派发登记时会作废，开新轮"}
             if missing:
                 attempts = [e for e in self.events()
                             if e["kind"] == "dispatch"
@@ -1078,6 +1439,11 @@ class Engine:
                         "round": last["round_id"],
                         "roles": {r: plan.get("prompts", {}).get(r, {})
                                   for r in missing},
+                        # 首条消息逐字用这段引子（几十个字符）。完整任务说明由子代理自己 Read，
+                        # 读回执会核对；主对话不需要、也不要把提示文件读进自己的上下文。
+                        "bootstrap": {r: (plan.get("prompts", {}).get(r, {}).get("bootstrap") or "").strip()
+                                      for r in missing
+                                      if plan.get("prompts", {}).get(r, {}).get("bootstrap")},
                         "prompt": {r: plan.get("prompts", {}).get(r, {}).get("path", "")
                                    for r in missing},
                         "out": {r: plan.get("prompts", {}).get(r, {}).get("out", "")
@@ -1098,7 +1464,7 @@ class Engine:
             # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
             if any(state["uncovered"].values()):
                 return {"doc": doc, "unit": key, "action": "plan",
-                        "cause": "依据集变化",
+                        "cause": "重判",
                         "why": "位置没有有效 verdict（内容已变），先重判再决定修复去向"}
             if state["open_blocking"]:
                 return {"doc": doc, "unit": key, "action": "decide",
@@ -1116,11 +1482,29 @@ class Engine:
                         "why": "机械门没有在当前位置/内容上通过"}
             if any(state["uncovered"].values()):
                 return {"doc": doc, "unit": key, "action": "plan",
-                        "cause": "重派",
-                        "why": "有位置没有有效 verdict；重派未覆盖位置（不要求提交）"}
+                        "cause": "重判",
+                        "why": "有位置没有有效 verdict；重判未覆盖位置"}
             return {"doc": doc, "unit": key, "action": "stalled",
                     "why": "没有未决阻断、没有缺覆盖、门也过了，但 verify 仍未收敛（看 upstream/clean）"}
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
+
+    def _round_stale(self, plan: dict) -> str:
+        """这一轮的 plan 相对现在是否已经过期；没过期返回空串。"""
+        if not plan:
+            return "的 plan.json 已不在"
+        try:
+            if plan.get("rules") != self.rules_fingerprint():
+                return "开轮后规则变了（工具批次）"
+            for per_role in (plan.get("read_shas") or {}).values():
+                for path, sha in per_role.items():
+                    fp = self.root / path
+                    if not fp.is_file():
+                        return "的必读文件已不在"
+                    if hashlib.sha256(fp.read_bytes()).hexdigest() != sha:
+                        return "开轮后必读内容变了"
+        except OSError:
+            return "的必读文件读不到"
+        return ""
 
     # -- nonce 反查与弃轮回收 -------------------------------------------------
     def unregistered_sessions(self, round_id: str) -> list[str]:
@@ -1154,6 +1538,217 @@ class Engine:
                 continue
             out.append(self.result(round_id, role, written[-1].path, sid))
         return out
+
+    def ledger_anchor(self) -> dict:
+        """账本是否全部在 git 历史里。只追加核验走的是 git 历史：账本从未提交时它什么都不核验，
+        「只追加不是靠自觉」这句话就不成立——尾删、重编号改写都不可见，证据也只在一块磁盘上。
+        已有提交、但之后又追加了事件，同样算未入库（那些事件还没被任何历史核验过）。
+        不参与单元的 converged；`progress` 显示它，作者终审 pass 要求它。
+        """
+        import subprocess as _sp
+        total = len(self.events())
+        errs = list(getattr(self, "_ledger_errs", None) or [])
+        if any("还没有任何提交" in e or "不是只追加" in e for e in errs):
+            # 未入库的状态可能在同一次会话里被提交掉（或又追加了事件）：重查，不沿用初始化时的结论
+            errs = ledger.verify_append_only(self.ledger_dir, self.root)
+            self._ledger_errs = errs
+        if any("还没有任何提交" in e for e in errs):
+            return {"anchored": False, "events": total, "committed_events": 0,
+                    "detail": f"账本从未提交，{total} 个事件只存在于工作区（只追加核验未生效）"}
+        if any("不是只追加" in e for e in errs):
+            return {"anchored": False, "events": total, "committed_events": -1,
+                    "detail": "工作区账本相对最后一次提交不是只追加"}
+        if errs:
+            return {"anchored": False, "events": total, "committed_events": -1,
+                    "detail": "；".join(errs[:2])}
+        try:
+            rel = str((self.ledger_dir / ledger.EVENTS).resolve().relative_to(self.root.resolve()))
+            blob = _sp.run(["git", "show", f"HEAD:{rel}"], cwd=self.root, capture_output=True)
+            committed = blob.stdout.count(b"\n") if blob.returncode == 0 else 0
+        except Exception:
+            committed = 0
+        if committed != total:
+            return {"anchored": False, "events": total, "committed_events": committed,
+                    "detail": f"账本有 {total - committed} 个事件还没提交（已提交 {committed} 个）"}
+        return {"anchored": True, "events": total, "committed_events": total, "detail": "已全部提交"}
+
+    def _round_sessions(self, ev: dict) -> list:
+        out = []
+        for sid in self.hy.sessions_mentioning(ev["nonce"], ev["at_ms"] - 60_000):
+            s = self.hy.load_session(sid)
+            if s is not None and s.is_subagent:
+                out.append(s)
+        return out
+
+    def _wanted_first(self, ev: dict, plan: dict, role: str) -> str:
+        boot = (ev.get("bootstrap_shas") or {}).get(role)
+        if boot:
+            return (plan["prompts"][role].get("bootstrap") or "").strip()
+        return (self.root / plan["prompts"][role]["path"]).read_text(encoding="utf-8").strip()
+
+    def preflight(self, round_id: str, role: str, report_path: str = "") -> dict:
+        """评审者自检（只读，不写账本）：按登记时的同一套规则评估「本轮、本角色、尚未登记」
+        的子会话。会话按首条消息逐字匹配找到，评审者不需要知道自己的 session id。
+
+        把「写完上千万 token 才被告知作废」变成「结束前跑一条命令、按提示补读/改行」。
+        它不给任何豁免：`result` 登记时重新跑同一套规则。
+        """
+        ev = self.round_event(round_id)
+        if role not in ev["roles"]:
+            raise EngineError(f"{role} 不在本轮角色里")
+        plan_bytes = (self.root / ev["plan_path"]).read_bytes() if ev.get("plan_path") else b""
+        plan = json.loads(plan_bytes.decode("utf-8")) if plan_bytes else None
+        if plan is None:
+            raise EngineError("缺 plan.json")
+        want = self._wanted_first(ev, plan, role)
+        registered = {e.get("session") for e in self.events()
+                      if e["kind"] == "dispatch" and e.get("round_id") == round_id}
+        mine, other = [], []
+        for s in self._round_sessions(ev):
+            if s.id in registered:
+                continue
+            (mine if self._first_user_text(s) == want else other).append(s)
+        out = {"round": round_id, "role": role, "ok": False, "problems": [], "checks": {}}
+        if not mine:
+            out["session_found"] = False
+            out["problems"].append(
+                "没有找到首条消息与本轮引子逐字一致的子会话"
+                + (f"；有 {len(other)} 个提到本轮 nonce 但首条消息不符的会话——派发时多写/漏写了字符，"
+                   "这个会话的报告会被作废" if other else ""))
+            return out
+        sess = mine[-1]
+        out["session_found"] = True
+        out["session"] = sess.id
+        checks = out["checks"]
+        checks["later_user_messages"] = len(sess.later_user_messages)
+        if sess.later_user_messages:
+            out["problems"].append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息"
+                                   "（无法补救，报告会被作废）")
+        reads, gaps, rr = self._read_receipt(ev, plan, role, sess)
+        checks["reads"] = reads
+        out["problems"] += list(rr)
+        forbidden = self._forbidden_reads(sess, str(self.root / plan["prompts"][role]["out"]))
+        checks["forbidden"] = forbidden
+        if forbidden:
+            out["problems"].append("读了禁读集：" + "; ".join(forbidden[:3])
+                                   + "（无法补救，报告会被作废；如实结束，不要删改任何东西）")
+        tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
+        checks["tier"] = (tier[1] if tier[0] else "同档") if tier is not None else "未判定"
+        if tier is not None and not tier[0]:
+            out["problems"].append(tier[1] + "（无法补救，报告会被作废）")
+        rel = report_path or plan["prompts"][role]["out"]
+        rp = self.root / rel
+        if not rp.is_file():
+            out["problems"].append(f"报告还没写到 {plan['prompts'][role]['out']}")
+            out["ok"] = not out["problems"]
+            return out
+        report_bytes = rp.read_bytes()
+        content_ok, why = self._report_content_ok(sess, rp, report_bytes)
+        checks["content_from_session"] = content_ok
+        if not content_ok:
+            out["problems"].append(why)
+        rep, perrs = report.parse_partial(report_bytes.decode("utf-8"), ev["nonce"])
+        if perrs:
+            out["problems"].append(f"有 {len(perrs)} 行无法解析（整份作废）：" + "；".join(perrs[:5]))
+        prepared = self._prepare_report(ev, plan, role, rep)
+        if prepared["invalid"]:
+            out["problems"].append("有 finding 被丢弃（整份作废）：" + "；".join(prepared["invalid"][:5]))
+        if prepared["line_invalid"]:
+            out["problems"].append("以下 verdict 行无效（不计覆盖；改好再结束）：")
+            out["problems"] += ["  · " + x for x in prepared["line_invalid"]]
+        judged = {ve["location"] for ve in prepared["verdict_events"]}
+        missing = [x for x in plan["prompts"][role]["positions"] if x not in judged]
+        if missing:
+            out["problems"].append("这些必判位置还没有有效的 verdict 行：" + "、".join(missing))
+        out["ok"] = not out["problems"]
+        return out
+
+    def dispatch_check(self, round_id: str) -> dict:
+        """派发后立刻核对（只读）：本轮每个角色是否已有首条消息逐字一致的子会话、
+        模型是否同档、必读读到多少。首条消息差一个空格这种派发错误，在成本还小的时候就能发现。"""
+        ev = self.round_event(round_id)
+        plan_bytes = (self.root / ev["plan_path"]).read_bytes() if ev.get("plan_path") else b""
+        plan = json.loads(plan_bytes.decode("utf-8")) if plan_bytes else None
+        if plan is None:
+            raise EngineError("缺 plan.json")
+        sessions = self._round_sessions(ev)
+        roles = []
+        for role in ev["roles"]:
+            want = self._wanted_first(ev, plan, role)
+            hits = [s for s in sessions if self._first_user_text(s) == want]
+            item = {"role": role, "found": bool(hits), "problems": []}
+            if hits:
+                s = hits[-1]
+                item["session"] = s.id
+                if s.later_user_messages:
+                    item["problems"].append(f"首条之后有 {len(s.later_user_messages)} 条非合成 user 消息")
+                tier = self._tier_ok(s, getattr(s, "started_ms", None))
+                if tier is not None and not tier[0]:
+                    item["problems"].append(tier[1])
+                forbidden = self._forbidden_reads(s, str(self.root / plan["prompts"][role]["out"]))
+                if forbidden:
+                    item["problems"].append("读了禁读集：" + "; ".join(forbidden[:2]))
+                reads, _gaps, rr = self._read_receipt(ev, plan, role, s)
+                item["read_coverage"] = {Path(k).name: f"{v:.0%}" for k, v in reads.items()}
+                item["problems"] += [x for x in rr if "在本轮开始后变了" in x or "不存在" in x]
+            roles.append(item)
+        claimed = {id(s) for role in ev["roles"]
+                   for s in sessions
+                   if self._first_user_text(s) == self._wanted_first(ev, plan, role)}
+        unmatched = [{"session": s.id, "first_80": s.first_prompt.strip()[:80]}
+                     for s in sessions if id(s) not in claimed]
+        return {"round": round_id, "roles": roles, "unmatched_sessions": unmatched}
+
+    def brief(self, doc: str, key: str) -> dict:
+        """verify 的紧凑视图：只留下一步用得上的东西。完整状态仍用 `verify`（--full）。"""
+        st = self.verify(doc, key)
+        unit = self.unit_for(doc, key)
+
+        def short(f: dict) -> dict:
+            return {"id": f["id"], "level": f["level"], "by": f["by"], "location": f["location"],
+                    "claim": f["claim"][:90], "state": f["state"]}
+
+        return {
+            "unit": key, "converged": st["converged"],
+            "clean_rounds": f"{st['clean_rounds']}/{st['clean_rounds_required']}",
+            "uncovered": {r: p for r, p in st["uncovered"].items() if p},
+            "uncovered_count": sum(len(p) for p in st["uncovered"].values()),
+            "required_positions": [p.id for p in self.view(doc, key).required()],
+            "open_blocking": [short(f) for f in st["open_blocking"]],
+            "open_p3": [short(f) for f in st["open_p3"]],
+            "open_p3_all": len(st["open_p3_all"]), "backlog": len(st["backlog"]),
+            "missing_dispatches": st["missing_dispatches"], "gates_missing": st["gates_missing"],
+            "contested": st["contested"], "high_frequency": st["high_frequency"],
+            "upstream": st["upstream"], "clean": st["clean"], "head": st["head"][:12],
+            "ledger": st["ledger"],
+        }
+
+    def handover(self, doc: str) -> str:
+        """给新主会话的冷启动简报（纯文本，几 KB）：状态表 + 下一步 + 未决阻断逐条。
+        主会话的上下文越长越贵——实测两个长命主会话平均上下文 45 万 token、占总 token 的 64%；
+        每个单元（或每几轮）换一个新会话、只读这份简报，是最省钱的办法。"""
+        pr = self.progress(doc)
+        nxt = self.next_action(doc)
+        L = [f"wf handover — {doc}   HEAD {gitio.head(self.root)[:12]}   规则指纹 {self.rules_fingerprint()}",
+             f"账本：{self.ledger_anchor()['detail']}", "",
+             f"{'unit':14s} {'state':20s} {'轮':>3s} {'派发':>4s} {'作废':>4s} {'阻断':>4s} {'P3':>4s} {'未覆盖':>5s}  门未过"]
+        for key, u in pr["units"].items():
+            st = self.verify(doc, key)
+            L.append(f"{key:14s} {u['state']:20s} {u['rounds']:3d} {u['dispatches']:4d} {u['void']:4d} "
+                     f"{u['open_blocking']:4d} {len(st['open_p3']):4d} {u['uncovered']:5d}  "
+                     f"{','.join(u['gates_missing']) or '-'}")
+        L += ["", "下一步（next）：", "  " + json.dumps(nxt, ensure_ascii=False)]
+        blocking = []
+        for key in pr["units"]:
+            for f in self.verify(doc, key)["open_blocking"]:
+                blocking.append(f"  [{key}] {f['id']} [{f['level']}] {f['location']} — {f['claim'][:100]}")
+        L += ["", "未决阻断（P0–P2，逐条给去向）："] + (blocking or ["  （无）"])
+        L += ["", "固定规则见 tools/wf/README.md。要点：",
+              "  · 派发：首条消息逐字用 next 给出的 bootstrap；不要读提示文件。派完跑 dispatch-check。",
+              "  · 登记：result；评审者结束前应自己跑过 preflight。",
+              "  · 开轮起因只有 首次/重判/确认/作者指令；plan 拒绝就按它的话处理，不要换起因硬开。",
+              "  · 在飞轮次期间不改 tools/wf、prompt/、briefs；修复只动产品文件，修完提交、跑门、verify。"]
+        return "\n".join(L) + "\n"
 
     # -- decide -------------------------------------------------------------
     def decide(self, round_id: str, decisions: list[dict]) -> dict:
@@ -1557,6 +2152,13 @@ class Engine:
                         "P2 未逐条处置，不允许 pass："
                         + ", ".join(f"{f['id']}({f['location']})" for f in unhandled)
                         + "；先修或 author --act defer（落 defer-until/defer-consequence）")
+                # 内容都过关了，证据链必须进 git：只追加核验走的是 git 历史，
+                # 账本没提交就等于没有核验过。这是终审的最后一道，不参与单元的 converged。
+                anchor = self.ledger_anchor()
+                if not anchor["anchored"]:
+                    raise EngineError(
+                        "账本没有全部提交进 git（" + anchor["detail"]
+                        + "）：只追加核验对未提交的事件不生效，评审证据不在历史里；先提交账本再 pass")
             added = []
             if result == "veto":
                 text = npath.read_text(encoding="utf-8") if npath else ""
@@ -1756,16 +2358,46 @@ class Engine:
         deferred = self._deferred_ids(doc)
         own = {p.id for p in v.positions} | set(v.entries)
         commit_probe: dict[str, bool] = {}
+        _own_cache: dict[str, set[str]] = {key: own}
+
+        def _owns(unit_key: str, loc: str) -> bool:
+            if unit_key not in _own_cache:
+                try:
+                    vv = self.view(doc, unit_key)
+                    _own_cache[unit_key] = {p.id for p in vv.positions} | set(vv.entries)
+                except Exception:
+                    _own_cache[unit_key] = set()
+            return loc in _own_cache[unit_key]
+
+        relevant = []
+        for f in all_findings_pre:
+            loc = f["location"]
+            if loc not in own:
+                continue
+            fu = f.get("unit", key)
+            if fu == key or not _owns(fu, loc):
+                relevant.append(f)
+        # 「已处置」只有三条路：提出者在最后一次 OPEN 之后给过 RESOLVED / RETRACTED
+        # （之后位置或上游又变、签名过期，只影响位置要不要重判，不算重新欠账）；作者亲签
+        # defer / resolve；以及 P3 的位置自最后一次 OPEN 之后变过（作者 2026-12-03 裁决：
+        # P3 当轮修掉即可，不必再开确认轮）。
+        # 阻断级 finding 不再因为「位置变了」就算处置——旧实现里任意一次触及该位置的提交
+        # （design 单元里甚至是任意一次触及 os/ 的提交）都能把 P1 从阻断清单里抹掉，
+        # 修复之后提出者还没复审，单元就可以报「open_blocking=0」。
+        fixed_p3 = {f["id"] for f in all_findings_pre
+                    if f["location"] in own and f["level"] == "P3" and f["state"] == "open"
+                    and f["id"] not in deferred
+                    and self._finding_location_changed(doc, f, bm, commit_probe)}
+        closed = self._closed_findings(doc)
         handled = {f["id"] for f in all_findings_pre
                    if f["location"] in own
                    and (f["state"] != "open" or f["id"] in deferred
-                        or self._finding_location_changed(doc, f, bm, commit_probe))}
+                        or f["id"] in closed)} | fixed_p3
         dispatched = {e.get("role") for e in evs
                       if e["kind"] == "dispatch" and e.get("doc") == doc
                       and e.get("unit") == key and not e.get("void")}
         missing_roles = [r.name for r in unit.roles if r.name not in dispatched]
         # 最后真实轮（有非 void 派发）：它的 plan 记录了本轮各位置的 blob。
-        # 该轮 verdict 即使被之后的修复提交弄过期，仍可用来判本轮覆盖（作者 2026-12-03 裁决）。
         last_round = None
         for e in reversed(evs):
             if (e["kind"] == "round" and e.get("doc") == doc
@@ -1775,6 +2407,13 @@ class Engine:
                 last_round = e
                 break
         round_bm = self._round_blobmap(key, v, last_round)
+        # 对回该轮 blob 的豁免**只给「最后真实轮报出的 P3、其后被修过」的位置**（作者 2026-12-03：
+        # 这批 P3 的修复提交不必再开确认轮）。其余位置在最后真实轮之后有任何改动都要重判。
+        # 旧实现对最后真实轮的全部 verdict 一律豁免：收敛之后把整段改掉、只重跑机械门，
+        # 就能重新「converged」——未审内容就这样洗白（夹具上已复现）。
+        last_rid = last_round["round_id"] if last_round else None
+        p3_fixed_last = {f["location"] for f in relevant if f["id"] in fixed_p3
+                         and self._last_open_round(doc, f["id"]) == last_rid}
         fid_level = {f["id"]: f["level"] for f in all_findings_pre}
         coverage: dict[str, dict[str, bool]] = {}
         for role in unit.roles:
@@ -1788,8 +2427,8 @@ class Engine:
                             and e.get("location") == p.id
                             and not e.get("void")):
                         continue
-                    extra = (round_bm if (last_round and
-                                          e.get("round_id") == last_round["round_id"])
+                    extra = (round_bm if (last_round and p.id in p3_fixed_last
+                                          and e.get("round_id") == last_round["round_id"])
                              else None)
                     if not self._deps_current(e.get("deps") or {}, bm, extra):
                         continue
@@ -1799,7 +2438,7 @@ class Engine:
                     elif e["verdict"] == "OPEN":
                         fid = e.get("finding_id")
                         if fid and (fid_level.get(fid) not in BLOCKING or fid in handled):
-                            # P2/P3 backlog OPEN 不剥夺位置覆盖；位置已变的阻断项按已处置
+                            # P3 backlog OPEN 不剥夺位置覆盖
                             pass
                         else:
                             blocking_open = True
@@ -1807,39 +2446,21 @@ class Engine:
                 cov[p.id] = bool(latest_ok) and not blocking_open
             coverage[role.name] = cov
         all_findings = all_findings_pre
-        _own_cache: dict[str, set[str]] = {key: own}
-        def _owns(unit_key: str, loc: str) -> bool:
-            if unit_key not in _own_cache:
-                try:
-                    vv = self.view(doc, unit_key)
-                    _own_cache[unit_key] = {p.id for p in vv.positions} | set(vv.entries)
-                except Exception:
-                    _own_cache[unit_key] = set()
-            return loc in _own_cache[unit_key]
-        relevant = []
-        for f in all_findings:
-            loc = f["location"]
-            if loc not in own:
-                continue
-            fu = f.get("unit", key)
-            if fu == key or not _owns(fu, loc):
-                relevant.append(f)
-        # 作者亲签的 defer 是唯一能把 P2 移出阻断的通道（记 defer-until/defer-consequence，
+        own_locs = own
+        # 作者亲签的 defer 是唯一能把 P2 移出阻断的通道（记 defer-until / defer-consequence，
         # 到期自动回到阻断）；P3 本来就不阻断。
         open_blocking = [f for f in relevant if f["state"] == "open"
                          and f["level"] in BLOCKING and f["id"] not in deferred
                          and f["id"] not in handled]
         backlog = [f for f in relevant if f["state"] == "open"
                    and (f["level"] not in BLOCKING or f["id"] in deferred)]
-        # 作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开一圈确认；已修 P3
-        # 因后续提交导致 verdict 过期，不算欠账。open_p3 只保留「位置自最后一次 OPEN
-        # 以来没变过」的项；open_p3_all 供 progress/audit 查看完整 backlog。
+        # P3 必须当轮修掉，但修掉后不必再开一圈确认；已修 P3 因后续提交导致 verdict 过期，
+        # 不算欠账。open_p3 只保留「位置自最后一次 OPEN 以来没变过」的项。
         open_p3_all = [f for f in relevant if f["state"] == "open"
                        and f["level"] == "P3" and f["id"] not in deferred]
         open_p3 = [f for f in open_p3_all if f["id"] not in handled]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
         # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
-        own_locs = {p.id for p in v.positions} | set(v.entries)
         contested = []
         for f in relevant:
             if f["state"] != "open" or f["level"] not in BLOCKING:
@@ -1890,9 +2511,48 @@ class Engine:
             "high_frequency": high_frequency,
             "clean_rounds": clean_rounds, "clean_rounds_required": need_clean,
             "upstream": upstream, "clean": clean, "head": v.head,
+            "ledger": self.ledger_anchor(),
         }
         self._verify_cache[ck] = state
         return state
+
+    def _closed_findings(self, doc: str) -> set[str]:
+        """最后一次 OPEN 之后，提出者（或作者）给过非 void 的 RESOLVED / RETRACTED /
+        author-resolve 的 finding。
+
+        这条 RESOLVED 后来可能因为位置或上游又变了而过期（B1：依据集变了 verdict 就过期）。
+        过期只影响位置的覆盖——位置要重判、提出者会在下一轮的未决清单里再看到它——
+        不等于这条 finding 又成了欠账：提出者已经复审过一次。
+        反过来，从来没被提出者结掉的阻断级 finding，不能因为「位置变了」就算处置。
+        """
+        by: dict[str, str] = {}
+        loc: dict[str, str] = {}
+        out: set[str] = set()
+        for e in self.events():
+            k = e["kind"]
+            if k == "finding" and e.get("doc") == doc:
+                fid = e["finding_id"]
+                by[fid] = e.get("by")
+                loc[fid] = e.get("location")
+            elif k == "author-resolve" and e.get("doc") == doc:
+                if e.get("finding_id") in by:
+                    out.add(e["finding_id"])
+            elif (k == "verdict" and e.get("doc") == doc and e.get("finding_id") in by
+                  and not e.get("void") and e.get("role") in (by[e["finding_id"]], "author")
+                  and e.get("location") == loc.get(e["finding_id"])):
+                if e["verdict"] == "OPEN":
+                    out.discard(e["finding_id"])
+                elif e["verdict"] in ("RESOLVED", "RETRACTED"):
+                    out.add(e["finding_id"])
+        return out
+
+    def _last_open_round(self, doc: str, fid: str) -> str | None:
+        last = None
+        for e in self.events():
+            if (e["kind"] == "verdict" and e.get("doc") == doc
+                    and e.get("finding_id") == fid and e.get("verdict") == "OPEN"):
+                last = e.get("round_id")
+        return last
 
     def _clean_rounds(self, doc: str, key: str) -> int:
         """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。
@@ -2071,6 +2731,215 @@ def _single_commit_numstat(commit: str, paths: list[str], root: Path) -> tuple[i
             add += int(parts[0])
             dele += int(parts[1])
     return add, dele
+
+
+def _shell_words(cmd: str) -> list[tuple[str, int, int]]:
+    """把 shell 命令粗切成词：(去掉引号的词文本, 起, 止)。
+
+    认单引号、双引号与反斜杠转义；引号里的 | ; & 不算分隔符。操作符
+    （|、||、;、&&、换行、括号）各算一个词，用来认出下一条简单命令从哪里开始。
+    """
+    words: list[tuple[str, int, int]] = []
+    i, n = 0, len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if ch in " \t\r":
+            i += 1
+            continue
+        if ch in "|;&()<>\n":
+            j = i + 1
+            while j < n and cmd[j] == ch and ch not in ";\n":
+                j += 1
+            words.append((cmd[i:j], i, j))
+            i = j
+            continue
+        start, buf = i, []
+        while i < n and cmd[i] not in " \t\r|;&()<>\n":
+            if cmd[i] == "'":
+                j = cmd.find("'", i + 1)
+                if j < 0:
+                    buf.append(cmd[i + 1:]); i = n
+                else:
+                    buf.append(cmd[i + 1:j]); i = j + 1
+            elif cmd[i] == '"':
+                j = i + 1
+                while j < n and cmd[j] != '"':
+                    j += 2 if cmd[j] == "\\" else 1
+                buf.append(cmd[i + 1:j]); i = min(j + 1, n)
+            elif cmd[i] == "\\":
+                buf.append(cmd[i + 1:i + 2]); i += 2
+            else:
+                buf.append(cmd[i]); i += 1
+        words.append(("".join(buf), start, i))
+    return words
+
+
+def _is_op(word: str) -> bool:
+    return bool(word) and all(ch in "|;&()<>\n" for ch in word)
+
+
+_GREP_FAMILY = ("grep", "egrep", "fgrep", "zgrep", "rg", "ack", "ag", "ack-grep")
+_WRAPPERS = ("sudo", "nohup", "env", "time", "command", "xargs", "nice", "exec")
+
+
+def _exclusion_spans(cmd: str) -> list[tuple[int, int]]:
+    """命令里「排除模式」参数在命令串里的区间：这些位置上出现 reports/、账本路径是在把它们
+    排除掉，不是在读。
+
+    只认 grep/rg 一族的 -v（--invert-match）、--exclude…、--glob '!…' 后面跟的那个模式，
+    以及 find 里被 -not / ! 修饰或后面接 -prune 的 -path / -name 模式。模式**之外**的位置
+    不算排除：`grep -v x /reports/r9.md` 被读的是报告。含命令替换或重定向的模式参数也不算
+    （`grep -v "$(cat …/reports/r9.md)"` 是借排除之名去读）。
+    """
+    spans: list[tuple[int, int]] = []
+
+    def take(s: int, e: int) -> None:
+        if not any(x in cmd[s:e] for x in ("$(", "`", "<", ">")):
+            spans.append((s, e))
+
+    words = _shell_words(cmd)
+    k, n = 0, len(words)
+    while k < n:
+        while k < n and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[k][0]):
+            k += 1                                   # 环境变量赋值
+        if k >= n or _is_op(words[k][0]):
+            k += 1
+            continue
+        name = words[k][0].rsplit("/", 1)[-1]
+        k += 1
+        while name in _WRAPPERS and k < n and not _is_op(words[k][0]):
+            name = words[k][0].rsplit("/", 1)[-1]
+            k += 1
+        args = []
+        while k < n:
+            w = words[k][0]
+            if w and w[0] in "<>":
+                # 重定向：丢掉前面的数字（`2>/dev/null` 的 2）与后面的目标（含 heredoc 的
+                # 定界符），否则它们会被当成 grep 的模式或文件参数；命令本身还没完。
+                if args and args[-1][0].isdigit():
+                    args.pop()
+                k += 1
+                if k < n and not _is_op(words[k][0]):
+                    k += 1
+                continue
+            if _is_op(w):
+                break
+            args.append(words[k])
+            k += 1
+        for a, s, e in args:
+            if a.startswith((":!", ":(exclude")):      # git pathspec 排除
+                take(s, e)
+        if name in _GREP_FAMILY:
+            invert = pattern_seen = after_ddash = False
+            j = 0
+            while j < len(args):
+                a, s, e = args[j]
+                if after_ddash or a == "-":
+                    pass
+                elif a == "--":
+                    after_ddash = True
+                elif a.startswith("--"):
+                    opt = a.split("=", 1)[0]
+                    if opt == "--invert-match":
+                        invert = True
+                    elif opt in ("--exclude", "--exclude-dir"):
+                        if "=" in a:
+                            take(s + len(opt) + 1, e)
+                        elif j + 1 < len(args):
+                            take(*args[j + 1][1:]); j += 1
+                    elif opt in ("--glob", "--regexp"):
+                        if j + 1 < len(args):
+                            nxt, ns, ne = args[j + 1]
+                            if (opt == "--glob" and nxt.startswith("!")) or (opt == "--regexp" and invert):
+                                take(ns, ne)
+                            j += 1
+                elif a.startswith("-"):
+                    if "v" in a[1:]:
+                        invert = True
+                    if a in ("-e", "-g") and j + 1 < len(args):
+                        nxt, ns, ne = args[j + 1]
+                        if (a == "-g" and nxt.startswith("!")) or (a == "-e" and invert):
+                            take(ns, ne)
+                        j += 1
+                        if a == "-e":
+                            pattern_seen = True
+                elif not pattern_seen:                  # 第一个非选项参数是模式
+                    pattern_seen = True
+                    if invert:
+                        take(s, e)
+                j += 1
+        elif name == "find":
+            negate = False
+            prune = any(a[0] == "-prune" for a in args)
+            j = 0
+            while j < len(args):
+                a, s, e = args[j]
+                if a in ("-not", "!"):
+                    negate = True
+                elif a in ("-path", "-name", "-wholename", "-iname", "-regex", "-iregex"):
+                    if j + 1 < len(args):
+                        if negate or prune:
+                            take(*args[j + 1][1:])
+                        j += 1
+                    negate = False
+                elif not a.startswith("-"):
+                    negate = False
+                j += 1
+    return sorted(spans)
+
+
+# 评审不允许的低档：按模型名里的档位词判（不含供应商前缀以外的信息）
+_LOW_TIERS = (
+    ("economy", "低配 economy"), ("eco", "eco"), ("-free", "免费 free"), ("free-", "免费 free"),
+    ("mini", "mini"), ("lite", "lite"),("haiku", "haiku"),
+)
+
+
+def model_tier(model: str) -> str:
+    """模型名命中已知低档时返回档位说明，否则空串。"""
+    m = str(model or "").lower()
+    for word, label in _LOW_TIERS:
+        if word in m:
+            return label
+    return ""
+
+
+def _model_key(model: str) -> str:
+    """模型档位比较用的规范名：去掉供应商前缀（`deepseek/deepseek-v4.1-flash` 与
+    `deepseek-v4.1-flash` 是同一个模型，旧实现按整串比较把它们判成不同档）。"""
+    return str(model or "").strip().rsplit("/", 1)[-1].lower()
+
+
+def _norm_ws(text: str) -> str:
+    """忽略行尾空白、末尾换行与不换行空格之后的文本。只动空白，不动任何可见字符。"""
+    lines = [ln.rstrip().replace("\xa0", " ") for ln in text.replace("\r\n", "\n").split("\n")]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)
+
+
+def uncovered_ranges(ranges: list[tuple[int, int]], lo: int, hi: int) -> list[tuple[int, int]]:
+    """[lo, hi] 里没被 ranges 覆盖的行段，由小到大。"""
+    out: list[tuple[int, int]] = []
+    cur = lo
+    for a, b in sorted(ranges):
+        if b < cur:
+            continue
+        if a > cur:
+            out.append((cur, min(a - 1, hi)))
+        cur = max(cur, b + 1)
+        if cur > hi:
+            break
+    if cur <= hi:
+        out.append((cur, hi))
+    return out
+
+
+def format_ranges(ranges: list[tuple[int, int]], limit: int = 6) -> str:
+    parts = [f"{a}" if a == b else f"{a}–{b}" for a, b in ranges[:limit]]
+    if len(ranges) > limit:
+        parts.append(f"…（共 {len(ranges)} 段）")
+    return "、".join(parts) or "无"
 
 
 def finding_id_(doc: str, location: str, claim: str, unit: str = "") -> str:

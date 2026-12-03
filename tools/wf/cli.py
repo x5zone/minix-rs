@@ -1,7 +1,10 @@
 """cli — 新闭环的命令行入口。
 
-    python3 -m tools.wf plan     --doc D --unit U --cause 首次
+    python3 -m tools.wf plan     --doc D --unit U --cause 首次|重判|确认|作者指令
     python3 -m tools.wf result   --round RID --role ROLE --report PATH --session SID
+    python3 -m tools.wf preflight    --round RID --role ROLE      # 评审者结束前自检（只读）
+    python3 -m tools.wf dispatch-check --round RID                # 派发后立刻核对（只读）
+    python3 -m tools.wf handover     --doc D                      # 新主会话的冷启动简报
     python3 -m tools.wf decide   --round RID --decisions FILE.json
     python3 -m tools.wf gates    --doc D --unit U
     python3 -m tools.wf verify   --doc D [--unit U]
@@ -21,6 +24,7 @@ import sys
 from pathlib import Path
 
 from . import engine as E
+from .engine import CAUSES, canonical_cause
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LEDGER = ROOT / "rewrite-notes" / "meta" / "wf" / "ledger-exp-20261201"
@@ -29,6 +33,11 @@ DEFAULT_RUNS = ROOT / "tmp" / "workflow-wf" / "runs"
 
 def _engine(args) -> E.Engine:
     return E.Engine(Path(args.ledger), Path(args.runs), root=ROOT)
+
+
+def _ledger_line(eng: E.Engine) -> str:
+    a = eng.ledger_anchor()
+    return "" if a["anchored"] else f"⚠ 账本未入库：{a['detail']}——只追加核验未生效；提交账本后才会生效"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,9 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan", help="开一轮")
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
-    p.add_argument("--cause", required=True,
-                   choices=["首次", "依据集变化", "规则变化", "清扫", "确认", "裁决", "重派",
-                            "作者指令"])
+    # 四种起因；旧名（重派/依据集变化/规则变化/裁决/清扫）仍接受，归入新名
+    p.add_argument("--cause", required=True)
     p.add_argument("--notes", default="")
 
     p = sub.add_parser("result", help="登记一份评审报告")
@@ -63,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("verify", help="从 git + harness + 账本重算收敛状态")
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", default="")
+    p.add_argument("--brief", action="store_true",
+                   help="只输出下一步用得上的摘要（几 KB）；默认输出完整状态 JSON（可达 180KB）")
 
     p = sub.add_parser("progress", help="派生视图（向作者汇报只用它的输出）")
     p.add_argument("--doc", required=True)
@@ -84,6 +94,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("recover", help="回收本轮 nonce 下未登记的子会话报告")
     p.add_argument("--round", required=True)
 
+    p = sub.add_parser("preflight", help="评审者自检：按登记时的同一套规则核对（只读，不写账本）")
+    p.add_argument("--round", required=True)
+    p.add_argument("--role", required=True)
+    p.add_argument("--report", default="")
+
+    p = sub.add_parser("dispatch-check", help="派发后立刻核对首条消息/档位/读回执（只读）")
+    p.add_argument("--round", required=True)
+
+    p = sub.add_parser("handover", help="给新主会话的冷启动简报（只读）")
+    p.add_argument("--doc", required=True)
+
     p = sub.add_parser("audit", help="空转与产品体量统计（只读）")
     p.add_argument("--doc", required=True)
 
@@ -100,13 +121,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         if args.cmd == "plan":
+            if canonical_cause(args.cause) not in CAUSES:
+                raise E.EngineError(f"未知的起因 {args.cause}：只能是 " + " / ".join(CAUSES)
+                                    + "（旧名 重派/依据集变化/规则变化/裁决 归入 重判，清扫 归入 确认）")
             r = _engine(args).plan(args.doc, args.unit, args.cause, args.notes)
             print(f"ROUND {r['round_id']}  {args.doc} / {args.unit}  cause={args.cause}")
             print(f"  head={r['plan']['head'][:12]}  规则指纹={r['plan']['rules']}")
             for role, pr in r["plan"]["prompts"].items():
                 need = r["need"][role]
-                print(f"  {role}: 待判 {len(need)} 个位置 → 提示 {pr['path']}，报告写到 {pr['out']}")
+                print(f"  {role}: 待判 {len(need)} 个位置 → 任务说明 {pr['path']}，报告写到 {pr['out']}")
                 print(f"    位置: {' '.join(need) if need else '（无；本轮已全覆盖）'}")
+            print("  派发：首条消息逐字用 `next --json` 给出的 bootstrap（不要读任务说明文件）")
             return 0
         if args.cmd == "result":
             res = _engine(args).result(args.round, args.role, args.report, args.session)
@@ -121,6 +146,11 @@ def main(argv: list[str] | None = None) -> int:
                       + (f" → {v['finding_id']}" if v["finding_id"] else ""))
             for u in res["unparsed"]:
                 print(f"  [需修正] {u}")
+            for x in res.get("invalid_lines", []):
+                print(f"  [行级无效·不计覆盖] {x}")
+            if not res["void"] and res.get("invalid_lines"):
+                print(f"  （{len(res['invalid_lines'])} 行无效：这些位置保持未覆盖，"
+                      "下一轮只需重判它们；其余行已登记）")
             return 0 if not res["void"] else 3
         if args.cmd == "decide":
             decisions = json.loads(Path(args.decisions).read_text(encoding="utf-8"))
@@ -138,6 +168,10 @@ def main(argv: list[str] | None = None) -> int:
             eng = _engine(args)
             if args.doc not in eng.docs:
                 raise E.EngineError(f"未登记的篇：{args.doc}")
+            if args.unit and args.brief:
+                st = eng.brief(args.doc, args.unit)
+                print(json.dumps(st, ensure_ascii=False, indent=1, default=str))
+                return 0 if st["converged"] else 1
             if args.unit:
                 st = eng.verify(args.doc, args.unit)
                 print(json.dumps(st, ensure_ascii=False, indent=1, default=str))
@@ -159,6 +193,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise E.EngineError(f"未登记的篇：{args.doc}")
             pr = eng.progress(args.doc)
             print(f"{pr['doc']}  轮次 {pr['rounds']}")
+            led = _ledger_line(eng)
+            if led:
+                print(led)
             print(f"{'unit':16s} {'state':22s} {'轮':>3s} {'派发':>4s} {'作废':>4s} "
                   f"{'提交':>4s} {'+行':>5s} {'-行':>5s} {'阻断':>4s} {'backlog':>7s} "
                   f"{'未覆盖':>6s} {'升级':>4s}")
@@ -186,6 +223,28 @@ def main(argv: list[str] | None = None) -> int:
             nxt = _engine(args).next_action(args.doc)
             print(json.dumps(nxt, ensure_ascii=False, indent=1) if args.json
                   else json.dumps(nxt, ensure_ascii=False))
+            return 0
+        if args.cmd == "preflight":
+            pf = _engine(args).preflight(args.round, args.role, args.report)
+            print(f"PREFLIGHT {args.round} / {args.role}: {'可以结束' if pf['ok'] else '还有问题'}")
+            for x in pf["problems"]:
+                print(f"  - {x}")
+            print("  检查项: " + json.dumps(pf["checks"], ensure_ascii=False, default=str))
+            return 0 if pf["ok"] else 1
+        if args.cmd == "dispatch-check":
+            dc = _engine(args).dispatch_check(args.round)
+            for it in dc["roles"]:
+                flag = "OK" if it["found"] and not it["problems"] else "注意"
+                print(f"  {it['role']:20s} {flag}" + ("" if it["found"] else "  未发现首条消息逐字一致的子会话"))
+                for x in it["problems"]:
+                    print(f"      - {x}")
+                if it.get("read_coverage"):
+                    print(f"      必读进度: " + " ".join(f"{k}={v}" for k, v in it["read_coverage"].items()))
+            for u in dc["unmatched_sessions"]:
+                print(f"  [首条消息不符] session={u['session']} 开头: {u['first_80']!r}")
+            return 0
+        if args.cmd == "handover":
+            print(_engine(args).handover(args.doc), end="")
             return 0
         if args.cmd == "recover":
             out = _engine(args).recover(args.round)

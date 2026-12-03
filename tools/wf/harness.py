@@ -62,9 +62,12 @@ class ToolCall:
     offset: int | None = None
     limit: int | None = None
     command: str | None = None
-    content: str | None = None      # write 的全文
+    content: str | None = None      # write 的全文；edit 的新文本
     output: str = ""                # read / bash 的文本输出
     truncated: bool = False
+    old: str | None = None          # edit 被替换掉的原文
+    replace_all: bool = False       # edit 是否替换全部出现
+    status: str | None = None       # 工具调用的终态（completed / error…）
 
     @property
     def content_sha(self) -> str:
@@ -97,6 +100,15 @@ class Session:
             return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
         want = _real(path)
         return [c for c in self.calls if c.tool == "write" and c.path
+                and _real(c.path) == want]
+
+    def report_ops(self, path: str, root=None) -> list[ToolCall]:
+        """对该文件的全部 write / edit 调用，按时间先后。重放它们应能还原磁盘上的报告。"""
+        base = str(root) if root else os.getcwd()
+        def _real(p: str) -> str:
+            return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
+        want = _real(path)
+        return [c for c in self.calls if c.tool in ("write", "edit") and c.path
                 and _real(c.path) == want]
 
 
@@ -202,8 +214,13 @@ def _load_zcode(session_id: str) -> Session | None:
             else:
                 later.append(body)
         calls: list[ToolCall] = []
+        # 工具调用的真实先后序：zcode 库里 part.sequence 是**每条消息内**重新计数的，
+        # 只按它排跨消息就不是时间序；旧会话的 part.time_created 还可能全是 0。
+        # message.sequence 在会话内单调，所以先按消息序，再按消息内的部分序。
+        # 「最后一次 Write」「Write+Edit 重放」都依赖这个顺序。
         for (pdata,) in con.execute(
-                "SELECT data FROM part WHERE session_id = ? ORDER BY sequence, time_created",
+                "SELECT p.data FROM part p JOIN message m ON m.id = p.message_id "
+                "WHERE p.session_id = ? ORDER BY m.sequence, p.sequence, p.time_created, p.id",
                 (sid,)):
             p = _loads(pdata)
             if p.get("type") != "tool":
@@ -218,7 +235,10 @@ def _load_zcode(session_id: str) -> Session | None:
                 command=inp.get("command"),
                 content=inp.get("content") or inp.get("new_string"),
                 output=st.get("output") if isinstance(st.get("output"), str) else "",
-                truncated=bool(st.get("isPartialView"))))
+                truncated=bool(st.get("isPartialView")),
+                old=inp.get("old_string") or inp.get("oldString"),
+                replace_all=bool(inp.get("replace_all") or inp.get("replaceAll")),
+                status=st.get("status")))
         s = Session(id=sid, source="zcode", parent_id=parent or "",
                     started_ms=int(created or 0), first_prompt=first_prompt,
                     later_user_messages=later, calls=calls)
@@ -239,6 +259,8 @@ def _load_zcode(session_id: str) -> Session | None:
 def _oc_tool(md: dict, inp: dict) -> str:
     if "content" in inp and (inp.get("path") or inp.get("file_path")):
         return "write"
+    if "oldString" in inp or "old_string" in inp:
+        return "edit"
     if inp.get("path") or inp.get("file_path"):
         return "read"
     if inp.get("command"):
@@ -297,8 +319,12 @@ def _load_opencode(session_id: str) -> Session | None:
                 tool=_oc_tool(md, inp), at_ms=int(p.get("time_created") or 0),
                 path=inp.get("path") or inp.get("file_path"),
                 offset=inp.get("offset"), limit=inp.get("limit"),
-                command=inp.get("command"), content=inp.get("content"),
-                output=out, truncated=bool(md.get("truncated"))))
+                command=inp.get("command"),
+                content=inp.get("content") or inp.get("newString") or inp.get("new_string"),
+                output=out, truncated=bool(md.get("truncated")),
+                old=inp.get("oldString") or inp.get("old_string"),
+                replace_all=bool(inp.get("replaceAll") or inp.get("replace_all")),
+                status=st.get("status")))
         s = Session(id=sid, source=source, parent_id=parent or "",
                     started_ms=int(created or 0),
                     first_prompt=prompts[0] if prompts else "",
@@ -573,8 +599,11 @@ def _load_codebuddy(session_id: str) -> Session | None:
             path=args.get("file_path") or args.get("path"),
             offset=args.get("offset"), limit=args.get("limit"),
             command=args.get("command"),
-            content=args.get("content") or args.get("new_string"),
-            output=_cb_output(results.get(str(r.get("callId"))), path)))
+            content=args.get("content") or args.get("new_string") or args.get("newString"),
+            output=_cb_output(results.get(str(r.get("callId"))), path),
+            old=args.get("old_string") or args.get("oldString"),
+            replace_all=bool(args.get("replace_all") or args.get("replaceAll")),
+            status=r.get("status")))
     # models / tokens：同一请求的多条记录共享 rawUsage，按 (request, step) 去重。
     models: dict[str, int] = {}
     tokens_in = tokens_out = 0
