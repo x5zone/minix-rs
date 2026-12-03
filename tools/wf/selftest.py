@@ -2340,6 +2340,152 @@ def main() -> int:
         c.ok("12.27 ADJUDICATE 的反驳点出现在下一轮提示里",
              "主对话登记的反驳" in ptxt and "你是 r1" in ptxt, ptxt[:0])
 
+        # ---- 12.29 确认轮提示不许预设结论（§29.1）：提示不得命令「全部给 OK」 ----
+        # 旧提示写着「确认轮请对派发提示列出的每个位置给 OK，只报 P3」——在派发时刻就替
+        # 评审者做了判定，确认轮在语义上不可能产出 P0–P2，「连续两轮只出现 P3」这条
+        # 收敛判据于是退化成同义反复（三本账 18 轮确认 0 条 P0/P1 实证）。
+        rt, h, en = _fresh()
+        _ok_round(rt, h, en, "scope", "r1", "首次", "s1229a")
+        en.gates(DOC, "scope")
+        rr = en.plan(DOC, "scope", "确认")
+        p29 = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+        c.ok("12.29 确认轮提示不再命令「每个位置给 OK」",
+             "请对派发提示列出的每个位置给 OK" not in p29
+             and "只报 P3" not in p29, p29[-600:])
+        c.ok("12.29 确认轮提示显式授权报阻断项",
+             "确认轮报出阻断项是合法且必要的" in p29)
+        c.ok("12.29 确认轮提示保留 P3 的记录级语义",
+             "P3 仍不打断洁净轮计数，未清 P3 仍不能收敛" in p29)
+        # 反面：确认轮真报出 P2 必须能被收下（提示改了、账本也得认）
+        fid29 = E.finding_id_(DOC, "scope#本篇主线", "确认轮新发现的漏项", "scope")
+        out29 = _script(h, rt, en, rr["round_id"], "r1",
+                        _report_text(rr["event"]["nonce"],
+                                     [f"- scope#本篇主线 OPEN — {fid29} — 依据: scope#ML-1",
+                                      "- scope#排除范围 OK — scope#ML-2"],
+                                     [f"- [P2] scope#本篇主线 — 确认轮新发现的漏项 — 补一句 — "
+                                      "依据: scope#ML-1"]),
+                        "s1229b")
+        res29 = en.result(rr["round_id"], "r1", out29, "s1229b")
+        c.ok("12.29 确认轮报出的 P2 被正常收下（不作废）", not res29["void"], str(res29["reasons"]))
+        c.ok("12.29 确认轮报出的 P2 进入阻断清单",
+             any(f["level"] == "P2" for f in en.verify(DOC, "scope")["open_blocking"]))
+
+        # ---- 12.30 子代理自检命令必须带本轮真正用的账本/运行目录（§29.2） ----
+        # 旧提示只有 `--round/--role`，preflight 于是读默认账本；草稿账本/夜间账本/
+        # 隔离复验上一律 exit 2「没有这一轮」，自检形同不存在。
+        rt, h, en = _fresh()
+        alt_led, alt_runs = rt / "alt-ledger", rt / "alt-runs"
+        ang = E.Engine(alt_led, alt_runs, hy=h, root=rt, units=_units(),
+                       docs={DOC: ("scope", "fact", "outline-ch12")})
+        rr = ang.plan(DOC, "scope", "首次")
+        p30 = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+        c.ok("12.30 提示里的自检命令带 --ledger", "--ledger alt-ledger" in p30, p30[-500:])
+        c.ok("12.30 提示里的自检命令带 --runs", "--runs alt-runs" in p30)
+        # 按提示原样执行，必须能找到这一轮（而不是 exit 2「没有这一轮」）
+        lens = [ln for ln in p30.splitlines() if "preflight --round" in ln]
+        c.ok("12.30 提示里有且只有一条自检命令", len(lens) == 1, str(lens))
+        if lens:
+            cmd = lens[0].split("`")[1]
+            got = subprocess.run(cmd.replace("python3", sys.executable), shell=True,
+                                 cwd=rt, capture_output=True, text=True)
+            c.ok("12.30 照提示执行 preflight 不会报「没有这一轮」",
+                 "没有这一轮" not in (got.stdout + got.stderr),
+                 (got.stdout + got.stderr)[:200])
+
+        # ---- 12.31 位置前缀归一（§29.3a）：只写 id 前缀也能落到正确位置 ----
+        # 历史实证：r01-06592b5b 的 design-subtraction / test-audit 两份报告写
+        # `§01-design.v4`，而位置是 `§01-design.v4 — 引导交接载荷（…）`，整份作废。
+        # 注意 known_ids 里位置与条目各有一份同 id，去重前「唯一命中」判断会失效。
+        # 夹具里的 design 标题没有副标题（`§fixture design`），所以直接测 locate() 的规则：
+        # 位置形如「§X — 副标题」时，报告只写 `§X` 必须命中。
+        rt, h, en = _fresh(design=True)
+        _converge(rt, h, en, "scope", "r1", "s1231a")
+        _converge(rt, h, en, "fact", "r2", "s1231b")
+        dp31 = rt / "rewrite-notes/meta/design/x.md"
+        dp31.write_text(dp31.read_text(encoding="utf-8")
+                        + "\n## Ch2. 四条不变量 — 接收侧形状\n\n设计声明二：由 A 构建。\n",
+                        encoding="utf-8")
+        _commit(rt, "design subtitle")
+        rr = en.plan(DOC, "code", "首次")
+        n31 = rr["event"]["nonce"]
+        pos31 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        ttl = [x for x in pos31 if x.startswith("§Ch2. 四条不变量")][0]
+        vs31 = [f"- {p} OK — fact:pre" for p in pos31 if p != ttl] + [f"- §Ch2. 四条不变量 OK — fact:pre"]
+        out31 = _script(h, rt, en, rr["round_id"], "r2",
+                        _report_text(n31, vs31,
+                                     ["- [P3] §Ch2. 四条不变量 — 标题口径 — 统一一下 — "
+                                      "依据: fact:pre"]),
+                        "s1231")
+        res31 = en.result(rr["round_id"], "r2", out31, "s1231")
+        c.ok("12.31 只写 id 前缀的 finding 不再作废整份报告", not res31["void"],
+             str(res31["reasons"]))
+        v31 = en.verify(DOC, "code")
+        c.ok("12.31 前缀 finding 落到带副标题的完整位置上",
+             any(f["location"] == ttl for f in v31["open_p3"] + v31["open_blocking"]),
+             f"{ttl} {v31['open_p3']} {v31['open_blocking']}")
+
+        # ---- 12.32 探针标签挤进位置字段 + 完整 finding 字段 → 必须按 finding 收下 ----
+        # 旧实现静默收成 note（errs 为空、findings 为空），评审者以为报了 P2、账本里没有。
+        # 同时 12.6 的裁决不变：没有「依据:」的探针行仍是 note。
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        n32 = rr["event"]["nonce"]
+        out32 = _script(h, rt, en, rr["round_id"], "r1",
+                        _report_text(n32,
+                                     ["- scope#本篇主线 OK — scope#ML-1",
+                                      "- scope#排除范围 OK — scope#ML-2"],
+                                     ["- [P2] 回读: scope#排除范围 — 去处没指名 — 补篇名 — "
+                                      "依据: scope#ML-2"]),
+                        "s1232")
+        res32 = en.result(rr["round_id"], "r1", out32, "s1232")
+        v32 = en.verify(DOC, "scope")
+        c.ok("12.32 位置带探针标签的完整 finding 被收下（不再静默丢失）",
+             not res32["void"] and any(f["level"] == "P2" for f in v32["open_blocking"]),
+             f"{res32['reasons']} {v32['open_blocking']}")
+        rp32, pe32 = report.parse_partial(
+            f"DISPATCH-ID: {n32}\n\n## Findings\n- [P3] 可删句: §2.2 — 括注可省。\n\n"
+            "## Verdicts\n- §1.1 OK — §1.2\n", n32)
+        c.ok("12.32 无依据的探针行仍是 note（12.6 裁决不变）",
+             not pe32 and not rp32.findings and len(rp32.notes) == 1,
+             f"{pe32} {rp32.findings}")
+        rp33, _ = report.parse_partial(
+            f"DISPATCH-ID: {n32}\n\n## Findings\n"
+            "- [P2] 结构判定: SOUND — 说明一句\n\n## Verdicts\n- §1.1 OK — §1.2\n", n32)
+        c.ok("12.32 位置不像位置的探针行不被硬收成 finding",
+             not rp33.findings, str(rp33.findings))
+
+        # ---- 12.33 位置字段混了主张时只认开头命中，不按「串里出现过」错误归属 ----
+        # 若整串任意位置匹配都收下，`这段与 §F2 的叙述矛盾 — …` 会被记到 F2 上——
+        # 等于给「把 finding 挂到别的位置」开了洗白通道。多候选（F3/F4）也不收。
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s1233a")
+        rr = en.plan(DOC, "fact", "首次")
+        n33 = rr["event"]["nonce"]
+        pre33 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        head33 = [p for p in pre33 if p.startswith("fact#")]
+        c.ok("12.33 前置：夹具 fact 有 F1/F2 位置", len(head33) >= 2, str(head33))
+        v33 = [f"- {p} OK — scope#ML-1" for p in pre33]
+        out33 = _script(h, rt, en, rr["round_id"], "r2",
+                        _report_text(n33, v33,
+                                     ["- [P2] 这段与 §F2 的叙述矛盾 — 主张 — 修法 — "
+                                      "依据: scope#ML-1"]),
+                        "s1233")
+        res33 = en.result(rr["round_id"], "r2", out33, "s1233")
+        c.ok("12.33 主张里提到别的位置不会被错误挂到该位置",
+             res33["void"] and not any(f["location"] == "fact#F2"
+                                       for f in en.verify(DOC, "fact")["open_blocking"]),
+             str(res33["reasons"]))
+        out34 = _script(h, rt, en, rr["round_id"], "r2",
+                        _report_text(n33, v33,
+                                     ["- [P3] F1 主张里带编号 — 主张 — 修法 — 依据: scope#ML-1"]),
+                        "s1234")
+        res34 = en.result(rr["round_id"], "r2", out34, "s1234")
+        c.ok("12.33 开头命中（F1 → fact#F1）仍能收下",
+             not res34["void"] and any(f["location"] == "fact#F1"
+                                       for f in en.verify(DOC, "fact")["open_p3"]),
+             f"{res34['reasons']} {[f['location'] for f in en.verify(DOC, 'fact')['open_p3']]}")
+
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

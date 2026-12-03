@@ -702,6 +702,16 @@ class Engine:
                 pending_own, notes, nonce, read_paths) -> str:
         cite_ids = [k for k in v.blobs if not k.startswith(f"{unit.key}:") and ":" not in k]
         req = [p for p in v.positions if p.id in set(need)]
+        # 自检命令必须带本轮真正用的账本/运行目录。草稿账本、夜间实验账本、隔离复验都走
+        # `--ledger tmp/…`，而 preflight 默认读正式账本：不带这两个参数时子代理拿到的是
+        # 「⛔ 没有这一轮」，自检恒失败，「写完先自检」这个安全网等于不存在
+        # （2026-12-04 夜三个会话逐条实测 exit 2）。路径一律给相对仓库根的形式。
+        def _rel(p) -> str:
+            try:
+                return str(Path(p).resolve().relative_to(self.root.resolve())).replace("\\", "/")
+            except (ValueError, OSError):
+                return str(p)
+        ledger_rel, run_rel = _rel(self.ledger_dir), _rel(self.run_dir)
         lines = [
             f"你是 {doc} 的 {role.name}，审「{unit.key}」（{unit.path}）。工作目录 {self.root}。",
             f"本轮 {rid}；起因：{cause}。",
@@ -803,8 +813,10 @@ class Engine:
             "当轮顺手修。P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
             "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
             "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
-            "- 收敛要求连续两轮「只出现 P3 或无发现」，且最后一轮覆盖本单元的全部位置；"
-            "确认轮请对派发提示列出的每个位置给 OK，只报 P3。",
+            "- 收敛要求连续两轮「只出现 P3 或无发现」，且最后一轮覆盖本单元的全部位置。"
+            "确认轮不是「只补 OK 的轮」：它要在当前内容上重新判一遍。某位置确实无误就给 OK 并写依据；"
+            "找出 P0/P1/P2 照常写 finding、对该位置存 OPEN——**确认轮报出阻断项是合法且必要的**，"
+            "不要因为「上一轮已经通过」而降级或略过。P3 仍不打断洁净轮计数，未清 P3 仍不能收敛。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）；"
             "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据）。",
             "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
@@ -824,7 +836,8 @@ class Engine:
             "- 读材料要省：必读集按上面的要求读全；其余材料（Rust/C 源码等）先 grep 定位，"
             "再用 Read 的 offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。"
             "核实主张所需的范围要读够。",
-            f"- 写完报告先自检：运行 `python3 -m tools.wf preflight --round {rid} --role {role.name}`，"
+            f"- 写完报告先自检：运行 `python3 -m tools.wf --ledger {ledger_rel} --runs {run_rel} "
+            f"preflight --round {rid} --role {role.name}`，"
             "它用与登记时完全相同的规则报告哪里会被作废/判无效（必读没读全的行段、禁读、"
             "引文与引用问题）；按提示改到它说可以再结束。不要自己写脚本去调解析器。",
             "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
@@ -1311,6 +1324,30 @@ class Engine:
                 if squeezed.startswith(kid) and kid not in cands:
                     cands.append(kid)
                     break
+            # 评审者只写了 id 的前缀（`§01-design.v4` 对 `§01-design.v4 — 引导交接载荷（…）`）。
+            # resolve_cites 早就收这个方向（`k.startswith(x + " — ")`），locate 漏了：
+            # r01-06592b5b 的 design-subtraction / test-audit 两份报告因此整份作废
+            # （2026-12-04 用当前代码回放仍然复现）。只在唯一命中时收下。
+            # known_ids 里位置与条目会有同一个 id 的两份，必须先按集合去重再判「唯一」。
+            pref = {k for k in known_ids if k.startswith(squeezed + " — ")}
+            if len(pref) == 1:
+                only = pref.pop()
+                if only not in cands:
+                    cands.append(only)
+            # 位置字段里混了主张（`F1 括注含构建细节“objcopy …”`）：按与「依据」同一套归一
+            # 提取候选（F1→fact#F1），但**只认出现在开头的那个**。整串随便哪里出现都收下会
+            # 造成错误归属：`这段与 §F2 的叙述矛盾 — …` 会被记到 F2 上，等于给「把 finding
+            # 挂到别的位置」开了一条洗白通道。开头命中还必须唯一（`F3/F4` 两个候选 → 不收）。
+            facts, scopes, secs = positions.normalize_citations(squeezed)
+            norm = [x for x in (facts | scopes | secs)
+                    if f"{unit_key}:{x}" in pos_blobs or x in entries]
+            if len(norm) == 1:
+                head = re.match(r"^[^\s：:，,。；;]{1,80}", squeezed)
+                lead = head.group(0) if head else ""
+                x = norm[0]
+                # 归一后的 id 是 `fact#F1`，报告开头常只写 `F1`：两种写法都算开头命中。
+                if any(lead.startswith(t) for t in (x, x.split("#", 1)[-1])) and x not in cands:
+                    cands.append(x)
             for c in cands:
                 if f"{unit_key}:{c}" in pos_blobs or c in entries:
                     return c

@@ -185,10 +185,25 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
         if is_probe_item(item):
             rep.notes.append(item)
             continue
-        # 误带了级别的探针行（`[P3] 删法: …`）与「无新增 finding」小结行也是 note：
-        # 位置不会是 `标签:` 形式，按 finding 解析只会得到无效位置。
+        # 误带了级别的探针行（`[P3] 可删句: §2.2 — 括注可省。`）与「无新增 finding」小结行
+        # 也是 note：位置不会是 `标签:` 形式，按 finding 解析只会得到无效位置（12.6 裁决）。
+        # 但「探针标签 + 完整 finding 字段（含依据:）」的行是评审者把 brief 要求的标签写进了
+        # 位置字段：旧实现把它静默收成 note，评审者以为报了 P2、账本里却没有这条 finding
+        # （2026-12-04 实测，历史账本有 11 条这种写法），比作废更危险——作废至少能让主对话看见。
+        # 因此只抢救「带依据:、且剥掉标签后位置确实像位置」的行；其余仍按探针处理（12.6 不变）。
         if (re.match(r"^\[P[0-3]\]\s*[^\s:：]{1,12}\s*[:：]", item.strip())
                 or re.match(r"^(?:无新增|无发现|（无）)", item.strip())):
+            m = re.match(r"^(\[P[0-3]\]\s*)[^\s:：]{1,12}\s*[:：]\s*(\S.*)$", item.strip(), re.S)
+            if m and _BASIS_RE.search(m.group(2)):
+                try:
+                    f = _parse_finding(m.group(1) + m.group(2))
+                except ReportFormatError:
+                    f = None
+                if f is not None and _LOC_HINT.match(f.location.strip()):
+                    rep.notes.append("位置字段带了探针标签，已按 finding 收下："
+                                     + item.strip()[:60])
+                    rep.findings.append(f)
+                    continue
             rep.notes.append(item)
             continue
         try:
@@ -250,6 +265,9 @@ _BASIS_RE = re.compile(r"依据[:：]\s*(.*)$", re.S)
 
 
 _PROBE_LINE = re.compile(r"^([\u4e00-\u9fffA-Za-z][^:：\n]{1,16})[:：]\s*(\S.*)$", re.S)
+# 剥掉探针标签后，「位置」还得真的像位置：§N.M / ChN.M / §标题 / 单元#条目 / ML-n / Fn。
+# 用来避免把 `删法: 改标题 — …` 这类探针行硬收成一条位置不存在的 finding。
+_LOC_HINT = re.compile(r"^(?:[Cc]h\d|§|[A-Za-z][\w-]*#|ML-\d|F-?\d)")
 
 
 def _parse_finding(raw: str) -> Finding:
