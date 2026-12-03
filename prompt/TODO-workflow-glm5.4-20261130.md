@@ -2408,3 +2408,36 @@ ValueError: 'tmp/wf-smoke/runs/…/scope-auditor.prompt.md' is not in the subpat
 
 这条也解释了为什么「挂机 prompt 写完要先自己跑一遍启动命令」是必要的：
 README 的推荐用法和真实调用路径之间差着一次 `cd`。
+
+## 30. 第四辑回归审查落地 + 待讨论清单（2026-12-04 凌晨）
+
+完整取证、模拟器与对抗探针见 `tmp/workflow-wf/REVIEW-4-20261204.md`、
+`tmp/workflow-wf/review4/sim.py`、`probes.py`。
+
+### 30.1 已落地（四批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 348，六道仓库门全绿）
+
+- **`7349b5f7e`（Batch A）**：接管并收尾 `SUBAGENT WORK END` 结束标记（提示明确骨架不预填 OK、
+  不写结束标记）；`preflight` 直接复用 `_evaluate()`（删重复逻辑、修 `tier` 写反）；
+  `_report_content_ok` 在 Write/Edit 重放有确定结果却与磁盘不符时不再退回 `_report_from_session`。
+- **`56619f38c`（Batch B）**：修 4 个模拟器实证死锁——空转闸不再卡死未覆盖位置（补 `_uncovered_stuck`
+  连续 3 轮刹车）、`open_p3 → fix` 排到 `uncovered` 之前、条目位置（`scope#ML-1`）支持 RESOLVED
+  且保留在提示 `in_scope`、二次 FIX 提交窗口改从最后一次 OPEN 起算；作者 veto finding 进 `pending_own`；
+  `contested` 按 `dispatch` 去重防单份报告双计数。
+- **`6943617fe`（Batch C）**：修 `must.py:235` 三元组比二元组导致非 CE 探针（`反例`/`变异`/`删法`/`对账`）
+  从未核对、修 `must.py:128` marker 反查死代码；`locate()` 补 `_id_boundary` 防止不存在编号误归属；
+  `_forbidden_reads` 拦截相对路径 `Read` 草稿账本；`report.py` 保护带单元前缀的跨单元位置。
+- **`a4931bdba`（Batch D）**：按作者指示删「确认轮」概念，起因简化为 `首次 / 重判 / 作者指令`
+  （旧名 `确认`/`清扫` 归入 `重判`）；`_clean_rounds` 与 `_last_clean_round` 共用 `_round_clean_state`
+  （阻断 finding / 维持阻断 OPEN / `reclassify` 升级 / 多角色残轮均清零，全部有效且至多 P3 才 +1）。
+
+### 30.2 留待明天讨论定案
+
+1. **§28（scope 不应审 Rust）执行 A + B + C**：已全扫 `rewrite-notes/meta/scope/01-stage-kernel/*.md`
+   全部 12 篇，仅 **3 篇**含 `os/` 锚点——`01`（5 处）、`04`（2 处）、`05`（2 处），其余 9 篇全为 0。
+   建议一次性清掉这 9 处 + `scope-auditor.md` 第 4 条限定 `minix3/` + `scope-check.py` 禁 `os/`。
+2. **D01 `scope` 重判**：历史 `r16` 574 B 骨架仍在正式账本里；规则指纹已变、`scope` 门已过期，
+   **切勿只重跑门让 `r16` 假收敛复活**。修完 §28 的 D01 `os/` 锚点后提交，顺理成章重判 `scope`。
+3. **门 PASS 的规则指纹粒度（可选）**：当前任何 `tools/wf` 或任意 brief 改动都会使全部 13 个单元
+   的门过期（含 `code` 约 25 分钟的 qemu 门）。评估是否改为「只绑定本单元实际用到的门脚本 + 规则」，
+   还是保持当前全包绑定（最保守、零额外复杂度）。
+
