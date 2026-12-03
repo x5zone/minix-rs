@@ -1315,3 +1315,60 @@
 - `_session_message_ok` 对子代理提示返回 `True`（zcode 路径今天放行子代理提示）——作者证据链的「会话里出现过摘要串」可被非作者消息满足。
 - D01 step5–14 的 73 份报告 `report_finding_errors` 拒收 73、接受 0（与 B 卷独立重跑一致）。
 - step4 的 52 条 P1 全部 `verified_by=me` 且同一 `me-04.md`（单一 me 产物代验）。
+
+---
+
+## CASE WF-REG-6 — 决策：workflow 回归审查与 token 优化（6 卷，2026-12-04，代裁 provisional）
+
+- 裁决者：me-agent（冷启动，只读；按 `prompt/me.md` 章程；六个独立会话，各卷只读自己那一份案件卷）
+- 授权：作者 2026-12-04 指示「细节裁决已交 me-agent（章程 prompt/me.md），判决在 tmp/workflow-wf/me/ruling-1..6*.md」
+- 案卷与报告（都在 `tmp/workflow-wf/me/`，tmp 不入库；sha256 前 16 位）：
+  - 卷 1 政策 `case-1-policy.md` → `ruling-1-policy.md`（`511d98510578186a`，440 行）
+  - 卷 2 代码 `case-2-code.md` → `ruling-2-code.md`（`a85dc8300d6502df`，242 行）
+  - 卷 3 提案 `case-3-proposals.md` → `ruling-3-proposals.md`（`58633440983a4b91`，150 行）
+  - 卷 4 合同缺口 `case-4-contract-gaps.md` → `ruling-4-contract-gaps.md`（`0c1c8a7cdcc5e33e`，449 行）
+  - 卷 5 回归门实跑 `case-5-regress-red.md` → `ruling-5-regress-red.md`（`435649bc5dbe99a9`，371 行）
+  - 卷 6 代码集复审 `case-6-codeset.md` → `ruling-6-codeset.md`（`27322ba81e2aef7e`，291 行）
+- 追认状态：**provisional（待作者追认）**。落地见提交 `55d2ea1cd`（卷一/四/五部分）、
+  `72d2cd8e6`（must 合同、S1 代码集、CE 工具、{codeset} 门）。作者否决任一条时按该条的
+  「回退动作」撤，不允许只撤一半（卷 4 C-3 明确：撤回探针作废必须同时把 MUST 降 SHOULD）。
+
+| 卷 | 条目 | 裁决 | 一句话 |
+|---|---|---|---|
+| 1 | A1 | 采纳 | 四级判据只写在派发提示一处，brief 不另设一套。 |
+| 1 | B1 | 采纳 | 19 份 brief 统一「报告格式以派发提示为准」，旧输出头一律不写。 |
+| 1 | C1 | 采纳 | 任何轮都整章必读，不做窄轮切片。 |
+| 1 | F2 | 采纳 | 收敛要求最后一个洁净轮是全量轮（窄轮不能当最后一眼）。 |
+| 2 | D2 | 采纳 | design 单元 verdict 绑定本篇代码集（`@codeset` 等三键），fail-closed。 |
+| 2 | G | 采纳 | 回归范围由两份裁决文件给出，工具不猜。 |
+| 2 | H | 采纳 | 两处测试编译错误的修法（补 cfg 限定导入）。 |
+| 3 | R1/R2/R4/R5 | **全部不做** | 事实包、符号索引、角色限位、调用预算四条省 token 提案均不采纳（理由见卷 3）。 |
+| 4 | A-1…A-7 | 采纳 | brief 旧词改 P 级、去竖线行示例、删「≥3 条」下限。 |
+| 4 | B-1/B-2/B-4 | 采纳（B-4.2 经卷 6 收窄） | CE 门 + CE 八行探针 + 判据进指纹；design-review 必读 S1，不是全仓。 |
+| 4 | C-1..C-3 | 采纳 | report 正则放宽；`MA-02`/`D-SIX` 删除；MUST 有执行者；MUST 探针缺失=整份作废。 |
+| 4 | D-1..D-4 | 采纳 | AGENTS.md 事实修正（INPUT-SHA256→读回执、产物流、HARD-REJECTIONS、step6 合并）。 |
+| 4 | E-1/E-2 | 采纳 | `Unit.note` 进派发提示；L1 旧报告头替换。 |
+| 5 | Q1..Q6 | 采纳 | D01 的 qemu 门改子集 wrapper；uboot SKIP 无例外；路标对账；R-A cfg 导入；先修再重判；门缺位是主因。 |
+| 6 | R1 | 采纳（收窄 4/B-4.2 与 2/D2） | 代码集 S1 = 设计声明落点，不再并入 test-scope 包目录。 |
+| 6 | R2 | 采纳 | CE 十条 FAIL 全是工具误报；修工具并加自测，不用白名单压绿。 |
+| 6 | R3 | 采纳 | design-review 必读 S1 全量；CE evidence 必须可复核。 |
+| 6 | R4 | 采纳 | CE 门在 S1 上跑；{codeset} 由 gates 生成；os/ 脏树拒绝。 |
+
+### 关键证据（卷 6 的独立发现，其余各卷见报告原文）
+
+- D01 的 Ch1–Ch2 **没有任何 `os/` 锚点**（`rewrite-notes/01-stage-kernel/01-boot-shim-bootstrap.md:1-220`）；
+  案件卷 S2 的「正文锚点」前提不成立，已撤回。Rust 落点在 Ch3–Ch6。
+- `_code_set` 的第三源（test-scope 包目录展开）是 282 文件 / 173,300 行的来源（`engine.py:237-242` 旧文）；
+  收窄后 D01 的 S1 是 11 个文件 / 13,656 行。
+- CE 的十条 FAIL 逐条读到命中处：九条是 no_std 正则、注释/字符串剥离、test/mock 未排除三类工具缺陷；
+  `build.rs` 是「不属被审目标」。修工具后十条全部转绿，八类 fixture 进自测。
+- `code-excellence-check.py:159-194` 的 `strict` 参数从未被使用；wf 的 argv 已去掉 `--strict`。
+
+### 回退动作（按卷）
+
+- 卷 6 R1/R3/R4：恢复 `_code_set` 的 test-scope 第三源、design-review 必读全仓 `os/**/*.rs`、
+  CE 门扫全集。代价：D01 的 CE 门对十条误报红、每份 design-review 必读 17 万行、每条报告都可能 void。
+- 卷 6 R2：恢复工具原样，把十条写进 README 已知限制。代价：S1 补全落点后会立刻再撞 no_std 正则。
+- 卷 4 C-3：恢复「内容要求」必须同时把 `CR-01/TA-01/DS-01/MA-01` 从 MUST 降 SHOULD（不能各留一半）。
+- 卷 4 D-3：恢复三行 MUST 与标记，代价是 wf 的 `code` 单元没有 step6 独立轮，三条永远没有派发对应。
+- 卷 2 H / 卷 5 Q4：恢复 `os/` 原状。代价：aarch64 boot-shim 与 minix-arch/minix-vm 宿主测试继续编不过。

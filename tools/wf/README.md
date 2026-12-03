@@ -46,9 +46,19 @@ scope → fact → outline-ch12 → body-ch12 → code
 - 依据只认 id（`fact#F1`、`scope#ML-1`、`§N.M`、`F-xxxxxxxxxxxx`）；散文说明放 note，
   **note 不参与依据集**。一段里抽不出 id 只丢弃那一段；一个 id 都抽不出时该 verdict 不作数，
   但不作废整份报告。
-- 无级别的「标签: 说明」列表项（`回读: …`、`结构判定: …`）是 brief 要求的角色探针/自评行，
-  进 notes，不产生 finding，也不作废报告。**需要修改的问题必须另写成带级别的 finding 行**。
-  带了级别却解析不了的行（缺字段、位置写错）→ `unparsed` → 整份作废。
+- 无级别的「标签: 说明」列表项（`回读: …`、`结构判定: …`、`CE-01: …`）是 brief 要求的
+  角色探针/自评行，进 notes，不产生 finding，也不作废报告。**需要修改的问题必须另写成带级别的
+  finding 行**。带了级别却解析不了的行（缺字段、位置写错）→ `unparsed` → 整份作废。
+- **MUST 合同在登记时机械核对**（`tools/wf/must.py`；me-agent 2026-12-04 代裁 C-2/C-3）：
+  `prompt/review-rules/must-items.tsv` 的每个 report 行都要在对应单元的对应角色报告里
+  有 ≥8 个非空白字符的探针（`反例:`/`变异:`/`删法:`/`对账:`；CE 八行另整体核对）。
+  缺探针或过短 → 整份报告作废，`preflight` 同路径提前报。
+  cmd 行必须有执行者（`code`/`scope` 等单元的门，或 CI/出版门的外部工具）；自测
+  `python3 -m tools.wf --self-test` 里的 `12.24` 守这一条，防「写了 MUST 却没有执行者」。
+- **CE 八行**（只对 `code` 单元的 `design-review`）：`- CE-01: PASS — evidence: …` 共 8 行，
+  写在 `## Findings` 下；缺一、重复、evidence 为空、写 FAIL 却没有同 id 的 [P0]/[P1] finding、
+  写 PASS 却有同 id 的阻断级 finding → 整份作废。evidence 必须是可重跑的命令、可核对的表，
+  或代码集内的 `[symbol](path)`（符号要真的在该文件里）。
 - 报告只能用 Write / Edit 工具写。登记时按会话库重放它对该文件的全部 Write / Edit，
   结果必须等于磁盘内容；用 shell/python 改过的报告退回整行出处核对（磁盘上每一行都得是
   该会话自己写过的**整行**，被 Edit 删掉的行不得复活）。
@@ -143,13 +153,36 @@ python3 -m tools.wf --self-test
 
 ## code 单元的回归门
 
-`code` 单元有三道门：`cargo-check`、`cargo-test`（宿主单测 + 集成测试）、`qemu-tests`。
-后两道跑哪些包、哪些脚本，不由工具从引用数去猜，而由设计文档旁边的两个裁决文件给出：
+`code` 单元有**四道门**：`cargo-check`、`cargo-test`（宿主单测 + 集成测试）、`qemu-tests`、
+`code-excellence`（CE-01/03/04 机械层）。回归范围与 CE 的被审清单是两件事：
+
+- **回归范围**（`cargo-test` / `qemu` 跑什么）由设计文档旁边的两份裁决文件决定；
+- **被审代码集**（CE 门扫什么、design-review 必读什么）由本篇设计声明的落点 `S1` 派生
+  （me-agent 2026-12-04 代裁 ruling-6 R1）。
 
 ```
 rewrite-notes/meta/design/<stage>/<NN>-test-scope.txt    每行一个 cargo 包名
 rewrite-notes/meta/design/<stage>/<NN>-qemu-scope.txt    每行一个 os/qemu-tests/ 下的脚本名
 ```
+
+### 被审代码集 S1（CE 门与 design-review 必读）
+
+`Engine._code_set` 现在是**两源**：`doc_code_ref.csv` 里本篇的 C 真值 ∪ 设计文档引用的
+`os/` 路径（含裸 `*.rs` 文件名按 `os/` 树 basename 解析，命中超过 8 处跳过）。
+
+**不再并入 test-scope 的包目录**：那是「回归要跑哪些包」，不是「本篇写了哪些代码」。
+D01 上旧的三源集合是 282 个 Rust 文件 / 17 万行，其中绝大多数是后续篇目的代码；
+CE 门与 design-review 的必读都会被淹没，每条报告都可能读不完而 void。
+
+- CE 门（`code-excellence`）的被审清单 = `S1 ∩ os/**/*.rs`，再排除 `build.rs`（宿主构建脚本）、
+  `/tests/`（集成测试合法用 std）与 `os/qemu-tests/`；清单每次 `gates` 从 HEAD + 干净工作区生成，
+  写到 `tmp/workflow-wf/codeset/<doc>-<unit>-<head12>.json`（绝对路径 + sha256），不进仓库。
+- `design-review` 的必读集 = S1 的全部文件，读回执要求 100% 覆盖；三个对抗角色按 brief
+  定点读（grep + 读所需范围），不逐文件覆盖——这是已知限制，不是设计优点。
+- 设计文档必须把落点写进设计声明；没声明的落点由 design-review 判 P0-design-missing，
+  不能靠把回归范围当审阅范围来补。
+- 门绑定含 `os@HEAD`、两份裁决文件与 `doc_code_ref.csv`；design 单元的脏树检查含 `os/`
+  （代码没提交就拒绝开轮/跑门，避免 PASS 绑到 HEAD 却没审到工作区）。
 
 - 两个文件首行必须是 `# ruled: <谁> <日期>`；没有这一行、文件不存在或没有条目，门按
   「范围未裁决」失败——不允许「没人判断过」等价于「不用跑」。
@@ -229,14 +262,21 @@ DISPATCH-ID: <nonce>
 
 ## 已知限制
 
-- `code` 单元以设计文档为位置、C 源为必读；Rust 代码由角色按 brief 读，读回执不逐文件覆盖
+- `code` 单元以设计文档为位置、C 源为必读；**design-review 的必读集是本篇代码集 S1 的全部文件**
+  （读回执 100% 覆盖），三个对抗角色按 brief 定点读（grep + 读所需范围），不逐文件覆盖
   Rust 源码。回归门（cargo-test / qemu）跑的是裁决文件列出的范围，不是全 workspace。
-- design 单元（`code`）的 verdict 依赖绑定本篇**代码集**（me-agent 2026-12-03 代裁 D2）：
-  `@codeset:<doc>` 是代码集的聚合哈希，`@scope:<test-scope 路径>`、`@meta:db/doc_code_ref.csv`
-  是两份范围文件的内容哈希。代码集 = `doc_code_ref.csv` 的 C 源 ∪ 设计文档引用的 `os/` 路径
-  （含裸 `*.rs` 文件名在 `os/` 树上的解析；同名超过 8 处的通用名跳过）∪ test-scope 各包的目录。
+- design 单元（`code`）的 verdict 依赖绑定本篇**代码集**（me-agent 2026-12-03 代裁 D2，
+  2026-12-04 ruling-6 R1 收窄）：`@codeset:<doc>` 是代码集的聚合哈希，`@scope:<test-scope 路径>`、
+  `@meta:db/doc_code_ref.csv` 是两份范围文件的内容哈希。代码集 = `doc_code_ref.csv` 的 C 源
+  ∪ 设计文档引用的 `os/` 路径（含裸 `*.rs` 文件名在 `os/` 树上的解析；同名超过 8 处的通用名跳过）。
+  **test-scope 的包目录不再并入**（那是回归范围，不是审阅范围）。
   集内任何文件变了，涉及位置的 verdict 就过期；没有带这三个键的旧 verdict 一律过期
-  （fail-closed，迁移不改写历史事件）。门仍绑定 `os@HEAD`。
+  （fail-closed，迁移不改写历史事件）。
+- **CE 机械门的已知边界**：CE-01/03/04 只做文本级判定（no_std 边界、硬件名、`Rc`/`RefCell`）；
+  `#[cfg(test)]` 与显式 `mod mock` 里的代码不算被审目标，`build.rs` 跳过。
+  它不判语义，CE-02/05..08 仍由 design-review 的八行判定承担。
+- 跨篇覆盖审计（哪个生产 `.rs` 没有被任何设计文档声明为落点）还没有单独命令；
+  ruling-6 R1.6 要求补一个只读检查，未实现。
 - 2026-12-03 实测：`cargo test -p minix-arch --lib` 与 `cargo test -p minix-vm --lib` 在 HEAD 上
   编译不过（CI 不跑这两个包的测试；`kernel-tests.yml` 已补 `arch-tests` 腿）。code 单元的
   `cargo-test` 门在它们修好之前不会过。

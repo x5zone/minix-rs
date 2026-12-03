@@ -1917,3 +1917,43 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
 - **夜间方案选型**：主管会话（CreateSession/WaitSessions）或动态工作流（CreateWorkflow，子代理可逐个
   指定模型）；两者都还没有在真实轮次上验证。
 - 增量确认轮、窄轮切片、design verdict 绑定 `os/` 树：未实现。
+
+## 25. 回归审查第三辑：判决 1–6 落地（2026-12-04）
+
+作者要求对 14 步编排工具 `tools/wf` 做回归审查 + 在不影响真实工作与收敛的前提下省 token。
+细节裁决交 me-agent，六卷判决在 `tmp/workflow-wf/me/ruling-1..6*.md`（provisional，待追认；
+汇总见 `rewrite-notes/meta/deputy-log.md` 的 `CASE WF-REG-6`）。落地提交：`55d2ea1cd`、`72d2cd8e6`。
+
+### 25.1 工具侧（已落地，自测 266 → 282）
+
+| 判决 | 落地 |
+|---|---|
+| 4 A-1…A-7、C-1..C-3、D-3、E-1/E-2 | 19 份 brief 去掉旧输出头与竖线行示例；`must-items.tsv` 从 26 行删到 21 行（step6 并入 step5，删 CR-02/TA-02/DS-02、MA-02/D-SIX）；report 正则允许列表项前缀；`Unit.note` 进派发提示 |
+| 4 C-2 / 6 R3.3 | 新 `tools/wf/must.py`：每条带 check 的 MUST 都要有执行者（门/外部工具/角色探针）；CE 八行在 `_evaluate` 与 `preflight` 同路径核对，evidence 必须可复核；自测 `12.23`/`12.24` |
+| 6 R1 | `_code_set` 收窄为 S1（设计声明落点），去掉 test-scope 包目录这一源；新增 `_ce_files`（排除 `build.rs`、`tests/`、`os/qemu-tests/`） |
+| 6 R2 | `code-excellence-check.py` 修三类误报：`cfg_attr` 嵌套括号的 no_std 解析、lifetime vs 字符字面量、按 `#[cfg]` 条目删 test/mock（不再在第一个 `#[cfg(test)]` 处截断）；`build.rs` 跳过；十条真实文件全部转绿，八类 fixture 进自测 |
+| 6 R3 | design-review 的必读集 = S1 全部文件（读回执 100%）；三个对抗角色不逐文件覆盖（README 已知限制写准） |
+| 6 R4 | `gates` 支持 `{codeset}`（manifest 落 `tmp/.../codeset/`，绝对路径 + sha256）；`_gate_binding` 加 `doc_code_ref.csv`；`view()` 对 design 单元的 dirty 检查含 `os/` |
+| 4 B-2.2 | `report.py` 的探针标签字符集允许 `-`，`- CE-01: …` 进 notes 而不是当 finding |
+
+### 25.2 仍红、且是真实的红（走 code 单元修，不在工具侧压绿）
+
+1. `cargo-test`：`minix-arch`、`minix-vm` 的宿主测试编不过（`c31b7fd6b` 删了只在测试/别的 cfg
+   下用到的导入；修法见 ruling-2 H）。
+2. `qemu-tests`：路标对账先红——`test-kernel-image-riscv64.sh` 的旧横幅、`test-riscv64-uboot-shim.sh`
+   的 `(d73)`（修法见 ruling-5 Q3；生产串是契约，改测试期望）。
+3. aarch64 boot-shim 编不过（R-A：`use uefi::Guid; use minix_boot::DTB;` 按 cfg 恢复）。
+4. `run_all.sh` 的 `QEMU_TESTS_ONLY` 过滤与 `test-d01-boot-matrix.sh` wrapper 还没写；
+   范围文件已按它写好，wrapper 不存在时 qemu 门会报「没有这个脚本」。
+
+### 25.3 D01 补做（ruling-4 B-3 / ruling-6 R4）
+
+`code` 单元收敛前不能把「CE 在 11 个文件上绿」写成「D01 代码审完」：
+设计文档必须补「落地代码」一节（生产链入口与 arch 的 `pt_alloc`），补全后 S1 预计 20–35 文件；
+没补全就派 design-review，它必须判 P0-design-missing，`verify` 不能被小集合的绿骗过。
+
+### 25.4 未做（明确挂账，不假装完成）
+
+- 跨篇覆盖审计（哪个生产 `.rs` 没被任何设计文档声明为落点）：ruling-6 R1.6 要求补只读检查，未实现。
+- 增量确认轮、窄轮切片：未实现（确认轮仍是全量重判）。
+- 出版门的 `--note` 读者记录与 P2/P3 backlog 的联动：按现行规则，未改。
