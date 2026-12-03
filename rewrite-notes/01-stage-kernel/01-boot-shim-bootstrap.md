@@ -1068,7 +1068,6 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | I1 值可跨镜像 | `envelope_contains_no_static_slice_pointers` | assert_ne! | 信封中不出现静态切片的地址 | [handoff_v1_write.rs](os/libs/minix-boot/src/handoff_v1_write.rs) | 只覆盖静态切片地址，不证明运行期构造的指针 |
 | I2 来源可追溯 | `test_validate_rejects_span_without_source_record` | source records do not cover | 去掉覆盖记录后校验拒绝 | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只覆盖缺失记录，不证明分类器真实运行 |
 | I2 来源可追溯 | `authority_binding_requires_a_record_from_the_declared_input` | authority_has_source_record | 错配 authority 返回 false | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只测 helper，不测端到端混合覆盖 |
-| I2 来源可追溯 | `source_records_cover_the_classified_map_per_descriptor` | per-descriptor records must explain both projections | 每条 descriptor 一条记录且覆盖审计通过 | [ebs_pair.rs](os/boot-shim/src/ebs_pair.rs) | 只有宿主单测，不证明真机 source 分区内容 |
 | I3 所有权明确 | `report_exposes_only_the_committed_prefixes` | report.memmap.len() | report 只暴露已提交前缀 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 不证明所有调用点只 fill 一次 |
 | I3 所有权明确 | `fill_modules_twice_is_refused` | should_panic | 第二次 fill_modules 被拒绝 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族第二次填充被拒绝 |
 | I3 所有权明确 | `fill_platform_twice_is_refused` | should_panic | 第二次 fill_platform 被拒绝 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族第二次填充被拒绝 |
@@ -1084,13 +1083,13 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ### 5.2 宿主测试与真机门的边界
 
-证据分三层，不是“宿主 / 真机”两层。宿主测试证明给定输入下的接受、拒绝与结构约束；编译期跨目标断言证明 wire 布局在每个目标一致；真机门证明 QEMU 固件下启动链走到判据终点。三层不能互相替代。
+证据分三层，不是“宿主 / 真机”两层。宿主测试证明给定输入下的接受、拒绝与结构约束；编译期跨目标断言证明 wire 布局在每个目标一致；真机门证明 QEMU 固件下启动链走到该门的通过判据。三层不能互相替代。
 
 - **宿主测试**能证明 I1 的 wire 内容无发送侧指针、I2 的来源覆盖与 authority 绑定、I3 的每族单次填充与已提交前缀、I4 的拒绝用例与源码顺序；不能证明真实分页切换、真实固件交接、三架构启动，也不能证明 UEFI 分类器的真实运行。
 - **编译期跨目标断言**能证明 wire 类型宽度、对齐与偏移在每个目标一致；不能证明运行时取值合法或字段语义正确。
-- **真机门**能证明 QEMU 固件下各链走到判据终点；不能证明真实硬件、覆盖范围外路径或 wire 内容本身。
+- **真机门**能证明 QEMU 固件下各链走到该门的通过判据；不能证明真实硬件、覆盖范围外路径或 wire 内容本身。
 
-宿主对不可执行路径只能做 source-order pin（[protection_store_refresh_load_entry_base_order](os/kernel/tests/init_protection_order_pin.rs) 固定保护结构的写入次序，[kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 固定 boot 存储次序），不能替代真机执行；真机门只证明链走到判据终点，不能反推宿主结构约束。
+宿主对不可执行路径只能做 source-order pin（[protection_store_refresh_load_entry_base_order](os/kernel/tests/init_protection_order_pin.rs) 固定保护结构的写入次序，[kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 固定 boot 存储次序），不能替代真机执行；真机门只证明链走到该门的通过判据，不能反推宿主结构约束。
 
 ### 5.3 机制 → 需要证明什么
 
@@ -1102,7 +1101,8 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 - **I1 wire 解码边界**：新断言对象是 [WireSourceRecord](os/libs/minix-boot/src/handoff_v1.rs) 对零长度或反向 range 的拒绝；失败条件是 `start >= end` 的记录仍被 `decode` 接受并进入 `source_records`。
 - **I3 UEFI 发送侧例外**：新断言对象是 `land_and_store` 返回后 `source_records` 的切片 backing 等于接收侧 `.bss` 存储；失败条件是切片仍指向 wire arena。
-- **I4 v1 接收面**：新断言对象是 `kmain` 在第一次消费前调用 `validate_requiring_sources` 与 `check_boot_postconditions` 的 source-order pin；失败条件是任一消费点出现在校验之前。
+- **I4 UEFI 发送侧**：新断言对象是 [prepare_kernel_image_v1](os/kernel/src/lib.rs) 在消费窗口前调用 `validate_requiring_sources` 的 source-order pin；失败条件是窗口在 validate 前被消费。
+- 这里的 wire arena 指 Ch3 定义的序列化缓冲区；`land_and_store` 从它解码，接收侧最终把切片深拷进 `.bss`。
 
 ### 5.4 真机门链
 
@@ -1118,9 +1118,9 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 - **未测**：可在宿主或测试内核补断言。例：x86 hello-boot 不检查 memmap 覆盖，由 test-memmap 门关闭后转“已关闭”。
 - **已证明不可测**：受架构或固件限制，宿主无法执行，关闭证据只能是真机门；真机门通过后转“已关闭”。例：切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的 source-order pin，不能单独关闭该缺口。
-- **已关闭**：新增证据通过并回填 §5.1 对应行的正向证据列。例：上述缺口在 test-memmap 门通过后转为已关闭。
+- **已关闭**：新增证据通过并回填 §5.1 对应行的行为列。例：x86 hello-boot 的 memmap 缺口在 test-memmap 门通过后转为已关闭。
 
-“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。范围声明不是“已关闭”，而是“未测/不可测”的具体行，必须落在三态里，不能一句“没有未关闭缺口”带过。
+“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。§5.1 的“不证明什么”列不是“已关闭”，而是“未测/不可测”的具体行，必须落在三态里，不能一句“没有未关闭缺口”带过。
 
 ### 5.6 反例与边界
 
