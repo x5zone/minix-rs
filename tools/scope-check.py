@@ -61,6 +61,11 @@ COVER_RE = re.compile(r"(?m)^\s*(?:覆盖|grounds)\s*[:：]\s*ML-(\d+)\b")
 def check(path: Path, root: Path, fact: Path | None = None) -> dict:
     text = path.read_text(encoding="utf-8")
     failures: list[str] = []
+    # scope 只划定 C 源的语义范围（作者 2026-12-04 裁决）：`os/` 路径的锚点属于 Rust 落点，
+    # 归 Ch3 的设计文档声明。写进 scope 会让 scope 审查去读 Rust 代码、并随代码漂移。
+    os_anchors = sorted(set(re.findall(r"os/[A-Za-z0-9_./-]+", text)))
+    if os_anchors:
+        failures.append("scope 含 Rust 落点（应移到 Ch3 设计文档）：" + ", ".join(os_anchors[:5]))
     for name, keys in FIELDS.items():
         content = field_content(text, keys)
         if content is None:
@@ -143,6 +148,13 @@ def self_test() -> int:
         ml_fact.write_text("覆盖: ML-1\n覆盖: ML-2\n", encoding="utf-8")
         if check(ml_scope, root, ml_fact)["failures"]:
             print("SELF-TEST FAIL: 全覆盖的 fact 被判红")
+            return 1
+        # scope 只划定 C 源的语义范围：`os/` 路径的锚点要拦（修前该规则不存在，本例必红）
+        rust = root / "rust-anchor.md"
+        rust.write_text(ml_scope.read_text(encoding="utf-8")
+                        + "- **可核对锚点**：`os/kernel/src/clock.rs:tick`\n", encoding="utf-8")
+        if not any("Rust 落点" in f for f in check(rust, root)["failures"]):
+            print("SELF-TEST FAIL: scope 里的 os/ 锚点未被拦截")
             return 1
     print("SELF-TEST OK scope-check")
     return 0
