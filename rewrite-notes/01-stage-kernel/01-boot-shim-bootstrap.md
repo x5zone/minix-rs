@@ -1111,8 +1111,8 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 缺口只登记三态，状态迁移必须有证据：
 
-- **未测**：可在宿主或测试内核补断言。例：x86 hello-boot 不检查 memmap 覆盖，由 test-memmap 门关闭。
-- **已证明不可测**：受架构或固件限制，宿主无法执行，只能由真机门替代。例：切页表入口不能在宿主执行，由 test-paging-enable 门关闭；宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的 source-order pin，不能单独关闭该缺口。
+- **未测**：可在宿主或测试内核补断言。例：x86 hello-boot 不检查 memmap 覆盖，由 test-memmap 门关闭后转“已关闭”。
+- **已证明不可测**：受架构或固件限制，宿主无法执行，关闭证据只能是真机门；真机门通过后转“已关闭”。例：切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的 source-order pin，不能单独关闭该缺口。
 - **已关闭**：新增证据通过并回填 §5.1。例：上述 x86 memmap 缺口在 test-memmap 门通过后转为已关闭。
 
 “未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。范围声明不是“已关闭”，而是“未测/不可测”的具体行，必须落在三态里，不能一句“没有未关闭缺口”带过。
