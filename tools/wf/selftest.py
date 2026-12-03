@@ -1450,7 +1450,7 @@ def main() -> int:
                 dp.write_text("# fixture design\n\n## Ch1. 核心抽象\n\n设计声明一：字段由 A 构建。\n"
                               "实现在 `os/lib.rs`。\n", encoding="utf-8")
                 (rt / "os").mkdir(exist_ok=True)
-                (rt / "os" / "lib.rs").write_text("pub fn a() {}\n", encoding="utf-8")
+                (rt / "os" / "lib.rs").write_text("#![no_std]\npub fn a() {}\n", encoding="utf-8")
                 (rt / "os" / "other.rs").write_text("pub fn other() {}\n", encoding="utf-8")
                 _commit(rt, "design")
             h = FakeHarness()
@@ -2138,6 +2138,100 @@ def main() -> int:
         c.ok("12.22 非 design 单元不要求代码集键",
              en._verdict_deps_current(DOC, "scope", {"scope:本篇主线": "x"},
                                       {"scope:本篇主线": "x"}))
+
+        # ---- 12.23 判决 6 / 判决 4 的合同：代码集是 S1（不含 test-scope 包目录） ----
+        rt, h, en = _fresh(design=True)
+        sd = rt / "rewrite-notes/meta/design"
+        (sd / "01-test-scope.txt").write_text(
+            "# ruled: me-agent 2026-12-04\nminix-boot\n", encoding="utf-8")
+        (sd / "01-qemu-scope.txt").write_text(
+            "# ruled: me-agent 2026-12-04\ntest-kernel-image-x86_64.sh\n", encoding="utf-8")
+        _commit(rt, "scope files")
+        pkg = rt / "os/libs/minix-boot/src/lib.rs"
+        pkg.parent.mkdir(parents=True, exist_ok=True)
+        pkg.write_text("pub fn b() {}\n", encoding="utf-8")
+        _commit(rt, "pkg file")
+        files, _ = en._code_set(DOC, en.unit_for(DOC, "code"))
+        c.ok("12.23 代码集不含 test-scope 包目录里的文件（S1 不是回归范围）",
+             "os/libs/minix-boot/src/lib.rs" not in files, str(files))
+        c.ok("12.23 代码集含设计文档引用的 os/ 文件", "os/lib.rs" in files, str(files))
+        c.ok("12.23 _ce_files 排除 build.rs 与 /tests/",
+             en._ce_files(DOC, en.unit_for(DOC, "code")) == ["os/lib.rs"],
+             str(en._ce_files(DOC, en.unit_for(DOC, "code"))))
+        # {codeset} 门：空清单 rc≠0，有文件 rc=0；清单落在 tmp，不进仓库
+        dp = rt / "rewrite-notes/meta/design/x.md"
+        us2 = en.units
+        us2["code"] = table.Unit(
+            key="code", step=5, kind="design", path="rewrite-notes/meta/design/x.md",
+            inputs=("fact",),
+            roles=(table.Role("r2", BRIEF.format("r2")),),
+            gates=(table.Gate("ce", (sys.executable, str(E.ROOT / "tools/code-excellence-check.py"),
+                                     "--freeze", "{codeset}", "--only", "CE-01,CE-03,CE-04"),
+                              "n/a", form_only=True),))
+        en._view_cache.clear()
+        en._git_cache.clear()
+        g = en.gates(DOC, "code")
+        c.ok("12.23 {codeset} 门在 S1 上跑通（fixture 干净 → rc=0）", g["ok"], str(g))
+        # 脏树：os/ 有未提交改动 → 门拒绝（PASS 不能绑到 HEAD 的 os@HEAD）
+        (rt / "os" / "lib.rs").write_text("pub fn a() { } // dirty\n", encoding="utf-8")
+        try:
+            en.gates(DOC, "code")
+            dirty_blocked = False
+        except E.EngineError:
+            dirty_blocked = True
+        c.ok("12.23 os/ 有未提交改动 → gates 拒绝（design 单元）", dirty_blocked)
+        _commit(rt, "clean")
+        # CE 八行：缺行/evidence 空 → 整份作废；FAIL 无同 id finding → 作废
+        from . import must as M
+        c.ok("12.23 must：缺 CE 行 → gap",
+             any("CE-01" in g for g in M.ce_gaps(["CE-02: PASS — evidence: x"], [])))
+        c.ok("12.23 must：`- CE-01: PASS`（无 evidence）→ gap",
+             any("CE-01" in g for g in M.ce_gaps(["- CE-01: PASS"], [])))
+        c.ok("12.23 must：evidence 引用代码集外的 path → gap",
+             any("代码集外" in g for g in M.ce_evidence_gaps(
+                 ["- CE-01: PASS — evidence: [a](os/nope.rs)"], ["os/lib.rs"], root=rt)))
+        c.ok("12.23 must：符号不在文件里 → gap",
+             any("符号不在" in g for g in M.ce_evidence_gaps(
+                 ["- CE-01: PASS — evidence: [nonexistent_symbol](os/lib.rs)"],
+                 ["os/lib.rs"], root=rt)))
+        c.ok("12.23 must：命令形态的 evidence 通过",
+             not M.ce_evidence_gaps(
+                 ["- CE-01: PASS — evidence: python3 tools/code-excellence-check.py --only CE-01 输出 rc=0"],
+                 ["os/lib.rs"], root=rt))
+        # MUST 探针：短于 8 个非空白字符 → 不成立
+        c.ok("12.23 must：探针 <8 字不算", not M.probe_ok("反例: 无", "反例"))
+        c.ok("12.23 must：探针 ≥8 字算", M.probe_ok("反例: 改了 CR3 的读取顺序后映射错位", "反例"))
+        # 单元约束进提示（E-1）：note 不再是死字段（直接调 _prompt，不依赖上游收敛）
+        u_note = table.Unit(
+            key="seam", step=14, kind="seam", path=f"rewrite-notes/{DOC.split('/')[0]}/x.md",
+            inputs=(), roles=(table.Role("r2", BRIEF.format("r2")),), gates=(),
+            note="只查衔接；每条 finding 必须给两个真实节坐标（C1.7）", chapters=("3.",))
+        vs = en.view(DOC, "scope")
+        ptxt = en._prompt(DOC, u_note, vs, u_note.roles[0], [], "r-x", "首次",
+                          str(rt / "tmp" / "out.md"), [], "", "nonce", [])
+        c.ok("12.23 unit.note 进入派发提示（E-1）", "本单元约束：只查衔接" in ptxt)
+
+        # ---- 12.24 must-items 的静态合同：每条带 check 的 MUST 都有执行者 ----
+        errs = M.check_must_items()
+        c.ok("12.24 仓库的 must-items.tsv 全部有执行者", not errs, "；".join(errs[:4]))
+        # 负例：临时 TSV 里加一条没有执行者的 cmd / 一条没进 ENFORCED_REPORT 的 report / 一条
+        # 有行无标记。用临时目录，避免动仓库文件。
+        tmpm = rt / "musttmp"
+        tmpm.mkdir()
+        (tmpm / "prompt" / "review-rules").mkdir(parents=True)
+        (tmpm / "tools").mkdir()
+        tsv = tmpm / "items.tsv"
+        tsv.write_text(
+            "item_id\tlevel\tscope\ttask\tfile\tmarker\tcheck_kind\tcheck\tevidence\n"
+            "ZZ-01\tMUST\tstep1\tx\tf.md\t<!-- must: ZZ-01 -->\tcmd\tpython3 tools/nope.py\tx\n"
+            "ZZ-02\tMUST\tstep2:chap\tx\tf.md\t<!-- must: ZZ-02 -->\treport\t(?m)^对账[:：]\\s*\\S\tx\n",
+            encoding="utf-8")
+        (tmpm / "prompt" / "review-rules" / "f.md").write_text(
+            "<!-- must: ZZ-01 -->\n<!-- must: ZZ-99 -->\n", encoding="utf-8")
+        e2 = M.check_must_items(tsv=tsv, units=_units(), root=tmpm)
+        c.ok("12.24 负例：cmd 类 MUST 没有执行者 → 报错", any("ZZ-01" in x for x in e2), str(e2))
+        c.ok("12.24 负例：报告标记有、TSV 行无 → 报错",
+             any("ZZ-99" in x for x in e2), str(e2))
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

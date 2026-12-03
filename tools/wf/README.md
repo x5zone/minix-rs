@@ -36,6 +36,12 @@ scope → fact → outline-ch12 → body-ch12 → code
 - 发现行：`- [P0|P1|P2|P3] <位置> — <主张> — <最小修法> — 依据: <id, id>`。
   `[HARD]`→P1、`[SHOULD]`→P2 兼容；修法可以留空（`decide` 的 `detail` 仍必填）。
   P0 只用于事实错误，评审者不得把别的问题自升为 P0。
+- 级别判据只写在派发提示里（me-agent 2026-12-03 代裁 A1；brief 不另设一套）：
+  P0 事实/契约错误（六类 P0-*；风格、结构、措辞、偏好不得判 P0）；P1 本步阻断（违反有 check 的
+  MUST、违反本步契约、命中角色 brief 的 HARD 判据）；P2 应修（有明确修法，当轮修完，优先级低于 P1）；
+  P3 记录级。brief 里的 HARD 按 P1、SHOULD 按 P2 计。
+- 19 份角色 brief（`table.py` 用到的）都声明「报告格式以派发提示末尾的模板为准」，不再带旧输出头；
+  `tools/chapter-brief-check.py` 守这一条（me-agent 2026-12-03 代裁 B1）。
 - 「依据:」之后**整段都是依据**：文档标题里含 ` — ` 不再把字段拆坏。
 - 依据只认 id（`fact#F1`、`scope#ML-1`、`§N.M`、`F-xxxxxxxxxxxx`）；散文说明放 note，
   **note 不参与依据集**。一段里抽不出 id 只丢弃那一段；一个 id 都抽不出时该 verdict 不作数，
@@ -80,7 +86,8 @@ python3 -m tools.wf --self-test
    - **重判**：有活可干（未决 finding / 缺覆盖 / 缺派发 / 门未过），且上一轮之后发生过点什么
      （新 finding、触及本单元或上游的提交、decide/作者事件、规则变了、有缺派发）。
      上一轮零新增且此后无变化 → 拒绝：不为空转开轮。
-   - **确认**：全部位置已有有效 verdict 且无未决 P0/P1/P2；用来凑够「连续两轮仅 P3/无发现」。
+   - **确认**：全部位置已有有效 verdict 且无未决 P0/P1/P2；用来凑够「连续两轮仅 P3/无发现」，
+     或在最后一个洁净轮不是全量轮时补一轮全量。
    - **作者指令**：上一轮之后必须有作者事件（author read/defer/resolve/reclassify）。
    所有起因都要求：工作区干净、上游全部 converged、上次标了 FIX 的都有对应提交。
 3. `dispatch`：**首条消息逐字用 `next` 给出的 `bootstrap`**（每个角色一段，几百字），
@@ -125,7 +132,9 @@ python3 -m tools.wf --self-test
 3. **P3 必须当轮修掉**，修完不需要再开确认轮。判据是 finding 的位置在最后一次 OPEN 之后
    变过（design 单元也认 `os/` 下的提交）；位置没变的 P3 仍是未决、继续阻断；
 4. **连续两轮「只出现 P3 或无发现」**（`clean_rounds >= 2`；轮次要有非 void 派发，
-   且该轮没有产生新的 P0/P1/P2）；
+   且该轮没有产生新的 P0/P1/P2），**且最后一个洁净轮是全量轮**——该轮每个角色都对本单元全部
+   必判位置给了非 void 的 OK/RESOLVED（me-agent 2026-12-03 代裁 F2；`state.last_clean_round_full`）；
+   只审了一部分位置的「窄轮」不能当最后一眼；
 5. 每个角色至少一次非 void 派发；6. 门在当前切片/内容上通过；7. 上游全部 converged；
 8. 工作区干净。
 
@@ -138,18 +147,36 @@ python3 -m tools.wf --self-test
 后两道跑哪些包、哪些脚本，不由工具从引用数去猜，而由设计文档旁边的两个裁决文件给出：
 
 ```
-rewrite-notes/meta/design/<NN>-test-scope.txt    每行一个 cargo 包名
-rewrite-notes/meta/design/<NN>-qemu-scope.txt    每行一个 os/qemu-tests/ 下的脚本名
+rewrite-notes/meta/design/<stage>/<NN>-test-scope.txt    每行一个 cargo 包名
+rewrite-notes/meta/design/<stage>/<NN>-qemu-scope.txt    每行一个 os/qemu-tests/ 下的脚本名
 ```
 
 - 两个文件首行必须是 `# ruled: <谁> <日期>`；没有这一行、文件不存在或没有条目，门按
   「范围未裁决」失败——不允许「没人判断过」等价于「不用跑」。
+- `meta/design/` 默认在 `.gitignore` 里（设计文档也是强制跟踪的）：新写的裁决文件要
+  `git add -f`，否则换一台机器门就按「范围未裁决」失败。
 - cargo 范围由主对话提出、设计评审确认（`regress_gate.py suggest` 给出从正文与设计引用
   推导的包名草稿）；QEMU 范围由 me-agent 判断（`prompt/me.md`）。
 - 每行 `#` 之后是注释；包名后可写 `— features=a,b`（`minix-kernel` 默认带 `mock`）。
-- QEMU 脚本退出码 0 才算过；2（SKIP，前置条件缺失）同样算不过。
+- QEMU 脚本退出码 0 才算过；2（SKIP，前置条件缺失）同样算不过，没有例外（me-agent 2026-12-04
+  代裁 Q2）：本机恒 SKIP 的脚本不要列进范围，该腿交给 CI 的专门 job，并在裁决文件的 `# 未列入` 里写明。
+- **路标对账先于点火**（me-agent 2026-12-04 代裁 Q3）：qemu 模式先把范围里每个脚本当作串口路标用的
+  字面量（`*MARK*="…"` 赋值、读取串口日志的 grep 的字面量参数）与 `os/boot-shim`、`os/kernel-image`、
+  `os/kernel` 源码里的字符串字面量逐条对；对不上就 rc=1，一台 QEMU 都不启动（实测 0.3 秒）。
+  不算路标的：症状词（panic 类）、排除型 grep（`-v`）、正则元字符（`-E` 按 ERE、否则按 BRE 判）、
+  十六进制地址、`### TEST_RESULT`；格式串以占位符结尾时脚本字面量可以在占位符处接着写。
+  确实无法按字面量核对的行，在脚本行尾写 `# marker-check: skip` 并写明原因。
+  自测：`python3 tools/wf/regress_gate.py --self-test`。
+- **范围要能归因**（同上 Q1）：`run_all.sh` 是整套真机入口，没有子集参数，失败里混着后续篇的用例；
+  不要把它整个列进某一篇的范围。D01 的做法：`test-d01-boot-matrix.sh` 用 `QEMU_TESTS_ONLY`
+  委托 `run_all.sh` 只跑 §5.4 门① 的 12 个测试内核（过滤名没跑到按 FAIL），外加五条引导链脚本；
+  其余用例由 CI 的 `qemu-tests.yml` 全量模式暴露，并在 `01-qemu-scope.txt` 的 `# 未列入` 里具名留痕。
 - 裁决文件进门的绑定：改了范围，门就过期。单门超时按失败登记（cargo-test 1 小时、qemu 2 小时）。
-- 实测（缓存已热）：D01 的 5 个包约 2 秒；一个 QEMU 脚本约 40 秒。
+- 实测（D01，HEAD `55d2ea1cd`，2026-12-04）：cargo-test 7 个包共约 20 秒；qemu 门冷跑 **25 分 40 秒**，
+  其中 `run_all.sh` 一个脚本就占 21 分钟（约 50 个测试内核，没有子集参数），其余 6 个脚本合计约 5 分钟。
+  同一次实跑 qemu 门 rc=1：2 过、4 败、1 个 SKIP（宿主 U-Boot 装载不了脚本镜像）——门第一次跑就
+  抓到了三处此前没有任何门覆盖的破坏（aarch64 UEFI 的 boot-shim 编不过；两次「清过程标签」的修复
+  改了串口路标、QEMU 脚本还在匹配旧串），见 `prompt/TODO-workflow-glm5.4-20261130.md` §25。
 - `cargo-check` 按 AGENTS.md 的权威配方在 `minix-ci:1.94` 镜像里跑；镜像自身不带 cargo
   registry，所以门把宿主的 `~/.cargo/registry` 只读挂载进去、设 `CARGO_NET_OFFLINE=true`。
   宿主没有该 registry 时这道门按失败（rc=125）登记。**不要**去掉离线标记：容器联网更新
@@ -203,10 +230,21 @@ DISPATCH-ID: <nonce>
 ## 已知限制
 
 - `code` 单元以设计文档为位置、C 源为必读；Rust 代码由角色按 brief 读，读回执不逐文件覆盖
-  Rust 源码；设计 claim 的依据集不含 Rust 代码 blob。回归门（cargo-test / qemu）跑的是
-  裁决文件列出的范围，不是全 workspace。
+  Rust 源码。回归门（cargo-test / qemu）跑的是裁决文件列出的范围，不是全 workspace。
+- design 单元（`code`）的 verdict 依赖绑定本篇**代码集**（me-agent 2026-12-03 代裁 D2）：
+  `@codeset:<doc>` 是代码集的聚合哈希，`@scope:<test-scope 路径>`、`@meta:db/doc_code_ref.csv`
+  是两份范围文件的内容哈希。代码集 = `doc_code_ref.csv` 的 C 源 ∪ 设计文档引用的 `os/` 路径
+  （含裸 `*.rs` 文件名在 `os/` 树上的解析；同名超过 8 处的通用名跳过）∪ test-scope 各包的目录。
+  集内任何文件变了，涉及位置的 verdict 就过期；没有带这三个键的旧 verdict 一律过期
+  （fail-closed，迁移不改写历史事件）。门仍绑定 `os@HEAD`。
 - 2026-12-03 实测：`cargo test -p minix-arch --lib` 与 `cargo test -p minix-vm --lib` 在 HEAD 上
-  编译不过（CI 不跑这两个包的测试）。code 单元的 `cargo-test` 门在它们修好之前不会过。
+  编译不过（CI 不跑这两个包的测试；`kernel-tests.yml` 已补 `arch-tests` 腿）。code 单元的
+  `cargo-test` 门在它们修好之前不会过。
+- **D01 的 code 单元目前是红的，而且是有理由的红**（2026-12-04 实跑，三条根因都定位到提交）：
+  `c31b7fd6b`（清 clippy 欠账）删掉了只在别的 cfg 下用到的导入——aarch64 UEFI 的 boot-shim 编不过、
+  minix-arch / minix-vm 的宿主测试编不过；`61515c049`、`69d924836`（清过程标签）改了三处串口路标，
+  QEMU 脚本还在匹配旧串。修复走 code 单元（每条红→绿、提交），再重判一轮；清单见
+  `prompt/TODO-workflow-glm5.4-20261130.md` §25。
 - 正文与大纲的 `§N.M` id 相同；finding id 已把 unit 计入哈希，但正文 verdict 引用
   「大纲节点」时仍用同一个 id（basis 优先取正文自己的节）。
 - 确认轮是全量重判（每个角色判全部必判位置）；窄轮切片、增量确认轮尚未实现。

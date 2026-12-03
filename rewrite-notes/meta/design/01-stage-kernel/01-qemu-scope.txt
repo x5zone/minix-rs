@@ -1,8 +1,9 @@
-# ruled: me-agent 2026-12-03
-run_all.sh — §5.4 门① 测试内核矩阵（hello-boot x86/aarch64/riscv、test-memmap、test-paging-enable、test-kernel-map），也是门②③ 的归因基线；脚本内部 SKIP 不计失败，链门单列保证 SKIP 按不过处理
-test-shim-bootmarks-x86.sh — §5.4 门②：x86_64 UEFI 生产链 shim→独立镜像五路标（kernel loaded、12 modules、entering v1、resuming、entering scheduler）；主对话实测 42s 通过
-test-shim-bootmarks-aarch64.sh — §5.4 门②：aarch64 UEFI shim 加载段两路标（kernel loaded、12 modules）；§5.4 明说它不判内核存活
-test-riscv64-uboot.sh — §5.4 门③：riscv64 U-Boot 直载 hello 链（fatload→bootelf→TEST_RESULT PASS），固件交接透明性
-test-riscv64-uboot-shim.sh — §5.4 门③：riscv64 U-Boot→shim→kernel 六路标全链（表、装载、交接、调度器）
-test-kernel-image-riscv64.sh — riscv64 直核生产镜像装载：固件 next-address=KERNEL_PHYS_BASE、镜像横幅执行、地址先于横幅的顺序三断言
+# ruled: me-agent 2026-12-04
+test-shim-bootmarks-aarch64.sh — §5.4 门②：aarch64 UEFI shim 加载段两路标（kernel loaded、12 modules），放在首位让跨目标编译断裂（如 boot-shim 的 aarch64 UEFI 面）在 20 秒内红；§5.4 明说它不判内核存活
+test-shim-bootmarks-x86.sh — §5.4 门②：x86_64 UEFI 生产链 shim→独立镜像五路标（kernel loaded、12 modules、entering v1、resuming、entering scheduler）
+test-kernel-image-riscv64.sh — riscv64 直核生产镜像装载：固件 next-address=KERNEL_PHYS_BASE、镜像横幅执行、地址先于横幅三断言；横幅旧串漂移在此暴露
 test-kernel-image-riscv64-bootface.sh — riscv64 直核 bootface 两条输入通道：DTB /chosen 表址解析、表消费 fail-fast、表行序三断言
+test-riscv64-uboot-shim.sh — §5.4 门③：riscv64 U-Boot→shim→kernel 六路标全链（uboot leg enter、table built、kernel + 12 modules、entering image、接收端启动、entering scheduler）
+test-d01-boot-matrix.sh — §5.4 门① 的 D01 子集：hello-boot、test-memmap、test-paging-enable、test-kernel-map × x86/aarch64/riscv 共 12 个测试内核；委托 run_all.sh 的 QEMU_TESTS_ONLY 过滤，过滤名未跑到按 FAIL；也是门②③ 的归因基线
+# 未列入：run_all.sh 的其余用例（test-rt-birth、test-sysboot、test-e5-ds、test-shutdown-riscv64、SMP/定时器等）属进程、信号、DS 与后续目标，不在 D01 的 §5.4 判据内；2026-12-04 全量实跑 7 failed / 10 build failures，其中 D01 子集只有 test-kernel-map-aarch64（boot-shim 的 aarch64 面修好后重建重跑，仍红即按 D01 P0 处理），其余失败由 CI 的 qemu-tests.yml 全量模式持续暴露
+# 未列入：test-riscv64-uboot.sh（宿主 U-Boot 2025.10 装载不了脚本镜像时脚本契约记 SKIP；本机恒 SKIP，不能作为 D01 判据；CI 的 riscv64-uboot job 专门跑该腿并允许 rc=2；D01 的 U-Boot 链由 test-riscv64-uboot-shim.sh 严格判 6/6）

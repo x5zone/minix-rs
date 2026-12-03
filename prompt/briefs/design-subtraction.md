@@ -2,7 +2,6 @@
 给出「删掉什么之后语义覆盖不减」的具体替代方案，而不是夸抽象合理。只读冻结
 代码清单、设计契约、decision 表与 SUBTRACTION-TABLE；不读整篇文档。
 <!-- must: DS-01 -->
-<!-- must: DS-02 -->
 报告格式以派发提示末尾的模板为准：`DISPATCH-ID`（照抄派发提示给出的 nonce）+ `## Findings` + `## Verdicts`。
 不要写 DOC / CHAPTER / INPUT-SHA256 / CODE-SHA256 / CODE-ACTION / REVIEWER-MODEL / ISOLATION /
 HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PROMPT-SHA
@@ -23,16 +22,14 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
   表达却引入新词的，给替代写法。
 - 减法棘轮对账：`## SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数量；
   占位行与漏记判 FAIL。
-发现行格式（每条一处坐标，全篇 ≥3 条；坐标可用契约/事实台账条目号
-（如 §3.2、Ch2.I4、01.Ch3.P-8），配锚点）：
-```
-§N.M | <现有形态> | <具体替代（删 X 后的写法，语义覆盖不减）> | [symbol](path)
-```
-- FAIL 判据：只有给出**具体替代方案**才计 HARD-REJECTIONS 并置
-  `VERDICT: UNSOUND`（此时 HARD 必须 ≥1）；替代方案必须说明删除后语义
-  覆盖为何不减。
-- 「感觉可以更优雅」给不出替代方案的，一律记 SHOULD，不进门。
+发现数不设下限：零发现时在 `## Findings` 下写「（无）」；角色探针（删法）仍必须写，并写清你核对过的范围。
+发现行格式（每条一处坐标；坐标用派发提示列出的位置 id，或契约/事实台账条目号，配锚点）：
+- [P?] <位置> — <现有形态 → 具体替代（删 X 后的写法，语义覆盖为何不减）> — <最小修法> — 依据: <上游条目>
+- 不要用竖线分隔字段（`§N.M | …`）：竖线不是 tools/wf 的字段分隔符，这样的行会被判「发现行缺级别」并作废整份报告。
+- 判据：只有给出**具体替代方案**（删 X 后的写法，语义覆盖为何不减）才写成阻断级 finding（与 C 行为或已冻结契约矛盾判 [P0]，其余判 [P1]）；
+  给不出替代方案的疑虑一律写 [P3]（记录级，当轮顺手清），不写成 [P0]/[P1]/[P2]。
+- 「感觉可以更优雅」给不出替代方案的，写 [P3]。
 - 不判 unsafe 前提（code-correctness 轴）、不判测试有效性（test-audit 轴）。
-角色探针（内容要求，不是报告有效性的条件）：在 `## Findings` 下写一行
+角色探针（MUST：缺失或不足 8 个非空白字符，整份报告作废）：在 `## Findings` 下写一行
 `删法: <坐标（ChN.M / §N.M / path:symbol）+ 一句实质内容>`；它按 note 收下，
 不产生 finding，也不参与位置覆盖。需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行。

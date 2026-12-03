@@ -194,10 +194,15 @@ def units_for(doc: str) -> dict[str, Unit]:
                       _gate("cargo-test", ("python3", "tools/wf/regress_gate.py", "cargo-test",
                                            "--design", "{artifact}"), form_only=True, timeout=3600),
                       _gate("qemu-tests", ("python3", "tools/wf/regress_gate.py", "qemu",
-                                           "--design", "{artifact}"), form_only=True, timeout=7200)),
-                     note="设计-代码一致性；必读集含 doc_code_ref 的 C 源。代码冻结后本单元重开要先解冻。"
+                                           "--design", "{artifact}"), form_only=True, timeout=7200),
+                      # 设计审查的机械层（CE-01/03/04；me-agent 2026-12-04 代裁 B-1）：清单不是人工的
+                      # code-freeze.json，而是引擎按本篇代码集派生的 {codeset}（Engine.gates 写出）。
+                      _gate("code-excellence",
+                            ("python3", "tools/code-excellence-check.py", "--freeze", "{codeset}",
+                             "--only", "CE-01,CE-03,CE-04"), form_only=True)),
+                     note="设计-代码一致性；必读集含 doc_code_ref 的 C 源与 CE 判据原文。代码冻结后本单元重开要先解冻。"
                           "回归门范围见同目录 test-scope/qemu-scope 裁决文件。",
-                     extra_reads=code_reads),
+                     extra_reads=code_reads + ("prompt/review-rules/code-excellence.md",)),
         "outline-ch34": Unit("outline-ch34", 7, f"rewrite-notes/meta/outline/{doc}-ch34.md",
                              "outline", ("code", "fact"),
                              tuple(_role(r) for r in ROLE_OUTLINE) + (_role("design-critic"),),

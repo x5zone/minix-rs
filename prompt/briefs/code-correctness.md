@@ -2,7 +2,6 @@
 的证据，而不是确认它能跑。只读冻结代码清单、相关 C 对位（minix3/）、设计契约与
 decision 表；不读整篇文档、其他章、历史评审。
 <!-- must: CR-01 -->
-<!-- must: CR-02 -->
 报告格式以派发提示末尾的模板为准：`DISPATCH-ID`（照抄派发提示给出的 nonce）+ `## Findings` + `## Verdicts`。
 不要写 DOC / CHAPTER / INPUT-SHA256 / CODE-SHA256 / CODE-ACTION / REVIEWER-MODEL / ISOLATION /
 HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PROMPT-SHA
@@ -27,15 +26,15 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
 - 注释纪律（code-review.md 承接，作者亲定）：注释非英文、含 `D-123`/
   `P0-XX-1` 类台账编号、含修复史过程痕迹 → 判 FAIL（自包含自解释；
   读者没有账本，编号零信息）。
-发现行格式（每条一处坐标，全篇 ≥3 条；零发现也要逐文件给核对叙述）：
-```
-§N.M | <触发条件> | <后果（UB/死锁/错误码偏离 C）> | [symbol](path)
-```
-- FAIL 判据：只有给出**具体反例**（符号锚点 + 触发条件 + 后果）才计
-  HARD-REJECTIONS 并置 `VERDICT: UNSOUND`（此时 HARD 必须 ≥1）。
-- 没有具体反例的疑虑一律记 SHOULD，不进门。
+发现数不设下限：零发现时在 `## Findings` 下写「（无）」；角色探针（反例）仍必须写，并写清你核对过的范围。
+发现行格式（每条一处坐标；坐标用派发提示列出的位置 id，或契约/事实台账条目号
+（如 §3.2、Ch2.I4、01.Ch3.P-8），配锚点）：
+- [P?] <位置> — <触发条件 → 后果（UB/死锁/错误码偏离 C）> — <最小修法> — 依据: <上游条目>
+- 不要用竖线分隔字段（`§N.M | …`）：竖线不是 tools/wf 的字段分隔符，这样的行会被判「发现行缺级别」并作废整份报告。
+- 判据：只有给出**具体反例**（符号锚点 + 触发条件 + 后果）才写成阻断级 finding（与 C 行为或已冻结契约矛盾判 [P0]，其余判 [P1]）；
+  给不出具体反例的疑虑一律写 [P3]（记录级，当轮顺手清），不写成 [P0]/[P1]/[P2]。
 - 不判设计抽象是否多余（那是 design-subtraction 的轴）、不判测试充分性
   （那是 test-audit 的轴）；但可以引用其发现佐证反例。
-角色探针（内容要求，不是报告有效性的条件）：在 `## Findings` 下写一行
+角色探针（MUST：缺失或不足 8 个非空白字符，整份报告作废）：在 `## Findings` 下写一行
 `反例: <坐标（ChN.M / §N.M / path:symbol）+ 一句实质内容>`；它按 note 收下，
 不产生 finding，也不参与位置覆盖。需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行。

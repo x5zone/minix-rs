@@ -1,5 +1,4 @@
 # doc-review — 文档审查 L1 任务包
-<!-- must: D-SIX -->
 <!-- must: D-CH6 -->
 <!-- must: D-CH5 -->
 <!-- must: D-ANCHOR0 -->

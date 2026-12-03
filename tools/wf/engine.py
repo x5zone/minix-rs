@@ -206,10 +206,15 @@ class Engine:
     AMBIGUOUS_RS = 8       # 裸文件名在 os/ 下命中这么多处（lib.rs、main.rs 之类）就不再有定位意义
 
     def _code_set(self, doc: str, unit) -> tuple[list[str], str]:
-        """本篇代码集的文件清单与 test-scope 裁决文件路径。
+        """本篇代码集（判决 6 的 S1：本篇设计声明的落点）与 test-scope 裁决文件路径。
 
-        三源：doc_code_ref.csv 里本篇的 C 源 ∪ 设计文档引用的 os/ 路径（含裸 *.rs 文件名按 os/ 树
-        解析，多处命中取并集；命中过多的通用名没有定位意义，跳过）∪ test-scope 各包的目录。
+        两源：doc_code_ref.csv 里本篇的 C 真值 ∪ 设计文档引用的 os/ 路径（含裸 *.rs 文件名按
+        os/ 树 basename 解析，多处命中取并集；命中过多的通用名没有定位意义，跳过）。
+
+        **不并入 test-scope 的包目录**：test-scope 说的是「回归要跑哪些包」，不是「本篇写了
+        哪些代码」。D01 上第三源把代码集撑到 282 个 Rust 文件 / 17 万行，CE 门与 design-review
+        的必读都被后续篇目的代码淹没（me-agent ruling-6 R1）。回归范围仍由 @scope 哈希与
+        cargo-test/qemu 门盯住。
         """
         from . import regress_gate
         scope_rel = regress_gate.scope_files(unit.path)[0]
@@ -234,15 +239,23 @@ class Engine:
             hits = by_base.get(m.group(1), [])
             if 0 < len(hits) <= self.AMBIGUOUS_RS:
                 files.update(hits)
-        pkgs = self._package_dirs()
-        items, _err = regress_gate.read_scope(self.root / scope_rel)
-        for name, _note in items:
-            d = pkgs.get(name)
-            if d:
-                files.update(self._ls_files(d))
         res = (sorted(files), scope_rel)
         self._git_cache[ck] = res
         return res
+
+    def _ce_files(self, doc: str, unit) -> list[str]:
+        """CE 机械门（CE-01/03/04）的被审清单：S1 ∩ os/**/*.rs，去掉宿主构建脚本、集成测试
+        与 QEMU 脚本目录（ruling-6 R1.3）。
+
+        build.rs 跑在宿主 std 上；`/tests/` 是集成测试，合法使用 std；`os/qemu-tests/` 不是
+        库代码。读集不过滤这些，design-review 仍能看到被设计文档引用的测试文件。
+        """
+        files, _ = self._code_set(doc, unit)
+        return [q for q in files
+                if q.startswith("os/") and q.endswith(".rs")
+                and not q.endswith("/build.rs")
+                and "/tests/" not in q
+                and not q.startswith("os/qemu-tests/")]
 
     def _code_set_blobs(self, doc: str, unit) -> dict[str, str]:
         """代码集聚合哈希与两份范围文件的内容哈希，键以 @ 开头（@ 不会与单元键、条目 id 撞前缀）。
@@ -312,7 +325,10 @@ class Engine:
                  positions=split_positions(text, unit),
                  entries=own_entries(text, unit),
                  head=gitio.head(self.root),
-                 dirty=gitio.is_clean([unit.path], self.root))
+                 # design 单元的被审对象包括 os/ 的代码：代码没提交就拒绝开轮/跑门，
+                 # 否则门跑在工作区、PASS 却绑到 HEAD 的 os@HEAD（ruling-6 R4.3）。
+                 dirty=gitio.is_clean([unit.path] + (["os"] if unit.kind == "design" else []),
+                                      self.root))
         unit_blob = hashlib.sha256(text.encode("utf-8")).hexdigest()
         for p in v.positions:
             v.blobs[f"{key}:{p.id}"] = p.blob(lines)
@@ -688,6 +704,10 @@ class Engine:
         ]
         for p in req:
             lines.append(f"- {p.id}  {p.label[:50]}")
+        if unit.note:
+            # 单元的约束（位置粒度、门范围、seam 的「只查衔接」）必须对评审者可见：
+            # 旧实现里 note 是死字段，评审者只能靠事后拒收猜规则（ruling-4 E-1）。
+            lines += ["", f"本单元约束：{unit.note}"]
         if cause == "清扫" and not req:
             lines += ["", "本轮是清扫：没有必判位置。按 Findings 模板写你新发现的 P2/P3，"
                       "位置用真实节 id；没有发现就在 Findings 下写「（无）」。"]
@@ -908,12 +928,26 @@ class Engine:
             # P11 的反面：解析不了的行不能静默留在 unparsed 里继续算通过；
             # 整份作废，报告原文与 unparsed 都入账，复审者按模板重写。
             reasons.append(f"报告有 {len(perrs)} 行无法解析：{perrs[0][:80]}")
+        reasons += self._must_gaps(ev, role, rep.notes, prepared["findings"])
         return {"void": bool(reasons), "reasons": reasons, "unparsed": perrs,
                 "invalid_lines": prepared["line_invalid"], "notes": rep.notes,
                 "findings": prepared["findings"], "verdicts": prepared["verdicts"],
                 "reads": reads, "gaps": gaps, "forbidden": forbidden,
                 "tier": tier, "session": sess, "report_sha": hashlib.sha256(report_bytes).hexdigest(),
                 "report": str(rp.relative_to(self.root)), "_prepared": prepared}
+
+    def _must_gaps(self, ev: dict, role: str, notes: list[str],
+                   findings: list[dict]) -> list[str]:
+        """MUST 报告合同（must-items.tsv 的 report 行）与 CE 八行的核对。
+
+        `result` 与 `preflight` 都走这条路径：评审者结束前跑 preflight 就能看到
+        「缺哪条 MUST 探针 / CE 行」，而不是登记时被整份作废（ruling-4 C-2/C-3）。
+        """
+        from . import must
+        unit = self.unit_for(ev["doc"], ev["unit"])
+        codeset = self._code_set(ev["doc"], unit)[0] if unit.kind == "design" else None
+        return must.contract_gaps(ev["unit"], role, notes, findings,
+                                  units=self.units, codeset=codeset, root=self.root)
 
     def result(self, round_id: str, role: str, report_path: str, session_id: str = "") -> dict:
         ev = self.round_event(round_id)
@@ -1869,6 +1903,8 @@ class Engine:
         prepared = self._prepare_report(ev, plan, role, rep)
         if prepared["invalid"]:
             out["problems"].append("有 finding 被丢弃（整份作废）：" + "；".join(prepared["invalid"][:5]))
+        for g in self._must_gaps(ev, role, rep.notes, prepared["findings"]):
+            out["problems"].append(g + "（整份作废）")
         if prepared["line_invalid"]:
             out["problems"].append("以下 verdict 行无效（不计覆盖；改好再结束）：")
             out["problems"] += ["  · " + x for x in prepared["line_invalid"]]
@@ -2504,6 +2540,14 @@ class Engine:
                 out.append((iu.path, f"上游产物（{ik}）"))
         for x in unit.extra_reads:
             out.append((x, "必读代码/材料"))
+        # design 单元：design-review 必读本篇代码集（S1）的全部文件，读回执要求 100% 覆盖。
+        # 它判的 CE-01..08 是「设计与代码是否对得上」，不读代码就只能是盖章（ruling-6 R3）。
+        # 三个对抗角色不加：它们按 brief 用 grep 定位 + 读所需范围（README 的已知限制）。
+        if unit.kind == "design" and role.name == "design-review":
+            have = {p for p, _ in out}
+            for q in self._code_set(doc, unit)[0]:
+                if q not in have and (self.root / q).is_file():
+                    out.append((q, "必读代码（本篇代码集）"))
         return out
 
     def _gate_binding(self, unit: table.Unit, v: View) -> tuple[dict, str]:
@@ -2518,6 +2562,10 @@ class Engine:
             binding[unit.path] = gitio.blob_id(v.head, unit.path, self.root) or ""
         if unit.kind == "design":
             binding["os@HEAD"] = gitio.tree_id("os", self.root)
+            # 本篇代码集的三个输入都是门的被审对象：只改 CSV 不改设计文档时，旧门 PASS 也必须过期
+            # （ruling-6 R4.2；_code_set_blobs 已把 @meta:doc_code_ref.csv 放进 verdict deps）。
+            binding[CODE_REF_CSV] = (gitio.blob_id(v.head, CODE_REF_CSV, self.root) or "") \
+                if (self.root / CODE_REF_CSV).is_file() else ""
             # 回归门跑什么由裁决文件决定：文件变了（增删包/脚本）门就过期
             from . import regress_gate
             for sf in regress_gate.scope_files(unit.path):
@@ -2551,6 +2599,24 @@ class Engine:
             raise EngineError("工作区与 HEAD 不一致：先提交再跑门")
         binding, artifact = self._gate_binding(unit, v)
         results = {}
+        # {codeset}：设计单元的机械门被审的是本篇代码集（S1 过滤版，ruling-6 R1.3/R4.1）。
+        # 清单每次从当前 HEAD 工作区生成，落在 tmp/ 下，不进仓库、不跨轮复用；
+        # 工具有 --freeze 的 sha 核对，所以清单与文件内容一一对应。
+        codeset_path = ""
+        if any("{codeset}" in a for g in unit.gates for a in g.argv):
+            if unit.kind != "design":
+                raise EngineError("{codeset} 只用于 design 单元（代码集来自本篇设计声明的落点）")
+            files = self._ce_files(doc, unit)
+            # 绝对路径：工具按自己的 ROOT 解析相对路径，夹具/别处调用会指错仓库
+            manifest = {"files": [{"path": str(self.root / q),
+                                   "sha256": hashlib.sha256(
+                                       (self.root / q).read_bytes()).hexdigest()}
+                                  for q in files]}
+            cdir = self.run_dir.parent / "codeset"
+            cdir.mkdir(parents=True, exist_ok=True)
+            cf = cdir / f"{doc.replace('/', '__')}-{unit.key}-{v.head[:12]}.json"
+            cf.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+            codeset_path = str(cf)
         for g in unit.gates:
             if g.internal:
                 rc = INTERNAL_GATES[g.internal](v)
@@ -2564,6 +2630,7 @@ class Engine:
                     Path(use).write_text(text, encoding="utf-8")
                 argv = [a.replace("{artifact}", use).replace("{root}", str(self.root))
                         .replace("{cargo_registry}", str(Path.home() / ".cargo" / "registry"))
+                        .replace("{codeset}", codeset_path)
                         for a in g.argv]
                 if g.docker:
                     # 容器离线、宿主 registry 只读挂载；宿主没有 registry 就没法离线跑，按失败

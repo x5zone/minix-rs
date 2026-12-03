@@ -12,7 +12,7 @@
 
 | id | 判据 | 机械 / AI | 证据形态 |
 |---|---|---|---|
-| CE-01 <!-- must: CE-01 --> | **no_std 边界**：非 test 代码不出现 `std::`/`println!`/未走 alloc 的 `String`/`Vec`；crate 根有 `#![no_std]`；`#[cfg(test)]`/mock 例外显式。 | 机械 + AI | `code-excellence-check.py --only CE-01` + `#![no_std]` grep + 例外清单 |
+| CE-01 <!-- must: CE-01 --> | **no_std 边界**：非 test 代码不出现 `std::`/`println!`/未走 alloc 的 `String`/`Vec`；crate 根有 `#![no_std]`（含 `#![cfg_attr(not(test), no_std)]` 这类合法写法）；`#[cfg(test)]`/mock 例外显式。`build.rs` 是宿主构建脚本（跑在 std 上，`println!` 是它与 cargo 的通信方式），不在 CE-01 的目标代码范围。 | 机械 + AI | `code-excellence-check.py --only CE-01` + `#![no_std]` grep + 例外清单 |
 | CE-02 <!-- must: CE-02 --> | **错误映射 Minix errno**：对外错误/错误码只用 `minix3/include/errno.h` 的集合；不自造错误码；新增映射有 C 源锚点。 | 机械 + AI | 表 `Error \| errno \| C anchor` + rg |
 | CE-03 <!-- must: CE-03 --> | **通用层无硬件机制**：非 `os/arch/**`、非启动契约的接口不出现 `CR3/CR4/TSS/PTE/MSR/GIC/CSR/EFER/IDT/IOAPIC` 等硬件名或编码；arch trait 自身与启动契约豁免。 | 机械 + AI 边界 | rg 命中 + 允许目录 diff + 边界说明 |
 | CE-04 <!-- must: CE-04 --> | **执行模型**：内核无 `Rc`/`RefCell` 跨 CPU；BKL 临界区无 `sleep/schedule/IPC`；用户态单线程假设不推广为全系统规则；共享数据用 `Arc/Mutex/Atomic`。 | 机械（Rc/RefCell）+ AI（BKL） | `rg 'Rc<|RefCell<' os/kernel` + BKL 区间表 |
@@ -23,10 +23,14 @@
 
 ## 报告
 
-`design-review` 报告必须写 `MUST-ITEMS: <判定数>/8`、`DESIGN-VERDICT: SOUND|UNSOUND`，
-并在正文逐条写 `CE-01: PASS|FAIL | evidence: ...` 共 8 行；8 条全 PASS 且
-`HARD-REJECTIONS: 0` 才允许 step 6 冻结。CE-05/06/08 的语义判断由 `design-review` 做；
-机械层由 `tools/code-excellence-check.py --strict` 做。
+`design-review` 报告在 `## Findings` 下写 8 行 CE 判定（形态见 `prompt/briefs/design-review.md`）：
+`- CE-01: PASS — evidence: <可复核的命令输出或 [symbol](path)>`；八行缺一、evidence 为空、
+或写 FAIL 却没有对应的 [P0]/[P1] finding：整份报告作废（`tools/wf/must.py` 的 `ce_gaps`）。
+CE-05/06/08 的语义判断由 `design-review` 做；机械层（CE-01/03/04）由
+`tools/code-excellence-check.py --freeze <代码集清单> --only CE-01,CE-03,CE-04` 做
+（清单由 `tools/wf` 的 `code` 单元从本篇设计声明的代码集派生）。旧输出头
+`MUST-ITEMS` / `DESIGN-VERDICT` / `HARD-REJECTIONS` 在 tools/wf 下没有对应字段，不要写。
+`--strict` 参数只为兼容旧调用保留，当前无效果。
 
 ## 来源
 

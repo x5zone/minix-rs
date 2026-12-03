@@ -2,7 +2,6 @@
 「测试真的在测其所称」。只读冻结代码清单及其测试、设计契约的测试主张；可实际
 运行 cargo（在 os/ 下）。
 <!-- must: TA-01 -->
-<!-- must: TA-02 -->
 报告格式以派发提示末尾的模板为准：`DISPATCH-ID`（照抄派发提示给出的 nonce）+ `## Findings` + `## Verdicts`。
 不要写 DOC / CHAPTER / INPUT-SHA256 / CODE-SHA256 / CODE-ACTION / REVIEWER-MODEL / ISOLATION /
 HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PROMPT-SHA
@@ -24,16 +23,18 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
 ```
 变异演练: [symbol](path) 改坏 <具体改动一行概述> → cargo test … → exit 1（红）
 ```
-改了不红（变异存活）→ 该测试的声称无效，计 HARD-REJECTIONS。
-发现行格式（每条一处坐标，全篇 ≥3 条；坐标可用契约/事实台账条目号
-（如 §3.2、Ch2.I4、01.Ch3.P-8），配锚点）：
-```
-§N.M | <维度> | <证据（断言原文/命令输出/双向对账结果）> | [symbol](path)
-```
-- FAIL 判据：只有给出**具体反例**（断言原文 / 复现命令 / 对账结果）才计
-  HARD-REJECTIONS 并置 `VERDICT: UNSOUND`（此时 HARD 必须 ≥1）。
-- 「覆盖还可以更全」但给不出具体缺口反例的，记 SHOULD，不进门。
+改了不红（变异存活）→ 该测试的声称无效：写成阻断级 finding（测试名/断言与实现矛盾判 [P0]，
+其余判 [P1]），该位置在 `## Verdicts` 给 OPEN。
+发现数不设下限：零发现时在 `## Findings` 下写「（无）」；角色探针（变异）仍必须写，并写清你核对过的范围。
+发现行格式（每条一处坐标；坐标用派发提示列出的位置 id，或契约/事实台账条目号，配锚点）：
+- [P?] <位置> — <维度（完备性 / 测试自身正确性 / 冗余 / 无效空转 / 虚构 / 失败路径）：证据（断言原文 / 命令输出 / 双向对账结果，带 [symbol](path)）> — <最小修法> — 依据: <上游条目>
+- 不要用竖线分隔字段（`§N.M | …`）：竖线不是 tools/wf 的字段分隔符，这样的行会被判「发现行缺级别」并作废整份报告。
+- 判据：只有给出**具体反例**（符号锚点 + 触发条件 + 后果）才写成阻断级 finding（与 C 行为或已冻结契约矛盾判 [P0]，其余判 [P1]）；
+  给不出具体反例的疑虑一律写 [P3]（记录级，当轮顺手清），不写成 [P0]/[P1]/[P2]。
+- 「覆盖还可以更全」但给不出具体缺口反例的，写 [P3]。
+- 真机脚本契约：qemu-tests 脚本 grep 的生产串口字面量，必须在 os/ 源码里以字符串字面量存在；
+  清理过程标签（(d73)、NK4-C 等）时同 commit 更新脚本，否则按「测试期望已失效」记 finding。
 - 不判 unsafe 前提与 errno 对位（那是 code-correctness 的轴）。
-角色探针（内容要求，不是报告有效性的条件）：在 `## Findings` 下写一行
+角色探针（MUST：缺失或不足 8 个非空白字符，整份报告作废）：在 `## Findings` 下写一行
 `变异: <坐标（ChN.M / §N.M / path:symbol）+ 一句实质内容>`；它按 note 收下，
 不产生 finding，也不参与位置覆盖。需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行。

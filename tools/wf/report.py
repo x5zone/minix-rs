@@ -31,9 +31,10 @@ _PLACEHOLDER = re.compile(
 # brief 要求的角色探针/自评行：写成列表项时进 notes，不当作 malformed finding。
 # 旧实现用一张封闭词表，提示里自己举的例子 `回读:` 都不在表里；表外的标签只要带「 — 」
 # 就被当成 finding、位置又解析不了，整份报告作废（账本里 12 份、约 71M token）。
-# 现在按形态判：无级别、以「短标签:」开头的列表项一律是探针。标签里不许出现 # § / . - 等，
-# 以免 `scope#纳入范围: …`、`§2.2: …` 这种真·位置行被当成探针。
-_PROBE_ITEM = re.compile(r"^[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_ ]{0,11}[:：](?=\s*\S)")
+# 现在按形态判：无级别、以「短标签:」开头的列表项一律是探针。标签里不许出现 # § / . 等，
+# 以免 `scope#纳入范围: …`、`§2.2: …` 这种真·位置行被当成探针；`-` 允许（`CE-01:` 这类
+# 判据编号是探针，ruling-4 B-2.2）。
+_PROBE_ITEM = re.compile(r"^[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_ -]{0,11}[:：](?=\s*\S)")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")

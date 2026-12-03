@@ -82,6 +82,23 @@ jobs:
         working-directory: os
         run: cargo test -p minix-kernel --features "mock,sanity-checks"
 
+  # minix-arch 的宿主单测此前没有 CI 腿：2026-11-27 的一次 clippy 清理删掉了
+  # 只在测试模块里用到的导入（trap_stub.rs 的 `use core::mem::offset_of;`），
+  # `cargo test -p minix-arch --lib` 从此编不过，没有任何门看到（me-agent
+  # 2026-12-04 代裁 Q4）。minix-vm 的同类测试由 vm-tests.yml 承担。
+  arch-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test minix-arch host lib
+        working-directory: os
+        run: cargo test -p minix-arch --lib
+
   # build (not check): inline-asm register/fixup validation happens at
   # codegen time — check silently passes what build rejects (mutated
   # proof recorded on the cross-arch-kernel-build job in qemu-tests.yml).

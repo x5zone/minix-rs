@@ -1,12 +1,12 @@
 item_id	level	scope	task	file	marker	check_kind	check	evidence
-CE-01	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-01 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-01 --strict	design-review CE 表
-CE-02	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-02 -->	report	(?m)^CE-02:\s*(PASS|FAIL)\s*\|\s*evidence:\s*\S+	Error/errno/C anchor 表
-CE-03	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-03 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-03 --strict	rg + 允许目录
-CE-04	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-04 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-04 --strict	rg Rc/RefCell + BKL 表
-CE-05	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-05 -->	report	(?m)^CE-05:\s*(PASS|FAIL)\s*\|\s*evidence:\s*\S+	三档/C anchor/备选表
-CE-06	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-06 -->	report	(?m)^CE-06:\s*(PASS|FAIL)\s*\|\s*evidence:\s*\S+	新增项/非法态/教学概念账
-CE-07	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-07 -->	report	(?m)^CE-07:\s*(PASS|FAIL)\s*\|\s*evidence:\s*\S+	//! 与 /// 覆盖
-CE-08	MUST	step6	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-08 -->	report	(?m)^CE-08:\s*(PASS|FAIL)\s*\|\s*evidence:\s*\S+	test/mechanism/assertion 表
+CE-01	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-01 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-01	{artifact}=Engine 派生的代码集清单；design-review CE 表
+CE-02	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-02 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?CE-02[:：][ \t]*(PASS|FAIL)[ \t]*(?:—|\|)[ \t]*evidence[:：][ \t]*\S+	Error/errno/C anchor 表
+CE-03	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-03 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-03	{artifact}=Engine 派生的代码集清单；rg + 允许目录
+CE-04	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-04 -->	cmd	python3 tools/code-excellence-check.py --freeze {artifact} --only CE-04	{artifact}=Engine 派生的代码集清单；rg Rc/RefCell + BKL 表
+CE-05	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-05 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?CE-05[:：][ \t]*(PASS|FAIL)[ \t]*(?:—|\|)[ \t]*evidence[:：][ \t]*\S+	三档/C anchor/备选表
+CE-06	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-06 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?CE-06[:：][ \t]*(PASS|FAIL)[ \t]*(?:—|\|)[ \t]*evidence[:：][ \t]*\S+	新增项/非法态/教学概念账
+CE-07	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-07 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?CE-07[:：][ \t]*(PASS|FAIL)[ \t]*(?:—|\|)[ \t]*evidence[:：][ \t]*\S+	//! 与 /// 覆盖
+CE-08	MUST	step5	code-excellence	prompt/review-rules/code-excellence.md	<!-- must: CE-08 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?CE-08[:：][ \t]*(PASS|FAIL)[ \t]*(?:—|\|)[ \t]*evidence[:：][ \t]*\S+	test/mechanism/assertion 表
 D-L0	MUST	all	process	prompt/review-rules/L0.md	<!-- must: D-L0 -->	cmd	python3 tools/rule-inject.py --check	L0 token/五条
 D-SCOPE	MUST	step1	process	prompt/review-rules/process.md	<!-- must: D-SCOPE -->	cmd	python3 tools/scope-check.py {artifact}	五字段/rerank
 D-OUTLINE	MUST	step3	outline-review	prompt/review-rules/outline-template.md	<!-- must: D-OUTLINE -->	cmd	python3 tools/outline-contract-check.py {artifact}	五字段/本质
@@ -15,13 +15,8 @@ D-CITE	MUST	step4	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-CITE
 D-ANCHOR0	MUST	step4	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-ANCHOR0 -->	cmd	python3 tools/anchor-zero-check.py {artifact}	零锚点
 D-CH5	MUST	step10	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-CH5 -->	cmd	python3 tools/test-claim-check.py --doc {artifact} --root .	Ch5 主张
 D-CH6	MUST	step12	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-CH6 -->	cmd	python3 tools/ch6-repro-check.py {artifact} --strict	Ch6 命令
-D-SIX	MUST	step14	doc-review	prompt/review-rules/doc-review.md	<!-- must: D-SIX -->	report	(?m)^SCOPE:\s*SEAM-ONLY$	六角色报告
 D-DP	MUST	publication	doc-review	prompt/review-rules/triggers/publication.md	<!-- must: D-DP -->	cmd	python3 tools/doc-publication-check.py --gate	DP-1..6
-CR-01	MUST	step5:code-correctness	code-review	prompt/briefs/code-correctness.md	<!-- must: CR-01 -->	report	(?m)^反例:\s*\S	反例探针（触发条件+后果+锚点）
-CR-02	MUST	step6:code-correctness	code-review	prompt/briefs/code-correctness.md	<!-- must: CR-02 -->	report	(?m)^反例:\s*\S	反例探针（step6 重派时同判据）
-TA-01	MUST	step5:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-01 -->	report	(?m)^变异:\s*\S	变异探针（抓住的生产变异/实测演练）
-TA-02	MUST	step6:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-02 -->	report	(?m)^变异:\s*\S	变异探针（step6 重派时同判据）
-DS-01	MUST	step5:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-01 -->	report	(?m)^删法:\s*\S	删法探针（具体替代方案）
-DS-02	MUST	step6:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-02 -->	report	(?m)^删法:\s*\S	删法探针（step6 重派时同判据）
-MA-01	MUST	step13:mapping-auditor	doc-review	prompt/briefs/mapping-auditor.md	<!-- must: MA-01 -->	report	(?m)^对账:\s*\S	对账探针（双侧坐标 + 一句结论）
-MA-02	MUST	step13:mapping-auditor	doc-review	prompt/briefs/mapping-auditor.md	<!-- must: MA-02 -->	report	(?m)^VERDICT:\s*(SOUND|UNSOUND)	映射对账 verdict（SOUND|UNSOUND）
+CR-01	MUST	step5:code-correctness	code-review	prompt/briefs/code-correctness.md	<!-- must: CR-01 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?反例[:：][ \t]*\S	反例探针（触发条件+后果+锚点）
+TA-01	MUST	step5:test-audit	code-review	prompt/briefs/test-audit.md	<!-- must: TA-01 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?变异[:：][ \t]*\S	变异探针（抓住的生产变异/实测演练）
+DS-01	MUST	step5:design-subtraction	code-review	prompt/briefs/design-subtraction.md	<!-- must: DS-01 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?删法[:：][ \t]*\S	删法探针（具体替代方案）
+MA-01	MUST	step13:mapping-auditor	doc-review	prompt/briefs/mapping-auditor.md	<!-- must: MA-01 -->	report	(?m)^[ \t]*(?:[-*][ \t]+)?对账[:：][ \t]*\S	对账探针（双侧坐标 + 一句结论）
