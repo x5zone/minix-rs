@@ -796,7 +796,7 @@ UEFI 固件
 
 | # | 动作 | 产出 | 归属 | 失手 |
 |---|---|---|---|---|
-| 1 | 读 kernel ELF 并验证布局（`UefiFileLoader` + `compute_kernel_layout` + `validate`） | 已验证的段表与布局 | 01 发送 | 文件缺失、段重叠或 ELF 畸形 → panic |
+| 1 | 读 kernel ELF 并验证布局（`UefiFileLoader` + `compute_kernel_layout` + `validate`），断言 `e_entry == kern_virt_base`（`entry_point` 不进交接载荷） | 已验证的段表与布局 | 01 发送 | 文件缺失、段重叠或 ELF 畸形 → panic |
 | 2 | `reserve_kernel_span` 预订 LMA 跨度，`record_kernel_span` 记跨度 | `[kern_phys_base, +kern_size)` 的 `LOADER_DATA` 区间 | 01 发送 | `AllocateAddress` 拒绝 → halt |
 | 3 | 分配 root 页与 bump 区，`init_boot_pt_alloc` | root/bump 区间与游标 | 01 发送 | 分配失败 → halt |
 | 4 | 把 ELF 段拷入 LMA（`load_segments_into_phys_memory`） | 段字节落在预订跨度内 | 01 发送 | 拷贝失败 → panic |
@@ -828,7 +828,7 @@ UEFI 固件
 
 | 步 | 判据 | 命中 | 未命中 |
 |---|---|---|---|
-| 判定步 1 | 类型 ≤ `LAST_KNOWN`、属性只有 `KNOWN` 位、无 ISA 掩码 | 继续 | 报错（`UnknownType`/`AmbiguousAttribute`/`ProfileAttribute`/`UnknownAttribute`/`IsaAttributes`） |
+| 判定步 1 | 类型 ≤ `LAST_KNOWN`、属性只有 `KNOWN` 位、无 ISA 属性（`ISA_VALID` 或 `ISA_MASK` 任一置位即拒） | 继续 | 报错（`UnknownType`/`AmbiguousAttribute`/`ProfileAttribute`/`UnknownAttribute`/`IsaAttributes`） |
 | 判定步 2 | 类型 ∈ {`UNACCEPTED`, `PAL_CODE`} | `RefuseToBoot`（先于后续一切） | 继续 |
 | 内联闸 | `checked_shape`：描述符结构可表示 | 继续 | 报错 |
 | 判定步 3 | `RESERVED`/`UNUSABLE` → `Excluded`；`MMIO`/`MMIO_PORT_SPACE` → `DevicePath` | 定档返回（先于属性判定） | 继续 |
@@ -872,7 +872,7 @@ U-Boot 路径的 `FileLoader` 是查表，匹配条件把“路径必须 NUL 结
 
 ### 4.4 发送视图与接收构造
 
-五条路径在数据形状上收敛：发送侧都只构造 `BootReport<'_>`——两个直核面直接借用栈上的 `BootStorage`，三条 v1 路径把它序列化进 arena 协议；接收侧统一走 `land_and_store`：两个直核路径经 `store_boot_report`，三条 v1 路径经 `arch_boot_resume_v1` 解码后由 `store_kernel_info` 包装。两类落盘入口都先把切片深拷进内核 `.bss`，再生成 `KernelInfo`。发送侧不构造 `KernelInfo`。每条路径仍各自产出自己的两张表，共享的是形状而不是一个构造函数。
+五条路径在数据形状上收敛：发送侧都只构造 `BootReport<'_>`——两个直核面直接借用栈上的 `BootStorage`，三条 v1 路径把它序列化进 arena 协议；接收侧统一走 `land_and_store`：两个直核路径经 `store_boot_report`，三条 v1 路径经 `arch_boot_resume_v1` 解码后由 `store_kernel_info` 包装。直核入口真正拷贝；v1 的切片已在解码时落进 store，入口处同址跳过。这些 store 就绪后再生成 `KernelInfo`。发送侧不构造 `KernelInfo`。每条路径仍各自产出自己的两张表，共享的是形状而不是一个构造函数。
 
 ```rust
 // 节选（字段顺序与省略的派生访问器见源码），os/libs/minix-boot/src/boot_storage.rs:struct BootReport。
@@ -890,7 +890,7 @@ pub struct BootReport<'a> {
 }
 ```
 
-这份定义展示设计侧 I1 的难点：发送视图里除三个跨度标量外，字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。接收侧不是简单地把借用变成拥有型结构。
+这份定义展示设计侧 I1 的难点：发送视图里除三个跨度标量外，字段全是**借用**，所以它的生命周期参数 `'a` 不能跨过交接。`source_records` 字段把设计侧 I2 变成数据而不是注释；`kern_*` 三个值存在，而 `user_sp`/`syscall_entry` 不存在，因为后者是纯重述——凡是能由编译期常量推导的，都不进入交接面。
 
 两条构造路径的 backing 不同：
 
@@ -911,7 +911,7 @@ pub struct BootReport<'a> {
 | `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
 | v10 起不再是字段 | `user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
 
-`kern_stack_top` 有三条语义。**两个对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 2 MiB 减 16。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
+`kern_stack_top` 有三条语义。**两个 Rust 侧对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 2 MiB 减 16（栈顶按 16 字节对齐）。C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
 
 `arch_boot_finish` 的公共尾巴只有五行（[os/kernel/src/lib.rs:fn arch_boot_finish](os/kernel/src/lib.rs)）：
 
