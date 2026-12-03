@@ -30,9 +30,9 @@
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：`audit_source_coverage_for` 在混合来源腿上的过滤——现有矩阵只覆盖单一 authority，尚未断言“他 authority 的记录混入时被排除”；新断言对象是过滤后的来源集合，失败条件是错配 authority 仍通过。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：接收侧 strict 门的 authority 绑定——现有测试覆盖空来源、缺 authority 与位置错名，但还没有一条“来源记录完整覆盖 map、却来自另一 authority”的端到端拒绝用例；新断言对象是 strict 门在 authority 错配时的拒绝，失败条件是错配记录仍通过。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
-- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`
+- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
 
 ### 5.4 真机门链
