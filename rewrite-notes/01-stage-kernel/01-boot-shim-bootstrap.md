@@ -322,7 +322,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.2 现役字段、退场账、参数对照与外部面
 
-现役 `KernelInfo` 只有 10 个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见本节末段）。
+现役 `KernelInfo` 只有 10 个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
 读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；本结构的字段数就是上面的 16 → 13 → 14 → 10（现役 10）。
 
@@ -366,33 +366,20 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 - `platform_sources`：固件描述符来源列表（DTB / RSDP），按 boot-shim 的偏好排序，内核取第一个解析成功的源。每个 `PlatformDescSource` 是 16 B 句柄 `{ kind: PlatformDescKind, len: Option<NonZeroU32>, phys_addr: PhysBytes }`；`len = None` 表示生产者未记录 blob 长度。wire 侧仍写 `u32`：`None` 编码为 0，解码时 0 还原为 `None`，窗口构建回退到该地址所在的 2 MiB 片。解析归 `04-platform-discovery.md`，本篇只讲它怎么被放进结构体。
 - `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成，`BOARD` 只有真实来源才生成（当前生产调用没有可靠来源，显式传 `None` 省略，不伪造）。
 
-与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`（编号供下表索引）：
+与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`：
 
-1. 重复键——C 的“已存在先删”只对首条记录生效，且结果分两支：首个副本是第一条时旧条被删、新值追加，后写胜出；首个副本不是第一条时旧条留在原位、新值追加到末尾，读取返回第一条。Rust 统一为首条生效、后者逐条拒绝。
-2. 命令行里的 `ARCH=`/`BOARD=` 词——C 不拒；Rust 一律拒绝外部输入覆盖内部键，检查大小写不敏感。
-3. `BOARD`——C 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽；Rust 按来源生成、无来源则省略。
-4. 容量耗尽——Rust 一条放不下就丢弃它及其后全部记录，C 只丢当前条，后面的词逐条再试。
-5. 内部键拼写——Rust 生成大写 `ARCH=`/`BOARD=`，C 写小写 `arch=`/`board=`。
-6. 分隔符集合——Rust 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词，C 只按空格。
-7. 字符集——Rust 拒绝非 ASCII/不可打印记录，C 原样存。
-8. 空键——Rust 拒绝 `=value`，C 存成一条 `=value`，并可能截断后续记录的值。
-9. `ARCH` 取值——C（i386 路径）写 `arch=i386`，ARM 侧写 `arch=earm` 一类；Rust 写 `ARCH=x86_64`（编译目标）。
-10. 记录顺序——C 先放命令行记录、后写内核生成键；Rust 生成键在前、外部记录按输入序在后。
-
-每条的可观察结果（编号同上）：
-
-| # | `GET_MONPARAMS` 上看到什么 |
-|---|---|
-| 1 | Rust 返回首条的值；C 返回首条或后写值，取决于首个副本是否第一条 |
-| 2 | Rust 输出里没有外部覆盖值；C 外部值可覆盖或遮蔽生成键 |
-| 3 | Rust 无真实来源时不出现该键；C 无条件出现一条（可能被外部同名键遮蔽） |
-| 4 | Rust 中该条及其后的键都不出现；C 只缺当前条，后面的键仍逐个尝试 |
-| 5 | Rust 键名为大写 `ARCH=`/`BOARD=`；C 为小写 `arch=`/`board=` |
-| 6 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 把它们并入前一条的值 |
-| 7 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
-| 8 | `=value` 在 Rust 不出现；C 存成一条空键记录 |
-| 9 | Rust 为 `ARCH=x86_64`（编译目标）；C 为 `arch=i386`/`arch=earm` 一类 |
-| 10 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
+| # | 分歧 | C 行为 | Rust 行为 | `GET_MONPARAMS` 可观察 |
+|---|---|---|---|---|
+| 1 | 重复键 | “已存在先删”只对首条记录生效：首个副本是第一条时旧条被删、新值追加，后写胜出；否则旧条留原位、新值追加到末尾，读取返回第一条 | 首条生效、后者逐条拒绝 | Rust 返回首条的值；C 返回首条或后写值，取决于首个副本是否第一条 |
+| 2 | 外部 `ARCH=`/`BOARD=` 词 | 不拒 | 拒绝外部输入覆盖内部键，检查大小写不敏感 | Rust 输出里没有外部覆盖值；C 外部值可覆盖或遮蔽生成键 |
+| 3 | `BOARD` | 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽 | 按来源生成、无来源则省略 | Rust 无真实来源时不出现该键；C 无条件出现一条 |
+| 4 | 容量耗尽 | 只丢当前条，后面的词逐条再试 | 丢弃该条及其后全部记录 | Rust 中该条及其后的键都不出现；C 只缺当前条 |
+| 5 | 内部键拼写 | 写小写 `arch=`/`board=` | 生成大写 `ARCH=`/`BOARD=` | Rust 键名为大写；C 为小写 |
+| 6 | 分隔符集合 | 只按空格分词 | 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 并入前一条的值 |
+| 7 | 字符集 | 原样存 | 拒绝非 ASCII/不可打印记录 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
+| 8 | 空键 | 存成一条 `=value`，并可能截断后续记录的值 | 拒绝 `=value` | `=value` 在 Rust 不出现；C 存成一条空键记录 |
+| 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=x86_64`（编译目标） | Rust 为 `ARCH=x86_64`；C 为 `arch=i386`/`arch=earm` 一类 |
+| 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的 `fn normalize_param_buf` 两处以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
@@ -792,7 +779,7 @@ UEFI 固件
 
 两条 UEFI 产线（x86_64 与 aarch64）共用同一个入口（[os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs)）。U-Boot 路径的入口是 `opensbi_helpers::prepare_boot`，两条入口不共享函数；取件共用 `FileLoader` trait（两个实现分别走 `SimpleFileSystem` 与 `BootFileTable`）。端到端路标以 §4.1 的图为准。
 
-九个动作按冻结代码的实际顺序列出；动作 ID 只是稳定标签：
+九个动作按当前实现的实际顺序列出；动作 ID 只是稳定标签：
 
 | # | 动作 | 产出 | 归属 | 失手 |
 |---|---|---|---|---|
@@ -819,7 +806,7 @@ UEFI 固件
 - `LAST_KNOWN`：`UNACCEPTED`（15），类型大于它落 `UnknownType`。
 - `KNOWN`：全部已识别属性位的并集。
 - `AMBIGUOUS`：两套官方文本对同一位置命名冲突的位（`WRITE_PROTECT`/`READ_PROTECT`/`EXECUTE_PROTECT`/`NON_VOLATILE`/`MORE_RELIABLE`），任一置位即拒绝。
-- `PROFILE_ONLY`：只存在于某一固件编码的位（`READ_ONLY`/`SPECIAL_PURPOSE`/`CPU_CRYPTO`）。
+- `PROFILE_ONLY`：只存在于某一固件编码的位（`READ_ONLY`/`SPECIAL_PURPOSE`/`CPU_CRYPTO`），任一置位即拒绝。
 - `TYPE_INDEPENDENT`：`RUNTIME | NON_VOLATILE | SPECIAL_PURPOSE`。
 - `WRITE_BACK`：write-back 缓存属性位。
 - ISA 属性：`ISA_VALID`（有效性位）与 `ISA_MASK`（架构专用属性位），任一置位即拒。
@@ -828,7 +815,7 @@ UEFI 固件
 
 | 步 | 判据 | 命中 | 未命中 |
 |---|---|---|---|
-| 判定步 1 | 类型 ≤ `LAST_KNOWN`、属性只有 `KNOWN` 位、无 ISA 属性（`ISA_VALID` 或 `ISA_MASK` 任一置位即拒） | 继续 | 报错（`UnknownType`/`AmbiguousAttribute`/`ProfileAttribute`/`UnknownAttribute`/`IsaAttributes`） |
+| 判定步 1 | 类型 ≤ `LAST_KNOWN`、属性只有 `KNOWN` 位、无 `AMBIGUOUS`/`PROFILE_ONLY` 位、无 ISA 属性（`ISA_VALID` 或 `ISA_MASK` 任一置位即拒） | 继续 | 报错（`UnknownType`/`AmbiguousAttribute`/`ProfileAttribute`/`UnknownAttribute`/`IsaAttributes`） |
 | 判定步 2 | 类型 ∈ {`UNACCEPTED`, `PAL_CODE`} | `RefuseToBoot`（先于后续一切） | 继续 |
 | 内联闸 | `checked_shape`：描述符结构可表示 | 继续 | 报错 |
 | 判定步 3 | `RESERVED`/`UNUSABLE` → `Excluded`；`MMIO`/`MMIO_PORT_SPACE` → `DevicePath` | 定档返回（先于属性判定） | 继续 |
@@ -894,7 +881,7 @@ pub struct BootReport<'a> {
 
 两条构造路径的 backing 不同：
 
-- **跨镜像路径**：`arch_boot_resume_v1` 先 `decode_envelope` 校验头与信封，再把六个分区分别 `decode_*` 进 `MEMMAP_REGION_STORE`、`RESERVED_REGION_STORE`、`BOOT_MODULE_STORE`（名字进 `BOOT_MODULE_NAME_STORE`）、`PLATFORM_SOURCE_STORE`、`PARAM_BUF_STORE`、`SOURCE_RECORD_STORE`；随后用这些 `.bss` 指针构造 `KernelInfo`。`'static` 切片由内核 `.bss` 支撑，不指向 arena。
+- **跨镜像路径**：`arch_boot_resume_v1` 先 `decode_envelope` 校验头与信封，再把六个分区分别解码进落地区（内存图、保留区、模块与名字伴生池、平台源、参数、来源记录；容量与写入者见 §4.5）；随后用这些 `.bss` 指针构造 `KernelInfo`。`'static` 切片由内核 `.bss` 支撑，不指向 arena。
 - **直核路径**：`arch_boot_finish` 把发送侧 `BootReport<'_>` 交给 `store_boot_report`，经 `land_and_store` 深拷进同一组 `.bss` 落地区，再构造 `KernelInfo`。来源是调用方栈上的 `BootStorage`，拷贝完成后发送侧可以消失。
 
 各字段的来源（`BootReport` 字段与接收侧 `KernelInfo` 字段）：
@@ -909,7 +896,7 @@ pub struct BootReport<'a> {
 | `authority` | 不在 `BootReport` 中，由 `store_boot_report` 第二实参传入；直核面传 `RamAuthority::DTB`；U-Boot shim 发送侧为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
 | `platform_sources` | UEFI：Configuration Table 扫描结果（DTB/RSDP，带 `len`）；U-Boot shim：`[DTB]` 或空；直核面：DTB |
 | `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
-| v10 起不再是字段 | `user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
+| v10 起不再是字段 | `startup_objects` 随 v10 删除、无接收侧替代字段；`user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
 
 `kern_stack_top` 有三条语义。**两个 Rust 侧对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 2 MiB 减 16（栈顶按 16 字节对齐）。C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
 
