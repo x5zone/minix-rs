@@ -313,7 +313,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量，名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
 | `platform_sources` | wire 分区 + `fill_platform`；接收侧 `.bss` | 16 B 句柄（kind/len/phys_addr）可固定宽度写入；解析归 04 篇 |
 | `param_buf` | wire 分区 + `fill_param`；接收侧 `.bss` | 字节缓冲，容量固定 1024；发送侧先规范化再提交 |
-| `source_records` | DTB 与直核面走 `fill_source_records`；UEFI 面由分类器直写 wire；接收侧 `.bss` | UEFI 的分类结果在 EBS（`ExitBootServices`）配对循环里已经写到 wire，再复制进 storage 只会多一道半提交面 |
+| `source_records` | DTB 与直核面走 `fill_source_records`；UEFI 面由分类器直写 wire；接收侧 `.bss`。记录字段见 §3.3 的 `SourceRecord` 11 字段表 | UEFI 的分类结果在 EBS（`ExitBootServices`）配对循环里已经写到 wire，再复制进 storage 只会多一道半提交面 |
 | `authority` | wire 信封的 `ram_authority` 标量；直核面作为 `arch_boot` 实参；接收侧 `KernelInfo.authority` | 权威是枚举标签，不是指针；放进结构体后“图和它的声明”成为同一个值 |
 | `kern_virt_base`、`kern_phys_base`、`kern_size` | wire 信封的三个标量；直核面的 `BootReport` 字段；接收侧 `KernelInfo` 字段 | 固定宽度标量；文件路径发送侧从 ELF 的 PT_LOAD 算出，两个直核面取链接期常量；接收侧不再解析 ELF |
 | `entry_point` | 不进交接 | 发送侧只用来断言 `e_entry == kern_virt_base`；接收侧从 `kern_virt_base` 进入 |
