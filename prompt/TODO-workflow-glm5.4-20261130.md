@@ -2016,3 +2016,56 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
   在完整读过材料后给真实 verdict。`578d4ecd2` 的提交信息不改历史，但收敛结论要重算。
 - 排查同一形态是否波及其它单元：按「报告最后一次 Write 后的工具调用数」逐份扫
   `tmp/workflow-wf/runs/**/reports/`，凡大于 0 的都列入重判清单。
+
+## 27. 未决 finding 每轮重报、`decide` 永远轮不到（2026-12-04 修，已加回归夹具）
+
+**状态**：已修（`152dfbab9`），自测 282 → 290。这是比 §26 更根本的 workflow 缺陷：
+它保证任何有未决阻断 finding 的单元都无法收敛。
+
+### 27.1 实测（D01 scope，草稿账本）
+
+- 账本 `tmp/wf-night-20261204/ledger/events.jsonl`：**18 轮 / 29 finding / 0 decide**。
+- `rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md` 的 mtime 是
+  `2026-12-01 23:09`，整晚没被动过；`git log --grep="wip(draft-night)"` 为空。
+- 即：r02 提出「缺 `path:symbol` 锚点」的 P2，之后没有任何修复，r03 的评审者看到同一份
+  文本，当然报同一个问题。每轮都在重复发现，从未进入「决定修不修」。
+
+### 27.2 机械成因
+
+`next_action` 的判定顺序是
+
+```
+if any(uncovered): return plan 重判     ← 在这里返回
+if open_blocking:   return decide        ← 永远够不到
+```
+
+评审者写 `OPEN` 本身就让该位置未覆盖（`verify` 的 coverage 里 `blocking_open=True`），
+所以只要有未决阻断 finding，就必然走 `plan 重判`。而重判每轮都产出新的 `finding` 事件 →
+`_idle_since_last_round` 永远看不到「零新增」→ `plan` 一直被放行。**这不是偶发，是稳定死循环。**
+
+### 27.3 修法（四处，均为机械判据，未放宽任何收敛条件）
+
+1. `next`：位置自最后一次 OPEN 后没变过 → 按已登记的决定推进，不再重判：
+   无决定 → `decide`；FIX 未提交 → `fix`；ESCALATE → `author`；
+   ADJUDICATE 之后原样再 OPEN → `author`。
+2. `plan`：同一道闸（挡「不看 next 直接 plan」的绕行）。只对本单元角色提出的 finding 生效，
+   跨单元提出者第一次落到本单元时仍允许先判一轮。
+3. **ADJUDICATE 的反驳点随下一轮提示交给提出者**（旧实现只记账、不传达；提出者没有新信息，
+   只能原样再报）。新增 `_last_decision` / `_decision_before_last_open`。
+4. 两道刹车：同一 finding 自结清后被 OPEN ≥3 次即争议（旧判据只数「不同依据集」的 OPEN，
+   内容不变的空转恰好不触发）；同一内容上连续失败 ≥3 次的门 → `stalled`。
+
+### 27.4 回归夹具（`python3 -m tools.wf --self-test`）
+
+- `12.25`：照 D01 形状搭夹具（一条 P1、位置文本不动、反复 OPEN）→ `next` 必须给 `decide`；
+  决定 FIX 未提交 → `fix`；提交修复 → 才回到 `plan 重判`。
+- `12.26`：ADJUDICATE → 重判一轮；提出者原样再 OPEN → `author`（不再 decide 循环）。
+- `12.27`：ADJUDICATE 的 `points` 出现在下一轮提示文本里。
+- `12.28`：同一内容上连续失败 3 次的门 → `stalled`。
+
+### 27.5 残留
+
+- `decide` 的 ADJUDICATE 反驳点只传「提出者自己」的 finding（`pending_own` 按 `f["by"] == role.name`
+  过滤），跨单元提出者看到的是本单元角色的解释，这一点没改。
+- `_decision_before_last_open` 只看本单元最新的 decide 事件；同一 finding 在多个单元被
+  分别决定时，各单元独立计数。
