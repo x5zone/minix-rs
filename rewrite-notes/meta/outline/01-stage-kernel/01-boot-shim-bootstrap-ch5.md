@@ -30,14 +30,14 @@
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：接收侧 strict 门的 authority 绑定——现有测试覆盖空来源、缺 authority 与位置错名，但还没有一条“来源记录完整覆盖 map、却来自另一 authority”的端到端拒绝用例；新断言对象是 strict 门在 authority 错配时的拒绝，失败条件是错配记录仍通过。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：混合 authority 覆盖——现有 `test_validate_requiring_sources_refuses_missing_authority` 覆盖“一条本 authority 记录都没有”的早退；尚未覆盖“有一条本 authority 记录（`.any()` 通过）但该子集不覆盖 map，覆盖由另一 authority 的记录补足”的分支。新断言对象是 `audit_source_coverage_for` 过滤后的覆盖审计，失败条件是错配 authority 的记录补足覆盖后仍通过。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
 - 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
 
 ### 5.4 真机门链
 
-- 讲什么：真机门链的三类覆盖与顺序：① `run_all.sh` 的测试内核矩阵（x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map），回答内存布局、分页切换与高半映射是否成立；② x86 手工 shim 的 bootmarks 门 `test-shim-bootmarks-x86.sh`，回答 shim→独立镜像的 bootmarks 全序；aarch64 的 `test-shim-bootmarks-aarch64.sh` 只回答 shim 加载段（不判独立镜像是否存活）；③ riscv64 U-Boot 全链门 `test-riscv64-uboot-shim.sh`（6/6 标记），回答 U-Boot→shim→kernel 全链是否打通；`test-riscv64-uboot.sh` 单列为 U-Boot 直载 hello 链，回答固件换手透明。门链依赖：① 是 ②③ 的前提；② 只补 x86/aarch64 的 shim 段；③ 独立验证 riscv 链路。
+- 讲什么：真机门链的三类覆盖与顺序：① `run_all.sh` 的测试内核矩阵（x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map），回答内存布局、分页切换与高半映射是否成立；② x86 手工 shim 的 bootmarks 门 `test-shim-bootmarks-x86.sh`，回答 shim→独立镜像的 bootmarks 全序；aarch64 的 `test-shim-bootmarks-aarch64.sh` 只回答 shim 加载段（不判独立镜像是否存活）；③ riscv64 U-Boot 全链门 `test-riscv64-uboot-shim.sh`（6/6 标记），回答 U-Boot→shim→kernel 全链是否打通；`test-riscv64-uboot.sh` 单列为 U-Boot 直载 hello 链，回答固件换手透明。门链依赖：① 是 ②③ 的前提；② 补 x86 的 shim→独立镜像全序与 aarch64 的 shim 加载段；③ 独立验证 riscv 链路。
 - 学会什么：能说出一个结论为什么必须由哪类真机门回答，以及门链缺一环时证据链断在哪。
 - 代码锚点：`os/qemu-tests/test-kernels/kernel/bootstrap/test-memmap/src/main.rs:main`
 - 教学要点：不展开硬件细节；只讲门与结论的对应。
