@@ -537,14 +537,20 @@ class Engine:
                 errs.append("作者指令需要上一轮之后的作者事件"
                             "（author read/defer/resolve/reclassify）作为依据")
         else:
-            # 重判：只要求「有活可干」，且上一轮之后发生过点什么
+            # 空转闸：上一轮之后什么都没发生。但「上一轮没把活干完」不算空转——
+            # 还有位置没有有效 verdict（评审者写错了一行、漏判了一个位置）时，
+            # 那些位置本身就是活；旧实现在这里拒绝开轮，而 next 又只给「重判」，
+            # 单元从此卡死（2026-12-04 模拟器 S3/S4 实测）。重复无效由
+            # next 的 _uncovered_stuck 刹车兜底。
+            idle = (last_round is not None
+                    and self._idle_since_last_round(doc, key, last_round)
+                    and not any(state["uncovered"].values()))
             if last_round is None:
                 errs.append("本单元还没有开过轮；第一次请用 首次")
-            else:
-                if self._idle_since_last_round(doc, key, last_round):
-                    errs.append(f"上一轮（{last_round['round_id']}）零新增，且此后没有任何变化"
-                                "（无新 finding、无触及本单元或上游的提交、无 decide/作者事件、"
-                                "规则未变、无缺派发）：不要为空转开轮")
+            elif idle:
+                errs.append(f"上一轮（{last_round['round_id']}）零新增，且此后没有任何变化"
+                            "（无新 finding、无触及本单元或上游的提交、无 decide/作者事件、"
+                            "规则未变、无缺派发）：不要为空转开轮")
             # 死锁闸（2026-12-04）：有未决阻断 finding、它指向的位置自最后一次 OPEN 后
             # 没变过、且这条 OPEN 之后还没给过决定 —— 再判一次只会原样再报同一个问题。
             # 这条同时挡住「主对话不看 next、直接 plan」的绕过路径。
@@ -596,7 +602,9 @@ class Engine:
                  # 时唯一的进展来源。
                  "decision": self._last_decision(doc, key, f["id"])}
                 for f in state["open_findings"]
-                if f["by"] == role.name and f["state"] == "open"
+                # 作者退回的 finding 也要把主张与修法交给本单元角色：否则它只看到位置 id，
+                # 只能写 OK（被判无效）或凭空写 RESOLVED，位置永远结不掉。
+                if (f["by"] == role.name or f["by"] == "author") and f["state"] == "open"
             ]
             read_paths = self._read_paths(doc, unit, role, v, rdir)
             text = self._prompt(doc, unit, v, role, need[role.name], rid, cause,
@@ -765,7 +773,9 @@ class Engine:
             if iids:
                 lines.append(f"  上游 {ik} 的位置也可引用（写成 `{ik}:§N.M`）：")
                 lines += [f"  - {x}" for x in sorted(iids)[:20]]
-        need_set = {p.id for p in req}
+        # need 里可能含条目位置（如 scope#ML-1，不在 v.positions 里）：不能只取 req，
+        # 否则条目位置的未决 finding 会掉进 out_scope，提示反过来要求评审者「不要写 RESOLVED」。
+        need_set = set(need)
         in_scope = [f for f in pending_own if f["location"] in need_set]
         out_scope = [f for f in pending_own if f["location"] not in need_set]
         # 未决 finding 给全文（主张 + 最小修法）。以前截到 60 字，评审者要判断「修没修好」
@@ -1591,29 +1601,28 @@ class Engine:
         key = f"{ev['unit']}:{loc}"
         v = self.view(ev["doc"], ev["unit"])
         blob = v.blobs.get(key)
+        pos = next((p for p in v.positions if p.id == loc), None)
+        entry = v.entries.get(loc) if pos is None else None
         if blob is None:
             finding = next((e for e in reversed(self.events())
                             if e["kind"] == "finding" and e.get("finding_id") == fid), None)
             if finding and finding.get("unit") != ev["unit"]:
                 v2 = self.view(ev["doc"], finding["unit"])
                 blob = v2.blobs.get(f"{finding['unit']}:{loc}")
+                pos = next((p for p in v2.positions if p.id == loc), None)
+        if blob is None and entry is not None:
+            blob = v.blobs[loc]          # 条目位置（scope#ML-n 这类）：blob 与文本直接取条目
         if blob is None:
             return False
-        if (not allow_unchanged and last_open.get("deps", {}).get(key) == blob
-                and last_open.get("deps", {}).get(loc) == blob):
+        was = last_open.get("deps", {})
+        if not allow_unchanged and any(k in was and was[k] == blob for k in (key, loc)):
             return False
-        pos = next((p for p in v.positions if p.id == loc), None)
-        if pos is None:
-            finding = next((e for e in reversed(self.events())
-                            if e["kind"] == "finding" and e.get("finding_id") == fid), None)
-            if finding and finding.get("unit") != ev["unit"]:
-                v2 = self.view(ev["doc"], finding["unit"])
-                pos = next((p for p in v2.positions if p.id == loc), None)
-                text = pos.text(v2.lines) if pos else ""
-            else:
-                text = ""
-        else:
+        if pos is not None:
             text = pos.text(v.lines)
+        elif entry is not None:
+            text = entry.text(v.lines)
+        else:
+            text = ""
         q = re.sub(r"\s+", "", quote)
         if len(q) < 8:
             return False
@@ -1852,20 +1861,32 @@ class Engine:
                                        "改文件并提交，再回 next"}
                     # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
                     # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
+            # 未清 P3 先修。P3 位置的 OPEN 让它「未覆盖」，旧顺序先命中「未覆盖 → 重判」，
+            # 而重判只会把同一个 P3 原样再报一遍（每轮都有新 finding 事件，空转闸也拦不住），
+            # fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
+            if state["open_p3"]:
+                return {"doc": doc, "unit": key, "action": "fix",
+                        "round": last["round_id"],
+                        "open": [f["id"] for f in state["open_p3"]],
+                        "why": "未清 P3 必须当轮修掉；修完提交，再回 next"}
             if any(state["uncovered"].values()):
+                stuck = self._uncovered_stuck(doc, key, state)
+                if stuck:
+                    return {"doc": doc, "unit": key, "action": "stalled",
+                            "uncovered_stuck": stuck,
+                            "why": "同一（角色，位置）已连续 "
+                                   + "、".join(f"{k}×{v}" for k, v in stuck.items())
+                                   + f" 轮没拿到有效 verdict：重判只会重复无效行或漏判。"
+                                   "查上一份报告的无效行原因（preflight / result 的 line_invalid），"
+                                   "换模型或修提示后再开轮；处理不了就报告作者"}
                 return {"doc": doc, "unit": key, "action": "plan",
                         "cause": "重判",
-                        "why": "位置没有有效 verdict（内容已变），先重判再决定修复去向"}
+                        "why": "位置没有有效 verdict，先重判再决定修复去向"}
             if state["open_blocking"]:
                 return {"doc": doc, "unit": key, "action": "decide",
                         "round": last["round_id"],
                         "open": [f["id"] for f in state["open_blocking"]],
                         "why": "有未决阻断 finding，需要修复决策"}
-            if state["open_p3"]:
-                return {"doc": doc, "unit": key, "action": "fix",
-                        "round": last["round_id"],
-                        "open": [f["id"] for f in state["open_p3"]],
-                        "why": "未清 P3 必须当轮修掉；修完提交，再 verify 判断收敛"}
             if state["gates_missing"]:
                 stuck = self._gate_stuck(doc, key, state["gates_missing"])
                 if stuck:
@@ -1879,13 +1900,40 @@ class Engine:
                 return {"doc": doc, "unit": key, "action": "gates",
                         "missing": state["gates_missing"],
                         "why": "机械门没有在当前位置/内容上通过"}
-            if any(state["uncovered"].values()):
-                return {"doc": doc, "unit": key, "action": "plan",
-                        "cause": "重判",
-                        "why": "有位置没有有效 verdict；重判未覆盖位置"}
             return {"doc": doc, "unit": key, "action": "stalled",
                     "why": "没有未决阻断、没有缺覆盖、门也过了，但 verify 仍未收敛（看 upstream/clean）"}
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
+
+    UNCOVERED_STUCK = 3
+
+    def _uncovered_stuck(self, doc: str, key: str, state: dict) -> dict[str, int]:
+        """最近连续几个有派发的轮里，同一（角色，位置）一直没拿到有效 verdict（OK/RESOLVED）。
+
+        「位置没有有效 verdict → 重判」是必要的（内容变了要重判），但评审者连续几轮都在
+        同一位置写出无效行或漏判时，再开一轮只会重复：这时要停下查原因，不是继续烧 token。
+        某一轮给过有效 verdict（后来因内容变化过期）就不算连续。
+        """
+        want = {(r, p) for r, ps in state["uncovered"].items() for p in ps}
+        if not want:
+            return {}
+        evs = self.events()
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        streak = dict.fromkeys(want, 0)
+        seen = 0
+        for r in reversed(rounds):
+            if seen >= self.UNCOVERED_STUCK:
+                break
+            rid = r["round_id"]
+            if not any(e["kind"] == "dispatch" and e.get("round_id") == rid for e in evs):
+                continue
+            seen += 1
+            good = {(e.get("role"), e.get("location")) for e in evs
+                    if e["kind"] == "verdict" and e.get("round_id") == rid
+                    and not e.get("void") and e.get("verdict") in ("OK", "RESOLVED")}
+            for w in want:
+                streak[w] = 0 if w in good else streak[w] + 1
+        return {f"{r}:{p}": n for (r, p), n in streak.items() if n >= self.UNCOVERED_STUCK}
 
     def _round_stale(self, plan: dict) -> str:
         """这一轮的 plan 相对现在是否已经过期；没过期返回空串。"""
@@ -2335,9 +2383,12 @@ class Engine:
     def _undone_fix_commits(self, doc: str, key: str) -> list[str]:
         """上一次修复决策里每个标 FIX 的 finding，之后必须有触及该位置的提交。
 
-        窗口不是从 decide 算起，而是从该 finding **第一次被报出**的那一轮的 head 算起：
+        窗口不是从 decide 算起，而是从该 finding **最后一次 OPEN** 的那一轮的 head 算起：
         先改对了再登记决策是正常顺序；要求决定之后再补一个提交，只会逼出空提交。
-        用 head 而不是时间戳：同一秒内的提交不会被误算进来。
+        修复后提出者仍判 OPEN、第二次标 FIX 时，窗口也从那次 OPEN 起算——旧实现一直用
+        「第一次被报出」的那一轮，于是第二次 FIX 什么都不改也算已提交，next 不给 fix、
+        反而再开一轮重判（2026-12-04 模拟器 S6 实测）。用 head 而不是时间戳：同一秒内的
+        提交不会被误算进来。
         """
         evs = self.events()
         decides = [e for e in evs if e["kind"] == "decide" and e.get("doc") == doc
@@ -2356,12 +2407,13 @@ class Engine:
             recorded = next((e.get("path") for e in reversed(evs)
                              if e["kind"] == "finding" and e.get("finding_id") == fid), None)
             path = recorded or (v.location_path(loc) if loc else None)
-            first_open = next((e for e in evs if e["kind"] == "verdict"
-                               and e.get("doc") == doc
-                               and e.get("finding_id") == fid
-                               and e.get("verdict") == "OPEN"), None)
+            opens = [e for e in evs if e["kind"] == "verdict"
+                     and e.get("doc") == doc and e.get("finding_id") == fid
+                     and e.get("verdict") == "OPEN"]
+            before = [e for e in opens if e.get("seq", 0) < last.get("seq", 0)] or opens
+            valid = [e for e in before if not e.get("void")] or before
             rnd = next((e for e in evs if e["kind"] == "round"
-                        and e.get("round_id") == (first_open or {}).get("round_id")), None)
+                        and e.get("round_id") == (valid[-1] if valid else {}).get("round_id")), None)
             base = (rnd or {}).get("head") or last.get("head") or ""
             # code 单元的 finding 锚在 design 文档上，但修复通常落在 os/ 实现里：
             # 对 design 单元，触及 os/ 的提交也算触及该 finding 的落点。
@@ -3029,9 +3081,12 @@ class Engine:
             opens = [e for e in evs
                      if e["kind"] == "verdict" and e.get("finding_id") == f["id"]
                      and e.get("verdict") == "OPEN" and e["seq"] > last_close]
-            if len(opens) >= 3:
+            # 按不同 dispatch 计数：同一份报告里既写 finding 行又写 OPEN 行会带同一个
+            # dispatch seq，按事件数算会在第二次就误触争议（2026-12-04 模拟器 S7/S8 实测）。
+            open_dispatches = {e.get("dispatch") or e["seq"] for e in opens}
+            if len(open_dispatches) >= 3:
                 contested.append({"id": f["id"], "location": f["location"],
-                                  "opens": len(opens)})
+                                  "opens": len(open_dispatches)})
         groups: dict[tuple, set] = {}
         for e in evs:
             if (e["kind"] == "finding" and e.get("doc") == doc
