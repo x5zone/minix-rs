@@ -130,9 +130,13 @@ def _read(path: str, root: Path | None = None) -> str:
 class Engine:
     def __init__(self, ledger_dir: Path, run_dir: Path, hy=None, root: Path = ROOT,
                  units: dict | None = None, docs: dict | None = None):
-        self.ledger_dir = Path(ledger_dir)
-        self.run_dir = Path(run_dir)
         self.root = Path(root)
+        # 目录参数一律按仓库根解析成绝对路径。`--ledger tmp/x/ledger --runs tmp/x/runs`
+        # 这种相对写法是夜间脚本与草稿账本的正常用法，旧实现直接 `Path(arg)` 保留相对形式，
+        # 后面的 `ppath.relative_to(self.root)` 就会抛 ValueError（plan 直接崩）。
+        # 绝对路径与之前的默认值行为不变。
+        self.ledger_dir = self._abs(ledger_dir)
+        self.run_dir = self._abs(run_dir)
         self.hy = hy or harness          # 测试里换成脚本化的假 harness
         self.units = units if units is not None else table.UNITS
         self.docs = docs if docs is not None else table.DOCS
@@ -361,6 +365,16 @@ class Engine:
             raise EngineError(f"{unit.path} 的位置切分不重不漏校验失败")
         self._view_cache[ck] = v
         return v
+
+    def _abs(self, p) -> Path:
+        """把目录参数解析成绝对路径：相对路径按仓库根解释，绝对路径原样。
+
+        夜间脚本、草稿账本、隔离复验都用 `--ledger tmp/…` 这种相对写法；
+        不归一的话 `Path(...).relative_to(self.root)` 会抛 ValueError（plan 直接崩，
+        2026-12-04 在 `tmp/wf-smoke` 上复现）。
+        """
+        q = Path(p)
+        return q if q.is_absolute() else (self.root / q)
 
     def events(self) -> list[dict]:
         """账本事件。按文件 (mtime_ns, size) 缓存：账本只追加，文件一变签名就变。

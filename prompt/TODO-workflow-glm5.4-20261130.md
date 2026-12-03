@@ -2386,3 +2386,25 @@ P0/P1/P2 照常写 finding、对该位置存 OPEN——**确认轮报出阻断�
 **没有覆盖到的一处**：`verify` 的 `converged=true`（§29.3b / §26）**没有改**。
 现在提示不再命令打全 OK，确认轮理论上能报阻断项，但「骨架被当终稿」的机械判据仍在
 （`_report_content_ok` 照旧满足骨架）。§26.3 的候选修法 1+2 仍需作者裁决。
+
+### 29.7 追加：`--ledger`/`--runs` 用相对路径时 `plan` 直接崩（已修）
+
+写挂机 prompt 时按 README 的推荐写法（`--ledger tmp/wf-night-…/ledger`）实际跑，`plan` 抛：
+
+```
+ValueError: 'tmp/wf-smoke/runs/…/scope-auditor.prompt.md' is not in the subpath of
+'/home/xzhao/github/minix-rs'
+  engine.py:592  prompt_rel = str(ppath.relative_to(self.root))
+```
+
+根因：`Engine.__init__` 用 `Path(arg)` 原样保留相对形式，之后 `relative_to(self.root)` 必然失败。
+**草稿账本、夜间脚本、隔离复验全都用相对写法**，所以这条会挡住每一次挂机 —— 之前没被发现，
+是因为夜间的 `wf` wrapper（`tmp/wf-night-20261204/wf`）先 `cd` 到仓库根再传 `$BASE`（绝对或
+相对都能凑巧成立），而直接敲命令就崩。
+
+修法：`__init__` 里用 `_abs()` 把两个目录按 `root` 解析成绝对路径（绝对路径行为不变）。
+夹具 `12.34`：相对 `--ledger alt-ledger --runs alt-runs` 能开轮、`run_dir` 按仓库根解析、
+提示里的自检命令仍是相对写法。自测 307 → **310 passed**。
+
+这条也解释了为什么「挂机 prompt 写完要先自己跑一遍启动命令」是必要的：
+README 的推荐用法和真实调用路径之间差着一次 `cd`。

@@ -2485,6 +2485,24 @@ def main() -> int:
                                        for f in en.verify(DOC, "fact")["open_p3"]),
              f"{res34['reasons']} {[f['location'] for f in en.verify(DOC, 'fact')['open_p3']]}")
 
+        # ---- 12.34 --ledger/--runs 用相对路径时 plan 不能崩 ----
+        # 夜间脚本、草稿账本、隔离复验都用 `--ledger tmp/…`。旧实现保留相对形式，
+        # `ppath.relative_to(self.root)` 抛 ValueError（2026-12-04 在 tmp/wf-smoke 复现）。
+        rt, h, en = _fresh()
+        rel_en = E.Engine(Path("alt-ledger"), Path("alt-runs"), hy=h, root=rt,
+                          units=_units(), docs={DOC: ("scope", "fact", "outline-ch12")})
+        try:
+            rr = rel_en.plan(DOC, "scope", "首次")
+            c.ok("12.34 相对 --ledger/--runs 能开轮", bool(rr["round_id"]))
+            c.ok("12.34 运行目录按仓库根解析",
+                 rel_en.run_dir == rt / "alt-runs", str(rel_en.run_dir))
+            p34 = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.34 提示里的自检命令用相对仓库根的账本路径",
+                 "--ledger alt-ledger" in p34, p34[-300:])
+        except ValueError as exc:
+            c.ok("12.34 相对 --ledger/--runs 能开轮", False, str(exc))
+
+
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
