@@ -36,8 +36,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OS_DIR = ROOT / "os"
 LOG_DIR = ROOT / "tmp" / "workflow-wf" / "regress"
 RULED = re.compile(r"^#\s*ruled:\s*\S+\s+\d{4}-\d{2}-\d{2}\s*$")
-RUST_PATH = re.compile(r"(?<![A-Za-z0-9_./-])os/(?:kernel-image|kernel|arch|plat|libs/[a-z0-9-]+"
-                       r"|servers/[a-z0-9-]+|tests)(?=[/\s`\"')]|$)")
+# 任意 os/ 下的路径；是否属于某个 workspace 包由 cargo metadata 的目录前缀判定
+RUST_PATH = re.compile(r"(?<![A-Za-z0-9_./-])os/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+")
 # 这些包的宿主测试需要显式特性（AGENTS.md：内核宿主测必须带 mock，默认形态被绊线挡住是设计行为）
 DEFAULT_FEATURES = {"minix-kernel": "mock"}
 
@@ -185,19 +185,22 @@ def suggest(design: str, doc: str) -> int:
         p = ROOT / rel
         if p.is_file():
             text += p.read_text(encoding="utf-8") + "\n"
-    dirs = sorted({m.group(0)[3:] for m in RUST_PATH.finditer(text)})
+    # 引用到的 os/ 路径 → 所属的 workspace 包（按包目录前缀归类）
+    refs = sorted("os/" + m.group(0)[3:] for m in RUST_PATH.finditer(text))
     pkgs = workspace_packages()
-    rows = []
-    for name, pkg in sorted(pkgs.items()):
-        hits = [d for d in dirs if pkg["dir"] == "os/" + d or pkg["dir"].startswith("os/" + d + "/")]
-        if hits:
-            rows.append((name, pkg, test_flags(pkg), DEFAULT_FEATURES.get(name, "")))
-    print(f"# 正文与设计引用的 Rust 包（{len(rows)} 个）；包名草稿如下，裁决后写进 {scope_files(design)[0]}：")
+    hit = [name for name, pkg in sorted(pkgs.items())
+           if any(r == pkg["dir"] or r.startswith(pkg["dir"] + "/") for r in refs)]
+    rows = [(n, pkgs[n]) for n in hit if test_flags(pkgs[n])]
+    bin_only = [n for n in hit if not test_flags(pkgs[n])]
+    print(f"# 正文与设计引用的 Rust 包（{len(hit)} 个，其中有宿主测试目标的 {len(rows)} 个）；"
+          f"包名草稿如下，裁决后写进 {scope_files(design)[0]}：")
     print("# ruled: <谁> <日期>")
-    for name, pkg, flags, feats in rows:
-        tail = "" if flags else "   # 只有 bin/custom-build，没有宿主测试目标"
-        tail += f"   # features={feats}" if feats else ""
-        print(f"{name}{tail}")
+    for name, pkg in rows:
+        feats = DEFAULT_FEATURES.get(name, "")
+        print(f"{name}{('   # features=' + feats) if feats else ''}")
+    if bin_only:
+        print(f"# 另有 {len(bin_only)} 个只被引用为路径的 bin-only 包（没有宿主测试目标，通常不列入）："
+              + " ".join(bin_only))
     return 0
 
 

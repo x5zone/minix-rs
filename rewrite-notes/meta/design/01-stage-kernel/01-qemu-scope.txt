@@ -1,0 +1,8 @@
+# ruled: me-agent 2026-12-03
+run_all.sh — §5.4 门① 测试内核矩阵（hello-boot x86/aarch64/riscv、test-memmap、test-paging-enable、test-kernel-map），也是门②③ 的归因基线；脚本内部 SKIP 不计失败，链门单列保证 SKIP 按不过处理
+test-shim-bootmarks-x86.sh — §5.4 门②：x86_64 UEFI 生产链 shim→独立镜像五路标（kernel loaded、12 modules、entering v1、resuming、entering scheduler）；主对话实测 42s 通过
+test-shim-bootmarks-aarch64.sh — §5.4 门②：aarch64 UEFI shim 加载段两路标（kernel loaded、12 modules）；§5.4 明说它不判内核存活
+test-riscv64-uboot.sh — §5.4 门③：riscv64 U-Boot 直载 hello 链（fatload→bootelf→TEST_RESULT PASS），固件交接透明性
+test-riscv64-uboot-shim.sh — §5.4 门③：riscv64 U-Boot→shim→kernel 六路标全链（表、装载、交接、调度器）
+test-kernel-image-riscv64.sh — riscv64 直核生产镜像装载：固件 next-address=KERNEL_PHYS_BASE、镜像横幅执行、地址先于横幅的顺序三断言
+test-kernel-image-riscv64-bootface.sh — riscv64 直核 bootface 两条输入通道：DTB /chosen 表址解析、表消费 fail-fast、表行序三断言

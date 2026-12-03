@@ -3,19 +3,11 @@
 代码清单、设计契约、decision 表与 SUBTRACTION-TABLE；不读整篇文档。
 <!-- must: DS-01 -->
 <!-- must: DS-02 -->
-
-固定输出头（缺一即无效）：
-DOC: <文档名>
-CHAPTER: 5|6
-CODE-SHA256: <code-freeze.json 的 aggregate_sha>
-CODE-ACTION: new
-REVIEWER-MODEL: <模型/provider；同模型也如实写>
-ISOLATION: fresh-context|same-context|manual-fallback
-HARD-REJECTIONS: <n>
-VERDICT: SOUND|UNSOUND
-DISPATCH-ID: <plan.json 的 plan_sha>
-PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
-
+报告格式以派发提示末尾的模板为准：`DISPATCH-ID`（照抄派发提示给出的 nonce）+ `## Findings` + `## Verdicts`。
+不要写 DOC / CHAPTER / INPUT-SHA256 / CODE-SHA256 / CODE-ACTION / REVIEWER-MODEL / ISOLATION /
+HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PROMPT-SHA
+这类旧输出头；派发身份、必读哈希与隔离由 tools/wf 的读回执与账本核对，不靠报告头自报。
+实际必读文件以派发提示的「必读」清单为准；本 brief 开头列的是角色的信息范围，不是文件清单。
 任务：逐层问「能不能整块删」，而不是「能不能少几行」：
 - 单实现 + 单导入者的 trait：判内联（CE-06 同款判据，你有独立 FAIL 权）。
 - 薄包装/转发层/仅为对称而存在的 newtype：给出删除后的直接写法。
@@ -31,20 +23,16 @@ PROMPT-SHA: <plan.json 中本角色的 prompt_sha>
   表达却引入新词的，给替代写法。
 - 减法棘轮对账：`## SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数量；
   占位行与漏记判 FAIL。
-
 发现行格式（每条一处坐标，全篇 ≥3 条；坐标可用契约/事实台账条目号
 （如 §3.2、Ch2.I4、01.Ch3.P-8），配锚点）：
-
 ```
 §N.M | <现有形态> | <具体替代（删 X 后的写法，语义覆盖不减）> | [symbol](path)
 ```
-
 - FAIL 判据：只有给出**具体替代方案**才计 HARD-REJECTIONS 并置
   `VERDICT: UNSOUND`（此时 HARD 必须 ≥1）；替代方案必须说明删除后语义
   覆盖为何不减。
 - 「感觉可以更优雅」给不出替代方案的，一律记 SHOULD，不进门。
 - 不判 unsafe 前提（code-correctness 轴）、不判测试有效性（test-audit 轴）。
-
-派发证据（subagent P0）：报告必须回引 DISPATCH-ID/PROMPT-SHA，并给出角色
-探针 `删法: <具体替代一行（配锚点）>`（与其他角色探针互斥）；缺此报告无效
-（provenance 门校验）。
+角色探针（内容要求，不是报告有效性的条件）：在 `## Findings` 下写一行
+`删法: <坐标（ChN.M / §N.M / path:symbol）+ 一句实质内容>`；它按 note 收下，
+不产生 finding，也不参与位置覆盖。需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行。

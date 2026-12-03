@@ -1,0 +1,10 @@
+# ruled: me-agent 2026-12-03
+minix-boot — D01 交接载荷核心（KernelInfo、BootStorage、BootHandoffV1、来源记录）；Ch5 §5.1 的 I1–I4 宿主证据主要落点；主对话实测 203 passed
+minix-types — boot.rs 的 wire 基础类型与宽度断言；主对话实测 342 passed
+minix-kernel — features=mock, arch_boot、v1 接收与校验路径；AGENTS.md 规定内核宿主测必须带 mock；主对话实测 879 passed
+minix-arch — paging、pt_alloc 与 x86_64 trap_stub 布局钉（§3.4/§4）；H 案 offset_of 修复前红、修复后转绿
+minix-vm — §7.3 的 vm_server、alloc_page 与引导期取页游标 VmBootAllocator（§3.4/§4.6）；H 案 E0425 修复前红、修复后转绿
+minix-plat — boot-shim aarch64 裸串口复用 early_console（§6.1 的裸串口通道）；主对话实测 8 passed
+boot-shim — features=test-all, 三条生产链发送侧；ebs_boundary_audit、install_write_once 与 ebs_pair 单测是 Ch5 I1/I3 的宿主证据；test-all 才同时编出 uefi 与 opensbi 两实现
+kernel-image — 无宿主测试目标（bin-only）；列入以声明 D01 直核面代码集，gate 按 regress_gate.py 的规则打印跳过
+# 未列入：minix-rs（正文只出现过 os/servers/rs 的诊断引用，§7.3 关联 Rust 清单不含 RS，Ch5 不引用其测试）；minix-elf、minix-platform（依赖而非 D01 实现）；其余无关 crate

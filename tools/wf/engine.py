@@ -38,6 +38,7 @@ BLOCKERS = ("code-unfreeze", "fact-unobtainable")
 # 旧的 重派 / 依据集变化 / 规则变化 / 裁决 都是「有活可干」的同一种轮，各自的准入条件互有出入，
 # 实际运行里「plan 拒绝后换起因硬开」就出在这里；清扫在 P2 阻断、P3 当轮修的现行语义下就是确认轮。
 CAUSES = ("首次", "重判", "确认", "作者指令")
+CODE_REF_CSV = "rewrite-notes/meta/db/doc_code_ref.csv"   # 本篇 C 源清单（code 单元代码集的来源之一）
 DRAFT_MARK = "DRAFT"                   # 账本目录里的这个文件标记「草稿账本」
 STUCK_AFTER = 4                     # 同一轮同一角色连续作废多少次后 next 不再建议重派
 CAUSE_ALIASES = {"重派": "重判", "依据集变化": "重判", "规则变化": "重判", "裁决": "重判",
@@ -139,6 +140,8 @@ class Engine:
         self._view_cache: dict[tuple, View] = {}
         self._verify_cache: dict[tuple, dict] = {}
         self._blobmap_cache: dict[tuple, dict] = {}
+        self._git_cache: dict[tuple, object] = {}        # ls-files / 代码集清单（按 head 与文件签名）
+        self._code_blobs_cache: dict[tuple, dict] = {}
         self._events: list[dict] | None = None
         self._events_sig: tuple | None = None
         self._fp: str | None = None
@@ -164,6 +167,121 @@ class Engine:
         return self.units[key]
 
     # -- 视图 ---------------------------------------------------------------
+    # -- code 单元的代码集（me-agent 2026-12-03 判决 D2）------------------------
+    def _ls_files(self, rel: str) -> list[str]:
+        """`rel` 目录下 git 跟踪的文件（仓库相对路径）。按 head 缓存。"""
+        ck = ("ls", gitio.head(self.root), rel)
+        if ck not in self._git_cache:
+            out = gitio._git("ls-files", "--", rel, root=self.root)
+            self._git_cache[ck] = [x for x in out.split("\n") if x.strip()]
+        return self._git_cache[ck]                       # type: ignore[return-value]
+
+    def _package_dirs(self) -> dict[str, str]:
+        """workspace 包名 → 目录（仓库相对）。只读 os/Cargo.toml 与各成员的 [package] name；
+        verify 里不跑 cargo。"""
+        ck = ("pkgs", gitio.head(self.root))
+        if ck in self._git_cache:
+            return self._git_cache[ck]                   # type: ignore[return-value]
+        out: dict[str, str] = {}
+        ws = self.root / "os" / "Cargo.toml"
+        if ws.is_file():
+            m = re.search(r"(?ms)^\[workspace\](.*?)(?=^\[|\Z)", ws.read_text(encoding="utf-8"))
+            members = re.findall(r'"([^"]+)"', m.group(1)) if m else []
+            dirs: list[Path] = []
+            for mem in members:
+                if "*" in mem or "?" in mem:
+                    dirs += sorted(x for x in (self.root / "os").glob(mem) if x.is_dir())
+                elif (self.root / "os" / mem).is_dir():
+                    dirs.append(self.root / "os" / mem)
+            for d in dirs:
+                cm = d / "Cargo.toml"
+                if not cm.is_file():
+                    continue
+                pm = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', cm.read_text(encoding="utf-8"))
+                if pm:
+                    out[pm.group(1)] = d.relative_to(self.root).as_posix()
+        self._git_cache[ck] = out
+        return out
+
+    AMBIGUOUS_RS = 8       # 裸文件名在 os/ 下命中这么多处（lib.rs、main.rs 之类）就不再有定位意义
+
+    def _code_set(self, doc: str, unit) -> tuple[list[str], str]:
+        """本篇代码集的文件清单与 test-scope 裁决文件路径。
+
+        三源：doc_code_ref.csv 里本篇的 C 源 ∪ 设计文档引用的 os/ 路径（含裸 *.rs 文件名按 os/ 树
+        解析，多处命中取并集；命中过多的通用名没有定位意义，跳过）∪ test-scope 各包的目录。
+        """
+        from . import regress_gate
+        scope_rel = regress_gate.scope_files(unit.path)[0]
+        ck = ("set", doc, unit.path, gitio.head(self.root),
+              self._stat_sig([unit.path, scope_rel, CODE_REF_CSV]))
+        if ck in self._git_cache:
+            return self._git_cache[ck]                   # type: ignore[return-value]
+        files = {q for q in table._code_refs(doc) if (self.root / q).is_file()}
+        text = _read(unit.path, self.root)
+        for m in re.finditer(r"os/[A-Za-z0-9_./-]*[A-Za-z0-9_]", text):
+            q = m.group(0)
+            fp = self.root / q
+            if fp.is_file():
+                files.add(q)
+            elif fp.is_dir():
+                files.update(self._ls_files(q))
+        by_base: dict[str, list[str]] = {}
+        for q in self._ls_files("os"):
+            if q.endswith(".rs"):
+                by_base.setdefault(q.rsplit("/", 1)[-1], []).append(q)
+        for m in re.finditer(r"(?<![A-Za-z0-9_./-])([A-Za-z0-9_-]+\.rs)(?![A-Za-z0-9_])", text):
+            hits = by_base.get(m.group(1), [])
+            if 0 < len(hits) <= self.AMBIGUOUS_RS:
+                files.update(hits)
+        pkgs = self._package_dirs()
+        items, _err = regress_gate.read_scope(self.root / scope_rel)
+        for name, _note in items:
+            d = pkgs.get(name)
+            if d:
+                files.update(self._ls_files(d))
+        res = (sorted(files), scope_rel)
+        self._git_cache[ck] = res
+        return res
+
+    def _code_set_blobs(self, doc: str, unit) -> dict[str, str]:
+        """代码集聚合哈希与两份范围文件的内容哈希，键以 @ 开头（@ 不会与单元键、条目 id 撞前缀）。
+
+        聚合而不是逐文件键：失效语义相同（集内任何文件变化 → 哈希变 → verdict 过期），账本每条
+        事件只多三个键。按文件 (mtime, size) 签名缓存，同进程内改了代码也会重算。"""
+        files, scope_rel = self._code_set(doc, unit)
+        sig = self._stat_sig(files + [scope_rel, CODE_REF_CSV])
+        ck = (doc, unit.path, sig)
+        if ck in self._code_blobs_cache:
+            return self._code_blobs_cache[ck]
+
+        def _fb(rel: str) -> str:
+            fp = self.root / rel
+            return hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else ""
+
+        h = hashlib.sha256()
+        for q in files:
+            fp = self.root / q
+            h.update(q.encode("utf-8") + b"\0")
+            h.update(hashlib.sha256(fp.read_bytes()).digest() if fp.is_file() else b"missing")
+        res = {f"@codeset:{doc}": h.hexdigest(), f"@scope:{scope_rel}": _fb(scope_rel),
+               f"@meta:{CODE_REF_CSV}": _fb(CODE_REF_CSV)}
+        self._code_blobs_cache[ck] = res
+        return res
+
+    def _code_dep_keys(self, doc: str, key: str) -> list[str]:
+        return [k for k in self.view(doc, key).blobs if k.startswith("@")]
+
+    def _verdict_deps_current(self, doc: str, key: str, deps: dict, bm: dict[str, str],
+                              extra: dict[str, str] | None = None) -> bool:
+        """verdict 的依据集是否仍是当前的。design 单元另有 fail-closed 要求：deps 必须带上
+        本篇代码集的三个键——旧账本里没有它们的 verdict 一律过期（迁移不需要改写历史事件）。"""
+        if not self._deps_current(deps, bm, extra):
+            return False
+        if key and self.unit_for(doc, key).kind == "design":
+            return all(k in deps for k in self._code_dep_keys(doc, key))
+        return True
+
     def _stat_sig(self, paths: list[str]) -> tuple:
         sig = []
         for p in paths:
@@ -177,7 +295,11 @@ class Engine:
 
     def _view_key(self, doc: str, key: str, unit: table.Unit) -> tuple:
         paths = [unit.path] + [self.unit_for(doc, ik).path for ik in unit.inputs]
-        return (doc, key, gitio.head(self.root), self._stat_sig(paths))
+        base = (doc, key, gitio.head(self.root), self._stat_sig(paths))
+        if unit.kind == "design":
+            # 代码集变了（哪怕没提交）视图也要重算
+            return base + tuple(sorted(self._code_set_blobs(doc, unit).items()))
+        return base
 
     def view(self, doc: str, key: str) -> View:
         unit = self.unit_for(doc, key)
@@ -198,6 +320,8 @@ class Engine:
             v.blobs[f"{key}:__unit__"] = unit_blob
         for p in v.entries.values():
             v.blobs[p.id] = p.blob(lines)
+        if unit.kind == "design":
+            v.blobs.update(self._code_set_blobs(doc, unit))
         # 上游单元的条目与位置：它们的 id 可以被本单元的 verdict 引用
         for ik in unit.inputs:
             iu = self.unit_for(doc, ik)
@@ -370,8 +494,10 @@ class Engine:
         elif cause == "确认":
             required = getattr(unit, "clean_rounds_required", 2)
             have = self._clean_rounds(doc, key)
-            if have >= required and not state["open_p3"]:
-                errs.append(f"已经连续 {have} 轮仅 P3/无发现且未清 P3 已清零，不需要再确认")
+            if (have >= required and not state["open_p3"]
+                    and state.get("last_clean_round_full")):
+                errs.append(f"已经连续 {have} 轮仅 P3/无发现、最后一个洁净轮是全量轮且未清 P3 已清零，"
+                            "不需要再确认")
             elif not all(all(c.values()) for c in state["coverage"].values()):
                 errs.append("确认轮要求所有位置已有有效 verdict")
             elif state["open_blocking"] or state.get("contested"):
@@ -456,10 +582,12 @@ class Engine:
                            "has_content": _has_content(p, v.lines)}
                           for p in v.positions],
             "entries": {k: b for k, b in v.blobs.items()
-                        if not k.startswith(f"{key}:")},
+                        if not k.startswith(f"{key}:") and not k.startswith("@")},
             "unit_blob": v.blobs.get(f"{key}:__unit__", ""),
             "prompts": prompts,
             "rules": self.rules_fingerprint(),
+            # design 单元：本篇代码集的聚合哈希（@ 键），随 verdict 的依据集登记
+            "code_set": {k: b for k, b in v.blobs.items() if k.startswith("@")},
         }
         (rdir / "plan.json").write_text(
             json.dumps(plan_obj, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -608,11 +736,23 @@ class Engine:
             "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
             "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；"
             "「见 Findings 的 [P2…]」之类不算依据，该行不作数（位置保持未覆盖）。",
-            "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。"
-            "P0 只给事实错误；措辞、括注、指路这类不影响正确性的问题一律 [P3]。",
+            "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。",
+            "- 级别判据（P0–P3，唯一判据；brief 里的 HARD 按 P1、SHOULD 按 P2 计）：",
+            "  P0 事实/契约错误：与 Minix3 C 行为、已冻结设计契约或源码锚点矛盾，或漏掉契约要求的内容"
+            "（P0-fact / P0-code-bug / P0-design-deviation / P0-design-missing / P0-design-wrong /"
+            " P0-test-missing 六类）。风格、结构、措辞、偏好不得判 P0。",
+            "  P1 本步阻断：不是事实错误，但违反本步 L0/L1 的 MUST（must-items.tsv 中有 check 的条目）、"
+            "违反本步契约（scope/大纲/主线承诺未兑现），或命中该角色 brief 的 HARD 判据"
+            "（读者读不下去、构件功能违规、中文直译/生造词、参考手册化、三架构未点明"
+            "「实现各异、语义同一」等）。",
+            "  P2 应修：有明确修法、影响质量或读者体验，但不违反 MUST/契约、不改变事实正确性、"
+            "也不构成「读不下去」。P2 与 P1 一样当轮修完（阻断级），优先级低于 P1。",
+            "  P3 记录级：措辞、括注、指路、格式这类不改变事实正确性、也不构成「读不下去」的问题；"
+            "当轮顺手修。P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
             "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
             "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
-            "- 收敛要求连续两轮「只出现 P3 或无发现」；确认轮请对每个位置给 OK 并只报 P3。",
+            "- 收敛要求连续两轮「只出现 P3 或无发现」，且最后一轮覆盖本单元的全部位置；"
+            "确认轮请对派发提示列出的每个位置给 OK，只报 P3。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）；"
             "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据）。",
             "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
@@ -1131,9 +1271,15 @@ class Engine:
                         deps[cid] = entries[cid]
                     else:
                         deps[f"{unit_key}:{cid}"] = pos_blobs[f"{unit_key}:{cid}"]
+            for ck_, bl in code_set.items():
+                deps[ck_] = bl
             return deps, None
 
         seam = self.unit_for(ev["doc"], unit_key).kind == "seam"
+        # design 单元：依据集另有本篇代码集（聚合哈希），代码变了 verdict 就过期。
+        # 取轮次 plan 记下的那一份（评审当时看到的代码）；旧轮的 plan 没有这个字段，
+        # 它登记的 verdict 因此不带这些键 —— verify 按 fail-closed 判过期。
+        code_set = plan.get("code_set") or {}
         for f in rep.findings:
             f.location = locate(f.location) or f.location
             deps, derr = deps_for(f.location, f.basis)
@@ -1506,9 +1652,11 @@ class Engine:
             have_clean = state.get("clean_rounds", 0)
             if (not state["open_blocking"] and not missing
                     and not any(state["uncovered"].values()) and state["gates_ok"]
-                    and have_clean < need_clean and not state["open_p3"]):
+                    and (have_clean < need_clean or not state.get("last_clean_round_full"))
+                    and not state["open_p3"]):
                 return {"doc": doc, "unit": key, "action": "plan", "cause": "确认",
-                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现，当前 {have_clean} 轮"}
+                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现、且最后一个洁净轮是全量轮"
+                               f"（收敛前对全章再看一眼），当前 {have_clean} 轮"}
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
@@ -1991,7 +2139,7 @@ class Engine:
                 continue          # 只有提出者（或作者 finding 的本单元角色）能改变它的状态
             if e.get("location") != seen[fid]["location"]:
                 continue          # verdict 必须落在 finding 自己的位置上
-            if not self._deps_current(e.get("deps") or {}, bm):
+            if not self._verdict_deps_current(doc, e.get("unit", ""), e.get("deps") or {}, bm):
                 continue          # 依据集变了：这条 verdict 已过期
             if e.get("void") and e.get("verdict") != "OPEN":
                 continue          # 作废派发的 OK / RESOLVED 不算数；OPEN 保留
@@ -2015,6 +2163,11 @@ class Engine:
         stats = self._stat_sig([u.path for u in (self.unit_for(doc, k)
                                                 for k in self.docs[doc])])
         bkey = (doc, last_seq, stats)
+        for k in self.docs[doc]:
+            u = self.unit_for(doc, k)
+            if u.kind == "design":
+                # 代码集变了（哪怕没提交）blobmap 也要重算
+                bkey += tuple(sorted(self._code_set_blobs(doc, u).items()))
         if bkey in self._blobmap_cache:
             return self._blobmap_cache[bkey]
         bm: dict[str, str] = {}
@@ -2529,7 +2682,7 @@ class Engine:
                     extra = (round_bm if (last_round and p.id in p3_fixed_last
                                           and e.get("round_id") == last_round["round_id"])
                              else None)
-                    if not self._deps_current(e.get("deps") or {}, bm, extra):
+                    if not self._verdict_deps_current(doc, key, e.get("deps") or {}, bm, extra):
                         continue
                     if e["verdict"] in ("OK", "RESOLVED"):
                         latest_ok = e
@@ -2593,13 +2746,15 @@ class Engine:
                     for ik in unit.inputs}
         clean = not v.dirty
         need_clean = getattr(unit, "clean_rounds_required", 2)
+        last_clean_full = self._last_clean_round_full(doc, key)
         converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
                      and not open_p3
                      and not contested and not missing_roles and gates_ok
                      and all(upstream.values()) and clean
-                     and clean_rounds >= need_clean)
+                     and clean_rounds >= need_clean and last_clean_full)
         state = {
             "doc": doc, "unit": key, "converged": converged,
+            "last_clean_round_full": last_clean_full,
             "coverage": coverage,
             "uncovered": {r: [p for p, ok in c.items() if not ok] for r, c in coverage.items()},
             "open_blocking": open_blocking, "open_p3": open_p3,
@@ -2652,6 +2807,59 @@ class Engine:
                     and e.get("finding_id") == fid and e.get("verdict") == "OPEN"):
                 last = e.get("round_id")
         return last
+
+    def _last_clean_round(self, doc: str, key: str) -> dict | None:
+        """最近一个洁净轮：从最后一轮往前，跳过没有派发的轮；遇到全 void 或产生 P0/P1/P2
+        的轮即停。没有则 None。"""
+        evs = self.events()
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        for r in reversed(rounds):
+            dispatches = [e for e in evs if e["kind"] == "dispatch"
+                          and e.get("round_id") == r["round_id"]]
+            if not dispatches:
+                continue
+            if not any(not e.get("void") for e in dispatches):
+                return None
+            new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
+                   and e.get("round_id") == r["round_id"]]
+            if any(e.get("level") in BLOCKING for e in new):
+                return None
+            return r
+        return None
+
+    def _last_clean_round_full(self, doc: str, key: str) -> bool:
+        """最近一个洁净轮是不是全量轮（me-agent 2026-12-03 判决 F2）。
+
+        全量 = 该轮每个本单元角色的 plan 位置覆盖全部必判位置，且该角色在该轮对全部必判
+        位置都有非 void 的 OK/RESOLVED。只补判两三个位置的轮也是洁净轮，但作者要的是收敛前
+        「再看一眼」全章——没有这一条，单元可以在最后一轮没人通读全章的情况下收敛。"""
+        r = self._last_clean_round(doc, key)
+        if r is None:
+            return False
+        pp = self.root / (r.get("plan_path") or "")
+        if not pp.is_file():
+            return False
+        try:
+            plan = json.loads(pp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        required = {p.id for p in self.view(doc, key).required()}
+        if not required:
+            return True
+        evs = self.events()
+        rid = r["round_id"]
+        for role in self.unit_for(doc, key).roles:
+            pr = (plan.get("prompts") or {}).get(role.name) or {}
+            if not required <= set(pr.get("positions") or []):
+                return False
+            got = {e.get("location") for e in evs
+                   if e["kind"] == "verdict" and e.get("round_id") == rid
+                   and e.get("role") == role.name and not e.get("void")
+                   and e.get("verdict") in ("OK", "RESOLVED")}
+            if not required <= got:
+                return False
+        return True
 
     def _clean_rounds(self, doc: str, key: str) -> int:
         """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。

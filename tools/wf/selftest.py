@@ -1447,10 +1447,11 @@ def main() -> int:
             if design:
                 dp = rt / "rewrite-notes/meta/design/x.md"
                 dp.parent.mkdir(parents=True, exist_ok=True)
-                dp.write_text("# fixture design\n\n## Ch1. 核心抽象\n\n设计声明一：字段由 A 构建。\n",
-                              encoding="utf-8")
+                dp.write_text("# fixture design\n\n## Ch1. 核心抽象\n\n设计声明一：字段由 A 构建。\n"
+                              "实现在 `os/lib.rs`。\n", encoding="utf-8")
                 (rt / "os").mkdir(exist_ok=True)
                 (rt / "os" / "lib.rs").write_text("pub fn a() {}\n", encoding="utf-8")
+                (rt / "os" / "other.rs").write_text("pub fn other() {}\n", encoding="utf-8")
                 _commit(rt, "design")
             h = FakeHarness()
             base = _units()
@@ -1499,7 +1500,7 @@ def main() -> int:
         c.ok("12.1 收敛后改内容、只重跑机械门 → 仍不收敛（旧实现会重新 converged）",
              not v["converged"] and v["uncovered"]["r1"], str(v["uncovered"]))
 
-        # ---- 12.2 作者 2026-12-03 裁决仍成立：最后真实轮的 P3 修掉即可，不必再开确认轮 ----
+        # ---- 12.2 P3 修掉即可（作者 2026-12-03）；但收敛前最后一个洁净轮必须是全量轮（me-agent F2） ----
         rt, h, en = _fresh()
         fid_a = E.finding_id_(DOC, "scope#rerank 来源", "没说谁维护 rerank 表", "scope")
         fid_b = E.finding_id_(DOC, "scope#排除范围", "排除范围没给理由", "scope")
@@ -1527,9 +1528,22 @@ def main() -> int:
         _commit(rt, "fix P3 b")
         en.gates(DOC, "scope")
         v = en.verify(DOC, "scope")
-        c.ok("12.2 最后真实轮的 P3 修掉 + 跑门 → 收敛，不需要确认轮", v["converged"],
-             json.dumps({"u": v["uncovered"], "p3": [f["id"] for f in v["open_p3"]],
-                         "clean": v["clean_rounds"]}, ensure_ascii=False))
+        # 作者 2026-12-03：P3 修掉即可，不必「每批 P3 之后」再开确认轮（已修 P3 不再是欠账）；
+        # me-agent 2026-12-03 判决 F2：收敛前的最后一个洁净轮必须是全量轮（对全章再看一眼）。
+        c.ok("12.2 最后真实轮的 P3 修掉 + 跑门 → 已修 P3 不再是欠账", not v["open_p3"],
+             json.dumps({"p3": [f["id"] for f in v["open_p3"]]}, ensure_ascii=False))
+        c.ok("12.2 已修 P3 的位置按最后真实轮的 blob 算覆盖，但最后一个洁净轮只补判过部分位置（不是全量轮）→ 仍不收敛",
+             not v["converged"] and not v["last_clean_round_full"]
+             and not any(v["uncovered"].values()),
+             json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"],
+                         "full": v["last_clean_round_full"]}, ensure_ascii=False))
+        nx = en.next_action(DOC)
+        c.ok("12.2 next 给全量确认轮（收敛前再看一眼全章）", nx["action"] == "plan" and nx["cause"] == "确认",
+             str(nx)[:200])
+        _ok_round(rt, h, en, "scope", "r1", "确认", "s122-3")
+        v = en.verify(DOC, "scope")
+        c.ok("12.2 全量确认轮之后收敛", v["converged"] and v["last_clean_round_full"],
+             json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"]}, ensure_ascii=False))
         # 同一豁免不能扩散到别的位置：改一个没有 P3 的位置 → 必须重判
         p.write_text(p.read_text(encoding="utf-8").replace(
             "- **本篇主线**：", "- **本篇主线**（改过）："), encoding="utf-8")
@@ -2086,6 +2100,44 @@ def main() -> int:
         en.docs = {DOC: ("slow",)}
         g = en.gates(DOC, "slow")
         c.ok("12.20 超时的门记为未过（rc=124）", not g["ok"] and g["results"]["slow-gate"] == 124, str(g))
+
+        # ---- 12.22 D2：code 单元的 verdict 依赖本篇代码集（集内变才过期；旧 verdict fail-closed） ----
+        rt, h, en = _fresh(design=True)
+        _converge(rt, h, en, "scope", "r1", "s1222a")
+        _converge(rt, h, en, "fact", "r2", "s1222b")
+        files, scope_rel = en._code_set(DOC, en.unit_for(DOC, "code"))
+        c.ok("12.22 代码集 = 设计文档引用的 os/ 路径（夹具里只有 os/lib.rs）", files == ["os/lib.rs"], str(files))
+        _ok_round(rt, h, en, "code", "r2", "首次", "s1222c")
+        ve = [e for e in en.events() if e["kind"] == "verdict" and e.get("unit") == "code"][-1]
+        c.ok("12.22 code 单元的 verdict 依据集带代码集聚合键",
+             f"@codeset:{DOC}" in (ve.get("deps") or {}), str(sorted((ve.get("deps") or {})))[:200])
+        c.ok("12.22 前置：code 的位置已覆盖", not any(en.verify(DOC, "code")["uncovered"].values()))
+        (rt / "os" / "lib.rs").write_text("pub fn a() { }  // 改了一个字节\n", encoding="utf-8")
+        _commit(rt, "code set change")
+        v = en.verify(DOC, "code")
+        c.ok("12.22 代码集内的文件变了 → code 的 verdict 过期", any(v["uncovered"].values()),
+             str(v["uncovered"]))
+        _ok_round(rt, h, en, "code", "r2", "重判", "s1222d")
+        v = en.verify(DOC, "code")
+        c.ok("12.22 重判后重新覆盖", not any(v["uncovered"].values()), str(v["uncovered"]))
+        (rt / "os" / "other.rs").write_text("pub fn other() { }  // 无关注释\n", encoding="utf-8")
+        _commit(rt, "unrelated os change")
+        v = en.verify(DOC, "code")
+        c.ok("12.22 代码集之外的 os/ 文件变了 → verdict 仍有效", not any(v["uncovered"].values()),
+             str(v["uncovered"]))
+        (rt / scope_rel).parent.mkdir(parents=True, exist_ok=True)
+        (rt / scope_rel).write_text("# ruled: me-agent 2026-12-03\nminix-boot\n", encoding="utf-8")
+        _commit(rt, "add test-scope ruling")
+        v = en.verify(DOC, "code")
+        c.ok("12.22 test-scope 裁决文件变了 → code 的 verdict 全部过期", any(v["uncovered"].values()),
+             str(v["uncovered"]))
+        ve = [e for e in en.events() if e["kind"] == "verdict" and e.get("unit") == "code"][-1]
+        stripped = {k: b for k, b in (ve.get("deps") or {}).items() if not k.startswith("@")}
+        c.ok("12.22 不带代码集键的旧 verdict 判过期（fail-closed 迁移）",
+             not en._verdict_deps_current(DOC, "code", stripped, en.blobmap(DOC)))
+        c.ok("12.22 非 design 单元不要求代码集键",
+             en._verdict_deps_current(DOC, "scope", {"scope:本篇主线": "x"},
+                                      {"scope:本篇主线": "x"}))
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
