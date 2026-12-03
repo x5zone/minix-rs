@@ -2233,6 +2233,113 @@ def main() -> int:
         c.ok("12.24 负例：报告标记有、TSV 行无 → 报错",
              any("ZZ-99" in x for x in e2), str(e2))
 
+        # ---- 12.25 死锁回归：内容没变的阻断 finding 不许送进 plan 重判（D01 scope r02→r03） ----
+        # 旧顺序：any(uncovered) 在 open_blocking 之前。评审者写 OPEN 本身就让位置未覆盖，
+        # 于是每轮都 plan 重判；重判又产出新 finding 事件，防空转闸永远看不到「零新增」，
+        # decide 被永久饿死。夹具照 D01 的形状搭：一条 P1、位置文本不动、反复 OPEN。
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s1225a")
+        loc = "fact#F1"
+        fid = E.finding_id_(DOC, loc, "上游事实没对齐", "fact")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, [f"- fact#F1 OPEN — {fid} — 依据: scope#ML-1",
+                                        "- fact#F2 OK — scope#ML-2"],
+                                   [f"- [P1] fact#F1 — 上游事实没对齐 — 改锚点 — 依据: scope#ML-1"]),
+                      "s1225b")
+        res = en.result(rr["round_id"], "r2", out, "s1225b")
+        c.ok("12.25 前置：P1 finding 入账、位置未覆盖",
+             not res["void"] and [f["id"] for f in en.verify(DOC, "fact")["open_blocking"]] == [fid],
+             f'{res["reasons"]} {res["invalid_lines"]}')
+        nx = en.next_action(DOC)
+        c.ok("12.25 内容没变的阻断 finding → next 给 decide（旧实现永远给 plan 重判）",
+             nx["action"] == "decide" and fid in nx.get("open", []), str(nx)[:300])
+        # 决定未给时，plan 不该被用来绕过；decide 之后才回到重判
+        en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "FIX",
+                                    "detail": "把 fact#F1 的锚点改到定义处"}])
+        nx = en.next_action(DOC)
+        c.ok("12.25 FIX 已决定但没提交 → next 给 fix（不是再 decide、也不是 plan）",
+             nx["action"] == "fix" and fid in nx.get("open", []), str(nx)[:300])
+
+        # 提交修复 → 位置变了 → 这时重判才是对的
+        p = rt / FACT
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "A 由 `minix3/x.c:f` 定义。", "A 由 `minix3/x.c:f` 定义，且带一个长度字段。"),
+            encoding="utf-8")
+        _commit(rt, "fix: fact#F1 锚点")
+        nx = en.next_action(DOC)
+        c.ok("12.25 修复提交后 → 重判（让提出者复审），不再卡在 decide/fix",
+             nx["action"] == "plan" and nx.get("cause") == "重判", str(nx)[:300])
+
+        # ---- 12.26 争议刹车：ADJUDICATE 之后提出者原样再 OPEN → 直接交作者 ----
+        # 决定已经给过、反驳点已经进过提示，内容一个字没变却仍判 OPEN：
+        # 再 decide 只会重复同一段文字（decide→plan→OPEN→decide 的新死锁）。
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s1226a")
+        loc = "fact#F1"
+        fid = E.finding_id_(DOC, loc, "上游事实没对齐", "fact")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, [f"- fact#F1 OPEN — {fid} — 依据: scope#ML-1",
+                                        "- fact#F2 OK — scope#ML-2"],
+                                   [f"- [P1] fact#F1 — 上游事实没对齐 — 改锚点 — 依据: scope#ML-1"]),
+                      "s1226b")
+        en.result(rr["round_id"], "r2", out, "s1226b")
+        en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "ADJUDICATE",
+                                    "points": [{"kind": "cmd", "value": "true"}]}])
+        nx = en.next_action(DOC)
+        c.ok("12.26 决定之后先重判一轮（把反驳交给提出者）",
+             nx["action"] == "plan" and nx.get("cause") == "重判", str(nx)[:300])
+        rr2 = en.plan(DOC, "fact", "重判")
+        nn2 = rr2["event"]["nonce"]
+        out2 = _script(h, rt, en, rr2["round_id"], "r2",
+                       _report_text(nn2, [f"- fact#F1 OPEN — {fid} — 依据: scope#ML-1",
+                                          "- fact#F2 OK — scope#ML-2"],
+                                    [f"- [P1] fact#F1 — 上游事实没对齐 — 改锚点 — 依据: scope#ML-1"]),
+                       "s1226c")
+        en.result(rr2["round_id"], "r2", out2, "s1226c")
+        nx = en.next_action(DOC)
+        c.ok("12.26 反驳已给、内容没变却再 OPEN → next 给 author（不再 decide 循环）",
+             nx["action"] == "author", str(nx)[:300])
+
+        # ---- 12.28 门在同一内容上连续失败 ≥3 次 → stalled（不重跑烧时间） ----
+        rt, h, en = _fresh()
+        en.units["bad"] = table.Unit(
+            "bad", 1, SCOPE, "scope", (), (table.Role("r1", BRIEF.format("r1")),),
+            (table.Gate("always-fail", ("python3", "-c", "raise SystemExit(1)"), "n/a"),))
+        en.docs = {DOC: ("bad",)}
+        # 先跑一轮让位置有覆盖（否则 next 会给 plan 首次，走不到 gates 分支）
+        _ok_round(rt, h, en, "bad", "r1", "首次", "s1228")
+        for _ in range(3):
+            en.gates(DOC, "bad")
+        nx = en.next_action(DOC)
+        c.ok("12.28 同一内容上连续失败 3 次的门 → stalled（要改产物，不是重跑）",
+             nx["action"] == "stalled" and "always-fail" in (nx.get("gates") or {}),
+             str(nx)[:300])
+
+        # ---- 12.27 ADJUDICATE 的反驳点必须进下一轮提示（旧实现只记账、不传达） ----
+        rt, h, en = _fresh()
+        _converge(rt, h, en, "scope", "r1", "s1227a")
+        loc = "fact#F1"
+        fid = E.finding_id_(DOC, loc, "上游事实没对齐", "fact")
+        rr = en.plan(DOC, "fact", "首次")
+        nn = rr["event"]["nonce"]
+        out = _script(h, rt, en, rr["round_id"], "r2",
+                      _report_text(nn, [f"- fact#F1 OPEN — {fid} — 依据: scope#ML-1",
+                                        "- fact#F2 OK — scope#ML-2"],
+                                   [f"- [P1] fact#F1 — 上游事实没对齐 — 改锚点 — 依据: scope#ML-1"]),
+                      "s1227b")
+        en.result(rr["round_id"], "r2", out, "s1227b")
+        en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "ADJUDICATE",
+                                    "points": [{"kind": "contract",
+                                                "value": "prompt/briefs/r1.md#你是 r1"}]}])
+        rr2 = en.plan(DOC, "fact", "重判")
+        ptxt = (rt / rr2["plan"]["prompts"]["r2"]["path"]).read_text(encoding="utf-8")
+        c.ok("12.27 ADJUDICATE 的反驳点出现在下一轮提示里",
+             "主对话登记的反驳" in ptxt and "你是 r1" in ptxt, ptxt[:0])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

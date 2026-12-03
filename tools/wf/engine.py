@@ -531,6 +531,22 @@ class Engine:
                     errs.append(f"上一轮（{last_round['round_id']}）零新增，且此后没有任何变化"
                                 "（无新 finding、无触及本单元或上游的提交、无 decide/作者事件、"
                                 "规则未变、无缺派发）：不要为空转开轮")
+            # 死锁闸（2026-12-04）：有未决阻断 finding、它指向的位置自最后一次 OPEN 后
+            # 没变过、且这条 OPEN 之后还没给过决定 —— 再判一次只会原样再报同一个问题。
+            # 这条同时挡住「主对话不看 next、直接 plan」的绕过路径。
+            # 只对本单元角色提出的 finding 生效：跨单元提出者第一次落到本单元时，
+            # 本单元自己的角色还没看过那份内容，先让它们判一轮是必要的。
+            own_roles = {r.name for r in unit.roles}
+            bm_ = self.blobmap(doc)
+            needs_decide = [
+                f for f in state["open_blocking"]
+                if f.get("by") in own_roles
+                and self._finding_unchanged_since_open(doc, f, bm_)
+                and self._last_decision(doc, key, f["id"]) is None]
+            if needs_decide:
+                errs.append("有未决阻断 finding 的位置自最后一次 OPEN 后没变过、也还没给修复去向"
+                            f"（{', '.join(f['id'] for f in needs_decide)}）：先 decide"
+                            "（FIX 要改文件并提交；认为不是缺陷用 ADJUDICATE + 可核验反驳点）")
             open_now = bool(state["open_blocking"] or state["open_p3"]
                             or any(f.get("state") == "open"
                                    and f["id"] in self._deferred_ids(doc)
@@ -559,7 +575,12 @@ class Engine:
             out_path = rdir / "reports" / f"{role.name}.md"
             pending_own = [
                 {"id": f["id"], "level": f["level"], "location": f["location"],
-                 "claim": f["claim"], "fix": f["fix"]}
+                 "claim": f["claim"], "fix": f["fix"],
+                 # 已登记的决定（ADJUDICATE 的反驳点 / FIX 的修法）必须随下一轮交给提出者：
+                 # 旧实现只把决定的去向记进账本、从不传给评审者，提出者没有依据改变主张，
+                 # 只能原样再报同一个 finding（D01 scope 的空转）。这是「决定之后仍有 OPEN」
+                 # 时唯一的进展来源。
+                 "decision": self._last_decision(doc, key, f["id"])}
                 for f in state["open_findings"]
                 if f["by"] == role.name and f["state"] == "open"
             ]
@@ -729,6 +750,17 @@ class Engine:
             t = f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'].strip()}"
             if f.get("fix"):
                 t += f"\n  最小修法：{f['fix'].strip()}"
+            d = f.get("decision") or {}
+            if d.get("disposition") == "ADJUDICATE":
+                pts = []
+                for x in d.get("points") or []:
+                    v = str(x.get("value", ""))
+                    pts.append(f"{x.get('kind')}: {v}" + (
+                        f"（rc={x['rc']}）" if x.get("kind") == "cmd" and "rc" in x else ""))
+                t += "\n  主对话登记的反驳（逐条可核验；若成立请写 RETRACTED，并引用它作依据）："
+                t += "\n    " + "\n    ".join(pts) if pts else "（无）"
+            elif d.get("disposition") == "FIX":
+                t += "\n  主对话已登记 FIX：" + str(d.get("detail", "")).strip()
             return t
         lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
         lines += [_pending(f) for f in in_scope] or ["- （无）"]
@@ -1697,6 +1729,57 @@ class Engine:
                         "why": "同一 finding 连续 3 个不同依据集的 OPEN，交作者了结"}
             # 位置没有有效 verdict 时先开重判轮：此时 finding 的 OPEN 往往只是「verdict 随
             # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
+            #
+            # 但「内容没变、finding 仍成立」是另一种情况：评审者上一轮看到的就是这份文本，
+            # 再重判一次只会原样再报同一个 finding（D01 scope 的 r02→r03 实测：scope 文件
+            # 自 2026-12-01 起没动过，同一 P2 每轮重报）。旧顺序把这种情况也送进 plan 重判，
+            # 而重判每轮都产出新的 finding 事件 → `_idle_since_last_round` 永远看不到
+            # 「零新增」→ plan 一直被放行 → decide 永远轮不到：稳定的死循环。
+            #
+            # 判据：位置自最后一次 OPEN 后没变过 → 先按「决定」推进，而不是再判一次：
+            #   无决定 → decide；FIX 未提交 → fix；ESCALATE → author；
+            #   ADJUDICATE / FIX 已提交 → 重判一轮（反驳已进提示，提出者可 RETRACT）。
+            if state["open_blocking"]:
+                bm = self.blobmap(doc)
+                unchanged = [f for f in state["open_blocking"]
+                             if self._finding_unchanged_since_open(doc, f, bm)]
+                if unchanged:
+                    dec = {f["id"]: self._last_decision(doc, key, f["id"]) for f in unchanged}
+                    escalated = [f["id"] for f in unchanged
+                                 if (dec[f["id"]] or {}).get("disposition") == "ESCALATE"]
+                    if escalated:
+                        return {"doc": doc, "unit": key, "action": "author",
+                                "escalated": escalated,
+                                "why": "这些阻断项已标 ESCALATE 且位置没变：等作者处理"}
+                    # 决定已经给过（ADJUDICATE），提出者看到反驳后仍对同一份内容写 OPEN：
+                    # 这是争议，不是「还没决定」。再 decide 一次只会重复同一段文字。
+                    rejected = [f["id"] for f in unchanged
+                                if (self._decision_before_last_open(doc, key, f["id"]) or {}
+                                    ).get("disposition") == "ADJUDICATE"]
+                    if rejected:
+                        return {"doc": doc, "unit": key, "action": "author",
+                                "contested": [{"id": x} for x in rejected],
+                                "why": "反驳已登记并随提示交给提出者，内容没变却仍判 OPEN：交作者裁决"}
+                    undecided = [f["id"] for f in unchanged if dec[f["id"]] is None]
+                    if undecided:
+                        return {"doc": doc, "unit": key, "action": "decide",
+                                "round": last["round_id"],
+                                "open": [f["id"] for f in state["open_blocking"]],
+                                "unchanged": [f["id"] for f in unchanged],
+                                "why": "有未决阻断 finding，且它指向的位置自最后一次 OPEN 后"
+                                       "没有变过：重判只会原样再报同一个问题，必须逐条给修复去向"
+                                       "（FIX 要改文件并提交；认为不是缺陷用 ADJUDICATE + 可核验反驳点）"}
+                    undone = set(self._undone_fix_commits(doc, key))
+                    fix_waiting = [f["id"] for f in unchanged
+                                   if (dec[f["id"]] or {}).get("disposition") == "FIX"
+                                   and f["id"] in undone]
+                    if fix_waiting:
+                        return {"doc": doc, "unit": key, "action": "fix",
+                                "round": last["round_id"], "open": fix_waiting,
+                                "why": "这些阻断项已标 FIX，但还没有触及该位置的提交："
+                                       "改文件并提交，再回 next"}
+                    # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
+                    # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
             if any(state["uncovered"].values()):
                 return {"doc": doc, "unit": key, "action": "plan",
                         "cause": "重判",
@@ -1712,6 +1795,15 @@ class Engine:
                         "open": [f["id"] for f in state["open_p3"]],
                         "why": "未清 P3 必须当轮修掉；修完提交，再 verify 判断收敛"}
             if state["gates_missing"]:
+                stuck = self._gate_stuck(doc, key, state["gates_missing"])
+                if stuck:
+                    # 同一份内容上连续失败 ≥3 次：门不会因为重跑而变绿。
+                    # 这是真红（要改产物），不是「再跑一次试试」——qemu 门一次 7 分钟。
+                    return {"doc": doc, "unit": key, "action": "stalled",
+                            "gates": stuck,
+                            "why": "这些门在当前内容上已连续失败（"
+                                   + "、".join(f"{k}×{v}" for k, v in stuck.items())
+                                   + "）：重跑不会变绿，要么改产物，要么报告作者"}
                 return {"doc": doc, "unit": key, "action": "gates",
                         "missing": state["gates_missing"],
                         "why": "机械门没有在当前位置/内容上通过"}
@@ -2102,6 +2194,74 @@ class Engine:
             return False
         first, last = opens[0], opens[-1]
         return first["deps"] != last["deps"] and last.get("round_id") != first.get("round_id")
+
+    def _last_decision(self, doc: str, key: str, fid: str) -> dict | None:
+        """该单元最近一次覆盖这条 finding 的修复决定（没有返回 None）。
+
+        只看最后一次 OPEN 之后的决定：位置变了之后旧决定不再代表当前意图。
+        """
+        opens = [e for e in self.events() if e["kind"] == "verdict"
+                 and e.get("doc") == doc and e.get("finding_id") == fid
+                 and e.get("verdict") == "OPEN" and not e.get("void")]
+        floor = opens[-1].get("seq", 0) if opens else 0
+        hit = None
+        for e in self.events():
+            if (e["kind"] != "decide" or e.get("doc") != doc or e.get("unit") != key
+                    or e.get("seq", 0) <= floor):
+                continue
+            for d in e.get("decisions") or []:
+                if d.get("finding_id") == fid:
+                    hit = d
+        return hit
+
+    def _decision_before_last_open(self, doc: str, key: str, fid: str) -> dict | None:
+        """最后一次 OPEN **之前**给出的决定（没有返回 None）。
+
+        用途：提出者在「已经收到决定」之后又对同一份内容写 OPEN —— ADJUDICATE 的反驳
+        已经进过提示、内容一个字没变，这是争议，不是「还没决定」。没有这一条，
+        decide→plan→OPEN→decide 会一直转（每轮只多一个 finding 事件，防空转闸拦不住）。
+        """
+        opens = [e for e in self.events() if e["kind"] == "verdict"
+                 and e.get("doc") == doc and e.get("finding_id") == fid
+                 and e.get("verdict") == "OPEN" and not e.get("void")]
+        if not opens:
+            return None
+        ceiling = opens[-1].get("seq", 0)
+        hit = None
+        for e in self.events():
+            if (e["kind"] != "decide" or e.get("doc") != doc or e.get("unit") != key
+                    or e.get("seq", 0) >= ceiling):
+                continue
+            for d in e.get("decisions") or []:
+                if d.get("finding_id") == fid:
+                    hit = d
+        return hit
+
+    def _finding_unchanged_since_open(self, doc: str, f: dict, bm: dict[str, str]) -> bool:
+        """这条 finding 指向的位置自它最后一次 OPEN 之后有没有变过（变过=False）。"""
+        return not self._finding_location_changed(doc, f, bm)
+
+    def _gate_stuck(self, doc: str, key: str, missing: list[str]) -> dict[str, int]:
+        """同一份内容上连续失败的门：门不会因为重跑而变绿，重跑只会烧时间（qemu 一次 7 分钟）。
+
+        只数「当前 binding 且与当前 head 相同」的连续失败：内容一改、规则一换，
+        binding 就变，计数自然清零，不会误伤修好之后的第一次重跑。
+        """
+        v = self.view(doc, key)
+        binding, _ = self._gate_binding(self.unit_for(doc, key), v)
+        out: dict[str, int] = {}
+        for name in missing:
+            n = 0
+            for e in reversed(self.events()):
+                if (e["kind"] != "gate" or e.get("doc") != doc
+                        or e.get("unit") != key or e.get("name") != name):
+                    continue
+                if e.get("binding") != binding or e.get("rc") == 0:
+                    break
+                n += 1
+            if n >= 3:
+                out[name] = n
+        return out
 
     def _undone_fix_commits(self, doc: str, key: str) -> list[str]:
         """上一次修复决策里每个标 FIX 的 finding，之后必须有触及该位置的提交。
@@ -2782,6 +2942,11 @@ class Engine:
         open_p3 = [f for f in open_p3_all if f["id"] not in handled]
         # B8 刹车：同一 finding 连续 3 个不同依据集的 OPEN 且其间无 RESOLVED → 争议；
         # 同一（角色，位置）累计第 4 条不同阻断级 finding → 高频位置（进终审包，不直接阻断）。
+        #
+        # 2026-12-04 修正：旧判据只数「不同依据集」的 OPEN，于是「内容一个字没变、同一个
+        # finding 被每轮重报」这种最该拦的空转恰好不触发（deps 每次相同 → distinct=1）。
+        # 现在改为数 OPEN 次数本身：同一 finding 自上次结清以来被 OPEN ≥3 次就是争议，
+        # 不管依据集是否相同。内容变了又变、每次都判 OPEN 的，同样落进这条。
         contested = []
         for f in relevant:
             if f["state"] != "open" or f["level"] not in BLOCKING:
@@ -2795,10 +2960,7 @@ class Engine:
             opens = [e for e in evs
                      if e["kind"] == "verdict" and e.get("finding_id") == f["id"]
                      and e.get("verdict") == "OPEN" and e["seq"] > last_close]
-            distinct = {hashlib.sha256(json.dumps(e.get("deps") or {},
-                                                 sort_keys=True).encode()).hexdigest()
-                        for e in opens}
-            if len(distinct) >= 3:
+            if len(opens) >= 3:
                 contested.append({"id": f["id"], "location": f["location"],
                                   "opens": len(opens)})
         groups: dict[tuple, set] = {}
