@@ -1100,9 +1100,8 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 其余三条各给断言对象与失败条件：
 
 - **I1 wire 解码边界**：新断言对象是 [WireSourceRecord](os/libs/minix-boot/src/handoff_v1.rs) 对零长度或反向 range 的拒绝；失败条件是 `start >= end` 的记录仍被 `decode` 接受并进入 `source_records`。
-- **I3 UEFI 发送侧例外**：新断言对象是 `land_and_store` 返回后 `source_records` 的切片 backing 等于接收侧 `.bss` 存储；失败条件是切片仍指向 wire arena。
-- **I4 UEFI 发送侧**：新断言对象是 [prepare_kernel_image_v1](os/kernel/src/lib.rs) 在消费窗口前调用 `validate_requiring_sources` 的 source-order pin；失败条件是窗口在 validate 前被消费。
-- 这里的 wire arena 指 Ch3 定义的序列化缓冲区；`land_and_store` 从它解码，接收侧最终把切片深拷进 `.bss`。
+- **I3 UEFI 发送侧例外**：新断言对象是 `land_and_store` 返回后 `source_records` 的切片 backing 等于接收侧 `.bss` 存储（wire arena 指 Ch3 定义的序列化缓冲区，`land_and_store` 从它解码，接收侧最终把切片深拷进 `.bss`）；失败条件是切片仍指向 wire arena。
+- **I4 UEFI 发送侧**：新断言对象是 [prepare_kernel_image_v1](os/kernel/src/lib.rs) 在读取 `report.boot_modules` 与 `report.platform_sources` 之前先调用 `validate_requiring_sources` 的 source-order pin（该函数目前只调用 `boot_validate_and_prepare` 检查基址与尺寸，不检查来源记录）；失败条件是发送侧先消费这两个字段、来源记录校验从未运行。
 
 ### 5.4 真机门链
 
