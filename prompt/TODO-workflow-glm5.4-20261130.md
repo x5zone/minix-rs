@@ -1922,7 +1922,7 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
 
 作者要求对 14 步编排工具 `tools/wf` 做回归审查 + 在不影响真实工作与收敛的前提下省 token。
 细节裁决交 me-agent，六卷判决在 `tmp/workflow-wf/me/ruling-1..6*.md`（provisional，待追认；
-汇总见 `rewrite-notes/meta/deputy-log.md` 的 `CASE WF-REG-6`）。落地提交：`55d2ea1cd`、`72d2cd8e6`。
+汇总见 `rewrite-notes/meta/deputy-log.md` 的 `CASE WF-REG-6`）。落地提交：`55d2ea1cd`、`72d2cd8e6`、`4b52351aa`（文档）、`70eaa377c`（notes-link 切片基准）、`b3c423617`（os/ 三处真红）。
 
 ### 25.1 工具侧（已落地，自测 266 → 282）
 

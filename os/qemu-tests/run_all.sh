@@ -23,6 +23,15 @@ WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PASS=0
 FAIL=0
 SKIP=0
+# 子集模式（QEMU_TESTS_ONLY）：默认空＝跑全部，CI 行为逐字节不变。
+# 每篇的真机门只该判本篇的主张，不该替后续篇的进程/信号/DS 用例背书；
+# D01 的 §5.4 门① 用 test-d01-boot-matrix.sh 委托这个过滤跑四类内核 × 三架构。
+# 过滤名必须真的跑到——名字写错、某架构的 QEMU 缺失、构建失败导致该段
+# 整块跳过，都在末尾的对账里记 FAIL，不静默放行（fail-closed）。
+ONLY="${QEMU_TESTS_ONLY:-}"
+RAN=""
+want() { [ -z "$ONLY" ] && return 0; case " $ONLY " in *" $1 "*) return 0;; *) return 1;; esac; }
+ran()  { RAN="$RAN $1"; }
 # SD-28 / P-ALL-09：构建失败必须真报红。历史行为＝`|| echo "(build failed)"`
 # 吞掉退出码，下游 "binary not found, skip" 静默 return（连 SKIP 都不计数），
 # 构建坏了整表照绿。现在：构建失败记入 FAILED_PKGS，缺二进制的运行按
@@ -35,6 +44,8 @@ run_test() {
     local arch="$2"
     local binary="$3"
 
+    want "$name" || return 0
+        ran "$name"
     if [ ! -f "$binary" ]; then
         # 二进制缺失分两类：构建失败所致＝FAIL（P-ALL-09）；包本身不在
         # 本仓构建清单＝SKIP（维持旧语义）。
@@ -87,26 +98,28 @@ build_rt_birth_user() {
     cargo build --manifest-path "$OS_ROOT/Cargo.toml" -p rt-birth \
         --target "$1" --features fw-user-none --release >/dev/null 2>&1
 }
-build_rt_birth_user x86_64-unknown-none
-build_rt_birth_user aarch64-unknown-none
-build_rt_birth_user riscv64gc-unknown-none-elf
+if want test-rt-birth || want test-rt-birth-aarch64 || want test-rt-birth-riscv64; then
+    build_rt_birth_user x86_64-unknown-none
+    build_rt_birth_user aarch64-unknown-none
+    build_rt_birth_user riscv64gc-unknown-none-elf
+fi
 
 # ── x86_64 (UEFI) ──
 export RT_BIRTH_ELF_PATH="$OS_ROOT/target/x86_64-unknown-none/release/rt-birth"
 for pkg in hello-boot test-memmap test-paging-enable test-kernel-map test-higher-half test-protection test-proc-init test-smp-topo test-smp-ap-alive test-timer-irq test-smp-aps test-smp-ipi test-smp-shutdown test-user-trap test-paging-faultloop; do
-    build_pkg x86_64-unknown-uefi fw-x86-uefi "$pkg"
+    if want "$pkg"; then build_pkg x86_64-unknown-uefi fw-x86-uefi "$pkg"; fi
 done
 
 # ── aarch64 (UEFI) ──
 export RT_BIRTH_ELF_PATH="$OS_ROOT/target/aarch64-unknown-none/release/rt-birth"
 for pkg in hello-boot-aarch64 test-memmap-aarch64 test-paging-enable-aarch64 test-kernel-map-aarch64 test-higher-half-aarch64 test-protection-aarch64 test-smp-topo-aarch64 test-rt-birth-aarch64 test-shutdown-aarch64 test-timer-irq-aarch64; do
-    build_pkg aarch64-unknown-uefi fw-aarch64-uefi "$pkg"
+    if want "$pkg"; then build_pkg aarch64-unknown-uefi fw-aarch64-uefi "$pkg"; fi
 done
 
 # ── riscv64 (OpenSBI, bare-metal) ──
 export RT_BIRTH_ELF_PATH="$OS_ROOT/target/riscv64gc-unknown-none-elf/release/rt-birth"
 for pkg in hello-boot-riscv64 test-memmap-riscv64 test-paging-enable-riscv64 test-kernel-map-riscv64 test-higher-half-riscv64 test-protection-riscv64 test-smp-topo-riscv64 test-smp-ipi-riscv64 test-rt-birth-riscv64 test-shutdown-riscv64 test-timer-irq-riscv64; do
-    build_pkg riscv64gc-unknown-none-elf fw-riscv64-none "$pkg"
+    if want "$pkg"; then build_pkg riscv64gc-unknown-none-elf fw-riscv64-none "$pkg"; fi
 done
 
 pkg_build_failed() {
@@ -145,46 +158,58 @@ if command -v qemu-system-x86_64 &>/dev/null; then
     # user ELF embedded (include_bytes!(env!)) and greps serial markers.
     # Both exit 0 = PASS, 1 = FAIL, 2 = SKIP (prerequisites missing).
 
-    echo "--- Running: test-user-trap (special: gdbstub mailbox) ---"
-    if [ -f "$OS_ROOT/target/x86_64-unknown-uefi/release/test-user-trap.efi" ]; then
-        rc=0
-        bash "$SCRIPT_DIR/test-user-trap.sh" || rc=$?
-        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-user-trap: skipped)"
-        else FAIL=$((FAIL + 1)); fi
-    else
-        echo "(test-user-trap: binary not found, skip)"
-        SKIP=$((SKIP + 1))
+    if want "test-user-trap"; then
+        ran "test-user-trap"
+        echo "--- Running: test-user-trap (special: gdbstub mailbox) ---"
+        if [ -f "$OS_ROOT/target/x86_64-unknown-uefi/release/test-user-trap.efi" ]; then
+            rc=0
+            bash "$SCRIPT_DIR/test-user-trap.sh" || rc=$?
+            if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+            elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-user-trap: skipped)"
+            else FAIL=$((FAIL + 1)); fi
+        else
+            echo "(test-user-trap: binary not found, skip)"
+            SKIP=$((SKIP + 1))
+        fi
     fi
 
-    echo "--- Running: test-paging-faultloop (special: gdbstub mailbox) ---"
-    if [ -f "$OS_ROOT/target/x86_64-unknown-uefi/release/test-paging-faultloop.efi" ]; then
-        rc=0
-        bash "$SCRIPT_DIR/test-paging-faultloop.sh" || rc=$?
-        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-paging-faultloop: skipped)"
-        else FAIL=$((FAIL + 1)); fi
-    else
-        echo "(test-paging-faultloop: binary not found, skip)"
-        SKIP=$((SKIP + 1))
+    if want "test-paging-faultloop"; then
+        ran "test-paging-faultloop"
+        echo "--- Running: test-paging-faultloop (special: gdbstub mailbox) ---"
+        if [ -f "$OS_ROOT/target/x86_64-unknown-uefi/release/test-paging-faultloop.efi" ]; then
+            rc=0
+            bash "$SCRIPT_DIR/test-paging-faultloop.sh" || rc=$?
+            if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+            elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-paging-faultloop: skipped)"
+            else FAIL=$((FAIL + 1)); fi
+        else
+            echo "(test-paging-faultloop: binary not found, skip)"
+            SKIP=$((SKIP + 1))
+        fi
     fi
 
-    echo "--- Running: test-rt-birth (special: embedded-ELF payload) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-rt-birth.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-rt-birth"; then
+        ran "test-rt-birth"
+        echo "--- Running: test-rt-birth (special: embedded-ELF payload) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-rt-birth.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (S42 ④ / C-27 / NK1): the multi-process
     # boot carrier builds both user ELFs + its own kernel and judges PASS
     # from the six serial exchange markers (RX UP → TX DONE).
-    echo "--- Running: test-sysboot (special: two-image IPC serial markers) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-sysboot.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-sysboot: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-sysboot"; then
+        ran "test-sysboot"
+        echo "--- Running: test-sysboot (special: two-image IPC serial markers) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-sysboot.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-sysboot: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (E5(f) 真机半 / E-DSWIRE): the DS transport
     # carrier is a CPL3 userland program seeded on the boot image (/bin/e5-ds,
@@ -192,12 +217,15 @@ if command -v qemu-system-x86_64 &>/dev/null; then
     # per-leg serial markers plus the `E5f-LABELS 12/12` count (SYS_SETGRANT +
     # int-33 _taskcall + DS server loop + safecopy both directions). It
     # assembles its own image via xtask, so it is self-contained.
-    echo "--- Running: test-e5-ds (special: DS transport chain in userland) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-e5-ds.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-e5-ds: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-e5-ds"; then
+        ran "test-e5-ds"
+        echo "--- Running: test-e5-ds (special: DS transport chain in userland) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-e5-ds.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-e5-ds: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 fi
 
 # aarch64 tests
@@ -213,31 +241,40 @@ if command -v qemu-system-aarch64 &>/dev/null; then
     # ── Special-protocol script (edge1 K12b): the aarch64 birth-chain
     # carrier builds the rt-birth user image itself and judges PASS from
     # the serial markers.
-    echo "--- Running: test-rt-birth-aarch64 (special: birth-chain serial markers) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-rt-birth-aarch64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth-aarch64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-rt-birth-aarch64"; then
+        ran "test-rt-birth-aarch64"
+        echo "--- Running: test-rt-birth-aarch64 (special: birth-chain serial markers) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-rt-birth-aarch64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth-aarch64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (edge1 K11): aarch64 shutdown verification
     # — the script asserts the serial marker AND QEMU's own exit code.
-    echo "--- Running: test-shutdown-aarch64 (special: semihosting exit code) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-shutdown-aarch64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-shutdown-aarch64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-shutdown-aarch64"; then
+        ran "test-shutdown-aarch64"
+        echo "--- Running: test-shutdown-aarch64 (special: semihosting exit code) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-shutdown-aarch64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-shutdown-aarch64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (E-3ARCHTRAP / NK3): the aarch64 timer
     # carrier judges PASS from the serial verdict line (CNTP → GIC →
     # production VBAR legs → uptime).
-    echo "--- Running: test-timer-irq-aarch64 (special: AAVMF serial verdict) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-timer-irq-aarch64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-timer-irq-aarch64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-timer-irq-aarch64"; then
+        ran "test-timer-irq-aarch64"
+        echo "--- Running: test-timer-irq-aarch64 (special: AAVMF serial verdict) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-timer-irq-aarch64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-timer-irq-aarch64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 fi
 
 # riscv64 tests
@@ -253,63 +290,91 @@ if command -v qemu-system-riscv64 &>/dev/null; then
     # ── Special-protocol script (edge1 K10 round 4): the IPI round-trip
     # carrier determines its own PASS from the serial verdict line and
     # needs `aclint=on` (SSWI direct-write delivery).
-    echo "--- Running: test-smp-ipi-riscv64 (special: aclint=on serial verdict) ---"
-    if [ -f "$OS_ROOT/target/riscv64gc-unknown-none-elf/release/test-smp-ipi-riscv64" ]; then
-        rc=0
-        bash "$SCRIPT_DIR/test-smp-ipi-riscv64.sh" || rc=$?
-        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-smp-ipi-riscv64: skipped)"
-        else FAIL=$((FAIL + 1)); fi
-    else
-        echo "(test-smp-ipi-riscv64: binary not found, skip)"
-        SKIP=$((SKIP + 1))
+    if want "test-smp-ipi-riscv64"; then
+        ran "test-smp-ipi-riscv64"
+        echo "--- Running: test-smp-ipi-riscv64 (special: aclint=on serial verdict) ---"
+        if [ -f "$OS_ROOT/target/riscv64gc-unknown-none-elf/release/test-smp-ipi-riscv64" ]; then
+            rc=0
+            bash "$SCRIPT_DIR/test-smp-ipi-riscv64.sh" || rc=$?
+            if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+            elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-smp-ipi-riscv64: skipped)"
+            else FAIL=$((FAIL + 1)); fi
+        else
+            echo "(test-smp-ipi-riscv64: binary not found, skip)"
+            SKIP=$((SKIP + 1))
+        fi
     fi
 
     # ── Special-protocol script (edge1 K12b): the riscv64 birth-chain
     # carrier builds the rt-birth user image itself and judges PASS from
     # the serial markers.
-    echo "--- Running: test-rt-birth-riscv64 (special: birth-chain serial markers) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-rt-birth-riscv64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth-riscv64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-rt-birth-riscv64"; then
+        ran "test-rt-birth-riscv64"
+        echo "--- Running: test-rt-birth-riscv64 (special: birth-chain serial markers) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-rt-birth-riscv64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-rt-birth-riscv64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (edge1 K11): riscv64 shutdown verification
     # — the script asserts the serial marker AND QEMU's own exit code.
-    echo "--- Running: test-shutdown-riscv64 (special: sifive_test exit code) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-shutdown-riscv64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-shutdown-riscv64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-shutdown-riscv64"; then
+        ran "test-shutdown-riscv64"
+        echo "--- Running: test-shutdown-riscv64 (special: sifive_test exit code) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-shutdown-riscv64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-shutdown-riscv64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── Special-protocol script (E-3ARCHTRAP / NK3): the riscv64 timer
     # carrier judges PASS from the serial verdict line (SBI TIME →
     # production stvec kernel leg → uptime).
-    echo "--- Running: test-timer-irq-riscv64 (special: OpenSBI serial verdict) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-timer-irq-riscv64.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-timer-irq-riscv64: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-timer-irq-riscv64"; then
+        ran "test-timer-irq-riscv64"
+        echo "--- Running: test-timer-irq-riscv64 (special: OpenSBI serial verdict) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-timer-irq-riscv64.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-timer-irq-riscv64: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
     # ── T-10: riscv64 real U-Boot chain (D-73). The shim script is the
     # authoritative 6/6-marker gate; the plain hello-boot chain is the
     # older lane and SKIPs on host U-Boot builds that dropped bootelf argv.
-    echo "--- Running: test-riscv64-uboot-shim (special: 6/6 markers) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-riscv64-uboot-shim.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-riscv64-uboot-shim: skipped)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-riscv64-uboot-shim"; then
+        ran "test-riscv64-uboot-shim"
+        echo "--- Running: test-riscv64-uboot-shim (special: 6/6 markers) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-riscv64-uboot-shim.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-riscv64-uboot-shim: skipped)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
 
-    echo "--- Running: test-riscv64-uboot (special: U-Boot hello chain; host SKIP allowed) ---"
-    rc=0
-    bash "$SCRIPT_DIR/test-riscv64-uboot.sh" || rc=$?
-    if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
-    elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-riscv64-uboot: skipped on this host U-Boot)"
-    else FAIL=$((FAIL + 1)); fi
+    if want "test-riscv64-uboot"; then
+        ran "test-riscv64-uboot"
+        echo "--- Running: test-riscv64-uboot (special: U-Boot hello chain; host SKIP allowed) ---"
+        rc=0
+        bash "$SCRIPT_DIR/test-riscv64-uboot.sh" || rc=$?
+        if [ "$rc" -eq 0 ]; then PASS=$((PASS + 1));
+        elif [ "$rc" -eq 2 ]; then SKIP=$((SKIP + 1)); echo "(test-riscv64-uboot: skipped on this host U-Boot)"
+        else FAIL=$((FAIL + 1)); fi
+    fi
+fi
+
+if [ -n "$ONLY" ]; then
+    for n in $ONLY; do
+        case " $RAN " in
+            *" $n "*) ;;
+            *) echo "FAIL: QEMU_TESTS_ONLY entry '$n' was not run (typo, or its arch/block was skipped)"
+               FAIL=$((FAIL + 1));;
+        esac
+    done
 fi
 
 echo ""
