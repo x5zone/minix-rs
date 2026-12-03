@@ -221,11 +221,14 @@ def _numbered(text: str) -> str:
     return "\n".join(f"{i}\t{line}" for i, line in enumerate(text.split("\n"), 1))
 
 
-def _report_text(nonce: str, verdicts: list[str], findings: list[str]) -> str:
+def _report_text(nonce: str, verdicts: list[str], findings: list[str],
+                 end_marker: bool = True) -> str:
     out = [f"DISPATCH-ID: {nonce}", "", "## Findings"]
     out += findings or ["（无）"]
     out += ["", "## Verdicts"]
     out += verdicts or ["（无）"]
+    if end_marker:
+        out += ["", report.END_MARKER]
     return "\n".join(out) + "\n"
 
 
@@ -2502,7 +2505,97 @@ def main() -> int:
         except ValueError as exc:
             c.ok("12.34 相对 --ledger/--runs 能开轮", False, str(exc))
 
+        # ---- 12.35 结束标记 SUBAGENT WORK END：缺标记整份作废（防骨架被当终稿） ----
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        p35 = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+        c.ok("12.35 提示明确要求骨架不写结束标记、不预填 OK",
+             report.END_MARKER in p35 and "不要**预填 OK" in p35, p35[-600:])
+        pos35 = [p["id"] for p in rr["plan"]["positions"] if p["has_content"]]
+        no_end = _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos35], [],
+                              end_marker=False)
+        out35 = _script(h, rt, en, rr["round_id"], "r1", no_end, "s1235a")
+        pf35 = en.preflight(rr["round_id"], "r1", out35)
+        res35 = en.result(rr["round_id"], "r1", out35, "s1235a")
+        c.ok("12.35 缺结束标记 → preflight 不通过且 result 整份作废",
+             not pf35["ok"] and res35["void"]
+             and any(report.END_MARKER in x for x in res35["reasons"]),
+             f"pf={pf35['problems']} res={res35['reasons']}")
+        with_end = _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos35], [],
+                                end_marker=True)
+        out35b = _script(h, rt, en, rr["round_id"], "r1", with_end, "s1235b")
+        res35b = en.result(rr["round_id"], "r1", out35b, "s1235b")
+        c.ok("12.35 末尾带结束标记 → 正常登记",
+             not res35b["void"], str(res35b["reasons"]))
 
+        # ---- 12.36 Write/Edit 重放不匹配时不再退回 _report_from_session（防回滚骨架/删 P1） ----
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        pos36 = [p["id"] for p in rr["plan"]["positions"] if p["has_content"]]
+        n36 = rr["event"]["nonce"]
+        skel36 = _report_text(n36, [f"- {p} OK" for p in pos36], [], end_marker=True)
+        real36 = _report_text(
+            n36,
+            [f"- {p} OK" if p != "scope#排除范围" else "- scope#排除范围 OPEN — 依据: scope#ML-1"
+             for p in pos36],
+            ["- [P1] scope#排除范围 — 致命边界错误 — 改 — 依据: scope#ML-1",
+             "- [P3] scope#本篇主线 — 措辞微调 — 改 — 依据: scope#ML-1"],
+            end_marker=True)
+        out_rel36 = rr["plan"]["prompts"]["r1"]["out"]
+        out_abs36 = rt / out_rel36
+        t36 = rr["event"]["at_ms"] + 1000
+        reads36 = []
+        for path in rr["plan"]["read_shas"]["r1"]:
+            ft = (rt / path).read_text(encoding="utf-8")
+            reads36.append(H.ToolCall(tool="read", at_ms=t36, path=str(rt / path),
+                                      offset=0, limit=len(ft.split("\n")), output=_numbered(ft)))
+        calls36a = reads36 + [
+            H.ToolCall(tool="write", at_ms=t36 + 5, path=str(out_abs36), content=skel36),
+            H.ToolCall(tool="write", at_ms=t36 + 10, path=str(out_abs36), content=real36),
+        ]
+        out_abs36.parent.mkdir(parents=True, exist_ok=True)
+        out_abs36.write_text(skel36, encoding="utf-8")
+        s36a = H.Session(id="s1236a", source="fake", parent_id="main-1", started_ms=t36,
+                         first_prompt=rr["plan"]["prompts"]["r1"]["bootstrap"],
+                         models={"m": 1}, calls=calls36a)
+        s36a._first_model = "m"  # type: ignore[attr-defined]
+        h.add(s36a)
+        res36a = en.result(rr["round_id"], "r1", out_rel36, "s1236a")
+        c.ok("12.36a 磁盘回滚到第一次 Write 骨架 → void（旧实现靠退路放行）",
+             res36a["void"] and any("不一致" in x for x in res36a["reasons"]),
+             str(res36a["reasons"]))
+        del_p1 = "\n".join(ln for ln in real36.splitlines() if "[P1]" not in ln) + "\n"
+        calls36b = reads36 + [
+            H.ToolCall(tool="write", at_ms=t36 + 20, path=str(out_abs36), content=real36),
+        ]
+        out_abs36.write_text(del_p1, encoding="utf-8")
+        s36b = H.Session(id="s1236b", source="fake", parent_id="main-1", started_ms=t36,
+                         first_prompt=rr["plan"]["prompts"]["r1"]["bootstrap"],
+                         models={"m": 1}, calls=calls36b)
+        s36b._first_model = "m"  # type: ignore[attr-defined]
+        h.add(s36b)
+        res36b = en.result(rr["round_id"], "r1", out_rel36, "s1236b")
+        c.ok("12.36b 单次 Write 的报告被会话外删掉 [P1] 行 → void",
+             res36b["void"] and any("不一致" in x for x in res36b["reasons"]),
+             str(res36b["reasons"]))
+
+        # ---- 12.37 preflight 复用 _evaluate：不再漏查早于 plan，且 tier 显示不再写反 ----
+        rt, h, en = _fresh()
+        rr = en.plan(DOC, "scope", "首次")
+        pos37 = [p["id"] for p in rr["plan"]["positions"] if p["has_content"]]
+        txt37 = _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos37], [])
+        out37a = _script(h, rt, en, rr["round_id"], "r1", txt37, "s1237a",
+                         started_ms=rr["event"]["at_ms"] - 60_000)
+        pf37a = en.preflight(rr["round_id"], "r1", out37a)
+        c.ok("12.37 preflight 同样拦「会话早于 plan」（与 result 同规则）",
+             not pf37a["ok"] and any("早于本轮 plan" in x for x in pf37a["problems"]),
+             str(pf37a["problems"]))
+        out37b = _script(h, rt, en, rr["round_id"], "r1", txt37, "s1237b", sub_model="x-free")
+        pf37b = en.preflight(rr["round_id"], "r1", out37b)
+        c.ok("12.37 preflight 低档模型的 checks.tier 不再写反成「同档」",
+             not pf37b["ok"] and pf37b["checks"].get("tier") != "同档"
+             and "free" in str(pf37b["checks"].get("tier", "")),
+             str(pf37b["checks"]))
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

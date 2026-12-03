@@ -111,6 +111,23 @@ class Report:
 # ---------------------------------------------------------------------------
 # 模板：提示里给评审者的那一段。占位符全部用尖括号。
 # ---------------------------------------------------------------------------
+END_MARKER = "SUBAGENT WORK END"
+
+
+def has_end_marker(text: str) -> bool:
+    """报告最后一行是不是结束标记（去掉空行后）。
+
+    「先写骨架、再补内容」之所以能骗过所有机械判据，根子不在判据，在于**主线程读了
+    一份还没写完的稿子**：子代理先 Write 一份全 OK 的骨架占位，主线程在它还在读材料时
+    就去登记了（scope r16：报告 02:56:15 落盘，子代理到 03:19:47 仍在调工具，
+    02:57:03 就被登记成「最后一轮全量洁净轮」）。判据再严也挡不住，因为骨架本身
+    格式完全合法。
+    约定一行结束标记：子代理**干完活**才写它，工具只认最后一行。没写 = 还没做完。
+    """
+    lines = [x.rstrip() for x in text.splitlines() if x.strip()]
+    return bool(lines) and lines[-1].strip() == END_MARKER
+
+
 def template(nonce: str, positions: list[str], cite_examples: list[str],
              finding_example_location: str,
              findings: list[tuple[str, str]] | None = None) -> str:
@@ -129,6 +146,7 @@ def template(nonce: str, positions: list[str], cite_examples: list[str],
     lines += [f"- {p} <OK|OPEN> — <{ex_cite}>" for p in positions]
     for fid, loc in (findings or []):
         lines.append(f'- {loc} RESOLVED — {fid} — "<修复后原文片段>" — 依据: <{ex_cite}>')
+    lines += ["", END_MARKER]
     return "\n".join(lines) + "\n"
 
 
@@ -156,6 +174,9 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
     头部不合格（缺 nonce、nonce 不符、缺节、留着占位符）时整份无法解释，返回空报告与错误。
     """
     errs: list[str] = []
+    # 结束标记不是报告内容，先摘掉独立行再解析（它只用来判断「这份文件是不是终稿」，
+    # 由 Engine 单独核对最后一行）。不摘的话它会被当成 Verdicts 下的散文行整份拒收。
+    text = "\n".join(ln for ln in text.splitlines() if ln.strip() != END_MARKER)
     bad = _PLACEHOLDER.search(text)
     if bad:
         return Report(nonce=nonce), [f"报告里还留着占位符 {bad.group(0)}；把每个尖括号都换成实际内容"]

@@ -844,8 +844,9 @@ class Engine:
             "**需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行**——写进探针行里不会被处理。"
             "`## Verdicts` 下只能有列表项，散文行会被整份拒收。",
             "- `DISPATCH-ID` 必须逐字照抄模板里的 nonce（含末位）；抄错一位整份报告作废。",
-            "- 先落盘再补全：进会话后**先用 Write** 写一份报告骨架（每个位置一行 OK/OPEN、"
-            "每条 finding 一行 RESOLVED 骨架），再用 Edit 补引文；不要长时间思考后不落盘。"
+            f"- 先落盘再补全：进会话后**先用 Write** 写一份报告骨架（骨架里**不要**预填 OK，"
+            f"也**不要**写 `{report.END_MARKER}`），全部核实写完后再用 Edit 填完并把最后一行写成 "
+            f"`{report.END_MARKER}`。没有这个结束标记，工具会把报告当未写完的草稿拒收。"
             "报告只用 Write/Edit 工具修改，不要用 shell 或 python 脚本改写报告文件。",
             "- 读材料要省：必读集按上面的要求读全；其余材料（Rust/C 源码等）先 grep 定位，"
             "再用 Read 的 offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。"
@@ -978,6 +979,15 @@ class Engine:
         content_ok, content_why = self._report_content_ok(sess, rp, report_bytes)
         if not content_ok:
             reasons.append(content_why)
+        # 结束标记：最后一行必须是 report.END_MARKER。没有它 = 子代理还没干完，
+        # 报告只是中途落盘的骨架/草稿。scope r16 就是这样被主线程在 02:57:03 登记的
+        # （报告 02:56:15 落盘，子代理到 03:19:47 仍在调工具）。
+        # 这条不是内容判据，是「这份文件是不是终稿」的判据：修不了「骨架写得像终稿」，
+        # 但能挡住「把草稿当终稿」。
+        if not report.has_end_marker(report_bytes.decode("utf-8", errors="replace")):
+            reasons.append(
+                f"报告最后一行不是 {report.END_MARKER}：子代理还没写完（或漏了结束标记）。"
+                "等它真正结束再登记；不要拿中途落盘的骨架当终稿")
         # f 解析与逐行核对
         text = report_bytes.decode("utf-8")
         rep, perrs = report.parse_partial(text, ev["nonce"])
@@ -1199,8 +1209,19 @@ class Engine:
         text = report_bytes.decode("utf-8", errors="replace")
         ops = sess.report_ops(str(report_path), root=self.root)
         final = self._replay_ops(ops)
-        if final is not None and _norm_ws(final) == _norm_ws(text):
-            return True, ""
+        if final is not None:
+            if _norm_ws(final) == _norm_ws(text):
+                return True, ""
+            # Write/Edit 重放已有确定结果却与磁盘不符：不再退回 _report_from_session
+            # （否则外部删掉一条 [P1] 行或把磁盘回滚到第一次 Write 的骨架都会通过）。
+            # 只有会话在最后一次 Write/Edit 之后确实用 bash 碰过报告文件才走退路。
+            last_idx = max((i for i, c in enumerate(sess.calls) if c is ops[-1]), default=-1)
+            rp_name = Path(report_path).name
+            bash_touched = any(c.tool == "bash" and rp_name in (c.command or "")
+                               for c in sess.calls[last_idx + 1:])
+            if not bash_touched:
+                return False, ("报告内容与该 session 的 Write/Edit 结果不一致"
+                               "（磁盘上的报告有会话之外的改动）")
         if self._report_from_session(sess, report_bytes):
             return True, ""
         if final is not None:
@@ -2014,44 +2035,41 @@ class Engine:
         out["session"] = sess.id
         checks = out["checks"]
         checks["later_user_messages"] = len(sess.later_user_messages)
-        if sess.later_user_messages:
-            out["problems"].append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息"
-                                   "（无法补救，报告会被作废）")
-        reads, gaps, rr = self._read_receipt(ev, plan, role, sess)
-        checks["reads"] = reads
-        out["problems"] += list(rr)
-        forbidden = self._forbidden_reads(sess, str(self.root / plan["prompts"][role]["out"]))
-        checks["forbidden"] = forbidden
-        if forbidden:
-            out["problems"].append("读了禁读集：" + "; ".join(forbidden[:3])
-                                   + "（无法补救，报告会被作废；如实结束，不要删改任何东西）")
-        tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
-        checks["tier"] = (tier[1] if tier[0] else "同档") if tier is not None else "未判定"
-        if tier is not None and not tier[0]:
-            out["problems"].append(tier[1] + "（无法补救，报告会被作废）")
         rel = report_path or plan["prompts"][role]["out"]
         rp = self.root / rel
         if not rp.is_file():
+            # 报告尚未写出时，先报会话侧问题，方便提前补读
+            if sess.later_user_messages:
+                out["problems"].append(f"首条之后有 {len(sess.later_user_messages)} 条非合成 user 消息"
+                                       "（无法补救，报告会被作废）")
+            reads, _gaps, rr = self._read_receipt(ev, plan, role, sess)
+            checks["reads"] = reads
+            out["problems"] += list(rr)
+            forbidden = self._forbidden_reads(sess, str(self.root / plan["prompts"][role]["out"]))
+            checks["forbidden"] = forbidden
+            if forbidden:
+                out["problems"].append("读了禁读集：" + "; ".join(forbidden[:3])
+                                       + "（无法补救，报告会被作废；如实结束，不要删改任何东西）")
+            tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
+            checks["tier"] = ("合格" if tier[0] else tier[1]) if tier is not None else "未判定"
+            if tier is not None and not tier[0]:
+                out["problems"].append(tier[1] + "（无法补救，报告会被作废）")
             out["problems"].append(f"报告还没写到 {plan['prompts'][role]['out']}")
-            out["ok"] = not out["problems"]
+            out["ok"] = False
             return out
-        report_bytes = rp.read_bytes()
-        content_ok, why = self._report_content_ok(sess, rp, report_bytes)
-        checks["content_from_session"] = content_ok
-        if not content_ok:
-            out["problems"].append(why)
-        rep, perrs = report.parse_partial(report_bytes.decode("utf-8"), ev["nonce"])
-        if perrs:
-            out["problems"].append(f"有 {len(perrs)} 行无法解析（整份作废）：" + "；".join(perrs[:5]))
-        prepared = self._prepare_report(ev, plan, role, rep)
-        if prepared["invalid"]:
-            out["problems"].append("有 finding 被丢弃（整份作废）：" + "；".join(prepared["invalid"][:5]))
-        for g in self._must_gaps(ev, role, rep.notes, prepared["findings"]):
-            out["problems"].append(g + "（整份作废）")
-        if prepared["line_invalid"]:
+        # 报告已落盘：直接复用 _evaluate()，保证 preflight 与 result 是完全同一套规则
+        ev_res = self._evaluate(round_id, role, rel, sess.id)
+        checks["reads"] = ev_res["reads"]
+        checks["forbidden"] = ev_res["forbidden"]
+        tier = ev_res["tier"]
+        checks["tier"] = ("合格" if tier[0] else tier[1]) if tier is not None else "未判定"
+        checks["content_from_session"] = not any("不一致" in x or "不是该 session 产出" in x
+                                                 for x in ev_res["reasons"])
+        out["problems"] += list(ev_res["reasons"])
+        if ev_res["invalid_lines"]:
             out["problems"].append("以下 verdict 行无效（不计覆盖；改好再结束）：")
-            out["problems"] += ["  · " + x for x in prepared["line_invalid"]]
-        judged = {ve["location"] for ve in prepared["verdict_events"]}
+            out["problems"] += ["  · " + x for x in ev_res["invalid_lines"]]
+        judged = {ve["location"] for ve in ev_res["_prepared"]["verdict_events"]}
         missing = [x for x in plan["prompts"][role]["positions"] if x not in judged]
         if missing:
             out["problems"].append("这些必判位置还没有有效的 verdict 行：" + "、".join(missing))
