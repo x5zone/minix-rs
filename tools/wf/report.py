@@ -35,6 +35,10 @@ _PLACEHOLDER = re.compile(
 # 以免 `scope#纳入范围: …`、`§2.2: …` 这种真·位置行被当成探针；`-` 允许（`CE-01:` 这类
 # 判据编号是探针，ruling-4 B-2.2）。
 _PROBE_ITEM = re.compile(r"^[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_ -]{0,11}[:：](?=\s*\S)")
+# 带单元前缀的位置（上游位置 `scope:scope#排除范围`、`outline-ch12:§1.1`）：冒号后紧跟位置、
+# 没有空白，不是「探针标签:」。旧实现把 `scope:` 当标签剥掉，位置随之变形、整份报告作废。
+_UNIT_QUALIFIED = re.compile(
+    r"^\[P[0-3]\]\s*(?:outline-ch\d+|body-ch\d+|scope|fact|code|ch7|seam)[:：](?=\S)")
 _DISPATCH = re.compile(r"^DISPATCH-ID:\s*(\S+)\s*$", re.M)
 _HEADER = re.compile(r"^## (Findings|Verdicts)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -205,6 +209,13 @@ def parse_partial(text: str, nonce: str) -> tuple[Report, list[str]]:
         # 需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行（提示里写明）。
         if is_probe_item(item):
             rep.notes.append(item)
+            continue
+        if _UNIT_QUALIFIED.match(item.strip()):
+            # 上游/本单元限定位置：按普通 finding 行解析，不走探针标签的剥除
+            try:
+                rep.findings.append(_parse_finding(item))
+            except ReportFormatError as exc:
+                errs.append(f"[Findings] {exc}")
             continue
         # 误带了级别的探针行（`[P3] 可删句: §2.2 — 括注可省。`）与「无新增 finding」小结行
         # 也是 note：位置不会是 `标签:` 形式，按 finding 解析只会得到无效位置（12.6 裁决）。

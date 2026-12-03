@@ -1120,7 +1120,9 @@ class Engine:
 
     @staticmethod
     def _output_is_ledger(text: str) -> bool:
-        return bool(re.search(r'(?m)^\s*\{\s*"seq"\s*:\s*\d+\s*,\s*"at"\s*:\s*"', text or ""))
+        # 允许 Read 工具的行号前缀（`   1\t{…}`、`1: {…}`）
+        return bool(re.search(r'(?m)^\s*(?:\d+[\t:→]\s*)?\{\s*"seq"\s*:\s*\d+\s*,\s*"at"\s*:\s*"',
+                              text or ""))
 
     @staticmethod
     def _output_is_report(text: str) -> bool:
@@ -1139,6 +1141,13 @@ class Engine:
         ledger_abs = str(Path(self.ledger_dir).resolve())
         for c in sess.calls:
             blob = " ".join(x for x in (c.path or "", c.command or "") if x)
+            # Read/Grep 工具直接打开账本文件（草稿账本常写成相对路径 `tmp/x/ledger/events.jsonl`，
+            # 下面的路径正则只认得出正式账本与带 wf/ 前缀的目录）
+            if c.path:
+                real = os.path.realpath(c.path if os.path.isabs(c.path)
+                                        else os.path.join(self.root, c.path))
+                if real == ledger_abs or real.startswith(ledger_abs + os.sep):
+                    hits.append("读取账本文件：" + str(c.path)[-80:])
             # 排除模式的区间按命令串算；blob 里命令串前面还拼了工具入参路径，要错开。
             off = len(c.path or "") + (1 if c.path and c.command else 0)
             excl = [(s + off, e + off) for s, e in _exclusion_spans(c.command or "")]
@@ -1364,9 +1373,12 @@ class Engine:
             mc = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", squeezed)
             if mc and f"§{mc.group(1)}" not in cands:
                 cands.append(f"§{mc.group(1)}")
-            # 位置后面带括注或说明（`§3.4（§4、§4.6 同）`）：已知 id 是它的前缀时取最长的
+            # 位置后面带括注或说明（`§3.4（§4、§4.6 同）`）：已知 id 是它的前缀时取最长的。
+            # 前缀之后必须是非 id 字符：`§1.5`、`fact#F12`、`scope#ML-10` 不能因为前缀被归到
+            # `§1`、`fact#F1`、`scope#ML-1`——那是把 finding/OK 记到别的位置上。
             for kid in known_ids:
-                if squeezed.startswith(kid) and kid not in cands:
+                if (squeezed.startswith(kid) and kid not in cands
+                        and _id_boundary(squeezed, len(kid))):
                     cands.append(kid)
                     break
             # 评审者只写了 id 的前缀（`§01-design.v4` 对 `§01-design.v4 — 引导交接载荷（…）`）。
@@ -1391,7 +1403,10 @@ class Engine:
                 lead = head.group(0) if head else ""
                 x = norm[0]
                 # 归一后的 id 是 `fact#F1`，报告开头常只写 `F1`：两种写法都算开头命中。
-                if any(lead.startswith(t) for t in (x, x.split("#", 1)[-1])) and x not in cands:
+                # 同样要求边界：`F10 …` 不能因为以 `F1` 开头被记到 fact#F1 上。
+                if x not in cands and any(
+                        lead == t or (lead.startswith(t) and _id_boundary(lead, len(t)))
+                        for t in (x, x.split("#", 1)[-1])):
                     cands.append(x)
             for c in cands:
                 if f"{unit_key}:{c}" in pos_blobs or c in entries:
@@ -3578,6 +3593,14 @@ def _norm_ws(text: str) -> str:
     while lines and not lines[-1]:
         lines.pop()
     return "\n".join(lines)
+
+
+_ID_CHAR = re.compile(r"[\w.#-]")
+
+
+def _id_boundary(s: str, n: int) -> bool:
+    """`s` 的第 n 个字符起不再是 id 的一部分（id 由字母数字、下划线、中文、`.`、`#`、`-` 组成）。"""
+    return n >= len(s) or not _ID_CHAR.match(s[n])
 
 
 def uncovered_ranges(ranges: list[tuple[int, int]], lo: int, hi: int) -> list[tuple[int, int]]:

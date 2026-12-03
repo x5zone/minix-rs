@@ -125,7 +125,9 @@ def check_must_items(tsv: Path | None = None, units: dict | None = None,
         errs.append(f"{iid}: 标记出现在 {markers[iid][0]}，但 must-items.tsv 里没有这一行")
     for r in read_rows(tsv):
         iid, want = r.get("item_id", ""), (r.get("marker") or "").strip()
-        if want and not any(x in want for x in ("",)) and iid not in markers:
+        # 旧实现写的是 `not any(x in want for x in ("",))`——空串永远在任意串里，恒为 False，
+        # 这条反查从未生效。TSV 里写了 marker 的条目必须真的出现在 prompt/ 的某个文件里。
+        if want and iid not in markers:
             errs.append(f"{iid}: 标记 {want} 没有出现在 prompt/ 的任何文件里")
     return errs
 
@@ -232,7 +234,9 @@ def contract_gaps(unit_key: str, role: str, notes: list[str], findings: list[dic
         if r.get("check_kind") != "report":
             continue
         owner = report_owner(r, units)
-        if owner != (unit_key, role):
+        # report_owner 返回 (单元, 角色, 探针标签) 三元组；旧实现拿它跟二元组比较，恒不相等，
+        # 于是除 CE 八行外的 MUST 探针（反例/变异/删法/对账）一次都没被核对过（2026-12-04 实证）。
+        if owner is None or owner[:2] != (unit_key, role):
             continue
         label = owner[2]
         if label.startswith("CE-0"):

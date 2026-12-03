@@ -2797,6 +2797,91 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.42 回归块不应抛异常（旧引擎在此死锁/抛错）", False, repr(exc)[:240])
 
+        # ---- 12.43 must.py 非 CE 探针核对与 marker 反查生效（旧实现为死代码） ----
+        try:
+            from . import must as M
+            g43a = M.contract_gaps("code", "code-correctness", [], [], units=table.UNITS)
+            g43b = M.contract_gaps("code", "code-correctness",
+                                   ["- 反例: 构造一个越界输入确认接口按 errno 返回"], [],
+                                   units=table.UNITS)
+            g43c = M.contract_gaps("ch7", "mapping-auditor", [], [], units=table.UNITS)
+            c.ok("12.43 非 CE 的 MUST 报告探针缺项被拦（旧实现三元组比二元组恒跳过）",
+                 any("反例" in x for x in g43a) and not g43b and any("对账" in x for x in g43c),
+                 f"a={g43a} b={g43b} c={g43c}")
+            td43 = Path(tempfile.mkdtemp(prefix="wf-m43-"))
+            try:
+                (td43 / "prompt").mkdir()
+                (td43 / "prompt/a.md").write_text("无标记\n", encoding="utf-8")
+                tsv43 = td43 / "m.tsv"
+                tsv43.write_text(
+                    "item_id\tlayer\tfile\tmarker\tcheck_kind\tscope\tcheck\n"
+                    "D-SCOPE\tL1\tprompt/a.md\t<!-- must: D-SCOPE -->\tcmd\tstep1\tpython3 tools/scope-check.py\n",
+                    encoding="utf-8")
+                merr = M.check_must_items(tsv=tsv43, units=table.UNITS, root=td43)
+                c.ok("12.43 must-items.tsv 里缺 prompt 标记被反查拦住（旧实现恒为 False）",
+                     any("D-SCOPE" in x and "没有出现在 prompt/" in x for x in merr), str(merr))
+            finally:
+                shutil.rmtree(td43, ignore_errors=True)
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.43 回归块不应抛异常", False, repr(exc)[:240])
+
+        # ---- 12.44 locate() 边界护栏：不存在的编号不得被前缀误归属到短编号 ----
+        try:
+            rt, h, en = _fresh()
+            _converge(rt, h, en, "scope", "r1", "s1244s")
+            rr = en.plan(DOC, "fact", "首次")
+            n44 = rr["event"]["nonce"]
+            # fact 只有 F1、F2，没有 F10/F12：fact#F12 OK 不得误覆盖 fact#F1；F10 与 F1 矛盾不得挂到 fact#F1
+            bad44 = (
+                f"DISPATCH-ID: {n44}\n\n## Findings\n"
+                "- [P2] F10 与 F1 矛盾 — F10 断言有误 — 修 F10 — 依据: scope#ML-1\n\n"
+                "## Verdicts\n"
+                "- fact#F12 OK — scope#ML-1\n"
+                "- fact#F2 OK — scope#ML-2\n\n"
+                f"{report.END_MARKER}\n"
+            )
+            rp44, _ = report.parse_partial(bad44, n44)
+            prep44 = en._prepare_report(rr["event"], rr["plan"], "r2", rp44)
+            c.ok("12.44 F10 与 F1 矛盾不再被误挂到 fact#F1（须被拒收）",
+                 bool(prep44["invalid"]) and not prep44["findings"],
+                 f"inv={prep44['invalid']} find={prep44['findings']}")
+            c.ok("12.44 不存在的 fact#F12 OK 不再误覆盖 fact#F1（须行级无效）",
+                 any("fact#F12" in x for x in prep44["line_invalid"])
+                 and not any(v["location"] == "fact#F1" for v in prep44["verdicts"]),
+                 f"linv={prep44['line_invalid']} v={prep44['verdicts']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.44 回归块不应抛异常", False, repr(exc)[:240])
+
+        # ---- 12.45 _forbidden_reads 拦截相对路径 Read 草稿账本 ----
+        try:
+            rt, h, en = _fresh()
+            den = E.Engine(rt / "tmp/draft-p45/ledger", rt / "tmp/draft-p45/runs",
+                           hy=h, root=rt, units=_units(), docs={DOC: ("scope", "fact", "outline-ch12")})
+            s45 = H.Session(
+                id="s1245", source="fake", parent_id="main-1", started_ms=1000, first_prompt="",
+                calls=[H.ToolCall(
+                    tool="read", at_ms=1001, path="tmp/draft-p45/ledger/events.jsonl",
+                    output='   1\t{"seq": 1, "at": "2026-12-04T00:00:00+00:00", "kind": "round"}\n',
+                )])
+            hits45 = den._forbidden_reads(s45, str(rt / "tmp/draft-p45/runs/x/reports/r1.md"))
+            c.ok("12.45 相对路径 Read 草稿账本 + 带行号输出被禁读集拦截",
+                 len(hits45) >= 2, str(hits45))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.45 回归块不应抛异常", False, repr(exc)[:240])
+
+        # ---- 12.46 跨单元限定位置（scope:scope#排除范围）不被当成探针标签剥掉前缀 ----
+        try:
+            n46 = "deadbeef01234567"
+            rp46, pe46 = report.parse_partial(
+                f"DISPATCH-ID: {n46}\n\n## Findings\n"
+                "- [P1] scope:scope#排除范围 — 跨单元边界遗漏 — 补归属 — 依据: scope#ML-1\n\n"
+                "## Verdicts\n- fact#F1 OK — scope#ML-1\n", n46)
+            c.ok("12.46 scope:scope#… 保留完整位置不被剥成 scope#…",
+                 not pe46 and len(rp46.findings) == 1
+                 and rp46.findings[0].location == "scope:scope#排除范围",
+                 f"pe={pe46} f={rp46.findings}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.46 回归块不应抛异常", False, repr(exc)[:240])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
