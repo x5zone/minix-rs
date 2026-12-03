@@ -44,7 +44,7 @@
 
 ### 5.5 缺口与关闭
 
-- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭；区分“未测”（可补测试）、“已证明不可测”（受架构或固件限制，只能由真机门替代，如切页表入口不能在宿主执行，缺口记“已证明不可测”、由 `test-paging-enable` 门关闭，宿主侧的 `kernel_entries_store_before_any_page_allocation` 只是辅助的写入次序证据，不能单独关闭该缺口）与“已关闭”（新增证据通过）。不引入上游没有的缺口账本，只用三态表。
+- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭后转“已关闭”。区分三态：“未测”（可补测试）；“已证明不可测”（宿主不可执行，关闭证据只能是真机门，真机门通过后转“已关闭”，如切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主侧的 `kernel_entries_store_before_any_page_allocation` 只是辅助的写入次序证据，不能单独关闭该缺口）；“已关闭”（关闭证据已通过）。不引入上游没有的缺口账本，只用三态表。
 - 学会什么：能把一个缺口写成三态之一，并给出关闭证据。
 - 代码锚点：`os/kernel/tests/store_before_alloc_pin.rs:kernel_entries_store_before_any_page_allocation`
 - 教学要点：状态迁移必须有证据；不写“以后再说”。
