@@ -1957,3 +1957,62 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
 - 跨篇覆盖审计（哪个生产 `.rs` 没被任何设计文档声明为落点）：ruling-6 R1.6 要求补只读检查，未实现。
 - 增量确认轮、窄轮切片：未实现（确认轮仍是全量重判）。
 - 出版门的 `--note` 读者记录与 P2/P3 backlog 的联动：按现行规则，未改。
+
+## 26. 骨架报告被当终稿：scope 单元的虚假收敛（2026-12-04 发现，未实施修复）
+
+**状态**：缺陷已确认、证据已核实；修法三条**一个都没做**，等作者裁决。
+**优先级**：高。这是「报告已写出但会话仍在活动」与「骨架被当终稿」两层问题的叠加，
+已经产生一次账本级的假洁净轮。
+
+### 26.1 已核实的事实（只读复核，未改任何文件）
+
+- `scope` 的 r16 会话 `sess_subagent_agent_56072fb1`：
+  - 报告在 `02:56:15` 由**一次 Write** 写完（490 字符 / 574 字节），此后**没有任何 Edit**，
+    磁盘内容与账本 `report_sha 56fcbf26…` 一致。
+  - 报告内容就是模板骨架本体：`## Findings` 写「（无）」，`## Verdicts` 8 行
+    全为 `OK — scope#ML-1, scope#ML-2, scope#ML-3`。
+  - 主对话在 `02:57:03` 登记，`02:57:08` 写入账本 `seq 12627`：`void=false`、`reads` 三项 1.0、
+    `tokens [287063, 4370]`、`models {"deepseek-v4.1-flash": 12}`。
+  - **登记之后该会话又发生了 50 次工具调用**（继续读 `minix3/*`、`os/kernel/src/lib.rs`、
+    rerank 等一手材料），会话到 `03:20:36` 才结束，`last_outcome = interrupted`。
+  - 该会话共 232 个 part / 69 条 message；**从未跑过 `preflight`**。
+- 后果：`verify --unit scope` 给出 `converged=true, clean_rounds=3/2,
+  last_clean_round_full=true`，`578d4ecd2` 已按此提交「scope 单元收敛」。
+  **这条收敛记录建立在骨架上，需要重判**（不是改账本，是开新轮覆盖）。
+
+### 26.2 缺陷分两层
+
+**内层（更严重，机械可证）**：把「先 Write 骨架、再补内容」的引导，变成了「骨架就是终稿」的
+通过路径。
+- `_report_content_ok` 只核对「磁盘内容 = 该会话自己 Write/Edit 重放出的内容」，骨架满足它；
+- `_read_receipt` 只看必读覆盖率，骨架报告同样满足（读没读与写没写是两件事）；
+- 提示里明确要求「进会话后**先用 Write** 写一份报告骨架（每个位置一行 OK/OPEN）」；
+- `next` 的 `pending_sessions` 只在 `dispatch` 分支出现，`result` 分支完全不查会话是否仍在活动；
+- 结果：只要骨架里预填的是 `OK`，位置覆盖、洁净轮、全量轮三项同时成立。
+
+**外层（浪费 token）**：`recover` 只能补登记报告，不能停止会话；主对话忘了 `TaskStop`，
+子会话会一直读到预算耗尽。
+
+**zcode 侧**：`session.last_outcome`（`completed` / `interrupted` / `None`）是一个可用信号，
+`tools/wf/harness.py` 目前完全没有读取它，只能靠「首条消息一致 + 可能仍在运行」猜。
+
+### 26.3 候选修法（按建议优先级，均未实施）
+
+1. **`result` 拒绝「报告不是终稿」**：报告的**最后一次** Write/Edit 之后该会话仍有工具调用，
+   或会话 `time_updated` 晚于报告写入时间（留几十秒宽限），即整份拒收。
+   机械可查，不放宽任何判据。注意：这与「先 Write 骨架、再用 Edit 补」的现提示冲突，
+   要么允许 Edit 也算「补全」（只要 Edit 晚于最后一次 Write 且之后无其他调用），
+   要么改提示不再要求先写骨架。**这条与 2 必须一起裁。**
+2. **骨架不许预填 `OK`**：骨架里 verdict 一律写 `OPEN`，让「只有骨架」自然表现为「位置未覆盖」。
+3. **`result` 查 `pending_sessions`**：会话仍在活动则拒收并提示 `recover`；同时让 harness
+   读取 `last_outcome`，把「会话是否已结束」变成可机械判定的信号。
+
+### 26.4 明天要做的事（不是今晚）
+
+- 裁决 26.3 的 1+2（二者互斥/互补，不能各留一半）。
+- 裁决后按「改 → `--self-test` 绿 → 提交 → 冻结」修，并补负例：
+  「Write 后再有调用 → void」「骨架全 OPEN → 位置未覆盖」。
+- **重判 `scope`**：现在的 `converged=true` 作废，开 `plan 重判`，让 `scope-auditor`
+  在完整读过材料后给真实 verdict。`578d4ecd2` 的提交信息不改历史，但收敛结论要重算。
+- 排查同一形态是否波及其它单元：按「报告最后一次 Write 后的工具调用数」逐份扫
+  `tmp/workflow-wf/runs/**/reports/`，凡大于 0 的都列入重判清单。
