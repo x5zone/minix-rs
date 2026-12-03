@@ -322,7 +322,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.2 现役字段、退场账、参数对照与外部面
 
-现役 `KernelInfo` 只有 10 个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。
+现役 `KernelInfo` 只有 10 个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见本节末段）。
 
 读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；本结构的字段数就是上面的 16 → 13 → 14 → 10（现役 10）。
 
@@ -396,7 +396,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的 `fn normalize_param_buf` 两处以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
-#### 3.2.3 进程内结构不做 ABI 与 arena wire 协议
+#### 3.2.3 进程内结构不做 ABI；arena wire 协议另述
 
 `KernelInfo`、`MemoryRegion`、`BootModule` 都不使用 `#[repr(C)]`：字段顺序与切片内部 `(ptr, len)` 的顺序都不是契约。`PlatformDescSource` 是例外：它用 `#[repr(C)]` 只为钉住 16 B 句柄形状，字段顺序仍不是跨镜像 ABI（wire 用 `WirePlatformDescSource`）。它们只作为进程内结构使用（发送侧 `BootStorage`/`BootReport`、接收侧 `KernelInfo`、QEMU 测试内核），不承担跨镜像布局契约。
 
@@ -822,7 +822,7 @@ UEFI 固件
 - `PROFILE_ONLY`：只存在于某一固件编码的位（`READ_ONLY`/`SPECIAL_PURPOSE`/`CPU_CRYPTO`）。
 - `TYPE_INDEPENDENT`：`RUNTIME | NON_VOLATILE | SPECIAL_PURPOSE`。
 - `WRITE_BACK`：write-back 缓存属性位。
-- ISA 掩码：架构专用属性位。
+- ISA 属性：`ISA_VALID`（有效性位）与 `ISA_MASK`（架构专用属性位），任一置位即拒。
 
 当前只有 `RUNTIME` 能到达判定步 4——另两位（`NON_VOLATILE`/`SPECIAL_PURPOSE`）在步 1 已被拦下。
 
@@ -897,7 +897,7 @@ pub struct BootReport<'a> {
 - **跨镜像路径**：`arch_boot_resume_v1` 先 `decode_envelope` 校验头与信封，再把六个分区分别 `decode_*` 进 `MEMMAP_REGION_STORE`、`RESERVED_REGION_STORE`、`BOOT_MODULE_STORE`（名字进 `BOOT_MODULE_NAME_STORE`）、`PLATFORM_SOURCE_STORE`、`PARAM_BUF_STORE`、`SOURCE_RECORD_STORE`；随后用这些 `.bss` 指针构造 `KernelInfo`。`'static` 切片由内核 `.bss` 支撑，不指向 arena。
 - **直核路径**：`arch_boot_finish` 把发送侧 `BootReport<'_>` 交给 `store_boot_report`，经 `land_and_store` 深拷进同一组 `.bss` 落地区，再构造 `KernelInfo`。来源是调用方栈上的 `BootStorage`，拷贝完成后发送侧可以消失。
 
-各字段的来源：
+各字段的来源（`BootReport` 字段与接收侧 `KernelInfo` 字段）：
 
 | 字段 | 谁填 / 值从哪来 |
 |---|---|
@@ -906,7 +906,7 @@ pub struct BootReport<'a> {
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
 | `source_records` | U-Boot shim 与两个直核路径填 `BootReport`；两条 UEFI 路径由分类器直写 wire（storage 切片为空）；接收侧按路径落 `.bss` |
-| `authority` | 直核面 `store_boot_report` 传 `RamAuthority::DTB`；U-Boot shim 发送侧为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
+| `authority` | 不在 `BootReport` 中，由 `store_boot_report` 第二实参传入；直核面传 `RamAuthority::DTB`；U-Boot shim 发送侧为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
 | `platform_sources` | UEFI：Configuration Table 扫描结果（DTB/RSDP，带 `len`）；U-Boot shim：`[DTB]` 或空；直核面：DTB |
 | `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
 | v10 起不再是字段 | `user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
