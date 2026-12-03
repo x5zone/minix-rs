@@ -1056,11 +1056,18 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ## 5. 测试：四条不变量各自的证据
 
-第 4 章把机制落到了三条生产链与两条直核辅助面上；这一章问的是：每条不变量凭什么算被验证，哪些结论仍然没有证据。测试能证明“给定一份引导数据，构造函数接受或拒绝”；它不能证明“真实固件在所有机器上都能给出合法数据”。证据边界本身是本章的结论，不是测试清单的副产品。
+第 4 章把机制落到了三条生产链与两条直核辅助面上；这一章问的是：每条不变量凭什么算被验证，哪些结论仍然没有证据。测试能证明“给定一份引导数据，校验函数接受或拒绝、每族填充只成功一次、源码顺序把校验排在消费之前”；它不能证明“真实固件在所有机器上都能给出合法数据”。证据边界本身是本章的结论，不是测试清单的副产品。
 
 ### 5.1 四条不变量的证据矩阵
 
-本节 I1–I4 指设计侧交接不变量，与 §1.2 接收侧同名编号语义不同：I1 值可跨镜像、指针/句柄不可；I2 来源可追溯；I3 所有权明确；I4 校验先于消费。四条各有自己的证据层，不能互相借用；每行的“不证明什么”列与正向证据同等重要。
+本节 I1–I4 指设计侧交接不变量，与 §1.2 接收侧同名编号语义不同。每条先给判据与它要排除的失败，再给支撑证据：
+
+- **I1 值可跨镜像、指针/句柄不可**，判据是 wire 只写固定宽度标量与字节分区；要排除的失败是把 `&'static` 指针写进 wire。证据是编译期布局守卫（表后一段）与两个无指针扫描测试。
+- **I2 来源可追溯**，判据是每个投影字节都有 `SourceRecord` 且覆盖审计通过；要排除的失败是覆盖审计报出无来源的空跨度。证据是两个校验测试。
+- **I3 所有权明确**，判据是每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀；要排除的失败是第二次填充与切片活过 backing。证据是前缀测试与五个单次填充测试。
+- **I4 校验先于消费**，判据是解码后先 `validate_requiring_sources` 再 store 与建表；要排除的失败是非法布局进入建表。证据是拒绝用例与源码顺序 pin。
+
+四条各有自己的证据，不能互相借用；每行的“不证明什么”列与正向证据同等重要。“证据”在本章指单件测试、单一 pin 或单道门，与 §5.2 按执行位置分的三类证据不是同一个划分。
 
 | 不变量（机制） | 测试函数 | 断言 | 行为 | 文件 | 不证明什么 |
 |---|---|---|---|---|---|
@@ -1068,7 +1075,8 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | I1 值可跨镜像 | `envelope_contains_no_static_slice_pointers` | assert_ne! | 信封中不出现静态切片的地址 | [handoff_v1_write.rs](os/libs/minix-boot/src/handoff_v1_write.rs) | 只覆盖静态切片地址，不证明运行期构造的指针 |
 | I2 来源可追溯 | `test_validate_rejects_span_without_source_record` | source records do not cover | 去掉覆盖记录后校验拒绝 | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只覆盖缺失记录，不证明分类器真实运行 |
 | I2 来源可追溯 | `authority_binding_requires_a_record_from_the_declared_input` | authority_has_source_record | 错配 authority 返回 false | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只测 helper，不测端到端混合覆盖 |
-| I3 所有权明确 | `report_exposes_only_the_committed_prefixes` | report.memmap.len() | report 只暴露已提交前缀 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 不证明所有调用点只 fill 一次 |
+| I3 所有权明确 | `report_exposes_only_the_committed_prefixes` | report.memmap.len() | report 的 memmap/reserved/modules/platform 四个长度与 param 字节都只含已提交前缀 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 不证明所有调用点只 fill 一次 |
+| I3 所有权明确 | `fill_source_records_exposes_the_committed_prefix` | source_records.len() | source records 族同样只暴露已提交前缀 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族前缀，不证明所有调用点只 fill 一次 |
 | I3 所有权明确 | `fill_modules_twice_is_refused` | should_panic | 第二次 fill_modules 被拒绝 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族第二次填充被拒绝 |
 | I3 所有权明确 | `fill_platform_twice_is_refused` | should_panic | 第二次 fill_platform 被拒绝 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族第二次填充被拒绝 |
 | I3 所有权明确 | `fill_param_twice_is_refused` | should_panic | 第二次 fill_param 被拒绝 | [boot_storage.rs](os/libs/minix-boot/src/boot_storage.rs) | 只证明该族第二次填充被拒绝 |
@@ -1079,15 +1087,19 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | I4 校验先于消费 | `test_validate_requiring_sources_rejects_an_empty_partition` | carries no memory-map source records | 空来源校验拒绝 | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只覆盖空来源 |
 | I4 校验先于消费 | `test_boot_postconditions_reject_low_virtual_base` | not above u32::MAX | 低虚拟基址校验拒绝 | [kernel_info.rs](os/libs/minix-boot/src/kernel_info.rs) | 只覆盖低虚拟基址 |
 
-编译期布局断言不是测试函数：[WireBootModule](os/libs/minix-boot/src/handoff_v1.rs) 等 wire 类型在每个目标构建时断言宽度、对齐与偏移。它证明尺寸与偏移，不证明字段语义。
+**I1 的另一层证据：** 编译期布局断言不是测试函数。[WireBootModule](os/libs/minix-boot/src/handoff_v1.rs) 等 wire 类型在每个目标构建时断言宽度、对齐与偏移。它证明尺寸与偏移，不证明字段语义。
 
-### 5.2 宿主测试与真机门的边界
+### 5.2 三类证据的分工：宿主测试、编译期断言与真机门
 
-证据分三层，不是“宿主 / 真机”两层。宿主测试证明给定输入下的接受、拒绝与结构约束；编译期跨目标断言证明 wire 布局在每个目标一致；真机门证明 QEMU 固件下启动链走到该门的通过判据。三层不能互相替代。
+证据分三层，不是“宿主 / 真机”两层：宿主测试、编译期跨目标断言、真机门。三层按执行位置划分，合起来才覆盖一条不变量的全部证据；单看任何一层都会漏结论。
 
-- **宿主测试**能证明 I1 的 wire 内容无发送侧指针、I2 的来源覆盖与 authority 绑定、I3 的每族单次填充与已提交前缀、I4 的拒绝用例与源码顺序；不能证明真实分页切换、真实固件交接、三架构启动，也不能证明 UEFI 分类器的真实运行。
-- **编译期跨目标断言**能证明 wire 类型宽度、对齐与偏移在每个目标一致；不能证明运行时取值合法或字段语义正确。
-- **真机门**能证明 QEMU 固件下各链走到该门的通过判据；不能证明真实硬件、覆盖范围外路径或 wire 内容本身。
+| 证据类 | 能证明什么 | 不能证明什么 |
+|---|---|---|
+| 宿主测试 | 给定输入下的接受与拒绝、每族单次填充、已提交前缀、源码顺序 pin | 真实分页切换、真实固件交接、三架构启动、UEFI 分类器的真实运行 |
+| 编译期跨目标断言 | wire 类型宽度、对齐与偏移在每个目标一致 | 运行时取值合法、字段语义正确 |
+| 真机门 | QEMU 固件下各链走到该门的通过判据 | 真实硬件、覆盖范围外路径、wire 内容本身 |
+
+宿主测试对 I1 只能证明已知发送侧地址与静态切片地址不出现，不证明任意畸形 wire（同 §5.1 该行“不证明什么”列）；对 I3 只能证明各族的提交语义，不证明生产调用点真的只填一次。
 
 宿主对不可执行路径只能做 source-order pin（[protection_store_refresh_load_entry_base_order](os/kernel/tests/init_protection_order_pin.rs) 固定保护结构的写入次序，[kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 固定 boot 存储次序），不能替代真机执行；真机门只证明链走到该门的通过判据，不能反推宿主结构约束。
 
@@ -1095,31 +1107,41 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 §5.1 列的是已有证据；本节只列矩阵尚未覆盖、值得补的证明问题，不重复已有测试。方法是从机制段落反推“断言对象 + 失败条件”。
 
-**示范：混合 authority 覆盖（I2）。** 现有 [test_validate_requiring_sources_refuses_missing_authority](os/libs/minix-boot/src/kernel_info.rs) 覆盖“一条本 authority 记录都没有”的早退；它没有覆盖“有一条本 authority 记录（`.any()` 通过），但该子集不覆盖 map，覆盖由另一 authority 的记录补足”的分支。新断言对象是 [audit_source_coverage_for](os/libs/minix-boot/src/memmap_source.rs) 过滤后的覆盖结果；失败条件是错配 authority 的记录补足覆盖后仍通过。
+**示范：混合 authority 覆盖（I2）。** 现有 [test_validate_requiring_sources_refuses_missing_authority](os/libs/minix-boot/src/kernel_info.rs) 覆盖“一条本 authority 记录都没有”的早退。过滤层本身已有负控（[uefi_projection_cannot_be_covered_by_a_dtb_memory_record](os/libs/minix-boot/src/memmap_source.rs) 与 `reserved_projection_is_also_authority_filtered` 证明另一 authority 的记录不算覆盖）；尚未覆盖的是上一层的分支：记录集里同时含本 authority 与另一 authority，本 authority 记录存在（`.any()` 通过），但本 authority 的子集不覆盖 map。新断言对象是 `KernelInfo::validate_requiring_sources` 对这份混合记录集的拒绝；失败条件是本 authority 子集缺覆盖、却因另一 authority 的记录在场而通过。
 
 其余三条各给断言对象与失败条件：
 
 - **I1 wire 解码边界**：新断言对象是 [WireSourceRecord](os/libs/minix-boot/src/handoff_v1.rs) 对零长度或反向 range 的拒绝；失败条件是 `start >= end` 的记录仍被 `decode` 接受并进入 `source_records`。
-- **I3 UEFI 发送侧例外**：新断言对象是 `land_and_store` 返回后 `source_records` 的切片 backing 等于接收侧 `.bss` 存储（wire arena 指 Ch3 定义的序列化缓冲区，`land_and_store` 从它解码，接收侧最终把切片深拷进 `.bss`）；失败条件是切片仍指向 wire arena。
-- **I4 UEFI 发送侧**：新断言对象是 [prepare_kernel_image_v1](os/kernel/src/lib.rs) 在读取 `report.boot_modules` 与 `report.platform_sources` 之前先调用 `validate_requiring_sources` 的 source-order pin（该函数目前只调用 `boot_validate_and_prepare` 检查基址与尺寸，不检查来源记录）；失败条件是发送侧先消费这两个字段、来源记录校验从未运行。
+- **I3 UEFI 发送侧例外**：新断言对象是接收侧 `KernelInfo.source_records` 的切片 backing 落在 `SOURCE_RECORD_STORE`（v1 接收路径由 `decode_sources` 直接解码进该 `.bss` 存储；[land_and_store](os/kernel/src/lib.rs) 只在直核路径补齐落盘，同址时跳过拷贝）；失败条件是切片仍指向 wire arena。
+- **I4 接收侧解码到校验**：新断言对象是“`decode_sources` 产出的记录集交给 `validate_requiring_sources` 时被拒绝”这一端到端用例（现有拒绝用例都直接构造 `KernelInfo`）；失败条件是解码出的缺覆盖记录集通过校验。
 
 ### 5.4 真机门链
 
-真机门按三类覆盖组织；它们指向同一组交接语义，覆盖深度不同，实现与固件路径各异。① [run_all.sh](os/qemu-tests/run_all.sh) 的测试内核矩阵（x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map）回答内存布局、分页切换与高半映射是否成立；② x86 的 [test-shim-bootmarks-x86.sh](os/qemu-tests/test-shim-bootmarks-x86.sh) 回答 shim→独立镜像的 bootmarks 全序，aarch64 的 [test-shim-bootmarks-aarch64.sh](os/qemu-tests/test-shim-bootmarks-aarch64.sh) 只回答 shim 加载段，不判独立镜像是否存活；③ riscv64 的 [test-riscv64-uboot-shim.sh](os/qemu-tests/test-riscv64-uboot-shim.sh)（6/6 标记）回答 U-Boot→shim→kernel 全链是否打通，[test-riscv64-uboot.sh](os/qemu-tests/test-riscv64-uboot.sh) 单列为 U-Boot 直载 hello 链，回答固件换手透明。
+真机门按三类覆盖组织；它们指向同一组交接语义，覆盖深度不同，实现与固件路径各异。三类门覆盖不同环节，缺哪一类都由不得另一类代答：
 
-门链依赖是归因关系，不是执行顺序：① 是 ②③ 的归因基线（① 未过时，②③ 的失败不能归因于 shim；各门脚本仍独立运行）；② 补 x86 的全序与 aarch64 的加载段；③ 独立验证 riscv 链路。缺 ③ 时，riscv 的 U-Boot 路径只剩宿主与测试内核证据。
+| 门类 | 成员与判据 | 回答什么 |
+|---|---|---|
+| ① 测试内核矩阵 | [run_all.sh](os/qemu-tests/run_all.sh) 跑 x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map | 内存布局、分页切换与高半映射是否成立 |
+| ② shim 加载与 bootmarks | x86 [test-shim-bootmarks-x86.sh](os/qemu-tests/test-shim-bootmarks-x86.sh) 判 bootmarks 全序；aarch64 [test-shim-bootmarks-aarch64.sh](os/qemu-tests/test-shim-bootmarks-aarch64.sh) 只判 shim 加载段 | shim 是否加载成功、x86 上 shim 到独立镜像的顺序是否完整 |
+| ③ riscv64 U-Boot | [test-riscv64-uboot-shim.sh](os/qemu-tests/test-riscv64-uboot-shim.sh) 判六个标记全到（uboot leg enter、table built、kernel + 12 modules、entering image、接收端启动、entering scheduler）；[test-riscv64-uboot.sh](os/qemu-tests/test-riscv64-uboot.sh) 单列 U-Boot 直载 hello 链 | U-Boot 到 kernel 全链是否打通；固件交接是否透明 |
 
-三类门各自断言自己的判据；它们共同止步于 QEMU/测试内核，不证明真实硬件、不证明覆盖范围外路径，也不检查 wire 内容；这些边界回到 §5.2 的三层边界。
+门链依赖是归因关系，不是执行顺序：① 是 ②③ 的归因基线（① 通过之前，②③ 的失败不能归因于 shim；各门脚本仍独立运行）；② 补 x86 的全序与 aarch64 的加载段；③ 独立验证 riscv 链路。缺 ① 时，②③ 的失败无法区分是 shim 还是内核布局；缺 ② 时，x86 的 shim→独立镜像顺序与 aarch64 的 shim 加载段只剩 ① 的启动结论，无法定位卡在加载还是跳转；缺 ③ 时，riscv 的 U-Boot 路径只剩宿主与测试内核证据。
+
+三类门各自断言自己的判据；它们共同止步于 QEMU/测试内核，不证明真实硬件、不证明覆盖范围外路径，也不检查 wire 内容；这些边界回到 §5.2 的三类证据分工。
 
 ### 5.5 测试缺口与关闭记录
 
 缺口只登记三态，状态迁移必须有证据：
 
-- **未测**：可在宿主或测试内核补断言。例：x86 hello-boot 不检查 memmap 覆盖，由 test-memmap 门关闭后转“已关闭”。
-- **已证明不可测**：受架构或固件限制，宿主无法执行，关闭证据只能是真机门；真机门通过后转“已关闭”。例：切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的 source-order pin，不能单独关闭该缺口。
-- **已关闭**：新增证据通过并回填 §5.1 对应行的行为列。例：x86 hello-boot 的 memmap 缺口在 test-memmap 门通过后转为已关闭。
+| 状态 | 含义 | 关闭证据 | 本文实例 |
+|---|---|---|---|
+| 未测 | 可在宿主或测试内核补断言 | 新增断言通过 | x86 hello-boot 不检查 memmap 覆盖 → 由 test-memmap 门关闭 |
+| 已证明不可测 | 受架构或固件限制宿主无法执行 | 只能是真机门；通过后转“已关闭” | 切页表入口不能在宿主执行 → `test-paging-enable` 门关闭 |
+| 已关闭 | 关闭证据已通过 | — | 上两例关闭后的状态 |
 
-“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。§5.1 的“不证明什么”列不是“已关闭”，而是“未测/不可测”的具体行，必须落在三态里，不能一句“没有未关闭缺口”带过。
+“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。切页表入口一例中，宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的写入次序证据，不能单独关闭该缺口。
+
+关闭一个缺口时在 §5.1 对应行补一条同层证据：把该门的判据写进“行为”列、门脚本写进“文件”列，并注明它只覆盖该行声明的范围。§5.1 现列的十四行全部是宿主或 pin 证据，没有一行由真机门关闭；上表两例是本章记录到的缺口迁移，不是矩阵里已有的行。因此 §5.1 的“不证明什么”列本身不是“已关闭”的标记，而是“未测”或“已证明不可测”的具体条目——没有进入上表登记的，默认按“未测”处理，不能一句“没有未关闭缺口”带过。
 
 ### 5.6 反例与边界
 
@@ -1128,10 +1150,9 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 1. **恒真测试**：只断言 `size_of::<u64>() == 8` 或 `assert!(true)`，与 wire 类型无关；绿灯被读成“wire 布局已验证”。正确做法是把断言挂在 [WireBootModule](os/libs/minix-boot/src/handoff_v1.rs) 的真实类型上，并用 [envelope_contains_no_sender_pointers](os/libs/minix-boot/src/handoff_v1_write.rs) 扫描内容。
 2. **只调用不断言**：构造一个合法 `KernelInfo`，调用 `validate_requiring_sources()` 后不检查任何拒绝分支；函数被改成空实现也绿；被读成“校验存在”。正确做法是像 [test_validate_requiring_sources_rejects_an_empty_partition](os/libs/minix-boot/src/kernel_info.rs) 那样给失败条件。
 3. **错把宿主当真机**：用宿主 `cargo test` 全绿证明真实固件启动；宿主没有 UEFI/OpenSBI，`paging.enable()` 不执行；被读成“真机启动已验证”。正确做法是把结论交给 §5.4 的真机门，宿主只保留结构约束与 source-order pin。
-
 正例对照：[pairing_audit_detects_an_injected_violation](os/boot-shim/tests/ebs_boundary_audit.rs) 注入一个可观察的违规，再断言审计捕获它；这类测试的绿灯才有信息量。
 
-**小结。** I1 的证据是 wire 布局与无指针扫描，I2 是来源覆盖与 authority 绑定，I3 是每族单次填充与已提交前缀，I4 是拒绝用例与源码顺序。宿主测试、编译期断言、真机门各覆盖一层，任何一层都不能替代另一层；证据边界是本章的独立结论，Ch6 的诊断按这条边界定位失败点。
+**小结。** I1 的证据是 wire 布局与无指针扫描，I2 是来源覆盖与 authority 绑定，I3 是每族单次填充与已提交前缀，I4 是拒绝用例与源码顺序。宿主测试、编译期断言、真机门各占一层，任何一层都不能替代另一层；证据边界是本章的独立结论，Ch6 的诊断按这条边界定位失败点。
 
 ## 6. 诊断
 
@@ -1237,7 +1258,7 @@ raw_serial_line("boot-shim panic: ");
 
 ```bash
 # EXPECT: 各脚本输出含 TEST_RESULT/路标行；关键行清单见 §6.4 正文
-# 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的表格；
+# 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的三类门表；
 # aarch64 直核面不在五条内（由 test-smp-aps-aarch64.sh 间接驱动，判据是 SMP 交付）。
 # 用现成脚本，它会把串口写入日志文件并 grep 标记。
 $ bash os/qemu-tests/test-shim-bootmarks-x86.sh         # x86_64 UEFI：shim→独立镜像交接门
