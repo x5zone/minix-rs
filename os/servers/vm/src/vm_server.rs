@@ -1990,7 +1990,7 @@ impl VmServer {
                         .asynsend(RS_PROC_NR, &minix_sef::sef_init_reply(minix_types::OK))
                     {
                         self.ctx.dropped_messages = self.ctx.dropped_messages.saturating_add(1);
-                        audit_log!("[VM RS] birth report asynsend failed: {:?}", e);
+                        audit_log!("[VM RS] birth report asynsend failed: {:?}", _e);
                     }
                     return DispatchAction::Suspend;
                 }
@@ -2015,7 +2015,7 @@ impl VmServer {
                         // below): count it symmetrically with the Ok arm so
                         // the two legs share one accounting rule.
                         self.ctx.dropped_messages = self.ctx.dropped_messages.saturating_add(1);
-                        audit_log!("[VM RS] failure birth report asynsend failed: {:?}", se);
+                        audit_log!("[VM RS] failure birth report asynsend failed: {:?}", _se);
                     }
                     // [A-14] fail-closed continues after the reply: C panics
                     // here (main.c:151); minix-rs drops + counts + audits —

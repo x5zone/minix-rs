@@ -758,6 +758,9 @@ pub fn write_syscall_msrs(entry_point: VirBytes) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // `offset_of!` is used only by the layout-pinning tests below; importing it here
+    // (not at module scope) keeps non-test builds free of an unused import.
+    use core::mem::offset_of;
 
     #[test]
     fn test_gs_area_layout_frozen() {

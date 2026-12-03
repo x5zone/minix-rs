@@ -49,7 +49,7 @@ LD="$ROOT/kernel-image/riscv64.ld"
 KERNEL="${1:-$ROOT/target/$TRIPLE/release/kernel}"
 RUN="${RUN:-m43a}"
 TIMEOUT_BOOT="${TIMEOUT_BOOT:-60}"
-MARK="### minix-rs kernel image: riscv64 self-boot (NK4-C jia-an)"
+MARK="### minix-rs kernel image: riscv64 self-boot"
 # NK4-C 续-88 甲案 A4：无 BootFileTable（QEMU 默认 DTB 不带 chosen 属性，
 # a0=hartid 过不了 magic 闸）时 bootface 必须走到诚实停机臂——这条在
 # 接线前不存在（旧入口只有横幅），接线后若 bootface 在 memmap/闸门之前

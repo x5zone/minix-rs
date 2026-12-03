@@ -16,11 +16,15 @@ use crate::ebs_map;
 use alloc::vec::Vec;
 use minix_arch::boot_dm_admissible_end;
 use minix_boot::{MemoryRegion, PlatformDescSource, RSDP};
+#[cfg(target_arch = "aarch64")]
+use minix_boot::DTB;
 use minix_types::{PhysBytes, PhysRange};
 use uefi::boot::{self, AllocateType};
 use uefi::fs::FileSystem;
 use uefi::mem::memory_map::{MemoryMap, MemoryType};
 use uefi::system;
+#[cfg(target_arch = "aarch64")]
+use uefi::Guid;
 use uefi::table::cfg::{ACPI_GUID, ACPI2_GUID};
 
 use core::cell::UnsafeCell;

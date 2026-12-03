@@ -203,9 +203,9 @@ for _ in $(seq 1 "$TIMEOUT_SECS"); do
         if grep -qa 'kernel panic\|PANIC\|Unhandled exception' "$SERIAL"; then
             verdict="PANIC"; break
         fi
-        n1=0; grep -qa "boot-shim: uboot leg enter (d73)" "$SERIAL" && n1=1
+        n1=0; grep -qa "boot-shim: uboot leg enter" "$SERIAL" && n1=1
         n2=0; grep -qa "boot-shim: table built (MNXBOOT1" "$SERIAL" && n2=1
-        n3=0; grep -qa "boot-shim: kernel + 12 modules loaded (d73)" "$SERIAL" && n3=1
+        n3=0; grep -qa "boot-shim: kernel + 12 modules loaded" "$SERIAL" && n3=1
         n4=0; grep -qa "boot-shim: \[raw\] entering kernel image v1" "$SERIAL" && n4=1
         n5=0; grep -qa "$KERNEL_MARKER" "$SERIAL" && n5=1
         n6=0; grep -qa "$SCHED_MARKER" "$SERIAL" && n6=1
