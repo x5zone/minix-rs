@@ -18,42 +18,42 @@
 
 - 讲什么：设计侧 I1–I4（交接不变量，跨镜像 wire、U-Boot shim 与两个直核面共用；与正文 §1.2 接收侧同名编号语义不同）各自由哪些测试与门正向支撑、又被哪些反例界定不能支撑。I1 深拷与 backing：`report_exposes_only_the_committed_prefixes`、`fill_source_records_twice_is_refused`；I2 来源与 authority：`test_validate_rejects_span_without_source_record`、`authority_binding_requires_a_record_from_the_declared_input`；I3 单次填充：`fill_modules_twice_is_refused` 等四个 `fill_*_twice_is_refused`；I4 先校验后消费：`test_validate_requiring_sources_rejects_an_empty_partition` 与 `check_boot_postconditions` 的拒绝用例。
 - 学会什么：能把任一不变量映射到正反两类证据，并指出矩阵中仍缺的行。
-- 代码锚点：os/libs/minix-boot/src/boot_storage.rs:report_exposes_only_the_committed_prefixes；os/libs/minix-boot/src/kernel_info.rs:test_validate_rejects_span_without_source_record；os/libs/minix-boot/src/boot_storage.rs:fill_source_records_twice_is_refused；os/libs/minix-boot/src/kernel_info.rs:authority_binding_requires_a_record_from_the_declared_input
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:report_exposes_only_the_committed_prefixes`；`os/libs/minix-boot/src/kernel_info.rs:test_validate_rejects_span_without_source_record`；`os/libs/minix-boot/src/boot_storage.rs:fill_source_records_twice_is_refused`；`os/libs/minix-boot/src/kernel_info.rs:authority_binding_requires_a_record_from_the_declared_input`
 - 教学要点：先讲不变量与它要排除的失败，再给测试名；不把绿色测试当覆盖证明。
 
 ### 5.2 宿主与真机边界
 
 - 讲什么：宿主测试的能力边界：I1/I3 的结构约束与 I2/I4 的校验拒绝可在宿主证明；真实分页切换、真实固件交接、三架构启动不能由宿主测试证明，留给 §5.4 的真机门。
 - 学会什么：拿到一份宿主测试报告，能指出它不能替代哪一类真机证据。
-- 代码锚点：os/kernel/tests/init_protection_order_pin.rs:protection_store_refresh_load_entry_base_order
+- 代码锚点：`os/kernel/tests/init_protection_order_pin.rs:protection_store_refresh_load_entry_base_order`
 - 教学要点：用“能证明/不能证明”两列表；不列真机门清单（门链在 §5.4）。
 
 ### 5.3 机制到证明对象
 
 - 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：深拷（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
-- 代码锚点：os/libs/minix-boot/src/boot_storage.rs:fill_map_tables
+- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
 
 ### 5.4 真机门链
 
 - 讲什么：真机门链的三类覆盖与顺序：① `run_all.sh` 的测试内核矩阵（x86 hello-boot/test-memmap/test-paging-enable/test-kernel-map，aarch64/riscv hello-boot）；② x86/aarch64 手工 shim 的 bootmarks 门（`test-shim-bootmarks-x86.sh`、`test-shim-bootmarks-aarch64.sh`）；③ riscv64 U-Boot 全链门（`test-riscv64-uboot-shim.sh` 6/6 标记、`test-riscv64-uboot.sh`）。每类门只回答哪个结论。
 - 学会什么：能说出一个结论为什么必须由哪类真机门回答，以及门链缺一环时证据链断在哪。
-- 代码锚点：os/kernel/src/lib.rs:kmain
+- 代码锚点：`os/kernel/src/lib.rs:kmain`
 - 教学要点：不展开硬件细节；只讲门与结论的对应。
 
 ### 5.5 缺口与关闭
 
 - 讲什么：已知证据缺口的登记口径：以“宿主 hello-boot 不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭；区分“未测”（可补测试）、“已证明不可测”（受架构或固件限制，只能由真机门替代）与“已关闭”（新增证据通过）。不引入上游没有的缺口账本，只用三态表。
 - 学会什么：能把一个缺口写成三态之一，并给出关闭证据。
-- 代码锚点：os/kernel/tests/store_before_alloc_pin.rs:kernel_entries_store_before_any_page_allocation
+- 代码锚点：`os/kernel/tests/store_before_alloc_pin.rs:kernel_entries_store_before_any_page_allocation`
 - 教学要点：状态迁移必须有证据；不写“以后再说”。
 
 ### 5.6 反例与边界
 
 - 讲什么：恒真测试、只调用不断言、错把宿主当真机的三类测试反例（不是设计失败对照），每类给一个可观察的错误结论。
 - 学会什么：识别无效证据，并能说出它冒充了哪条不变量的证据。
-- 代码锚点：os/boot-shim/tests/ebs_boundary_audit.rs:pairing_audit_detects_an_injected_violation
+- 代码锚点：`os/boot-shim/tests/ebs_boundary_audit.rs:pairing_audit_detects_an_injected_violation`
 - 教学要点：只讲有学习价值的反例；与 §5.2 的边界表回指，不重复。
 
 ## 审查
