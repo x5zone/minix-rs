@@ -600,8 +600,8 @@ class Engine:
         forbidden = self._forbidden_reads(sess, str(rp))
         if forbidden:
             reasons.append("读了禁读集：" + "; ".join(forbidden[:3]))
-        # 模型档位：不低于派发它的主会话
-        tier = self._tier_ok(sess)
+        # 模型档位：按子代理派发时刻两侧的档位比较（作者事后换模型不影响已派发的评审）
+        tier = self._tier_ok(sess, getattr(sess, "started_ms", None))
         if tier is not None and not tier[0]:
             reasons.append(tier[1])
         text = report_bytes.decode("utf-8")
@@ -646,21 +646,30 @@ class Engine:
                 hits.append(blob[:80])
         return hits
 
-    def _tier_ok(self, sess):
-        """子代理的主模型应与派发它的主会话的主模型相同（作者裁决：与主对话同档）。
-        查不到主会话时不判，返回 None。主模型取请求数最多的那个，避免把主会话偶尔用到的
-        小模型（如网页抓取用的小模型）算成不同档。"""
+    def _tier_ok(self, sess, at_ms: int | None = None):
+        """子代理派发时的模型档位应与主会话在同一时刻的档位相同（作者裁决：与主对话同档）。
+
+        比较的是**派发时刻**两侧的档位：子代理取它第一条请求的模型，主会话取 at_ms
+        （本轮 round 事件时间）之前最后一条请求的模型。作者事后换模型不该倒过来把
+        已按正确档位跑完的评审判成不同档——此前用「登记时刻各自的最近模型」比较，
+        换档就会误杀。查不到主会话时不判，返回 None。"""
         if not sess.parent_id:
             return None
         parent = self.hy.load_session(sess.parent_id)
         if parent is None:
             return None
-        main_model = (self.hy.latest_model(sess.parent_id) if hasattr(self.hy, "latest_model")
-                      else "") or (max(parent.models.items(), key=lambda kv: kv[1])[0]
-                                   if parent.models else "")
+        main_model = ""
+        if hasattr(self.hy, "model_at") and at_ms is not None:
+            main_model = self.hy.model_at(sess.parent_id, at_ms)
+        if not main_model:
+            main_model = (self.hy.latest_model(sess.parent_id)
+                          if hasattr(self.hy, "latest_model") else "") \
+                or (max(parent.models.items(), key=lambda kv: kv[1])[0]
+                    if parent.models else "")
         if not main_model:
             return None
-        sub_model = (self.hy.latest_model(sess.id) if hasattr(self.hy, "latest_model") else "") \
+        sub_model = (self.hy.first_model(sess.id) if hasattr(self.hy, "first_model") else "") \
+            or (self.hy.latest_model(sess.id) if hasattr(self.hy, "latest_model") else "") \
             or (max(sess.models.items(), key=lambda kv: kv[1])[0] if sess.models else "")
         if not sub_model:
             return (False, "会话库里查不到该子代理的模型")

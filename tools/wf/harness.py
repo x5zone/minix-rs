@@ -887,9 +887,93 @@ def agent_inputs_mentioning(fragment: str, before_ms: int) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def first_model(session_id: str) -> str:
+    """该会话最早一次模型请求用的模型。子代理据此判定档位：派发时继承的档位就是
+    它第一条请求的档位，不受之后换档影响。查不到返回空串。"""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    if ZCODE_DB.is_file():
+        con = _ro(ZCODE_DB)
+        try:
+            for c in _zcode_ids(sid):
+                row = con.execute(
+                    "SELECT model_id FROM model_usage WHERE session_id = ? "
+                    "ORDER BY started_at ASC LIMIT 1", (c,)).fetchone()
+                if row and row[0]:
+                    return str(row[0])
+        finally:
+            con.close()
+    if OPENCODE_DB.is_file():
+        con = _ro(OPENCODE_DB)
+        try:
+            row = con.execute("SELECT model FROM session_v2 WHERE id = ?", (sid,)).fetchone()
+            if row and row[0]:
+                m = _loads(row[0])
+                return str(m.get("id") or row[0])
+        finally:
+            con.close()
+    return _cb_model_at(sid, None, first=True)
+
+
+def model_at(session_id: str, at_ms: int) -> str:
+    """该会话在 at_ms 时刻在用的模型（取 started_at <= at_ms 的最后一条请求）。
+    主会话据此给出「派发时刻的档位」：作者事后换模型不应倒过来影响旧派发的判定。"""
+    sid = str(session_id or "").strip()
+    if not sid or at_ms is None:
+        return ""
+    if ZCODE_DB.is_file():
+        con = _ro(ZCODE_DB)
+        try:
+            for c in _zcode_ids(sid):
+                row = con.execute(
+                    "SELECT model_id FROM model_usage WHERE session_id = ? "
+                    "AND started_at <= ? ORDER BY started_at DESC LIMIT 1",
+                    (c, int(at_ms))).fetchone()
+                if row and row[0]:
+                    return str(row[0])
+        finally:
+            con.close()
+    if OPENCODE_DB.is_file():
+        con = _ro(OPENCODE_DB)
+        try:
+            row = con.execute("SELECT model FROM session_v2 WHERE id = ?", (sid,)).fetchone()
+            if row and row[0]:
+                m = _loads(row[0])
+                return str(m.get("id") or row[0])
+        finally:
+            con.close()
+    return _cb_model_at(sid, int(at_ms), first=False)
+
+
+def _cb_model_at(sid: str, at_ms: int | None, first: bool) -> str:
+    path = _cb_find(sid)
+    if path is None:
+        return ""
+    best_ms = None
+    best = ""
+    for r in _cb_records(path):
+        pd = r.get("providerData") or {}
+        if not isinstance(pd, dict):
+            continue
+        model = pd.get("model") or pd.get("requestModelId")
+        ts = int(r.get("timestamp") or 0)
+        if not model:
+            continue
+        if first:
+            if best_ms is None or ts < best_ms:
+                best_ms, best = ts, str(model)
+        else:
+            if at_ms is not None and ts > at_ms:
+                continue
+            if best_ms is None or ts >= best_ms:
+                best_ms, best = ts, str(model)
+    return best
+
+
 def latest_model(session_id: str) -> str:
-    """该会话最近一次模型请求用的模型。作者裁决「评审与主对话同档」据此比较：
-    比的是派发时刻的档位，不是整个会话历史上用得最多的那个。查不到返回空串。"""
+    """该会话最近一次模型请求用的模型。作者裁决「评审与主对话同档」据此比较。
+    注意：判定「同档」应用 first_model/model_at 的派发时刻语义；本函数只作兜底。"""
     sid = str(session_id or "").strip()
     if not sid:
         return ""
@@ -913,18 +997,4 @@ def latest_model(session_id: str) -> str:
                 return str(m.get("id") or row[0])
         finally:
             con.close()
-    path = _cb_find(sid)
-    if path is not None:
-        best_ms = -1
-        best = ""
-        for r in _cb_records(path):
-            pd = r.get("providerData") or {}
-            if not isinstance(pd, dict):
-                continue
-            model = pd.get("model") or pd.get("requestModelId")
-            ts = int(r.get("timestamp") or 0)
-            if model and ts >= best_ms:
-                best_ms, best = ts, str(model)
-        if best:
-            return best
-    return ""
+    return _cb_model_at(sid, None, first=False)

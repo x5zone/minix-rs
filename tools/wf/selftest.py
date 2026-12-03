@@ -136,6 +136,21 @@ class FakeHarness:
             return ""
         return max(s.models.items(), key=lambda kv: kv[1])[0]
 
+    def first_model(self, sid):
+        s = self.sessions.get(sid)
+        return getattr(s, "_first_model", "") if s else ""
+
+    def model_at(self, sid, at_ms):
+        s = self.sessions.get(sid)
+        if not s:
+            return ""
+        best = ""
+        for ts, m in getattr(s, "_model_marks", []):
+            if at_ms is not None and ts > at_ms:
+                continue
+            best = m
+        return best
+
     def covered_ranges(self, calls, path, blob_lines, root=None):
         return H.covered_ranges(calls, path, blob_lines, root=root)
 
@@ -218,7 +233,8 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
             report_text: str, sid: str, started_ms: int | None = None,
             skip_reads: list[str] = (), extra_calls: list[H.ToolCall] = (),
             prompt_override: str | None = None, later: list[str] = (),
-            file_override: str | None = None) -> str:
+            file_override: str | None = None,
+            sub_model: str = "m", main_marks: list[tuple[int, str]] | None = None) -> str:
     """构造一个会话：把全部必读读全（可用 skip_reads 跳过某个），写报告（可用
     file_override 让磁盘内容与 Write 不一致）。"""
     ev = eng.round_event(rid)
@@ -252,11 +268,17 @@ def _script(hy: FakeHarness, root: Path, eng: E.Engine, rid: str, role: str,
         if fp == pfx or fp.startswith(pfx + "\n") or fp.startswith(pfx + "\r\n"):
             injected_prefix = pfx
             break
-    hy.add(H.Session(id=sid, source="fake", parent_id="main-1", started_ms=t0,
-                     first_prompt=fp, later_user_messages=list(later),
-                     injected_prefix=injected_prefix, models={"m": 1}, calls=calls))
-    hy.add(H.Session(id="main-1", source="fake", parent_id="", started_ms=0,
-                     first_prompt="", models={"m": 50}))
+    s_ = H.Session(id=sid, source="fake", parent_id="main-1", started_ms=t0,
+                   first_prompt=fp, later_user_messages=list(later),
+                   injected_prefix=injected_prefix, models={sub_model: 1}, calls=calls)
+    s_._first_model = sub_model          # type: ignore[attr-defined]
+    hy.add(s_)
+    marks = main_marks if main_marks is not None else [(0, "m")]
+    m_ = H.Session(id="main-1", source="fake", parent_id="", started_ms=0,
+                   first_prompt="", models={m: 50 for _, m in marks})
+    m_._model_marks = list(marks)        # type: ignore[attr-defined]
+    m_._first_model = marks[0][1]        # type: ignore[attr-defined]
+    hy.add(m_)
     return out_rel
 
 
@@ -320,6 +342,25 @@ def main() -> int:
             c.ok("上游未收敛时作者指令被拒", False)
         except E.EngineError as exc:
             c.ok("上游未收敛时作者指令被拒", "上游单元" in str(exc), str(exc))
+
+        # 作者事后换模型不应作废已按正确档位跑完的评审：档位按派发时刻比较
+        hy.add(H.Session(id="main-switch", source="fake", parent_id="", started_ms=0,
+                         first_prompt="", models={"A": 1, "B": 1}))
+        hy.sessions["main-switch"]._model_marks = [(1000, "A"), (9000, "B")]  # type: ignore[attr-defined]
+        sub_ok = H.Session(id="sub-at-2000", source="fake", parent_id="main-switch",
+                           started_ms=2000, first_prompt="", models={"A": 3})
+        sub_ok._first_model = "A"        # type: ignore[attr-defined]
+        hy.add(sub_ok)
+        c.ok("派发时同档、作者事后换模型仍判同档",
+             eng._tier_ok(sub_ok, sub_ok.started_ms) == (True, ""),
+             str(eng._tier_ok(sub_ok, sub_ok.started_ms)))
+        sub_bad = H.Session(id="sub-eco", source="fake", parent_id="main-switch",
+                            started_ms=2000, first_prompt="", models={"X": 3})
+        sub_bad._first_model = "X"       # type: ignore[attr-defined]
+        hy.add(sub_bad)
+        c.ok("派发时就不同档仍被拦",
+             eng._tier_ok(sub_bad, sub_bad.started_ms)[0] is False,
+             str(eng._tier_ok(sub_bad, sub_bad.started_ms)))
 
         # ---------- 2. fact：一轮报出阻断项，修复决策，修复后复审 ----------
         r = eng.plan(DOC, "fact", "首次")
