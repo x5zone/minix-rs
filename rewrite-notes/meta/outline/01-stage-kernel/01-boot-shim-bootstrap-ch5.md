@@ -23,28 +23,28 @@
 
 ### 5.2 宿主与真机边界
 
-- 讲什么：宿主测试的能力边界：I1/I3 的结构约束与 I2/I4 的校验拒绝可在宿主证明；真实分页切换、真实固件交接、三架构启动不能由宿主测试证明，留给 §5.4 的真机门。编译期跨目标断言（I1 的 wire 布局）既不是宿主测试也不是真机门，单独列为第三类证据。
+- 讲什么：宿主测试的能力边界：I1/I3 的结构约束与 I2/I4 的校验拒绝可在宿主证明；真实分页切换、真实固件交接、三架构启动不能由宿主测试证明，留给 §5.4 的真机门。编译期跨目标断言（I1 的 wire 布局）既不是宿主测试也不是真机门，单独列为第三类证据。宿主对不可执行路径只能做 source-order pin（见锚点），不能替代真机执行。
 - 学会什么：拿到一份宿主测试报告，能指出它不能替代哪一类真机证据或编译期断言。
 - 代码锚点：`os/kernel/tests/init_protection_order_pin.rs:protection_store_refresh_load_entry_base_order`
 - 教学要点：用“能证明/不能证明”两列表；不列真机门清单（门链在 §5.4）。
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：`fill_map_tables` 的双表一次提交 → 新断言“第二次 fill 在提交前被拒绝”（已有 `fill_map_tables_twice_is_refused`）；其余三条分别从 §3.2 的字段投影、§3.3 的 arena 来源分区、§3.7 的门链反推。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：`audit_source_coverage_for` 在混合来源腿上的过滤——现有矩阵只覆盖单一 authority，尚未断言“他 authority 的记录混入时被排除”；新断言对象是过滤后的来源集合，失败条件是错配 authority 仍通过。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
-- 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`
+- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
 
 ### 5.4 真机门链
 
-- 讲什么：真机门链的三类覆盖与顺序：① `run_all.sh` 的测试内核矩阵（x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map），回答内存布局、分页切换与高半映射是否成立；② x86/aarch64 手工 shim 的 bootmarks 门（`test-shim-bootmarks-x86.sh`、`test-shim-bootmarks-aarch64.sh`），回答 shim→独立镜像的 bootmarks 顺序是否完整；③ riscv64 U-Boot 全链门（`test-riscv64-uboot-shim.sh` 6/6 标记、`test-riscv64-uboot.sh`），回答 U-Boot→shim→kernel 全链是否打通。
+- 讲什么：真机门链的三类覆盖与顺序：① `run_all.sh` 的测试内核矩阵（x86/aarch64/riscv 的 hello-boot、test-memmap、test-paging-enable、test-kernel-map），回答内存布局、分页切换与高半映射是否成立；② x86 手工 shim 的 bootmarks 门 `test-shim-bootmarks-x86.sh`，回答 shim→独立镜像的 bootmarks 全序；aarch64 的 `test-shim-bootmarks-aarch64.sh` 只回答 shim 加载段（不判独立镜像是否存活）；③ riscv64 U-Boot 全链门 `test-riscv64-uboot-shim.sh`（6/6 标记），回答 U-Boot→shim→kernel 全链是否打通；`test-riscv64-uboot.sh` 单列为 U-Boot 直载 hello 链，回答固件换手透明。门链依赖：① 是 ②③ 的前提；② 只补 x86/aarch64 的 shim 段；③ 独立验证 riscv 链路。
 - 学会什么：能说出一个结论为什么必须由哪类真机门回答，以及门链缺一环时证据链断在哪。
 - 代码锚点：`os/qemu-tests/test-kernels/kernel/bootstrap/test-memmap/src/main.rs:main`
 - 教学要点：不展开硬件细节；只讲门与结论的对应。
 
 ### 5.5 缺口与关闭
 
-- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭；区分“未测”（可补测试）、“已证明不可测”（受架构或固件限制，只能由真机门替代，如切页表入口不能在宿主执行，宿主只用 store-order pin 固定写入次序）与“已关闭”（新增证据通过）。不引入上游没有的缺口账本，只用三态表。
+- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭；区分“未测”（可补测试）、“已证明不可测”（受架构或固件限制，只能由真机门替代，如切页表入口不能在宿主执行，缺口记“已证明不可测”、由 `test-paging-enable` 门关闭，宿主侧的 `kernel_entries_store_before_any_page_allocation` 只是辅助的写入次序证据，不能单独关闭该缺口）与“已关闭”（新增证据通过）。不引入上游没有的缺口账本，只用三态表。
 - 学会什么：能把一个缺口写成三态之一，并给出关闭证据。
 - 代码锚点：`os/kernel/tests/store_before_alloc_pin.rs:kernel_entries_store_before_any_page_allocation`
 - 教学要点：状态迁移必须有证据；不写“以后再说”。
