@@ -30,19 +30,21 @@ BLOCKING = ("P0", "P1", "P2")
 # ESCALATE 只接受的阻断类型（封闭列表）。不在表里的「修不了」不算升级理由。
 BLOCKERS = ("code-unfreeze", "fact-unobtainable")
 
-# 开轮起因只有四种（2026-12-03 简化；旧名仍然接受，归入新名，账本里旧轮次的字符串不动）：
+# 开轮起因只有三种（旧名仍然接受，归入新名，账本里旧轮次的字符串不动）：
 #   首次      本单元还没有轮次
-#   重判      有活可干：位置没有有效 verdict、缺派发、有未决 finding、门缺、规则变了……
-#   确认      无未决 P0–P2、全覆盖之后的整份重判（计入「连续两轮仅 P3/无发现」）
-#   作者指令  作者在本轮之后亲自下过 author 事件
-# 旧的 重派 / 依据集变化 / 规则变化 / 裁决 都是「有活可干」的同一种轮，各自的准入条件互有出入，
-# 实际运行里「plan 拒绝后换起因硬开」就出在这里；清扫在 P2 阻断、P3 当轮修的现行语义下就是确认轮。
-CAUSES = ("首次", "重判", "确认", "作者指令")
+#   重判      再判一轮：有位置没有有效 verdict、有未决 finding、缺派发、规则变了，
+#              或者洁净轮还没凑够（没有需要补判的位置时，对全部位置重判）
+#   作者指令  作者在上一轮之后亲自下过 author 事件
+# 「确认轮」不是一种独立的轮（2026-12-04 作者裁决，删除该概念）。收敛只由一个计数器判定：
+# 某一轮出现 P0/P1/P2——新报出的、或对旧 finding 维持 OPEN 的——计数器清零；否则加一；
+# 加到 2 且最后一轮是全量轮才收敛。需要再多一轮洁净时，开的就是普通的重判轮。
+# 旧的 重派 / 依据集变化 / 规则变化 / 裁决 / 确认 / 清扫 都归入 重判。
+CAUSES = ("首次", "重判", "作者指令")
 CODE_REF_CSV = "rewrite-notes/meta/db/doc_code_ref.csv"   # 本篇 C 源清单（code 单元代码集的来源之一）
 DRAFT_MARK = "DRAFT"                   # 账本目录里的这个文件标记「草稿账本」
 STUCK_AFTER = 4                     # 同一轮同一角色连续作废多少次后 next 不再建议重派
 CAUSE_ALIASES = {"重派": "重判", "依据集变化": "重判", "规则变化": "重判", "裁决": "重判",
-                 "清扫": "确认"}
+                 "确认": "重判", "清扫": "重判"}
 
 
 def canonical_cause(cause: str) -> str:
@@ -500,13 +502,15 @@ class Engine:
                                               if x["by"] == f["by"] and x["state"] == "open"
                                               and x["location"] in own_locs})
         need: dict[str, list[str]] = {}
+        required_clean = getattr(unit, "clean_rounds_required", 2)
+        # 这一轮是不是只为了「再多一轮洁净」：全覆盖、无未决、但洁净轮没凑够（或最后一轮不是全量轮）
+        counter_pending = (not state["open_blocking"] and not state["open_p3"]
+                           and not any(state["uncovered"].values())
+                           and (self._clean_rounds(doc, key) < required_clean
+                                or not state.get("last_clean_round_full")))
         for role in roles:
             if role.name in cross_need:
                 need[role.name] = cross_need[role.name]      # 跨单元提出者只判自己的 finding
-                continue
-            if cause == "确认":
-                # 确认轮不是「空转一轮」：要求全量重判，第二轮仍无 P0-P2 才算收敛。
-                need[role.name] = [p.id for p in v.required()]
                 continue
             cov = state["coverage"].get(role.name, {})
             need[role.name] = [p.id for p in v.required() if not cov.get(p.id)]
@@ -518,33 +522,31 @@ class Engine:
                         and (f["by"] == role.name or f["by"] == "author")):
                     # 作者退回的 finding 由本单元每个角色重判（没有名为 author 的评审角色）
                     need[role.name].append(f["location"])
+            if counter_pending:
+                # 全覆盖、无未决阻断/P3，本轮用于补齐洁净轮计数：对全部位置重判（不能只判
+                # 挂着已 defer/backlog finding 的那一处，否则不是全量轮）。
+                need[role.name] = [p.id for p in v.required()]
+            elif not need[role.name] and cause == "作者指令":
+                # 作者指令下无缺覆盖位置：对全部位置再看一遍。
+                # 其它情况（例如只为跨单元提出者开的一轮）不派发已全覆盖的角色——那是空转。
+                need[role.name] = [p.id for p in v.required()]
         if cause == "首次":
             if last_round:
-                errs.append("首次只能用于没有轮次的单元；已有轮次请用 重判 / 确认 / 作者指令")
-        elif cause == "确认":
-            required = getattr(unit, "clean_rounds_required", 2)
-            have = self._clean_rounds(doc, key)
-            if (have >= required and not state["open_p3"]
-                    and state.get("last_clean_round_full")):
-                errs.append(f"已经连续 {have} 轮仅 P3/无发现、最后一个洁净轮是全量轮且未清 P3 已清零，"
-                            "不需要再确认")
-            elif not all(all(c.values()) for c in state["coverage"].values()):
-                errs.append("确认轮要求所有位置已有有效 verdict")
-            elif state["open_blocking"] or state.get("contested"):
-                errs.append("确认轮只能在无未决 P0/P1/P2 时开")
+                errs.append("首次只能用于没有轮次的单元；已有轮次请用 重判 / 作者指令")
         elif cause == "作者指令":
             if last_round and not self._author_events_since(doc, last_round):
                 errs.append("作者指令需要上一轮之后的作者事件"
                             "（author read/defer/resolve/reclassify）作为依据")
         else:
-            # 空转闸：上一轮之后什么都没发生。但「上一轮没把活干完」不算空转——
-            # 还有位置没有有效 verdict（评审者写错了一行、漏判了一个位置）时，
-            # 那些位置本身就是活；旧实现在这里拒绝开轮，而 next 又只给「重判」，
-            # 单元从此卡死（2026-12-04 模拟器 S3/S4 实测）。重复无效由
-            # next 的 _uncovered_stuck 刹车兜底。
+            # 空转闸：上一轮之后什么都没发生。但两种情况不算空转——
+            # ① 上一轮没把活干完：还有位置没有有效 verdict（评审者写错了一行、漏判了一个位置），
+            #    那些位置本身就是活；旧实现在这里拒绝开轮，而 next 又只给「重判」，单元从此
+            #    卡死（2026-12-04 模拟器 S3/S4 实测）。重复无效由 next 的 _uncovered_stuck 兜底。
+            # ② 洁净轮还没凑够：收敛要求连续两轮没有 P0–P2，这一轮就是计数器要的那一轮。
             idle = (last_round is not None
                     and self._idle_since_last_round(doc, key, last_round)
-                    and not any(state["uncovered"].values()))
+                    and not any(state["uncovered"].values())
+                    and not counter_pending)
             if last_round is None:
                 errs.append("本单元还没有开过轮；第一次请用 首次")
             elif idle:
@@ -571,7 +573,7 @@ class Engine:
                             or any(f.get("state") == "open"
                                    and f["id"] in self._deferred_ids(doc)
                                    for f in state["open_findings"]))
-            actionable = (open_now
+            actionable = (open_now or counter_pending
                           or state["missing_dispatches"] or state["gates_missing"]
                           or any(state["uncovered"].values())
                           or state.get("contested") or state.get("high_frequency"))
@@ -761,9 +763,9 @@ class Engine:
             # 单元的约束（位置粒度、门范围、seam 的「只查衔接」）必须对评审者可见：
             # 旧实现里 note 是死字段，评审者只能靠事后拒收猜规则（ruling-4 E-1）。
             lines += ["", f"本单元约束：{unit.note}"]
-        if cause == "清扫" and not req:
-            lines += ["", "本轮是清扫：没有必判位置。按 Findings 模板写你新发现的 P2/P3，"
-                      "位置用真实节 id；没有发现就在 Findings 下写「（无）」。"]
+        if not req:
+            lines += ["", "本轮没有必判位置：只写你新发现的 finding（位置用真实位置 id）；"
+                      "没有发现就在 Findings 下写一行「（无）」。"]
         lines += ["", "可引用的上游条目（verdict 行的「依据」与「对照」只能用这些 id）："]
         for k in cite_ids:
             lines.append(f"- {k}")
@@ -837,10 +839,10 @@ class Engine:
             "当轮顺手修。P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
             "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
             "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
-            "- 收敛要求连续两轮「只出现 P3 或无发现」，且最后一轮覆盖本单元的全部位置。"
-            "确认轮不是「只补 OK 的轮」：它要在当前内容上重新判一遍。某位置确实无误就给 OK 并写依据；"
-            "找出 P0/P1/P2 照常写 finding、对该位置存 OPEN——**确认轮报出阻断项是合法且必要的**，"
-            "不要因为「上一轮已经通过」而降级或略过。P3 仍不打断洁净轮计数，未清 P3 仍不能收敛。",
+            "- 收敛要求连续两轮没有 P0/P1/P2，且最后一轮覆盖本单元的全部位置。每一轮都是在当前"
+            "内容上重新判一遍：某位置确实无误就给 OK 并写依据；找出 P0/P1/P2 照常写 finding、"
+            "对该位置存 OPEN——**不要因为「上一轮已经通过」而降级或略过**。"
+            "P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）；"
             "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据）。",
             "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
@@ -1816,13 +1818,16 @@ class Engine:
                     and not any(state["uncovered"].values()) and state["gates_ok"]
                     and (have_clean < need_clean or not state.get("last_clean_round_full"))
                     and not state["open_p3"]):
-                return {"doc": doc, "unit": key, "action": "plan", "cause": "确认",
-                        "why": f"需要连续 {need_clean} 轮只出现 P3/无发现、且最后一个洁净轮是全量轮"
-                               f"（收敛前对全章再看一眼），当前 {have_clean} 轮"}
+                # 洁净轮还没凑够（或最后一轮不是全量轮）：再判一轮，对全部位置重判。
+                return {"doc": doc, "unit": key, "action": "plan", "cause": "重判",
+                        "why": f"位置已全部覆盖、没有未决 finding；收敛要求连续 {need_clean} 轮没有 "
+                               f"P0/P1/P2 且最后一轮是全量轮，当前 {have_clean} 轮"
+                               + ("" if state.get("last_clean_round_full") else "（最后一轮不是全量轮）")
+                               + "：对全部位置再判一轮"}
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
-                        "why": "同一 finding 连续 3 个不同依据集的 OPEN，交作者了结"}
+                        "why": "同一 finding 已在 3 份报告里被判 OPEN，交作者了结"}
             # 位置没有有效 verdict 时先开重判轮：此时 finding 的 OPEN 往往只是「verdict 随
             # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
             #
@@ -2223,7 +2228,7 @@ class Engine:
         L += ["", "固定规则见 tools/wf/README.md。要点：",
               "  · 派发：首条消息逐字用 next 给出的 bootstrap；不要读提示文件。派完跑 dispatch-check。",
               "  · 登记：result；评审者结束前应自己跑过 preflight。",
-              "  · 开轮起因只有 首次/重判/确认/作者指令；plan 拒绝就按它的话处理，不要换起因硬开。",
+              "  · 开轮起因只有 首次/重判/作者指令；plan 拒绝就按它的话处理，不要换起因硬开。",
               "  · 在飞轮次期间不改 tools/wf、prompt/、briefs；修复只动产品文件，修完提交、跑门、verify。",
               "  · 单元收敛后把账本一并提交（git add 账本目录/events.jsonl）：只追加核验走 git 历史。",
               "  · 换会话：一个单元（或连续十几轮之后）换一个新主会话，只读本简报；"
@@ -3109,14 +3114,14 @@ class Engine:
                 groups.setdefault((e.get("by"), e.get("location")), set()).add(e["finding_id"])
         high_frequency = [{"by": by, "location": loc, "findings": len(ids)}
                           for (by, loc), ids in groups.items() if len(ids) >= 4]
-        # 连续「仅 P3/无发现」轮：作者 2026-12-01 裁决的收敛判据。
-        clean_rounds = self._clean_rounds(doc, key)
+        # 洁净轮计数器（作者 2026-12-01/12-04 裁决）：遇到 P0/P1/P2 清零，只有 P3 或无发现加一。
+        clean_rounds = self._clean_rounds(doc, key, fid_level)
         gates_ok, gates_missing = self.gates_current(doc, key)
         upstream = {ik: self.verify(doc, ik)["converged"] if ik in self.docs[doc] else False
                     for ik in unit.inputs}
         clean = not v.dirty
         need_clean = getattr(unit, "clean_rounds_required", 2)
-        last_clean_full = self._last_clean_round_full(doc, key)
+        last_clean_full = self._last_clean_round_full(doc, key, fid_level)
         converged = (all(all(c.values()) for c in coverage.values()) and not open_blocking
                      and not open_p3
                      and not contested and not missing_roles and gates_ok
@@ -3178,33 +3183,51 @@ class Engine:
                 last = e.get("round_id")
         return last
 
-    def _last_clean_round(self, doc: str, key: str) -> dict | None:
-        """最近一个洁净轮：从最后一轮往前，跳过没有派发的轮；遇到全 void 或产生 P0/P1/P2
-        的轮即停。没有则 None。"""
+    @staticmethod
+    def _round_clean_state(evs: list[dict], r: dict, levels: dict[str, str]) -> str:
+        """一轮对洁净计数器的贡献：'skip'（未派发，跳过）/ 'clean'（+1）/ 'dirty'（清零）。
+
+        洁净 = 本轮所有计划角色都已给出非 void 报告，且本轮既无阻断级 finding 也无阻断级 OPEN。
+        级别按当前值（含作者 reclassify）；全 void 或只完成部分角色的残轮不得 +1。
+        """
+        rid = r["round_id"]
+        dispatches = [e for e in evs if e["kind"] == "dispatch" and e.get("round_id") == rid]
+        if not dispatches:
+            return "skip"
+        got = {e.get("role") for e in dispatches if not e.get("void")}
+        planned = set(r.get("roles") or ())
+        if not got or (planned and not planned <= got):
+            return "dirty"
+        if any(e["kind"] == "finding" and e.get("round_id") == rid
+               and levels.get(e.get("finding_id")) in BLOCKING for e in evs):
+            return "dirty"
+        if any(e["kind"] == "verdict" and e.get("round_id") == rid and not e.get("void")
+               and e.get("verdict") == "OPEN"
+               and levels.get(e.get("finding_id")) in BLOCKING for e in evs):
+            return "dirty"
+        return "clean"
+
+    def _last_clean_round(self, doc: str, key: str, levels: dict[str, str] | None = None) -> dict | None:
+        """最近一个洁净轮：从最后一轮往前，跳过没有派发的轮；遇到不洁净的轮即停。没有则 None。"""
         evs = self.events()
         rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
                   and e.get("unit") == key]
+        if levels is None:
+            levels = {f["id"]: f["level"] for f in self._all_findings(doc, self.blobmap(doc))}
         for r in reversed(rounds):
-            dispatches = [e for e in evs if e["kind"] == "dispatch"
-                          and e.get("round_id") == r["round_id"]]
-            if not dispatches:
+            st = self._round_clean_state(evs, r, levels)
+            if st == "skip":
                 continue
-            if not any(not e.get("void") for e in dispatches):
-                return None
-            new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
-                   and e.get("round_id") == r["round_id"]]
-            if any(e.get("level") in BLOCKING for e in new):
-                return None
-            return r
+            return r if st == "clean" else None
         return None
 
-    def _last_clean_round_full(self, doc: str, key: str) -> bool:
+    def _last_clean_round_full(self, doc: str, key: str, levels: dict[str, str] | None = None) -> bool:
         """最近一个洁净轮是不是全量轮（me-agent 2026-12-03 判决 F2）。
 
         全量 = 该轮每个本单元角色的 plan 位置覆盖全部必判位置，且该角色在该轮对全部必判
         位置都有非 void 的 OK/RESOLVED。只补判两三个位置的轮也是洁净轮，但作者要的是收敛前
         「再看一眼」全章——没有这一条，单元可以在最后一轮没人通读全章的情况下收敛。"""
-        r = self._last_clean_round(doc, key)
+        r = self._last_clean_round(doc, key, levels)
         if r is None:
             return False
         pp = self.root / (r.get("plan_path") or "")
@@ -3231,34 +3254,23 @@ class Engine:
                 return False
         return True
 
-    def _clean_rounds(self, doc: str, key: str) -> int:
-        """从最后一轮往前数，连续「有非 void 派发、且没有登记 P0/P1/P2」的轮数。
+    def _clean_rounds(self, doc: str, key: str, levels: dict[str, str] | None = None) -> int:
+        """洁净轮计数器：从最后一轮往前数，连续「全角色有效、无阻断级 finding/OPEN」的轮数。
 
-        作者 2026-12-01 裁决：P0/P1/P2 必须当轮修完；连续两轮只出现 P3（或无发现）是收敛的
-        轮次条件。作者 2026-12-03 裁决：P3 必须当轮修掉，但修掉后不必再开确认轮；历史
-        已修 P3 的 verdict 因后续提交过期不阻断，收敛另由 verify 的 open_p3（只含位置
-        未变的未决项）把关。
-        「轮」是任何真实派发过的轮次（首次/重派/依据集变化/清扫/确认都算），
-        只要该轮没有产生阻断级 finding 就是洁净轮；没有派发的轮不计。
+        作者 2026-12-01/12-04 裁决：就是一个计数器——遇到 P0/P1/P2 清零，只有 P3 或
+        无发现则加一，≥2 且最后一轮是全量轮才收敛。没有派发的轮跳过，不打断也不计数。
         """
         evs = self.events()
         rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
                   and e.get("unit") == key]
+        if levels is None:
+            levels = {f["id"]: f["level"] for f in self._all_findings(doc, self.blobmap(doc))}
         n = 0
         for r in reversed(rounds):
-            dispatches = [e for e in evs if e["kind"] == "dispatch"
-                          and e.get("round_id") == r["round_id"]]
-            if not dispatches:
-                # 只是 plan 过、从未派发：不是一轮真实评审，跳过（不打断也不计数）。
-                # 典型来源：开了轮但规则/内容变化使它作废，主对话直接开下一轮。
+            st = self._round_clean_state(evs, r, levels)
+            if st == "skip":
                 continue
-            if not any(not e.get("void") for e in dispatches):
-                # 派发过但没有有效报告（全部 void）：这一轮的真实工作没有通过，
-                # 洁净链在此打断。
-                break
-            new = [e for e in evs if e["kind"] == "finding" and e.get("doc") == doc
-                   and e.get("round_id") == r["round_id"]]
-            if any(e.get("level") in BLOCKING for e in new):
+            if st != "clean":
                 break
             n += 1
         return n

@@ -59,9 +59,10 @@ scope → fact → outline-ch12 → body-ch12 → code
   写在 `## Findings` 下；缺一、重复、evidence 为空、写 FAIL 却没有同 id 的 [P0]/[P1] finding、
   写 PASS 却有同 id 的阻断级 finding → 整份作废。evidence 必须是可重跑的命令、可核对的表，
   或代码集内的 `[symbol](path)`（符号要真的在该文件里）。
-- 报告只能用 Write / Edit 工具写。登记时按会话库重放它对该文件的全部 Write / Edit，
-  结果必须等于磁盘内容；用 shell/python 改过的报告退回整行出处核对（磁盘上每一行都得是
-  该会话自己写过的**整行**，被 Edit 删掉的行不得复活）。
+- 报告只能用 Write / Edit 工具写，且**最后一行必须是 `SUBAGENT WORK END`**（没有这个结束标记
+  一律按「还没写完的草稿」整份拒收，防止骨架被提前当成终稿登记）。登记时按会话库重放它对
+  该文件的全部 Write / Edit，结果必须等于磁盘内容；Write/Edit 重放有确定结果却与磁盘不符时
+  不再退回行级出处核对（防止外部删 finding 或回滚骨架）。
 - RESOLVED 要 finding id + 双引号引文，且必须由提出这条 finding 的角色（或作者）给出。
   引文必须是该位置**当前文本**里唯一的片段（≥8 字符），且该位置自这条 finding 最后一次
   OPEN 之后变过（design 单元也认 `os/` 下的提交）。不再要求引文是 diff 的 + 行。
@@ -70,7 +71,7 @@ scope → fact → outline-ch12 → body-ch12 → code
 
 ```bash
 python3 -m tools.wf next     --doc 01-stage-kernel/01-boot-shim-bootstrap --json
-python3 -m tools.wf plan     --doc <doc> --unit <unit> --cause 首次|重判|确认|作者指令 [--notes ...]
+python3 -m tools.wf plan     --doc <doc> --unit <unit> --cause 首次|重判|作者指令 [--notes ...]
 python3 -m tools.wf dispatch-check --round <rid>                       # 派发后立刻核对（只读）
 python3 -m tools.wf preflight --round <rid> --role <role> [--report p]  # 评审者结束前自检（只读）
 python3 -m tools.wf result   --round <rid> --role <role> --report <path> [--session <sid>]
@@ -90,16 +91,14 @@ python3 -m tools.wf --self-test
 ## 无人值守循环（主对话按 `next` 执行）
 
 1. `next --doc D` → `{action: plan|dispatch|decide|fix|gates|author|stalled|done}`。
-2. `plan`：按返回的 `cause` 开轮。起因只有四种（旧名 重派/依据集变化/规则变化/裁决 归入
-   重判，清扫 归入 确认），各有准入：
+2. `plan`：按返回的 `cause` 开轮。起因只有三种（旧名 重派/依据集变化/规则变化/裁决/确认/清扫
+   都归入 重判；2026-12-04 删掉生造的「确认轮」概念），各有准入：
    - **首次**：本单元还没有轮。
-   - **重判**：有活可干（未决 finding / 缺覆盖 / 缺派发 / 门未过），且上一轮之后发生过点什么
-     （新 finding、触及本单元或上游的提交、decide/作者事件、规则变了、有缺派发）。
-     上一轮零新增且此后无变化 → 拒绝：不为空转开轮。
-   - **确认**：全部位置已有有效 verdict 且无未决 P0/P1/P2；用来凑够「连续两轮仅 P3/无发现」，
-     或在最后一个洁净轮不是全量轮时补一轮全量。
+   - **重判**：有活可干（未决 finding / 缺覆盖 / 缺派发 / 门未过 / 洁净轮计数还没凑够 2 或
+     最后一轮不是全量轮）。全覆盖且无未决时自动对全部位置重判；全覆盖、无未决、洁净轮已够
+     且此后无变化 → 拒绝：不为空转开轮。
    - **作者指令**：上一轮之后必须有作者事件（author read/defer/resolve/reclassify）。
-   所有起因都要求：工作区干净、上游全部 converged、上次标了 FIX 的都有对应提交。
+   所有起因都要求：工作区干净、上游全部 converged、上次标了 FIX 的都有对应提交（从最后一次 OPEN 起算）。
 3. `dispatch`：**首条消息逐字用 `next` 给出的 `bootstrap`**（每个角色一段，几百字），
    不要增删一个字符；**不要把提示文件读进主对话的上下文**。子代理第一步自己 Read 任务说明
    （`<role>.prompt.md`），读回执核对它逐行读全、且读到的就是账本记下的那一版（内容哈希）。
@@ -140,9 +139,10 @@ python3 -m tools.wf --self-test
 
 **空转与死循环的刹车**（都是 `next` 的机械判据）：
 - 同一轮同一角色连续作废 ≥4 次 → 不再建议重派；剩下的角色都卡住 → `stalled`。
-- 同一 finding 自上次结清以来被 OPEN ≥3 次（**不看依据集是否相同**）→ `author`。
+- 同一（角色，位置）连续 ≥3 轮没拿到有效 verdict（反复行级无效或漏判）→ `stalled`。
+- 同一 finding 自上次结清以来在 ≥3 份报告（按 dispatch 去重）里被判 OPEN → `author`。
 - 同一份内容上连续失败 ≥3 次的门 → `stalled`（门不会因为重跑变绿；qemu 门一次约 7 分钟）。
-- `plan` 的零新增闸：上一轮零新增且此后无变化时拒绝开轮。
+- `plan` 的零新增闸：全覆盖、无未决且洁净轮已够、此后无变化时拒绝开轮。
 
 **工具批次之后**：规则指纹（本包 + 表里引用的 brief + 门工具 + 技能）绑定在每一轮和每一次
 门 PASS 上。任何一处变了：所有单元的门过期 → 逐个 `gates` 重跑即可，已登记的 verdict 不过期、
@@ -161,15 +161,12 @@ python3 -m tools.wf --self-test
    但它的位置要重判，提出者会在下一轮的未决清单里再看到它；
 3. **P3 必须当轮修掉**，修完不需要再开确认轮。判据是 finding 的位置在最后一次 OPEN 之后
    变过（design 单元也认 `os/` 下的提交）；位置没变的 P3 仍是未决、继续阻断；
-4. **连续两轮「只出现 P3 或无发现」**（`clean_rounds >= 2`；轮次要有非 void 派发，
-   且该轮没有产生新的 P0/P1/P2），**且最后一个洁净轮是全量轮**——该轮每个角色都对本单元全部
-   必判位置给了非 void 的 OK/RESOLVED（me-agent 2026-12-03 代裁 F2；`state.last_clean_round_full`）；
-   只审了一部分位置的「窄轮」不能当最后一眼。
-   **确认轮不是「只补 OK 的轮」**：这一条要求的是「又看了一遍仍未发现阻断项」，不是
-   「被要求不报阻断项」。派发提示里不预设结论，确认轮报出 P0/P1/P2 是合法的
-   （2026-12-04 修：旧提示写着「确认轮请对每个位置给 OK，只报 P3」，在派发时刻就替评审者
-   做了判定；三本账 18 轮确认只报出 1 条 P2、0 条 P0/P1，而首次轮平均 5.4 条/轮，
-   该判据在确认轮上退化成同义反复）；
+4. **洁净轮计数器 ≥ 2**（`clean_rounds >= 2`）：从最后一轮往前数——某一轮全部计划角色都给出
+   非 void 报告、且既无新报出的阻断级 finding（含作者 reclassify 后的级别）也无阻断级 OPEN，
+   则 +1；否则清零（全 void 或残轮也清零；未派发的轮跳过）。**且最后一个洁净轮是全量轮**——
+   该轮每个角色都对本单元全部必判位置给了非 void 的 OK/RESOLVED（me-agent 2026-12-03 代裁 F2；
+   `state.last_clean_round_full`）；只审了一部分位置的「窄轮」不能当最后一眼。
+   不再设单独的「确认轮」概念：每一轮都是在当前内容上独立重判，提示词不预设结论；
 5. 每个角色至少一次非 void 派发；6. 门在当前切片/内容上通过；7. 上游全部 converged；
 8. 工作区干净。
 

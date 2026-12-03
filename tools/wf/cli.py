@@ -1,6 +1,6 @@
 """cli — 新闭环的命令行入口。
 
-    python3 -m tools.wf plan     --doc D --unit U --cause 首次|重判|确认|作者指令
+    python3 -m tools.wf plan     --doc D --unit U --cause 首次|重判|作者指令
     python3 -m tools.wf result   --round RID --role ROLE --report PATH --session SID
     python3 -m tools.wf preflight    --round RID --role ROLE      # 评审者结束前自检（只读）
     python3 -m tools.wf dispatch-check --round RID                # 派发后立刻核对（只读）
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan", help="开一轮")
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
-    # 四种起因；旧名（重派/依据集变化/规则变化/裁决/清扫）仍接受，归入新名
+    # 三种起因；旧名（重派/依据集变化/规则变化/裁决/确认/清扫）仍接受，归入新名
     p.add_argument("--cause", required=True)
     p.add_argument("--notes", default="")
 
@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "plan":
             if canonical_cause(args.cause) not in CAUSES:
                 raise E.EngineError(f"未知的起因 {args.cause}：只能是 " + " / ".join(CAUSES)
-                                    + "（旧名 重派/依据集变化/规则变化/裁决 归入 重判，清扫 归入 确认）")
+                                    + "（旧名 重派/依据集变化/规则变化/裁决/确认/清扫 都归入 重判）")
             r = _engine(args).plan(args.doc, args.unit, args.cause, args.notes)
             print(f"ROUND {r['round_id']}  {args.doc} / {args.unit}  cause={args.cause}")
             print(f"  head={r['plan']['head'][:12]}  规则指纹={r['plan']['rules']}")

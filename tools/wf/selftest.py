@@ -1541,11 +1541,11 @@ def main() -> int:
              json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"],
                          "full": v["last_clean_round_full"]}, ensure_ascii=False))
         nx = en.next_action(DOC)
-        c.ok("12.2 next 给全量确认轮（收敛前再看一眼全章）", nx["action"] == "plan" and nx["cause"] == "确认",
+        c.ok("12.2 next 给全量重判轮（不再有单独的确认轮）", nx["action"] == "plan" and nx["cause"] == "重判",
              str(nx)[:200])
-        _ok_round(rt, h, en, "scope", "r1", "确认", "s122-3")
+        _ok_round(rt, h, en, "scope", "r1", "重判", "s122-3")
         v = en.verify(DOC, "scope")
-        c.ok("12.2 全量确认轮之后收敛", v["converged"] and v["last_clean_round_full"],
+        c.ok("12.2 全量重判轮之后收敛", v["converged"] and v["last_clean_round_full"],
              json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"]}, ensure_ascii=False))
         # 同一豁免不能扩散到别的位置：改一个没有 P3 的位置 → 必须重判
         p.write_text(p.read_text(encoding="utf-8").replace(
@@ -1768,9 +1768,10 @@ def main() -> int:
         except E.EngineError as exc:
             c.ok("12.7 零新增且无变化 → 重判被拒", "零新增" in str(exc) or "没有需要重判" in str(exc),
                  str(exc))
-        c.ok("12.7 旧起因名归入新名",
-             E.canonical_cause("重派") == E.canonical_cause("依据集变化") == E.canonical_cause("裁决") == "重判"
-             and E.canonical_cause("清扫") == "确认", str(E.CAUSE_ALIASES))
+        c.ok("12.7 旧起因名归入新名（含确认/清扫归入重判）",
+             E.canonical_cause("重派") == E.canonical_cause("依据集变化")
+             == E.canonical_cause("裁决") == E.canonical_cause("确认")
+             == E.canonical_cause("清扫") == "重判", str(E.CAUSE_ALIASES))
         try:
             en.plan(DOC, "scope", "随便写的起因")
             c.ok("12.7 未知起因被拒", False)
@@ -2366,13 +2367,13 @@ def main() -> int:
         en.gates(DOC, "scope")
         rr = en.plan(DOC, "scope", "确认")
         p29 = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
-        c.ok("12.29 确认轮提示不再命令「每个位置给 OK」",
+        c.ok("12.29 第二轮提示不再命令「每个位置给 OK」且不再提「确认轮」",
              "请对派发提示列出的每个位置给 OK" not in p29
-             and "只报 P3" not in p29, p29[-600:])
-        c.ok("12.29 确认轮提示显式授权报阻断项",
-             "确认轮报出阻断项是合法且必要的" in p29)
-        c.ok("12.29 确认轮提示保留 P3 的记录级语义",
-             "P3 仍不打断洁净轮计数，未清 P3 仍不能收敛" in p29)
+             and "只报 P3" not in p29 and "确认轮" not in p29, p29[-600:])
+        c.ok("12.29 第二轮提示明确要求不要因为上一轮通过而降级或略过",
+             "不要因为「上一轮已经通过」而降级或略过" in p29)
+        c.ok("12.29 第二轮提示保留 P3 的记录级语义",
+             "P3 不打断洁净轮计数，但未清 P3 仍不能收敛" in p29)
         # 反面：确认轮真报出 P2 必须能被收下（提示改了、账本也得认）
         fid29 = E.finding_id_(DOC, "scope#本篇主线", "确认轮新发现的漏项", "scope")
         out29 = _script(h, rt, en, rr["round_id"], "r1",
@@ -2882,6 +2883,69 @@ def main() -> int:
                  f"pe={pe46} f={rp46.findings}")
         except Exception as exc:  # noqa: BLE001
             c.ok("12.46 回归块不应抛异常", False, repr(exc)[:240])
+
+        # ---- 12.47 洁净轮计数器：维持旧 P1 OPEN / 作者改级 P3→P1 / 多角色残轮均清零 ----
+        try:
+            rt, h, en = _fresh()
+            # (a) 维持旧 P1 OPEN（不重写 finding）清零计数器
+            r1 = en.plan(DOC, "scope", "首次")
+            pos47 = [x["id"] for x in r1["plan"]["positions"] if x["has_content"]]
+            o1 = _script(h, rt, en, r1["round_id"], "r1",
+                         _report_text(r1["event"]["nonce"],
+                                      ["- scope#排除范围 OPEN — 依据: scope#ML-1"]
+                                      + [f"- {p} OK" for p in pos47 if p != "scope#排除范围"],
+                                      ["- [P1] scope#排除范围 — 边界未指名 — 补篇名 — 依据: scope#ML-1"]),
+                         "s1247a")
+            fid47 = en.result(r1["round_id"], "r1", o1, "s1247a")["findings"][0]["id"]
+            en.decide(r1["round_id"], [{"finding_id": fid47, "disposition": "FIX", "detail": "修"}])
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart`。"),
+                                    encoding="utf-8")
+            _commit(rt, "fix 47")
+            r2 = en.plan(DOC, "scope", "重判")
+            o2 = _script(h, rt, en, r2["round_id"], "r1",
+                         _report_text(r2["event"]["nonce"],
+                                      [f"- scope#排除范围 OPEN — {fid47} — 仍未修好 — 依据: scope#ML-1"]
+                                      + [f"- {p} OK" for p in pos47 if p != "scope#排除范围"], []),
+                         "s1247b")
+            en.result(r2["round_id"], "r1", o2, "s1247b")
+            c.ok("12.47a 只写旧 P1 的 OPEN（无新 finding）→ 洁净轮计数器为 0（旧实现算 1）",
+                 en._clean_rounds(DOC, "scope") == 0, str(en._clean_rounds(DOC, "scope")))
+            # (b) 作者将 P3 改级为 P1 → 该轮清零
+            rt2, h2, en2 = _fresh()
+            rr2 = en2.plan(DOC, "scope", "首次")
+            o2a = _script(h2, rt2, en2, rr2["round_id"], "r1",
+                          _report_text(rr2["event"]["nonce"], [f"- {p} OK" for p in pos47],
+                                       ["- [P3] scope#排除范围 — 边界模糊 — 改 — 依据: scope#ML-1"]),
+                          "s1247c")
+            fid47b = en2.result(rr2["round_id"], "r1", o2a, "s1247c")["findings"][0]["id"]
+            c.ok("12.47b 前置：纯 P3 轮计数器为 1", en2._clean_rounds(DOC, "scope") == 1)
+            h2.add_message("m1247", "reclassify 47", 10_000, False)
+            en2.author("reclassify", "m1247", digest="reclassify 47", doc=DOC, finding_id=fid47b,
+                       level="P1", reason="作者复核认为这是实质边界错误，升级为本步阻断级 P1")
+            c.ok("12.47b 作者把 P3 改级为 P1 后洁净轮计数器清零（旧实现仍为 1）",
+                 en2._clean_rounds(DOC, "scope") == 0, str(en2._clean_rounds(DOC, "scope")))
+            # (c) 多角色单元：1 个角色 OK、另 1 个角色 void 的残轮不得 +1
+            rt3, h3, _ = _fresh()
+            (rt3 / BRIEF.format("r1b")).write_text("你是 r1b。\n", encoding="utf-8")
+            u3 = _units()
+            u3["scope"] = table.Unit(
+                key="scope", step=1, kind="scope", path=SCOPE, inputs=(),
+                roles=(table.Role("r1", BRIEF.format("r1")), table.Role("r1b", BRIEF.format("r1b"))),
+                gates=u3["scope"].gates)
+            en3 = E.Engine(rt3 / "ledger", rt3 / "runs", hy=h3, root=rt3,
+                           units=u3, docs={DOC: ("scope", "fact", "outline-ch12")})
+            rr3 = en3.plan(DOC, "scope", "首次")
+            o3a = _script(h3, rt3, en3, rr3["round_id"], "r1",
+                          _report_text(rr3["event"]["nonce"], [f"- {p} OK" for p in pos47], []), "s1247d1")
+            en3.result(rr3["round_id"], "r1", o3a, "s1247d1")
+            o3b = _script(h3, rt3, en3, rr3["round_id"], "r1b",
+                          _report_text(rr3["event"]["nonce"], [f"- {p} OK" for p in pos47], []), "s1247d2",
+                          skip_reads=[rr3["plan"]["prompts"]["r1b"]["path"]])
+            en3.result(rr3["round_id"], "r1b", o3b, "s1247d2")
+            c.ok("12.47c 多角色残轮（1 有效 1 void）洁净轮计数器为 0（旧实现算 1）",
+                 en3._clean_rounds(DOC, "scope") == 0, str(en3._clean_rounds(DOC, "scope")))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.47 回归块不应抛异常", False, repr(exc)[:240])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
