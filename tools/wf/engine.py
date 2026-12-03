@@ -2630,6 +2630,8 @@ class Engine:
                     Path(use).write_text(text, encoding="utf-8")
                 argv = [a.replace("{artifact}", use).replace("{root}", str(self.root))
                         .replace("{cargo_registry}", str(Path.home() / ".cargo" / "registry"))
+                        # 章切片写在 tmp/ 下，但相对链接的解析基准是源文档所在目录
+                        .replace("{docdir}", str((self.root / unit.path).parent))
                         .replace("{codeset}", codeset_path)
                         for a in g.argv]
                 if g.docker:

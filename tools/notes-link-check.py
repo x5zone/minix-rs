@@ -94,8 +94,13 @@ def iter_target_files(paths: list) -> list:
     return files
 
 
-def collect_broken(files: list, root: Path) -> list:
-    """返回 [(rel_file, lineno, target, via_file_resolved, via_root_resolved)]"""
+def collect_broken(files: list, root: Path, base: Path | None = None) -> list:
+    """返回 [(rel_file, lineno, target, via_file_resolved, via_root_resolved)]
+
+    `base`：相对链接的解析基准（默认是文件自己所在目录）。tools/wf 把章切成临时切片
+    （`tmp/.../slices/<unit>-<sha>.md`）后再跑门，切片里的相对链接仍以**源文档目录**为
+    基准；不传 `base` 时，切片放在 tmp/ 里会让所有同目录链接变成假断链。
+    """
     broken = []
     for f in files:
         try:
@@ -108,6 +113,7 @@ def collect_broken(files: list, root: Path) -> list:
             rel = f.resolve().relative_to(root)
         except ValueError:
             rel = f
+        link_base = base if base is not None else f.parent
         for lineno, line in enumerate(lines, 1):
             if FENCE.match(line):
                 in_fence = not in_fence
@@ -122,7 +128,7 @@ def collect_broken(files: list, root: Path) -> list:
                 path_part = strip_symbol(strip_fragment(t))
                 if not path_part:
                     continue
-                via_file = (f.parent / path_part).resolve()
+                via_file = (link_base / path_part).resolve()
                 via_root = (root / path_part.lstrip("/")).resolve()
                 if via_file.exists() or via_root.exists():
                     continue
@@ -197,6 +203,8 @@ def main() -> int:
     )
     parser.add_argument("paths", nargs="*", help="要扫描的目录或 .md 文件（相对仓库根）")
     parser.add_argument("--output", help="把报告写入该文件（同时 stdout 打印摘要）")
+    parser.add_argument("--base", help="相对链接的解析基准目录（默认为各文件所在目录；"
+                                       "章切片用源文档目录）")
     parser.add_argument("--self-test", action="store_true", help="跑内置正/反例自测")
     args = parser.parse_args()
 
@@ -213,7 +221,7 @@ def main() -> int:
         print("错误：没有匹配到任何 .md 文件", file=sys.stderr)
         return 2
 
-    broken = collect_broken(files, root)
+    broken = collect_broken(files, root, base=Path(args.base) if args.base else None)
     report = render_report(broken, files)
     if args.output:
         Path(args.output).write_text(report, encoding="utf-8")
