@@ -2069,3 +2069,68 @@ if open_blocking:   return decide        ← 永远够不到
   过滤），跨单元提出者看到的是本单元角色的解释，这一点没改。
 - `_decision_before_last_open` 只看本单元最新的 decide 事件；同一 finding 在多个单元被
   分别决定时，各单元独立计数。
+
+## 28. scope 单元不应审 Rust 代码（作者 2026-12-05 指认，未修）
+
+**状态**：问题已定位到具体位置；改法未实施，等作者裁决。
+**作者的判断**：scope 只关注 C 源，完全不应该也不需要关注 Rust 代码。观察到 scope 的
+派发提示与执行过程中出现了读 Rust 代码。
+
+### 28.1 定位（读代码核对过）
+
+机读事实：
+- `table.UNITS["scope"].extra_reads == ()`；`inputs == ()`。**派发的必读清单里没有 Rust**。
+  实测 `tmp/wf-night-20261204/runs/**/scope-auditor.prompt.md` 的「必读」段只有两条：
+  `prompt/briefs/scope-auditor.md` + 被审的 scope 文件本身。
+- 所以不是引擎把 Rust 塞进了必读集。
+
+真正的入口有两个，都在**内容侧**而不是工具侧：
+
+1. **被审对象自己含 Rust 锚点**：`rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md`
+   的「锚点补充」列出 5 个 `os/` 锚点，其中 4 个是 Rust 符号——
+   `os/boot-shim/src/main.rs:main`、`os/boot-shim/src/uboot_main.rs:uboot_main`、
+   `os/kernel-image/src/bootface.rs:bootface`、`os/kernel-image/src/bootface_a64.rs:bootface_a64`、
+   `os/libs/minix-boot/src/kernel_info.rs:KernelInfo`。
+2. **brief 要求核对这些锚点**：`prompt/briefs/scope-auditor.md` 第 4 条「锚点可核对性：
+   scope 里列出的每个锚点是否真实存在于 C 源或正文」——「或正文」这句让评审者必须打开
+   `.rs` 才能判 `os/...:symbol` 是否存在。评审判这些锚点不存在 → 写 finding → 下一轮
+   又要核对一遍。
+
+结论：**工具没做错，是 scope 产物里混进了 Rust 锚点，而 brief 又要求核对它们。**
+这与 AGENTS.md 的「scope 划定知识范围」以及 `process.md` 的 step1 定义（只定边界、
+不碰设计/实现）不一致：scope 阶段 Rust 代码尚未定型，把它写进范围锚点会让 scope
+随代码漂移（本会话判决 6 R1 的 S1 收窄已论证过同一件事）。
+
+### 28.2 这意味着什么（与已修缺陷的关联）
+
+- scope 是 14 步的第一步，它的 finding 会被下游继承。
+- 若 scope 的锚点指向 `.rs`，那么：代码一改，scope 的 finding 就「自然消失」或「自然出现」，
+  评审者永远在核对会漂移的对象——这是 §27 死锁的另一个燃料来源
+  （D01 scope 的 P2「缺 path:symbol 锚点」就是这类）。
+- 也解释了为什么 scope 单元反复给 `OPEN`：核对对象本身不稳定。
+
+### 28.3 候选修法（三选一或组合，均未实施）
+
+**A. 内容侧（最小、最贴近作者判断）**：把 scope 文件里的 Rust 锚点全部移出「锚点」字段，
+只保留 C 源锚点；Rust 落点归 Ch3 的设计文档（`meta/design/`），不进 scope。
+- 落点：`rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md` 的
+  「锚点补充」与「可核对锚点」两行；其余 9 篇同类检查。
+- 代价：scope 不再声称「三链同形在 KernelInfo 这一层」这种需要 Rust 才能验证的结论，
+  改为「C 侧的接收形状是 `kinfo_t`」；`KernelInfo` 的对应关系留给设计文档。
+
+**B. brief 侧（补一条禁令）**：`prompt/briefs/scope-auditor.md` 加一句
+「不读 `os/` 下的任何文件；锚点只以 `minix3/` 的 C 源为可核对对象，scope 里出现 `os/`
+锚点本身判 SHOULD（应移出到 Ch3 设计）」。配合 A 才完整——否则评审者仍会看到 Rust 锚点却
+无处核对，只能盲判。
+
+**C. 工具侧（机械门）**：`scope-check.py` 增加一条规则：scope 产物的锚点里出现 `os/` 路径即 FAIL。
+这是唯一能防止复发的机械约束；但它会让现有 10 篇的 scope 全红，属于「先修内容再加门」。
+
+### 28.4 明天要做的事（不是今晚）
+
+1. 裁决 A/B/C 的组合（建议 A + B 立刻做，C 待 10 篇 scope 清理完成后加）。
+2. 若选 A：逐篇检查 `rewrite-notes/meta/scope/01-stage-kernel/*.md` 的 `os/` 锚点数，
+   列成清单再改（不要只改 D01）。
+3. 若选 C：按「改 → `--self-test` 绿 → 提交 → 冻结」加负例（scope 含 `os/` 锚点 → FAIL；
+   纯 C 锚点 → PASS）。
+4. 复核 §27 的 P2「缺 path:symbol 锚点」在修完 A 之后是否自动消失。
