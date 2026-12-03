@@ -948,7 +948,8 @@ class Engine:
             return (True, "")            # 草稿账本：模型档位不限（它的收敛不是完成证据）
         low = model_tier(sub_model)
         if low:
-            return (False, f"子代理模型 {sub_model} 属于{low}档，不能做评审（换 deepseek flash 或更高的档位重派）")
+            return (False, f"子代理模型 {sub_model} 属于{low}档，不能做正式评审"
+                           "（换非低配档位的模型重派；草稿账本不限档位）")
         return (True, "")
 
     def _report_content_ok(self, sess, report_path, report_bytes: bytes) -> tuple[bool, str]:
@@ -2408,7 +2409,14 @@ class Engine:
                     sdir.mkdir(parents=True, exist_ok=True)
                     use = str(sdir / f"{unit.key}-{sha[:8]}.md")
                     Path(use).write_text(text, encoding="utf-8")
-                argv = [a.replace("{artifact}", use) for a in g.argv]
+                argv = [a.replace("{artifact}", use).replace("{root}", str(self.root))
+                        .replace("{cargo_registry}", str(Path.home() / ".cargo" / "registry"))
+                        for a in g.argv]
+                if g.docker:
+                    # 容器离线、宿主 registry 只读挂载；宿主没有 registry 就没法离线跑，按失败
+                    if not (Path.home() / ".cargo" / "registry").is_dir():
+                        results[g.name] = 125
+                        continue
                 try:
                     r = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
                                        timeout=g.timeout)

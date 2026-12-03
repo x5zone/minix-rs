@@ -357,7 +357,7 @@ def main() -> int:
         c.ok("派发时同档、作者事后换模型仍判同档",
              eng._tier_ok(sub_ok, sub_ok.started_ms) == (True, ""),
              str(eng._tier_ok(sub_ok, sub_ok.started_ms)))
-        # 档位规则（2026-12-03，作者指示主对话可用 GLM、评审用 deepseek flash）：
+        # 档位规则：只看子代理自己的档位类别（临时用 flash 省额度是允许的做法，不是必须）；
         # 只看子代理自己的档位类别——已知的低档/免费档拒绝，其余放行；不再与主对话比模型名。
         sub_bad = H.Session(id="sub-eco", source="fake", parent_id="main-switch",
                             started_ms=2000, first_prompt="",

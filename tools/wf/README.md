@@ -150,8 +150,10 @@ rewrite-notes/meta/design/<NN>-qemu-scope.txt    每行一个 os/qemu-tests/ 下
 - QEMU 脚本退出码 0 才算过；2（SKIP，前置条件缺失）同样算不过。
 - 裁决文件进门的绑定：改了范围，门就过期。单门超时按失败登记（cargo-test 1 小时、qemu 2 小时）。
 - 实测（缓存已热）：D01 的 5 个包约 2 秒；一个 QEMU 脚本约 40 秒。
-- 宿主与 CI 镜像的工具链须一致（2026-12-03 实测同为 rustc 1.94.1）。门不走 docker 配方：
-  它每次都要联网更新 crates.io 索引，无人值守时卡死过。
+- `cargo-check` 按 AGENTS.md 的权威配方在 `minix-ci:1.94` 镜像里跑；镜像自身不带 cargo
+  registry，所以门把宿主的 `~/.cargo/registry` 只读挂载进去、设 `CARGO_NET_OFFLINE=true`。
+  宿主没有该 registry 时这道门按失败（rc=125）登记。**不要**去掉离线标记：容器联网更新
+  crates.io 索引在无人值守时卡死过（2026-12-03 实测，`fdt` 等依赖解析不了）。
 
 ## 草稿账本（先用便宜模型把整篇跑一遍）
 

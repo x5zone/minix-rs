@@ -56,6 +56,8 @@ class Gate:
     bad_sample: str
     form_only: bool = False
     internal: str = ""
+    timeout: int = 300          # 外部门的秒数上限；超时按失败登记
+    docker: bool = False        # True：按 AGENTS.md 的权威配方在 minix-ci 镜像里跑（容器离线）
     timeout: int = 300          # 外部门的秒数上限；超时按失败登记（回归门冷启动可能很慢）
 
 
@@ -90,8 +92,10 @@ def _meta(doc: str, kind: str) -> str:
 
 
 def _gate(name: str, argv: tuple[str, ...], sample: str = "n/a",
-          internal: str = "", form_only: bool = False, timeout: int = 300) -> Gate:
-    return Gate(name, argv, sample, form_only=form_only, internal=internal, timeout=timeout)
+          internal: str = "", form_only: bool = False, timeout: int = 300,
+          docker: bool = False) -> Gate:
+    return Gate(name, argv, sample, form_only=form_only, internal=internal,
+                timeout=timeout, docker=docker)
 
 
 def _outline_gates() -> tuple[Gate, ...]:
@@ -177,8 +181,14 @@ def units_for(doc: str) -> dict[str, Unit]:
                           chapters=("1.", "2.")),
         "code": Unit("code", 5, design, "design", ("fact", "body-ch12"),
                      tuple(_role(r) for r in ROLE_CODE),
-                     (_gate("cargo-check", ("bash", "-lc", "cd os && cargo check -q"),
-                            form_only=True),
+                     # 权威编译门按 AGENTS.md 的配方：docker minix-ci + 宿主 registry 只读挂载、
+                     # 容器离线。镜像本身不带 registry，联网更新索引在无人值守时会卡死。
+                     (_gate("cargo-check",
+                            ("docker", "run", "--rm", "-v", "{root}:/work",
+                             "-v", "{cargo_registry}:/usr/local/cargo/registry:ro",
+                             "-e", "CARGO_NET_OFFLINE=true", "-w", "/work/os", "-m", "2g",
+                             "minix-ci:1.94", "cargo", "check", "-q"),
+                            form_only=True, docker=True),
                       # 宿主单测/集成测试与 QEMU 真机门：跑哪些包、哪些脚本，由设计文档旁边的
                       # <NN>-test-scope.txt / <NN>-qemu-scope.txt 裁决（regress_gate.py）。
                       _gate("cargo-test", ("python3", "tools/wf/regress_gate.py", "cargo-test",
