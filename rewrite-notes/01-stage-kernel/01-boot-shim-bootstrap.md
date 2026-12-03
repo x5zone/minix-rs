@@ -898,7 +898,7 @@ pub struct BootReport<'a> {
 | `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
 | v10 起不再是字段 | `startup_objects` 随 v10 删除、无接收侧替代字段；`user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
 
-`kern_stack_top` 有三条语义。**两个 Rust 侧对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 2 MiB 减 16（栈顶按 16 字节对齐）。C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
+`kern_stack_top` 有三条语义。**两个 Rust 侧对象**：`kern_stack_top` 是镜像尾（Rust 链接脚本 `.bss` 末尾 `ALIGN(0x200000)` 收口后的地址）；`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶，定在收口之前，两者相差 0 到 (2 MiB − 16) 字节（栈顶按 16 字节对齐）。C 的 `_kern_size` 是跨度而不是栈顶，C 侧对应量是 `vir_kern_start + _kern_size`。**收口填充**：`jump_to_kmain` 把 sp 置到镜像尾，栈向下生长先穿过这段填充；填充属于末段 memsz，已映射可写。**清零语义**：只对跨镜像路径成立——两个直核面的 `_start` 只清到 `__bss_end`，栈是先写后读，安全性不依赖清零。
 
 `arch_boot_finish` 的公共尾巴只有五行（[os/kernel/src/lib.rs:fn arch_boot_finish](os/kernel/src/lib.rs)）：
 
