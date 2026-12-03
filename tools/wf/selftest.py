@@ -1958,6 +1958,135 @@ def main() -> int:
         finally:
             del en.rules_fingerprint                 # type: ignore[attr-defined]
 
+        # ---- 12.15 seam 必读集：整篇切片已含各章，不再重复列上游切片 ----
+        rt, h, en = _fresh()
+        DOCF = "rewrite-notes/01-stage-kernel/09-doc-fixture.md"
+        r1 = table.Role("r1", BRIEF.format("r1"))
+        seam_u = table.Unit("seam", 14, DOCF, "seam", ("bodyA",), (r1,), (), chapters=("1.", "2."))
+        body_u = table.Unit("bodyA", 4, DOCF, "doc", (), (r1,), (), chapters=("1.",))
+        ch7_u = table.Unit("ch7", 13, DOCF, "doc", ("bodyA",), (r1,), (), chapters=("2.",))
+        en.units.update({"seam": seam_u, "bodyA": body_u, "ch7": ch7_u})
+        en.docs = {DOC: ("bodyA", "ch7", "seam")}
+        rp = [q for q, _ in en._read_paths(DOC, seam_u, r1, en.view(DOC, "seam"), rt / "runs/seam")]
+        c.ok("12.15 seam 必读集含整篇切片、不再列上游各章切片",
+             any("/artifact/seam-" in q for q in rp) and not any("/inputs/" in q for q in rp), str(rp))
+        rp7 = [q for q, _ in en._read_paths(DOC, ch7_u, r1, en.view(DOC, "ch7"), rt / "runs/ch7")]
+        c.ok("12.15 非 seam 单元照常把上游章切片列为必读",
+             any("/inputs/bodyA-" in q for q in rp7), str(rp7))
+
+        # ---- 12.16 刹车：同一角色在本轮连续作废 4 次，next 不再建议重派 ----
+        rt, h, en = _fresh()
+        en.docs = {DOC: ("scope",)}
+        rr = en.plan(DOC, "scope", "首次")
+        ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        for i in range(4):
+            o = _script(h, rt, en, rr["round_id"], "r1",
+                        _report_text("wrong-nonce", [f"- {x} OK" for x in ps], []), f"s-brake-{i}")
+            res = en.result(rr["round_id"], "r1", o, f"s-brake-{i}")
+            c.ok(f"12.16 第 {i + 1} 次坏 nonce 的报告作废", res["void"])
+        nx = en.next_action(DOC)
+        c.ok("12.16 连续 4 次作废 → next 给 stalled，不再建议重派",
+             nx["action"] == "stalled" and "r1" in nx.get("stuck", {}), str(nx)[:300])
+        rr2 = en.plan(DOC, "scope", "重判")
+        c.ok("12.16 刹车后可以开新轮重派", rr2["round_id"] != rr["round_id"])
+        c.ok("12.16 新轮的 next 回到 dispatch", en.next_action(DOC)["action"] == "dispatch")
+
+        # ---- 12.17 result 不填 session：按首条消息逐字一致自动找 ----
+        rt, h, en = _fresh()
+        en.docs = {DOC: ("scope",)}
+        rr = en.plan(DOC, "scope", "首次")
+        ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        o = _script(h, rt, en, rr["round_id"], "r1",
+                    _report_text(rr["event"]["nonce"], [f"- {x} OK" for x in ps], []), "s-auto-1")
+        res = en.result(rr["round_id"], "r1", o)
+        c.ok("12.17 不给 session id 也能登记（按引子逐字匹配）", not res["void"], str(res["reasons"]))
+        rr2 = en.plan(DOC, "scope", "确认")
+        for sid in ("s-auto-2", "s-auto-3"):
+            _script(h, rt, en, rr2["round_id"], "r1",
+                    _report_text(rr2["event"]["nonce"], [f"- {x} OK" for x in ps], []), sid)
+        try:
+            en.result(rr2["round_id"], "r1", o)
+            c.ok("12.17 两个首条消息一致的会话 → 拒绝并要求 --session", False, "不该登记成功")
+        except E.EngineError as exc:
+            c.ok("12.17 两个首条消息一致的会话 → 拒绝并要求 --session", "--session" in str(exc), str(exc))
+        dc = en.dispatch_check(rr2["round_id"])
+        c.ok("12.17 dispatch-check 给出 session id", bool(dc["roles"][0].get("session")), str(dc["roles"][0])[:120])
+
+        # ---- 12.18 草稿账本：不限模型档位，但不作完成证据 ----
+        rt, h, en = _fresh()
+        (rt / "ledger").mkdir(exist_ok=True)
+        (rt / "ledger" / E.DRAFT_MARK).write_text("草稿账本（不计完成证据） selftest\n免费模型预跑\n",
+                                                  encoding="utf-8")
+        en = E.Engine(rt / "ledger", rt / "runs", hy=h, root=rt, units=_units(), docs={DOC: ("scope",)})
+        rr = en.plan(DOC, "scope", "首次")
+        ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+        o = _script(h, rt, en, rr["round_id"], "r1",
+                    _report_text(rr["event"]["nonce"], [f"- {x} OK" for x in ps], []), "s-draft-1",
+                    sub_model="deepseek-v4.1-flash-economy")
+        res = en.result(rr["round_id"], "r1", o, "s-draft-1")
+        c.ok("12.18 草稿账本：低档模型的评审照常登记（其余要求不变）", not res["void"], str(res["reasons"]))
+        c.ok("12.18 轮事件与 verify 状态带草稿标记",
+             rr["event"].get("draft") is True and en.verify(DOC, "scope").get("draft") is True)
+        _ok_round(rt, h, en, "scope", "r1", "确认", "s-draft-2")
+        en.gates(DOC, "scope")
+        c.ok("12.18 草稿账本内可以收敛（供便宜模型先把全篇跑一遍）",
+             en.verify(DOC, "scope")["converged"], str(en.verify(DOC, "scope")["uncovered"]))
+        _note = rt / "reader-note.md"
+        _note.write_text("读者记录\n", encoding="utf-8")
+        h.add_message("m-draft", "作者：读过了 wf-draft-digest", 10 ** 12, False)
+        try:
+            en.author("read", "m-draft", digest="wf-draft-digest", doc=DOC, result="pass", note=str(_note))
+            c.ok("12.18 草稿账本不能记作者终审 pass", False, "不该通过")
+        except E.EngineError as exc:
+            c.ok("12.18 草稿账本不能记作者终审 pass", "草稿账本" in str(exc), str(exc))
+        # 草稿轮的事件即使被并进正式账本，也整体不计
+        (rt / "ledger-formal").mkdir()
+        shutil.copy(rt / "ledger" / "events.jsonl", rt / "ledger-formal" / "events.jsonl")
+        en3 = E.Engine(rt / "ledger-formal", rt / "runs-formal", hy=h, root=rt, units=_units(),
+                       docs={DOC: ("scope",)})
+        kinds = {e["kind"] for e in en3.events()}
+        c.ok("12.18 草稿轮事件并入正式账本后整体剔除",
+             not (kinds & {"dispatch", "verdict", "finding", "round"}) and not en3.verify(DOC, "scope")["converged"],
+             str(kinds))
+
+        # ---- 12.19 回归门：范围必须有人裁决 ----
+        from tools.wf import regress_gate as RG
+        c.ok("12.19 裁决文件路径跟着设计文档走",
+             RG.scope_files("rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md")
+             == ("rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt",
+                 "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt"))
+        sd = rt / "rewrite-notes/meta/design/01-stage-kernel"
+        sd.mkdir(parents=True)
+        sf = sd / "01-test-scope.txt"
+        _items, err = RG.read_scope(sf)
+        c.ok("12.19 没有裁决文件 → 不算过", "没有裁决文件" in err, err)
+        sf.write_text("minix-boot\n", encoding="utf-8")
+        _items, err = RG.read_scope(sf)
+        c.ok("12.19 没有 `# ruled:` 首行 → 范围未裁决", "首行不是" in err, err)
+        sf.write_text("# ruled: me-agent 2026-12-03\nminix-boot   # 单测\nminix-kernel — features=mock\n\n",
+                      encoding="utf-8")
+        items, err = RG.read_scope(sf)
+        c.ok("12.19 裁决文件解析", not err and items == [("minix-boot", ""), ("minix-kernel", "features=mock")],
+             f"{items} {err}")
+        c.ok("12.19 宿主测试目标：lib 单测 + tests/ 集成测试，不碰 bin",
+             RG.test_flags({"lib": True, "tests": ["t1"]}) == ["--lib", "--test", "t1"]
+             and RG.test_flags({"lib": False, "tests": []}) is None)
+        probe = subprocess.run(
+            [sys.executable, str(Path(E.ROOT / "tools/wf/regress_gate.py")), "qemu", "--design",
+             "rewrite-notes/meta/design/01-stage-kernel/99-selftest-none.md"],
+            cwd=E.ROOT, capture_output=True, text=True)
+        c.ok("12.19 qemu 门：没有裁决文件时退出码非 0",
+             probe.returncode == 1 and "范围未裁决" in probe.stdout, probe.stdout[:160])
+
+        # ---- 12.20 门超时按失败登记，不让 gates 崩掉 ----
+        rt, h, en = _fresh()
+        en.units["slow"] = table.Unit(
+            "slow", 1, SCOPE, "scope", (), (table.Role("r1", BRIEF.format("r1")),),
+            (table.Gate("slow-gate", ("python3", "-c", "import time; time.sleep(5)"), "n/a", timeout=1),))
+        en.docs = {DOC: ("slow",)}
+        g = en.gates(DOC, "slow")
+        c.ok("12.20 超时的门记为未过（rc=124）", not g["ok"] and g["results"]["slow-gate"] == 124, str(g))
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

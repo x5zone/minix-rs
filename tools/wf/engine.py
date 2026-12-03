@@ -38,6 +38,8 @@ BLOCKERS = ("code-unfreeze", "fact-unobtainable")
 # 旧的 重派 / 依据集变化 / 规则变化 / 裁决 都是「有活可干」的同一种轮，各自的准入条件互有出入，
 # 实际运行里「plan 拒绝后换起因硬开」就出在这里；清扫在 P2 阻断、P3 当轮修的现行语义下就是确认轮。
 CAUSES = ("首次", "重判", "确认", "作者指令")
+DRAFT_MARK = "DRAFT"                   # 账本目录里的这个文件标记「草稿账本」
+STUCK_AFTER = 4                     # 同一轮同一角色连续作废多少次后 next 不再建议重派
 CAUSE_ALIASES = {"重派": "重判", "依据集变化": "重判", "规则变化": "重判", "裁决": "重判",
                  "清扫": "确认"}
 
@@ -141,6 +143,11 @@ class Engine:
         self._events_sig: tuple | None = None
         self._fp: str | None = None
         self._fp_sig: tuple | None = None
+        # 草稿账本：目录里有 DRAFT 标记文件。用来让便宜/免费的模型先把整篇跑一遍——
+        # 派发、读回执、报告出处、修复提交这些「真做事」的要求一样不少，只有两处不同：
+        # 不限模型档位；它的「收敛」不是完成证据（作者终审 pass 被拒）。
+        # 正式账本即使被追加进草稿轮的事件，也会在 events() 里整体剔除。
+        self.draft = (self.ledger_dir / DRAFT_MARK).is_file()
         errs = ledger.verify_append_only(self.ledger_dir, self.root)
         self._ledger_errs = errs
         # 「还没有任何提交」只是未入库（ledger_anchor 另行报告）；其余任何一条都是硬错误，
@@ -230,6 +237,12 @@ class Engine:
         if self._events is not None and sig == self._events_sig:
             return self._events
         evs = ledger.read_all(self.ledger_dir)
+        if not self.draft:
+            draft_rounds = {e.get("round_id") for e in evs
+                            if e["kind"] == "round" and e.get("draft")}
+            if draft_rounds:
+                evs = [e for e in evs if e["kind"] == "note"
+                       or e.get("round_id") not in draft_rounds]
         self._events, self._events_sig = evs, sig
         return evs
 
@@ -460,7 +473,7 @@ class Engine:
                            bootstrap_shas={r: hashlib.sha256(
                                p["bootstrap"].encode("utf-8")).hexdigest()
                                for r, p in prompts.items()},
-                           roles=list(prompts), notes=notes)
+                           roles=list(prompts), notes=notes, draft=self.draft)
         return {"round_id": rid, "plan": plan_obj, "event": ev,
                 "need": need, "rounds_before": n_round - 1}
 
@@ -762,8 +775,12 @@ class Engine:
                 "tier": tier, "session": sess, "report_sha": hashlib.sha256(report_bytes).hexdigest(),
                 "report": str(rp.relative_to(self.root)), "_prepared": prepared}
 
-    def result(self, round_id: str, role: str, report_path: str, session_id: str) -> dict:
+    def result(self, round_id: str, role: str, report_path: str, session_id: str = "") -> dict:
         ev = self.round_event(round_id)
+        if not session_id:
+            # 主对话不必知道子会话的 id：按「首条消息与本轮引子逐字一致」找。
+            # 账本里 15 份报告因「会话身份/重复」作废，多数是手填错了 id。
+            session_id = self._find_session(ev, role)
         r = self._evaluate(round_id, role, report_path, session_id)
         sess, prepared, void = r["session"], r["_prepared"], r["void"]
         d = ledger.append(
@@ -927,6 +944,8 @@ class Engine:
             or (max(sess.models.items(), key=lambda kv: kv[1])[0] if sess.models else "")
         if not sub_model:
             return (False, "会话库里查不到该子代理的模型")
+        if self.draft:
+            return (True, "")            # 草稿账本：模型档位不限（它的收敛不是完成证据）
         low = model_tier(sub_model)
         if low:
             return (False, f"子代理模型 {sub_model} 属于{low}档，不能做评审（换 deepseek flash 或更高的档位重派）")
@@ -1435,8 +1454,41 @@ class Engine:
                     if reasons:
                         why += "；上次原因：" + "；".join(str(x) for x in reasons[:2])
                     why += "）"
+                # 刹车：同一角色在本轮连续作废达到上限就不再建议重派。历史上（轮,角色）作废
+                # 次数 ≥4 的两例最终都没产出报告——无人值守时主对话会一直重派下去。
+                # 解除办法是查明原因后开新轮（plan 重判），不是继续在旧轮里重试。
+                stuck = {}
+                for r in missing:
+                    rs = [e for e in attempts if e.get("role") == r]
+                    if len(rs) >= STUCK_AFTER:
+                        stuck[r] = [str(x) for x in (rs[-1].get("reasons") or [])[:3]]
+                if stuck:
+                    missing = [r for r in missing if r not in stuck]
+                    why += ("；" + "、".join(stuck) + f" 已连续作废 ≥{STUCK_AFTER} 次，本轮不再重派"
+                            + ("（查明原因后开新轮）" if not missing else ""))
+                if not missing:
+                    return {"doc": doc, "unit": key, "action": "stalled",
+                            "round": last["round_id"], "stuck": stuck,
+                            "why": f"本轮剩下的角色已连续作废 ≥{STUCK_AFTER} 次：不要继续重派。"
+                                   "先看 stuck 里的原因（供应商/模型/必读文件读不到…），处理后 "
+                                   "`plan --cause 重判` 开新轮；处理不了就报告作者"}
+                # 已经有首条消息逐字一致的子会话（多半还在跑）的角色：提醒主对话别重复派发
+                pending: dict[str, list[str]] = {}
+                try:
+                    for s_ in self._round_sessions(last):
+                        for r in missing:
+                            if r in pending:
+                                continue
+                            if self._first_user_text(s_).strip() == self._wanted_first(last, plan, r):
+                                pending.setdefault(r, []).append(s_.id)
+                except Exception:       # 会话库读不到不影响给出下一步
+                    pending = {}
+                if pending:
+                    why += ("；" + "、".join(pending)
+                            + " 已有首条消息一致的子会话（可能仍在运行）：等它结束或用 recover 回收，不要重复派发")
                 return {"doc": doc, "unit": key, "action": "dispatch",
                         "round": last["round_id"],
+                        "pending_sessions": pending, "stuck": stuck,
                         "roles": {r: plan.get("prompts", {}).get(r, {})
                                   for r in missing},
                         # 首条消息逐字用这段引子（几十个字符）。完整任务说明由子代理自己 Read，
@@ -1579,6 +1631,21 @@ class Engine:
             if s is not None and s.is_subagent:
                 out.append(s)
         return out
+
+    def _find_session(self, ev: dict, role: str) -> str:
+        """首条消息与本轮引子（旧轮：整份提示）逐字一致的子会话 id；必须恰好一个。"""
+        plan_bytes = (self.root / ev["plan_path"]).read_bytes() if ev.get("plan_path") else b""
+        plan = json.loads(plan_bytes.decode("utf-8")) if plan_bytes else {}
+        want = self._wanted_first(ev, plan, role)
+        hits = [s for s in self._round_sessions(ev) if self._first_user_text(s) == want]
+        if len(hits) == 1:
+            return hits[0].id
+        if not hits:
+            raise EngineError(
+                f"没有找到首条消息与本轮引子逐字一致的子会话（角色 {role}）。"
+                f"先跑 dispatch-check --round {ev['round_id']} 看派发是否走样；确实要用某个会话就显式给 --session")
+        raise EngineError(f"有 {len(hits)} 个子会话的首条消息与本轮引子一致"
+                          f"（{', '.join(h.id for h in hits)}）：用 --session 指定要登记的那一个")
 
     def _wanted_first(self, ev: dict, plan: dict, role: str) -> str:
         boot = (ev.get("bootstrap_shas") or {}).get(role)
@@ -1730,7 +1797,8 @@ class Engine:
         pr = self.progress(doc)
         nxt = self.next_action(doc)
         L = [f"wf handover — {doc}   HEAD {gitio.head(self.root)[:12]}   规则指纹 {self.rules_fingerprint()}",
-             f"账本：{self.ledger_anchor()['detail']}", "",
+             ("⚠ 草稿账本：模型档位不限，这里的「收敛」不是完成证据；终审只认正式账本"
+              if self.draft else f"账本：{self.ledger_anchor()['detail']}"), "",
              f"{'unit':14s} {'state':20s} {'轮':>3s} {'派发':>4s} {'作废':>4s} {'阻断':>4s} {'P3':>4s} {'未覆盖':>5s}  门未过"]
         for key, u in pr["units"].items():
             st = self.verify(doc, key)
@@ -1747,7 +1815,10 @@ class Engine:
               "  · 派发：首条消息逐字用 next 给出的 bootstrap；不要读提示文件。派完跑 dispatch-check。",
               "  · 登记：result；评审者结束前应自己跑过 preflight。",
               "  · 开轮起因只有 首次/重判/确认/作者指令；plan 拒绝就按它的话处理，不要换起因硬开。",
-              "  · 在飞轮次期间不改 tools/wf、prompt/、briefs；修复只动产品文件，修完提交、跑门、verify。"]
+              "  · 在飞轮次期间不改 tools/wf、prompt/、briefs；修复只动产品文件，修完提交、跑门、verify。",
+              "  · 单元收敛后把账本一并提交（git add 账本目录/events.jsonl）：只追加核验走 git 历史。",
+              "  · 换会话：一个单元（或连续十几轮之后）换一个新主会话，只读本简报；"
+              "夜间无人时用主管会话按单元另起工作会话（prompt/resume/README.md）。"]
         return "\n".join(L) + "\n"
 
     # -- decide -------------------------------------------------------------
@@ -2126,6 +2197,9 @@ class Engine:
         if act == "read":
             if result not in ("pass", "veto", "not-read"):
                 raise EngineError("result 只能是 pass / veto / not-read")
+            if self.draft and result in ("pass", "veto"):
+                raise EngineError("这是草稿账本（目录里有 DRAFT 标记）：它的评审用的是不限档位的模型，"
+                                  "不作完成证据；终审 " + result + " 只能记在正式账本上")
             npath = Path(note) if note else None
             if npath is not None and not npath.is_absolute():
                 npath = self.root / npath
@@ -2252,12 +2326,20 @@ class Engine:
             ap = rdir / "artifact" / f"{unit.key}-{sha[:8]}.md"
             ap.parent.mkdir(parents=True, exist_ok=True)
             ap.write_text(text, encoding="utf-8")
-            out.append((str(ap.relative_to(self.root)), "被审对象（本章切片）"))
+            out.append((str(ap.relative_to(self.root)),
+                        "被审对象（整篇切片，已包含全部章；上游各章不再另列）"
+                        if unit.kind == "seam" else "被审对象（本章切片）"))
         else:
             out.append((unit.path, "被审对象"))
         for ik in unit.inputs:
             iu = self.unit_for(doc, ik)
             if iu.kind in ("doc", "seam") and iu.chapters:
+                if (unit.kind == "seam" and iu.path == unit.path
+                        and set(iu.chapters) <= set(unit.chapters)):
+                    # seam 的被审对象是整篇切片：同一篇文档的各章切片是它的子集（同样的行，
+                    # 只多一行 H1），不再重复列为必读。D01 实测：6 个角色各少读约 190KB。
+                    # 依据集不受影响——verdict 的 deps 来自 plan 记录的位置 blob，不来自读回执。
+                    continue
                 iv = self.view(doc, ik)
                 text, sha = self._chapter_slice(iu, iv)
                 ip = rdir / "inputs" / f"{ik}-{sha[:8]}.md"
@@ -2282,6 +2364,11 @@ class Engine:
             binding[unit.path] = gitio.blob_id(v.head, unit.path, self.root) or ""
         if unit.kind == "design":
             binding["os@HEAD"] = gitio.tree_id("os", self.root)
+            # 回归门跑什么由裁决文件决定：文件变了（增删包/脚本）门就过期
+            from . import regress_gate
+            for sf in regress_gate.scope_files(unit.path):
+                binding[sf] = (gitio.blob_id(v.head, sf, self.root) or "") \
+                    if (self.root / sf).is_file() else ""
         for ik in unit.inputs:
             iu = self.unit_for(v.doc, ik)
             if iu.kind in ("doc", "seam") and iu.chapters:
@@ -2322,9 +2409,13 @@ class Engine:
                     use = str(sdir / f"{unit.key}-{sha[:8]}.md")
                     Path(use).write_text(text, encoding="utf-8")
                 argv = [a.replace("{artifact}", use) for a in g.argv]
-                r = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
-                                   timeout=300)
-                rc = r.returncode
+                try:
+                    r = subprocess.run(argv, cwd=self.root, capture_output=True, text=True,
+                                       timeout=g.timeout)
+                    rc = r.returncode
+                except subprocess.TimeoutExpired:
+                    # 超时是失败，不是异常：登记下来，门要保持「未过」而不是让 gates 崩掉
+                    rc = 124
             results[g.name] = rc
             ledger.append(self.ledger_dir, "gate", doc=doc, unit=key, name=g.name, rc=rc,
                           head=v.head, binding=binding, form_only=g.form_only)
@@ -2511,7 +2602,7 @@ class Engine:
             "high_frequency": high_frequency,
             "clean_rounds": clean_rounds, "clean_rounds_required": need_clean,
             "upstream": upstream, "clean": clean, "head": v.head,
-            "ledger": self.ledger_anchor(),
+            "ledger": self.ledger_anchor(), "draft": self.draft,
         }
         self._verify_cache[ck] = state
         return state

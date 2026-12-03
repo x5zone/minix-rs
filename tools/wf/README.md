@@ -3,9 +3,11 @@
 14 步的差异全部在 `table.py`；`engine.py` 只有规则。状态从 git、harness 会话库与只追加
 账本 `rewrite-notes/meta/wf/ledger-exp-20261201/events.jsonl` 重算，账本里没有可改写的「状态」字段。
 
-「只追加」靠 git 历史核验，不靠自觉：账本必须提交入库。账本从未提交、或提交之后又追加了
-事件时，`verify` 的 `ledger.anchored` 为 false、`progress` 打一行 `⚠ 账本未入库`、
-作者终审 pass 被拒（单元的 converged 不受它影响）。
+「只追加」靠 git 历史核验，不靠自觉：账本必须提交入库（生产账本 `ledger-exp-20261201`
+自 2026-12-03 起入库）。提交之后又追加了事件时，`verify` 的 `ledger.anchored` 为 false、
+`progress` 打一行 `⚠ 账本未入库`、作者终审 pass 被拒（单元的 converged 不受它影响；
+干净判定只看本单元与上游的产物路径，账本有未提交事件不挡 `plan`）。每个单元收敛后把账本
+随提交一起入库。
 
 ## 单元
 
@@ -55,7 +57,9 @@ python3 -m tools.wf next     --doc 01-stage-kernel/01-boot-shim-bootstrap --json
 python3 -m tools.wf plan     --doc <doc> --unit <unit> --cause 首次|重判|确认|作者指令 [--notes ...]
 python3 -m tools.wf dispatch-check --round <rid>                       # 派发后立刻核对（只读）
 python3 -m tools.wf preflight --round <rid> --role <role> [--report p]  # 评审者结束前自检（只读）
-python3 -m tools.wf result   --round <rid> --role <role> --report <path> --session <sid>
+python3 -m tools.wf result   --round <rid> --role <role> --report <path> [--session <sid>]
+python3 -m tools.wf draft-init --ledger <新账本目录> --note "为什么用草稿账本"
+python3 tools/wf/regress_gate.py suggest --design <设计文档> --doc <正文>   # cargo 测试范围草稿
 python3 -m tools.wf decide   --round <rid> --decisions <json>
 python3 -m tools.wf gates    --doc <doc> --unit <unit>
 python3 -m tools.wf verify   --doc <doc> --unit <unit> [--brief]
@@ -85,8 +89,9 @@ python3 -m tools.wf --self-test
    报告写到 `out` 指定路径。
    模型档位：评审子代理不得是已知的低档/免费档（名字里带 economy、eco、free、mini、lite、haiku），
    查不到模型名同样不合格；主对话用什么模型不影响。
+   `next` 的 `pending_sessions` 列出已经有子会话在跑的角色：等它结束或 `recover`，不要重复派发。
    派发后立刻跑 `dispatch-check --round <rid>`：首条消息差一个空格这类错误，在成本还小时
-   就能发现。
+   就能发现；它也给出各角色的 session id。
 4. `result`：登记报告。作废分两类：
    - **整份 void**：首条消息不符、后续 user 消息、必读没读全、读禁读集（本轮与历史报告、
      账本）、报告不是该会话 Write/Edit 的产物、模型档位、轮中规则或必读内容变了、
@@ -96,6 +101,9 @@ python3 -m tools.wf --self-test
      其余行照常登记。
    评审者结束前先跑 `preflight --round <rid> --role <role>`：与登记同一套规则，只读，
    按提示补读或改行，不必知道自己的 session id。它不给任何豁免。
+   `result` 的 `--session` 可以不填：工具按「首条消息与本轮引子逐字一致」找子会话，必须恰好一个。
+   **刹车**：同一轮同一角色连续作废 4 次，`next` 不再建议重派（其余角色照常派）；剩下的角色
+   都卡住时给 `stalled`。查明原因后 `plan 重判` 开新轮，不要在旧轮里继续试。
 5. `decide`：每个未决 P0/P1/P2 给 FIX / ADJUDICATE / ESCALATE 去向；FIX 必须有触及该位置的提交。
 6. `fix`：未清 P3 当轮修掉（同样要有提交）；修完 → `gates` → 回到 1。
 
@@ -124,10 +132,46 @@ python3 -m tools.wf --self-test
 收敛之后再改正文或代码：涉及位置的 verdict 过期 → 未覆盖 → 重开轮；只重跑门不会让它重新
 收敛。最后一批 P3 的修复提交本身不会再触发确认轮。
 
+## code 单元的回归门
+
+`code` 单元有三道门：`cargo-check`、`cargo-test`（宿主单测 + 集成测试）、`qemu-tests`。
+后两道跑哪些包、哪些脚本，不由工具从引用数去猜，而由设计文档旁边的两个裁决文件给出：
+
+```
+rewrite-notes/meta/design/<NN>-test-scope.txt    每行一个 cargo 包名
+rewrite-notes/meta/design/<NN>-qemu-scope.txt    每行一个 os/qemu-tests/ 下的脚本名
+```
+
+- 两个文件首行必须是 `# ruled: <谁> <日期>`；没有这一行、文件不存在或没有条目，门按
+  「范围未裁决」失败——不允许「没人判断过」等价于「不用跑」。
+- cargo 范围由主对话提出、设计评审确认（`regress_gate.py suggest` 给出从正文与设计引用
+  推导的包名草稿）；QEMU 范围由 me-agent 判断（`prompt/me.md`）。
+- 每行 `#` 之后是注释；包名后可写 `— features=a,b`（`minix-kernel` 默认带 `mock`）。
+- QEMU 脚本退出码 0 才算过；2（SKIP，前置条件缺失）同样算不过。
+- 裁决文件进门的绑定：改了范围，门就过期。单门超时按失败登记（cargo-test 1 小时、qemu 2 小时）。
+- 实测（缓存已热）：D01 的 5 个包约 2 秒；一个 QEMU 脚本约 40 秒。
+- 宿主与 CI 镜像的工具链须一致（2026-12-03 实测同为 rustc 1.94.1）。门不走 docker 配方：
+  它每次都要联网更新 crates.io 索引，无人值守时卡死过。
+
+## 草稿账本（先用便宜模型把整篇跑一遍）
+
+`python3 -m tools.wf --ledger <目录> draft-init --note "…"` 把一个**新的**账本目录标记为草稿账本
+（目录里多一个 `DRAFT` 文件；有历史的账本不能改标）。之后所有命令都带 `--ledger <目录>`。
+
+- 不变：首条消息逐字一致、读回执、报告出处、禁读集、修复提交、门——「真做事」的要求一条不少。
+- 变两处：**不限模型档位**（免费/低档模型也可以当评审者）；它的「收敛」**不是完成证据**
+  （`author read pass` 被拒；`handover`/`progress` 打 ⚠）。
+- 状态机没有第二条车道：草稿轮的事件即使被并进正式账本，也会在读取时整体剔除。
+- 用法：草稿账本里把全篇跑完（该修的都修了、都提交了），再在正式账本上从 `首次` 跑一遍。
+  正式轮面对的是已经改好的文本，轮次自然少。
+
 ## 省 token 的用法（不影响判据）
 
-- **主会话每个单元（或每几轮）换一个新会话**，只读 `handover --doc D` 的几 KB 简报。
+- **主会话每个单元换一个新会话**：对新会话说「阅读 `prompt/resume/Dxx.md`，然后按它工作」。
+  入口文件不含进度，进度由 `handover --doc D` 的几 KB 简报给出。
   实测两个长命主会话平均上下文 45 万 token，占总 token 的 64%。
+- **夜间无人值守**：不要让一个主会话从头跑到尾；用「主管会话按单元另起工作会话」或动态工作流，
+  见 `prompt/resume/README.md`。
 - 看状态用 `verify --brief` / `progress` / `handover`；完整 `verify` 只在排查时用。
 - 派发用 `bootstrap`，不把 16–27 KB 的提示文件读进主对话，也不再逐字抄一遍。
 - 评审者结束前跑 `preflight`：账本里 45 份报告（1.1 亿 input token）只因一行引文或引用写错
@@ -156,11 +200,15 @@ DISPATCH-ID: <nonce>
 
 ## 已知限制
 
-- `code` 单元以设计文档为位置、C 源为必读，门是 `cargo-check` 而不是 `cargo test`；Rust 代码
-  由角色按 brief 读，读回执不逐文件覆盖 Rust 源码；设计 claim 的依据集不含 Rust 代码 blob。
+- `code` 单元以设计文档为位置、C 源为必读；Rust 代码由角色按 brief 读，读回执不逐文件覆盖
+  Rust 源码；设计 claim 的依据集不含 Rust 代码 blob。回归门（cargo-test / qemu）跑的是
+  裁决文件列出的范围，不是全 workspace。
+- 2026-12-03 实测：`cargo test -p minix-arch --lib` 与 `cargo test -p minix-vm --lib` 在 HEAD 上
+  编译不过（CI 不跑这两个包的测试）。code 单元的 `cargo-test` 门在它们修好之前不会过。
 - 正文与大纲的 `§N.M` id 相同；finding id 已把 unit 计入哈希，但正文 verdict 引用
   「大纲节点」时仍用同一个 id（basis 优先取正文自己的节）。
 - 确认轮是全量重判（每个角色判全部必判位置）；窄轮切片、增量确认轮尚未实现。
+- `seam` 单元的必读集是整篇切片，不再把各章切片重复列一遍（同一份文字不读两次）。
 - P2/P3 工作清单见 `prompt/TODO-workflow-glm5.4-20261130.md` §16、§23；P2-16（模板往返测试）、
   P2-17（外部门坏样本全跑）仍是待办。
 - `plan.json`/提示在 `tmp/workflow-wf/runs`，不入库；账本记了 `plan_sha`/`prompt_shas`，

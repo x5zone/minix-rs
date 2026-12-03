@@ -56,6 +56,7 @@ class Gate:
     bad_sample: str
     form_only: bool = False
     internal: str = ""
+    timeout: int = 300          # 外部门的秒数上限；超时按失败登记（回归门冷启动可能很慢）
 
 
 @dataclass(frozen=True)
@@ -89,8 +90,8 @@ def _meta(doc: str, kind: str) -> str:
 
 
 def _gate(name: str, argv: tuple[str, ...], sample: str = "n/a",
-          internal: str = "", form_only: bool = False) -> Gate:
-    return Gate(name, argv, sample, form_only=form_only, internal=internal)
+          internal: str = "", form_only: bool = False, timeout: int = 300) -> Gate:
+    return Gate(name, argv, sample, form_only=form_only, internal=internal, timeout=timeout)
 
 
 def _outline_gates() -> tuple[Gate, ...]:
@@ -177,8 +178,15 @@ def units_for(doc: str) -> dict[str, Unit]:
         "code": Unit("code", 5, design, "design", ("fact", "body-ch12"),
                      tuple(_role(r) for r in ROLE_CODE),
                      (_gate("cargo-check", ("bash", "-lc", "cd os && cargo check -q"),
-                            form_only=True),),
-                     note="设计-代码一致性；必读集含 doc_code_ref 的 C 源。代码冻结后本单元重开要先解冻。",
+                            form_only=True),
+                      # 宿主单测/集成测试与 QEMU 真机门：跑哪些包、哪些脚本，由设计文档旁边的
+                      # <NN>-test-scope.txt / <NN>-qemu-scope.txt 裁决（regress_gate.py）。
+                      _gate("cargo-test", ("python3", "tools/wf/regress_gate.py", "cargo-test",
+                                           "--design", "{artifact}"), form_only=True, timeout=3600),
+                      _gate("qemu-tests", ("python3", "tools/wf/regress_gate.py", "qemu",
+                                           "--design", "{artifact}"), form_only=True, timeout=7200)),
+                     note="设计-代码一致性；必读集含 doc_code_ref 的 C 源。代码冻结后本单元重开要先解冻。"
+                          "回归门范围见同目录 test-scope/qemu-scope 裁决文件。",
                      extra_reads=code_reads),
         "outline-ch34": Unit("outline-ch34", 7, f"rewrite-notes/meta/outline/{doc}-ch34.md",
                              "outline", ("code", "fact"),

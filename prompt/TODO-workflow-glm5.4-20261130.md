@@ -1877,3 +1877,43 @@ python3 -m tools.wf verify --doc 01-stage-kernel/01-boot-shim-bootstrap --unit b
 - 自测 `python3 -m tools.wf --self-test`：230 passed。在飞轮次：无（r07 已过期）。
 - 恢复 D01：`next` → 逐个 `gates`（八个单元）→ body-ch5 `plan 重判` → 按 `next` 给的引子派发。
 - 本次审查没有派 subagent：当前 harness 的 Agent 工具不能指定模型。
+
+---
+
+## 24. 作者逐条答复后的第二轮改动（2026-12-03 深夜）
+
+| 作者的问题 | 处置 |
+|---|---|
+| 账本入库 | 已入库（`34b2e2d82`），去掉 `.git/info/exclude` 的排除行；干净判定只看产物路径，账本有未提交事件不挡 `plan` |
+| cargo test 必须加、qemu 由 me-agent 判断 | `tools/wf/regress_gate.py`：code 单元新增 `cargo-test`、`qemu-tests` 两道门；范围由 `meta/design/<NN>-test-scope.txt`、`<NN>-qemu-scope.txt` 裁决，首行必须 `# ruled: <谁> <日期>`，否则门按「未裁决」失败 |
+| 免费模型预跑、deepseek 复核 | 草稿账本：`wf --ledger <新目录> draft-init`；不限档位，但不作完成证据；草稿轮事件在正式账本里整体剔除 |
+| 夜间挂机 | 刹车（同轮同角色连续作废 4 次 → `stalled`）、`pending_sessions` 提醒；续跑入口 `prompt/resume/`；主管会话 / 动态工作流两种办法见 `prompt/resume/README.md` |
+| 进度怎么维护 | 不维护在文件里：入口文件不含进度，`handover` 从 git + 会话库 + 账本重算 |
+| ch5 之后的步骤有没有优化 | 四个没跑过的单元逐个干跑；`seam` 必读集 376KB → 约 190KB（整篇切片已含各章，不再重复列） |
+| 登记时手填 session id | `result --session` 可不填，按首条消息逐字一致自动找 |
+
+### 24.1 这一轮暴露的真实问题（未修，属产品代码）
+
+- `cargo test -p minix-arch --lib` 在 HEAD 编译不过：`c31b7fd6b`（清 clippy 欠账）删掉了
+  `os/arch/src/x86_64/trap_stub.rs` 的 `use core::mem::offset_of;`，而它只被测试模块用到。
+- `cargo test -p minix-vm --lib` 同样编译不过（`cannot find value e / se`）。
+- CI 的 docker 配方每次都要联网更新 crates.io 索引，本机当晚卡死在 `Updating crates.io index`。
+
+### 24.2 恢复 D01 之前必须先做
+
+1. 修上面两处测试编译错误（走 code 单元：改 `os/` 要重开 code 单元）。
+2. 写出 `rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt` 与 `01-qemu-scope.txt`
+   （qemu 范围由 me-agent 裁决；草稿可用 `regress_gate.py suggest` 生成）。
+3. 之后 `next` 才会越过 code 单元走到 body-ch5。
+
+### 24.3 仍待作者裁决
+
+- **brief 与检查器对齐**：`chapter-brief-check.py` 查的是旧输出头（DOC/CHAPTER/VERDICT/HARD-REJECTIONS）；
+  `design-critic.md`、`content-checker.md` 是仅有的两份没有旧头的 brief（它们反而是对的）。建议把六视角
+  brief 的「固定输出头」块改成指向 wf 报告合同，并让检查器查新合同——不是给两份 brief 补旧头，也不是豁免。
+- **P1 判据**：现在只有 P0（事实错误）与 P3（不影响正确性）有定义，P1/P2 没有；P1/P2 都阻断，
+  所以不拖慢收敛，只影响作者读报告时的轻重。建议在提示与 brief 里写死四级判据，并让 P1 必须能指向
+  规则条目或上游条目，否则降 P2。
+- **夜间方案选型**：主管会话（CreateSession/WaitSessions）或动态工作流（CreateWorkflow，子代理可逐个
+  指定模型）；两者都还没有在真实轮次上验证。
+- 增量确认轮、窄轮切片、design verdict 绑定 `os/` 树：未实现。

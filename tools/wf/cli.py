@@ -36,6 +36,8 @@ def _engine(args) -> E.Engine:
 
 
 def _ledger_line(eng: E.Engine) -> str:
+    if eng.draft:
+        return "⚠ 草稿账本：模型档位不限，这里的「收敛」不是完成证据；终审只认正式账本"
     a = eng.ledger_anchor()
     return "" if a["anchored"] else f"⚠ 账本未入库：{a['detail']}——只追加核验未生效；提交账本后才会生效"
 
@@ -58,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--round", required=True)
     p.add_argument("--role", required=True)
     p.add_argument("--report", required=True)
-    p.add_argument("--session", required=True)
+    p.add_argument("--session", default="",
+                   help="子会话 id；留空则按「首条消息与本轮引子逐字一致」自动查找")
 
     p = sub.add_parser("decide", help="登记修复决策")
     p.add_argument("--round", required=True)
@@ -108,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("audit", help="空转与产品体量统计（只读）")
     p.add_argument("--doc", required=True)
 
+    p = sub.add_parser("draft-init", help="把 --ledger 指向的（新）账本目录标记为草稿账本")
+    p.add_argument("--note", required=True, help="为什么用草稿账本（例如：免费模型预跑 D01）")
     p = sub.add_parser("next", help="按依赖顺序给出下一个动作（无人值守编排）")
     p.add_argument("--doc", required=True)
     p.add_argument("--json", action="store_true")
@@ -219,6 +224,19 @@ def main(argv: list[str] | None = None) -> int:
             a = _engine(args).audit(args.doc)
             print(json.dumps(a, ensure_ascii=False, indent=1))
             return 0
+        if args.cmd == "draft-init":
+            mark = Path(args.ledger) / E.DRAFT_MARK
+            events = Path(args.ledger) / "events.jsonl"
+            if mark.exists():
+                raise E.EngineError(f"{mark} 已存在：{mark.read_text(encoding='utf-8').strip()}")
+            if events.exists() and events.stat().st_size:
+                raise E.EngineError(f"{events} 已有事件：有历史的账本不能改标为草稿；请换一个新目录")
+            Path(args.ledger).mkdir(parents=True, exist_ok=True)
+            import datetime as _dt
+            mark.write_text(f"草稿账本（不计完成证据） {_dt.datetime.now().isoformat(timespec='seconds')}\n"
+                            f"{args.note}\n", encoding="utf-8")
+            print(f"已标记草稿账本：{args.ledger}（之后所有命令都带 --ledger {args.ledger}）")
+            return 0
         if args.cmd == "next":
             nxt = _engine(args).next_action(args.doc)
             print(json.dumps(nxt, ensure_ascii=False, indent=1) if args.json
@@ -235,7 +253,8 @@ def main(argv: list[str] | None = None) -> int:
             dc = _engine(args).dispatch_check(args.round)
             for it in dc["roles"]:
                 flag = "OK" if it["found"] and not it["problems"] else "注意"
-                print(f"  {it['role']:20s} {flag}" + ("" if it["found"] else "  未发现首条消息逐字一致的子会话"))
+                print(f"  {it['role']:20s} {flag}" + (f"  session={it['session']}" if it.get("session")
+                                                   else "  未发现首条消息逐字一致的子会话"))
                 for x in it["problems"]:
                     print(f"      - {x}")
                 if it.get("read_coverage"):
