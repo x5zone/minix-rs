@@ -10,7 +10,7 @@
 
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
-| Ch1 | 本篇从读者已知的“固件把机器交给内核”出发，追问内核拿到的到底是什么。 | 需要 —— 三个接收对象、四条不变量、三条生产链（另两条直核辅助面）是后续设计章不重述的总纲。 | 接收对象：接收段必须处理的三个对象；`kinfo_t`：Ch2 接收契约的类型锚点；`boot_image`：I2 形状一致判据的类型锚点；三条生产链 + 两条直核辅助面：ML-3 的主计数。 | 无 |
+| Ch1 | 本篇从读者已知的“固件把机器交给内核”出发，追问内核拿到的到底是什么。 | 需要 —— 三个接收对象、四条不变量、三条生产链（另两条直核辅助面）是后续设计章不重述的总纲。 | 接收对象：接收段必须处理的三个对象；`kinfo_t`：Ch2 接收契约的类型锚点；`boot_image`：I2 形状一致判据的类型锚点；三条生产链 + 两条直核辅助面：ML-3 的主计数。 | 无（失败对照只在 Ch3 设计章） |
 | Ch2 | C 接手的第一件事是把 `pre_init` 的暂存 `kinfo` 复制成 `.usermapped` 最终副本，而不是把暂存指针当最终全局。 | 需要 —— 四条不变量的代码落点与三个对象的产生/消费/窗口是 Ch2 的收束结论。 | `kmess`：`kmain` 第二次复制的对象，避免把“三件套”说成两件；不变量：判断交接成立的四条接收侧条件。 | 无（失败对照只在 Ch3 设计章） |
 | Ch3 | 不在本篇：设计取舍与失败对照归 Ch3 设计章，本大纲只写 Ch1&&Ch2。 | 不需要 —— 本篇不写 Ch3 大纲，设计内容见正文 Ch3。 | 无 | 无 |
 
@@ -71,10 +71,13 @@
 
 ### 2.2 构造侧与接收侧共同字段
 
-- 讲什么：构造侧（`pre_init` → `get_parameters`）把 multiboot 参数与内存信息写入暂存 `kinfo_t`：`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。接收侧五条路径（三条生产链 + 两条辅助面，§1.3 已定义）在 C 侧的接收形状同一；这些字段若不按 §1.2 的 I1/I2/I4 在字段上的投影到达，I1/I2/I4 会在对应字段上断开；I3 是调用顺序判据，不落字段，落点见 §2.1。与 I1–I4 相关的接收侧字段是：`mbi`（loader 引导信息头）、`memmap`/`mmap_size`、`module_list`（loader 模块表）、`boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，`kmain` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（`pre_init` 暂存，`kmain` 第二次复制到 `.usermapped` 全局 `kmess`）、`param_buf`（键值串；写入见本节构造侧，`get_parameters` 经 `mb_set_param`）；这不是 `kinfo_t` 全集，未列字段的消费/展开按 scope 排除范围分派：`kmain` 尾段 bootstrap 回收归 08、`image[]` 的 17 项内容与 boot 循环的 12 个动作归 06、链接布局/ELF 摆放/进入高半归 02、`cstart` 内部与 env 键填充归 03。`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 是构造侧内存记账字段，随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1）；本篇只核对其生产与交接存在，不展开消费（`bootstrap_*` 的 `kmain` 尾段回收归 08）。I3 不在字段表内。`cstart` 内部的 `env_get` 键（`VERBOSEBOOTVARNAME` 等）属 03 篇；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。失败形态：`memmap`/记账字段未正确写入或裁剪时，错误字段仍会随暂存 `kinfo` 被 I1 整体复制，接收侧拿到结构完整但语义错误的内存视图；字段缺项后果与字段表“缺项后果”列一一对应。
+- 讲什么：
+  - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
+  - 接收侧（字段如何投影 I1/I2/I4）：五条路径（三条生产链 + 两条辅助面，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
+  - 失败形态：`memmap`/记账字段未正确写入或裁剪时，错误字段仍会随暂存 `kinfo` 被 I1 整体复制，接收侧拿到结构完整但语义错误的内存视图；字段缺项后果与字段表“缺项后果”列一一对应。
 - 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并能把五条路径的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（构造入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（multiboot 参数与 memmap/记账）、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`（追加区间）、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`（裁剪保留区）、`minix3/minix/kernel/main.c:kmain`（共同字段的接收点）、`minix3/minix/include/minix/param.h`（字段清单）。
-- 教学要点：本节将构造侧与接收侧并列，是为了让读者在同一张字段表里看到“写入暂存”到“I1 复制”的连续链路；盲重建时不得把构造侧拆成独立小节而丢失 I1 复制语境。一张“`kinfo_t` 字段/构造或接收/对应判据/缺项后果”表（不列路径构造细节）；每行必须回指 I1/I2/I4 中至少一条：`mbi`/`memmap`/`module_list` 回指 I1（构造后随 `kinfo` 整体复制），`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 回指构造侧记账与 I1 复制，`kmessages` 字段回指 I1、消息缓冲区回指 §2.0 的第二次 `memcpy`，`boot_procs` 回指 I2，`param_buf` 的搬运回指 I1、其中 `BOARDVARNAME` 子行只写“见 §2.1 的 I4 落点”；I3 不列表；五条路径的名字与分组只在 §1.3 出现，本节不重列表；表题注明“与 I1–I4 及本篇构造侧记账相关的字段，不是全集”；正文只写锚点、不出现 F 编号。
+- 教学要点：本节将构造侧与接收侧并列，是为了让读者在同一张字段表里看到“写入暂存”到“I1 复制”的连续链路；盲重建时不得把构造侧拆成独立小节而丢失 I1 复制语境。一张“`kinfo_t` 字段/构造或接收/对应判据/缺项后果”表（不列路径构造细节）；每行必须回指 I1/I2/I4 中至少一条：`mbi`/`memmap`/`module_list` 回指 I1（构造后随 `kinfo` 整体复制），`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 回指构造侧记账与 I1 复制，`kmessages` 字段回指 I1、消息缓冲区回指 §2.0 的第二次 `memcpy`，`boot_procs` 回指 I2，`param_buf` 的搬运回指 I1、其中 `BOARDVARNAME` 子行只写“见 §2.1 的 I4 落点”；I3 不列表；五条路径的名字与分组只在 §1.3 出现，本节不重列表。表题注明“与 I1–I4 及本篇构造侧记账相关的字段，不是全集”；未列字段按 scope 排除范围分派（`kmain` 尾段 bootstrap 回收归 08、`image[]` 17 项/boot 循环 12 动作归 06、链接布局/ELF/高半归 02、`cstart` 内部与 env 键填充归 03）；`cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属 03 篇，I4 的 `BOARDVARNAME` 符号链不在本节重复。正文只写锚点、不出现 F 编号。
 
 ### 2.3 章末掌握物
 
