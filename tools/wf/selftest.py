@@ -2653,7 +2653,7 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.38 回归块不应抛异常（旧引擎在此死锁/抛错）", False, repr(exc)[:240])
 
-        # ---- 12.39 死锁回归（模拟器 S13）：只报 P3 → next 必须给 fix，而不是无限重判 ----
+        # ---- 12.39 只报 P3 → next 必须给 fix；修完即覆盖，不为补 OK 再开一轮 ----
         try:
             rt, h, en = _fresh()
             rr = en.plan(DOC, "scope", "首次")
@@ -2673,23 +2673,27 @@ def main() -> int:
             (rt / SCOPE).write_text(SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
                                     encoding="utf-8")
             _commit(rt, "fix p3")
-            nx = en.next_action(DOC)
-            c.ok("12.39 P3 修掉并提交后 next 给 plan 重判", nx["action"] == "plan", str(nx.get("action")))
-            rr = en.plan(DOC, "scope", nx["cause"])
-            out = _script(h, rt, en, rr["round_id"], "r1",
-                          _report_text(rr["event"]["nonce"],
-                                       [f"- {p} OK" if p != "scope#排除范围" else
-                                        f'- scope#排除范围 RESOLVED — {fid39} — "D 归 `03-kmain-cstart` 篇。"'
-                                        for p in pos39], []),
-                          "s1239b")
-            res = en.result(rr["round_id"], "r1", out, "s1239b")
             v = en.verify(DOC, "scope")
-            c.ok("12.39 P3 修掉并复审后不再是未决、位置已覆盖",
-                 not res["invalid_lines"] and not v["open_p3"]
-                 and not any(v["uncovered"].values()),
-                 f"{res['invalid_lines']} {v['open_p3']} {v['uncovered']}")
+            nx = en.next_action(DOC)
+            c.ok("12.39 P3 修掉并提交后不再是未决、位置已覆盖；不为补 OK 再开一轮（旧实现给 plan 重判）",
+                 not v["open_p3"] and not any(v["uncovered"].values())
+                 and nx["action"] in ("gates", "plan"),
+                 f"open_p3={v['open_p3']} uncovered={v['uncovered']} act={nx['action']}")
+            while en.next_action(DOC)["action"] == "gates":
+                en.gates(DOC, "scope")
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "scope", nx["cause"])
+            planned = list(rr["plan"]["prompts"]["r1"]["positions"])
+            c.ok("12.39 之后那一轮是洁净轮计数要的全量轮（旧实现只为补 OK 重判一个位置）",
+                 nx["action"] == "plan" and planned == pos39, f"act={nx['action']} planned={planned}")
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos39], []), "s1239b")
+            res = en.result(rr["round_id"], "r1", out, "s1239b")
+            en.gates(DOC, "scope")
+            c.ok("12.39 两轮（仅 P3 / 无发现）后收敛",
+                 not res["void"] and en.verify(DOC, "scope")["converged"], f"{res['reasons']}")
         except Exception as exc:  # noqa: BLE001
-            c.ok("12.39 回归块不应抛异常（旧引擎在此死锁/抛错）", False, repr(exc)[:240])
+            c.ok("12.39 回归块不应抛异常", False, repr(exc)[:300])
 
         # ---- 12.40 死锁回归（模拟器 S5）：报在条目位置（scope#ML-1）的 finding 必须能 RESOLVED ----
         try:
@@ -2993,90 +2997,74 @@ def main() -> int:
             c.ok("12.48a 回归块不应抛异常", False, repr(exc)[:300])
 
         p348 = f"- [P3] {P48} — 去处没指名 — 补篇名 — 依据: scope#ML-1"
-        for tag48, touch48 in (("b", False), ("d", True)):
-            try:
-                # P3 没有 decide、也不进争议：同一 P3 反复被报时不能无限 fix。
-                # (b) 修复提交不触及位置（两次后停）  (d) 每次都真的改了位置，评审者仍每轮重报（第三次 OPEN 停）
-                rt, h, en = _fresh()
-                rr = en.plan(DOC, "scope", "首次")
-                pos48 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
-                rep48 = lambda nonce: _report_text(   # noqa: E731
-                    nonce, [f"- {p} OK" if p != P48 else f"- {P48} OPEN — 依据: scope#ML-1" for p in pos48],
-                    [p348])
-                out = _script(h, rt, en, rr["round_id"], "r1", rep48(rr["event"]["nonce"]), f"s1248{tag48}1")
-                fid48 = en.result(rr["round_id"], "r1", out, f"s1248{tag48}1")["findings"][0]["id"]
-                acts48, n48 = [], 0
-                for _ in range(12):
-                    nx = en.next_action(DOC)
-                    acts48.append(nx["action"])
-                    if nx["action"] in ("stalled", "author", "done"):
-                        break
-                    if nx["action"] == "fix":
-                        n48 += 1
-                        if touch48:
-                            txt = SCOPE_TEXT.replace("D 归别篇。", f"D 归 `03-kmain-cstart` 篇（{n48}）。")
-                        else:
-                            txt = SCOPE_TEXT.replace("某份 rerank 表。", f"某份 rerank 表（{n48}）。")
-                        (rt / SCOPE).write_text(txt, encoding="utf-8")
-                        _commit(rt, f"fix 48{tag48}-{n48}")
-                    elif nx["action"] == "plan":
-                        rr = en.plan(DOC, "scope", nx["cause"])
-                        out = _script(h, rt, en, rr["round_id"], "r1", rep48(rr["event"]["nonce"]),
-                                      f"s1248{tag48}-r{len(acts48)}")
-                        en.result(rr["round_id"], "r1", out, f"s1248{tag48}-r{len(acts48)}")
-                    else:
-                        break
-                c.ok(f"12.48{tag48} 同一 P3 反复被报（{'位置改了仍报' if touch48 else '提交不触及位置'}）"
-                     "→ 12 步内 stalled 且原因是 fix 空转"
-                     + ("（旧实现无限给 fix）" if not touch48 else
-                        "（旧实现多空转一轮才被未覆盖刹车拦下，文案还文不对题）"),
-                     bool(acts48) and acts48[-1] == "stalled" and fid48 in (nx.get("fix_stuck") or {}),
-                     f"{acts48} {nx.get('fix_stuck')}")
-            except Exception as exc:  # noqa: BLE001
-                c.ok(f"12.48{tag48} 回归块不应抛异常", False, repr(exc)[:300])
+
+        def _rep48(nonce, ps):
+            # 评审者报一条 P3，并对它所在的位置写 OPEN（提示现在要求写 OK，但引擎两种都要认）
+            return _report_text(nonce, [f"- {p} OK" if p != P48
+                                        else f"- {P48} OPEN — 依据: scope#ML-1" for p in ps], [p348])
 
         try:
-            # (c) 「OPEN ≥3 次」只数自上次结清以来的：RESOLVED 过、后来又重开的 finding 不继承旧账
             rt, h, en = _fresh()
             rr = en.plan(DOC, "scope", "首次")
             pos48 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
-            reopen48 = lambda nonce: [f"- {p} OK" if p != P48   # noqa: E731
-                                      else f"- {P48} OPEN — 依据: scope#ML-1" for p in pos48]
-            out = _script(h, rt, en, rr["round_id"], "r1",
-                          _report_text(rr["event"]["nonce"], reopen48(rr["event"]["nonce"]), [p348]),
-                          "s1248c1")
-            fid48c = en.result(rr["round_id"], "r1", out, "s1248c1")["findings"][0]["id"]
-            t48c = SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇。")
-            (rt / SCOPE).write_text(t48c, encoding="utf-8")
-            _commit(rt, "fix 48c")
-            rr = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
-            out = _script(h, rt, en, rr["round_id"], "r1",
-                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos48]
-                                       + [f'- {P48} RESOLVED — {fid48c} — "D 归 `03-kmain-cstart` 篇。"'
-                                          " — 依据: scope#ML-1"], []), "s1248c2")
-            res = en.result(rr["round_id"], "r1", out, "s1248c2")
-            c.ok("12.48c 前置：修复后 RESOLVED 被接受", not res["invalid_lines"], f"{res['invalid_lines']}")
-            en.gates(DOC, "scope")                    # 全覆盖、只差门与洁净轮：先过门
-            nx = en.next_action(DOC)
-            rr = en.plan(DOC, "scope", nx["cause"])   # 洁净轮还差一轮
-            out = _script(h, rt, en, rr["round_id"], "r1",
-                          _report_text(rr["event"]["nonce"], reopen48(rr["event"]["nonce"]), [p348]),
-                          "s1248c3")
-            en.result(rr["round_id"], "r1", out, "s1248c3")              # 评审者又报了同一个问题
-            (rt / SCOPE).write_text(t48c.replace("某份 rerank 表。", "某份 rerank 表（二）。"), encoding="utf-8")
-            _commit(rt, "fix 48c-2")
-            rr = en.plan(DOC, "scope", "重判")
-            out = _script(h, rt, en, rr["round_id"], "r1",
-                          _report_text(rr["event"]["nonce"], reopen48(rr["event"]["nonce"]), [p348]),
-                          "s1248c4")
-            en.result(rr["round_id"], "r1", out, "s1248c4")              # 历史上第 3 次、结清后第 2 次
-            st = en.verify(DOC, "scope")
-            nx = en.next_action(DOC)
-            c.ok("12.48c 结清后只重开 2 次不算空转：next 仍给 fix（不因历史上的第 3 次 OPEN 误停）",
-                 [f["id"] for f in st["open_p3"]] == [fid48c] and nx["action"] == "fix",
-                 f"open_p3={[f['id'] for f in st['open_p3']]} act={nx['action']} {nx.get('fix_stuck')}")
+            out = _script(h, rt, en, rr["round_id"], "r1", _rep48(rr["event"]["nonce"], pos48), "s1248b1")
+            fid48b = en.result(rr["round_id"], "r1", out, "s1248b1")["findings"][0]["id"]
+            acts48, n48 = [], 0
+            for _ in range(12):
+                nx = en.next_action(DOC)
+                acts48.append(nx["action"])
+                if nx["action"] in ("stalled", "author", "done"):
+                    break
+                if nx["action"] != "fix":
+                    c.ok("12.48b 不该出现别的动作", False,
+                         str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+                    break
+                n48 += 1
+                (rt / SCOPE).write_text(SCOPE_TEXT.replace("某份 rerank 表。", f"某份 rerank 表（{n48}）。"),
+                                        encoding="utf-8")     # 提交了，但没改到这个位置
+                _commit(rt, f"fix 48b-{n48}")
+            c.ok("12.48b 两次提交都没改到这条 P3 的位置 → stalled（旧实现无限给 fix）",
+                 bool(acts48) and acts48[-1] == "stalled" and fid48b in (nx.get("fix_stuck") or {}),
+                 f"{acts48} {nx.get('fix_stuck')}")
         except Exception as exc:  # noqa: BLE001
-            c.ok("12.48c 回归块不应抛异常", False, repr(exc)[:300])
+            c.ok("12.48b 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 同一条 P3 第二轮又被报、当轮再修 → 第二轮修完即收敛（作者 2026-12-04：连续两轮
+            #     仅 P3，第二轮修完就收敛）。旧实现把「P3 的位置写了 OPEN」当成未覆盖，修完还要
+            #     再开一轮补 OK；评审者换着位置报新 P3 时永不收敛（p3_stream 实验）。
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos48 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1", _rep48(rr["event"]["nonce"], pos48), "s1248d1")
+            fid48d = en.result(rr["round_id"], "r1", out, "s1248d1")["findings"][0]["id"]
+            texts48 = [SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
+                       SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇的 kmain 一节。")]
+            for i in (0, 1):
+                nx = en.next_action(DOC)
+                c.ok(f"12.48d 第 {i + 1} 轮之后 next 给 fix",
+                     nx["action"] == "fix" and nx.get("open") == [fid48d],
+                     str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+                (rt / SCOPE).write_text(texts48[i], encoding="utf-8")
+                _commit(rt, f"fix 48d-{i + 1}")
+                while en.next_action(DOC)["action"] == "gates":
+                    en.gates(DOC, "scope")
+                if i == 0:
+                    nx = en.next_action(DOC)
+                    rr = en.plan(DOC, "scope", nx["cause"])
+                    planned = list(rr["plan"]["prompts"]["r1"]["positions"])
+                    c.ok("12.48d 修完 P3 后不开补 OK 的窄轮；下一轮是洁净轮计数要的全量轮（旧实现是窄轮）",
+                         nx["action"] == "plan" and planned == pos48, f"act={nx['action']} planned={planned}")
+                    out = _script(h, rt, en, rr["round_id"], "r1", _rep48(rr["event"]["nonce"], pos48),
+                                  "s1248d2")
+                    res = en.result(rr["round_id"], "r1", out, "s1248d2")
+                    c.ok("12.48d 前置：第二轮评审者又报了同一条 P3", not res["void"]
+                         and [f["id"] for f in en.verify(DOC, "scope")["open_p3"]] == [fid48d],
+                         f"{res['void']} {res['invalid_lines']}")
+            c.ok("12.48d 第二轮修完 → 收敛（旧实现此时位置仍未覆盖）",
+                 en.verify(DOC, "scope")["converged"], str(en.verify(DOC, "scope")["uncovered"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.48d 回归块不应抛异常", False, repr(exc)[:300])
 
         # ---- 12.49 作者 defer 必须随提示交给提出者；defer 后「位置 OK + finding OPEN」能覆盖 ----
         try:
@@ -3166,6 +3154,46 @@ def main() -> int:
                  f"{errs52} {bad52}")
         except Exception as exc:  # noqa: BLE001
             c.ok("12.52 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.53 只有记录级 P3 的位置照常通过：P3-only 的 OPEN 与 OK 同义 ----
+        def _round53(sid, findings, lines_for):
+            """开一轮 scope：lines_for 指定的位置用给定行（None = 漏写），其余写 OK。"""
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            lines = [lines_for[p] if p in lines_for else f"- {p} OK"
+                     for p in ps if lines_for.get(p, "") is not None]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], lines, findings), sid)
+            return rt, h, en, en.result(rr["round_id"], "r1", out, sid)
+
+        P53 = "scope#排除范围"
+        p3_53 = [f"- [P3] {P53} — 去处没指名 — 补篇名 — 依据: scope#ML-1"]
+        try:
+            rt, h, en, res = _round53("s1253a", p3_53, {P53: f"- {P53} OPEN — 依据: scope#ML-1"})
+            st = en.verify(DOC, "scope")
+            c.ok("12.53a 只有 P3 的位置写了 OPEN → 算覆盖，该轮算全量（旧实现：未覆盖、非全量）",
+                 st["coverage"]["r1"][P53] and en._last_clean_round_full(DOC, "scope"),
+                 f"cov={st['coverage']['r1']} full={en._last_clean_round_full(DOC, 'scope')}")
+            rt, h, en, res = _round53("s1253b", [], {P53: f"- {P53} OPEN — 依据: scope#ML-1"})
+            c.ok("12.53b 空 OPEN（该位置一条 finding 都没有）仍不算覆盖",
+                 not en.verify(DOC, "scope")["coverage"]["r1"][P53])
+            rt, h, en, res = _round53(
+                "s1253c", [f"- [P1] {P53} — 边界错误 — 改 — 依据: scope#ML-1"],
+                {P53: f"- {P53} OPEN — 依据: scope#ML-1"})
+            c.ok("12.53c 阻断级 finding 的 OPEN 仍不算覆盖",
+                 not en.verify(DOC, "scope")["coverage"]["r1"][P53])
+            rt, h, en, res = _round53("s1253d", p3_53, {P53: None})
+            c.ok("12.53d 报了 P3 但漏写该位置的 verdict 行 → 算通过（评审者看过这一处，P3 是记录级）",
+                 en.verify(DOC, "scope")["coverage"]["r1"][P53], str(en.verify(DOC, "scope")["uncovered"]))
+            fid53 = res["findings"][0]["id"]
+            h.add_message("m1253", "reclassify 53", 10_000, False)
+            en.author("reclassify", "m1253", digest="reclassify 53", doc=DOC, finding_id=fid53, level="P1",
+                      reason="作者复核认为这是实质边界错误，升级为 P1")
+            c.ok("12.53e 作者把这条 P3 改级为 P1 后，它的 OPEN 不再算通过",
+                 not en.verify(DOC, "scope")["coverage"]["r1"][P53], str(en.verify(DOC, "scope")["uncovered"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.53 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

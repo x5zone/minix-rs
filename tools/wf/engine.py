@@ -846,8 +846,9 @@ class Engine:
             "也不构成「读不下去」。P2 与 P1 一样当轮修完（阻断级），优先级低于 P1。",
             "  P3 记录级：措辞、括注、指路、格式这类不改变事实正确性、也不构成「读不下去」的问题；"
             "当轮顺手修。P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
-            "- 位置覆盖只认 OK / RESOLVED。P0/P1/P2 都是阻断级、必须当轮修完；P3 是记录级。"
-            "发现 P2/P3 时照常写 [P2]/[P3] 并给位置；位置本身能不能通过，用 OK/OPEN 表达。",
+            "- P0/P1/P2 都是阻断级、必须当轮修完：有阻断级 finding 的位置，除写 finding 外，"
+            "还要对该位置写 OPEN。**P3 是记录级，位置照常给 OK**：发现 P3 照常写 [P3]，"
+            "但不要因为它把位置写成 OPEN——P3 不决定位置过不过，当轮顺手修掉即可。",
             "- 收敛要求连续两轮没有 P0/P1/P2，且最后一轮覆盖本单元的全部位置。每一轮都是在当前"
             "内容上重新判一遍：某位置确实无误就给 OK 并写依据；找出 P0/P1/P2 照常写 finding、"
             "对该位置存 OPEN——**不要因为「上一轮已经通过」而降级或略过**。"
@@ -1895,18 +1896,18 @@ class Engine:
                                        "或 ADJUDICATE——不要原样重复 fix"}
                     # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
                     # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
-            # 未清 P3 先修。P3 位置的 OPEN 让它「未覆盖」，旧顺序先命中「未覆盖 → 重判」，
-            # 而重判只会把同一个 P3 原样再报一遍（每轮都有新 finding 事件，空转闸也拦不住），
-            # fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
+            # 未清 P3 先修。排在「未覆盖 → 重判」之前：P3 的位置可能因为上游变化而 verdict 过期，
+            # 那时若先去重判，同一个 P3 只会被原样再报一遍（每轮都有新 finding 事件，空转闸
+            # 也拦不住），fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
             if state["open_p3"]:
                 stuck = self._fix_stuck(doc, key, state["open_p3"])
                 if stuck:
                     return {"doc": doc, "unit": key, "action": "stalled",
                             "fix_stuck": stuck, "round": last["round_id"],
-                            "why": "这些 P3 的修复已经空转（"
+                            "why": "这些 P3 没有被修（"
                                    + "；".join(f"{k}：{v}" for k, v in stuck.items())
-                                   + "）：P3 没有 decide、也不进争议，fix 是它唯一的出口，"
-                                   "修了仍被报就停下。人工看——改对位置，或 author resolve/ defer"}
+                                   + "）：未清 P3 必须当轮修掉，而 next 对它只会给 fix。"
+                                   "人工看——改对位置，或 author resolve/ defer"}
                 return {"doc": doc, "unit": key, "action": "fix",
                         "round": last["round_id"],
                         "open": [f["id"] for f in state["open_p3"]],
@@ -1948,42 +1949,32 @@ class Engine:
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
 
     UNCOVERED_STUCK = 3
-    FIX_STUCK = 3
+    FIX_STUCK = 2
 
     def _fix_stuck(self, doc: str, key: str, findings: list[dict]) -> dict[str, str]:
         """这些 P3 的 fix 是否已经空转：{finding id: 原因}，空表 = 没卡住。
 
-        P3 没有 decide、也不进争议（记录级），fix 是它唯一的出口；没有这两条，
-        「修 → 重判 → 仍报 → 再修」是稳定死循环（2026-12-04 模拟器 seed 36/37/64 实测）。
-        ① 自它最后一次 OPEN 的那一轮起，已有 ≥2 个触及本单元产物的提交，它却仍未处置——
-           修了两次都没改到这个位置（位置 blob 没变），再给 fix 只会重复。
-        ② 它自上次结清（RESOLVED / RETRACTED / 作者 resolve）以来已被 OPEN ≥FIX_STUCK 次
-           （按 dispatch 计）。只数结清之后的：结清过、后来又重开的 finding 不继承旧账。
-        阻断项不用这里：反复 OPEN 由 contested 交作者。
+        P3 没有 decide、也不进争议（记录级），`fix` 是 `next` 对它唯一会给的动作。判据一条：
+        自它最后一次 OPEN 的那一轮起，已有 ≥FIX_STUCK 个触及本单元产物的提交，它的位置却没变——
+        主对话在改别的东西，没管这条 P3。没有这条，`next` 会无限给 fix（2026-12-04 夹具 12.48b：
+        `['fix' × 12]`）。
+
+        不按「被 OPEN 了几次」判：P3 只有记录级，位置照常通过，纯 P3 的流程两轮洁净就收敛，
+        数 OPEN 次数在这里用不上；在别的阻断项还在修的流程里，它反而会为一个小问题把整个
+        单元停掉。阻断项不用这里：反复 OPEN 由 contested 交作者。
         """
         evs = self.events()
         unit = self.unit_for(doc, key)
         watch = [unit.path] + (["os"] if unit.kind == "design" else [])
         out: dict[str, str] = {}
         for f in findings:
-            closes = [e["seq"] for e in evs if e.get("finding_id") == f["id"]
-                      and (e["kind"] == "author-resolve"
-                           or (e["kind"] == "verdict"
-                               and e.get("verdict") in ("RESOLVED", "RETRACTED")))]
-            opens = [e for e in evs if e["kind"] == "verdict" and e.get("doc") == doc
-                     and e.get("finding_id") == f["id"] and e.get("verdict") == "OPEN"
-                     and e["seq"] > max(closes, default=0)]
-            n_open = len({e.get("dispatch") or e["seq"] for e in opens})
-            if n_open >= self.FIX_STUCK:
-                out[f["id"]] = f"自上次结清以来已被 OPEN {n_open} 次"
-                continue
             rid = self._last_open_round(doc, f["id"])
             rnd = next((e for e in evs if e["kind"] == "round"
                         and e.get("round_id") == rid), None)
             base = (rnd or {}).get("head") or ""
             n = len(gitio.commits_touching(watch, base, self.root)) if base else 0
-            if n >= 2:
-                out[f["id"]] = f"最后一次 OPEN 后已有 {n} 个修复提交仍未处置"
+            if n >= self.FIX_STUCK:
+                out[f["id"]] = f"最后一次 OPEN 后已有 {n} 个提交，都没有改到它的位置"
         return out
 
     def _uncovered_stuck(self, doc: str, key: str, state: dict) -> dict[str, int]:
@@ -1997,6 +1988,7 @@ class Engine:
         if not want:
             return {}
         evs = self.events()
+        p3o = self._p3_open_seq(evs, self._finding_levels(doc))
         rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
                   and e.get("unit") == key]
         streak = dict.fromkeys(want, 0)
@@ -2010,7 +2002,8 @@ class Engine:
             seen += 1
             good = {(e.get("role"), e.get("location")) for e in evs
                     if e["kind"] == "verdict" and e.get("round_id") == rid
-                    and not e.get("void") and e.get("verdict") in ("OK", "RESOLVED")}
+                    and not e.get("void")
+                    and (e.get("verdict") in ("OK", "RESOLVED") or e["seq"] in p3o)}
             for w in want:
                 streak[w] = 0 if w in good else streak[w] + 1
         return {f"{r}:{p}": n for (r, p), n in streak.items() if n >= self.UNCOVERED_STUCK}
@@ -3102,6 +3095,7 @@ class Engine:
         p3_fixed_last = {f["location"] for f in relevant if f["id"] in fixed_p3
                          and self._last_open_round(doc, f["id"]) == last_rid}
         fid_level = {f["id"]: f["level"] for f in all_findings_pre}
+        p3_open = self._p3_open_seq(evs, fid_level)
         coverage: dict[str, dict[str, bool]] = {}
         for role in unit.roles:
             cov: dict[str, bool] = {}
@@ -3119,7 +3113,8 @@ class Engine:
                              else None)
                     if not self._verdict_deps_current(doc, key, e.get("deps") or {}, bm, extra):
                         continue
-                    if e["verdict"] in ("OK", "RESOLVED"):
+                    if e["verdict"] in ("OK", "RESOLVED") or e["seq"] in p3_open:
+                        # 只挂着记录级 P3 的 OPEN 与 OK 同义：位置照常通过，P3 仍要当轮修掉
                         latest_ok = e
                         blocking_open = False
                     elif e["verdict"] == "OPEN":
@@ -3290,8 +3285,9 @@ class Engine:
         """最近一个洁净轮是不是全量轮（me-agent 2026-12-03 判决 F2）。
 
         全量 = 该轮每个本单元角色的 plan 位置覆盖全部必判位置，且该角色在该轮对全部必判
-        位置都有非 void 的 OK/RESOLVED。只补判两三个位置的轮也是洁净轮，但作者要的是收敛前
-        「再看一眼」全章——没有这一条，单元可以在最后一轮没人通读全章的情况下收敛。"""
+        位置都有非 void 的 OK/RESOLVED（只挂着 P3 的 OPEN 与 OK 同义，见 `_p3_open_seq`）。
+        只补判两三个位置的轮也是洁净轮，但作者要的是收敛前「再看一眼」全章——没有这一条，
+        单元可以在最后一轮没人通读全章的情况下收敛。"""
         r = self._last_clean_round(doc, key, levels)
         if r is None:
             return False
@@ -3306,6 +3302,7 @@ class Engine:
         if not required:
             return True
         evs = self.events()
+        p3o = self._p3_open_seq(evs, levels if levels is not None else self._finding_levels(doc))
         rid = r["round_id"]
         for role in self.unit_for(doc, key).roles:
             pr = (plan.get("prompts") or {}).get(role.name) or {}
@@ -3314,10 +3311,43 @@ class Engine:
             got = {e.get("location") for e in evs
                    if e["kind"] == "verdict" and e.get("round_id") == rid
                    and e.get("role") == role.name and not e.get("void")
-                   and e.get("verdict") in ("OK", "RESOLVED")}
+                   and (e.get("verdict") in ("OK", "RESOLVED") or e["seq"] in p3o)}
             if not required <= got:
                 return False
         return True
+
+    def _finding_levels(self, doc: str) -> dict[str, str]:
+        return {f["id"]: f["level"] for f in self._all_findings(doc, self.blobmap(doc))}
+
+    @staticmethod
+    def _p3_open_seq(evs: list[dict], levels: dict[str, str]) -> set[int]:
+        """只挂着记录级 P3 的 OPEN verdict 事件的 seq——覆盖与全量轮判定里它们与 OK 同义。
+
+        P3 是记录级：位置只有 P3 时照常通过，评审者写 OK 还是 OPEN 只是行文差别。
+        以前 OPEN 一律不算通过：评审者写了 OPEN，P3 当轮修掉（位置文本变了）之后，引擎为了
+        补一个 OK 再开一轮；这一轮是覆盖规则逼出来的，不在洁净轮计数之内，每轮再冒一条新 P3
+        就再逼一轮（2026-12-04 p3_stream 实验：换着位置报新 P3 → 死循环），与「P3 修完不需要
+        再开确认轮」（作者 2026-12-03 裁决）相悖。
+        写了 finding id 的看它的级别；没写的看同一份报告（同一 dispatch）在该位置报出的 finding
+        是否全是 P3。该位置一条 finding 都没有的「空 OPEN」仍然不算通过。
+        """
+        reported: dict[tuple, list[str]] = {}
+        for e in evs:
+            if e["kind"] == "finding":
+                reported.setdefault((e.get("dispatch"), e.get("location")), []).append(e["finding_id"])
+        out: set[int] = set()
+        for e in evs:
+            if e["kind"] != "verdict" or e.get("void") or e.get("verdict") != "OPEN":
+                continue
+            fid = e.get("finding_id")
+            if fid:
+                if levels.get(fid) == "P3":
+                    out.add(e["seq"])
+            else:
+                ids = reported.get((e.get("dispatch"), e.get("location"))) or []
+                if ids and all(levels.get(x) == "P3" for x in ids):
+                    out.add(e["seq"])
+        return out
 
     def _clean_rounds(self, doc: str, key: str, levels: dict[str, str] | None = None) -> int:
         """洁净轮计数器：从最后一轮往前数，连续「全角色有效、无阻断级 finding/OPEN」的轮数。
