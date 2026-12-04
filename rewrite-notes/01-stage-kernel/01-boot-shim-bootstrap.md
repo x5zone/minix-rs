@@ -1,4 +1,4 @@
-# 01 · 引导交接：三个接收对象、四条不变量与五条引导路径
+# 01 · 引导交接：三个接收对象、四条不变量与三条构造路径
 
 > **前置概念**：读者知道固件/引导器会把机器交给操作系统，知道 CPU 上电后先跑一段固件代码，也知道地址空间切换后“地址”不再等于“内容”。不需要预先了解 Minix3 源码。
 > **本篇范围**：从引导器交出控制权，到内核用 `kmain` 接收一份可验证的交接记录为止。链接布局、ELF 摆放、换栈进入高半的完整机制归 [02 篇](02-higher-half-kernel.md)；Rust 侧的设计理由归 Ch3，落地实现归 Ch4。
@@ -12,7 +12,7 @@
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核 `.unpaged_bss` 里整理出暂存副本；`kmain` 再把它复制到 `.usermapped` 最终全局。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和五条引导路径的共同收敛形状（§1.3）。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核 `.unpaged_bss` 里整理出暂存副本；`kmain` 再把它复制到 `.usermapped` 最终全局。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和三条构造路径的共同接收形状（§1.3）。
 
 范围边界要先说清。`cstart` 内部的 `prot_init`、`init_clock`、`env_get` 键展开、`kinfo`/`kuserinfo` 的逐项填充，属于 [03 篇](03-kmain-cstart.md) 的“交接后初始化”；链接布局、ELF 摆放、换栈进入高半属于 [02 篇](02-higher-half-kernel.md)。本篇只在 `kmain` 的接收段停住，把 `cstart` 当作下游边界，不展开其内部。
 
@@ -49,27 +49,37 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。后者是 03 篇的初始化、02 篇的进入高半、以及后续调度/IPC 篇的内容。
 
-### 1.3 三架构对照：三条生产链与两条辅助面
+### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状，但发送侧有三类引导面、三个 CPU 架构。这里的“引导面”按交接发生的位置分组：UEFI 固件、U-Boot、以及没有加载器的直核入口。把三条生产链、三类引导面、三个 CPU 架构分开数，才不会把“实现各异”误当成“语义不同”。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现，本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
-| 实例 | 角色 | CPU 架构 | 引导面 | C 侧接收形状 |
-|---|---|---|---|
-| x86_64 UEFI | 生产链 | x86_64 | UEFI | `kmain` 的 `kinfo_t` |
-| aarch64 UEFI | 生产链 | aarch64 | UEFI | `kmain` 的 `kinfo_t` |
-| riscv64 U-Boot shim | 生产链 | riscv64 | U-Boot | `kmain` 的 `kinfo_t` |
-| riscv64 `bootface` | 辅助面 | riscv64 | 直核 | `kmain` 的 `kinfo_t` |
-| aarch64 `bootface_a64` | 辅助面 | aarch64 | 直核 | `kmain` 的 `kinfo_t` |
+| 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
+|---|---|---|---|---|
+| x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | `arch/i386/pre_init.c:pre_init(u32_t magic, u32_t ebx)` → `get_parameters` 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
+| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，含 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `set_machine_id` 解析板名、`setup_mbi` 把 bootargs 整形为 multiboot 形状 | `kmain` 的 `kinfo_t` |
+| riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**主计数是三条生产链**（两条 UEFI 链、riscv64 U-Boot shim）；两条直核入口是**辅助面**，用于 QEMU `-kernel` 覆盖测试，不与生产链等量齐观。UEFI/U-Boot/直核是引导面分组，x86_64/aarch64/riscv64 是 CPU 架构，两者都不是生产链计数。这五个名字在本篇首次定义；接线状态与发送侧的完整说明归设计章（Ch3），这里不重复。这些是项目设计事实，不是 minix3 C source 的事实；C 侧只证明 `kmain` 的接收形状。表最后一列的 `kinfo_t` 含 `boot_procs`，其元素类型是 `boot_image`；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串 `board_name=…` 键值对，`set_machine_id` 先据它定板号，`setup_mbi` 再把 bootargs 整形成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
 
-三条生产链的差异在发送侧：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件；两条辅助面无加载器、由自举代码直接布置交接块；具体机制归 Ch3。
+**语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。riscv64 若按同一契约接一条 C 构造路径，它同样只需在跳转前把三份数据与参数准备成约定的形状——下面这段示意只说明契约的适用性，不代表 Minix3 有对应实现（**[示意：Minix3 C 侧无 riscv 代码]**），移植细节不属于本教程：
 
-三架构对照要说的只有一句：**实现各异、语义同一**。UEFI 的配置表、U-Boot 的设备树、直核的自举参数，形状和取法都不同；它们最终都必须满足 §1.2 的四条不变量，并把同一份 `kinfo_t`/`boot_image` 形状交给 `kmain`。把固件差异写成内核语义差异，是这一节最常见的越界。
+```c
+/* [示意：Minix3 C 侧无 riscv 实现] 仅说明契约如何适用，不是本仓库的代码 */
+kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
+{
+	static kinfo_t kinfo;
+	/* 与 i386/earm 相同的三步：抄引导参数、记账内存、写缺省 */
+	setup_mbi(&kinfo.mbi, rbi->bootargs);
+	get_parameters_riscv64(&kinfo, rbi);
+	return &kinfo;              /* kmain 原样接收，之后无需任何改动 */
+}
+```
+
+发送侧的路径分类与命名是 Rust 重写的设计，见 Ch3 §3.6，统一的取件抽象见 §3.5；本节只做 C 侧对照，不认领发送侧身份。
 
 ### 1.4 章末掌握物
 
-读到这里，应该能先自答下面这张自检表，再对照“答案要点”核对，不需要翻回前文。五条引导路径共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用。
+读到这里，应该能先自答下面这张自检表，再对照“答案要点”核对，不需要翻回前文。三条构造路径（x86-32、earm 两条真实 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用。
 
 | 组 | 项 | 自检问题 | 答案要点 |
 |---|---|---|---|
@@ -80,11 +90,9 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 | 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 |
 | 不变量 | I3 | 下游顺序的判据是什么？ | `cstart` 在复制之后、下游初始化之前 |
 | 不变量 | I4 | 缺省有来源的判据是什么？ | `board` 键由生产侧 `pre_init` 在交接前写入 |
-| 生产链 | x86_64 UEFI | CPU 架构、引导面、接收形状？ | x86_64 / UEFI / `kmain` 的 `kinfo_t` |
-| 生产链 | aarch64 UEFI | CPU 架构、引导面、接收形状？ | aarch64 / UEFI / `kmain` 的 `kinfo_t` |
-| 生产链 | riscv64 U-Boot shim | CPU 架构、引导面、接收形状？ | riscv64 / U-Boot / `kmain` 的 `kinfo_t` |
-| 辅助面 | riscv64 `bootface` | CPU 架构、引导面、接收形状？ | riscv64 / 直核 / `kmain` 的 `kinfo_t` |
-| 辅助面 | aarch64 `bootface_a64` | CPU 架构、引导面、接收形状？ | aarch64 / 直核 / `kmain` 的 `kinfo_t` |
+| 构造路径 | x86-32 | CPU 架构、引导器传入、接收形状？ | i386 / Multiboot / `kmain` 的 `kinfo_t` |
+| 构造路径 | earm | CPU 架构、引导器传入、接收形状？ | ARM 32 位 / bootargs / `kmain` 的 `kinfo_t` |
+| 构造路径（示意） | riscv64 | CPU 架构、引导器传入、接收形状？ | riscv64 / 引导器约定传入（示意）/ `kmain` 的 `kinfo_t` |
 | 缺项 | 汇总 | 缺哪一项时交接不成立？ | 任一不变量被破坏；最易写反的是 I4（缺省由 `pre_init` 写） |
 
 三问的回收点：§1.1 回收“带什么”，§1.2 的 I1 回收“何时带”、I2 回收“带成什么形状”。末行“缺项”是元信息，不回指小节。
@@ -93,7 +101,8 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 #### 小结
 
-接收对象有三个，四条不变量判断交接是否成立；发送侧是三条生产链加两条直核辅助面，辅助面不与生产链等量齐观。这三组结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+
 
 ## 2. C 源码分析
 
@@ -176,15 +185,15 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 构造侧与接收侧要并着看：`pre_init` 在 `.unpaged_bss` 暂存 `kinfo_t` 时写入的字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。
 
-这里的构造侧是 **minix3 i386 的 C 参考路径**（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)），不是三条生产链/两条辅助面的 Rust 发送侧（后者归本篇设计章）。它解析 multiboot（i386 参考路径的引导协议，提供内存图与模块表）参数与内存信息。
+这里的构造侧是 **minix3 i386 的 C 参考路径**（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)），不是 Rust 发送侧的路径分类（后者归本篇设计章 §3.6）。它解析 multiboot（i386 参考路径的引导协议，提供内存图与模块表）参数与内存信息。
 
 `add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（由 `_kern_unpaged_start` 到 `_kern_unpaged_end` 界定的内核未分页段在物理内存中的起始地址与长度），并由 `_kern_size`（链接器导出的内核镜像大小）与 `bootstrap_len` 计算 `kernel_allocated_bytes`。
 
 `param_buf` 由 `get_parameters` 经 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param) 写入键值串。这些字段中，`memmap`/`bootstrap_*`/`kernel_allocated_bytes` 是构造侧交给接收侧的内存记账；`param_buf` 是键值串，不属于内存记账。
 
-本节把 C 参考路径的写入方统一称「构造侧」；§1.2/§2.1 的「生产侧」与本节「构造侧」同指 `pre_init` 一侧；「发送侧」只指本篇设计章的三条生产链加两条辅助面。
+本节把 C 参考路径的写入方统一称「构造侧」；§1.2/§2.1 的「生产侧」与本节「构造侧」同指 `pre_init` 一侧；「发送侧」只指本篇设计章的 Rust 发送侧（分类与命名见 §3.6）。
 
-五条路径（三条生产链加两条直核辅助面，名字与分组见 §1.3）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）；表中的「构造/接收」列就是 §1.1 所说的生产者/消费者投影：
+各条构造/发送路径（C 侧对照见 §1.3，Rust 侧分类见设计章 §3.6）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）；表中的「构造/接收」列就是 §1.1 所说的生产者/消费者投影：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|

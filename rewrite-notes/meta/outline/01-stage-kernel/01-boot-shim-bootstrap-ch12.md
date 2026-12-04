@@ -2,7 +2,7 @@
 
 ## 本质 / 大纲原则
 
-引导器与内核之间传递的不是地址，而是**一组必须被复制成内核可消费形状的数据**。三架构的交接机制各异，但都必须回答同一问题：哪些数据要整理成暂存、什么时候复制成 `.usermapped` 最终副本才算“交接成立”。本篇主线：ML-1 三个接收对象（`pre_init` 的暂存 `kinfo_t`、`cbi->kmess` 指向的 `kmessages`、kernel `image[]`）、ML-2 四条接收侧不变量、ML-3 多条构造侧路径收敛到同一接收形状（身份/数量由 Ch3 锚定；本篇按 §1.3 展开为三条生产链 + 两条直核辅助面）。
+引导器与内核之间传递的不是地址，而是**一组必须被复制成内核可消费形状的数据**。三架构的交接机制各异，但都必须回答同一问题：哪些数据要整理成暂存、什么时候复制成 `.usermapped` 最终副本才算“交接成立”。本篇主线：ML-1 三个接收对象（`pre_init` 的暂存 `kinfo_t`、`cbi->kmess` 指向的 `kmessages`、kernel `image[]`）、ML-2 四条接收侧不变量、ML-3 多条构造侧路径收敛到同一接收形状（身份/数量由 Ch3 锚定；本篇按 §1.3 展开为三条构造路径——x86-32、earm 两条真实 + riscv64 一条示意）。
 
 编号契约：本篇 I1–I4 的编号与语义以 §1.2 为准；后续设计章沿用 I 编号必须同义；旧 ch34 的 I2=来源/I3=所有权/I4=校验不得带回。
 
@@ -39,18 +39,18 @@
 
 ### 1.3 三架构对照
 
-- 三架构: §1.3 x86_64/aarch64/riscv64（CPU）× UEFI/U-Boot/直核（引导面）——三条生产链 + 两条直核辅助面收敛到同一 `kinfo_t` 接收形状（实现各异、语义同一）。
-- 讲什么：按上行契约展开五条路径的分组与名字：三条生产链是 x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim；两条直核辅助面是 riscv64 `bootface`、aarch64 `bootface_a64`（QEMU `-kernel` 覆盖测试用，不与生产链等量齐观）。按引导面分组（UEFI 面含前两条，U-Boot 面含 shim，直核面含后两条），名字就地列出；设计章 §3 的接线状态表与发送侧（当前 §3.1.1/§3.6）是同路径的接线/发送侧出处，不重新定义。
-- 学会什么：能逐条说出三条生产链与两条辅助面的名字、CPU 架构、引导面与共同接收形状，并能说明“实现各异、语义同一”；不把引导面误当成 CPU 架构。
-- 代码锚点：C 接收锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）。命名出处（Ch3/设计侧，非 C fact）：`os/boot-shim/src/main.rs:main`（x86_64/aarch64 共用 UEFI shim 入口，命名出处）、`os/boot-shim/src/uboot_main.rs:uboot_main`（riscv64 U-Boot shim）、`os/kernel-image/src/bootface.rs:bootface`（riscv64 直核辅助面）、`os/kernel-image/src/bootface_a64.rs:bootface_a64`（aarch64 直核辅助面）；不改写 C fact。
-- 教学要点：一张五行表（三条生产链 + 两条辅助面 / CPU 架构 / 引导面 / C 侧接收形状（`kmain` 的 `kinfo_t`；`boot_procs` 元素类型为 `boot_image`））；三条是主计数、两条是辅助面，三面是引导面分组，CPU 架构另列，不把两个“三”混成一个计数。再用一句说清“实现各异”：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件，直核面无加载器、由自举代码直接布置交接块；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3；“语义同一”的落句是表第 4 列——三条生产链与两条辅助面共用同一接收形状。Rust 类型/字段标识符（`KernelInfo`/`BootReport`）归 Ch3，Ch1 不提前引入。（写作约束：本篇五个名字为教学命名，最终身份与数量以 Ch3 依据 fact/design 锚定；不是 minix3 C fact，C 侧只证明 `kmain` 的接收形状；构建目标归属只作证据边界。）
+- 三架构: §1.3 x86-32（Multiboot）/ earm（bootargs）两条真实构造路径与 riscv64 示意路径实现各异，接收侧语义同一（同一 `kinfo_t` 接收形状，I1–I4 同一适用）。
+- 讲什么：C 侧构造路径的对照，落在真实 C 源上：x86-32 走 Multiboot（引导器备好 `multiboot_info_t`，`pre_init(u32_t magic, u32_t ebx)` 经 `get_parameters` 整体抄入 `mbi`）；earm 走 bootargs（引导器传 `argv[1]`，`set_machine_id` 解析 `board_name=`，`setup_mbi` 把键值串整形成 multiboot 形状后进 `get_parameters`）。两条路径最终填出同一个 `kinfo_t`。riscv64 在 Minix3 C 源没有实现：按同一契约给一条**示意**路径（明确标注，只说明契约如何适用，不展开移植细节）。发送侧的路径分类与命名归 Ch3 §3.6，本节不认领。
+- 学会什么：能说出两条真实构造路径的取件差异（现成的 `multiboot_info_t` 结构 vs 需要整形的 `bootargs` 键值串与 `board_name=`）与同一接收形状；能指出 riscv64 在 C 侧没有实现、示意只说明契约适用；不把引导器传入方式误当成 CPU 架构。
+- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`（bootargs 入口）、`minix3/minix/kernel/main.c:kmain`（两条路径的共同接收点）。
+- 教学要点：对照的落点是接收形状同一（I1–I4 对每条路径同一适用），不是路径数量；riscv64 行必须带「示意」标注（Minix3 C 侧无实现），读者问到 riscv 细节按「示意、超出本书范围」回应；「实现各异、语义同一」是全书总纲，在 §1.3 定调；发送侧如何在 Rust 里统一（取件抽象）见 Ch3。
 
 ### 1.4 章末掌握物
 
-- 讲什么：一张三层分组、逐项一行的自检表：接收对象 3 行、不变量 4 行、生产/辅助路径 5 行，末行“缺项”汇总；表前给总纲“五条路径（三生产链 + 两辅助面）共用 §1.3 的同一接收形状，故 I1–I4 对每条路径同一适用”；五条路径已在 §1.3 定义，读者可在 Ch1 内独立完成。
+- 讲什么：一张三层分组、逐项一行的自检表：接收对象 3 行、不变量 4 行、构造路径 3 行（x86-32、earm 两条真实 + riscv64 一条示意），末行“缺项”汇总；表前给总纲“三条构造路径（两条真实 + 一条示意）共用 §1.3 的同一接收形状，故 I1–I4 对每条路径同一适用”。
 - 学会什么：能独立完成自检表，并指出缺哪一项时对应对象/不变量/路径收敛不成立。
 - 代码锚点：无（理论章总结）。
-- 教学要点：自检表在 Ch1 内闭合；Ch2 只兑现接收代码，不补定义；表的每一行必须能回指 §1.1–§1.3 的对应小节；末行写 `缺项：<缺失的对象/不变量/路径行名；无则写“无”>`（元信息，不回指小节）。三问的回收点：§1.1 回收“带什么”，§1.2 的 I1 回收“何时带”、I2 回收“带成什么形状”；I3 把“何时带”延伸到下游边界，I4 补齐“带什么/带成什么形状”的来源完整性（缺省从何而来）。三问只做开场，I1–I4 是完整判据。
+- 教学要点：自检表在 Ch1 内闭合；Ch2 只兑现接收代码，不补定义；表的每一行必须能回指 §1.1–§1.3 的对应小节；riscv64 行保留「示意」标注；末行写 `缺项：<缺失的对象/不变量/路径行名；无则写“无”>`（元信息，不回指小节）。三问的回收点：§1.1 回收“带什么”，§1.2 的 I1 回收“何时带”、I2 回收“带成什么形状”。
 
 ## Ch2 大纲（C 实现）
 
@@ -75,10 +75,10 @@
 
 - 讲什么：§2.0–§2.1 已给 I1/I2/I4 的代码落点，本节补齐“哪些 `kinfo_t` 字段承载这些判据/记账”的逐字段映射，供逐项核对。
   - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
-  - 接收侧（字段如何投影 I1/I2/I4）：五条路径（三条生产链 + 两条辅助面，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
-- 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并能把五条路径的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
+  - 接收侧（字段如何投影 I1/I2/I4）：三条构造路径（x86-32、earm 两条真实 + riscv64 示意，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
+- 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并把三条构造路径（x86-32、earm 真实 + riscv64 示意）的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（构造入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（multiboot 参数与 memmap/记账）、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`（追加区间）、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`（裁剪保留区）、`minix3/minix/kernel/main.c:kmain`（共同字段的接收点）、`minix3/minix/include/minix/param.h`（字段清单）。
-- 教学要点：本节只回答哪些字段承载 I1/I2/I4 及构造侧记账。本节将构造侧与接收侧并列，是为了让读者在同一张字段表里看到“写入暂存”到“I1 复制”的连续链路；盲重建时不得把构造侧拆成独立小节而丢失 I1 复制语境。一张“`kinfo_t` 字段/构造或接收/对应判据/缺项后果”表（不列路径构造细节）；每行必须回指 I1/I2/I4 中至少一条：`mbi`/`memmap`/`module_list` 回指 I1（构造后随 `kinfo` 整体复制），`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 回指构造侧记账与 I1 复制，`kmessages` 字段回指 I1、消息缓冲区回指 §2.0 的第二次 `memcpy`，`boot_procs` 回指 I2，`param_buf` 的搬运回指 I1、其中 `BOARDVARNAME` 子行只写“见 §2.1 的 I4 落点”；I3 不列表；五条路径的名字与分组只在 §1.3 出现，本节不重列表。表题注明“与 I1–I4 及本篇构造侧记账相关的字段，不是全集”；未列字段按 scope 排除范围分派（`kmain` 尾段 bootstrap 回收归 08、`image[]` 17 项/boot 循环 12 动作归 06、链接布局/ELF/高半归 02、`cstart` 内部与 env 键填充归 03）；`cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属 03 篇，I4 的 `BOARDVARNAME` 符号链不在本节重复。正文只写锚点、不出现 F 编号。失败形态粒度同 §2.0：`memmap`/记账字段未正确写入或裁剪时，错误字段仍会随暂存 `kinfo` 被 I1 整体复制，接收侧拿到结构完整但语义错误的内存视图；字段缺项后果与字段表“缺项后果”列一一对应。
+- 教学要点：本节只回答哪些字段承载 I1/I2/I4 及构造侧记账。本节将构造侧与接收侧并列，是为了让读者在同一张字段表里看到“写入暂存”到“I1 复制”的连续链路；盲重建时不得把构造侧拆成独立小节而丢失 I1 复制语境。一张“`kinfo_t` 字段/构造或接收/对应判据/缺项后果”表（不列路径构造细节）；每行必须回指 I1/I2/I4 中至少一条：`mbi`/`memmap`/`module_list` 回指 I1（构造后随 `kinfo` 整体复制），`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 回指构造侧记账与 I1 复制，`kmessages` 字段回指 I1、消息缓冲区回指 §2.0 的第二次 `memcpy`，`boot_procs` 回指 I2，`param_buf` 的搬运回指 I1、其中 `BOARDVARNAME` 子行只写“见 §2.1 的 I4 落点”；I3 不列表；三条构造路径的名字与分组只在 §1.3 出现，本节不重列表。表题注明“与 I1–I4 及本篇构造侧记账相关的字段，不是全集”；未列字段按 scope 排除范围分派（`kmain` 尾段 bootstrap 回收归 08、`image[]` 17 项/boot 循环 12 动作归 06、链接布局/ELF/高半归 02、`cstart` 内部与 env 键填充归 03）；`cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属 03 篇，I4 的 `BOARDVARNAME` 符号链不在本节重复。正文只写锚点、不出现 F 编号。失败形态粒度同 §2.0：`memmap`/记账字段未正确写入或裁剪时，错误字段仍会随暂存 `kinfo` 被 I1 整体复制，接收侧拿到结构完整但语义错误的内存视图；字段缺项后果与字段表“缺项后果”列一一对应。
 
 ### 2.3 章末掌握物
 
