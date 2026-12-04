@@ -72,7 +72,7 @@
   `kinfo_t.memmap`：`add_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`）追加区间，
   `cut_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`）裁掉保留区；同一函数用
   `_kern_unpaged_start`/`_kern_unpaged_end` 填 `bootstrap_start`/`bootstrap_len`，并按 rounddown 前的 `bootstrap_len`
-  从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，随后才将 `bootstrap_len` 向下页对齐。`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
+  从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，随后再将 `bootstrap_len` 向下页对齐。`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
   调用 `get_parameters`；这些字段是发送侧交给接收侧的内存记账。
 
 ## 非主线（不在本篇展开）
