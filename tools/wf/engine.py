@@ -3721,6 +3721,27 @@ def resolve_cites(cites: list[str], entries, unit_key: str,
     一个条目都提不出来时返回 None：依据集不能被散文架空。
     """
     out: set[str] = set()
+    # 可写的引用形态 → 规范 id。上游位置在 entries 里的键是 `<单元>:<位置 id>`，评审者按提示
+    # 写全键（`code:§Ch2. 四条不变量`），也常只写冒号后面的位置 id。
+    forms: dict[str, str] = {}
+    for k in entries:
+        forms.setdefault(k, k)
+        if ":" in k:
+            forms.setdefault(k.split(":", 1)[1], k)
+    for k in pos_blobs:
+        if ":" in k:
+            forms.setdefault(k.split(":", 1)[1], k.split(":", 1)[1])
+    # 带标题的位置 id 另按编号部分建索引（`code:§Ch4. 接缝声明` → `§Ch4`）。提示教评审者把
+    # 上游位置写成 `ik:§N.M`，评审者照写 `code:§Ch4`、或在标题后接说明（`code:§Ch3. 决策清单：
+    # P-3 …`）时，上面的精确/前缀规则都对不上：verdict 行作废，写在 finding 的依据里则整份
+    # 作废（2026-12-04 回放历史账本：44 份里 3 份）。编号后面必须紧跟非 id 字符，且同一编号
+    # 只认唯一命中——`§Ch2x` 不是 `§Ch2`，两个上游都有 `§Ch2` 时不猜。
+    by_num: dict[str, set[str]] = {}
+    for form, canon in forms.items():
+        num = _cite_numpart(form)
+        if num is None or num == form or re.match(r"[\w-]", form[len(num):]):
+            continue
+        by_num.setdefault(num.rsplit(":", 1)[-1], set()).add(canon)
     for c in cites:
         facts, scopes, secs = positions.normalize_citations(c)
         cand = facts | scopes | secs
@@ -3754,7 +3775,29 @@ def resolve_cites(cites: list[str], entries, unit_key: str,
                          and (len(x) == len(k) or x[len(k)] in "（(，,、;； ")), None)
             if hit2:
                 out.add(hit2)
+                continue
+            # 简写：引用只写了带标题位置 id 的编号部分，或编号后接说明。
+            if x not in forms:
+                num = _cite_numpart(x)
+                if num and re.match(r"[\w-]", x[len(num):]):
+                    num = None          # 引用里编号后面还接着 id 字符，不是这个编号
+                if num:
+                    unit_pre = num.rsplit(":", 1)[0] if ":" in num else ""
+                    same = [k for k in by_num.get(num.rsplit(":", 1)[-1], ())
+                            if not unit_pre or k.startswith(unit_pre + ":")]
+                    if len(same) == 1:
+                        out.add(same[0])
+                        continue
     return out or None
+
+
+_CITE_NUM = re.compile(r"^(?:[A-Za-z0-9_.-]+:)?(§(?:Ch)?\d+(?:\.\d+)*)")
+
+
+def _cite_numpart(s: str) -> str | None:
+    """带标题的位置 id 的编号部分：`code:§Ch4. 接缝声明` → `code:§Ch4`；`§5.1` → `§5.1`。"""
+    m = _CITE_NUM.match(s)
+    return m.group(0) if m else None
 
 
 # ---------------------------------------------------------------------------

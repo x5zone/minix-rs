@@ -3112,6 +3112,61 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.49 回归块不应抛异常", False, repr(exc)[:300])
 
+        # ---- 12.50 引用简写：提示教评审者把上游位置写成 `ik:§N.M`，解析器必须认 ----
+        ent50 = {"code:§01-design.v4 — 引导交接载荷（重写轴）": "b0", "code:§Ch2. 四条不变量": "b2",
+                 "code:§Ch3. 决策清单": "b3", "code:§Ch4. 接缝声明": "b4"}
+        pos50 = {"outline-ch5:§Ch5 大纲": "x", "outline-ch5:§5.1": "x1", "outline-ch5:§5.10 标题": "x10"}
+        r50 = lambda c, e=ent50, u="outline-ch5", pb=pos50: E.resolve_cites([c], e, u, pb)   # noqa: E731
+        c.ok("12.50 上游带标题条目的简写 code:§Ch4 → code:§Ch4. 接缝声明（旧实现 None）",
+             r50("code:§Ch4") == {"code:§Ch4. 接缝声明"}, str(r50("code:§Ch4")))
+        c.ok("12.50 编号后接说明（全角冒号）也解析得到",
+             r50("code:§Ch3. 决策清单：P-3 的双表一次提交落点") == {"code:§Ch3. 决策清单"}
+             and r50("code:§Ch2（`audit_source_coverage_for` 的说明）") == {"code:§Ch2. 四条不变量"},
+             f"{r50('code:§Ch3. 决策清单：P-3 的双表一次提交落点')} {r50('code:§Ch2（说明）')}")
+        c.ok("12.50 本单元的带标题位置同样认简写 §Ch5 → §Ch5 大纲",
+             r50("§Ch5") == {"§Ch5 大纲"} and r50("§Ch5（大纲）") == {"§Ch5 大纲"}, str(r50("§Ch5")))
+        amb50 = {"a:§Ch2. 甲": "1", "b:§Ch2. 乙": "2"}
+        c.ok("12.50 同一编号有两个上游条目时不猜；带单元前缀才认",
+             E.resolve_cites(["§Ch2"], amb50, "u", {}) is None
+             and E.resolve_cites(["b:§Ch2"], amb50, "u", {}) == {"b:§Ch2. 乙"},
+             f"{E.resolve_cites(['§Ch2'], amb50, 'u', {})} {E.resolve_cites(['b:§Ch2'], amb50, 'u', {})}")
+        c.ok("12.50 编号后还接着 id 字符的不算简写：§Ch2x 不是 §Ch2",
+             E.resolve_cites(["c:§Ch2"], {"c:§Ch2x 标题": "1"}, "u", {}) is None
+             and E.resolve_cites(["§5.1"], {}, "outline-ch5", pos50) == {"§5.1"},
+             str(E.resolve_cites(["c:§Ch2"], {"c:§Ch2x 标题": "1"}, "u", {})))
+        c.ok("12.50 finding id 不是可引用的上游条目", r50("F-8af3504785f8") is None, str(r50("F-8af3504785f8")))
+
+        # ---- 12.51 「OPEN — 依据: F-xxxx」：finding id 归 finding_id，不进依据 ----
+        v51 = report._parse_verdict("- §5.1 OPEN — 依据: F-8af3504785f8")
+        c.ok("12.51 OPEN 行依据段里的 finding id 归 finding_id（旧实现进 cites → 引用无法解析）",
+             v51.finding_id == "F-8af3504785f8" and v51.cites == [], f"{v51.finding_id!r} {v51.cites}")
+        v51 = report._parse_verdict("- §5.1 OPEN — F-8af3504785f8 — 依据: F-8af3504785f8, scope#ML-1")
+        c.ok("12.51 依据段里 finding id 与真实条目并存时只留条目",
+             v51.finding_id == "F-8af3504785f8" and v51.cites == ["scope#ML-1"], f"{v51.finding_id!r} {v51.cites}")
+        v51 = report._parse_verdict("- §5.1 OK — 依据: F-8af3504785f8, scope#ML-1")
+        c.ok("12.51 OK 行依据里的 finding id 被去掉", v51.cites == ["scope#ML-1"], str(v51.cites))
+
+        # ---- 12.52 整份流程：finding 的依据写成上游条目简写，不再整份作废 ----
+        try:
+            rt, h, en = _fresh()
+            plan52 = {"positions": [{"id": "fact#F1", "label": "F1", "start": 1, "end": 2, "blob": "b1",
+                                     "has_content": True},
+                                    {"id": "fact#F2", "label": "F2", "start": 3, "end": 4, "blob": "b2",
+                                     "has_content": True}],
+                      "entries": dict(ent50), "unit_blob": "", "code_set": {}}
+            ev52 = {"doc": DOC, "unit": "fact", "round_id": "r01-0000test"}
+            rep52, errs52 = report.parse_partial(
+                _report_text("0123456789abcdef", ["- fact#F2 OK — code:§Ch4"],
+                             ["- [P2] fact#F1 — 设计的接缝声明与实现不符 — 补声明 — 依据: code:§Ch4, code:§Ch2"]),
+                "0123456789abcdef")
+            p52 = en._prepare_report(ev52, plan52, "r1", rep52)
+            bad52 = [x for x in p52["invalid"] + p52["line_invalid"] if "引用无法解析" in x]
+            c.ok("12.52 finding 依据写上游简写不再整份作废，OK 行同理（2026-12-04 回放：body-ch5/g18 r06 整份作废）",
+                 not errs52 and not bad52 and len(p52["findings"]) == 1 and len(p52["verdicts"]) == 1,
+                 f"{errs52} {bad52}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.52 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

@@ -511,6 +511,14 @@ def _parse_verdict(raw: str) -> VerdictLine:
             if c not in seen:
                 seen.add(c); deduped.append(c)
         line.cites = deduped
+        # 「依据: F-xxxx」：评审者把造成 OPEN 的 finding 写进了依据段（提示允许写依据或 finding
+        # id，两个都写很自然）。finding id 不是可引用的上游条目，当作 finding_id，不进 cites
+        # （2026-12-04 回放历史报告：`§5.1 OPEN — 依据: F-8af3504785f8` 被判「引用无法解析」）。
+        fids = [c for c in line.cites if _FID_RE.match(c)]
+        if fids:
+            line.cites = [c for c in line.cites if not _FID_RE.match(c)]
+            if not line.finding_id:
+                line.finding_id = fids[0]
         return line
 
     # OK：rejoin all rest to handle cite ids containing ' — '
@@ -523,6 +531,8 @@ def _parse_verdict(raw: str) -> VerdictLine:
     for c in cites:
         if c not in seen:
             seen.add(c); deduped.append(c)
+    # finding id 不是 OK 行的依据：去掉；去掉后没有依据的 OK 行由引擎按「没写对照条目」处理
+    deduped = [c for c in deduped if not _FID_RE.match(c)]
     return VerdictLine(location=location, verdict=verdict, cites=deduped)
 
 
