@@ -1197,7 +1197,15 @@ class Engine:
                                r"wf/ledger(?!\.py)[-\w]*(?:/|$|[\s'\";&)])")
                    for m in re.finditer(pat, blob)):
                 # `tools/wf/ledger.py` 是工具源码，不是账本数据；账本目录是 `wf/ledger-…/`
-                hits.append("访问账本路径：" + blob[:80])
+                # preflight/dispatch-check 等只读 wf 子命令会带 --ledger；它们是 README
+                # 要求的自检路径，不算“读禁读集”。真正读账本文件的行为由上面的 realpath
+                # 检查与“输出里出现了账本事件行”兜住。
+                cmd = c.command or ""
+                wf_ro = bool(re.search(
+                    r"\btools\.wf\b.*\b(preflight|dispatch-check|verify|progress|handover|audit|next|gates|recover|result|plan|decide|author)\b",
+                    cmd))
+                if not wf_ro:
+                    hits.append("访问账本路径：" + blob[:80])
             if self._output_is_ledger(c.output):
                 hits.append("工具输出里出现了账本事件行")
         return hits
