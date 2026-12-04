@@ -3769,6 +3769,176 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.58(e-对照) 回归块不应抛异常", False, repr(exc)[:300])
 
+        # ---- 12.59 第五辑自查：在 D01 r26/r27 的事故现场回放 Batch K 之后剩下的口子 ----
+        # 评审者照事实行补了 RESOLVED 行，位置 OK 行还留着：OK 被拒，拒收语却仍是
+        # 「修好了就写 RESOLVED」——它已经写了。模板也把这个位置列成 <OK|OPEN>，等于请它写一行注定不作数的 OK。
+        def _outline59(h, rt, en, levels):
+            """scope、fact 收敛后，在大纲 §1.1 提 finding；主对话登记 FIX、补一句并提交。"""
+            _converge(rt, h, en, "scope", "r1", "s1259s")
+            _converge(rt, h, en, "fact", "r2", "s1259f")
+            rr, res, ps = _ok_round(rt, h, en, "outline-ch12", "r3", "首次", "s1259o",
+                                    findings=[f"- [{lv}] §1.1 — 小节少一句（{i}）— 补一句 — 依据: fact#F1"
+                                              for i, lv in enumerate(levels)],
+                                    verdicts=["- §1.1 OK — fact#F1, scope#ML-1" if all(
+                                        lv == "P3" for lv in levels) else "- §1.1 OPEN — 依据: fact#F1"])
+            fids = [f["id"] for f in res["findings"]]
+            if any(lv != "P3" for lv in levels):      # P3 不需要修复去向，当轮修掉即可
+                en.decide(rr["round_id"], [{"finding_id": f, "disposition": "FIX", "detail": "补一句"}
+                                           for f in fids])
+            p = rt / OUTLINE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- 代码锚点：`minix3/x.c:f`", "- 代码锚点：`minix3/x.c:f`\n- 教学要点：fixture 补上的一句。"),
+                encoding="utf-8")
+            _commit(rt, "outline fix")
+            return fids
+
+        Q59 = "fixture 补上的一句。"
+        try:
+            # (a) 位置挂着未决的阻断级 finding：模板不列 <OK|OPEN>；OK + RESOLVED 同报告时拒收语只叫它删掉 OK 行
+            rt, h, en = _fresh()
+            fids = _outline59(h, rt, en, ("P2",))
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "outline-ch12", nx["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r3"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.59a 挂着未决阻断 finding 的位置：模板不再列 <OK|OPEN> 行，改为一行说明",
+                 "- §1.1 <OK|OPEN>" not in ptxt and "不要单独给位置写 OK" in ptxt
+                 and f"- §1.1 RESOLVED — {fids[0]}" in ptxt, ptxt[ptxt.find("## Verdicts"):][:300])
+            out = _script(h, rt, en, rr["round_id"], "r3",
+                          _report_text(rr["event"]["nonce"],
+                                       ["- §1.1 OK — fact#F1, scope#ML-1",
+                                        f'- §1.1 RESOLVED — {fids[0]} — "{Q59}" — 依据: fact#F1'], []),
+                          "s1259a")
+            res = en.result(rr["round_id"], "r3", out, "s1259a")
+            bad = [x for x in res["invalid_lines"] if "§1.1 的 OK" in x]
+            c.ok("12.59a 同一份报告里位置 OK + RESOLVED：RESOLVED 照常登记，finding 结清",
+                 any(v["verdict"] == "RESOLVED" and v["finding_id"] == fids[0] for v in res["verdicts"])
+                 and fids[0] not in {f["id"] for f in en.verify(DOC, "outline-ch12")["open_blocking"]},
+                 f"{res['verdicts']}")
+            c.ok("12.59a 那行 OK 的拒收语只叫它删掉 OK 行，不再劝「修好了就写 RESOLVED」（旧文案自相矛盾）",
+                 len(bad) == 1 and "删掉这一行 OK" in bad[0] and fids[0] in bad[0]
+                 and "修好了就写 RESOLVED" not in bad[0], str(res["invalid_lines"])[:400])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (b) 位置只挂着 P3：OK 照常作数，模板保留 <OK|OPEN> 行
+            rt, h, en = _fresh()
+            fids = _outline59(h, rt, en, ("P3",))
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "outline-ch12", nx["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r3"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.59b 位置只挂着 P3：模板保留 <OK|OPEN> 行，没有那句说明",
+                 "- §1.1 <OK|OPEN>" in ptxt and "不要单独给位置写 OK" not in ptxt,
+                 ptxt[ptxt.find("## Verdicts"):][:300])
+            out = _script(h, rt, en, rr["round_id"], "r3",
+                          _report_text(rr["event"]["nonce"],
+                                       ["- §1.1 OK — fact#F1, scope#ML-1",
+                                        f'- §1.1 RESOLVED — {fids[0]} — "{Q59}" — 依据: fact#F1'], []),
+                          "s1259b")
+            res = en.result(rr["round_id"], "r3", out, "s1259b")
+            c.ok("12.59b 位置 OK 与 P3 的 RESOLVED 行同时有效",
+                 not res["invalid_lines"] and {v["verdict"] for v in res["verdicts"]} == {"OK", "RESOLVED"},
+                 f"{res['invalid_lines']} {res['verdicts']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (c) 同一位置两条未决阻断 finding，报告只结了其中一条：没结的那条给去向，结了的那条只叫删 OK 行
+            rt, h, en = _fresh()
+            fids = _outline59(h, rt, en, ("P2", "P2"))
+            c.ok("12.59c 前置：同一位置两条未决阻断 finding", len(fids) == 2, str(fids))
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "outline-ch12", nx["cause"])
+            out = _script(h, rt, en, rr["round_id"], "r3",
+                          _report_text(rr["event"]["nonce"],
+                                       ["- §1.1 OK — fact#F1, scope#ML-1",
+                                        f'- §1.1 RESOLVED — {fids[0]} — "{Q59}" — 依据: fact#F1'], []),
+                          "s1259c")
+            res = en.result(rr["round_id"], "r3", out, "s1259c")
+            bad = [x for x in res["invalid_lines"] if "§1.1 的 OK" in x]
+            c.ok("12.59c 一条已结、一条未结：拒收语对未结的那条给去向，对已结的那条叫它删 OK 行",
+                 len(bad) == 1 and f"{fids[1]}：位置自你上次判 OPEN" in bad[0]
+                 and "修好了就写 RESOLVED" in bad[0]
+                 and f"{fids[0]} 你在本报告里已经写了" in bad[0] and "删掉这一行 OK" in bad[0]
+                 and f"{fids[1]} 你在本报告里" not in bad[0], str(res["invalid_lines"])[:500])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 争议交作者的动作里带上轮次号和待处置清单：提示叫主对话「先 decide ADJUDICATE」，得能直接照做
+            rt, h, en = _fresh()
+            rid, fid59, pos59 = _raise56(en, h, rt, "s1259d")
+            for i, (bad, good) in enumerate((("D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
+                                             ("D 归 `03-kmain-cstart` 篇。", "D 归 `03-kmain-cstart` 篇的 kmain 一节。")), 1):
+                en.decide(rid, [{"finding_id": fid59, "disposition": "FIX", "detail": f"第 {i} 次修"}])
+                (rt / SCOPE).write_text(SCOPE_TEXT.replace(bad, good), encoding="utf-8")
+                _commit(rt, f"fix {i}")
+                rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"],
+                                           [f"- scope#排除范围 OPEN — {fid59} — 仍没修好 — 依据: scope#ML-1"]
+                                           + [f"- {p} OK" for p in pos59 if p != "scope#排除范围"], []),
+                              f"s1259r{i}")
+                en.result(rr["round_id"], "r1", out, f"s1259r{i}")
+                rid = rr["round_id"]
+            nx = en.next_action(DOC)
+            c.ok("12.59d 争议的 author 动作带 round 与 open（与 decide 动作同一组字段；旧实现只有一句提示）",
+                 nx["action"] == "author" and nx.get("round") == rid and nx.get("open") == [fid59],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (e) 写路径子命令后面紧挨 shell 符号（命令替换 / 反引号）：同样算违规（旧实现按空白切词，漏报）
+            for i, bad_cmd in enumerate(("v=$(python3 -m tools.wf decide)", "echo `python3 -m tools.wf gates`",
+                                         "python3 -m tools.wf recover;")):
+                rt, h, en = _fresh()
+                rr = en.plan(DOC, "scope", "首次")
+                pos59 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos59], []),
+                              f"s1259e{i}",
+                              extra_calls=[H.ToolCall(tool="bash", at_ms=0, command=bad_cmd, output="")])
+                res = en.result(rr["round_id"], "r1", out, f"s1259e{i}")
+                c.ok(f"12.59e 子命令后紧挨 shell 符号（{bad_cmd}）：报告作废",
+                     res["void"] and any("会写账本的 wf 子命令" in x for x in res["reasons"]),
+                     f"void={res['void']} {res['reasons']}")
+            c.ok("12.59e 对照：只读子命令同样写法（命令替换）不误伤",
+                 E._wf_subcommands("n=$(python3 -m tools.wf next --doc D)") == ["next"]
+                 and E._wf_subcommands("python3 -m tools.wf --ledger x --runs y preflight --round r01") == ["preflight"],
+                 str(E._wf_subcommands("n=$(python3 -m tools.wf next --doc D)")))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(e) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (f) 旧账本里作者 finding 上的 ADJUDICATE：不算「反驳已交给提出者」——主对话不理 next、
+            #     直接开了一轮、评审者再 OPEN 之后，next 仍是 decide（旧实现当成争议交作者）
+            rt, h, en = _fresh()
+            fid58 = _author_veto58(rt, h, en, "e")
+            rid = en._last_round(DOC, "scope")["round_id"]
+            ledger.append(en.ledger_dir, "decide", round_id=rid, doc=DOC, unit="scope",
+                          decisions=[{"finding_id": fid58, "disposition": "ADJUDICATE",
+                                      "points": [{"kind": "cmd", "value": "true", "rc": 0}]}],
+                          head="0" * 40, at_ms=1)
+            c.ok("12.59f 前置：next 给 decide", en.next_action(DOC)["action"] == "decide")
+            rr = en.plan(DOC, "scope", "重判")          # 主对话不看 next、直接开轮（闸不拦作者的 finding）
+            pos59 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.59f 这一轮的提示里没有那条旧反驳，也没有撤回骨架",
+                 "cmd: true" not in ptxt and f"{P58} RETRACTED" not in ptxt, ptxt[ptxt.find(fid58):][:300])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {P58} OPEN — {fid58} — 仍成立 — 依据: scope#ML-1"]
+                                       + [f"- {p} OK — 依据: scope#ML-1" for p in pos59 if p != P58], []),
+                          "s1259f")
+            en.result(rr["round_id"], "r1", out, "s1259f")
+            nx = en.next_action(DOC)
+            c.ok("12.59f 评审者再 OPEN 之后 next 仍是 decide，不是「反驳已交给提出者」的争议（旧实现给 author）",
+                 nx["action"] == "decide" and fid58 in nx.get("open", []),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.59(f) 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

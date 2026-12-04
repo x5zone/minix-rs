@@ -137,12 +137,15 @@ def has_end_marker(text: str) -> bool:
 def template(nonce: str, positions: list[str], cite_examples: list[str],
              finding_example_location: str,
              findings: list[tuple[str, str]] | None = None,
-             retract: list[tuple[str, str]] | None = None) -> str:
+             retract: list[tuple[str, str]] | None = None,
+             no_ok: list[str] | None = None) -> str:
     """生成报告模板。`positions` 是本角色这一轮必须逐条给 verdict 的位置 id；
     `findings` 是 (finding id, 位置) 的未决项，模板为每条给出 RESOLVED 的**逐字段骨架**，
     避免评审者自己发明字段顺序（r04 的 14 条处置就是因此被解析器拒收）。
     `retract` 是主对话已登记反驳的未决项：给 RETRACTED 的骨架——这类 finding 的位置多半没变，
-    写 RESOLVED 会被判无效，而评审者自己发明的 RETRACTED 写法（依据里只有说明文字）也过不了。"""
+    写 RESOLVED 会被判无效，而评审者自己发明的 RETRACTED 写法（依据里只有说明文字）也过不了。
+    `no_ok` 是挂着本角色未决阻断级 finding 的位置：那里不给 `<OK|OPEN>` 行——位置 OK 与
+    finding 的处置行写在同一份报告里不作数，列出来等于请评审者写一行注定被拒的 OK。"""
     ex_cite = ", ".join(cite_examples[:2]) or "<上游条目>"
     lines = [
         f"DISPATCH-ID: {nonce}",
@@ -152,7 +155,13 @@ def template(nonce: str, positions: list[str], cite_examples: list[str],
         "",
         "## Verdicts",
     ]
-    lines += [f"- {p} <OK|OPEN> — <{ex_cite}>" for p in positions]
+    skip = set(no_ok or ())
+    for p in positions:
+        if p in skip:
+            lines.append(f"- {p}（你在这个位置有未决的阻断级 finding：本报告写它们的 RESOLVED / "
+                         "RETRACTED / OPEN 行，不要单独给位置写 OK——与这些行写在同一份报告里不作数）")
+        else:
+            lines.append(f"- {p} <OK|OPEN> — <{ex_cite}>")
     for fid, loc in (findings or []):
         lines.append(f'- {loc} RESOLVED — {fid} — "<修复后原文片段>" — 依据: <{ex_cite}>')
     for fid, loc in (retract or []):

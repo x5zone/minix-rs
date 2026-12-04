@@ -163,6 +163,8 @@ python3 -m tools.wf --self-test
      注意 `verify --brief` 在单元未收敛时本来就返回 1，别拿它当反驳命令；
      已经判了争议（同一 finding 3 次 OPEN）之后才登记的 ADJUDICATE 同样放行一轮；
      评审者回应仍是 OPEN 就回到 `author`，再登记一次也不放行（`author` 的文案里有这句提示）；
+     这个 `author` 动作带 `round` 和 `open`（轮次号与待处置清单），照着登记即可——
+     `decide` 要求一次覆盖全部未决阻断项，漏了会报出漏的是哪几条；
    - **ESCALATE** → `author`。
    关键：**位置自最后一次 OPEN 后没变过、又还没给去向的阻断 finding，`next` 一律先给 `decide`，
    不再给 `plan 重判`**。评审者写 OPEN 本身就让位置未覆盖；旧顺序「未覆盖 → 重判」遇到
@@ -362,13 +364,22 @@ DISPATCH-ID: <nonce>
   作者 defer，并对它写一行 OPEN 即可。这一行 OPEN **不影响洁净计数、也不计争议**（2026-12-04 修：
   此前每轮都被它判脏，`next` 无限要求再判一轮，而且没有任何刹车触发）。
 - **评审者会话里不得运行会写账本的 wf 子命令**（`plan` / `result` / `decide` / `gates` / `author` /
-  `recover`）：报告整份作废。评审者自己 `decide` 给自己的 finding 登记反驳、下一轮再撤回，
+  `recover` / `draft-init`）：报告整份作废。评审者自己 `decide` 给自己的 finding 登记反驳、下一轮再撤回，
   就绕过了「阻断级 finding 不能单方面撤回」。只读子命令（`preflight` / `verify` / `next` …）带
-  `--ledger` 的自检照旧放行；整条 shell 命令都扫，用 `&&` 串起来也一样。
+  `--ledger` 的自检照旧放行；整条 shell 命令都扫，用 `&&` 串起来、放进 `$(…)` 或反引号也一样。
+  **看不到的**：在 python 代码里直接 import 引擎（`python3 -c`、脚本、heredoc）。这是对评审者的
+  要求，不是机械保证；账本里的 `decide` 事件没有会话归属，主对话应当核对自己登记过哪些。
+- **位置的 OK 行不能与该位置上 finding 的处置行写在同一份报告里**：提出者对挂着未决阻断级
+  finding 的位置写 OK，这一行不作数（finding 的 RESOLVED / RETRACTED 行各自照常登记：RESOLVED 行
+  通过后位置即已覆盖，RETRACTED 的位置下一轮再给 OK）。所以提示模板对这种位置不列 `<OK|OPEN>` 行，
+  只列 finding 的处置骨架；评审者照事实行补了 RESOLVED 行却还留着 OK 行时，拒收语只叫它删掉那一行
+  （D01 草稿 r26/r27 回放：旧文案对已经写了 RESOLVED 的报告仍说「修好了就写 RESOLVED」）。
+  位置只挂着 P3 时不受影响，OK 照常作数。
 - **作者的 finding 只有两条去向**：FIX（修掉并提交，由本单元角色 RESOLVED 确认）或 ESCALATE
   （首见即可，交回作者）。`decide` 拒绝对它登记 ADJUDICATE——评审者无权替作者撤回，
   反驳没有对象；旧版本允许登记，随后 `next` 叫开轮、评审者照模板写的 RETRACTED 又被拒、
-  `plan` 再被空转闸拒绝，两边永久打架。旧账本里若已有这种 ADJUDICATE，`next` 按「没给去向」重新 `decide`。
+  `plan` 再被空转闸拒绝，两边永久打架。旧账本里若已有这种 ADJUDICATE，`next` 按「没给去向」重新 `decide`
+  （评审者在那之后仍判 OPEN 也一样，不会被当成「反驳已交给提出者」的争议——那条反驳从没进过它的提示）。
 - `seam` 单元的必读集是整篇切片，不再把各章切片重复列一遍（同一份文字不读两次）。
 - P2/P3 工作清单见 `prompt/TODO-workflow-glm5.4-20261130.md` §16、§23；P2-16（模板往返测试）、
   P2-17（外部门坏样本全跑）仍是待办。
