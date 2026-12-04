@@ -42,21 +42,23 @@
   （`minix3/minix/kernel/main.c:get_value` 末尾 `return(NULL)`）；`kmain` 不做 NULL
   检查，直接把返回值交给 `get_board_id_by_name`
   （`minix3/minix/include/minix/board.h:get_board_id_by_name` 的 `strncmp` 无 NULL 守卫）。
-  `board` 键由生产侧 `pre_init` 在交接前写入：`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`
+  正常路径上 `board` 键由生产侧 `pre_init` 在交接前写入：`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`
   调 `mb_set_param` 时把 `BOARDVARNAME` 的实参固定为 `get_board_name(BOARD_ID_INTEL)`；
   `minix3/minix/kernel/arch/earm/pre_init.c:get_parameters` 调 `mb_set_param` 时用
-  `machine.board_id` 查表；
+  `machine.board_id` 查表。
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
-  但函数返回后 `pre_init` 仍继续 `bsp_ser_init()` 与 `get_parameters`，
-  因此该通知不能等同为已阻止进入交接。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
+  但函数返回后 `pre_init` 仍继续 `bsp_ser_init()` 与 `get_parameters`；
+  若 `machine.board_id` 仍为 0，`get_board_name` 返回 NULL，
+  `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 无 NULL 守卫直接 `strlen(value)`，
+  因此该故障路径上键写入与交接均未完成，不能写成“已写入但未阻止进入交接”。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
   I4 不是“接收侧处理 NULL/缺省”。
 
 覆盖: ML-2
 
 ## F3 三条生产链与两条直核辅助面的收敛点
 
-- 各启动链（含 scope#ML-3 所列生产链与直核辅助面 `bootface`/`bootface_a64`）在项目侧如何到达接收形状属设计/正文（见 `fact#F4`）；本篇 C fact 只认领 `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状（含 `kinfo.boot_procs` 载荷字段）为收敛点，不是 `cstart` 的 `env_get` 键处理。（F-2fe16f160142）
+- 各启动链（含 scope#ML-3 所指生产链与直核辅助面，具体命名见 Ch3 设计/正文）在项目侧如何到达接收形状属设计/正文（见 `fact#F4`）；本篇 C fact 只认领 `minix3/minix/kernel/main.c:kmain` 的 `kinfo_t *local_cbi` 接收形状（含 `kinfo.boot_procs` 载荷字段）为收敛点，不是 `cstart` 的 `env_get` 键处理。
 - `cstart` 的 `env_get` 键（`VERBOSEBOOTVARNAME`/`ac_layout`/`no_apic`/
   `apic_timer_x`/`watchdog`/`no_smp`）处理与 `kinfo`/`kuserinfo` 填充属于
   `03-kmain-cstart`；本篇只记边界（`minix3/minix/kernel/main.c:cstart` 仅作边界锚点）。
@@ -68,17 +70,17 @@
 - `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 解析 multiboot 参数并把内存区间写入
   `kinfo_t.memmap`：`add_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`）追加区间，
   `cut_memmap`（`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`）裁掉保留区；同一函数用
-  `_kern_unpaged_start`/`_kern_unpaged_end` 填 `bootstrap_start`/`bootstrap_len`，并用 `_kern_size`
-  与 `bootstrap_len` 计算 `kernel_allocated_bytes`。`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
+  `_kern_unpaged_start`/`_kern_unpaged_end` 填 `bootstrap_start`/`bootstrap_len`，并按 rounddown 前的 `bootstrap_len`
+  从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，随后才将 `bootstrap_len` 向下页对齐。`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
   调用 `get_parameters`；这些字段是发送侧交给接收侧的内存记账。
 
 ## 非主线（不在本篇展开）
 
 - `cstart` 的 `prot_init`/`init_clock`/`intr_init`/`arch_init` 顺序与 env 键展开归 03；
   APIC/watchdog/SMP 的硬件机制归后续平台/时钟中断篇或架构实现，本篇只记其存在与依赖。
-- 跨模块契约与线格式的统一视图按 rerank G-13 归**待建**的
+- （规划路由，非 C fact）跨模块契约与线格式的统一视图按 rerank G-13 归**待建**的
   `32-cross-module-contracts`（当前尚未生成；旧 `32-stack-tracing` 按 rerank C-34/C-35
-  拟归档并入 26），C fact 只记接收侧字段形状，不冒充该待建篇已存在。
+  拟归档并入 26）；C fact 只记接收侧字段形状，不冒充该待建篇已存在。
 
 ## F4 边界：minix3 没有 UEFI
 
