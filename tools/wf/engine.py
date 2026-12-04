@@ -593,11 +593,13 @@ class Engine:
             roles = [r for r in roles if need.get(r.name)] or roles
         prompts: dict[str, dict] = {}
         read_paths_by_role: dict[str, list[tuple[str, str]]] = {}
+        defers = self._defer_events(doc)
         for role in roles:
             out_path = rdir / "reports" / f"{role.name}.md"
             pending_own = [
                 {"id": f["id"], "level": f["level"], "location": f["location"],
                  "claim": f["claim"], "fix": f["fix"],
+                 "defer": defers.get(f["id"]),
                  # 已登记的决定（ADJUDICATE 的反驳点 / FIX 的修法）必须随下一轮交给提出者：
                  # 旧实现只把决定的去向记进账本、从不传给评审者，提出者没有依据改变主张，
                  # 只能原样再报同一个 finding（D01 scope 的空转）。这是「决定之后仍有 OPEN」
@@ -797,6 +799,13 @@ class Engine:
                 t += "\n    " + "\n    ".join(pts) if pts else "（无）"
             elif d.get("disposition") == "FIX":
                 t += "\n  主对话已登记 FIX：" + str(d.get("detail", "")).strip()
+            dfr = f.get("defer")
+            if dfr:
+                # 作者亲签的 defer 必须随提示交给提出者：不提的话，诚实的评审者看到问题还在就
+                # 继续写 OPEN，位置永远没有有效 verdict，三轮后被 _uncovered_stuck 停下
+                # （2026-12-04 模拟器 S16 实测）。defer 后位置照常判，finding 写 OPEN 即可。
+                t += (f"\n  作者已签 defer（至 {dfr.get('until', '')}；{dfr.get('consequence', '')}）："
+                      "这条不再要求当轮修，对它写一行 OPEN 即可；它所在的位置按其余内容照常判。")
             return t
         lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
         lines += [_pending(f) for f in in_scope] or ["- （无）"]
@@ -1875,20 +1884,34 @@ class Engine:
                                    if (dec[f["id"]] or {}).get("disposition") == "FIX"
                                    and f["id"] in undone]
                     if fix_waiting:
+                        # 这里不给「修了几次」刹车：能走到这说明该文件自上次 OPEN 后零提交，
+                        # 数提交永远数不到上限。阻断项反复 OPEN 由 contested 交作者收口；
+                        # 主对话什么都不改、只反复调 next 的情形见 README「已知限制」。
                         return {"doc": doc, "unit": key, "action": "fix",
                                 "round": last["round_id"], "open": fix_waiting,
                                 "why": "这些阻断项已标 FIX，但还没有触及该位置的提交："
-                                       "改文件并提交，再回 next"}
+                                       "改文件并提交，再回 next。若认为已修好或确实修不了："
+                                       "重新 decide 给 ESCALATE（修过一次仍被判 OPEN 时允许）"
+                                       "或 ADJUDICATE——不要原样重复 fix"}
                     # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
                     # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
             # 未清 P3 先修。P3 位置的 OPEN 让它「未覆盖」，旧顺序先命中「未覆盖 → 重判」，
             # 而重判只会把同一个 P3 原样再报一遍（每轮都有新 finding 事件，空转闸也拦不住），
             # fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
             if state["open_p3"]:
+                stuck = self._fix_stuck(doc, key, state["open_p3"])
+                if stuck:
+                    return {"doc": doc, "unit": key, "action": "stalled",
+                            "fix_stuck": stuck, "round": last["round_id"],
+                            "why": "这些 P3 的修复已经空转（"
+                                   + "；".join(f"{k}：{v}" for k, v in stuck.items())
+                                   + "）：P3 没有 decide、也不进争议，fix 是它唯一的出口，"
+                                   "修了仍被报就停下。人工看——改对位置，或 author resolve/ defer"}
                 return {"doc": doc, "unit": key, "action": "fix",
                         "round": last["round_id"],
                         "open": [f["id"] for f in state["open_p3"]],
-                        "why": "未清 P3 必须当轮修掉；修完提交，再回 next"}
+                        "why": "未清 P3 必须当轮修掉；修完提交，再回 next"
+                               "（确实不该改的，用 author --act defer / resolve 给去向）"}
             if any(state["uncovered"].values()):
                 stuck = self._uncovered_stuck(doc, key, state)
                 if stuck:
@@ -1925,6 +1948,43 @@ class Engine:
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
 
     UNCOVERED_STUCK = 3
+    FIX_STUCK = 3
+
+    def _fix_stuck(self, doc: str, key: str, findings: list[dict]) -> dict[str, str]:
+        """这些 P3 的 fix 是否已经空转：{finding id: 原因}，空表 = 没卡住。
+
+        P3 没有 decide、也不进争议（记录级），fix 是它唯一的出口；没有这两条，
+        「修 → 重判 → 仍报 → 再修」是稳定死循环（2026-12-04 模拟器 seed 36/37/64 实测）。
+        ① 自它最后一次 OPEN 的那一轮起，已有 ≥2 个触及本单元产物的提交，它却仍未处置——
+           修了两次都没改到这个位置（位置 blob 没变），再给 fix 只会重复。
+        ② 它自上次结清（RESOLVED / RETRACTED / 作者 resolve）以来已被 OPEN ≥FIX_STUCK 次
+           （按 dispatch 计）。只数结清之后的：结清过、后来又重开的 finding 不继承旧账。
+        阻断项不用这里：反复 OPEN 由 contested 交作者。
+        """
+        evs = self.events()
+        unit = self.unit_for(doc, key)
+        watch = [unit.path] + (["os"] if unit.kind == "design" else [])
+        out: dict[str, str] = {}
+        for f in findings:
+            closes = [e["seq"] for e in evs if e.get("finding_id") == f["id"]
+                      and (e["kind"] == "author-resolve"
+                           or (e["kind"] == "verdict"
+                               and e.get("verdict") in ("RESOLVED", "RETRACTED")))]
+            opens = [e for e in evs if e["kind"] == "verdict" and e.get("doc") == doc
+                     and e.get("finding_id") == f["id"] and e.get("verdict") == "OPEN"
+                     and e["seq"] > max(closes, default=0)]
+            n_open = len({e.get("dispatch") or e["seq"] for e in opens})
+            if n_open >= self.FIX_STUCK:
+                out[f["id"]] = f"自上次结清以来已被 OPEN {n_open} 次"
+                continue
+            rid = self._last_open_round(doc, f["id"])
+            rnd = next((e for e in evs if e["kind"] == "round"
+                        and e.get("round_id") == rid), None)
+            base = (rnd or {}).get("head") or ""
+            n = len(gitio.commits_touching(watch, base, self.root)) if base else 0
+            if n >= 2:
+                out[f["id"]] = f"最后一次 OPEN 后已有 {n} 个修复提交仍未处置"
+        return out
 
     def _uncovered_stuck(self, doc: str, key: str, state: dict) -> dict[str, int]:
         """最近连续几个有派发的轮里，同一（角色，位置）一直没拿到有效 verdict（OK/RESOLVED）。
@@ -2758,10 +2818,11 @@ class Engine:
             return {"seq": e["seq"], "result": result, "findings": added}
         raise EngineError(f"act 只能是 read / reclassify / resolve：{act}")
 
-    def _deferred_ids(self, doc: str) -> set[str]:
-        """未到期的作者 defer。到期后自动回到阻断项（defer 不改变 finding 状态）。"""
+    def _defer_events(self, doc: str) -> dict[str, dict]:
+        """未到期的作者 defer：{finding id: {until, consequence}}。到期后自动回到阻断项
+        （defer 不改变 finding 状态）。"""
         today = datetime.date.today()
-        out: set[str] = set()
+        out: dict[str, dict] = {}
         for e in self.events():
             if e["kind"] != "author-defer" or e.get("doc") != doc:
                 continue
@@ -2771,8 +2832,12 @@ class Engine:
                     continue
             except ValueError:
                 continue
-            out.add(e["finding_id"])
+            out[e["finding_id"]] = {"until": until,
+                                    "consequence": str(e.get("consequence", ""))}
         return out
+
+    def _deferred_ids(self, doc: str) -> set[str]:
+        return set(self._defer_events(doc))
 
     def unit_for_location(self, doc: str, location: str) -> str | None:
         """位置属于哪个单元：本单元的位置/条目，或上游单元被本单元引用的条目。"""
