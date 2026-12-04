@@ -2414,7 +2414,7 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 完整取证、模拟器与对抗探针见 `tmp/workflow-wf/REVIEW-4-20261204.md`、
 `tmp/workflow-wf/review4/sim.py`、`probes.py`。
 
-### 30.1 已落地（八批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 375，CI 的 37 条工具自测全部 rc=0）
+### 30.1 已落地（九批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 387，CI 的工具自测全部 rc=0）
 
 - **`7349b5f7e`（Batch A）**：接管并收尾 `SUBAGENT WORK END` 结束标记（提示明确骨架不预填 OK、
   不写结束标记）；`preflight` 直接复用 `_evaluate()`（删重复逻辑、修 `tier` 写反）；
@@ -2447,6 +2447,13 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
   删 12.48c、新增 12.53a–e；HEAD 引擎 7 failed / 368 passed → 0 failed / 375 passed。
   **这条动了一处覆盖规则，曾向作者提问、未获回答**；按作者 2026-12-03 的已有裁决
   （P3 修完不需要再开确认轮）与当日重述的模型处理。不认可可整体 revert `df138523c`。
+- **`63d096e41`（Batch I，D01 草稿账本 outline-ch12 阻塞）**：① 没有结束标记的派发是草稿，finding
+  不入账；已入账的旧事件在重算状态时忽略（未决清单、洁净轮、高频位置三处）。P11 对「写完了但
+  回执有问题」的报告不变。② 撤回通道：RETRACTED 的报错说准原因（旧提示「必须写依据」在评审者
+  写了依据时仍是这句）；依据里顺带提到的 finding id 不进引用；主对话已登记反驳的 finding，模板
+  直接给 RETRACTED 骨架；提示词不再叫人「引用它作依据」。③ 命令反驳点 rc≠0 时 `decide` 当场提示。
+  夹具 12.54a–c、12.55a–f；HEAD（`449efca28`）引擎 7 failed / 377 passed → 0 failed / 387 passed；
+  模拟器新增 S17（反驳后撤回 → done）、S18（先骨架后终稿 → done）。
 
 ### 30.2 模拟器与模糊压测的真实数字（2026-12-04，`df138523c` 上）
 
@@ -2489,4 +2496,23 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 6. **`§01-design.v4` 不带单元前缀时解析不了**（既有行为，非本次引入）：设计文档的标题条目键是
    `code:§01-design.v4 — …`，评审者省略 `code:` 时既有的前缀规则只对不带前缀的键生效。历史 44 份里
    没有因此被拦的，暂不动。
+
+### 30.4 D01 草稿账本恢复步骤（`63d096e41` 之后；已在账本副本上走通，真实账本未写入）
+
+现状：`outline-ch12` 的未决阻断项只剩 `F-1ec0ba9de3c2`（r16 评审者自己报的说明性 finding，
+内容是「请主对话作废那条占位 finding」）；伪 finding `F-6fc09fbd0d8a` 不再计入。`next` 不再是
+`author`。恢复会话按 `next` 走即可，共三步：
+
+1. `tools/wf` 改过，所有单元已通过的门过期：`next` 先给 `scope`、再给 `fact` 的 `gates`，各重跑一次
+   （副本上四道门全 PASS）。
+2. `next` 给 `outline-ch12 → decide`（open: `F-1ec0ba9de3c2`）。它要的「作废」已经做到，登记
+   ADJUDICATE，反驳命令要 **rc=0**（`verify --brief` 在单元未收敛时返回 1，不能直接当反驳命令）：
+   ```
+   python3 -c "import json,subprocess,sys;o=subprocess.run(['python3','-m','tools.wf','--ledger','rewrite-notes/meta/wf/ledger-draft-d01-boot-shim','--runs','tmp/workflow-wf/runs','verify','--doc','01-stage-kernel/01-boot-shim-bootstrap','--unit','outline-ch12','--brief'],capture_output=True,text=True).stdout;d=json.loads(o);sys.exit(1 if any(f['id']=='F-6fc09fbd0d8a' for f in d['open_blocking']) else 0)"
+   ```
+   （2026-12-04 在真实草稿账本上只读实测 rc=0。）
+3. `next` 给 `plan 重判`；下一轮提示的模板里有现成的一行
+   `- §1.1 RETRACTED — F-1ec0ba9de3c2 — 依据: <§1.1>`，评审者照填即结清；之后位置照常重判，继续收敛。
+
+不需要作者事件；我没有伪造任何 author 操作。
 
