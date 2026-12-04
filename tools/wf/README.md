@@ -110,7 +110,8 @@ python3 -m tools.wf --self-test
    就能发现；它也给出各角色的 session id。
 4. `result`：登记报告。作废分两类：
    - **整份 void**：首条消息不符、后续 user 消息、必读没读全、读禁读集（本轮与历史报告、
-     账本）、报告不是该会话 Write/Edit 的产物、模型档位、轮中规则或必读内容变了、
+     账本；含评审者自己运行会写账本的 wf 子命令）、报告不是该会话 Write/Edit 的产物、模型档位、
+     轮中规则或必读内容变了、
      nonce/节结构不对、有解析不了的行。void 报告的 finding 照收（P11：真工作不丢），位置不计覆盖。
    - **骨架例外**：没有结束标记就被登记的报告是子代理还没写完的草稿，它的 finding 是占位行，
      **不入账**（只留在派发记录里备查）。照收过的旧账本里，这类 finding 事件在重算状态时被忽略。
@@ -134,6 +135,15 @@ python3 -m tools.wf --self-test
    `author resolve`。作者的 finding 单元角色不能撤回（只能 RESOLVED 确认已修）。
    `progress` 的「撤回」列是当前处于已撤回状态的 finding 数：P3 的自我更正不需要第二方，
    这一层只能靠事后看账本——撤回数异常多时逐条查。
+   **两方合意的边界**：主对话登记一条站不住的反驳（哪怕是 `cmd: true`）、评审者照单撤回，
+   一条阻断级 finding 就这样结清——引擎分不清反驳是否成立。它保证的只是：这件事必经账本，
+   并在终审 `author read` 里**连同反驳点原样列出**（`cmd` 点带 rc）。作者签字前过目这张单子。
+   **评审者读不到 diff**，所以提示词替它把机械事实说出来：未决清单里每条阻断级 finding 后面
+   写明「位置自你上次判 OPEN（rNN）之后已经变过 / 没有变」；它对挂着未决阻断 finding 的位置
+   只写了 OK 时，被拒的那一行会逐条告诉它现在该写 RESOLVED 还是 OPEN。D01 草稿账本
+   outline-ch12 r26/r27 的 editor-outline 就是先写 OK 被拒、又不敢写 RESOLVED、改写 OPEN，
+   把一条已经修好的 finding 判成了「争议」。「本轮不重判」那组 finding 不需要写任何 verdict 行
+   （旧文案叫评审者「写 OPEN」，会把已结清的 finding 重新变成欠账）。
    评审者结束前先跑 `preflight --round <rid> --role <role>`：与登记同一套规则，只读，
    按提示补读或改行，不必知道自己的 session id。它不给任何豁免。
    **用非默认账本时（草稿账本、夜间账本、隔离复验）命令必须带同样的 `--ledger`/`--runs`**——
@@ -151,6 +161,8 @@ python3 -m tools.wf --self-test
      维持 OPEN 且位置没变 → `author`（争议，交作者）。命令反驳点的 rc 原样给评审者看：
      命令没跑通（rc≠0）不拦登记，但 `decide` 会当场提示——评审者看得到 rc，多半不认；
      注意 `verify --brief` 在单元未收敛时本来就返回 1，别拿它当反驳命令；
+     已经判了争议（同一 finding 3 次 OPEN）之后才登记的 ADJUDICATE 同样放行一轮；
+     评审者回应仍是 OPEN 就回到 `author`，再登记一次也不放行（`author` 的文案里有这句提示）；
    - **ESCALATE** → `author`。
    关键：**位置自最后一次 OPEN 后没变过、又还没给去向的阻断 finding，`next` 一律先给 `decide`，
    不再给 `plan 重判`**。评审者写 OPEN 本身就让位置未覆盖；旧顺序「未覆盖 → 重判」遇到
@@ -346,10 +358,17 @@ DISPATCH-ID: <nonce>
   「第十次要 fix」。`next` 给 `fix` 之后主对话既不改文件也不重新 `decide`（ESCALATE / ADJUDICATE）、
   只是反复调 `next`，就会一直拿到 `fix`。`fix` 的文案已写明这两条出口；这是对主对话的要求，
   不是机械保证（2026-12-04 模拟器 S14）。
-- **作者 `defer` 一条 P2 之后**，评审者仍要对那个位置给 OK 才算覆盖（finding 挂账、写 OPEN 即可）；
-  提示里会写明这条 finding 已被作者 defer。评审者坚持对位置写 OPEN 时，3 轮后被
-  「同一（角色，位置）连续 3 轮没拿到有效 verdict」拦下——该条文案说的是「无效行或漏判」，
-  与这种情形对不上。defer 的 P3 没有这个问题（记录级的 OPEN 算通过）。
+- **作者 `defer` 一条 P2 之后**，评审者仍要对那个位置给 OK 才算覆盖；提示里写明这条 finding 已被
+  作者 defer，并对它写一行 OPEN 即可。这一行 OPEN **不影响洁净计数、也不计争议**（2026-12-04 修：
+  此前每轮都被它判脏，`next` 无限要求再判一轮，而且没有任何刹车触发）。
+- **评审者会话里不得运行会写账本的 wf 子命令**（`plan` / `result` / `decide` / `gates` / `author` /
+  `recover`）：报告整份作废。评审者自己 `decide` 给自己的 finding 登记反驳、下一轮再撤回，
+  就绕过了「阻断级 finding 不能单方面撤回」。只读子命令（`preflight` / `verify` / `next` …）带
+  `--ledger` 的自检照旧放行；整条 shell 命令都扫，用 `&&` 串起来也一样。
+- **作者的 finding 只有两条去向**：FIX（修掉并提交，由本单元角色 RESOLVED 确认）或 ESCALATE
+  （首见即可，交回作者）。`decide` 拒绝对它登记 ADJUDICATE——评审者无权替作者撤回，
+  反驳没有对象；旧版本允许登记，随后 `next` 叫开轮、评审者照模板写的 RETRACTED 又被拒、
+  `plan` 再被空转闸拒绝，两边永久打架。旧账本里若已有这种 ADJUDICATE，`next` 按「没给去向」重新 `decide`。
 - `seam` 单元的必读集是整篇切片，不再把各章切片重复列一遍（同一份文字不读两次）。
 - P2/P3 工作清单见 `prompt/TODO-workflow-glm5.4-20261130.md` §16、§23；P2-16（模板往返测试）、
   P2-17（外部门坏样本全跑）仍是待办。

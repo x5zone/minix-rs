@@ -3426,10 +3426,10 @@ def main() -> int:
             last = en._last_round(DOC, "scope")
             fid56 = en.author("read", "m1256v", digest="veto", doc=DOC, result="veto",
                               note=str(hy_note))["findings"][0]
-            en.decide(last["round_id"], [{"finding_id": fid56, "disposition": "ADJUDICATE",
-                                          "points": [{"kind": "cmd", "value": "true"}]}])
+            en.decide(last["round_id"], [{"finding_id": fid56, "disposition": "FIX", "detail": "按作者意见改"}])
+            _fix56(rt, "fix author veto")
             rid, res = _retract56(en, h, rt, fid56, "s1256i")
-            c.ok("12.56d 作者的 finding：本单元角色有主对话的反驳也不能撤回（旧实现接受）",
+            c.ok("12.56d 作者的 finding：本单元角色修过之后也不能替作者撤回（旧实现接受）",
                  any("不能替作者撤回" in x for x in res["invalid_lines"]) and fid56 in _open_ids(en),
                  f"{res['invalid_lines']} {_open_ids(en)}")
             # (e) OPEN → 修复后仍 OPEN → 主对话反驳 → 撤回：撤回是有效 verdict，不在 OK 之前被判停滞
@@ -3462,6 +3462,312 @@ def main() -> int:
                  f"{res['void']} {res['invalid_lines']} {st['open_blocking']} {st['uncovered']}")
         except Exception as exc:  # noqa: BLE001
             c.ok("12.56 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.57 评审者读不到 diff：把「位置变没变」和下一步直接告诉它；争议后的新反驳放行一轮；终审列出撤回 ----
+        # D01 草稿账本 outline-ch12 r26/r27：§2.1 两次都已按修法改掉，模板里也有现成的 RESOLVED 行，
+        # editor-outline 却先给位置写 OK（被拒），再写 OPEN，把一条已修好的 finding 判成了「争议」。
+        E57 = "scope#ML-1"
+        try:
+            # (a)(b) 修复之后：条目写明「位置已变 → 写 RESOLVED」；只给位置写 OK 被拒时逐条说清
+            rt, h, en = _fresh()
+            rid, fid57, pos57 = _raise56(en, h, rt, "s1257a")
+            en.decide(rid, [{"finding_id": fid57, "disposition": "FIX", "detail": "改排除范围"}])
+            _fix56(rt, "fix 1")
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.57a 修复后的重判轮：条目写明位置已变、该写 RESOLVED 而不是只给位置 OK",
+                 f"主对话已登记 FIX：改排除范围\n  位置自你上次判 OPEN（{rid[:3]}）之后已经变过" in ptxt
+                 and "不要只给位置 OK" in ptxt, ptxt[ptxt.find(fid57):][:420])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos57], []), "s1257b")
+            res = en.result(rr["round_id"], "r1", out, "s1257b")
+            c.ok("12.57b 只给位置写 OK 被拒：报错逐条说清「位置已变，修好了就写 RESOLVED」（旧文案只列三种 verdict）",
+                 any("后已变，修好了就写 RESOLVED" in x for x in res["invalid_lines"]),
+                 str(res["invalid_lines"])[:300])
+            # (c) 位置没再变：事实行说 RESOLVED 不作数
+            rt, h, en = _fresh()
+            rid, fid57, pos57 = _raise56(en, h, rt, "s1257c")
+            en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
+                             "points": [{"kind": "cmd", "value": "true"}]}])
+            note = en._since_open_note(DOC, en.unit_for(DOC, "scope"), fid57, "scope#排除范围",
+                                       en.view(DOC, "scope"))
+            c.ok("12.57c 位置自上次 OPEN 后没变：事实行说「没有变：RESOLVED 不作数」",
+                 "之后没有变：RESOLVED 不作数" in note, note)
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.57(a–c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 条目位置上已结清的 finding，在补计数轮里落到「本轮不重判」组：不再叫评审者写 OPEN
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos57 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {E57} OPEN — 依据: scope#ML-2"]
+                                       + [f"- {p} OK" for p in pos57],
+                                       ["- [P2] scope#ML-1 — 条目少半句 — 补一句 — 依据: scope#ML-2"]), "s1257d")
+            fid57 = en.result(rr["round_id"], "r1", out, "s1257d")["findings"][0]["id"]
+            en.decide(rr["round_id"], [{"finding_id": fid57, "disposition": "FIX", "detail": "补半句"}])
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace("ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其长度字段。"),
+                                    encoding="utf-8")
+            _commit(rt, "entry fix")
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f'- {E57} RESOLVED — {fid57} — "ML-1: 对象 A、B 与其长度字段。"'
+                                        f" — 依据: scope#ML-2"] + [f"- {p} OK" for p in pos57], []), "s1257e")
+            res = en.result(rr["round_id"], "r1", out, "s1257e")
+            c.ok("12.57d 前置：条目位置上的 finding 修后被 RESOLVED", not res["invalid_lines"]
+                 and fid57 not in _open_ids(en), f"{res['invalid_lines']}")
+            # 条目又被别的修复动了一次：RESOLVED 过期，finding 重新进入未决清单；这一轮评审者只给条目 OK
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace("ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其 4 字节长度字段。"),
+                                    encoding="utf-8")
+            _commit(rt, "entry touched again")
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       ["- scope#本篇主线 OK — 依据: scope#ML-2", f"- {E57} OK — 依据: scope#ML-2"],
+                                       []), "s1257f")
+            en.result(rr["round_id"], "r1", out, "s1257f")
+            # 洁净轮够了但最后一轮不是全量轮 → 补一轮（只判必备位置）：条目上的旧 finding 落到「本轮不重判」组
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            i = ptxt.find("以下 finding")
+            seg = ptxt[i:] if i >= 0 else ""
+            c.ok("12.57d 补计数轮：「本轮不重判」组不再叫评审者写 OPEN，不断言位置没变，也不劝写 RESOLVED"
+                 "（旧实现在这里指挥评审者把已结清的 finding 重开）",
+                 "以下 finding 的位置本轮不重判，不需要为它们写 verdict 行" in seg and fid57 in seg[:300]
+                 and "对每一条写一行 OPEN" not in ptxt
+                 and "（位置自上次 OPEN 后没变，RESOLVED 不作数）" not in ptxt
+                 and "写 RESOLVED" not in seg[:700], seg[:500])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos57], []), "s1257g")
+            res = en.result(rr["round_id"], "r1", out, "s1257g")
+            _to_plan(en, rt)
+            c.ok("12.57d 不为旧 finding 写行：报告无无效行、它不再是欠账、跑门后 scope 收敛",
+                 not res["invalid_lines"] and fid57 not in _open_ids(en)
+                 and en.verify(DOC, "scope")["converged"],
+                 f"{res['invalid_lines']} {_open_ids(en)} {en.verify(DOC, 'scope')['converged']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.57(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (e) 三次 OPEN 判争议之后，主对话新登记反驳 → 放行一轮；评审者仍 OPEN → 回到作者，再登记也不放行
+            rt, h, en = _fresh()
+            rid, fid57, pos57 = _raise56(en, h, rt, "s1257h")
+            for i, (bad, good) in enumerate((("D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
+                                             ("D 归 `03-kmain-cstart` 篇。", "D 归 `03-kmain-cstart` 篇的 kmain 一节。")), 1):
+                en.decide(rid, [{"finding_id": fid57, "disposition": "FIX", "detail": f"第 {i} 次修"}])
+                (rt / SCOPE).write_text(SCOPE_TEXT.replace(bad, good), encoding="utf-8")
+                _commit(rt, f"fix {i}")
+                rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"],
+                                           [f"- scope#排除范围 OPEN — {fid57} — 仍没修好 — 依据: scope#ML-1"]
+                                           + [f"- {p} OK" for p in pos57 if p != "scope#排除范围"], []),
+                              f"s1257o{i}")
+                en.result(rr["round_id"], "r1", out, f"s1257o{i}")
+                rid = rr["round_id"]
+            nx = en.next_action(DOC)
+            c.ok("12.57e 前置：三次 OPEN → 争议 → author，并提示可以先登记反驳",
+                 nx["action"] == "author" and "decide ADJUDICATE" in nx.get("why", ""), str(nx.get("why")))
+            en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
+                             "points": [{"kind": "cmd", "value": "true"}]}])
+            nx = en.next_action(DOC)
+            c.ok("12.57e 争议后新登记反驳：next 给 plan 重判（旧实现仍是 author）", nx["action"] == "plan",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+            rr = en.plan(DOC, "scope", nx["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.57e 这一轮的提示里有撤回骨架行",
+                 f"- scope#排除范围 RETRACTED — {fid57} — 依据: <scope#排除范围>" in ptxt)
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- scope#排除范围 OPEN — {fid57} — 反驳不成立 — 依据: scope#ML-1"]
+                                       + [f"- {p} OK" for p in pos57 if p != "scope#排除范围"], []), "s1257p")
+            en.result(rr["round_id"], "r1", out, "s1257p")
+            nx = en.next_action(DOC)
+            c.ok("12.57e 评审者回应仍是 OPEN：回到 author", nx["action"] == "author",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+            en.decide(rr["round_id"], [{"finding_id": fid57, "disposition": "ADJUDICATE",
+                                        "points": [{"kind": "cmd", "value": "true"}]}])
+            nx = en.next_action(DOC)
+            c.ok("12.57e 再登记一次反驳也换不来新一轮", nx["action"] == "author",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.57(e) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (f) 终审列出被撤回的阻断级 finding 及反驳点（撤回不留修复合并，只能靠作者过目）
+            rt, h, en = _fresh()
+            rid, fid57, pos57 = _raise56(en, h, rt, "s1257q")
+            en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
+                             "points": [{"kind": "cmd", "value": "true"}]}])
+            rid, res = _retract56(en, h, rt, fid57, "s1257r")
+            lst = en._retracted_blocking(DOC)
+            pts = lst[0]["points"] if lst else []
+            c.ok("12.57f 已撤回的阻断级 finding 连同主对话登记的反驳点列出来（含 rc）",
+                 len(lst) == 1 and lst[0]["id"] == fid57 and len(pts) == 1
+                 and pts[0].get("kind") == "cmd" and pts[0].get("value") == "true" and pts[0].get("rc") == 0,
+                 str(lst)[:300])
+            import contextlib
+            import io
+            (rt / "reader-note.md").write_text("读者记录", encoding="utf-8")
+            h.add_message("m1257read", "read digest", 10_000, False)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                try:
+                    en.author("read", "m1257read", digest="read", doc=DOC, result="pass",
+                              note=str(rt / "reader-note.md"))
+                except E.EngineError:
+                    pass          # 单元没收敛，pass 被拒是预期；清单在此之前已经打印
+            c.ok("12.57f author read 的输出里有「已撤回的阻断级 finding」清单",
+                 "已撤回的阻断级 finding（1 条" in buf.getvalue() and "cmd: true（rc=0）" in buf.getvalue(),
+                 buf.getvalue()[-300:])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.57(f) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.58 第四辑自查：独立审查复现的 4 条（全部属实）----
+        P58 = "scope#排除范围"
+
+        def _defer58(en, h, fid, level="P2"):
+            h.add_message(f"m-defer-{fid}", f"defer {fid}", 10_000, False)
+            en.author("defer", f"m-defer-{fid}", doc=DOC, finding_id=fid, level=level,
+                      defer_until="2099-01-01", defer_consequence="模拟：之后再修",
+                      reason="模拟作者签的 defer")
+
+        def _author_veto58(rt, h, en, tag):
+            """scope 收敛后作者退回一条 P1。"""
+            _converge(rt, h, en, "scope", "r1", f"s1258{tag}")
+            hy_note = rt / f"veto58-{tag}.md"
+            hy_note.write_text(f"- [P1] {P58} — 作者指出的边界问题 — 明确归属\n", encoding="utf-8")
+            h.add_message(f"m1258v{tag}", "veto digest", 10_000, False)
+            return en.author("read", f"m1258v{tag}", digest="veto", doc=DOC, result="veto",
+                             note=str(hy_note))["findings"][0]
+
+        # (a) 作者 defer 一条 P2：评审者照提示每轮对它写一行 OPEN，不该把轮判脏
+        try:
+            rt, h, en = _fresh()
+            rid, fid58, pos58 = _raise56(en, h, rt, "s1258a", level="P2")
+            _defer58(en, h, fid58)
+            for i in range(2):
+                rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"],
+                                           [f"- {p} OK — 依据: scope#ML-1" for p in pos58]
+                                           + [f"- {P58} OPEN — {fid58} — 依据: scope#ML-1"], []),
+                              f"s1258a{i}")
+                res = en.result(rr["round_id"], "r1", out, f"s1258a{i}")
+                c.ok(f"12.58a defer 之后第 {i + 1} 轮（照提示对它写 OPEN）：行有效、洁净计数递增",
+                     not res["invalid_lines"] and en._clean_rounds(DOC, "scope") == i + 1,
+                     f"{res['invalid_lines']} clean={en._clean_rounds(DOC, 'scope')}")
+            _to_plan(en, rt)
+            c.ok("12.58a 两轮之后 scope 收敛（旧实现每轮被判脏、next 无限要求再判一轮，且没有刹车）",
+                 en.verify(DOC, "scope")["converged"], str(en._clean_rounds(DOC, "scope")))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # (b) 作者的 finding：ADJUDICATE 被拒并说明两条路；首见 ESCALATE 被接受 → author
+        try:
+            rt, h, en = _fresh()
+            fid58 = _author_veto58(rt, h, en, "b")
+            rid = en._last_round(DOC, "scope")["round_id"]
+            try:
+                en.decide(rid, [{"finding_id": fid58, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": "true"}]}])
+                c.ok("12.58b 对作者的 finding 登记 ADJUDICATE：必须被拒", False, "不该登记成功")
+            except E.EngineError as exc:
+                c.ok("12.58b 对作者的 finding 登记 ADJUDICATE：被拒并说明两条路（修掉 / ESCALATE 交回作者）",
+                     "不能替作者撤回" in str(exc) and "ESCALATE" in str(exc), str(exc)[:200])
+            d = en.decide(rid, [{"finding_id": fid58, "disposition": "ESCALATE"}])
+            nx = en.next_action(DOC)
+            c.ok("12.58b 作者的 finding 首见 ESCALATE 被接受，next 给 author（旧实现要求先修一次）",
+                 d["seq"] > 0 and nx["action"] == "author",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # (c) 旧账本里对作者 finding 登记过的 ADJUDICATE：next 按没给去向处理（重新 decide），不再叫开轮
+        try:
+            rt, h, en = _fresh()
+            fid58 = _author_veto58(rt, h, en, "c")
+            rid = en._last_round(DOC, "scope")["round_id"]
+            ledger.append(en.ledger_dir, "decide", round_id=rid, doc=DOC, unit="scope",
+                          decisions=[{"finding_id": fid58, "disposition": "ADJUDICATE",
+                                      "points": [{"kind": "cmd", "value": "true", "rc": 0}]}],
+                          head="0" * 40, at_ms=1)
+            nx = en.next_action(DOC)
+            c.ok("12.58c 旧账本里作者 finding 上的 ADJUDICATE：next 给 decide（旧实现给 plan，而 plan 又被空转闸拒绝）",
+                 nx["action"] == "decide" and fid58 in nx.get("open", []),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # (d) 单元角色对作者 finding 的 RESOLVED 也算结清：位置再改不重新变成欠账
+        try:
+            rt, h, en = _fresh()
+            fid58 = _author_veto58(rt, h, en, "d")
+            rid = en._last_round(DOC, "scope")["round_id"]
+            en.decide(rid, [{"finding_id": fid58, "disposition": "FIX", "detail": "按作者意见改"}])
+            _fix56(rt, "fix author veto")
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            pos58 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f'- {P58} RESOLVED — {fid58} — "D 归 `03-kmain-cstart` 篇。"'
+                                        f" — 依据: scope#ML-1"]
+                                       + [f"- {p} OK — 依据: scope#ML-1" for p in pos58 if p != P58], []),
+                          "s1258d2")
+            res = en.result(rr["round_id"], "r1", out, "s1258d2")
+            c.ok("12.58d 前置：单元角色把作者的 finding RESOLVED", not res["invalid_lines"],
+                 str(res["invalid_lines"]))
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇的 kmain 一节。"),
+                                    encoding="utf-8")
+            _commit(rt, "later edit at same position")
+            st = en.verify(DOC, "scope")
+            c.ok("12.58d 位置之后再改：它是待重判的旧 finding，不再是欠账（与普通 finding 的处理一致）",
+                 fid58 in en._closed_findings(DOC)
+                 and fid58 not in {f["id"] for f in st["open_blocking"]},
+                 f"closed={fid58 in en._closed_findings(DOC)} open_blocking={[f['id'] for f in st['open_blocking']]}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # (e) 评审者自己跑会写账本的 wf 子命令 → 报告作废；只读子命令带 --ledger 照旧放行
+        try:
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos58 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            run = (f"python3 -m tools.wf --ledger {en.ledger_dir} --runs {en.run_dir} decide "
+                   f"--round {rr['round_id']} --decisions /tmp/x.json")
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos58], []), "s1258e",
+                          extra_calls=[H.ToolCall(tool="bash", at_ms=0, command=run,
+                                                  output="DECIDE seq=9 1 条去向已登记")])
+            res = en.result(rr["round_id"], "r1", out, "s1258e")
+            c.ok("12.58e 评审者会话里跑 wf decide：报告作废（命令里带 --ledger 也不放行）",
+                 res["void"] and any("会写账本的 wf 子命令" in x for x in res["reasons"]),
+                 f"void={res['void']} {res['reasons']}")
+            chained = (f"python3 -m tools.wf --ledger {en.ledger_dir} next --doc {DOC} && "
+                       f"python3 -m tools.wf --ledger {en.ledger_dir} decide --round x --decisions /tmp/x.json")
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos58], []), "s1258e2",
+                          extra_calls=[H.ToolCall(tool="bash", at_ms=0, command=chained, output="…")])
+            res = en.result(rr["round_id"], "r1", out, "s1258e2")
+            c.ok("12.58e 把 decide 串在一条只读命令后面：同样作废", res["void"], str(res["reasons"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(e) 回归块不应抛异常", False, repr(exc)[:300])
+        try:
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos58 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            pf = (f"python3 -m tools.wf --ledger {en.ledger_dir} --runs {en.run_dir} preflight "
+                  f"--round {rr['round_id']} --role r1")
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos58], []), "s1258e3",
+                          extra_calls=[H.ToolCall(tool="bash", at_ms=0, command=pf, output="PREFLIGHT … 可以结束")])
+            res = en.result(rr["round_id"], "r1", out, "s1258e3")
+            c.ok("12.58e 对照：只读子命令 preflight 带 --ledger 照旧不算违规", not res["void"],
+                 str(res["reasons"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.58(e-对照) 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

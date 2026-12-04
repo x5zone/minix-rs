@@ -139,6 +139,46 @@ def _read(path: str, root: Path | None = None) -> str:
     return ((root or ROOT) / path).read_text(encoding="utf-8")
 
 
+WF_READ_ONLY = frozenset({"preflight", "dispatch-check", "verify", "progress", "handover", "audit", "next"})
+WF_WRITES = frozenset({"plan", "result", "decide", "gates", "author", "recover", "draft-init"})
+
+
+def _wf_subcommands(cmd: str) -> list[str]:
+    """一条 shell 命令里全部 `python3 -m tools.wf …` 调用的子命令（没有调用则空表；认不出子命令记 ""）。
+
+    按位置取：`tools.wf` 之后第一个不是选项、也不是 `--ledger/--runs` 的词。
+    不用正则在整条命令里找关键词——`plan.json`、`--report x/author-notes.md` 这类路径里的词会误伤。
+    整条命令都扫：用 `&&` 把 decide 串在一条只读命令后面也躲不过去。
+    """
+    toks = cmd.split()
+    out: list[str] = []
+    i = 0
+    while i < len(toks):
+        if toks[i] not in ("tools.wf", "tools/wf/__main__.py"):
+            i += 1
+            continue
+        j = i + 1
+        sub = ""
+        while j < len(toks):
+            t2 = toks[j]
+            if t2 in ("--ledger", "--runs"):
+                j += 2
+                continue
+            if t2.startswith("--"):
+                if t2 == "--self-test":
+                    sub = "self-test"
+                j += 1
+                continue
+            if re.fullmatch(r"[a-z][a-z-]*", t2):
+                sub = t2
+            j += 1
+            break
+        out.append(sub)
+        i = j
+    return out
+
+
+
 class Engine:
     def __init__(self, ledger_dir: Path, run_dir: Path, hy=None, root: Path = ROOT,
                  units: dict | None = None, docs: dict | None = None):
@@ -614,7 +654,8 @@ class Engine:
                  # 旧实现只把决定的去向记进账本、从不传给评审者，提出者没有依据改变主张，
                  # 只能原样再报同一个 finding（D01 scope 的空转）。这是「决定之后仍有 OPEN」
                  # 时唯一的进展来源。
-                 "decision": self._last_decision(doc, key, f["id"])}
+                 "decision": self._last_decision(doc, key, f["id"]),
+                 "by": f["by"]}
                 for f in state["open_findings"]
                 # 作者退回的 finding 也要把主张与修法交给本单元角色：否则它只看到位置 id，
                 # 只能写 OK（被判无效）或凭空写 RESOLVED，位置永远结不掉。
@@ -794,16 +835,20 @@ class Engine:
         out_scope = [f for f in pending_own if f["location"] not in need_set]
         # 未决 finding 给全文（主张 + 最小修法）。以前截到 60 字，评审者要判断「修没修好」
         # 就得回头翻自己上一轮的报告——那又触犯禁读集，整份作废。
-        def _pending(f):
+        def _pending(f, with_note=True):
             t = f"- {f['id']} [{f['level']}] {f['location']} — {f['claim'].strip()}"
             if f.get("fix"):
                 t += f"\n  最小修法：{f['fix'].strip()}"
             d = f.get("decision") or {}
-            if d.get("disposition") == "ADJUDICATE":
+            if f.get("by") == "author":
+                # 评审者无权替作者撤回：作者的 finding 不给反驳文案、不给撤回骨架。
+                t += ("\n  这是作者的 finding：修好了写 RESOLVED（引用修复后的原文），仍成立写 OPEN；"
+                      "评审者不能替作者撤回。")
+            elif d.get("disposition") == "ADJUDICATE":
                 pts = []
                 for x in d.get("points") or []:
-                    v = str(x.get("value", ""))
-                    pts.append(f"{x.get('kind')}: {v}" + (
+                    pv = str(x.get("value", ""))
+                    pts.append(f"{x.get('kind')}: {pv}" + (
                         f"（rc={x['rc']}）" if x.get("kind") == "cmd" and "rc" in x else ""))
                 # 旧文案是「若成立请写 RETRACTED，并引用它作依据」：评审者照做，把命令原文写进
                 # 依据，解析器从命令里抽出 finding id 当引用 → 无效；改写成说明文字又过不了
@@ -821,20 +866,29 @@ class Engine:
                 # （2026-12-04 模拟器 S16 实测）。defer 后位置照常判，finding 写 OPEN 即可。
                 t += (f"\n  作者已签 defer（至 {dfr.get('until', '')}；{dfr.get('consequence', '')}）："
                       "这条不再要求当轮修，对它写一行 OPEN 即可；它所在的位置按其余内容照常判。")
+            # P3 是记录级：当轮顺手修掉即可，不必再开确认轮，也就不必劝它写 RESOLVED。
+            # 「本轮不重判」组的条目不挂事实行：那一组本来就不要求写 verdict。
+            if with_note and d.get("disposition") != "ADJUDICATE" and f["level"] != "P3":
+                t += self._since_open_note(doc, unit, f["id"], f["location"], v)
             return t
         lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的）。对每一条写一行：已修好写 RESOLVED，"
                   "仍成立写 OPEN；P3 确属误报可写 RETRACTED；P0/P1/P2 不能由你单方面撤回——"
                   "认为原主张不成立，写 OPEN 并在行里说明，等主对话登记反驳（ADJUDICATE）后再 RETRACTED："]
         lines += [_pending(f) for f in in_scope] or ["- （无）"]
         if out_scope:
-            lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
-                      "对每一条写一行 OPEN，不要写 RESOLVED："]
-            lines += [_pending(f) for f in out_scope]
+            # 旧文案叫评审者「对每一条写 OPEN，不要写 RESOLVED」，还说「位置自上次 OPEN 后没变」——
+            # 分组的真正依据只是「这个位置本轮不在必判清单里」（如补计数轮不含条目位置），变没变
+            # 并未核实；而 OPEN 会把一条已经结清的 finding 重新变成欠账，且此后位置没变、RESOLVED
+            # 反而不作数。这些 finding 本轮不需要任何 verdict 行。
+            lines += ["", "以下 finding 的位置本轮不重判，不需要为它们写 verdict 行："
+                      "已结清过的不要重开；仍成立的，等它们的位置被重判时再处理。"
+                      "尤其不要写 OPEN——OPEN 会把已结清的 finding 重新变成欠账："]
+            lines += [_pending(f, with_note=False) for f in out_scope]
         if notes:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
         # 主对话已登记反驳的 finding 用 RETRACTED 骨架，不用 RESOLVED 骨架（位置多半没变）。
-        adj_scope = [f for f in in_scope
-                     if (f.get("decision") or {}).get("disposition") == "ADJUDICATE"]
+        adj_scope = [f for f in in_scope if f.get("by") != "author"
+                     and (f.get("decision") or {}).get("disposition") == "ADJUDICATE"]
         tpl = report.template(nonce, [p.id for p in req],
                               cite_ids[:2] or ["<上游条目>"],
                               req[0].id if req else "位置",
@@ -1229,12 +1283,14 @@ class Engine:
                 # preflight/dispatch-check 等只读 wf 子命令会带 --ledger；它们是 README
                 # 要求的自检路径，不算“读禁读集”。真正读账本文件的行为由上面的 realpath
                 # 检查与“输出里出现了账本事件行”兜住。
-                cmd = c.command or ""
-                wf_ro = bool(re.search(
-                    r"\btools\.wf\b.*\b(preflight|dispatch-check|verify|progress|handover|audit|next|gates|recover|result|plan|decide|author)\b",
-                    cmd))
-                if not wf_ro:
+                subs = _wf_subcommands(c.command or "")
+                if not (subs and all(x in WF_READ_ONLY for x in subs)):
                     hits.append("访问账本路径：" + blob[:80])
+            if (c.tool == "bash" and not mentions_own
+                    and any(x in WF_WRITES for x in _wf_subcommands(c.command or ""))):
+                # 评审者自己跑 decide/plan/result/author：等于自己给自己登记反驳、再在下一轮撤回，
+                # 正好绕过「阻断级 finding 不能单方面撤回」。哪怕命令里没出现账本路径（走默认账本）也算。
+                hits.append("运行了会写账本的 wf 子命令：" + (c.command or "")[-90:])
             if self._output_is_ledger(c.output):
                 hits.append("工具输出里出现了账本事件行")
         return hits
@@ -1629,7 +1685,8 @@ class Engine:
                 if mine:
                     line_invalid.append(
                         f"{v.location} 的 OK 不作数：提出者在该位置有未决的阻断级 finding "
-                        f"{', '.join(mine)}；对每一条写 RESOLVED / OPEN（P3 或主对话已登记反驳的才可 RETRACTED）")
+                        f"{', '.join(mine)}。"
+                        + self._ok_rejected_hint(ev["doc"], unit_obj, role, mine, v.location))
                     continue
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
@@ -1776,6 +1833,37 @@ class Engine:
             d.get("finding_id") == fid and d.get("disposition") == "ADJUDICATE"
             for d in e.get("decisions") or []) for e in self.events())
 
+    def _retracted_blocking(self, doc: str) -> list[dict]:
+        """最后一次提出者结论是 RETRACTED、且当前级别属阻断级的 finding，附主对话登记过的反驳点。
+
+        撤回不产生修复合并。阻断级 finding 经主对话反驳、提出者认可之后结清，是两方合意；
+        引擎分不清反驳是否成立，终审时原样列给作者。当前状态可能因位置又变而回到 open，
+        这里不看当前状态，只看最后一次结论。
+        """
+        evs = self.events()
+        skel = {e["seq"] for e in evs if e["kind"] == "dispatch" and is_skeleton_dispatch(e)}
+        info: dict[str, dict] = {}
+        last: dict[str, str] = {}
+        for e in evs:
+            if e.get("doc") != doc:
+                continue
+            k, fid = e["kind"], e.get("finding_id")
+            if k == "finding" and e.get("dispatch") not in skel:
+                info[fid] = {"id": fid, "level": e.get("level"), "location": e.get("location"),
+                             "claim": e.get("claim") or "", "by": e.get("by"), "points": []}
+            elif k == "reclassify" and fid in info:
+                info[fid]["level"] = e.get("level")
+            elif (k == "verdict" and fid in info and not e.get("void")
+                  and e.get("verdict") in ("OPEN", "RESOLVED", "RETRACTED")
+                  and e.get("role") in (info[fid]["by"], "author")):
+                last[fid] = e["verdict"]
+            elif k == "decide":
+                for d in e.get("decisions") or []:
+                    if d.get("disposition") == "ADJUDICATE" and d.get("finding_id") in info:
+                        info[d["finding_id"]]["points"] += d.get("points") or []
+        return [info[fid] for fid, verdict in last.items()
+                if verdict == "RETRACTED" and info[fid]["level"] in BLOCKING]
+
     def _retract_blocked(self, doc: str, fid: str, role: str) -> str:
         """提出者能不能撤回这条 finding：不能就返回理由，能就返回空串。
 
@@ -1801,6 +1889,82 @@ class Engine:
         return (f"{fid} 是 P0/P1/P2，提出者不能单方面撤回：已修好写 RESOLVED（引用修复后的原文），"
                 f"仍成立写 OPEN；认为原主张不成立，先写 OPEN 并在行里说明，"
                 f"等主对话登记反驳（decide ADJUDICATE）后再 RETRACTED")
+
+    def _unchanged_since_open(self, doc: str, unit_key: str, fid: str, location: str,
+                              v=None) -> bool | None:
+        """提出者上次判 OPEN 之后，这条 finding 的位置内容变没变。
+
+        与 RESOLVED 的准入判据同源（`_quote_in_position`）：上次 OPEN 的依据集里记着当时位置的
+        内容哈希，拿它和现在的比。True = 没变（RESOLVED 不作数）；False = 变过；
+        None = 无从比较（上次 OPEN 没记这个位置，或位置已不在）——准入同样不会被「位置没变」拦。
+        """
+        last = self._last_open_any(doc, fid)
+        if last is None:
+            return None
+        loc = location.strip()
+        if v is None:
+            v = self.view(doc, unit_key)
+        key = f"{unit_key}:{loc}"
+        blob = v.blobs.get(key)
+        if blob is None and loc in v.entries:
+            blob = v.blobs[loc]
+        if blob is None:
+            return None
+        was = last.get("deps") or {}
+        hit = [k for k in (key, loc) if k in was]
+        if not hit:
+            return None
+        return any(was[k] == blob for k in hit)
+
+    def _since_open_note(self, doc: str, unit, fid: str, location: str, v) -> str:
+        """提示词里挂在未决 finding 后面的一句机械事实：位置自提出者上次判 OPEN 之后变没变。
+
+        评审者读不到 diff，自己判断不了 RESOLVED 的前置条件，规则文字又写着「位置没变时
+        RESOLVED 不作数」。D01 草稿账本 outline-ch12 r26/r27：§2.1 两次都已按修法改掉，模板里
+        也有现成的 RESOLVED 行，editor-outline 却先给位置写 OK（被拒），再写 OPEN，把一条已修好
+        的 finding 判成了「争议」。
+        """
+        last = self._last_open_any(doc, fid)
+        if last is None:
+            return ""
+        same = self._unchanged_since_open(doc, unit.key, fid, location, v)
+        if same is None:
+            return ""
+        rnd = str(last.get("round_id") or "")[:3]
+        if same is False:
+            how = "" if getattr(unit, "strict_quote", False) else "（引文取当前位置里的原文）"
+            return (f"\n  位置自你上次判 OPEN（{rnd}）之后已经变过：问题已不在这里，就对这条 finding "
+                    f"写 RESOLVED{how}，不要只给位置 OK")
+        if unit.kind == "design" and self._design_code_changed(unit, last):
+            return (f"\n  设计节自你上次判 OPEN（{rnd}）之后没有变，但本篇代码此后有提交："
+                    "修复落在代码里时也可以写 RESOLVED（引文取设计节里仍然成立的原文）")
+        return (f"\n  位置自你上次判 OPEN（{rnd}）之后没有变：RESOLVED 不作数——仍成立写 OPEN；"
+                "认为原主张不成立，就写 OPEN 并在行里说明（主对话登记反驳之后才能撤回）")
+
+    def _ok_rejected_hint(self, doc: str, unit, role: str, fids: list[str], location: str) -> str:
+        """提出者对挂着未决阻断 finding 的位置写了 OK：逐条告诉它现在该写什么。
+
+        这是评审者在 preflight 里当场看到的句子，是它决定「写 RESOLVED 还是写 OPEN」的时刻。
+        """
+        parts = []
+        for fid in fids:
+            last = self._last_open_any(doc, fid)
+            rnd = str((last or {}).get("round_id") or "")[:3]
+            if self._finding_by(doc, fid) == "author" and role != "author":
+                parts.append(f"{fid} 是作者的 finding：修好了写 RESOLVED，仍成立写 OPEN（不能替作者撤回）")
+                continue
+            if self._adjudicated(doc, fid):
+                parts.append(f"{fid}：主对话已登记反驳，核实成立就写 RETRACTED")
+                continue
+            same = self._unchanged_since_open(doc, unit.key, fid, location)
+            if same is False:
+                parts.append(f"{fid}：位置自你上次判 OPEN（{rnd}）后已变，修好了就写 RESOLVED"
+                             "（引文取当前位置里的原文）")
+            elif same is True and not (unit.kind == "design" and self._design_code_changed(unit, last)):
+                parts.append(f"{fid}：位置自你上次判 OPEN（{rnd}）后没变，RESOLVED 不作数，仍成立写 OPEN")
+            else:
+                parts.append(f"{fid}：修好了写 RESOLVED，仍成立写 OPEN")
+        return "对每一条给出去向——" + "；".join(parts)
 
     # -- 无人值守编排 -------------------------------------------------------
     def next_action(self, doc: str) -> dict:
@@ -1911,7 +2075,9 @@ class Engine:
             if state.get("contested"):
                 return {"doc": doc, "unit": key, "action": "author",
                         "contested": state["contested"],
-                        "why": "同一 finding 已在 3 份报告里被判 OPEN，交作者了结"}
+                        "why": "同一 finding 已在 3 份报告里被判 OPEN，交作者了结。"
+                               "主对话若有可核验的反驳，可先 decide ADJUDICATE：之后 next 会给一次"
+                               "重判，评审者仍 OPEN 再回到这里"}
             # 位置没有有效 verdict 时先开重判轮：此时 finding 的 OPEN 往往只是「verdict 随
             # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
             #
@@ -1929,7 +2095,7 @@ class Engine:
                 unchanged = [f for f in state["open_blocking"]
                              if self._finding_unchanged_since_open(doc, f, bm)]
                 if unchanged:
-                    dec = {f["id"]: self._last_decision(doc, key, f["id"]) for f in unchanged}
+                    dec = {f["id"]: self._effective_decision(doc, key, f["id"]) for f in unchanged}
                     escalated = [f["id"] for f in unchanged
                                  if (dec[f["id"]] or {}).get("disposition") == "ESCALATE"]
                     if escalated:
@@ -1970,7 +2136,8 @@ class Engine:
                                        "或 ADJUDICATE——不要原样重复 fix"}
                     # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
                     # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
-                    all_decided = all(self._last_decision(doc, key, f["id"]) for f in state["open_blocking"])
+                    all_decided = all(self._effective_decision(doc, key, f["id"])
+                                      for f in state["open_blocking"])
                     if all_decided:
                         return {"doc": doc, "unit": key, "action": "plan",
                                 "cause": "重判",
@@ -2398,10 +2565,17 @@ class Engine:
             if d.get("finding_id") not in open_ids:
                 continue
             disp = d.get("disposition")
+            by_author = self._finding_by(ev["doc"], d.get("finding_id")) == "author"
             if disp == "FIX":
                 if not str(d.get("detail", "")).strip():
                     errs.append(f"{d['finding_id']} 标了 FIX 却没写改哪里、怎么改")
                 checked.append(d)
+            elif disp == "ADJUDICATE" and by_author:
+                # 评审者无权替作者撤回（_retract_blocked）：登记了反驳也没有人能据此撤回，
+                # next 会叫开轮、评审者照模板写的 RETRACTED 又被拒，plan 随后被空转闸拒绝——
+                # 两边永久打架（2026-12-04 第四辑自查）。作者的 finding 只有两条路：修掉，或交回作者。
+                errs.append(f"{d['finding_id']} 是作者的 finding：评审者不能替作者撤回，反驳没有对象——"
+                            f"修掉并提交（FIX）；认为它不成立，用 ESCALATE 交回作者")
             elif disp == "ADJUDICATE":
                 pts, perrs = self._check_rebuttal(d.get("points") or [])
                 errs += [f"{d['finding_id']}：{x}" for x in perrs]
@@ -2410,8 +2584,8 @@ class Engine:
                 f = next(x for x in state["open_blocking"] if x["id"] == d["finding_id"])
                 if d.get("blocker") in BLOCKERS:
                     checked.append(d)
-                elif self._failed_fix(ev["doc"], f):
-                    checked.append(d)
+                elif by_author or self._failed_fix(ev["doc"], f):
+                    checked.append(d)       # 作者的 finding：不同意就直接交回作者，不必先修一次
                 else:
                     errs.append(
                         f"{d['finding_id']} 首见就 ESCALATE：须先有一次修复提交被判 OPEN，"
@@ -2499,6 +2673,17 @@ class Engine:
                 if d.get("finding_id") == fid:
                     hit = d
         return hit
+
+    def _effective_decision(self, doc: str, key: str, fid: str) -> dict | None:
+        """这条 finding 最近一次（最后一次 OPEN 之后的）决定；作者的 finding 上的 ADJUDICATE 不算。
+
+        `decide` 现在拒绝它，但旧账本里可能有：评审者无权据此撤回，按「没给去向」处理——
+        重新 decide（修掉，或 ESCALATE 交回作者）。
+        """
+        d = self._last_decision(doc, key, fid)
+        if d and d.get("disposition") == "ADJUDICATE" and self._finding_by(doc, fid) == "author":
+            return None
+        return d
 
     def _decision_before_last_open(self, doc: str, key: str, fid: str) -> dict | None:
         """最后一次 OPEN **之前**给出的决定（没有返回 None）。
@@ -2860,6 +3045,17 @@ class Engine:
             for f in backlog:
                 mark = "已签 defer" if f["id"] in deferred else "未处置"
                 print(f"  [{f['level']}] {f['id']} {f['location']} — {f['claim'][:50]}（{mark}）")
+            retracted = self._retracted_blocking(doc)
+            if retracted:
+                print(f"已撤回的阻断级 finding（{len(retracted)} 条：未经修复即结清；反驳是否成立"
+                      "引擎判不了，逐条过目）：")
+                for f in retracted:
+                    print(f"  [{f['level']}] {f['id']} {f['location']} — {f['claim'][:50]}（{f['by']}）")
+                    for p in f["points"]:
+                        rc = f"（rc={p['rc']}）" if p.get("kind") == "cmd" and "rc" in p else ""
+                        print(f"      {p.get('kind')}: {str(p.get('value'))[:140]}{rc}")
+                    if not f["points"]:
+                        print("      （没有主对话登记的反驳：改级或旧规则下接受的撤回）")
             if result == "pass":
                 not_conv = [k for k in self.docs.get(doc, ())
                             if not self.verify(doc, k)["converged"]]
@@ -3251,8 +3447,9 @@ class Engine:
         # 不管依据集是否相同。内容变了又变、每次都判 OPEN 的，同样落进这条。
         contested = []
         for f in relevant:
-            if f["state"] != "open" or f["level"] not in BLOCKING:
-                continue      # P3 是记录级 backlog：反复 OPEN 不构成争议，也不阻断收敛
+            if f["state"] != "open" or f["level"] not in BLOCKING or f["id"] in deferred:
+                continue      # P3 是记录级 backlog：反复 OPEN 不构成争议，也不阻断收敛。
+                #              作者已签 defer 的 finding 同理：提示词要求评审者每轮对它写一行 OPEN
             closes = [e["seq"] for e in evs
                       if e.get("finding_id") == f["id"]
                       and (e["kind"] == "author-resolve"
@@ -3265,9 +3462,19 @@ class Engine:
             # 按不同 dispatch 计数：同一份报告里既写 finding 行又写 OPEN 行会带同一个
             # dispatch seq，按事件数算会在第二次就误触争议（2026-12-04 模拟器 S7/S8 实测）。
             open_dispatches = {e.get("dispatch") or e["seq"] for e in opens}
-            if len(open_dispatches) >= 3:
-                contested.append({"id": f["id"], "location": f["location"],
-                                  "opens": len(open_dispatches)})
+            if len(open_dispatches) < 3:
+                continue
+            # 主对话在最后一次 OPEN 之后新登记了反驳，且此前没有哪次反驳已被这份 OPEN 回绝：
+            # 先让评审者回应一轮（README：ADJUDICATE → plan 重判）。旧实现一到这里就只给 author，
+            # 与那句文案对不上；Batch J 之后撤回必须先有 ADJUDICATE，这个出口在争议状态下更得是通的。
+            # 回应仍是 OPEN 的话，_decision_before_last_open 就是 ADJUDICATE，next 的
+            # 「反驳已交给提出者、内容没变却仍判 OPEN」那条会交作者，不会再转一轮。
+            if ((self._last_decision(doc, key, f["id"]) or {}).get("disposition") == "ADJUDICATE"
+                    and (self._decision_before_last_open(doc, key, f["id"]) or {}
+                         ).get("disposition") != "ADJUDICATE"):
+                continue
+            contested.append({"id": f["id"], "location": f["location"],
+                              "opens": len(open_dispatches)})
         groups: dict[tuple, set] = {}
         skel = {e["seq"] for e in evs if e["kind"] == "dispatch" and is_skeleton_dispatch(e)}
         for e in evs:
@@ -3319,6 +3526,7 @@ class Engine:
         """
         by: dict[str, str] = {}
         loc: dict[str, str] = {}
+        confirmers: dict[str, set[str]] = {}      # 作者的 finding 由本单元角色确认（与 _all_findings 一致）
         out: set[str] = set()
         for e in self.events():
             k = e["kind"]
@@ -3326,11 +3534,14 @@ class Engine:
                 fid = e["finding_id"]
                 by[fid] = e.get("by")
                 loc[fid] = e.get("location")
+                if e.get("by") == "author" and e.get("unit"):
+                    confirmers[fid] = {r.name for r in self.unit_for(doc, e["unit"]).roles}
             elif k == "author-resolve" and e.get("doc") == doc:
                 if e.get("finding_id") in by:
                     out.add(e["finding_id"])
             elif (k == "verdict" and e.get("doc") == doc and e.get("finding_id") in by
-                  and not e.get("void") and e.get("role") in (by[e["finding_id"]], "author")
+                  and not e.get("void")
+                  and e.get("role") in (by[e["finding_id"]], "author", *confirmers.get(e["finding_id"], ()))
                   and e.get("location") == loc.get(e["finding_id"])):
                 if e["verdict"] == "OPEN":
                     out.discard(e["finding_id"])
@@ -3347,11 +3558,15 @@ class Engine:
         return last
 
     @staticmethod
-    def _round_clean_state(evs: list[dict], r: dict, levels: dict[str, str]) -> str:
+    def _round_clean_state(evs: list[dict], r: dict, levels: dict[str, str],
+                           deferred: frozenset[str] | set[str] = frozenset()) -> str:
         """一轮对洁净计数器的贡献：'skip'（未派发，跳过）/ 'clean'（+1）/ 'dirty'（清零）。
 
         洁净 = 本轮所有计划角色都已给出非 void 报告，且本轮既无阻断级 finding 也无阻断级 OPEN。
         级别按当前值（含作者 reclassify）；全 void 或只完成部分角色的残轮不得 +1。
+        作者已签 defer 的 finding 除外：提示词要求评审者「对它写一行 OPEN 即可、位置照常判」，
+        这行 OPEN 若把轮判脏，洁净计数永远是 0，`next` 会无限要求再判一轮，且没有任何刹车
+        （2026-12-04 第四辑自查实验：照提示写的评审者 5 轮全是 0，不写那一行则 2 轮收敛）。
         """
         rid = r["round_id"]
         dispatches = [e for e in evs if e["kind"] == "dispatch" and e.get("round_id") == rid]
@@ -3366,7 +3581,8 @@ class Engine:
             return "dirty"
         if any(e["kind"] == "verdict" and e.get("round_id") == rid and not e.get("void")
                and e.get("verdict") == "OPEN"
-               and levels.get(e.get("finding_id")) in BLOCKING for e in evs):
+               and levels.get(e.get("finding_id")) in BLOCKING
+               and e.get("finding_id") not in deferred for e in evs):
             return "dirty"
         return "clean"
 
@@ -3378,7 +3594,7 @@ class Engine:
         if levels is None:
             levels = {f["id"]: f["level"] for f in self._all_findings(doc, self.blobmap(doc))}
         for r in reversed(rounds):
-            st = self._round_clean_state(evs, r, levels)
+            st = self._round_clean_state(evs, r, levels, self._deferred_ids(doc))
             if st == "skip":
                 continue
             return r if st == "clean" else None
@@ -3465,7 +3681,7 @@ class Engine:
             levels = {f["id"]: f["level"] for f in self._all_findings(doc, self.blobmap(doc))}
         n = 0
         for r in reversed(rounds):
-            st = self._round_clean_state(evs, r, levels)
+            st = self._round_clean_state(evs, r, levels, self._deferred_ids(doc))
             if st == "skip":
                 continue
             if st != "clean":
