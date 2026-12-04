@@ -2414,7 +2414,7 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 完整取证、模拟器与对抗探针见 `tmp/workflow-wf/REVIEW-4-20261204.md`、
 `tmp/workflow-wf/review4/sim.py`、`probes.py`。
 
-### 30.1 已落地（十五批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 454，CI 的工具自测全部 rc=0）
+### 30.1 已落地（十六批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 456，CI 的工具自测全部 rc=0）
 
 - **`7349b5f7e`（Batch A）**：接管并收尾 `SUBAGENT WORK END` 结束标记（提示明确骨架不预填 OK、
   不写结束标记）；`preflight` 直接复用 `_evaluate()`（删重复逻辑、修 `tier` 写反）；
@@ -2569,6 +2569,19 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
   同一 HEAD 下 N 与 O 对两份真实账本 130×2 单元状态完全相同（next 仅 gates 文案差异）。
   已知小账：`_finding_churn` 在「只差全量轮」状态下给 next 加 1–2 秒（`_finding_levels` 占大头，
   其余状态不走这段），暂不优化。
+
+- **`94034e16a`（Batch P，Batch O 的第二轮复核回归）**：复核对 O 的验证确认 11/13 条已解决，
+  另报 4 个残余，全部处理：① `_finding_churn` 的无派发轮先更新 `seen` 再跳过（否则它记录的
+  finding 以后会被当「新」；真实账本此类轮为 0，边角但语义要对齐 `_all_findings`）；
+  ② 逃生文案写全参数（`author --act read --mid <作者消息 id> --doc <doc> --result not-read`，
+  或 resolve/defer）——旧文案是 synopsis，照抄会报缺参数；README 同步；③ 12.61b 加长到
+  「3 churn + clean + 3 churn」——阈值 4 下原 4 轮夹具最多链 3，删断链逻辑也全绿（现 nonew 变异 6 红）；
+  ④ 12.61f 加中间断言钉 skip/seen 顺序、12.61d 断言 gates 命令含真实 doc/unit、12.61a 断言
+  `--mid`。变异复核：nonew 6 红、noskip 1 红、badcmd 1 红；**noclean 仍全绿——记为测试缺口**：
+  「洁净轮不足不刹」这个守卫的场景在真实流程里构造不出来（修 P2 必然先打出未覆盖，到不了
+  刹车状态），保留守卫、如实记录。红绿：O 引擎 + P 夹具 2 failed → P 引擎
+  `0 failed / 456 passed`（真实仓库复跑同）；24 场景逐行同前；压测 300 分布同；CI 37 条；
+  两份真实账本 O 与 P 的 130×2 单元状态与 next 完全相同。
 
 ### 30.2 模拟器与模糊压测的真实数字（2026-12-04，`df138523c` 上）
 
