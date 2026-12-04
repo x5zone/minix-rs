@@ -4030,14 +4030,27 @@ def main() -> int:
 
         try:
             rt, h, en = _fresh()
-            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn"), "s1261a")
-            c.ok("12.61a 只差全量轮、连续 3 个重判轮每轮报全新 P3：刹车给 stalled，列出轮次与新 finding",
-                 nx["action"] == "stalled"
-                 and len((nx.get("finding_churn") or {}).get("rounds") or []) == 3
-                 and "生成" in nx.get("why", "") and "作者指令" in nx.get("why", ""),
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn", "churn"), "s1261a")
+            ch = (nx.get("finding_churn") or {})
+            c.ok("12.61a 只差全量轮、连续 4 个重判轮每轮报全新 P3：刹车给 stalled，列出 4 轮与新 finding",
+                 nx["action"] == "stalled" and len(ch.get("rounds") or []) == 4
+                 and len(ch.get("findings") or []) == 4
+                 and all(x.get("new") for x in ch.get("findings") or [])
+                 and "生成" in nx.get("why", "") and "作者指令" in nx.get("why", "")
+                 and "author" in nx.get("why", ""),
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:500])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (e) 阈值 4 是给机器一次机会：链 3 时先给全量轮，不抢先刹停
+            rt, h, en = _fresh()
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn"), "s1261e")
+            c.ok("12.61e 链只有 3 轮时：不刹停，先给「对全部位置再判一轮」（全量确认轮）",
+                 nx["action"] == "plan" and "全量轮" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(e) 回归块不应抛异常", False, repr(exc)[:300])
 
         try:
             rt, h, en = _fresh()
@@ -4049,23 +4062,31 @@ def main() -> int:
             c.ok("12.61(b) 回归块不应抛异常", False, repr(exc)[:300])
 
         try:
-            # (c) decide 幂等：同一轮同一 finding 完全相同的去向拒收（草稿账本 seq 822/823 的重复事件）；
-            #     换要点（例如把没跑通的反驳命令换成 rc=0 的）仍可重新登记
+            # (c) 多 finding 的部分重登必须被接受：decide 要求一次覆盖全部未决项，
+            #     若「第一条不变、其余换要点」被整次拒收，就无法补登（2026-12-05 独立复核指出，
+            #     去重守卫已撤回；草稿账本 seq 822/823 实际是 3 条同轮登记、第 3 条换了要点）。
             rt, h, en = _fresh()
-            rid, fid61, pos61 = _raise56(en, h, rt, "s1261c")
-            pts = [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]
-            en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE", "points": pts}])
-            raised = ""
-            try:
-                en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE", "points": pts}])
-            except E.EngineError as exc:
-                raised = str(exc)
-            c.ok("12.61c 同一轮完全相同的 decide：拒收并说明换要点可重登",
-                 "重复登记" in raised and fid61 in raised, raised[:200])
-            d = en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE",
-                                 "points": [{"kind": "cmd", "value": f"grep -c ML-1 {SCOPE}"}]}])
-            c.ok("12.61c 换了要点的重新登记：照常接受",
-                 d["seq"] > 0 and not d["failed_points"], str(d["failed_points"]))
+            rr = en.plan(DOC, "scope", "首次")
+            pos61 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK" if p != "scope#排除范围"
+                                        else "- scope#排除范围 OPEN — 依据: scope#ML-1" for p in pos61],
+                                       ["- [P2] scope#排除范围 — 边界 A — 改 — 依据: scope#ML-1",
+                                        "- [P2] scope#排除范围 — 边界 B — 改 — 依据: scope#ML-1"]),
+                          "s1261c1")
+            res = en.result(rr["round_id"], "r1", out, "s1261c1")
+            fids = [f["id"] for f in res["findings"]]
+            c.ok("12.61c 前置：同一位置两条未决 P2", len(fids) == 2, str(fids))
+            a_pts = [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]
+            en.decide(rr["round_id"], [{"finding_id": fids[0], "disposition": "ADJUDICATE", "points": a_pts},
+                                       {"finding_id": fids[1], "disposition": "ADJUDICATE", "points": a_pts}])
+            d = en.decide(rr["round_id"], [
+                {"finding_id": fids[0], "disposition": "ADJUDICATE", "points": a_pts},   # 不变
+                {"finding_id": fids[1], "disposition": "ADJUDICATE",
+                 "points": [{"kind": "cmd", "value": f"grep -c ML-1 {SCOPE}"}]}])       # 换要点
+            c.ok("12.61c 一条不变、一条换要点的同轮重登：整次照常接受（不因未变的那条拒收）",
+                 d["seq"] > 0 and not d["failed_points"], str(d))
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(c) 回归块不应抛异常", False, repr(exc)[:300])
 
@@ -4086,8 +4107,82 @@ def main() -> int:
             c.ok("12.61d gates 动作的提示写明必须经 wf gates 登记、单跑工具不作数",
                  nx["action"] == "gates" and "登记" in nx.get("why", "") and "不作数" in nx.get("why", ""),
                  str(nx.get("why")))
+            # 工作区脏、门全绿、洁净轮已够且最后一轮全量：不能返回 gates（missing=[]），
+            # 应落到 stalled（看 upstream/clean）。2026-12-05 独立复核发现 Batch N 把 gates
+            # 的 return 挤出了 if 块——这条钉住结构。
+            _ok_round(rt, h, en, "scope", "r1", "重判", "s1261d2")
+            en.gates(DOC, "scope")
+            # 在标题行再改一个词：工作区变脏，但任何条目/位置 blob 都不变（不会打出未覆盖）
+            (rt / SCOPE).write_text((rt / SCOPE).read_text(encoding="utf-8").replace(
+                "不动任何位置", "不动任何位置（未提交）"), encoding="utf-8")
+            nx = en.next_action(DOC)
+            c.ok("12.61d 工作区脏、门全绿时：next 不给 gates missing=[]，落到 stalled（兜底不是死代码）",
+                 nx["action"] == "stalled" and "gates" not in nx,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (f) _finding_churn 的边界（直接追加事件——那是它唯一读的输入）：
+            #     P0/P1 断链；同 id 重报不算新；骨架派发的占位不算；旧起因名（确认/重派…）规范化后照算。
+            rt, h, en = _fresh()
+            led = en.ledger_dir
+
+            def add_round(rid, cause="重判"):
+                ledger.append(led, "round", round_id=rid, doc=DOC, unit="scope",
+                              cause=cause, nonce=rid, head="0" * 40, at_ms=1)
+
+            def add_dispatch(rid, void=False, reasons=None, role="r1"):
+                e = ledger.append(led, "dispatch", round_id=rid, doc=DOC, unit="scope",
+                                  role=role, session=f"ses-{rid}", source="fake",
+                                  report="x", report_sha="x", models="{}", tokens="{}",
+                                  at_ms=1, void=void, reasons=reasons or [])
+                return e["seq"]
+
+            def add_finding(rid, fid, level, disp):
+                ledger.append(led, "finding", finding_id=fid, doc=DOC, unit="scope",
+                              level=level, location="scope#排除范围", claim=fid,
+                              fix="", basis=[], check="", by="r1", path="x",
+                              round_id=rid, dispatch=disp, at_ms=1)
+
+            def one(rid, fid, level="P3", cause="重判", void=False, reasons=None, use_disp=None):
+                add_round(rid, cause)
+                d = add_dispatch(rid, void=void, reasons=reasons)
+                add_finding(rid, fid, level, use_disp if use_disp is not None else d)
+                return d
+
+            for i in range(1, 4):
+                one(f"r{i:02d}", f"F-aaaa{i:04d}")
+            c.ok("12.61f 链 3 轮时返回 None（阈值 4）", en._finding_churn(DOC, "scope") is None)
+            one("r04", "F-aaaa0004")
+            ch = en._finding_churn(DOC, "scope")
+            c.ok("12.61f 第 4 轮起触发，rounds==4", bool(ch) and len(ch["rounds"]) == 4, str(ch)[:200])
+            one("r05", "F-bbbb0005", level="P1")
+            c.ok("12.61f 出现 P1 的轮断链", en._finding_churn(DOC, "scope") is None)
+            for i in range(6, 10):
+                fid = "F-aaaa0001" if i == 8 else f"F-cccc{i:04d}"   # r08 重报旧 id → 不算新
+                one(f"r{i:02d}", fid)
+            c.ok("12.61f 同 id 重报不算新 finding（r08 断链，r09 只起链 1 轮）",
+                 en._finding_churn(DOC, "scope") is None)
+            skel_d = add_dispatch("r10", void=True,
+                                  reasons=["报告最后一行不是 SUBAGENT WORK END：子代理还没写完"])
+            add_round("r10")
+            add_finding("r10", "F-dddd0010", "P3", skel_d)      # 骨架占位：不算、不断链?（本轮算没有新 finding → 断链）
+            for i in range(11, 14):
+                one(f"r{i:02d}", f"F-eeee{i:04d}")
+            c.ok("12.61f 骨架派发的占位 finding 不算新 finding（它那一轮断链，r11–r13 只有链 3）",
+                 en._finding_churn(DOC, "scope") is None)
+            one("r14", "F-eeee0014")
+            ch = en._finding_churn(DOC, "scope")
+            c.ok("12.61f 再补一轮达到链 4：触发", bool(ch) and len(ch["rounds"]) == 4, str(ch)[:200])
+            for i in range(15, 19):
+                one(f"r{i:02d}", f"F-ffff{i:04d}", cause="确认")   # 旧账本起因名（规范化为重判）
+            ch = en._finding_churn(DOC, "scope")
+            c.ok("12.61f 旧起因名（确认）规范化后照算：链尾 4 轮是 r15–r18",
+                 bool(ch) and ch["rounds"][-4:] == ["r15", "r16", "r17", "r18"],
+                 str(ch.get("rounds") if ch else None)[:240])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(f) 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
