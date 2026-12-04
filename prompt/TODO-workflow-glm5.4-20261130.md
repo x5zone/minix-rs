@@ -2414,7 +2414,7 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 完整取证、模拟器与对抗探针见 `tmp/workflow-wf/REVIEW-4-20261204.md`、
 `tmp/workflow-wf/review4/sim.py`、`probes.py`。
 
-### 30.1 已落地（九批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 387，CI 的工具自测全部 rc=0）
+### 30.1 已落地（十批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 397，CI 的工具自测全部 rc=0）
 
 - **`7349b5f7e`（Batch A）**：接管并收尾 `SUBAGENT WORK END` 结束标记（提示明确骨架不预填 OK、
   不写结束标记）；`preflight` 直接复用 `_evaluate()`（删重复逻辑、修 `tier` 写反）；
@@ -2454,6 +2454,23 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
   直接给 RETRACTED 骨架；提示词不再叫人「引用它作依据」。③ 命令反驳点 rc≠0 时 `decide` 当场提示。
   夹具 12.54a–c、12.55a–f；HEAD（`449efca28`）引擎 7 failed / 377 passed → 0 failed / 387 passed；
   模拟器新增 S17（反驳后撤回 → done）、S18（先骨架后终稿 → done）。
+- **`87f138fd3`（Batch J，作者指出 RETRACTED 是逃逸口）**：准入规则一直是「提出者 + 有过 OPEN +
+  同一位置 + 一个能解析的引用」，**不要求任何东西变过**——比 RESOLVED（位置须变过 + 引用修复后原文）
+  还容易；Batch I 又把写法递到了评审者手上。现在 ① P0/P1/P2 的 RETRACTED 只在该 finding 已有
+  `decide ADJUDICATE` 时接受，否则行级无效（位置保持未覆盖）；按改级后的级别判；② P3 不限
+  （记录级自我更正）；③ 作者的 finding 单元角色不能撤回（只能 RESOLVED 确认已修或作者自己 resolve）；
+  ④ `_uncovered_stuck` 把被接受的 RETRACTED 与 RESOLVED 同等算有效 verdict（否则「OPEN → OPEN →
+  登记反驳 → RETRACTED」会在 OK 之前那一轮被判停滞，旧引擎实测 `stalled`）；⑤ 提示词不再把
+  RETRACTED 当通用选项（旧文案「RESOLVED / RETRACTED / OPEN」「OPEN（或 RETRACTED）」）；
+  ⑥ `progress` 表打印「撤回」列（数据早就有）。夹具 12.56a–e；HEAD（`763b6bdfa`）引擎
+  4 failed / 386 passed → 0 failed / 397 passed。模拟器新增 S19（评审者报 P1、主对话标 FIX 并提交但
+  没改到那一处、评审者撤回自己的 finding 再给 OK）：旧引擎 `FAKE_CONVERGED`，新引擎 `stalled`；
+  S19b（偷懒一次被拒后老实写 RESOLVED）`done`。**真实账本数据**：正式账本被接受的撤回 32 次
+  （31 条 P3 自我更正、1 条 P1 是已写过 10 次 RESOLVED 之后的又一次确认），0 次有 ADJUDICATE、
+  0 条作者 finding；草稿账本 7 次里 2 次是阻断级的单方面撤回，都是对**已真实修复**的 finding
+  写的（本该写 RESOLVED）。这一批在独立副本（`git clone --local` 到 `tmp/`）上开发、自测，
+  等另一会话停在两轮之间（`next=author`、无在途报告）才替换进真实工作区并提交，避免规则指纹
+  变化作废那边在途的报告。
 
 ### 30.2 模拟器与模糊压测的真实数字（2026-12-04，`df138523c` 上）
 
@@ -2474,6 +2491,13 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
   `done 62 / stalled 17 / author 16 / DEADLOCK 2 / NONTERMINATING 3`。那 5 个坏例就是 Batch B/F 修掉的
   死锁与 P3 无出口；此处以命令输出为准。另：30.3 第 3 条曾写「每轮挑出新的 P3 没有刹车」，
   经作者质疑后重测，准确说法是「P3 的位置被写成 OPEN 时修完会被迫再扫一轮」，已由 Batch H 修掉。
+- **`87f138fd3`（Batch J）上的复测**：21 个场景与改动前逐一相同，只多了 S19（`stalled`）与
+  S19b（`done`）；`p3_stream.py` 四格仍全部 2 轮收敛。模糊压测的空间里新加了 8% 的
+  `lazy_retract`（评审者想靠撤回提前收工）：`{done 196, author 62, stalled 40, FAKE_CONVERGED 2}`，
+  **rc=1**。两次 `FAKE_CONVERGED`（seed 22、164）都是 **P3** 场景：`lazy_retract + noop 提交`——
+  评审者撤回自己的 P3（P3 不设门槛，见 30.3-7），主对话提交了但没改到那一处。阻断级的同类场景
+  （S19）已由本批堵住。前两次的 `{done 215, stalled 41, author 44}` 是在没有 `lazy_retract` 的
+  压测空间上测的，两次数字不可直接相减。
 
 ### 30.3 留待讨论定案
 
@@ -2496,6 +2520,29 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 6. **`§01-design.v4` 不带单元前缀时解析不了**（既有行为，非本次引入）：设计文档的标题条目键是
    `code:§01-design.v4 — …`，评审者省略 `code:` 时既有的前缀规则只对不带前缀的键生效。历史 44 份里
    没有因此被拦的，暂不动。
+7. **P3 的撤回不需要第二方**（Batch J 的残留，请作者定）。P3 可以随时自我更正；压测里
+   `lazy_retract + noop 提交` 的 P3 场景 2 次假收敛。按作者对 P3 的模型（记录级、当轮顺手修、
+   不必再开确认轮），P3 修没修本来就不复审，撤回只是少修一条小问题；要堵就得让 P3 进 decide，
+   是一条新路径，我不建议。现在是 `progress` 的「撤回」列可见，撤回数异常多时逐条查账本。
+8. **评审者不会写 RESOLVED，把已修好的 finding 判成「争议」**（D01 草稿账本 2026-12-04 21:42 起
+   `next=author`，`F-7c4a0d55a1e0` @ §2.1）。事实链：§2.1 已按修法改掉（`ffc2f8e16`、`b7600fb58`，
+   当前文本是「承接 §2.0 已完成的两次复制后…不重贴 §2.0 的两次 memcpy」）；提示词把这条 finding 列在
+   「本轮重判范围内」并给了现成的 `- §2.1 RESOLVED — F-7c4a0d55a1e0 — "<修复后原文片段>" — 依据: <…>`；
+   但两轮的预检输出里，editor-outline 被拒的只有「§2.1 的 OK 不作数」——它**从头到尾没有试过
+   RESOLVED**，转而写 OPEN，并另报了两条说明性 finding（`F-47b18608ce07`「不能记 RESOLVED」、
+   `F-c1a65eb1a79c`「同源未决」）。三次 OPEN → 争议 → 交作者。r02 的 FIX 说明里也有同一句
+   「r02 editor 未能合规 RESOLVED」，主对话的应对是「微调措辞，确保位置自 OPEN 后有变更」——
+   为了让 RESOLVED 能过而做的无谓改动。我对原因的判断：评审者读不到 diff，无法自己判断
+   「位置自上次 OPEN 之后变没变」，又被规则文字「位置没变时 RESOLVED 不作数」吓住，于是选 OPEN。
+   **建议两处小改（未动手，等作者点头）**：
+   (a) 提示词对每条未决 finding 直接写出机械事实：「位置自你上次判 OPEN（r25）后**已变**（提交
+   ffc2f8e16、b7600fb58 触及该位置）→ 修好了按模板写 RESOLVED」，没变的写「RESOLVED 不作数，写 OPEN」；
+   (b) 争议状态下，主对话对争议 finding **新登记** ADJUDICATE 之后 `next` 给一次 `plan 重判`，
+   评审者仍 OPEN 再交作者。现在 `next` 一直给 `author`（30.4），与 README 写的「ADJUDICATE → plan 重判」
+   对不上；Batch J 之后撤回必须先有 ADJUDICATE，这个出口在争议状态下就更需要是通的。
+9. **恢复的 `三架构:` 行过不了机械门**：`gates --unit outline-ch12` 里 `three-arch-line: FAIL rc=1`
+   （「`三架构:` 行缺节坐标（ChN.M / §N.M）」）。当前行是「三架构: x86_64/aarch64/riscv64（CPU）× …」，
+   需要补一个节坐标（P1 的最小修法里给过带 `§1.3` 的写法）。争议了结之后 `next` 会在这里停下。
 
 ### 30.4 D01 草稿账本恢复步骤（`63d096e41` 之后；已在账本副本上走通，真实账本未写入）
 
@@ -2515,4 +2562,22 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
    `- §1.1 RETRACTED — F-1ec0ba9de3c2 — 依据: <§1.1>`，评审者照填即结清；之后位置照常重判，继续收敛。
 
 不需要作者事件；我没有伪造任何 author 操作。
+
+**2026-12-04 21:42 之后的现状（`87f138fd3`）**：上面的恢复步骤已被另一会话走完，之后 r17–r27 正常推进
+（r17 骨架派发按新规则作废、finding 没入账；`F-1ec0ba9de3c2` 在 r17 一次撤回成功）。现在
+`next = author`：争议 finding `F-7c4a0d55a1e0`（原因见 30.3-8）。在**账本副本**
+（`tmp/workflow-wf/review4/unblock-copy/`，真实草稿账本未写入）上核对过的事实：
+
+- `tools/wf` 改过 → 门全部过期，`next` 先给 `scope`、`fact` 的 `gates`；重跑后 outline-ch12 的
+  `three-arch-line` 是红的（30.3-9），要先补节坐标并提交。
+- `outline-ch12` 未决阻断项 3 条，全是 editor-outline 在 §2.1 的同源 finding：
+  `F-7c4a0d55a1e0`、`F-47b18608ce07`、`F-c1a65eb1a79c`；未覆盖位置：instructional-outline 的 §1.3、
+  editor-outline 的 §2.1。
+- 对这 3 条登记 ADJUDICATE（命令反驳点
+  `grep -c "承接 §2.0 已完成的两次复制后" rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md`
+  → 输出 `1`，rc=0）后，**`next` 仍给 `author`**；但直接 `plan --cause 重判` 被接受，新轮的
+  editor-outline 提示里三条 finding 各带反驳点与 `- §2.1 RETRACTED — <id> — 依据: <§2.1>` 骨架行。
+  评审者照填即结清，争议随之解除。这条路不需要作者事件；另一会话的主对话若只跟着 `next` 走，
+  就只能等作者（`author --act resolve`，须真实作者消息）。我只验证到「开轮、提示里有骨架行」为止，
+  没有在副本上登记报告（那需要一个真实子会话）。
 
