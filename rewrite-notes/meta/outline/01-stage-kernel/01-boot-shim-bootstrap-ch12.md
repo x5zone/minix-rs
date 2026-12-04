@@ -21,7 +21,7 @@
 - 讲什么：内核接手时必须回答的三个问题（带什么、何时带、带成什么形状）；边界：`cstart` 内部初始化归 03 篇，链接布局/ELF 摆放/进入高半归 02 篇。
 - 学会什么：能说出三个问题，并能指出 `cstart` 内部不属于本篇；失效形态在 §1.2 展开，不在本节提前使用。
 - 代码锚点：无（理论章）。
-- 教学要点：用三问开场；只指出失效可能发生在哪类数据上，不展开四种破坏形态（§1.2 给）。失败形态：把 `cstart` 内部初始化或链接布局当作本篇接收问题，即为范围误判。
+- 教学要点：用三问开场；只指出失效可能发生在哪类数据上，不展开四种破坏形态（§1.2 给）。边界误判：把 `cstart` 内部初始化或链接布局当作本篇接收问题，即为范围误判。
 
 ### 1.1 接收对象：三件套
 
@@ -32,19 +32,17 @@
 
 ### 1.2 四条不变量
 
-- 讲什么：I1 复制先于使用（`local_cbi` 是 `pre_init` 的 `.unpaged_bss` 暂存 `kinfo`，全局 `kinfo` 是 `.usermapped` 最终副本）；I2 形状一致（`image[]` 是 kernel 自带 `struct boot_image` 数组，`kinfo.boot_procs` 与它元素类型相同，`sizeof(kinfo.boot_procs)==sizeof(image)`；`kmain` 用它覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷））；I3 下游顺序（`cstart` 在复制之后、下游进程初始化之前；`cstart` 内部归 03，符号落点见 §2.1）；I4 缺省有来源（`board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 调用的 `get_board_id_by_name` 只把未知的非空名字映射为 0）。I1–I4 编号与语义以本节为准；这些 C 符号的语义见 §2.1。
+- 讲什么：I1 复制先于使用（`local_cbi` 是 `pre_init` 的 `.unpaged_bss` 暂存 `kinfo`，全局 `kinfo` 是 `.usermapped` 最终副本；`kmessages` 也须从 `.unpaged_bss` 暂存复制到 `.usermapped` 全局 `kmess`，两者都不能把暂存当最终全局）；I2 形状一致（`image[]` 是 kernel 自带 `struct boot_image` 数组，`kinfo.boot_procs` 与它元素类型相同，`sizeof(kinfo.boot_procs)==sizeof(image)`；`kmain` 用它覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 `minix3/minix/kernel/table.c:image`，不是 loader 载荷））；I3 下游顺序（`cstart` 在复制之后、下游进程初始化之前；`cstart` 内部归 03，符号落点见 §2.1）；I4 缺省有来源（`board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 调用的 `get_board_id_by_name` 只把未知的非空名字映射为 0）。I1–I4 编号与语义以本节为准；这些 C 符号的语义见 §2.1。
 - 学会什么：能用四条判据判断一次交接是否成立，并说出每条不变量的破坏形态：使用未复制的指针、`boot_procs` 与 `image` 尺寸不等、`cstart` 在复制前运行、缺省没有生产侧来源或未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 可穿过 `kmain` 进入无守卫 `strncmp`（机制与代码落点见 §2.1）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（I1/I2/I3/I4 的接收侧判据）、`minix3/minix/include/minix/board.h:get_board_id_by_name`（名字→板号）、`minix3/minix/kernel/main.c:cstart`（仅作下游边界）。
 - 教学要点：每条给名称＋判据＋破坏形态；I1 的正反只做概念反例，具体失败对照 Ch3；I3 的符号落点留给 §2.1；缺省来源由生产侧 `pre_init` 在交接前写入（见 §2.2 的 `pre_init`/`get_parameters` 锚点）；§1.2 只点名 I4 的 NULL 穿透失败形态，不展开 `env_get` 的完整 NULL 链（代码落点见 §2.1）。
 
 ### 1.3 三架构对照
 
-- 三架构: §1.3 三条生产链+两条直核辅助面跨 x86_64/aarch64/riscv64 与 UEFI/U-Boot/直核三引导面，收敛到同一 `kinfo_t` 接收形状（实现各异、语义同一）。
-- 讲什么：CPU 架构有三个：x86_64/aarch64/riscv64；引导面有三个：UEFI/U-Boot/直核。三条生产链是 x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim；两条直核辅助面是 riscv64 `bootface`、aarch64 `bootface_a64`（QEMU `-kernel` 覆盖测试用，不与生产链等量齐观）。它们跨三个 CPU 架构、按引导面分组（UEFI 面含前两条，U-Boot 面含 shim，直核面含后两条）。名字就地列出；设计章 §3 的接线状态表与发送侧（当前 §3.1.1/§3.6）是同路径的接线/发送侧出处，不重新定义。
-- 写作约束（不入正文）：本篇使用这五个名字作为教学命名；最终身份与数量以 Ch3 依据 fact/design 锚定为准（与 scope#ML-3 同义）；不是 minix3 C fact，C 侧只证明 `kmain` 的接收形状；构建目标归属只作证据边界，不在 Ch1 展开。
+- 讲什么：三条生产链 + 两条直核辅助面跨 x86_64/aarch64/riscv64 与 UEFI/U-Boot/直核三引导面，收敛到同一 `kinfo_t` 接收形状（实现各异、语义同一）。CPU 架构有三个：x86_64/aarch64/riscv64；引导面有三个：UEFI/U-Boot/直核。三条生产链是 x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim；两条直核辅助面是 riscv64 `bootface`、aarch64 `bootface_a64`（QEMU `-kernel` 覆盖测试用，不与生产链等量齐观）。它们按引导面分组（UEFI 面含前两条，U-Boot 面含 shim，直核面含后两条）。名字就地列出；设计章 §3 的接线状态表与发送侧（当前 §3.1.1/§3.6）是同路径的接线/发送侧出处，不重新定义。
 - 学会什么：能逐条说出三条生产链与两条辅助面的名字、CPU 架构、引导面与共同接收形状，并能说明“实现各异、语义同一”；不把引导面误当成 CPU 架构。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）；`os/boot-shim/src/main.rs:main`（UEFI 链入口）、`os/boot-shim/src/uboot_main.rs:uboot_main`（riscv64 U-Boot shim）、`os/kernel-image/src/bootface.rs:bootface`（riscv64 直核辅助面）、`os/kernel-image/src/bootface_a64.rs:bootface_a64`（aarch64 直核辅助面）；项目侧路径命名仅作 Ch3 发送侧出处锚点，不改写 C fact。
-- 教学要点：一张五行表（三条生产链 + 两条辅助面 / CPU 架构 / 引导面 / C 侧接收形状（`kmain` 的 `kinfo_t`；`boot_procs` 元素类型为 `boot_image`））；三条是主计数、两条是辅助面，三面是引导面分组，CPU 架构另列，不把两个“三”混成一个计数。再用一句说清“实现各异”：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件，直核面无加载器、由自举代码直接布置交接块；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3；“语义同一”的落句是表第 4 列——三条生产链与两条辅助面共用同一接收形状。Rust 类型/字段标识符（`KernelInfo`/`BootReport`）归 Ch3，Ch1 不提前引入。
+- 教学要点：一张五行表（三条生产链 + 两条辅助面 / CPU 架构 / 引导面 / C 侧接收形状（`kmain` 的 `kinfo_t`；`boot_procs` 元素类型为 `boot_image`））；三条是主计数、两条是辅助面，三面是引导面分组，CPU 架构另列，不把两个“三”混成一个计数。再用一句说清“实现各异”：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件，直核面无加载器、由自举代码直接布置交接块；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3；“语义同一”的落句是表第 4 列——三条生产链与两条辅助面共用同一接收形状。Rust 类型/字段标识符（`KernelInfo`/`BootReport`）归 Ch3，Ch1 不提前引入。（写作约束：本篇五个名字为教学命名，最终身份与数量以 Ch3 依据 fact/design 锚定；不是 minix3 C fact，C 侧只证明 `kmain` 的接收形状；构建目标归属只作证据边界。）
 
 ### 1.4 章末掌握物
 
@@ -67,7 +65,7 @@
 - 讲什么：`assert(sizeof(kinfo.boot_procs)==sizeof(image))` 与 `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`；I3 的落点：`cstart` 在复制之后、`BKL_LOCK`/`proc_init` 之前（`cstart` 内部归 03，`BKL_LOCK`/`proc_init` 仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开）；I4 的落点（按 C 源）：`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时返回 NULL（`get_value` 末尾），`kmain` 不做 NULL 检查，直接把返回值交给 `get_board_id_by_name`（`board.h` 的 `strncmp` 无 NULL 守卫）；`board` 键的缺省由生产侧 `pre_init` 在交接前写入（fact F2），i386/ARM 的具体分支差异不在本篇展开；ARM 短名缺失或查表为 0 时的故障链见 fact#F2，本节只标注不进入正常交接，不展开分支。`get_board_id_by_name` 只把不认识的非空名字映射为 0。
 - 学会什么：能解释 I2/I3/I4 在代码里的落点，并指出顺序颠倒、缺省没有生产侧来源或未知非空 board 名被映射为 0 当板号会破坏哪条不变量；能说明键缺失时 NULL 会穿过 `kmain` 进入无守卫的 `strncmp`。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（`assert`/`boot_procs` 复制、`env_get(BOARDVARNAME)` 与调用顺序）、`minix3/minix/kernel/main.c:get_value`（键缺失返回 NULL）、`minix3/minix/include/minix/board.h:get_board_id_by_name`（名字→板号）、`minix3/minix/kernel/main.c:cstart`（仅下游边界）。
-- 教学要点：先按“两次入口复制 → I4 板号映射 → 断言 → `boot_procs` 覆盖 → `cstart`”五步正常路径展开，贴四处节选：`assert`/`memcpy` 各一行、`return(NULL)`、`strncmp`，每处配一行结论；再用一句失败边界收束 ARM 异常链（见 fact#F2，细节不入正文）。`env_get` 在此处首次完整展开：它从 `kinfo.param_buf` 取键，NULL 返回说明缺省为何必须由生产侧 `pre_init` 在交接前补齐；`cstart` 内部的键展开归 03。失败形态只到“缺哪条不变量、坏在哪类数据”：`sizeof` 不等导致 `boot_procs` 越界/截断；`cstart` 先于复制运行读到不含引导器数据的 `kinfo`；缺省没有生产侧来源，或未知非空 board 名被映射为 0 当板号；键缺失时 NULL 穿过 `kmain` 进入无守卫的 `strncmp`。失败边界同 §2.0。
+- 教学要点：承接 §2.0 已完成的两次复制后，按“I4 板号映射 → I2 断言与 `boot_procs` 覆盖 → I3 `cstart` 边界”展开（不重贴 §2.0 的两次 `memcpy`）；贴四处节选：`assert`/`memcpy(kinfo.boot_procs, image, ...)` 各一行、`get_value` 的 `return(NULL)`、`get_board_id_by_name` 的 `strncmp`，每处配一行结论。再用一句失败边界收束 ARM 异常链（见 fact#F2，细节不入正文）。`env_get` 在此处首次完整展开：它从 `kinfo.param_buf` 取键，NULL 返回说明缺省为何必须由生产侧 `pre_init` 在交接前补齐；`cstart` 内部的键展开归 03。失败形态粒度同 §2.0（只到“缺哪条不变量、坏在哪类数据”，设计取舍归 Ch3）：`sizeof` 不等导致 `boot_procs` 越界/截断；`cstart` 先于复制运行读到不含引导器数据的 `kinfo`；缺省没有生产侧来源，或未知非空 board 名被映射为 0 当板号；键缺失时 NULL 穿过 `kmain` 进入无守卫的 `strncmp`。
 
 ### 2.2 构造侧与接收侧共同字段
 
