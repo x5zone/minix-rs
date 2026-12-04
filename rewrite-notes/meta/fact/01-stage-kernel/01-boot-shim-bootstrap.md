@@ -32,7 +32,7 @@
 ## F2 接收侧的四条不变量
 
 - 复制先于使用：`kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`，在 `cstart()` 之前完成
-  `kinfo`/`kmess` 复制（`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 的 `.unpaged_bss`
+  `kinfo`/`kmess` 复制（`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 文件作用域的
   暂存 `kinfo`，目标是 `.usermapped` 全局 `kinfo`；不是“loader 内存被归还”问题。
 - 形状一致：`assert(sizeof(kinfo.boot_procs) == sizeof(image))`，随后
   `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
