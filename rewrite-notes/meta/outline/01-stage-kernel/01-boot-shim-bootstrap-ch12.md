@@ -28,7 +28,7 @@
 - 讲什么：`kmain` 接收的三对象的身份与窗口：`kinfo_t`（`pre_init` 在 `.unpaged_bss` 构建的暂存副本；与 `kmessages` 同窗口）、`kmessages`（`pre_init` 在 `.unpaged_bss` 的暂存诊断缓冲；与 `kinfo_t` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；`.unpaged_bss`（staging）/`.usermapped`（final）仅区分暂存与最终副本，链接布局归 02 篇。
 - 学会什么：能按“谁产生、谁消费、在哪个窗口内可用”描述三个对象，并明确 `image[]` 是 kernel table、`kmessages` 是内核 BSS 缓冲，二者都不是 loader 载荷；不提前判断“是否仍有效”（留 §1.2）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（三件套的接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（暂存 `kinfo`）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（`cbi->kmess = &kmess`）、`minix3/minix/include/minix/param.h`（`kinfo_t` 形状，路径引用）、`minix3/minix/kernel/table.c:image`（`image[]` 定义）。
-- 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态与判据留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实。窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；`memmap` 只按 `memmap`/`mmap_size` 的字段事实描述，不额外声称区间类型分类。
+- 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态与判据留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实。窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；若涉及内存映射字段（`memmap`/`mmap_size`），只按字段事实描述，不额外声称区间类型分类。
 
 ### 1.2 四条不变量
 
