@@ -2,7 +2,7 @@
 
 ## 本质 / 大纲原则
 
-引导器与内核之间传递的不是地址，而是**一组必须被复制成内核可消费形状的数据**。三架构的交接机制各异，但都必须回答同一问题：哪些数据要整理成暂存、什么时候复制成 `.usermapped` 最终副本才算“交接成立”。本篇主线：ML-1 三个接收对象（`pre_init` 的暂存 `kinfo_t`、`cbi->kmess` 指向的 `kmessages`、kernel `image[]`）、ML-2 四条接收侧不变量、ML-3 三条生产链与两条直核辅助面收敛到同一接收形状。
+引导器与内核之间传递的不是地址，而是**一组必须被复制成内核可消费形状的数据**。三架构的交接机制各异，但都必须回答同一问题：哪些数据要整理成暂存、什么时候复制成 `.usermapped` 最终副本才算“交接成立”。本篇主线：ML-1 三个接收对象（`pre_init` 的暂存 `kinfo_t`、`cbi->kmess` 指向的 `kmessages`、kernel `image[]`）、ML-2 四条接收侧不变量、ML-3 多条构造侧路径收敛到同一接收形状（身份/数量由 Ch3 锚定；本篇按 §1.3 展开为三条生产链 + 两条直核辅助面）。
 
 编号契约：本篇 I1–I4 的编号与语义以 §1.2 为准；后续设计章沿用 I 编号必须同义；旧 ch34 的 I2=来源/I3=所有权/I4=校验不得带回。
 
@@ -10,7 +10,7 @@
 
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
-| Ch1 | 本章作为接收契约的理论章，从读者已知的“固件把机器交给内核”出发，追问内核实际拿到的到底是什么。 | 需要 —— 三个接收对象、四条不变量、三条生产链（另两条直核辅助面）是读者必须带走、后续设计章不重述的总纲。 | 接收对象：接收段必须处理的三个对象；`kinfo_t`：Ch2 接收契约的类型锚点；`boot_image`：I2 形状一致判据的类型锚点；三条生产链 + 两条直核辅助面：ML-3 的主计数。 | 无（失败对照仅在 Ch3 设计章） |
+| Ch1 | 本章作为接收契约的理论章，从读者已知的“固件把机器交给内核”出发，追问内核实际拿到的到底是什么。 | 需要 —— 三个接收对象、四条不变量、多条构造侧路径收敛到同一接收形状（身份/数量由 Ch3 锚定，见 §1.3）是读者必须带走、后续设计章不重述的总纲。 | 接收对象：接收段必须处理的三个对象；`kinfo_t`：Ch2 接收契约的类型锚点；`boot_image`：I2 形状一致判据的类型锚点；生产/辅助路径：ML-3 主计数（身份/数量由 Ch3 锚定，见 §1.3）。 | 无（失败对照仅在 Ch3 设计章） |
 | Ch2 | C 接手的第一件事是把 `pre_init` 的暂存 `kinfo` 复制成 `.usermapped` 最终副本，而不是把暂存指针当最终全局。 | 需要 —— 四条不变量的代码落点与三个对象的产生/消费/窗口是读者必须带走、后续设计章不重述的 Ch2 收束结论。 | `kmess`：`kmain` 第二次复制的对象，避免把“三件套”说成两件；不变量：判断交接成立的四条接收侧条件。 | 无（失败对照仅在 Ch3 设计章） |
 | Ch3 | 不在本篇：设计取舍与失败对照归 Ch3 设计章，本大纲只写 Ch1&&Ch2。 | 不需要 —— 本篇不写 Ch3 大纲，设计内容见正文 Ch3。 | 无 | 无（失败对照仅在 Ch3 设计章） |
 
@@ -19,7 +19,7 @@
 ### 1.0 问题与范围
 
 - 讲什么：内核接手时必须回答的三个问题（带什么、何时带、带成什么形状）；边界：`cstart` 内部初始化归 03 篇，链接布局/ELF 摆放/进入高半归 02 篇。
-- 学会什么：能说出三个问题，并能指出 `cstart` 内部不属于本篇；失效形态在 §1.2 展开，不在本节提前使用。
+- 学会什么：能说出三个问题，并能指出 `cstart` 内部不属于本篇；不提前命名破坏形态（留 §1.2）。
 - 代码锚点：无（理论章）。
 - 教学要点：用三问开场；只指出失效可能发生在哪类数据上，不展开四种破坏形态（§1.2 给）。边界误判：把 `cstart` 内部初始化或链接布局当作本篇接收问题，即为范围误判。
 
@@ -61,9 +61,12 @@
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（两次 `memcpy`）。
 - 教学要点：贴这两段代码并逐行标注“源/目标/长度”；不逐行翻译整个 `kmain`。失败形态只到“缺哪条不变量、坏在哪类数据”：跳过第一次 `memcpy`，全局 `kinfo` 不含 `pre_init` 暂存数据；不得把 `local_cbi` 当最终全局。漏第二次 `memcpy`，全局 `kmess` 缺诊断缓冲。设计取舍对照在 Ch3。
 
-### 2.1 形状、顺序与缺省来源
+### 2.1 缺省来源、形状与顺序
 
-- 讲什么：承接 §2.0 两次复制完成后，本节只处理 I2/I3/I4，按 I4→I2→I3 顺序展开（与教学要点一致）：I4 的落点（按 C 源）是 `env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时返回 NULL（`get_value` 末尾），`kmain` 不做 NULL 检查，直接把返回值交给 `get_board_id_by_name`（`board.h` 的 `strncmp` 无 NULL 守卫）；`board` 键的缺省由生产侧 `pre_init` 在交接前写入（fact F2），i386/ARM 的具体分支差异不在本篇展开；ARM 短名缺失或查表为 0 时的故障链见 fact#F2，本节只标注不进入正常交接，不展开分支；`get_board_id_by_name` 只把不认识的非空名字映射为 0。I2：`assert(sizeof(kinfo.boot_procs)==sizeof(image))` 与 `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。I3 的落点是 `cstart` 在复制之后、`BKL_LOCK`/`proc_init` 之前（`cstart` 内部归 03，`BKL_LOCK`/`proc_init` 仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开）。
+- 讲什么：承接 §2.0 两次复制完成后，本节只处理 I4/I2/I3，按 I4→I2→I3 顺序展开（与教学要点一致）：
+  - I4（缺省来源/板号）：`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时返回 NULL（`get_value` 末尾），`kmain` 不做 NULL 检查，直接把返回值交给 `get_board_id_by_name`（`board.h` 的 `strncmp` 无 NULL 守卫）；`board` 键的缺省由生产侧 `pre_init` 在交接前写入（fact F2）。`get_board_id_by_name` 只把不认识的非空名字映射为 0。边界注记：i386/ARM 的具体分支差异不在本篇展开；ARM 短名缺失或查表为 0 时的故障链见 fact#F2，本节只标注不进入正常交接，不展开分支。
+  - I2（形状一致）：`assert(sizeof(kinfo.boot_procs)==sizeof(image))` 与 `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
+  - I3（顺序）：`cstart` 在复制之后、`BKL_LOCK`/`proc_init` 之前（`cstart` 内部归 03，`BKL_LOCK`/`proc_init` 仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开）。
 - 学会什么：能解释 I2/I3/I4 在代码里的落点，并指出顺序颠倒、缺省没有生产侧来源或未知非空 board 名被映射为 0 当板号会破坏哪条不变量；能说明键缺失时 NULL 会穿过 `kmain` 进入无守卫的 `strncmp`。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（`assert`/`boot_procs` 复制、`env_get(BOARDVARNAME)` 与调用顺序）、`minix3/minix/kernel/main.c:get_value`（键缺失返回 NULL）、`minix3/minix/include/minix/board.h:get_board_id_by_name`（名字→板号）、`minix3/minix/kernel/main.c:cstart`（仅下游边界）。
 - 教学要点：承接 §2.0 已完成的两次复制后，按“I4 板号映射 → I2 断言与 `boot_procs` 覆盖 → I3 `cstart` 边界”展开（不重贴 §2.0 的两次 `memcpy`）；贴四处节选：`assert`/`memcpy(kinfo.boot_procs, image, ...)` 各一行、`get_value` 的 `return(NULL)`、`get_board_id_by_name` 的 `strncmp`，每处配一行结论。再用一句失败边界收束 ARM 异常链（见 fact#F2，细节不入正文）。`env_get` 在此处首次完整展开：它从 `kinfo.param_buf` 取键，NULL 返回说明缺省为何必须由生产侧 `pre_init` 在交接前补齐；`cstart` 内部的键展开归 03。失败形态粒度同 §2.0（只到“缺哪条不变量、坏在哪类数据”，设计取舍归 Ch3）：`sizeof` 不等导致 `boot_procs` 越界/截断；`cstart` 先于复制运行读到不含引导器数据的 `kinfo`；缺省没有生产侧来源，或未知非空 board 名被映射为 0 当板号；键缺失时 NULL 穿过 `kmain` 进入无守卫的 `strncmp`。
