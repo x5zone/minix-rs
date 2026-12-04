@@ -1904,6 +1904,11 @@ class Engine:
                                        "或 ADJUDICATE——不要原样重复 fix"}
                     # 决定已给、可推进的只有「让提出者看到决定后再判一次」：
                     # ADJUDICATE 的反驳点已随提示发出；FIX 的提交也已在盘上。
+                    all_decided = all(self._last_decision(doc, key, f["id"]) for f in state["open_blocking"])
+                    if all_decided:
+                        return {"doc": doc, "unit": key, "action": "plan",
+                                "cause": "重判",
+                                "why": "阻断 finding 已有决策且可重判：对位置再判一轮"}
             # 未清 P3 先修。排在「未覆盖 → 重判」之前：P3 的位置可能因为上游变化而 verdict 过期，
             # 那时若先去重判，同一个 P3 只会被原样再报一遍（每轮都有新 finding 事件，空转闸
             # 也拦不住），fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
@@ -1935,10 +1940,16 @@ class Engine:
                         "cause": "重判",
                         "why": "位置没有有效 verdict，先重判再决定修复去向"}
             if state["open_blocking"]:
-                return {"doc": doc, "unit": key, "action": "decide",
-                        "round": last["round_id"],
-                        "open": [f["id"] for f in state["open_blocking"]],
-                        "why": "有未决阻断 finding，需要修复决策"}
+                undecided = [f["id"] for f in state["open_blocking"]
+                             if self._last_decision(doc, key, f["id"]) is None]
+                if undecided:
+                    return {"doc": doc, "unit": key, "action": "decide",
+                            "round": last["round_id"],
+                            "open": undecided,
+                            "why": "有未决阻断 finding，需要修复决策"}
+                return {"doc": doc, "unit": key, "action": "plan",
+                        "cause": "重判",
+                        "why": "阻断 finding 已有决策且位置已变/可重判：对位置再判一轮"}
             if state["gates_missing"]:
                 stuck = self._gate_stuck(doc, key, state["gates_missing"])
                 if stuck:
