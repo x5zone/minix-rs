@@ -67,7 +67,7 @@
   - I4（缺省来源/板号）：`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时返回 NULL（`get_value` 末尾），`kmain` 不做 NULL 检查，直接把返回值交给 `get_board_id_by_name`（`board.h` 的 `strncmp` 无 NULL 守卫）；`board` 键的缺省由生产侧 `pre_init` 在交接前写入（fact F2）。`get_board_id_by_name` 只把不认识的非空名字映射为 0。边界注记：i386/ARM 的具体分支差异不在本篇展开；ARM 短名缺失或查表为 0 时的故障链见 fact#F2，本节只标注不进入正常交接，不展开分支。
   - I2（形状一致）：`assert(sizeof(kinfo.boot_procs)==sizeof(image))` 与 `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
   - I3（顺序）：`cstart` 在复制之后、`BKL_LOCK`/`proc_init` 之前（`cstart` 内部归 03，`BKL_LOCK`/`proc_init` 仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开）。
-- 学会什么：能解释 I2/I3/I4 在代码里的落点，并指出顺序颠倒、缺省没有生产侧来源或未知非空 board 名被映射为 0 当板号会破坏哪条不变量；能说明键缺失时 NULL 会穿过 `kmain` 进入无守卫的 `strncmp`。
+- 学会什么：能解释 I4/I2/I3 在代码里的落点，并指出顺序颠倒、缺省没有生产侧来源或未知非空 board 名被映射为 0 当板号会破坏哪条不变量；能说明键缺失时 NULL 会穿过 `kmain` 进入无守卫的 `strncmp`。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（`assert`/`boot_procs` 复制、`env_get(BOARDVARNAME)` 与调用顺序）、`minix3/minix/kernel/main.c:get_value`（键缺失返回 NULL）、`minix3/minix/include/minix/board.h:get_board_id_by_name`（名字→板号）、`minix3/minix/kernel/main.c:cstart`（仅下游边界）。
 - 教学要点：承接 §2.0 已完成的两次复制后，按“I4 板号映射 → I2 断言与 `boot_procs` 覆盖 → I3 `cstart` 边界”展开（不重贴 §2.0 的两次 `memcpy`）；贴四处节选：`assert`/`memcpy(kinfo.boot_procs, image, ...)` 各一行、`get_value` 的 `return(NULL)`、`get_board_id_by_name` 的 `strncmp`，每处配一行结论。再用一句失败边界收束 ARM 异常链（见 fact#F2，细节不入正文）。`env_get` 在此处首次完整展开：它从 `kinfo.param_buf` 取键，NULL 返回说明缺省为何必须由生产侧 `pre_init` 在交接前补齐；`cstart` 内部的键展开归 03。失败形态粒度同 §2.0（只到“缺哪条不变量、坏在哪类数据”，设计取舍归 Ch3）：`sizeof` 不等导致 `boot_procs` 越界/截断；`cstart` 先于复制运行读到不含引导器数据的 `kinfo`；缺省没有生产侧来源，或未知非空 board 名被映射为 0 当板号；键缺失时 NULL 穿过 `kmain` 进入无守卫的 `strncmp`。
 
