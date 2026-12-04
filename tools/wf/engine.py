@@ -2084,10 +2084,28 @@ class Engine:
                         "why": why}
             need_clean = state.get("clean_rounds_required", 2)
             have_clean = state.get("clean_rounds", 0)
-            if (not state["open_blocking"] and not missing
-                    and not any(state["uncovered"].values()) and state["gates_ok"]
-                    and (have_clean < need_clean or not state.get("last_clean_round_full"))
-                    and not state["open_p3"]):
+            full_demand = (not state["open_blocking"] and not missing
+                           and not any(state["uncovered"].values()) and state["gates_ok"]
+                           and not state["open_p3"])
+            if full_demand and (have_clean < need_clean or not state.get("last_clean_round_full")):
+                # 生成式挑刺刹车（2026-12-05，D01 outline-ch12 r28→r43 实测；分析报告 D/E 的 E 项）：
+                # 只差「最后一轮是全量轮」这一项、其余全清，但最近连续 ≥3 个重判轮每轮都在冒
+                # 全新 finding——主对话在 P3 开着时直接开部分轮（need 只剩那一处），全量轮永远
+                # 凑不上，43 轮不收敛。判据分不清真问题与生成式挑刺，刹住交人工；某轮没有新
+                # finding 即断链，照常收敛。洁净轮还没凑够时不刹：那几轮本来就是计数用的。
+                if have_clean >= need_clean and not state.get("last_clean_round_full"):
+                    churn = self._finding_churn(doc, key)
+                    if churn:
+                        det = "；".join(f"{x['round'][:13]} 新报 {'、'.join(x['new'])}"
+                                        for x in churn["findings"])
+                        return {"doc": doc, "unit": key, "action": "stalled",
+                                "finding_churn": churn,
+                                "why": f"最近 {len(churn['rounds'])} 轮重判每轮都在报全新的 finding"
+                                       f"（{det}），而收敛只差「最后一轮是全量轮」这一项：评审在生成"
+                                       "新问题、不在核验修复，当轮修掉的提交又让全量轮永远凑不上。"
+                                       "人工裁决：(a) 冻结产物，作者下一条消息后 "
+                                       "`plan --cause 作者指令` 开一轮纯确认——没有新 finding 就照常收敛；"
+                                       "(b) 作者对本批 P2/P3 逐条 resolve/defer 记账；(c) 换评审模型再确认"}
                 # 洁净轮还没凑够（或最后一轮不是全量轮）：再判一轮，对全部位置重判。
                 return {"doc": doc, "unit": key, "action": "plan", "cause": "重判",
                         "why": f"位置已全部覆盖、没有未决 finding；收敛要求连续 {need_clean} 轮没有 "
@@ -2222,15 +2240,47 @@ class Engine:
                             "why": "这些门在当前内容上已连续失败（"
                                    + "、".join(f"{k}×{v}" for k, v in stuck.items())
                                    + "）：重跑不会变绿，要么改产物，要么报告作者"}
-                return {"doc": doc, "unit": key, "action": "gates",
-                        "missing": state["gates_missing"],
-                        "why": "机械门没有在当前位置/内容上通过"}
+            return {"doc": doc, "unit": key, "action": "gates",
+                    "missing": state["gates_missing"],
+                    "why": "机械门没有在当前位置/内容上通过。用 `wf gates --doc <doc> --unit <unit>` "
+                           "登记——单跑门工具不写账本，不作数；同一份内容连续红 3 次是真红，要改产物"}
             return {"doc": doc, "unit": key, "action": "stalled",
                     "why": "没有未决阻断、没有缺覆盖、门也过了，但 verify 仍未收敛（看 upstream/clean）"}
         return {"doc": doc, "action": "done", "why": "全部单元 converged"}
 
     UNCOVERED_STUCK = 3
     FIX_STUCK = 2
+    FINDING_CHURN_ROUNDS = 3
+
+    def _finding_churn(self, doc: str, key: str) -> dict | None:
+        """最近连续 ≥FINDING_CHURN_ROUNDS 个「重判」轮，每轮都报出全新的 finding（id 首次出现）
+        且没有新的 P0/P1。某轮没有新 finding（或出了 P0/P1，或不是重判轮）就断链。
+
+        「新」按 finding id 判：id 是 (doc, unit, 位置, 主张) 的哈希——同一问题原样重报是同一个 id，
+        不算挑刺；每次换个说法才生成新 id。
+        """
+        evs = self.events()
+        levels = self._finding_levels(doc)
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        seen: set[str] = set()
+        run: list[dict] = []
+        for r in rounds:
+            finds = [e for e in evs if e["kind"] == "finding"
+                     and e.get("round_id") == r["round_id"]]
+            new = [e for e in finds if e["finding_id"] not in seen]
+            for e in finds:
+                seen.add(e["finding_id"])
+            bad = [e for e in new if levels.get(e["finding_id"]) in ("P0", "P1")]
+            if r.get("cause") != "重判" or not new or bad:
+                run = []
+                continue
+            run.append({"round": r["round_id"],
+                        "new": [f"{levels.get(e['finding_id'], '?')}@{e.get('location', '')}"
+                                f" {e['finding_id'][-6:]}" for e in new]})
+        if len(run) < self.FINDING_CHURN_ROUNDS:
+            return None
+        return {"rounds": [x["round"] for x in run], "findings": run}
 
     def _fix_stuck(self, doc: str, key: str, findings: list[dict]) -> dict[str, str]:
         """这些 P3 的 fix 是否已经空转：{finding id: 原因}，空表 = 没卡住。
@@ -2590,8 +2640,26 @@ class Engine:
         if len(got) != len(set(got)):
             errs.append("同一个 finding 给了多次去向")
         checked: list[dict] = []
+        # 同一轮里完全相同的去向只认第一次（草稿账本 seq 822/823 出现过重复事件）：
+        # 换要点（例如把没跑通的反驳命令换成 rc=0 的）仍可重新登记，原样重发没有意义。
+        prev_sigs: set[tuple] = set()
+        for e in self.events():
+            if e["kind"] != "decide" or e.get("doc") != ev["doc"] or e.get("round_id") != round_id:
+                continue
+            for d0 in e.get("decisions") or []:
+                prev_sigs.add((d0.get("finding_id"), d0.get("disposition"),
+                               str(d0.get("detail", "")),
+                               tuple(sorted((p.get("kind"), str(p.get("value", "")))
+                                            for p in d0.get("points") or []))))
         for d in decisions:
             if d.get("finding_id") not in open_ids:
+                continue
+            sig = (d.get("finding_id"), d.get("disposition"), str(d.get("detail", "")),
+                   tuple(sorted((p.get("kind"), str(p.get("value", "")))
+                                for p in d.get("points") or [])))
+            if sig in prev_sigs:
+                errs.append(f"{d['finding_id']} 同一轮里重复登记了完全相同的去向：换要点可重新登记"
+                            "（例如把没跑通的反驳命令换成 rc=0 的），原样重发没有意义")
                 continue
             disp = d.get("disposition")
             by_author = self._finding_by(ev["doc"], d.get("finding_id")) == "author"

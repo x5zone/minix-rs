@@ -3980,6 +3980,115 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.60(c,d) 回归块不应抛异常", False, repr(exc)[:300])
 
+        # ---- 12.61 第八辑自查：生成式挑刺刹车（D01 outline-ch12 r28→r43 的跑步机，2026-12-05）----
+        # 真实轨迹：主对话在 P3 还开着时直接开部分轮（need=有未决 finding 的位置），
+        # 「最后一轮是全量轮」永远修不上来；每轮又冒出新 P3（换个说法就是新 finding id）。
+        # 刹车（分析报告 D/E 的 E 项）：只差「全量轮」这一项、其余全清、且最近连续 ≥3 个
+        # 重判轮每轮都报出全新 finding → stalled 交人工；某轮没有新 finding（或出了 P0/P1）即断链。
+        def _churn_fixture(en, h, rt, round_kinds, sid_prefix):
+            """round_kinds: 每轮的 kind（churn=报新 P3 并撤回上一条；clean=只撤回不报新）。
+            主对话按真实轨迹走：P3 开着时直接 plan 部分轮；每轮末修位置并提交、跑门。"""
+            rr = en.plan(DOC, "scope", "首次")
+            prev = None
+            i = 0
+            for idx, kind in enumerate(round_kinds):
+                pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+                vs = [f"- {p} OK — scope#ML-1" for p in pos if p != "scope#排除范围"]
+                fs = []
+                if kind == "churn":
+                    i += 1
+                    vs.insert(0, "- scope#排除范围 OPEN — 依据: scope#ML-1")
+                    fs.append(f"- [P3] scope#排除范围 — 第 {i} 种挑法：边界措辞的第 {i} 号问题，"
+                              f"与之前的说法不同 — 修掉它 — 依据: scope#ML-1")
+                else:
+                    vs.insert(0, "- scope#排除范围 OK — scope#ML-1")
+                if prev is not None:
+                    vs.insert(0, f"- scope#排除范围 RETRACTED — {prev} — 依据: scope#排除范围")
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"], vs, fs),
+                              f"{sid_prefix}{rr['round_id'][:4]}{i}")
+                res = en.result(rr["round_id"], "r1", out, f"{sid_prefix}{rr['round_id'][:4]}{i}")
+                prev = res["findings"][0]["id"] if res["findings"] else None
+                if idx + 1 < len(round_kinds):
+                    # 真实轨迹：P3 还开着（主对话只改别处），plan 的 need 只剩它那一处 → 部分轮；
+                    # 轮间提交一处与该位置无关的改动（文件尾），门因此过期、位置 blob 不变。
+                    import re as _re
+                    fp = rt / SCOPE
+                    fp.write_text(_re.sub(r"ML-2: 对象 C[^\n]*",
+                                          f"ML-2: 对象 C。（轮间改动 {idx}）",
+                                          fp.read_text(encoding="utf-8")), encoding="utf-8")
+                    _commit(rt, f"unrelated edit {idx}")
+                    en.gates(DOC, "scope")
+                    rr = en.plan(DOC, "scope", "重判")
+            # 最后一轮之后：把这个 P3 修掉（动位置本身）→ 跑门 → 看 next
+            fp = rt / SCOPE
+            fp.write_text(fp.read_text(encoding="utf-8").replace(
+                "D 归别篇", f"D 归别篇（修订{i}）", 1), encoding="utf-8")
+            _commit(rt, "final fix")
+            en.gates(DOC, "scope")
+            return en.next_action(DOC)
+
+        try:
+            rt, h, en = _fresh()
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn"), "s1261a")
+            c.ok("12.61a 只差全量轮、连续 3 个重判轮每轮报全新 P3：刹车给 stalled，列出轮次与新 finding",
+                 nx["action"] == "stalled"
+                 and len((nx.get("finding_churn") or {}).get("rounds") or []) == 3
+                 and "生成" in nx.get("why", "") and "作者指令" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:500])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            rt, h, en = _fresh()
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "clean", "churn"), "s1261b")
+            c.ok("12.61b 中间有一轮没有新 finding：链条断掉，不给 stalled（回到正常的全量轮提示）",
+                 nx["action"] != "stalled" and en._finding_churn(DOC, "scope") is None,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (c) decide 幂等：同一轮同一 finding 完全相同的去向拒收（草稿账本 seq 822/823 的重复事件）；
+            #     换要点（例如把没跑通的反驳命令换成 rc=0 的）仍可重新登记
+            rt, h, en = _fresh()
+            rid, fid61, pos61 = _raise56(en, h, rt, "s1261c")
+            pts = [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]
+            en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE", "points": pts}])
+            raised = ""
+            try:
+                en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE", "points": pts}])
+            except E.EngineError as exc:
+                raised = str(exc)
+            c.ok("12.61c 同一轮完全相同的 decide：拒收并说明换要点可重登",
+                 "重复登记" in raised and fid61 in raised, raised[:200])
+            d = en.decide(rid, [{"finding_id": fid61, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": f"grep -c ML-1 {SCOPE}"}]}])
+            c.ok("12.61c 换了要点的重新登记：照常接受",
+                 d["seq"] > 0 and not d["failed_points"], str(d["failed_points"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 门没登记时 next 的 gates 动作写明：单跑门工具不登记，不作数（分析报告缺陷 C）
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos61 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK — scope#ML-1" for p in pos61], []),
+                          "s1261d")
+            en.result(rr["round_id"], "r1", out, "s1261d")
+            # 只改标题行：文件 blob 变（门过期），但任何条目/位置 blob 都不变（verdict 不失效）
+            (rt / SCOPE).write_text((rt / SCOPE).read_text(encoding="utf-8").replace(
+                "# fixture scope", "# fixture scope（标题改动，不动任何位置）"), encoding="utf-8")
+            _commit(rt, "touch title only (gates stale, positions intact)")
+            nx = en.next_action(DOC)
+            c.ok("12.61d gates 动作的提示写明必须经 wf gates 登记、单跑工具不作数",
+                 nx["action"] == "gates" and "登记" in nx.get("why", "") and "不作数" in nx.get("why", ""),
+                 str(nx.get("why")))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(d) 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

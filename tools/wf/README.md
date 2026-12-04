@@ -78,7 +78,7 @@ python3 -m tools.wf result   --round <rid> --role <role> --report <path> [--sess
 python3 -m tools.wf draft-init --ledger <新账本目录> --note "为什么用草稿账本"
 python3 tools/wf/regress_gate.py suggest --design <设计文档> --doc <正文>   # cargo 测试范围草稿
 python3 -m tools.wf decide   --round <rid> --decisions <json>
-python3 -m tools.wf gates    --doc <doc> --unit <unit>
+python3 -m tools.wf gates    --doc <doc> --unit <unit>   # 门必须经这里登记；单跑门工具不写账本、不作数
 python3 -m tools.wf verify   --doc <doc> --unit <unit> [--brief]
 python3 -m tools.wf progress --doc <doc>
 python3 -m tools.wf handover --doc <doc>
@@ -169,6 +169,9 @@ python3 -m tools.wf --self-test
      这个 `author` 动作带 `round` 和 `open`（轮次号与待处置清单），照着登记即可——
      `decide` 要求一次覆盖全部未决阻断项，漏了会报出漏的是哪几条；
    - **ESCALATE** → `author`。
+   同一轮里对同一 finding 重复登记**完全相同**的去向（同级别、同要点、同 detail）会被拒收——
+   换要点可重新登记（例如把没跑通的反驳命令换成 rc=0 的）。草稿账本 seq 822/823 那种重复事件
+   不会再出现（2026-12-05，D01 42 轮分析报告缺陷 B）。
    关键：**位置自最后一次 OPEN 后没变过、又还没给去向的阻断 finding，`next` 一律先给 `decide`，
    不再给 `plan 重判`**。评审者写 OPEN 本身就让位置未覆盖；旧顺序「未覆盖 → 重判」遇到
    「内容没变、finding 仍成立」时会变成 重判→OPEN→重判 的死循环（D01 scope r02→r03 实测：
@@ -186,6 +189,11 @@ python3 -m tools.wf --self-test
   OPEN 的那一轮起已有 ≥2 个触及本单元产物的提交，它的位置却没变——主对话在改别的东西。
   不按「被 OPEN 了几次」判：P3 只有记录级，纯 P3 的流程两轮洁净就收敛。阻断项不设这条——
   反复 OPEN 由上一条交作者。
+- **只差「最后一轮是全量轮」、其余全清，且最近连续 ≥3 个重判轮每轮都在报全新的 finding** → `stalled`
+  （生成式挑刺刹车，2026-12-05；D01 outline-ch12 r28→r43 实测 43 轮不收敛）：主对话在 P3 还开着时
+  直接开部分轮（need 只剩那一处），全量轮永远凑不上，而每轮又冒出新 P3（换个说法就是新 finding id）。
+  判据分不清真问题与生成式挑刺——人工裁决：冻结产物后 `plan --cause 作者指令` 开一轮纯确认 /
+  作者逐条 resolve/defer / 换评审模型。某轮没有新 finding 即断链；洁净轮还没凑够时不刹。
 - `plan` 的零新增闸：全覆盖、无未决且洁净轮已够、此后无变化时拒绝开轮。
 
 **工具批次之后**：规则指纹（本包 + 表里引用的 brief + 门工具 + 技能）绑定在每一轮和每一次
