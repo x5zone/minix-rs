@@ -5,11 +5,11 @@
 ## F1 交接载荷的接收形状
 
 - `minix3/minix/kernel/arch/i386/head.S`（标签 `multiboot_init`，`.S` 标签由汇编器
-  定义，锚点取文件级）先调 `pre_init`，把返回值交给 `kmain`；`minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 返回内核 `.unpaged_bss`
-  的暂存 `kinfo`（`return &kinfo`）。`pre_init` 调用的
+  定义，锚点取文件级）先调 `pre_init`，把返回值交给 `kmain`；`minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 返回
+  `pre_init.c` 文件作用域的暂存 `kinfo`（`return &kinfo`）。`pre_init` 调用的
   `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 把 `cbi->kmess` 指向
-  `pre_init.c` 自己的 `.unpaged_bss` `kmessages` 暂存（`cbi->kmess = &kmess`；
-  `objcopy --prefix-symbols` 使该引用落到 `__k_unpaged_kmessages`，不是最终全局副本）。
+  `pre_init.c` 文件作用域的 `kmessages` 暂存（`cbi->kmess = &kmess`）；
+  该暂存不是最终 `.usermapped` 全局副本。
 - `minix3/minix/kernel/main.c:kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`；入口先
   `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 复制到全局 `.usermapped` `kinfo`，再
   `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`。`param.h` 的字段名是
@@ -48,7 +48,8 @@
   `machine.board_id` 查表；
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
-  不进入正常交接。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
+  但函数返回后 `pre_init` 仍继续 `bsp_ser_init()` 与 `get_parameters`，
+  因此该通知不能等同为已阻止进入交接。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
   I4 不是“接收侧处理 NULL/缺省”。
 
 覆盖: ML-2
@@ -81,8 +82,7 @@
 
 ## F4 边界：minix3 没有 UEFI
 
-- `minix3/` 的 C 内核与 multiboot 启动路径不含 UEFI（`minix3/releasetools` 只是调用
-  外部 GRUB EFI 产物生成 EFI 分区）；UEFI/U-Boot 是项目启动链的设计与构建事实，
+- `minix3/` 的 C 内核与 multiboot 启动路径不含 UEFI；UEFI/U-Boot 是项目启动链的设计与构建事实，
   属本篇 Ch3（`os/boot-shim` 构建目标、正文 §3.1.1/§3.6），不在本 fact 的 C 锚点范围。
 - 本篇 C fact 只证明 `minix3/minix/kernel/main.c:kmain` 的接收形状；两条 UEFI 链的
   具体命名不得写成 C fact，只能引用设计/正文出处。
