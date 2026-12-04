@@ -2606,7 +2606,11 @@ class Engine:
                 errs.append(f"{d['finding_id']} 是作者的 finding：评审者不能替作者撤回，反驳没有对象——"
                             f"修掉并提交（FIX）；认为它不成立，用 ESCALATE 交回作者")
             elif disp == "ADJUDICATE":
-                pts, perrs = self._check_rebuttal(d.get("points") or [])
+                fb = next((x for x in state["open_blocking"] if x["id"] == d["finding_id"]), {})
+                pts, perrs = self._check_rebuttal(
+                    d.get("points") or [], fid=d.get("finding_id") or "",
+                    location=fb.get("location") or "",
+                    path=self._finding_path(ev["doc"], d.get("finding_id") or ""))
                 errs += [f"{d['finding_id']}：{x}" for x in perrs]
                 checked.append({**d, "points": pts})
             elif disp == "ESCALATE":
@@ -2639,8 +2643,17 @@ class Engine:
         return {"seq": e["seq"], "decisions": len(checked), "failed_points": failed,
                 "cross_unit": [{"id": f["id"], "location": f["location"]} for f in cross]}
 
-    def _check_rebuttal(self, points: list[dict]) -> tuple[list[dict], list[str]]:
-        """反驳点必须结构化并可核验：C 锚点可解析、契约条款在规则文件里、命令可重跑。"""
+    def _finding_path(self, doc: str, fid: str) -> str:
+        path = ""
+        for e in self.events():
+            if e["kind"] == "finding" and e.get("doc") == doc and e.get("finding_id") == fid:
+                path = e.get("path") or ""
+        return path
+
+    def _check_rebuttal(self, points: list[dict], fid: str = "", location: str = "",
+                        path: str = "") -> tuple[list[dict], list[str]]:
+        """反驳点必须结构化、可核验、并且**指向这条 finding**：C 锚点可解析、契约条款在规则文件里、
+        命令可重跑且写明 finding id / 位置 id / 所在文件路径。"""
         errs: list[str] = []
         out: list[dict] = []
         if not points:
@@ -2666,6 +2679,15 @@ class Engine:
                     continue
                 out.append({"kind": kind, "value": value})
             elif kind == "cmd":
+                # 反驳点必须指向这条 finding：`cmd: true` 这类恒真命令谁都能过——
+                # 主对话登记空反驳、评审者照撤，两方就结清了一条阻断级 finding（2026-12-05 复验）。
+                # rc 判据拦不住它（true 的 rc=0），拦的是相关性。C/契约两类天然指向具体文件，不另查。
+                toks = [t for t in (fid, location, location.split("#", 1)[-1], path) if t]
+                if toks and not any(t in value for t in toks):
+                    errs.append("cmd 反驳点必须指向这条 finding（命令里写明 finding id "
+                                + (fid or "…") + "、位置 " + (location or "…")
+                                + " 或它所在文件的路径）：" + value[:80])
+                    continue
                 r = subprocess.run(value, shell=True, cwd=self.root, capture_output=True,
                                    text=True, timeout=120)
                 out.append({"kind": kind, "value": value, "rc": r.returncode,

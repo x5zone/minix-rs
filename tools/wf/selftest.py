@@ -873,7 +873,7 @@ def main() -> int:
         except E.EngineError as exc:
             c.ok("零新增后不决策就重判 → 被拒（防空转）", "零新增" in str(exc), str(exc))
         eng.decide(_fact_rid, [{"finding_id": _xf, "disposition": "ADJUDICATE",
-                                "points": [{"kind": "cmd", "value": "true"}]}])
+                                "points": [{"kind": "cmd", "value": f"echo {_xf} 已核对"}]}])
         r2 = eng.plan(DOC, "fact", "重派", notes="验证 nonce 反查")
         # 构造一个「派发了但没登记」的会话：它写了报告
         plan2 = json.loads((root / eng.round_event(r2["round_id"])["plan_path"]).read_text(encoding="utf-8"))
@@ -2306,7 +2306,7 @@ def main() -> int:
                       "s1226b")
         en.result(rr["round_id"], "r2", out, "s1226b")
         en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "ADJUDICATE",
-                                    "points": [{"kind": "cmd", "value": "true"}]}])
+                                    "points": [{"kind": "cmd", "value": f"echo {fid} 已核对，主张不成立"}]}])
         nx = en.next_action(DOC)
         c.ok("12.26 决定之后先重判一轮（把反驳交给提出者）",
              nx["action"] == "plan" and nx.get("cause") == "重判", str(nx)[:300])
@@ -3279,7 +3279,7 @@ def main() -> int:
                                        ["- [P1] scope#排除范围 — 边界错误 — 改 — 依据: scope#ML-1"]), "s1255a")
             fid55 = en.result(rr["round_id"], "r1", out, "s1255a")["findings"][0]["id"]
             en.decide(rr["round_id"], [{"finding_id": fid55, "disposition": "ADJUDICATE",
-                                        "points": [{"kind": "cmd", "value": "true"}]}])
+                                        "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             nx = en.next_action(DOC)
             rr = en.plan(DOC, "scope", nx["cause"])
             ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
@@ -3310,9 +3310,9 @@ def main() -> int:
                                        ["- [P1] scope#排除范围 — 边界错误 — 改 — 依据: scope#ML-1"]), "s1255c")
             fid55f = en.result(rr["round_id"], "r1", out, "s1255c")["findings"][0]["id"]
             d1 = en.decide(rr["round_id"], [{"finding_id": fid55f, "disposition": "ADJUDICATE",
-                                             "points": [{"kind": "cmd", "value": "false"}]}])
+                                             "points": [{"kind": "cmd", "value": f"grep -c 不存在的串xyz {SCOPE}"}]}])
             d2 = en.decide(rr["round_id"], [{"finding_id": fid55f, "disposition": "ADJUDICATE",
-                                             "points": [{"kind": "cmd", "value": "true"}]}])
+                                             "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             c.ok("12.55f 反驳命令 rc≠0 时登记照常、但返回里点名列出；换成 rc=0 后为空",
                  d1["seq"] > 0 and len(d1["failed_points"]) == 1 and "rc=1" in d1["failed_points"][0]
                  and d2["failed_points"] == [],
@@ -3390,7 +3390,7 @@ def main() -> int:
                  and not st["converged"],
                  f"{_open_ids(en)} {st['uncovered']} {st['converged']}")
             en.decide(rid, [{"finding_id": fid56, "disposition": "ADJUDICATE",
-                             "points": [{"kind": "cmd", "value": "true"}]}])
+                             "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             rid, res = _retract56(en, h, rt, fid56, "s1256c")
             c.ok("12.56a 主对话登记反驳之后，同一个撤回被接受、finding 结清",
                  not res["invalid_lines"] and _retracted56(res, fid56) and fid56 not in _open_ids(en),
@@ -3444,7 +3444,7 @@ def main() -> int:
                                        + [f"- {p} OK" for p in pos56 if p != "scope#排除范围"], []), "s1256k")
             en.result(rr["round_id"], "r1", out, "s1256k")
             en.decide(rr["round_id"], [{"finding_id": fid56, "disposition": "ADJUDICATE",
-                                         "points": [{"kind": "cmd", "value": "true"}]}])
+                                         "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             rid, res = _retract56(en, h, rt, fid56, "s1256l")
             nx = en.next_action(DOC)
             c.ok("12.56e OPEN→OPEN→撤回 之后 next 仍是 plan（旧实现在 OK 之前那一轮判 stalled："
@@ -3488,7 +3488,7 @@ def main() -> int:
             rt, h, en = _fresh()
             rid, fid57, pos57 = _raise56(en, h, rt, "s1257c")
             en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
-                             "points": [{"kind": "cmd", "value": "true"}]}])
+                             "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             note = en._since_open_note(DOC, en.unit_for(DOC, "scope"), fid57, "scope#排除范围",
                                        en.view(DOC, "scope"))
             c.ok("12.57c 位置自上次 OPEN 后没变：事实行说「没有变：RESOLVED 不作数」",
@@ -3571,7 +3571,7 @@ def main() -> int:
             c.ok("12.57e 前置：三次 OPEN → 争议 → author，并提示可以先登记反驳",
                  nx["action"] == "author" and "decide ADJUDICATE" in nx.get("why", ""), str(nx.get("why")))
             en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
-                             "points": [{"kind": "cmd", "value": "true"}]}])
+                             "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             nx = en.next_action(DOC)
             c.ok("12.57e 争议后新登记反驳：next 给 plan 重判（旧实现仍是 author）", nx["action"] == "plan",
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
@@ -3588,7 +3588,7 @@ def main() -> int:
             c.ok("12.57e 评审者回应仍是 OPEN：回到 author", nx["action"] == "author",
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
             en.decide(rr["round_id"], [{"finding_id": fid57, "disposition": "ADJUDICATE",
-                                        "points": [{"kind": "cmd", "value": "true"}]}])
+                                        "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             nx = en.next_action(DOC)
             c.ok("12.57e 再登记一次反驳也换不来新一轮", nx["action"] == "author",
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
@@ -3600,13 +3600,14 @@ def main() -> int:
             rt, h, en = _fresh()
             rid, fid57, pos57 = _raise56(en, h, rt, "s1257q")
             en.decide(rid, [{"finding_id": fid57, "disposition": "ADJUDICATE",
-                             "points": [{"kind": "cmd", "value": "true"}]}])
+                             "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
             rid, res = _retract56(en, h, rt, fid57, "s1257r")
             lst = en._retracted_blocking(DOC)
             pts = lst[0]["points"] if lst else []
             c.ok("12.57f 已撤回的阻断级 finding 连同主对话登记的反驳点列出来（含 rc）",
                  len(lst) == 1 and lst[0]["id"] == fid57 and len(pts) == 1
-                 and pts[0].get("kind") == "cmd" and pts[0].get("value") == "true" and pts[0].get("rc") == 0,
+                 and pts[0].get("kind") == "cmd" and "排除范围" in pts[0].get("value", "")
+                 and pts[0].get("rc") == 0,
                  str(lst)[:300])
             import contextlib
             import io
@@ -3620,7 +3621,8 @@ def main() -> int:
                 except E.EngineError:
                     pass          # 单元没收敛，pass 被拒是预期；清单在此之前已经打印
             c.ok("12.57f author read 的输出里有「已撤回的阻断级 finding」清单",
-                 "已撤回的阻断级 finding（1 条" in buf.getvalue() and "cmd: true（rc=0）" in buf.getvalue(),
+                 "已撤回的阻断级 finding（1 条" in buf.getvalue()
+                 and "cmd: grep -c 排除范围" in buf.getvalue() and "（rc=0）" in buf.getvalue(),
                  buf.getvalue()[-300:])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.57(f) 回归块不应抛异常", False, repr(exc)[:300])
@@ -3672,7 +3674,7 @@ def main() -> int:
             rid = en._last_round(DOC, "scope")["round_id"]
             try:
                 en.decide(rid, [{"finding_id": fid58, "disposition": "ADJUDICATE",
-                                 "points": [{"kind": "cmd", "value": "true"}]}])
+                                 "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
                 c.ok("12.58b 对作者的 finding 登记 ADJUDICATE：必须被拒", False, "不该登记成功")
             except E.EngineError as exc:
                 c.ok("12.58b 对作者的 finding 登记 ADJUDICATE：被拒并说明两条路（修掉 / ESCALATE 交回作者）",
@@ -3938,6 +3940,45 @@ def main() -> int:
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.59(f) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.60 第六辑自查：cmd 反驳点必须指向这条 finding（2026-12-05 独立复验）----
+        # 两方合意的残留（30.3-10）：`cmd: true`（rc=0）能登记成「可核验的反驳」，评审者据此撤回，
+        # 阻断级 finding 两方就能结清（exp_vulns.py V2 实测收敛）。rc 判据拦不住它（true 的 rc=0），
+        # 拦的是相关性：命令里必须写明 finding id、位置 id（或 # 后缀）或所在文件路径。
+        try:
+            rt, h, en = _fresh()
+            rid, fid60, pos60 = _raise56(en, h, rt, "s1260a")
+            raised = ""
+            try:
+                en.decide(rid, [{"finding_id": fid60, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": "true"}]}])
+            except E.EngineError as exc:
+                raised = str(exc)
+            c.ok("12.60a 恒真命令（true）当反驳点：登记被拒，报错指名这条 finding",
+                 "必须指向" in raised and fid60 in raised, raised[:220])
+            d = en.decide(rid, [{"finding_id": fid60, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
+            c.ok("12.60b 写明所在文件路径的命令：照常接受（D01 解堵用的就是这种写法）",
+                 not d["failed_points"] and en._adjudicated(DOC, fid60), str(d["failed_points"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.60(a,b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (c)(d) 命令里只写 finding id、或只写位置 id 的 # 后缀，都算指向
+            rt, h, en = _fresh()
+            rid, fid60, pos60 = _raise56(en, h, rt, "s1260c")
+            d = en.decide(rid, [{"finding_id": fid60, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": f"echo {fid60}"}]}])
+            c.ok("12.60c 命令里写明 finding id：照常接受",
+                 not d["failed_points"] and en._adjudicated(DOC, fid60), str(d["failed_points"]))
+            rt, h, en = _fresh()
+            rid, fid60, pos60 = _raise56(en, h, rt, "s1260d")
+            d = en.decide(rid, [{"finding_id": fid60, "disposition": "ADJUDICATE",
+                                 "points": [{"kind": "cmd", "value": "echo 排除范围 已核对，原主张不成立"}]}])
+            c.ok("12.60d 命令里写明位置 id（排除范围）：照常接受",
+                 not d["failed_points"] and en._adjudicated(DOC, fid60), str(d["failed_points"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.60(c,d) 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

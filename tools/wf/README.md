@@ -161,6 +161,9 @@ python3 -m tools.wf --self-test
      维持 OPEN 且位置没变 → `author`（争议，交作者）。命令反驳点的 rc 原样给评审者看：
      命令没跑通（rc≠0）不拦登记，但 `decide` 会当场提示——评审者看得到 rc，多半不认；
      注意 `verify --brief` 在单元未收敛时本来就返回 1，别拿它当反驳命令；
+     **cmd 反驳点必须指向这条 finding**：命令里写明 finding id、它的位置 id（含 `#` 后缀）
+     或它所在文件的路径；`true` / `echo ok` 这类与 finding 无关的恒真命令登记被拒
+     （2026-12-05：空反驳 + 评审者照撤是两方合意结清阻断项的口子，rc 判据拦不住 rc=0 的 true）；
      已经判了争议（同一 finding 3 次 OPEN）之后才登记的 ADJUDICATE 同样放行一轮；
      评审者回应仍是 OPEN 就回到 `author`，再登记一次也不放行（`author` 的文案里有这句提示）；
      这个 `author` 动作带 `round` 和 `open`（轮次号与待处置清单），照着登记即可——
