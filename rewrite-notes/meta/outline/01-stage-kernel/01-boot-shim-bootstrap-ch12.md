@@ -74,12 +74,12 @@
 ### 2.2 构造侧与接收侧共同字段
 
 - 讲什么：§2.0–§2.1 已给 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据/记账、缺一项会让哪条不变量失真？本节用逐字段映射回答，供逐项核对。
-  - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`（时序见教学要点结论）。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
+  - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并先按 rounddown 前的 `bootstrap_len` 从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，再将 `bootstrap_len` 向下页对齐。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
   - 接收侧（字段如何投影 I1/I2/I4）：三条构造路径（x86-32、earm 两条真实 + riscv64 示意，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
 - 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并把三条构造路径（x86-32、earm 真实 + riscv64 示意）的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（构造入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（multiboot 参数与 memmap/记账）、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`（追加区间）、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`（裁剪保留区）、`minix3/minix/kernel/main.c:kmain`（共同字段的接收点）、`minix3/minix/include/minix/param.h`（字段清单）。
 - 教学要点：
-  - 写作步骤：先用上面的驱动问题引入，再贴 1 处短节选（`get_parameters` 中 `add_memmap`/`cut_memmap` 与 `bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 赋值附近）并配一行结论“构造侧记账（含 `kernel_allocated_bytes` 先按 rounddown 前 `bootstrap_len` 扣减、再页对齐 `bootstrap_len` 的顺序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终副本”，然后给字段表；构造侧与接收侧并列呈现，让读者在同一张表里看到“写入暂存”到“I1 复制”的连续链路（盲重建时不得拆成独立小节而丢失 I1 复制语境）。
+  - 写作步骤：先用上面的驱动问题引入，再贴 1 处短节选（`get_parameters` 中 `add_memmap`/`cut_memmap` 与 `bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes` 赋值附近）并配一行结论“构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终副本”，然后给字段表；构造侧与接收侧并列呈现，让读者在同一张表里看到“写入暂存”到“I1 复制”的连续链路（盲重建时不得拆成独立小节而丢失 I1 复制语境）。
   - 表格约束：一张“`kinfo_t` 字段/构造或接收/对应判据/缺项后果”表（不列路径构造细节）；每行必须回指 I1/I2/I4 中至少一条（`mbi`/`memmap`/`module_list`→I1；`bootstrap_start`/`bootstrap_len`/`kernel_allocated_bytes`→构造侧记账与 I1；`kmessages` 字段→I1、缓冲区回指 §2.0 第二次 `memcpy`；`boot_procs`→I2；`param_buf` 搬运→I1、`BOARDVARNAME` 子行见 §2.1 I4）。I3 不列表；三条构造路径的名字与分组只在 §1.3 出现，本节不重列表。表题注明“与 I1–I4 及本篇构造侧记账相关的字段，不是全集”；未列字段按 scope 排除范围分派（kmain 尾段 bootstrap 回收归 08、`image[]` 17 项/boot 循环归 06、链接布局/ELF/高半归 02、`cstart` 内部与 env 键填充归 03）；`cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属 03 篇。正文只写锚点、不出现 F 编号。失败形态粒度同 §2.0：`memmap`/记账字段未正确写入或裁剪时，错误字段仍会随暂存 `kinfo` 被 I1 整体复制，接收侧拿到结构完整但语义错误的内存视图；字段缺项后果与表“缺项后果”列一一对应。
 
 ### 2.3 章末掌握物
