@@ -822,8 +822,9 @@ class Engine:
                 t += (f"\n  作者已签 defer（至 {dfr.get('until', '')}；{dfr.get('consequence', '')}）："
                       "这条不再要求当轮修，对它写一行 OPEN 即可；它所在的位置按其余内容照常判。")
             return t
-        lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED / "
-                  "RETRACTED / OPEN）："]
+        lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的）。对每一条写一行：已修好写 RESOLVED，"
+                  "仍成立写 OPEN；P3 确属误报可写 RETRACTED；P0/P1/P2 不能由你单方面撤回——"
+                  "认为原主张不成立，写 OPEN 并在行里说明，等主对话登记反驳（ADJUDICATE）后再 RETRACTED："]
         lines += [_pending(f) for f in in_scope] or ["- （无）"]
         if out_scope:
             lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
@@ -873,15 +874,17 @@ class Engine:
             "内容上重新判一遍：某位置确实无误就给 OK 并写依据；找出 P0/P1/P2 照常写 finding、"
             "对该位置存 OPEN——**不要因为「上一轮已经通过」而降级或略过**。"
             "P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
-            "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）；"
+            "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）。"
+            "RETRACTED 只用于两种情况：P3 的自我更正，和主对话已登记反驳（ADJUDICATE）的 finding；"
+            "其余 P0/P1/P2 写 RETRACTED 不作数（该行无效，位置保持未覆盖）。"
             "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据），"
             "且「依据」里至少要有一个可引用的条目 id（位置 id 或上游条目）——只写说明文字会被判格式错误。",
             "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
             "之后的那一项），且在该位置内唯一；不能引用别的位置来结掉本位置的 finding。"
             "若修复方式是删句/移句，引用该位置里修复后仍然存在的唯一原文即可。",
-            "- **无需改动的 finding 写 OPEN（或 RETRACTED），不要写 RESOLVED**：RESOLVED 要求该位置"
+            "- **无需改动的 finding 写 OPEN，不要写 RESOLVED**：RESOLVED 要求该位置"
             "自上次 OPEN 之后变过（有修复提交或内容变化）；位置没变时 RESOLVED 不作数"
-            "（该行无效，finding 仍未决）。",
+            "（该行无效，finding 仍未决）。P3 确属误报时可以改写 RETRACTED。",
             "- brief 要求的角色探针/自评行写在 `## Findings` 下：无级别、以「短标签:」开头"
             "（如 `未读懂处:`、`可删句:`、`回读:`、`结构判定:`）的行一律当 note，不产生 finding。"
             "**需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行**——写进探针行里不会被处理。"
@@ -1581,6 +1584,11 @@ class Engine:
                         f"{v.verdict} 的位置 {v.location} 与 finding 的位置 "
                         f"{last_open['location']} 不一致")
                     continue
+                if v.verdict == "RETRACTED":
+                    why = self._retract_blocked(ev["doc"], v.finding_id, role)
+                    if why:
+                        line_invalid.append(why)
+                        continue
                 code_fixed = self._design_code_changed(unit_obj, last_open)
                 if v.verdict == "RESOLVED" and last_open["deps"] == deps and not code_fixed:
                     nv = downgrade_p3(v)
@@ -1621,7 +1629,7 @@ class Engine:
                 if mine:
                     line_invalid.append(
                         f"{v.location} 的 OK 不作数：提出者在该位置有未决的阻断级 finding "
-                        f"{', '.join(mine)}；对每一条写 RESOLVED / RETRACTED / OPEN")
+                        f"{', '.join(mine)}；对每一条写 RESOLVED / OPEN（P3 或主对话已登记反驳的才可 RETRACTED）")
                     continue
             verdicts.append({"location": v.location, "verdict": v.verdict,
                              "finding_id": v.finding_id, "cites": v.cites,
@@ -1761,6 +1769,38 @@ class Engine:
                     and e.get("finding_id") == fid):
                 by = e.get("by")
         return by
+
+    def _adjudicated(self, doc: str, fid: str) -> bool:
+        """主对话是否已对这条 finding 登记过反驳（decide ADJUDICATE）。"""
+        return any(e["kind"] == "decide" and e.get("doc") == doc and any(
+            d.get("finding_id") == fid and d.get("disposition") == "ADJUDICATE"
+            for d in e.get("decisions") or []) for e in self.events())
+
+    def _retract_blocked(self, doc: str, fid: str, role: str) -> str:
+        """提出者能不能撤回这条 finding：不能就返回理由，能就返回空串。
+
+        RETRACTED 曾比 RESOLVED 还容易：RESOLVED 要求位置变过并引用修复后的原文，
+        RETRACTED 不要求任何东西变过，依据写上自己的位置 id 就行——阻断级 finding
+        可以凭提出者一行字消失，位置再写个 OK 就通过（作者 2026-12-04 指出的逃逸口）。
+        现在 P0/P1/P2 只有主对话登记过反驳（ADJUDICATE，账本里带可核验的反驳点）之后
+        才接受撤回；P3 是记录级，自我更正不限。作者的 finding 只有作者自己能了结
+        （author resolve），或由本单元角色用 RESOLVED 确认已修，角色不能替作者撤回。
+        """
+        if role == "author":
+            return ""
+        if self._finding_by(doc, fid) == "author":
+            return (f"{fid} 是作者的 finding：本单元角色只能用 RESOLVED 确认已修好（或写 OPEN），"
+                    f"不能替作者撤回")
+        level = self._finding_level(doc, fid)
+        for e in self.events():
+            if (e["kind"] == "reclassify" and e.get("doc") == doc
+                    and e.get("finding_id") == fid):
+                level = e.get("level")
+        if level == "P3" or self._adjudicated(doc, fid):
+            return ""
+        return (f"{fid} 是 P0/P1/P2，提出者不能单方面撤回：已修好写 RESOLVED（引用修复后的原文），"
+                f"仍成立写 OPEN；认为原主张不成立，先写 OPEN 并在行里说明，"
+                f"等主对话登记反驳（decide ADJUDICATE）后再 RETRACTED")
 
     # -- 无人值守编排 -------------------------------------------------------
     def next_action(self, doc: str) -> dict:
@@ -2028,6 +2068,10 @@ class Engine:
         「位置没有有效 verdict → 重判」是必要的（内容变了要重判），但评审者连续几轮都在
         同一位置写出无效行或漏判时，再开一轮只会重复：这时要停下查原因，不是继续烧 token。
         某一轮给过有效 verdict（后来因内容变化过期）就不算连续。
+
+        RETRACTED 与 RESOLVED 同样算有效 verdict：它不给覆盖（位置要等下一轮的 OK），但它是
+        被准入规则接受的判断。不算它的话，主对话登记反驳后评审者照做的
+        「OPEN → OPEN → RETRACTED → OK」会在 OK 之前那一轮被判停滞（2026-12-04 夹具 12.56e）。
         """
         want = {(r, p) for r, ps in state["uncovered"].items() for p in ps}
         if not want:
@@ -2048,7 +2092,8 @@ class Engine:
             good = {(e.get("role"), e.get("location")) for e in evs
                     if e["kind"] == "verdict" and e.get("round_id") == rid
                     and not e.get("void")
-                    and (e.get("verdict") in ("OK", "RESOLVED") or e["seq"] in p3o)}
+                    and (e.get("verdict") in ("OK", "RESOLVED", "RETRACTED")
+                         or e["seq"] in p3o)}
             for w in want:
                 streak[w] = 0 if w in good else streak[w] + 1
         return {f"{r}:{p}": n for (r, p), n in streak.items() if n >= self.UNCOVERED_STUCK}

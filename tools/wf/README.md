@@ -127,6 +127,13 @@ python3 -m tools.wf --self-test
    **撤回自己的 finding**：`<位置> RETRACTED — <finding id> — 依据: <条目 id>`。「依据」里至少要有
    一个可引用的条目 id（如该位置本身），只写说明文字会被判格式错误；主对话登记了反驳的 finding，
    模板直接给这一行。撤回只说明原主张不成立，位置仍要重新判（下一轮给 OK）。
+   **谁能撤回**：P3 可随时自我更正；**P0/P1/P2 只在主对话对该 finding 登记过反驳
+   （`decide` 的 `ADJUDICATE`）之后才接受撤回**，否则该行无效、位置保持未覆盖——以前撤回比
+   RESOLVED 还容易（不要求任何东西变过），阻断级 finding 可以凭提出者一行字消失；现在它只能
+   经三条路结清：提出者 RESOLVED（引用修复后的原文）、登记反驳后的 RETRACTED、作者亲签
+   `author resolve`。作者的 finding 单元角色不能撤回（只能 RESOLVED 确认已修）。
+   `progress` 的「撤回」列是当前处于已撤回状态的 finding 数：P3 的自我更正不需要第二方，
+   这一层只能靠事后看账本——撤回数异常多时逐条查。
    评审者结束前先跑 `preflight --round <rid> --role <role>`：与登记同一套规则，只读，
    按提示补读或改行，不必知道自己的 session id。它不给任何豁免。
    **用非默认账本时（草稿账本、夜间账本、隔离复验）命令必须带同样的 `--ledger`/`--runs`**——
@@ -154,6 +161,8 @@ python3 -m tools.wf --self-test
 **空转与死循环的刹车**（都是 `next` 的机械判据）：
 - 同一轮同一角色连续作废 ≥4 次 → 不再建议重派；剩下的角色都卡住 → `stalled`。
 - 同一（角色，位置）连续 ≥3 轮没拿到有效 verdict（反复行级无效或漏判）→ `stalled`。
+  OK / RESOLVED / RETRACTED 都算有效 verdict（撤回不给覆盖，但它是被接受的判断；不算它的话
+  「OPEN → OPEN → 登记反驳 → RETRACTED」会在 OK 之前那一轮被误判停滞）。
 - 同一 finding 自上次结清以来在 ≥3 份报告（按 dispatch 去重）里被判 OPEN → `author`。
 - 同一份内容上连续失败 ≥3 次的门 → `stalled`（门不会因为重跑变绿；qemu 门一次约 7 分钟）。
 - **P3 没有被修** → `stalled`（P3 没有 decide、也不进争议，`next` 对它只会给 `fix`）：自它最后一次

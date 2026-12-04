@@ -3283,8 +3283,8 @@ def main() -> int:
             nx = en.next_action(DOC)
             rr = en.plan(DOC, "scope", nx["cause"])
             ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
-            c.ok("12.55d 下一轮提示给得出撤回行：标题含 RETRACTED、不再叫人「引用它作依据」、模板是 RETRACTED 骨架",
-                 "RESOLVED / RETRACTED / OPEN" in ptxt and "并引用它作依据" not in ptxt
+            c.ok("12.55d 下一轮提示给得出撤回行：标题写明单方面撤回的限度、不再叫人「引用它作依据」、模板是 RETRACTED 骨架",
+                 "不能由你单方面撤回" in ptxt and "并引用它作依据" not in ptxt
                  and f"- scope#排除范围 RETRACTED — {fid55} — 依据: <scope#排除范围>" in ptxt
                  and f"- scope#排除范围 RESOLVED — {fid55}" not in ptxt,
                  ptxt[ptxt.find("你此前在本单元"):][:500])
@@ -3319,6 +3319,149 @@ def main() -> int:
                  f"{d1.get('failed_points')} {d2.get('failed_points')}")
         except Exception as exc:  # noqa: BLE001
             c.ok("12.55 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.56 阻断级 finding 不能由提出者单方面撤回（作者 2026-12-04 指出的逃逸口）----
+        # 旧规则里 RETRACTED 比 RESOLVED 还容易：不要求任何东西变过，依据写自己的位置 id 就行，
+        # 位置再补一个 OK 即可通过。现在 P0/P1/P2 须先有主对话登记的 ADJUDICATE；P3 不限；
+        # 作者的 finding 单元角色不能撤回。
+        def _raise56(en, h, rt, sid, level="P1"):
+            rr = en.plan(DOC, "scope", "首次")
+            pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK" if p != "scope#排除范围" else
+                                        f"- scope#排除范围 {'OK' if level == 'P3' else 'OPEN'}"
+                                        f" — 依据: scope#ML-1" for p in pos],
+                                       [f"- [{level}] scope#排除范围 — 边界错误 — 改 — 依据: scope#ML-1"]),
+                          sid)
+            fid = en.result(rr["round_id"], "r1", out, sid)["findings"][0]["id"]
+            return rr["round_id"], fid, pos
+
+        def _fix56(rt, msg="fix"):
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace("D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
+                                    encoding="utf-8")
+            _commit(rt, msg)
+
+        def _to_plan(en, rt):
+            """像主对话一样跟着 next 走到能开轮：有未决去向就标 FIX，要修就提交，门没过就跑门。"""
+            for _ in range(6):
+                nx = en.next_action(DOC)
+                if nx["action"] == "plan":
+                    return nx
+                if nx["action"] == "gates":
+                    en.gates(DOC, "scope")
+                elif nx["action"] == "fix":
+                    _fix56(rt)
+                elif nx["action"] == "decide":
+                    en.decide(nx["round"], [{"finding_id": fid, "disposition": "FIX",
+                                             "detail": "改排除范围"} for fid in sorted(_open_ids(en))])
+                else:
+                    raise AssertionError(f"next={nx['action']}：{nx.get('why')}")
+            raise AssertionError("next 一直不给 plan")
+
+        def _retract56(en, h, rt, fid, sid):
+            """开下一轮；r1 对这条 finding 只写撤回（依据是它自己的位置），其余位置 OK。"""
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            pos = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- scope#排除范围 RETRACTED — {fid} — 依据: scope#排除范围"]
+                                       + [f"- {p} OK" for p in pos if p != "scope#排除范围"], []), sid)
+            return rr["round_id"], en.result(rr["round_id"], "r1", out, sid)
+
+        def _retracted56(res, fid):
+            return any(v["verdict"] == "RETRACTED" and v["finding_id"] == fid for v in res["verdicts"])
+
+        def _open_ids(en):
+            return {f["id"] for f in en.verify(DOC, "scope")["open_blocking"]}
+
+        try:
+            # (a) P1：修过一次之后，提出者不写 RESOLVED、直接撤回
+            rt, h, en = _fresh()
+            rid, fid56, pos56 = _raise56(en, h, rt, "s1256a")
+            en.decide(rid, [{"finding_id": fid56, "disposition": "FIX", "detail": "改排除范围"}])
+            _fix56(rt, "fix 1")
+            rid, res = _retract56(en, h, rt, fid56, "s1256b")
+            st = en.verify(DOC, "scope")
+            c.ok("12.56a P1 没有主对话的反驳：提出者的 RETRACTED 行无效（旧实现照收）",
+                 any("不能单方面撤回" in x for x in res["invalid_lines"]), str(res["invalid_lines"])[:200])
+            c.ok("12.56a finding 仍是未决阻断项、位置未覆盖、单元没有收敛",
+                 fid56 in _open_ids(en) and "scope#排除范围" in st["uncovered"]["r1"]
+                 and not st["converged"],
+                 f"{_open_ids(en)} {st['uncovered']} {st['converged']}")
+            en.decide(rid, [{"finding_id": fid56, "disposition": "ADJUDICATE",
+                             "points": [{"kind": "cmd", "value": "true"}]}])
+            rid, res = _retract56(en, h, rt, fid56, "s1256c")
+            c.ok("12.56a 主对话登记反驳之后，同一个撤回被接受、finding 结清",
+                 not res["invalid_lines"] and _retracted56(res, fid56) and fid56 not in _open_ids(en),
+                 f"{res['invalid_lines']} {_open_ids(en)}")
+            c.ok("12.56a progress 的「撤回」计数把这条列出来（撤回不留修复合并，只能事后看）",
+                 en.progress(DOC)["units"]["scope"]["retracted"] == 1,
+                 str(en.progress(DOC)["units"]["scope"]["retracted"]))
+            # (b) P3：记录级的自我更正不需要反驳
+            rt, h, en = _fresh()
+            rid, fid56, pos56 = _raise56(en, h, rt, "s1256d", level="P3")
+            rid, res = _retract56(en, h, rt, fid56, "s1256e")
+            c.ok("12.56b P3 的撤回不需要主对话登记反驳：照常被接受",
+                 not res["invalid_lines"] and _retracted56(res, fid56),
+                 f"{res['invalid_lines']} {res['verdicts']}")
+            c.ok("12.56b P3 撤回后结清（不再是未决 P3）",
+                 fid56 not in {f["id"] for f in en.verify(DOC, "scope")["open_p3_all"]},
+                 str([f["id"] for f in en.verify(DOC, "scope")["open_p3_all"]]))
+            # (c) P3 被作者改成 P2 之后按阻断级对待
+            rt, h, en = _fresh()
+            rid, fid56, pos56 = _raise56(en, h, rt, "s1256f", level="P3")
+            h.add_message("m1256r", "reclassify digest", 10_000, False)
+            en.author("reclassify", "m1256r", doc=DOC, finding_id=fid56, level="P2",
+                      reason="这条不是记录级小问题，涉及边界归属，须当轮处理")
+            rid, res = _retract56(en, h, rt, fid56, "s1256g")
+            c.ok("12.56c P3 被作者改成 P2：没有反驳时撤回无效（按改后的级别判）",
+                 any("不能单方面撤回" in x for x in res["invalid_lines"]), str(res["invalid_lines"])[:200])
+            # (d) 作者的 finding：单元角色即使有主对话的反驳也不能替作者撤回
+            rt, h, en = _fresh()
+            _converge(rt, h, en, "scope", "r1", "s1256h")
+            hy_note = rt / "veto56.md"
+            hy_note.write_text("- [P1] scope#排除范围 — 作者指出的边界问题 — 明确归属\n", encoding="utf-8")
+            h.add_message("m1256v", "veto digest", 10_000, False)
+            last = en._last_round(DOC, "scope")
+            fid56 = en.author("read", "m1256v", digest="veto", doc=DOC, result="veto",
+                              note=str(hy_note))["findings"][0]
+            en.decide(last["round_id"], [{"finding_id": fid56, "disposition": "ADJUDICATE",
+                                          "points": [{"kind": "cmd", "value": "true"}]}])
+            rid, res = _retract56(en, h, rt, fid56, "s1256i")
+            c.ok("12.56d 作者的 finding：本单元角色有主对话的反驳也不能撤回（旧实现接受）",
+                 any("不能替作者撤回" in x for x in res["invalid_lines"]) and fid56 in _open_ids(en),
+                 f"{res['invalid_lines']} {_open_ids(en)}")
+            # (e) OPEN → 修复后仍 OPEN → 主对话反驳 → 撤回：撤回是有效 verdict，不在 OK 之前被判停滞
+            rt, h, en = _fresh()
+            rid, fid56, pos56 = _raise56(en, h, rt, "s1256j")
+            en.decide(rid, [{"finding_id": fid56, "disposition": "FIX", "detail": "改排除范围"}])
+            _fix56(rt, "fix 1")
+            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       ["- scope#排除范围 OPEN — 依据: scope#ML-1"]
+                                       + [f"- {p} OK" for p in pos56 if p != "scope#排除范围"], []), "s1256k")
+            en.result(rr["round_id"], "r1", out, "s1256k")
+            en.decide(rr["round_id"], [{"finding_id": fid56, "disposition": "ADJUDICATE",
+                                         "points": [{"kind": "cmd", "value": "true"}]}])
+            rid, res = _retract56(en, h, rt, fid56, "s1256l")
+            nx = en.next_action(DOC)
+            c.ok("12.56e OPEN→OPEN→撤回 之后 next 仍是 plan（旧实现在 OK 之前那一轮判 stalled："
+                 "位置连续三轮没有 OK/RESOLVED）",
+                 _retracted56(res, fid56) and nx["action"] == "plan", str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+            rr = en.plan(DOC, "scope", nx["cause"])
+            pos56 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos56], []), "s1256m")
+            res = en.result(rr["round_id"], "r1", out, "s1256m")
+            st = en.verify(DOC, "scope")
+            c.ok("12.56e 再一轮给 OK：位置覆盖、无未决阻断、报告无无效行",
+                 not res["void"] and not res["invalid_lines"] and not st["open_blocking"]
+                 and not {r: p for r, p in st["uncovered"].items() if p},
+                 f"{res['void']} {res['invalid_lines']} {st['open_blocking']} {st['uncovered']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.56 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)

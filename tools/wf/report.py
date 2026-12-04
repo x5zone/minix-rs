@@ -69,6 +69,8 @@ class VerdictLine:
                    OPEN 可带 `finding_id` 与 `note` 说明；引用只从「依据:」段提取。
     RESOLVED       提出者确认自己报的 finding 已修：`finding_id` + `quote`（修复后的原文片段）。
     RETRACTED      提出者撤回自己的 finding：`finding_id` + `cites`（证明原主张不成立的证据）。
+                   P3 可随时撤回；P0/P1/P2 须主对话先对该 finding 登记过反驳（ADJUDICATE），
+                   作者的 finding 单元角色不能撤回（engine._retract_blocked）。
     """
 
     location: str

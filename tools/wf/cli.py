@@ -206,13 +206,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(led)
             print(f"{'unit':16s} {'state':22s} {'轮':>3s} {'派发':>4s} {'作废':>4s} "
                   f"{'提交':>4s} {'+行':>5s} {'-行':>5s} {'阻断':>4s} {'backlog':>7s} "
-                  f"{'未覆盖':>6s} {'升级':>4s}")
+                  f"{'未覆盖':>6s} {'升级':>4s} {'撤回':>4s}")
             for key, u in pr["units"].items():
                 print(f"{key:16s} {u['state']:22s} {u['rounds']:3d} {u['dispatches']:4d} "
                       f"{u['void']:4d} {u['commits']:4d} {u['add']:5d} {u['del']:5d} "
                       f"{u['open_blocking']:4d} {u['backlog']:7d} {u['uncovered']:6d} "
-                      f"{u['escalated']:4d}" + (f"  门未过:{u['gates_missing']}"
-                                                if u["gates_missing"] else ""))
+                      f"{u['escalated']:4d} {u['retracted']:4d}"
+                      + (f"  门未过:{u['gates_missing']}" if u["gates_missing"] else ""))
             return 0
         if args.cmd == "author":
             a = _engine(args).author(args.act, args.mid, digest=args.digest, doc=args.doc,
