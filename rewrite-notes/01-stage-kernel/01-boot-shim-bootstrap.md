@@ -51,25 +51,31 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现，本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（其发送侧实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
 | x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | `arch/i386/pre_init.c:pre_init(u32_t magic, u32_t ebx)` → `get_parameters` 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
-| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，含 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `set_machine_id` 解析板名、`setup_mbi` 把 bootargs 整形为 multiboot 形状 | `kmain` 的 `kinfo_t` |
+| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `get_parameters` 首句经 `setup_mbi` 把 bootargs 整形为 multiboot 形状，`set_machine_id` 解析板名 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串 `board_name=…` 键值对，`set_machine_id` 先据它定板号，`setup_mbi` 再把 bootargs 整形成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），`set_machine_id` 先据它定板号，`get_parameters` 首句调 `setup_mbi` 把 bootargs 整形成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。riscv64 若按同一契约接一条 C 构造路径，它同样只需在跳转前把三份数据与参数准备成约定的形状——下面这段示意只说明契约的适用性，不代表 Minix3 有对应实现（**[示意：Minix3 C 侧无 riscv 代码]**），移植细节不属于本教程：
 
 ```c
 /* [示意：Minix3 C 侧无 riscv 实现] 仅说明契约如何适用，不是本仓库的代码 */
+static kinfo_t kinfo;        /* 与 i386/earm 相同：文件作用域暂存 */
+
+static void get_parameters_riscv64(kinfo_t *cbi, const struct riscv_boot_info *rbi)
+{
+	setup_mbi(&cbi->mbi, rbi->bootargs);   /* 与 earm 相同：首句把 bootargs 整形为 multiboot 形状 */
+	/* 之后的字段填写（mem_high_phys/user_sp/bootstrap_*/kmess/板号缺省）与两套真实路径同构 */
+}
+
 kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
 {
-	static kinfo_t kinfo;
-	/* 与 i386/earm 相同的三步：抄引导参数、记账内存、写缺省 */
-	setup_mbi(&kinfo.mbi, rbi->bootargs);
+	set_machine_id(rbi->bootargs);         /* I4：板号缺省，同 earm */
 	get_parameters_riscv64(&kinfo, rbi);
 	return &kinfo;              /* kmain 原样接收，之后无需任何改动 */
 }
@@ -646,6 +652,8 @@ grep -nE '^[[:space:]]*(boot-shim|uefi)[[:space:]]*=' os/kernel/Cargo.toml || ec
 **如果让 `minix-kernel` 直接依赖 boot-shim 会怎样**（动机多半是“想复用 `BootPrepareResult` 的定义”）：复用类型走 `minix-boot` 即可，不必依赖引导层。剩下的否决理由是本节论证的单向依赖原则本身：**内核不该认识固件形态**——屏蔽固件差异正是 boot-shim（或 bootface）存在的意义。“riscv64 编译不过”不构成独立论据，换 opensbi feature 就能过；否决理由从头到尾只有依赖方向一条。
 
 ### 3.6 三条生产链与两条直核辅助面
+
+本章的五条路径与 Ch1 §1.3 的三架构对照是同一结论的两层：Ch1 讲 C 侧构造（x86-32 与 earm 两条真实 + riscv64 一条示意，接收侧同一），本章讲 Rust 侧的发送分类与统一——两条真实 C 构造路径在这里对应五条发送路径中的取件来源差异，riscv64 由示意变为真实接线。
 
 三架构: 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
 
