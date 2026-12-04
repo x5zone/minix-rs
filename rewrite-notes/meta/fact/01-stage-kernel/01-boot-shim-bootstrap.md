@@ -49,9 +49,10 @@
   ARM 短名缺失或查表为 0 时 `minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`
   发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`；C 源注释明说无安全退出路径），
   但函数返回后 `pre_init` 仍继续 `bsp_ser_init()` 与 `get_parameters`；
-  若 `machine.board_id` 仍为 0，`get_board_name` 返回 NULL，
-  `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 无 NULL 守卫直接 `strlen(value)`，
-  因此该故障路径上键写入与交接均未完成，不能写成“已写入但未阻止进入交接”。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
+  若 `machine.board_id` 仍为 0，`get_board_arch_name` 与 `get_board_name` 都返回 NULL，
+  `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 无 NULL 守卫直接 `strlen(value)`；
+  而 `get_parameters` 先写 `ARCHVARNAME` 再写 `BOARDVARNAME`，因此最早崩溃点在 `ARCHVARNAME` 参数，
+  该故障路径上键写入与交接均未完成。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
   I4 不是“接收侧处理 NULL/缺省”。
 
 覆盖: ML-2
