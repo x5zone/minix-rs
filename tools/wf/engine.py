@@ -51,6 +51,16 @@ def canonical_cause(cause: str) -> str:
     return CAUSE_ALIASES.get(cause, cause)
 
 
+# 没有结束标记的报告是中途落盘的骨架：子代理还没写完。它的 finding 是占位行，不是评审结论。
+SKELETON_REASON = f"报告最后一行不是 {report.END_MARKER}"
+
+
+def is_skeleton_dispatch(e: dict) -> bool:
+    """这次派发是不是「把骨架当终稿登记」：作废，且作废原因里有「没有结束标记」。"""
+    return bool(e.get("void")) and any(
+        str(r).startswith(SKELETON_REASON) for r in e.get("reasons") or [])
+
+
 class EngineError(RuntimeError):
     pass
 
@@ -795,7 +805,12 @@ class Engine:
                     v = str(x.get("value", ""))
                     pts.append(f"{x.get('kind')}: {v}" + (
                         f"（rc={x['rc']}）" if x.get("kind") == "cmd" and "rc" in x else ""))
-                t += "\n  主对话登记的反驳（逐条可核验；若成立请写 RETRACTED，并引用它作依据）："
+                # 旧文案是「若成立请写 RETRACTED，并引用它作依据」：评审者照做，把命令原文写进
+                # 依据，解析器从命令里抽出 finding id 当引用 → 无效；改写成说明文字又过不了
+                # 「依据里要有条目 id」。D01 draft outline-ch12 r16 的评审者试了 6 次后放弃。
+                t += ("\n  主对话登记的反驳（逐条可核验）：逐条核实，成立就对这条 finding 写 RETRACTED，"
+                      "「依据」里至少写一个你据此撤回的条目 id（如它所在的位置），说明文字可以跟在后面；"
+                      "不成立就写 OPEN，并在行里说明哪一点不成立：")
                 t += "\n    " + "\n    ".join(pts) if pts else "（无）"
             elif d.get("disposition") == "FIX":
                 t += "\n  主对话已登记 FIX：" + str(d.get("detail", "")).strip()
@@ -807,7 +822,8 @@ class Engine:
                 t += (f"\n  作者已签 defer（至 {dfr.get('until', '')}；{dfr.get('consequence', '')}）："
                       "这条不再要求当轮修，对它写一行 OPEN 即可；它所在的位置按其余内容照常判。")
             return t
-        lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED 或 OPEN）："]
+        lines += ["", "你此前在本单元的未决 finding（本轮重判范围内的，对每一条写一行 RESOLVED / "
+                  "RETRACTED / OPEN）："]
         lines += [_pending(f) for f in in_scope] or ["- （无）"]
         if out_scope:
             lines += ["", "以下 finding 的位置本轮不重判（位置自上次 OPEN 后没变，RESOLVED 不作数）："
@@ -815,10 +831,14 @@ class Engine:
             lines += [_pending(f) for f in out_scope]
         if notes:
             lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", notes]
+        # 主对话已登记反驳的 finding 用 RETRACTED 骨架，不用 RESOLVED 骨架（位置多半没变）。
+        adj_scope = [f for f in in_scope
+                     if (f.get("decision") or {}).get("disposition") == "ADJUDICATE"]
         tpl = report.template(nonce, [p.id for p in req],
                               cite_ids[:2] or ["<上游条目>"],
                               req[0].id if req else "位置",
-                              [(f["id"], f["location"]) for f in in_scope])
+                              [(f["id"], f["location"]) for f in in_scope if f not in adj_scope],
+                              retract=[(f["id"], f["location"]) for f in adj_scope])
         lines += [
             "",
             "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
@@ -854,7 +874,8 @@ class Engine:
             "对该位置存 OPEN——**不要因为「上一轮已经通过」而降级或略过**。"
             "P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
             "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符）；"
-            "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据）。",
+            "RETRACTED 行必须写「依据: …」（证明你原来的主张不成立的那条证据），"
+            "且「依据」里至少要有一个可引用的条目 id（位置 id 或上游条目）——只写说明文字会被判格式错误。",
             "- RESOLVED 的引文必须逐字取自**该 finding 自己的位置**的当前文本（位置 id 中 `#` "
             "之后的那一项），且在该位置内唯一；不能引用别的位置来结掉本位置的 finding。"
             "若修复方式是删句/移句，引用该位置里修复后仍然存在的唯一原文即可。",
@@ -1008,7 +1029,7 @@ class Engine:
         # 但能挡住「把草稿当终稿」。
         if not report.has_end_marker(report_bytes.decode("utf-8", errors="replace")):
             reasons.append(
-                f"报告最后一行不是 {report.END_MARKER}：子代理还没写完（或漏了结束标记）。"
+                f"{SKELETON_REASON}：子代理还没写完（或漏了结束标记）。"
                 "等它真正结束再登记；不要拿中途落盘的骨架当终稿")
         # f 解析与逐行核对
         text = report_bytes.decode("utf-8")
@@ -1057,11 +1078,16 @@ class Engine:
             invalid_lines=r["invalid_lines"],
             unparsed=r["unparsed"], notes=r["notes"], findings=prepared["findings"],
             verdicts=prepared["verdicts"])
-        # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖
-        for fe in prepared["finding_events"]:
-            ledger.append(self.ledger_dir, "finding", dispatch=d["seq"], **fe)
-        for ve in prepared["verdict_events"]:
-            ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
+        # 作废派发：finding 照收（OPEN 保留），它的 OK / RESOLVED 不计入覆盖（P11：真工作不丢）。
+        # 骨架除外：没有结束标记的报告是子代理还没写完的草稿，它的「finding」是占位行
+        # （`[P2] §1.1 — （待填）`），不是评审结论。照收的话，占位行成了未决阻断项，下一轮提示
+        # 把它列成「你此前的未决 finding」——提出者认不出来、也撤不掉，最后只能交作者
+        # （2026-12-04 D01 草稿账本 outline-ch12 r14→r16）。骨架的内容只留在派发记录里备查。
+        if not is_skeleton_dispatch(d):
+            for fe in prepared["finding_events"]:
+                ledger.append(self.ledger_dir, "finding", dispatch=d["seq"], **fe)
+            for ve in prepared["verdict_events"]:
+                ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
         return {"void": void, "reasons": r["reasons"], "unparsed": r["unparsed"],
                 "invalid_lines": r["invalid_lines"],
                 "findings": prepared["findings"], "verdicts": prepared["verdicts"],
@@ -2356,7 +2382,13 @@ class Engine:
         vv = self.view(ev["doc"], ev["unit"])
         own_locs = {p.id for p in vv.positions} | set(vv.entries)
         cross = [f for f in state["open_blocking"] if f.get("location") not in own_locs]
-        return {"seq": e["seq"], "decisions": len(checked),
+        # 命令反驳点没跑通（rc≠0）不拦登记——反驳成不成立由评审者核验——但要当场告诉主对话：
+        # 评审者在下一轮提示里看得到这个 rc，多半不认这条反驳，白跑一轮又回到 OPEN。
+        failed = [f"{d['finding_id']}：{str(p.get('value', ''))[:60]}（rc={p.get('rc')}）"
+                  for d in checked if d.get("disposition") == "ADJUDICATE"
+                  for p in d.get("points") or []
+                  if p.get("kind") == "cmd" and p.get("rc", 0) != 0]
+        return {"seq": e["seq"], "decisions": len(checked), "failed_points": failed,
                 "cross_unit": [{"id": f["id"], "location": f["location"]} for f in cross]}
 
     def _check_rebuttal(self, points: list[dict]) -> tuple[list[dict], list[str]]:
@@ -2518,11 +2550,16 @@ class Engine:
         return undone
 
     def _all_findings(self, doc: str, bm: dict[str, str]) -> list[dict]:
-        """每条 finding 的当前状态，由它的提出者的有效 verdict 推出。"""
+        """每条 finding 的当前状态，由它的提出者的有效 verdict 推出。
+
+        骨架派发（没有结束标记就被登记）留下的 finding 事件不算 finding：那是占位行。
+        新账本里 `result()` 不再为骨架追加事件；这里兜的是规则落地前已经入账的旧事件。
+        """
         evs = self.events()
+        skeletons = {e["seq"] for e in evs if e["kind"] == "dispatch" and is_skeleton_dispatch(e)}
         seen: dict[str, dict] = {}
         for e in evs:
-            if e["kind"] == "finding" and e.get("doc") == doc:
+            if e["kind"] == "finding" and e.get("doc") == doc and e.get("dispatch") not in skeletons:
                 seen[e["finding_id"]] = dict(
                     id=e["finding_id"], level=e["level"], location=e["location"],
                     claim=e["claim"], fix=e["fix"], by=e["by"], unit=e["unit"],
@@ -3187,8 +3224,10 @@ class Engine:
                 contested.append({"id": f["id"], "location": f["location"],
                                   "opens": len(open_dispatches)})
         groups: dict[tuple, set] = {}
+        skel = {e["seq"] for e in evs if e["kind"] == "dispatch" and is_skeleton_dispatch(e)}
         for e in evs:
             if (e["kind"] == "finding" and e.get("doc") == doc
+                    and e.get("dispatch") not in skel          # 骨架留下的占位行不算
                     and e.get("level") in BLOCKING and e.get("location") in own_locs):
                 groups.setdefault((e.get("by"), e.get("location")), set()).add(e["finding_id"])
         high_frequency = [{"by": by, "location": loc, "findings": len(ids)}

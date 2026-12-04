@@ -3195,6 +3195,131 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.53 回归块不应抛异常", False, repr(exc)[:300])
 
+        # ---- 12.54 骨架派发（没有结束标记就被登记）的 finding 不入账 ----
+        try:
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos54 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            ok54 = [f"- {p} OK" for p in pos54]
+            skel = _report_text(rr["event"]["nonce"], ok54,
+                                ["- [P2] scope#排除范围 — （待填） — 依据: scope#ML-1"], end_marker=False)
+            out = _script(h, rt, en, rr["round_id"], "r1", skel, "s1254skel")
+            res = en.result(rr["round_id"], "r1", out, "s1254skel")
+            c.ok("12.54 前置：骨架被登记为整份作废，原因是缺结束标记",
+                 res["void"] and any("SUBAGENT WORK END" in x for x in res["reasons"]), str(res["reasons"]))
+            c.ok("12.54a 骨架里的占位 finding 不入账（旧实现照收成未决 P2：D01 草稿账本 outline-ch12 r14）",
+                 not en.verify(DOC, "scope")["open_blocking"]
+                 and not any(e["kind"] in ("finding", "verdict") for e in en.events()),
+                 str([f["id"] for f in en.verify(DOC, "scope")["open_blocking"]]))
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"], ok54, []), "s1254real")
+            res = en.result(rr["round_id"], "r1", out, "s1254real")
+            st = en.verify(DOC, "scope")
+            c.ok("12.54b 同一轮先登记骨架、后登记终稿：终稿照常生效，这一轮算洁净",
+                 not res["void"] and not any(st["uncovered"].values())
+                 and en._clean_rounds(DOC, "scope") == 1,
+                 f"{res['reasons']} {res['void']} {st['uncovered']} {en._clean_rounds(DOC, 'scope')}")
+            # 旧账本：规则落地前骨架的 finding 已经入账（照旧实现的事件形态补 4 条）
+            d54 = next(e for e in en.events()
+                       if e["kind"] == "dispatch" and e.get("session") == "s1254skel")
+            for i in range(4):
+                fid = f"F-0000000000a{i}"
+                ledger.append(en.ledger_dir, "finding", dispatch=d54["seq"], finding_id=fid, doc=DOC,
+                              unit="scope", level="P2", location="scope#排除范围", claim="（待填）",
+                              fix="", basis=[], check="", by="r1", path=SCOPE, round_id=rr["round_id"])
+                ledger.append(en.ledger_dir, "verdict", dispatch=d54["seq"], void=True, doc=DOC,
+                              unit="scope", role="r1", location="scope#排除范围", verdict="OPEN",
+                              finding_id=fid, deps={}, round_id=rr["round_id"], quote="", cites=[])
+            st = en.verify(DOC, "scope")
+            c.ok("12.54c 旧账本里骨架留下的 finding 事件被忽略：不是未决项、不把那一轮判脏、不进高频位置",
+                 not st["open_blocking"] and en._clean_rounds(DOC, "scope") == 1
+                 and not st["high_frequency"],
+                 f"{[f['id'] for f in st['open_blocking']]} {en._clean_rounds(DOC, 'scope')} "
+                 f"{st['high_frequency']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.54 回归块不应抛异常", False, repr(exc)[:300])
+
+        # ---- 12.55 撤回通道：报错说准、依据里的 finding id 不进引用、提示与模板给得出撤回行 ----
+        FID55 = "F-0123456789ab"
+        try:
+            bad55 = [
+                (f"- §1.1 RETRACTED — {FID55} — 依据: 主对话登记反驳 cmd `python3 -c \"import json; "
+                 f"ok=any(e.get('id')=='{FID55}' for e in xs); print(ok)\"`", "事故原行：依据是命令原文"),
+                (f"- §1.1 RETRACTED — {FID55} — 依据: 主对话登记的反驳显示原主张不成立", "依据只有说明文字"),
+            ]
+            for line, tag in bad55:
+                try:
+                    report._parse_verdict(line)
+                    c.ok(f"12.55a {tag}：必须报错", False, "不该解析通过")
+                except report.ReportFormatError as exc:
+                    c.ok(f"12.55a {tag}：报错说准是「依据里要有可引用的条目 id」（旧提示是「必须写依据」）",
+                         "可引用的条目 id" in str(exc) and "只有说明文字不算" in str(exc), str(exc)[:160])
+            try:
+                report._parse_verdict(f"- §1.1 RETRACTED — {FID55}")
+                c.ok("12.55a 没写依据：必须报错", False, "不该解析通过")
+            except report.ReportFormatError as exc:
+                c.ok("12.55a 没写依据：仍是原来的提示", "必须写「依据" in str(exc), str(exc)[:160])
+            v55 = report._parse_verdict(f"- §1.1 RETRACTED — {FID55} — 依据: 反驳命令里提到 {FID55}，§1.1")
+            c.ok("12.55b 依据里顺带提到的 finding id 不进引用（与 OK/OPEN 行一致）",
+                 v55.cites == ["§1.1"], str(v55.cites))
+            tpl55 = report.template("a1b2c3d4e5f6", ["§1.1"], ["fact#F1"], "§1.1",
+                                    [("F-aaaaaaaaaaaa", "§1.2")], retract=[(FID55, "§1.1")])
+            c.ok("12.55c 已登记反驳的未决 finding 给 RETRACTED 骨架，不给 RESOLVED 骨架",
+                 f"- §1.1 RETRACTED — {FID55} — 依据: <§1.1>" in tpl55
+                 and f"- §1.1 RESOLVED — {FID55}" not in tpl55
+                 and "- §1.2 RESOLVED — F-aaaaaaaaaaaa" in tpl55, tpl55)
+            # 整条流程：finding → ADJUDICATE → 下一轮提示给得出撤回行 → 提出者照模板 RETRACTED → 结清
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            pos55 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK" if p != "scope#排除范围"
+                                        else "- scope#排除范围 OPEN — 依据: scope#ML-1" for p in pos55],
+                                       ["- [P1] scope#排除范围 — 边界错误 — 改 — 依据: scope#ML-1"]), "s1255a")
+            fid55 = en.result(rr["round_id"], "r1", out, "s1255a")["findings"][0]["id"]
+            en.decide(rr["round_id"], [{"finding_id": fid55, "disposition": "ADJUDICATE",
+                                        "points": [{"kind": "cmd", "value": "true"}]}])
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "scope", nx["cause"])
+            ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
+            c.ok("12.55d 下一轮提示给得出撤回行：标题含 RETRACTED、不再叫人「引用它作依据」、模板是 RETRACTED 骨架",
+                 "RESOLVED / RETRACTED / OPEN" in ptxt and "并引用它作依据" not in ptxt
+                 and f"- scope#排除范围 RETRACTED — {fid55} — 依据: <scope#排除范围>" in ptxt
+                 and f"- scope#排除范围 RESOLVED — {fid55}" not in ptxt,
+                 ptxt[ptxt.find("你此前在本单元"):][:500])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK" if p != "scope#排除范围" else
+                                        f"- scope#排除范围 RETRACTED — {fid55} — 依据: scope#排除范围"
+                                        for p in pos55], []), "s1255b")
+            res = en.result(rr["round_id"], "r1", out, "s1255b")
+            nx = en.next_action(DOC)
+            c.ok("12.55e 提出者照模板写 RETRACTED → 被接受、finding 结清、next 不再是 author",
+                 not res["void"] and not res["invalid_lines"]
+                 and not en.verify(DOC, "scope")["open_blocking"]
+                 and nx["action"] not in ("author", "stalled"),
+                 f"{res['void']} {res['invalid_lines']} act={nx['action']}")
+            # (f) 命令反驳点没跑通：不拦登记，但当场告诉主对话
+            rt, h, en = _fresh()
+            rr = en.plan(DOC, "scope", "首次")
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK" if p != "scope#排除范围"
+                                        else "- scope#排除范围 OPEN — 依据: scope#ML-1" for p in pos55],
+                                       ["- [P1] scope#排除范围 — 边界错误 — 改 — 依据: scope#ML-1"]), "s1255c")
+            fid55f = en.result(rr["round_id"], "r1", out, "s1255c")["findings"][0]["id"]
+            d1 = en.decide(rr["round_id"], [{"finding_id": fid55f, "disposition": "ADJUDICATE",
+                                             "points": [{"kind": "cmd", "value": "false"}]}])
+            d2 = en.decide(rr["round_id"], [{"finding_id": fid55f, "disposition": "ADJUDICATE",
+                                             "points": [{"kind": "cmd", "value": "true"}]}])
+            c.ok("12.55f 反驳命令 rc≠0 时登记照常、但返回里点名列出；换成 rc=0 后为空",
+                 d1["seq"] > 0 and len(d1["failed_points"]) == 1 and "rc=1" in d1["failed_points"][0]
+                 and d2["failed_points"] == [],
+                 f"{d1.get('failed_points')} {d2.get('failed_points')}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.55 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

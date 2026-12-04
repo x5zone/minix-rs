@@ -163,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"DECIDE seq={d['seq']}  {d['decisions']} 条去向已登记")
             for x in d["cross_unit"]:
                 print(f"  （跨单元，由 {x['location'].split('#')[0]} 单元的修复决策处置）{x['id']}")
+            for x in d.get("failed_points") or []:
+                print(f"  ⚠ 这条反驳的命令没有跑通：{x}。评审者下一轮看得到这个 rc，多半不认；"
+                      "换成能通过（rc=0）的命令重新登记，或改用 FIX / ESCALATE")
             return 0
         if args.cmd == "gates":
             g = _engine(args).gates(args.doc, args.unit)

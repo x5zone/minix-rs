@@ -134,10 +134,13 @@ def has_end_marker(text: str) -> bool:
 
 def template(nonce: str, positions: list[str], cite_examples: list[str],
              finding_example_location: str,
-             findings: list[tuple[str, str]] | None = None) -> str:
+             findings: list[tuple[str, str]] | None = None,
+             retract: list[tuple[str, str]] | None = None) -> str:
     """生成报告模板。`positions` 是本角色这一轮必须逐条给 verdict 的位置 id；
     `findings` 是 (finding id, 位置) 的未决项，模板为每条给出 RESOLVED 的**逐字段骨架**，
-    避免评审者自己发明字段顺序（r04 的 14 条处置就是因此被解析器拒收）。"""
+    避免评审者自己发明字段顺序（r04 的 14 条处置就是因此被解析器拒收）。
+    `retract` 是主对话已登记反驳的未决项：给 RETRACTED 的骨架——这类 finding 的位置多半没变，
+    写 RESOLVED 会被判无效，而评审者自己发明的 RETRACTED 写法（依据里只有说明文字）也过不了。"""
     ex_cite = ", ".join(cite_examples[:2]) or "<上游条目>"
     lines = [
         f"DISPATCH-ID: {nonce}",
@@ -150,6 +153,8 @@ def template(nonce: str, positions: list[str], cite_examples: list[str],
     lines += [f"- {p} <OK|OPEN> — <{ex_cite}>" for p in positions]
     for fid, loc in (findings or []):
         lines.append(f'- {loc} RESOLVED — {fid} — "<修复后原文片段>" — 依据: <{ex_cite}>')
+    for fid, loc in (retract or []):
+        lines.append(f"- {loc} RETRACTED — {fid} — 依据: <{loc}>")
     lines += ["", END_MARKER]
     return "\n".join(lines) + "\n"
 
@@ -451,13 +456,19 @@ def _parse_verdict(raw: str) -> VerdictLine:
         # extract cites from 依据: — don't split by em-dash (cites may contain ' — ')
         bm = re.search(r"依据[:：]\s*(.*)", rest_blob)
         if bm:
-            line.cites.extend(_split_cite_blob(bm.group(1)))
+            # finding id 不是可引用的条目：依据里转述了反驳命令、顺带提到 finding 时不进 cites
+            line.cites.extend(c for c in _split_cite_blob(bm.group(1)) if not _FID_RE.match(c))
         if verdict == "RESOLVED" and not line.quote:
             raise ReportFormatError(
                 f"RESOLVED 行必须引用修复后的原文片段（用双引号包住）：{raw[:60]}")
         if verdict == "RETRACTED" and not line.cites:
+            # 报错要说准：写了「依据:」但里面只有说明文字时，旧提示仍是「必须写依据」，
+            # 评审者照着改了几遍都过不了（2026-12-04 D01 draft outline-ch12 r16：6 次尝试后放弃）
             raise ReportFormatError(
-                f"RETRACTED 行必须写「依据: …」，指明证明原主张不成立的证据：{raw[:60]}")
+                ("RETRACTED 行必须写「依据: …」" if not bm else
+                 "RETRACTED 行的「依据」里要有可引用的条目 id（本单元的位置 id 或上游条目，如 §1.1），"
+                 "只有说明文字不算")
+                + f"，指明证明原主张不成立的证据：{raw[:60]}")
         # de-dup cites preserving order
         seen = set(); deduped = []
         for c in line.cites:
