@@ -9,7 +9,7 @@
   `pre_init.c` 文件作用域的暂存 `kinfo`（`return &kinfo`）。`pre_init` 调用的
   `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` 把 `cbi->kmess` 指向
   `pre_init.c` 文件作用域的 `kmessages` 暂存（`cbi->kmess = &kmess`）；
-  该暂存不是最终 `.usermapped` 全局副本。
+  该暂存不是 `minix3/minix/kernel/usermapped_data.c:kmessages` 定义的最终 `.usermapped` 全局副本。
 - `minix3/minix/kernel/main.c:kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`；入口先
   `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 复制到全局 `.usermapped` `kinfo`，再
   `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`。`param.h` 的字段名是
@@ -32,8 +32,8 @@
 ## F2 接收侧的四条不变量
 
 - 复制先于使用：`kmain` 以 `kinfo_t *local_cbi` 接收这份暂存 `kinfo`，在 `cstart()` 之前完成
-  `kinfo`/`kmess` 复制（`minix3/minix/kernel/main.c:kmain`）。复制源是 `pre_init` 文件作用域的
-  暂存 `kinfo`，目标是 `.usermapped` 全局 `kinfo`；不是“loader 内存被归还”问题。
+  `kinfo`/`kmess` 复制（`minix3/minix/kernel/main.c:kmain`）。复制源是 `minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 返回的文件作用域
+  暂存 `kinfo`，目标是 `minix3/minix/kernel/usermapped_data.c:kinfo` 定义的 `.usermapped` 全局 `kinfo`；不是“loader 内存被归还”问题。
 - 形状一致：`assert(sizeof(kinfo.boot_procs) == sizeof(image))`，随后
   `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
 - 下游顺序：`cstart()` 在复制之后、`BKL_LOCK`/`proc_init` 之前；`cstart` 内部初始化
@@ -82,7 +82,7 @@
 
 ## F4 边界：minix3 没有 UEFI
 
-- `minix3/` 的 C 内核与 multiboot 启动路径不含 UEFI；UEFI/U-Boot 是项目启动链的设计与构建事实，
+- `minix3/` 的 C 内核与 multiboot 启动路径不含 UEFI（`minix3/minix/kernel` C 源中无 UEFI 启动协议实现）；UEFI/U-Boot 是项目启动链的设计与构建事实，
   属本篇 Ch3（`os/boot-shim` 构建目标、正文 §3.1.1/§3.6），不在本 fact 的 C 锚点范围。
 - 本篇 C fact 只证明 `minix3/minix/kernel/main.c:kmain` 的接收形状；两条 UEFI 链的
   具体命名不得写成 C fact，只能引用设计/正文出处。
