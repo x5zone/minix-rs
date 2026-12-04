@@ -28,7 +28,7 @@
 - 讲什么：`kmain` 接收的三对象的身份与窗口：`kinfo_t`（`pre_init` 在 `.unpaged_bss` 构建的暂存副本；与 `kmessages` 同窗口）、`kmessages`（`pre_init` 在 `.unpaged_bss` 的暂存诊断缓冲；与 `kinfo_t` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；`.unpaged_bss`（staging）/`.usermapped`（final）仅区分暂存与最终副本，链接布局归 02 篇。`kinfo_t` 形状见 `param.h`；`image[]` 定义在 `table.c`、声明在 `glo.h`。
 - 学会什么：能按“谁产生、谁消费、在哪个窗口内可用”描述三个对象，并明确 `image[]` 是 kernel table、`kmessages` 是内核 BSS 缓冲，二者都不是 loader 载荷；不提前判断“是否仍有效”（判据与破坏形态留 §1.2）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（三件套的接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（暂存 `kinfo`）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（`cbi->kmess = &kmess`）、`minix3/minix/include/minix/param.h`（`kinfo_t` 形状，路径引用）、`minix3/minix/kernel/table.c:image`（`image[]` 定义）。
-- 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实，判据与破坏形态留 §1.2；窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；`memmap` 只按 `memmap`/`mmap_size` 的字段事实描述，不额外声称区间类型分类。
+- 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态与判据留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实。窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；`memmap` 只按 `memmap`/`mmap_size` 的字段事实描述，不额外声称区间类型分类。
 
 ### 1.2 四条不变量
 
@@ -42,7 +42,7 @@
 - 三架构: §1.3 x86_64/aarch64/riscv64（CPU）× UEFI/U-Boot/直核（引导面）——三条生产链 + 两条直核辅助面收敛到同一 `kinfo_t` 接收形状（实现各异、语义同一）。
 - 讲什么：按上行契约展开五条路径的分组与名字：三条生产链是 x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim；两条直核辅助面是 riscv64 `bootface`、aarch64 `bootface_a64`（QEMU `-kernel` 覆盖测试用，不与生产链等量齐观）。按引导面分组（UEFI 面含前两条，U-Boot 面含 shim，直核面含后两条），名字就地列出；设计章 §3 的接线状态表与发送侧（当前 §3.1.1/§3.6）是同路径的接线/发送侧出处，不重新定义。
 - 学会什么：能逐条说出三条生产链与两条辅助面的名字、CPU 架构、引导面与共同接收形状，并能说明“实现各异、语义同一”；不把引导面误当成 CPU 架构。
-- 代码锚点：C 接收锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）。命名出处（Ch3/设计侧，非 C fact）：`os/boot-shim/src/main.rs:main`（UEFI 链入口）、`os/boot-shim/src/uboot_main.rs:uboot_main`（riscv64 U-Boot shim）、`os/kernel-image/src/bootface.rs:bootface`（riscv64 直核辅助面）、`os/kernel-image/src/bootface_a64.rs:bootface_a64`（aarch64 直核辅助面）；不改写 C fact。
+- 代码锚点：C 接收锚点：`minix3/minix/kernel/main.c:kmain`（C 侧共同接收点）。命名出处（Ch3/设计侧，非 C fact）：`os/boot-shim/src/main.rs:main`（x86_64/aarch64 共用 UEFI shim 入口，命名出处）、`os/boot-shim/src/uboot_main.rs:uboot_main`（riscv64 U-Boot shim）、`os/kernel-image/src/bootface.rs:bootface`（riscv64 直核辅助面）、`os/kernel-image/src/bootface_a64.rs:bootface_a64`（aarch64 直核辅助面）；不改写 C fact。
 - 教学要点：一张五行表（三条生产链 + 两条辅助面 / CPU 架构 / 引导面 / C 侧接收形状（`kmain` 的 `kinfo_t`；`boot_procs` 元素类型为 `boot_image`））；三条是主计数、两条是辅助面，三面是引导面分组，CPU 架构另列，不把两个“三”混成一个计数。再用一句说清“实现各异”：UEFI 面从固件配置表取件，U-Boot 面从设备树/引导参数取件，直核面无加载器、由自举代码直接布置交接块；“shim”是 U-Boot 面的引导适配层，具体机制归 Ch3；“语义同一”的落句是表第 4 列——三条生产链与两条辅助面共用同一接收形状。Rust 类型/字段标识符（`KernelInfo`/`BootReport`）归 Ch3，Ch1 不提前引入。（写作约束：本篇五个名字为教学命名，最终身份与数量以 Ch3 依据 fact/design 锚定；不是 minix3 C fact，C 侧只证明 `kmain` 的接收形状；构建目标归属只作证据边界。）
 
 ### 1.4 章末掌握物
@@ -73,7 +73,7 @@
 
 ### 2.2 构造侧与接收侧共同字段
 
-- 讲什么：
+- 讲什么：§2.0–§2.1 已给 I1/I2/I4 的代码落点，本节补齐“哪些 `kinfo_t` 字段承载这些判据/记账”的逐字段映射，供逐项核对。
   - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并由 `_kern_size` 与 `bootstrap_len` 计算 `kernel_allocated_bytes`。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
   - 接收侧（字段如何投影 I1/I2/I4）：五条路径（三条生产链 + 两条辅助面，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
 - 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并能把五条路径的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
