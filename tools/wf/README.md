@@ -193,8 +193,9 @@ python3 -m tools.wf --self-test
   直接开部分轮（need 只剩那一处），全量轮永远凑不上，而每轮又冒出新 P3（换个说法就是新 finding id）。
   阈值 4 是给机器一次机会：收敛只差全量轮时先让机器自己跑一轮全量确认（无新 finding 就正常收敛）。
   判据分不清真问题与生成式挑刺——人工裁决：作者下一条消息后先用
-  `python3 -m tools.wf author --act read|resolve|defer …` 登记一次作者事件（`plan --cause 作者指令`
-  需要它），再开纯确认轮；或作者逐条 resolve/defer；或换评审模型。某轮没有新 finding 即断链（骨架
+  `python3 -m tools.wf author --act read --mid <作者消息 id> --doc <doc> --result not-read`
+  （或 `--act resolve/defer`）登记一次作者事件（`plan --cause 作者指令` 需要它），再开纯确认轮；
+  或作者逐条 resolve/defer；或换评审模型。某轮没有新 finding 即断链（骨架
   占位不算、没有派发的轮跳过），洁净轮还没凑够时不刹。
 - `plan` 的零新增闸：全覆盖、无未决且洁净轮已够、此后无变化时拒绝开轮。
 

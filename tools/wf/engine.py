@@ -2104,7 +2104,8 @@ class Engine:
                                        f"（{det}），而收敛只差「最后一轮是全量轮」这一项：评审在生成"
                                        "新问题、不在核验修复，当轮修掉的提交又让全量轮永远凑不上。"
                                        "人工裁决：(a) 冻结产物，作者下一条消息后用 "
-                                       "`python3 -m tools.wf author --act read|resolve|defer …` 登记一次作者事件，"
+                                       "`python3 -m tools.wf author --act read --mid <作者消息 id> --doc <doc> "
+                                       "--result not-read`（或 --act resolve/defer）登记一次作者事件，"
                                        "再 `plan --cause 作者指令` 开一轮纯确认——没有新 finding 就照常收敛；"
                                        "(b) 作者对本批 P2/P3 逐条 resolve/defer 记账；(c) 换评审模型再确认"}
                 # 洁净轮还没凑够（或最后一轮不是全量轮）：再判一轮，对全部位置重判。
@@ -2272,14 +2273,15 @@ class Engine:
         seen: set[str] = set()
         run: list[dict] = []
         for r in rounds:
-            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
-                       for e in evs):
-                continue          # 没有派发的轮：跳过，不断链（与洁净轮计数一致）
             finds = [e for e in evs if e["kind"] == "finding"
                      and e.get("round_id") == r["round_id"] and e.get("dispatch") not in skel]
             new = [e for e in finds if e["finding_id"] not in seen]
             for e in finds:
                 seen.add(e["finding_id"])
+            if not any(e["kind"] == "dispatch" and e.get("round_id") == r["round_id"]
+                       for e in evs):
+                continue          # 没有派发的轮：跳过，不断链（与洁净轮计数一致）；
+                                  # 它记录的 finding 仍进 seen——以后再报同一条不算新
             bad = [e for e in new if levels.get(e["finding_id"]) in ("P0", "P1")]
             if canonical_cause(r.get("cause") or "") != "重判" or not new or bad:
                 run = []

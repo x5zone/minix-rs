@@ -3986,8 +3986,8 @@ def main() -> int:
         # 刹车（分析报告 D/E 的 E 项）：只差「全量轮」这一项、其余全清、且最近连续 ≥3 个
         # 重判轮每轮都报出全新 finding → stalled 交人工；某轮没有新 finding（或出了 P0/P1）即断链。
         def _churn_fixture(en, h, rt, round_kinds, sid_prefix):
-            """round_kinds: 每轮的 kind（churn=报新 P3 并撤回上一条；clean=只撤回不报新）。
-            主对话按真实轨迹走：P3 开着时直接 plan 部分轮；每轮末修位置并提交、跑门。"""
+            """round_kinds: 每轮的 kind（churn=报新 P3 并撤回上一条；clean=只撤回不报新；
+            p2=报一条新 P2——把洁净轮计数打脏，用来测「洁净轮没凑够时不刹」）。"""
             rr = en.plan(DOC, "scope", "首次")
             prev = None
             i = 0
@@ -4000,6 +4000,10 @@ def main() -> int:
                     vs.insert(0, "- scope#排除范围 OPEN — 依据: scope#ML-1")
                     fs.append(f"- [P3] scope#排除范围 — 第 {i} 种挑法：边界措辞的第 {i} 号问题，"
                               f"与之前的说法不同 — 修掉它 — 依据: scope#ML-1")
+                elif kind == "p2":
+                    i += 1
+                    vs.insert(0, "- scope#排除范围 OPEN — 依据: scope#ML-1")
+                    fs.append(f"- [P2] scope#排除范围 — 第 {i} 轮指出的阻断问题 — 修掉它 — 依据: scope#ML-1")
                 else:
                     vs.insert(0, "- scope#排除范围 OK — scope#ML-1")
                 if prev is not None:
@@ -4020,12 +4024,22 @@ def main() -> int:
                     _commit(rt, f"unrelated edit {idx}")
                     en.gates(DOC, "scope")
                     rr = en.plan(DOC, "scope", "重判")
-            # 最后一轮之后：把这个 P3 修掉（动位置本身）→ 跑门 → 看 next
-            fp = rt / SCOPE
-            fp.write_text(fp.read_text(encoding="utf-8").replace(
-                "D 归别篇", f"D 归别篇（修订{i}）", 1), encoding="utf-8")
-            _commit(rt, "final fix")
-            en.gates(DOC, "scope")
+            # 最后一轮之后：跟随 next 收尾（P3 → fix；P2 → decide FIX + fix；门 → gates）→ 看 next
+            for _ in range(8):
+                nxm = en.next_action(DOC)
+                if nxm["action"] == "fix":
+                    fp = rt / SCOPE
+                    fp.write_text(fp.read_text(encoding="utf-8").replace(
+                        "D 归别篇", f"D 归别篇（修订{i}）", 1), encoding="utf-8")
+                    _commit(rt, "final fix")
+                elif nxm["action"] == "decide":
+                    st = en.verify(DOC, "scope")
+                    en.decide(nxm["round"], [{"finding_id": f["id"], "disposition": "FIX",
+                                              "detail": "修"} for f in st["open_blocking"]])
+                elif nxm["action"] == "gates":
+                    en.gates(DOC, nxm["unit"])
+                else:
+                    return nxm
             return en.next_action(DOC)
 
         try:
@@ -4037,7 +4051,7 @@ def main() -> int:
                  and len(ch.get("findings") or []) == 4
                  and all(x.get("new") for x in ch.get("findings") or [])
                  and "生成" in nx.get("why", "") and "作者指令" in nx.get("why", "")
-                 and "author" in nx.get("why", ""),
+                 and "author" in nx.get("why", "") and "--mid" in nx.get("why", ""),
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:500])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(a) 回归块不应抛异常", False, repr(exc)[:300])
@@ -4054,7 +4068,7 @@ def main() -> int:
 
         try:
             rt, h, en = _fresh()
-            nx = _churn_fixture(en, h, rt, ("churn", "churn", "clean", "churn"), "s1261b")
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "clean", "churn", "churn", "churn"), "s1261b")
             c.ok("12.61b 中间有一轮没有新 finding：链条断掉，不给 stalled（回到正常的全量轮提示）",
                  nx["action"] != "stalled" and en._finding_churn(DOC, "scope") is None,
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
@@ -4104,8 +4118,9 @@ def main() -> int:
                 "# fixture scope", "# fixture scope（标题改动，不动任何位置）"), encoding="utf-8")
             _commit(rt, "touch title only (gates stale, positions intact)")
             nx = en.next_action(DOC)
-            c.ok("12.61d gates 动作的提示写明必须经 wf gates 登记、单跑工具不作数",
-                 nx["action"] == "gates" and "登记" in nx.get("why", "") and "不作数" in nx.get("why", ""),
+            c.ok("12.61d gates 动作的提示写明必须经 wf gates 登记、单跑工具不作数，且命令可直接照抄",
+                 nx["action"] == "gates" and "登记" in nx.get("why", "") and "不作数" in nx.get("why", "")
+                 and f"--doc {DOC}" in nx.get("why", "") and "--unit scope" in nx.get("why", ""),
                  str(nx.get("why")))
             # 工作区脏、门全绿、洁净轮已够且最后一轮全量：不能返回 gates（missing=[]），
             # 应落到 stalled（看 upstream/clean）。2026-12-05 独立复核发现 Batch N 把 gates
@@ -4180,6 +4195,23 @@ def main() -> int:
             ch = en._finding_churn(DOC, "scope")
             c.ok("12.61f 旧起因名（确认）规范化后照算：链尾 4 轮是 r15–r18",
                  bool(ch) and ch["rounds"][-4:] == ["r15", "r16", "r17", "r18"],
+                 str(ch.get("rounds") if ch else None)[:240])
+            # 无派发的轮：跳过、不断链；它记录的 finding 仍进 seen——以后再报同一条不算新
+            ledger.append(led, "finding", finding_id="F-gggg0001", doc=DOC, unit="scope",
+                          level="P3", location="scope#排除范围", claim="x", fix="",
+                          basis=[], check="", by="r1", path="x", round_id="r19",
+                          dispatch=None, at_ms=1)
+            add_round("r19")                       # 有 finding、没有 dispatch
+            ch19 = en._finding_churn(DOC, "scope")
+            c.ok("12.61f 无派发轮不参与链：r19 之后链仍是 r11–r18（8 轮）",
+                 bool(ch19) and ch19["rounds"] == [f"r{i:02d}" for i in range(11, 19)],
+                 str(ch19 and ch19["rounds"])[:240])
+            one("r20", "F-gggg0001")               # 同 id 再报：不算新 → 断链
+            for i in range(21, 25):
+                one(f"r{i:02d}", f"F-hhhh{i:04d}")
+            ch = en._finding_churn(DOC, "scope")
+            c.ok("12.61f 无派发轮的 finding 计入 seen：链恰好是 r21–r24（r20 的同 id 不计）",
+                 bool(ch) and ch["rounds"] == ["r21", "r22", "r23", "r24"],
                  str(ch.get("rounds") if ch else None)[:240])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(f) 回归块不应抛异常", False, repr(exc)[:300])
