@@ -2409,19 +2409,19 @@ ValueError: 'tmp/wf-smoke/runs/…/scope-auditor.prompt.md' is not in the subpat
 这条也解释了为什么「挂机 prompt 写完要先自己跑一遍启动命令」是必要的：
 README 的推荐用法和真实调用路径之间差着一次 `cd`。
 
-## 30. 第四辑回归审查落地 + 待讨论清单（2026-12-04 凌晨）
+## 30. 第四辑回归审查落地 + 待讨论清单（2026-12-04）
 
 完整取证、模拟器与对抗探针见 `tmp/workflow-wf/REVIEW-4-20261204.md`、
 `tmp/workflow-wf/review4/sim.py`、`probes.py`。
 
-### 30.1 已落地（四批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 348，六道仓库门全绿）
+### 30.1 已落地（七批，均按「改 → 修前红/修后绿自测 → 提交」完成，自测 310 → 367，CI 的 27 条工具自测全部 rc=0）
 
 - **`7349b5f7e`（Batch A）**：接管并收尾 `SUBAGENT WORK END` 结束标记（提示明确骨架不预填 OK、
   不写结束标记）；`preflight` 直接复用 `_evaluate()`（删重复逻辑、修 `tier` 写反）；
   `_report_content_ok` 在 Write/Edit 重放有确定结果却与磁盘不符时不再退回 `_report_from_session`。
 - **`56619f38c`（Batch B）**：修 4 个模拟器实证死锁——空转闸不再卡死未覆盖位置（补 `_uncovered_stuck`
   连续 3 轮刹车）、`open_p3 → fix` 排到 `uncovered` 之前、条目位置（`scope#ML-1`）支持 RESOLVED
-  且保留在提示 `in_scope`、二次 FIX 提交窗口改从最后一次 OPEN 起算；作者 veto finding 进 `pending_own`；
+  且保留在提示 `in_scope`；二次 FIX 提交窗口改从最后一次 OPEN 起算；作者 veto finding 进 `pending_own`；
   `contested` 按 `dispatch` 去重防单份报告双计数。
 - **`6943617fe`（Batch C）**：修 `must.py:235` 三元组比二元组导致非 CE 探针（`反例`/`变异`/`删法`/`对账`）
   从未核对、修 `must.py:128` marker 反查死代码；`locate()` 补 `_id_boundary` 防止不存在编号误归属；
@@ -2429,15 +2429,53 @@ README 的推荐用法和真实调用路径之间差着一次 `cd`。
 - **`a4931bdba`（Batch D）**：按作者指示删「确认轮」概念，起因简化为 `首次 / 重判 / 作者指令`
   （旧名 `确认`/`清扫` 归入 `重判`）；`_clean_rounds` 与 `_last_clean_round` 共用 `_round_clean_state`
   （阻断 finding / 维持阻断 OPEN / `reclassify` 升级 / 多角色残轮均清零，全部有效且至多 P3 才 +1）。
+- **`1d33c19e6`（Batch E，§28）**：scope 只划定 C 源的语义范围——3 份 scope 去掉 9 处 `os/` 锚点；
+  `scope-auditor.md` 第 4 条限定 `minix3/`（scope 里出现 `os/` 路径判 P2），两份 auditor brief 删旧格式节；
+  `scope-check.py` 禁 `os/`（带负例自测，去掉该规则自测即红）。
+- **`707740f39`（Batch F）**：P3 的 fix 空转刹车 `_fix_stuck`（P3 不进 decide 也不进争议，fix 是唯一出口；
+  自最后一次 OPEN 起已有 ≥2 个触及产物的提交仍未处置、或自上次结清以来被 OPEN ≥3 次 → `stalled`）；
+  阻断项 FIX 未提交时 `fix` 的文案写明出口（重新 decide 给 ESCALATE / ADJUDICATE）；
+  作者 `defer` 的期限与后果随提示交给提出者。夹具 12.48a–d、12.49；HEAD 引擎 4 failed / 353 passed
+  → 0 failed / 357 passed。
+- **`92ad67746`（Batch G）**：引用解析认带标题位置的编号简写（`code:§Ch4` → `code:§Ch4. 接缝声明`，
+  同一编号唯一命中才收）；OPEN/OK 行依据段里的 finding id 不再当成上游条目。夹具 12.50–12.52；
+  HEAD 引擎 8 failed / 359 passed → 0 failed / 367 passed；回放历史报告 44 份：放行 41 → 44。
 
-### 30.2 留待明天讨论定案
+### 30.2 模拟器与模糊压测的真实数字（2026-12-04，`92ad67746` 上）
 
-1. **§28（scope 不应审 Rust）执行 A + B + C**：已全扫 `rewrite-notes/meta/scope/01-stage-kernel/*.md`
-   全部 12 篇，仅 **3 篇**含 `os/` 锚点——`01`（5 处）、`04`（2 处）、`05`（2 处），其余 9 篇全为 0。
-   建议一次性清掉这 9 处 + `scope-auditor.md` 第 4 条限定 `minix3/` + `scope-check.py` 禁 `os/`。
-2. **D01 `scope` 重判**：历史 `r16` 574 B 骨架仍在正式账本里；规则指纹已变、`scope` 门已过期，
-   **切勿只重跑门让 `r16` 假收敛复活**。修完 §28 的 D01 `os/` 锚点后提交，顺理成章重判 `scope`。
-3. **门 PASS 的规则指纹粒度（可选）**：当前任何 `tools/wf` 或任意 brief 改动都会使全部 13 个单元
+- 模拟器 `tmp/workflow-wf/review4/sim.py` 用 `FakeHarness` + 临时 git 仓库驱动**真实引擎**，17 个场景：
+  诚实的 6 个（干净、修 P1、行级无效后改对、漏判后补上、条目位置 finding、P3 修掉）全部 `done`；
+  评审者反复重开同一 finding 的 3 个 → `author`；评审者连续作废 / 骨架无结束标记 / 门连续失败 /
+  P3 反复被报的 6 个 → `stalled`（都停在对应的刹车上）。
+- **两条如实的残留**：`S11b`（评审员撒谎写 OK、但打了结束标记）`FAKE_CONVERGED`——按「信任模型 +
+  harness 可查」的裁决接受；`S14`（主对话无视 `fix` 指令、既不改文件也不重新 decide，只反复调 `next`）
+  `NONTERMINATING`（115 步、fix=54）——`next` 只读不写账本，分不清第一次与第十次要 fix，见 30.3-5。
+- 模糊压测 300 次（随机问题/级别/评审者行为）：`{done 208, stalled 53, author 39}`，无死循环。
+  按场景类交叉：`plain`/`bad-cite`/`skip-pos` 190 例**全部 done**；53 个 `stalled` 全部是门连续失败（22）、
+  报告连续作废（19）、P3 反复被报（12）三类，没有一例是诚实工作被刹车误伤。
+- **更正记录**：本节早先口头上报过「100 次模糊压测均正常收敛或按刹车停下」，当时真实结果是
+  `done 62 / stalled 17 / author 16 / DEADLOCK 2 / NONTERMINATING 3`。那 5 个坏例就是 Batch B/F 修掉的
+  死锁与 P3 无出口；此处以命令输出为准。
+
+### 30.3 留待讨论定案
+
+1. **D01 `scope` 重判**：历史 `r16` 574 B 骨架仍在正式账本里；`1d33c19e6` 改了 scope 文件之后，
+   `verify --unit scope --brief` 的现状是 `converged: false`、`uncovered: scope-auditor → [scope#锚点补充]`、
+   `gates_missing: [scope-check, scope-no-facts]`，`next` 给 `plan 重判`。
+   **切勿只重跑门让 `r16` 假收敛复活**——需要一次真实派发（只判 `scope#锚点补充` 这一个位置）。
+2. **门 PASS 的规则指纹粒度（可选）**：当前任何 `tools/wf` 或任意 brief 改动都会使全部 13 个单元
    的门过期（含 `code` 约 25 分钟的 qemu 门）。评估是否改为「只绑定本单元实际用到的门脚本 + 规则」，
    还是保持当前全包绑定（最保守、零额外复杂度）。
+3. **每轮挑出新的 P3 没有刹车**：fix 空转按 finding 计，评审者每轮报一条**不同的** P3 时每条都是新的，
+   流程可以一直走下去。要定的是「P3 是否该阻断收敛」——现行规则是「未清 P3 不能收敛」。
+4. **作者 `defer` 之后的语义**：现行是「finding 挂账，但评审者仍要对那个位置给 OK 才算覆盖」。
+   提示现在会写明该 finding 已被作者 defer；评审者坚持对位置写 OPEN 时，3 轮后被
+   「同一（角色，位置）连续 3 轮没拿到有效 verdict」停下，而那条文案说的是「无效行或漏判」，对不上。
+   要不要给这种情形单独一句文案，或者让已 defer 的位置不再要求评审者 OK，待定。
+5. **主对话不照 `next` 做时引擎刹不住**（S14）。`fix` 文案已写明出口，但这是对主对话的要求，不是机械保证。
+   要不要加「FIX 登记后超过 N 小时仍无提交 → stalled」这类基于时间的刹车，待定；不加则保持现状
+   （零额外状态）。
+6. **`§01-design.v4` 不带单元前缀时解析不了**（既有行为，非本次引入）：设计文档的标题条目键是
+   `code:§01-design.v4 — …`，评审者省略 `code:` 时既有的前缀规则只对不带前缀的键生效。历史 44 份里
+   没有因此被拦的，暂不动。
 
