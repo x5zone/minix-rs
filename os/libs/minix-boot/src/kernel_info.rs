@@ -1150,4 +1150,33 @@ mod tests {
         assert!(!authority_has_source_record(&[dtb_record], RamAuthority::UEFI));
         assert!(!authority_has_source_record(&[], RamAuthority::DTB));
     }
+
+    fn make_valid_report() -> crate::boot_storage::BootReport<'static> {
+        let info = make_valid_info();
+        crate::boot_storage::BootReport {
+            memmap: info.memmap,
+            reserved_regions: info.reserved_regions,
+            boot_modules: info.boot_modules,
+            platform_sources: info.platform_sources,
+            param_buf: info.param_buf,
+            source_records: &[],
+            kern_virt_base: info.kern_virt_base,
+            kern_phys_base: info.kern_phys_base,
+            kern_size: info.kern_size,
+        }
+    }
+
+    #[test]
+    fn boot_report_before_tables_accepts_layout_without_sources() {
+        // D-I4: BeforeTables checks layout/overlap, not source coverage.
+        make_valid_report().validate_before_tables();
+    }
+
+    #[test]
+    #[should_panic]
+    fn boot_report_strict_rejects_same_layout_without_sources() {
+        // D-I4: strict validation requires source coverage for the same projection.
+        let info = make_valid_info();
+        make_valid_report().validate_requiring_sources(info.authority);
+    }
 }

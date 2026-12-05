@@ -580,11 +580,10 @@ mod tests {
     }
 
     #[test]
-    fn di1_wire_no_pointer_value_scan() {
+    fn di1_wire_plain_fixed_width_round_trip_guard() {
         // D-I1: wire types are fixed-width scalar/byte-array containers only.
-        // A byte round-trip proves the representation is plain data (no pointer
-        // provenance) and the field values are fully determined by integer
-        // contents.
+        // This guard checks Copy/layout and byte round-trip of plain integer
+        // fields (not a general pointer-value byte scan).
         fn assert_plain<T: Copy>() {}
         assert_plain::<WireMemoryRegion>();
         assert_plain::<WireBootModule>();

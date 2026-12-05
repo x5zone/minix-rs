@@ -38,6 +38,7 @@
 | M-7 | 自举根 additive 恢复 | 接收侧不重建活动根 | `resume_additive` |
 | M-8 | 换栈+跳转 trait | 契约单一落点；`-> !` | `boot/higher_half.rs` |
 | M-9 | riscv64 条件 `delta` | direct/resume 两腿 PC 视图不同 | `riscv64/higher_half.rs` |
+| M-10 | 分配器换手用 `init`/`resume` | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` |
 
 ## Ch4. 接缝声明
 
