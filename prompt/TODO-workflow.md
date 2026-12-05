@@ -340,6 +340,24 @@
   按此定稿（三种阈值的数据见 30.3-16）；(c) 压测里的模拟评审者每个位置只写一条处置行、不跑 preflight，
   刹停率高于真实流程。
 
+- **`b2b1effac`（Batch S，删掉 P3 的 RESOLVED→OPEN 降级：合成的 OPEN 污染「位置变过」基线）**：
+  `27e4eaf36` 为「P3 的无效 RESOLVED 不 void 整份报告」，把这条 RESOLVED 记成一条 OPEN
+  verdict 事件。这条 OPEN 是引擎的推断、不是评审者的判词，却被 `_finding_location_changed`
+  （以及 `_last_open_any` / `_closed_findings`）当成「评审者仍判 OPEN」，用它的 deps 当
+  「位置自上次 OPEN 后变没变」的基线。D01 code r05–r07 实测：内容在 `e368364e7` 已修好，
+  r06/r07 的 RESOLVED 引文完全正确、唯一，仍被连续降级，`next` 永远给 `fix`，主对话只能改
+  无关内容或找作者签字（`F-05c90d318b34`）。现在无效的 P3 RESOLVED 与 P0/P1/P2 一样只作
+  行级无效（`line_invalid`）：不写 verdict 事件，finding 保持 open，基线停在评审者最后一条
+  真实 OPEN 上；报告仍然不 void，原特性的目的不减。净 −21 行。
+  夹具 12.64：旧引擎 4 failed / 548 passed（12.64a/b 红）→ 新引擎 0 failed / 553 passed。
+  模拟器 26 场景逐字同；fuzz 300 与 tail 压测 300 同分布（`{done 190, stalled 78, author 30,
+  CAP 2}`，刹车构成相同）；CI 37/0；真实草稿账本副本回放 130 单元零差异（改动只在 result
+  登记时生效，不追溯旧事件）。
+  **已知残留**：旧账本里已经写入的合成 OPEN 不会消失（append-only）。当前 D01 的
+  `F-05c90d318b34` 需要一次作者 resolve：用作者真实消息「就按 fix 修」
+  （`--mid msg_247725ae5001WdAyNAsmSqs9BQ --digest "就按 fix 修"`，裸 id，不要 `session:` 前缀）；
+  之后不再发生。
+
 ### 30.2 模拟器与模糊压测的真实数字（2026-12-04，`df138523c` 上）
 
 **整体进度（作者 2026-12-05 确认）**：这个 workflow 曾在旧版上跑到过 D10，但那是**虚假工作/空转假跑**，
