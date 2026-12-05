@@ -26,7 +26,7 @@
 
 第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
 
-第三个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。
+第三个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。
 
 三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本是文件作用域暂存，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。三个对象各自的字段与生产者/消费者对应关系见 §2.2（对应 §1.2 定义的四条不变量）。
 
@@ -36,10 +36,10 @@
 
 | 编号 | 名称 | 判据 | 破坏形态 |
 |---|---|---|---|
-| I1 | 复制先于使用 | [`kmain`](minix3/minix/kernel/main.c:kmain) 入口先把 `local_cbi` 复制进全局 `kinfo`，再把 `kinfo.kmess` 指向的暂存 `kmessages` 复制进全局 `kmess`，然后才使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到暂存副本 |
+| I1 | 复制先于使用 | [`kmain`](minix3/minix/kernel/main.c:kmain) 入口先把 `local_cbi` 复制进全局 `kinfo`，再把 `kinfo.kmess` 指向的暂存 `kmessages` 复制进全局 `kmess`，然后才使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到 `kinfo`/`kmess` 暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 [`image[]`](minix3/minix/kernel/table.c:image) 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
 | I3 | 下游顺序 | `cstart` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记（符号见 §2.1/§2.3），内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
-| I4 | 缺省有来源 | `board` 键由生产侧（本篇亦称构造侧）`pre_init` 在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有生产侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
+| I4 | 缺省有来源 | `board` 键（`BOARDVARNAME`）由构造侧（`pre_init`）在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有构造侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
 I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。`kmessages`（内核别名 `kmess`）同样要从暂存缓冲复制到 `.usermapped` 全局 `kmess`，两者都不能把暂存当最终全局。复制之后，内核持有的是全局 `kinfo`/`kmess`，暂存副本只在复制那一小段里出现。
 
