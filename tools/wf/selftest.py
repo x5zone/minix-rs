@@ -5216,6 +5216,62 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.63(i) 回归块不应抛异常", False, repr(exc)[:300])
 
+        try:
+            # (q) P3 的无效 RESOLVED 不能记成 OPEN（D01 code r05–r07 实测）：旧实现把它降级成
+            #     OPEN，这条合成 OPEN 被当成「评审者的判词」，「位置自上次 OPEN 后变没变」的基线
+            #     钉在已经修好的内容上——之后引文再对，也永远结不掉。
+            rt, h, en = _fresh()
+            fid = E.finding_id_(DOC, P_EXCL, "排除范围没给理由", "scope")
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1264-1",
+                      findings=[f"- [P3] {P_EXCL} — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"],
+                      verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                f"- {P_RERANK} OK — scope#ML-1",
+                                f"- {P_EXCL} OPEN — {fid} — 依据: scope#ML-1"])
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **排除范围**：D 归别篇。", "- **排除范围**：D 归别篇（理由：不属于本篇）。"), encoding="utf-8")
+            _commit(rt, "fix P3: give the reason")
+            rr2, res2, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1264-2",
+                                     verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                               f"- {P_RERANK} OK — scope#ML-1",
+                                               f'- {P_EXCL} RESOLVED — {fid}'
+                                               + ' — "这句话不在当前文本里" — 依据: scope#ML-1'])
+            wrote_open = [e for e in en.events()
+                          if e["kind"] == "verdict" and e.get("round_id") == rr2["round_id"]
+                          and e.get("finding_id") == fid]
+            c.ok("12.64a 无效的 P3 RESOLVED 只作行级无效，不写合成 OPEN（旧实现降级成 OPEN）",
+                 not wrote_open and any(fid in x for x in res2["invalid_lines"]),
+                 json.dumps({"events": wrote_open, "invalid": res2["invalid_lines"]},
+                            ensure_ascii=False)[:400])
+            v = en.verify(DOC, "scope")
+            c.ok("12.64a 位置已按 finding 修过：P3 按已修处理，不再欠账",
+                 not v["open_p3"], str([f["id"] for f in v["open_p3"]]))
+            nx = en.next_action(DOC)
+            c.ok("12.64a next 不再给 fix（旧实现给 fix，主对话只能改无关内容或找作者签字）",
+                 nx["action"] != "fix", str(nx)[:300])
+            rr3 = en.plan(DOC, "scope", "重判")
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"],
+                                        [f"- {P_MAIN} OK — scope#ML-1",
+                                         f"- {P_RERANK} OK — scope#ML-1",
+                                         f'- {P_EXCL} RESOLVED — {fid}'
+                                         + ' — "D 归别篇（理由：不属于本篇）" — 依据: scope#ML-1'],
+                                        []), "s1264-3")
+            res3 = en.result(rr3["round_id"], "r1", out3, "s1264-3")
+            c.ok("12.64b 引文正确的 RESOLVED 被接受（旧实现在这里继续降级，永远结不掉）",
+                 not res3["invalid_lines"]
+                 and any(v["verdict"] == "RESOLVED" and v["finding_id"] == fid
+                         for v in res3["verdicts"]),
+                 json.dumps({"invalid": res3["invalid_lines"], "verdicts": res3["verdicts"]},
+                            ensure_ascii=False)[:400])
+            en.gates(DOC, "scope")
+            v = en.verify(DOC, "scope")
+            c.ok("12.64b 之后收敛", v["converged"] and not v["open_p3"],
+                 json.dumps({"conv": v["converged"], "p3": len(v["open_p3"]),
+                             "u": v["uncovered"]}, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.64 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

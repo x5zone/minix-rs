@@ -1639,17 +1639,6 @@ class Engine:
                                        quote="", cites=f.basis))
         has_inputs = bool(self.unit_for(ev["doc"], ev["unit"]).inputs)
 
-        def downgrade_p3(v):
-            """P3 是记录级：引文/依据集不成立时降为 OPEN，不拖累整份报告。
-
-            P0/P1/P2 仍按严格规则整份 VOID；只有 P3 的 RESOLVED 误用被降级。
-            """
-            if self._finding_level(ev["doc"], v.finding_id) == "P3":
-                return report.VerdictLine(location=v.location, verdict="OPEN",
-                                          cites=list(v.cites),
-                                          finding_id=v.finding_id)
-            return None
-
         # 本报告里写了 RESOLVED / RETRACTED 行的 finding（只看写了没有，成立与否由各自的检查决定）
         closing_here = {v.finding_id for v in rep.verdicts
                         if v.verdict in ("RESOLVED", "RETRACTED") and v.finding_id}
@@ -1711,39 +1700,29 @@ class Engine:
                         continue
                 code_fixed = self._design_code_changed(unit_obj, last_open)
                 if v.verdict == "RESOLVED" and last_open["deps"] == deps and not code_fixed:
-                    nv = downgrade_p3(v)
-                    if nv is None:
-                        line_invalid.append(
-                            f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
-                        continue
-                    v = nv
+                    line_invalid.append(
+                        f"{v.finding_id} 的依据集没有变化，RESOLVED 不算数（改了再来，或走裁决）")
+                    continue
                 if v.verdict == "RESOLVED":
                     quote = re.sub(r"\s+", "", v.quote)
                     if len(quote) < 8:
-                        nv = downgrade_p3(v)
-                        if nv is None:
-                            line_invalid.append(
-                                f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
-                            continue
-                        v = nv
-                    if v.verdict == "RESOLVED":
-                        if getattr(unit_obj, "strict_quote", False):
-                            ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
-                                                          last_open, v.quote)
-                            reason = ("引文不在修复提交的新增行里"
-                                      "（引用修复后的原文，且必须是提交里新增的那几行）")
-                        else:
-                            ok_quote = self._quote_in_position(
-                                ev, plan, v.finding_id, v.location, last_open, v.quote,
-                                allow_unchanged=code_fixed)
-                            reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
-                                      "或引文在该位置不唯一")
-                        if not ok_quote:
-                            nv = downgrade_p3(v)
-                            if nv is None:
-                                line_invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
-                                continue
-                            v = nv
+                        line_invalid.append(
+                            f"{v.finding_id} 的 RESOLVED 引文过短（<8 个非空白字符）")
+                        continue
+                    if getattr(unit_obj, "strict_quote", False):
+                        ok_quote = self._quote_in_fix(ev, plan, v.finding_id, v.location,
+                                                      last_open, v.quote)
+                        reason = ("引文不在修复提交的新增行里"
+                                  "（引用修复后的原文，且必须是提交里新增的那几行）")
+                    else:
+                        ok_quote = self._quote_in_position(
+                            ev, plan, v.finding_id, v.location, last_open, v.quote,
+                            allow_unchanged=code_fixed)
+                        reason = ("引文不在该位置的当前文本里，或该位置自上次 OPEN 后没变，"
+                                  "或引文在该位置不唯一")
+                    if not ok_quote:
+                        line_invalid.append(f"{v.finding_id} 的 RESOLVED {reason}")
+                        continue
             if v.verdict == "OK" and v.location not in ("__unit__",):
                 mine = open_blocking_here.get((mine_key, v.location), [])
                 if mine:
