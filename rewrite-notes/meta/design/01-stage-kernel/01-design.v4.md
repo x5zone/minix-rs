@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条接缝：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（Rust 以切片长度表示活条目数；C 侧空槽/上界机制见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按腿保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧空槽/上界机制见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按腿保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **接缝**：`pre_init` 的 `get_parameters` 属 01，`pg_*` 五步属 02；`head.S` 第一跳属 01，第二跳属 02。
@@ -34,7 +34,7 @@
 | P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `kernel_info.rs:struct KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`struct MemoryRegion` 只是共用元素类型）；双表一次提交见 `boot_storage.rs:fn fill_map_tables` |
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
 | P-5 | `BootStorage` 单所有者 + `fill_*` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
-| P-6 | 分配器换手用 `init`/`resume` | 跨镜像续游标，不重发页 | `boot_alloc.rs:fn init_boot_pt_alloc`、`boot_alloc.rs:fn resume_boot_pt_alloc` |
+| P-6 | 分配器换手用 `init`/`resume` | 跨镜像续游标，不重发页 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` |
 | P-7 | 直核面共享 `run_self_boot` `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` | 流程单源，两壳只留常量、各自的 bump 池与平台输出；分配器以回调传入（riscv64 复用 `opensbi_helpers` 的游标） | `bootface_common.rs:fn run_self_boot` |
 | P-8 | 三条生产链 + 两条直核辅助面按发送语义收敛（直核辅助面标 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]`） | 差异在取件来源，不在载荷形状；文件路径共用 `FileLoader`，直核路径共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
 | P-9 | `[ARCH: GET_KINFO 载荷收窄为五个 used 字段 + 两个 C 布局占位；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段与两个 C 布局位 | `os/libs/minix-types/src/types/kinfo.rs`、`os/libs/minix-types/src/types/kerninfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
