@@ -564,4 +564,141 @@ mod tests {
         w.address_domain = AddressDomain::Virtual.tag();
         assert!(w.decode().is_some());
     }
+
+    fn round_trip_bytes<T: Copy>(value: &T) -> T {
+        let mut bytes = [0u8; 256];
+        let n = size_of::<T>();
+        assert!(n <= bytes.len());
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                (value as *const T).cast::<u8>(),
+                bytes.as_mut_ptr(),
+                n,
+            );
+            core::ptr::read_unaligned(bytes.as_ptr().cast::<T>())
+        }
+    }
+
+    #[test]
+    fn di1_wire_no_pointer_value_scan() {
+        // D-I1: wire types are fixed-width scalar/byte-array containers only.
+        // A byte round-trip proves the representation is plain data (no pointer
+        // provenance) and the field values are fully determined by integer
+        // contents.
+        fn assert_plain<T: Copy>() {}
+        assert_plain::<WireMemoryRegion>();
+        assert_plain::<WireBootModule>();
+        assert_plain::<WirePlatformDescSource>();
+        assert_plain::<WireSourceRecord>();
+        assert_plain::<BootHandoffV1>();
+
+        assert_eq!(size_of::<WireMemoryRegion>(), 16);
+        assert_eq!(size_of::<WireBootModule>(), 32);
+        assert_eq!(size_of::<WirePlatformDescSource>(), 16);
+        assert_eq!(size_of::<BootHandoffV1>(), 128);
+        assert_eq!(size_of::<WireSourceRecord>(), 72);
+
+        let region = WireMemoryRegion { base: 0x1000, len: 0x2000 };
+        let region2 = round_trip_bytes(&region);
+        assert_eq!(region2.base, 0x1000);
+        assert_eq!(region2.len, 0x2000);
+
+        let module = WireBootModule {
+            start: 0x3000,
+            len: 0x400,
+            name: *b"pm\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
+        };
+        let module2 = round_trip_bytes(&module);
+        assert_eq!(module2.start, 0x3000);
+        assert_eq!(module2.len, 0x400);
+        assert_eq!(&module2.name[..3], b"pm\0");
+
+        let plat = WirePlatformDescSource { kind: 1, len: 64, addr: 0x5000 };
+        let plat2 = round_trip_bytes(&plat);
+        assert_eq!(plat2.kind, 1);
+        assert_eq!(plat2.len, 64);
+        assert_eq!(plat2.addr, 0x5000);
+
+        let src = WireSourceRecord::encode(&valid_record());
+        let src2 = round_trip_bytes(&src);
+        assert_eq!(src2.decode(), src.decode());
+    }
+
+    #[test]
+    fn di1_full_handoff_frame_round_trip() {
+        // D-I1: a complete BootHandoffV1 frame round-trips as fixed-width
+        // integer fields and partition byte lengths.
+        let frame = BootHandoffV1 {
+            magic: BOOT_HANDOFF_V1_MAGIC,
+            version: BOOT_HANDOFF_V1_VERSION,
+            size: size_of::<BootHandoffV1>() as u32,
+            ram_authority: 1,
+            arena_len: ARENA_CAP as u64,
+            kern_virt_base: WireVirtAddr(0xffff_8000_0000_0000),
+            kern_phys_base: WirePhysAddr(0x0010_0000),
+            kern_size: 0x20_0000,
+            root_page: 0x4000,
+            bump_base: 0x8000,
+            bump_next: 0x9000,
+            bump_end: 0x1_0000,
+            memmap_byte_len: 2 * size_of::<WireMemoryRegion>() as u64,
+            reserved_regions_byte_len: size_of::<WireMemoryRegion>() as u64,
+            boot_modules_byte_len: size_of::<WireBootModule>() as u64,
+            platform_sources_byte_len: size_of::<WirePlatformDescSource>() as u64,
+            param_buf_byte_len: 5,
+            sources_byte_len: size_of::<WireSourceRecord>() as u64,
+        };
+        let frame2 = round_trip_bytes(&frame);
+        assert_eq!(frame2.magic, BOOT_HANDOFF_V1_MAGIC);
+        assert_eq!(frame2.version, BOOT_HANDOFF_V1_VERSION);
+        assert_eq!(frame2.size, size_of::<BootHandoffV1>() as u32);
+        assert_eq!(frame2.ram_authority, 1);
+        assert_eq!(frame2.arena_len, ARENA_CAP as u64);
+        assert_eq!(frame2.kern_virt_base.0, 0xffff_8000_0000_0000);
+        assert_eq!(frame2.kern_phys_base.0, 0x0010_0000);
+        assert_eq!(frame2.kern_size, 0x20_0000);
+        assert_eq!(frame2.root_page, 0x4000);
+        assert_eq!(frame2.bump_base, 0x8000);
+        assert_eq!(frame2.bump_next, 0x9000);
+        assert_eq!(frame2.bump_end, 0x1_0000);
+        assert_eq!(frame2.memmap_byte_len, 32);
+        assert_eq!(frame2.reserved_regions_byte_len, 16);
+        assert_eq!(frame2.boot_modules_byte_len, 32);
+        assert_eq!(frame2.platform_sources_byte_len, 16);
+        assert_eq!(frame2.param_buf_byte_len, 5);
+        assert_eq!(frame2.sources_byte_len, 72);
+
+        // Partition boundary samples round-trip at fixed offsets in an arena.
+        let mut arena = [0u8; ARENA_CAP];
+        unsafe {
+            core::ptr::write_unaligned(arena.as_mut_ptr().cast::<BootHandoffV1>(), frame2);
+        }
+        let mem = WireMemoryRegion { base: 0x1000, len: 0x2000 };
+        let reserved = WireMemoryRegion { base: 0x8000, len: 0x1000 };
+        let module = WireBootModule { start: 0x3000, len: 0x400, name: *b"pm\0\0\0\0\0\0\0\0\0\0\0\0\0\0" };
+        let plat = WirePlatformDescSource { kind: 2, len: 0, addr: 0x9000 };
+        let src = WireSourceRecord::encode(&valid_record());
+        unsafe {
+            core::ptr::write_unaligned(arena[WIRE_MEMMAP_OFFSET..].as_mut_ptr().cast::<WireMemoryRegion>(), mem);
+            core::ptr::write_unaligned(arena[WIRE_RESERVED_OFFSET..].as_mut_ptr().cast::<WireMemoryRegion>(), reserved);
+            core::ptr::write_unaligned(arena[WIRE_MODULES_OFFSET..].as_mut_ptr().cast::<WireBootModule>(), module);
+            core::ptr::write_unaligned(arena[WIRE_PLATFORM_OFFSET..].as_mut_ptr().cast::<WirePlatformDescSource>(), plat);
+            core::ptr::write_unaligned(arena[WIRE_SOURCES_OFFSET..].as_mut_ptr().cast::<WireSourceRecord>(), src);
+        }
+        let mem2 = unsafe { core::ptr::read_unaligned(arena[WIRE_MEMMAP_OFFSET..].as_ptr().cast::<WireMemoryRegion>()) };
+        let reserved2 = unsafe { core::ptr::read_unaligned(arena[WIRE_RESERVED_OFFSET..].as_ptr().cast::<WireMemoryRegion>()) };
+        let module2 = unsafe { core::ptr::read_unaligned(arena[WIRE_MODULES_OFFSET..].as_ptr().cast::<WireBootModule>()) };
+        let plat2 = unsafe { core::ptr::read_unaligned(arena[WIRE_PLATFORM_OFFSET..].as_ptr().cast::<WirePlatformDescSource>()) };
+        let src2 = unsafe { core::ptr::read_unaligned(arena[WIRE_SOURCES_OFFSET..].as_ptr().cast::<WireSourceRecord>()) };
+        assert_eq!(mem2.base, 0x1000);
+        assert_eq!(mem2.len, 0x2000);
+        assert_eq!(reserved2.base, 0x8000);
+        assert_eq!(reserved2.len, 0x1000);
+        assert_eq!(&module2.name[..3], b"pm\0");
+        assert_eq!(plat2.kind, 2);
+        assert_eq!(plat2.addr, 0x9000);
+        assert_eq!(src2.decode(), src.decode());
+        assert!(WIRE_SOURCES_END <= ARENA_CAP);
+    }
 }
+

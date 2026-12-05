@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条接缝：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（C 侧的 `mmap_size` 只增不减，是已用槽位上界；`cut_memmap` 把被裁条目的 base/length 清零，`add_memmap` 复用首个空槽；Rust 用切片长度表示活条目数）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按腿保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是未预过滤的 conventional 投影（Rust 以切片长度表示活条目数；C 侧空槽/上界机制见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按腿保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **接缝**：`pre_init` 的 `get_parameters` 属 01，`pg_*` 五步属 02；`head.S` 第一跳属 01，第二跳属 02。
