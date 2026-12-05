@@ -116,7 +116,7 @@ kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
 
 ### 2.0 接收点：kmain 的第一段
 
-`kmain` 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
+[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
 
 ```c
 void kmain(kinfo_t *local_cbi)
@@ -127,7 +127,7 @@ void kmain(kinfo_t *local_cbi)
   memcpy(&kmess, kinfo.kmess, sizeof(kmess));
 ```
 
-第一次 `memcpy` 把整个 `kinfo_t` 复制到全局 `kinfo`；第二次把 `kinfo.kmess` 指向的消息缓冲复制到全局 `kmess`。两次复制的关系可以逐行拆开：
+第一次 [`memcpy`](minix3/minix/kernel/main.c:kmain) 把整个 `kinfo_t` 复制到全局 `kinfo`；第二次 [`memcpy`](minix3/minix/kernel/main.c:kmain) 把 `kinfo.kmess` 指向的消息缓冲复制到全局 `kmess`。两次复制的关系可以逐行拆开：
 
 | 复制 | 源 | 目标 | 长度 |
 |---|---|---|---|
@@ -186,7 +186,7 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 §2.0–§2.1 已给出 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据与记账、缺一项会让哪条不变量失真？本节用逐字段映射回答。
 
-构造侧以 **minix3 i386 的 C 参考路径**为代表例（锚点见 fact#F5）：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`（见 fact#F2），riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
+构造侧以 **minix3 i386 的 C 参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
 
 先看一处短节选（`get_parameters` 中 memmap/记账写入附近，语义锚点）：
 
