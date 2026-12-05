@@ -1,0 +1,295 @@
+"""纯函数状态机的场景测试：T1–T20（T21 在 test_prompt.py）。
+
+每个测试搭一个真 git 的临时仓库，摆出「第几轮报了什么、修了没有、有没有提交」，
+然后断言 status 算出来的 finding 状态、计数器与下一步。
+"""
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+from tools.wf5 import artifact, config, report, status
+from tools.wf5.gitview import GitView
+from tools.wf5.tests import fixture
+
+DOC = fixture.DOC
+POS = ("§1", "§1.1", "§2", "§2.1")
+
+
+def ok_verdicts(except_loc: str = "", fid: str = "") -> list[str]:
+    out = []
+    for p in POS:
+        if p == except_loc:
+            out.append(f"- {p} OPEN — {fid}")
+        else:
+            out.append(f"- {p} OK — §1.1")
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = fixture.Repo()
+        self.addCleanup(self.repo.close)
+        self.units = fixture.seed(self.repo)
+        self.u = self.units["body"]
+        self.head = GitView(self.repo.root).head()
+
+    def st(self, key: str = "body"):
+        return status.unit_state(DOC, key, root=self.repo.root, units=self.units)
+
+    def body_round(self, n: int, findings=None, verdicts=None, rules=None) -> str:
+        head = GitView(self.repo.root).head()
+        self.repo.write_report(DOC, self.u, n, "editor", head, findings=findings,
+                               verdicts=verdicts or ok_verdicts(), rules=rules)
+        return self.repo.commit(f"r{n:02d} report")
+
+    def edit_body(self, new: str, msg: str) -> str:
+        self.repo.write("rewrite-notes/t.md", new)
+        return self.repo.commit(msg)
+
+
+class T1FixedNotDone(Base):
+    def test_fix_without_confirmation_is_not_done(self):
+        claim = "事实错误"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        st = self.st()
+        self.assertEqual(st.next["action"], "fix")
+        self.edit_body(fixture.BODY_TEXT.replace("正文甲。", "正文甲（修）。"), f"Refs: {fid}")
+        st = self.st()
+        f = st.findings[fid]
+        self.assertEqual(f.state, "fixed")
+        self.assertEqual(st.next["action"], "round")
+        self.assertNotEqual(st.next["action"], "done")
+
+
+class T2NoTrailer(Base):
+    def test_commit_without_trailer_leaves_finding_open(self):
+        claim = "事实错误"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.edit_body(fixture.BODY_TEXT.replace("正文甲。", "正文甲（修）。"), "普通提交")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "open")
+        self.assertEqual(st.next["action"], "fix")
+
+
+class T3HandwrittenReport(Base):
+    def test_report_without_engine_header_is_not_evidence(self):
+        head = GitView(self.repo.root).head()
+        rel = config.report_path(DOC, "body", 1, "editor")
+        self.repo.write(rel, "## Findings\n（无）\n## Verdicts\n" + "\n".join(ok_verdicts())
+                        + "\n## Probes\n- 回读: 无。\n")
+        self.repo.commit("手写报告")
+        st = self.st()
+        self.assertTrue(st.errors)
+        self.assertNotEqual(st.status, "done")
+
+
+class T4BadQuote(Base):
+    def test_resolved_quote_not_in_text_does_not_close(self):
+        claim = "事实错误"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.edit_body(fixture.BODY_TEXT.replace("正文甲。", "正文甲（修）。"), f"Refs: {fid}")
+        head = GitView(self.repo.root).head()
+        verdicts = [f'- §1.1 RESOLVED — {fid} — "这段原文根本不存在的内容"']
+        verdicts += ["- §1 OK — §1.1", "- §2 OK — §1.1", "- §2.1 OK — §1.1"]
+        self.repo.write_report(DOC, self.u, 2, "editor", head, verdicts=verdicts)
+        self.repo.commit("r02 report")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "fixed")
+        self.assertTrue(st.rounds[1].line_invalid)
+        self.assertNotEqual(st.next["action"], "done")
+
+
+class T5P3OpenBlocksDone(Base):
+    def test_open_p3_is_not_done_even_with_two_clean_rounds(self):
+        self.body_round(1, findings=[("P3", "§1.1", "措辞", "§1.1")])
+        self.body_round(2)
+        st = self.st()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "fix")
+
+
+class T6BlockingResets(Base):
+    def test_blocking_round_resets_counter(self):
+        self.body_round(1)
+        self.assertEqual(self.st().counter, 1)
+        claim = "事实错误"
+        fid = report.finding_id(DOC, "body", 2, "editor", claim)
+        self.body_round(2, findings=[("P2", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.assertEqual(self.st().counter, 0)
+
+
+class T7NormalCommitResets(Base):
+    def test_substantive_commit_between_rounds_resets(self):
+        self.body_round(1)
+        self.edit_body(fixture.BODY_TEXT.replace("正文乙。", "正文乙（改）。"), "普通改动")
+        self.body_round(2)
+        self.assertEqual(self.st().counter, 1)
+
+
+class T8P3CommitDoesNotReset(Base):
+    def test_only_p3_fix_between_rounds_keeps_counter(self):
+        claim = "措辞"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P3", "§1.1", claim, "§1.1")])
+        self.edit_body(fixture.BODY_TEXT.replace("正文甲。", "正文甲（改）。"), f"P3: {fid}")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "closed")
+        self.assertEqual(st.counter, 1)
+        self.body_round(2)
+        st = self.st()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "done")
+
+
+class T9TwoCleanRoundsDone(Base):
+    def test_two_clean_rounds_reach_done_action(self):
+        self.body_round(1)
+        self.body_round(2)
+        st = self.st()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "done")
+        self.assertTrue(st.gates_green)
+
+
+class T10OversizedP3(Base):
+    def test_oversized_p3_commit_is_substantive_and_does_not_close(self):
+        claim = "措辞"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P3", "§1.1", claim, "§1.1")])
+        big = fixture.BODY_TEXT.replace("正文甲。", "正文甲。\n" + "\n".join(
+            f"新增行{i}。" for i in range(1, 12)))
+        self.edit_body(big, f"P3: {fid}")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "open")
+        self.assertEqual(st.counter, 0)
+
+
+class T14NeedsAuthorAfterThreeOpens(Base):
+    def test_three_open_rounds_need_author(self):
+        claim = "反复出现"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        for n in (2, 3):
+            self.edit_body(fixture.BODY_TEXT.replace("正文甲。", f"正文甲（第{n}次）。"),
+                           f"Refs: {fid}")
+            self.body_round(n, verdicts=ok_verdicts("§1.1", fid))
+        st = self.st()
+        self.assertEqual(st.status, "needs_author")
+        self.assertEqual(st.next["action"], "author")
+
+
+class T15RoundsExhausted(Base):
+    def test_rounds_max_hands_off(self):
+        with mock.patch.object(config, "ROUNDS_MAX", 3):
+            self.body_round(1, findings=[("P1", "§1.1", "问题一", "§1.1")],
+                            verdicts=ok_verdicts("§1.1", report.finding_id(
+                                DOC, "body", 1, "editor", "问题一")))
+            self.body_round(2, findings=[("P1", "§1.1", "问题二", "§1.1")],
+                            verdicts=ok_verdicts("§1.1", report.finding_id(
+                                DOC, "body", 2, "editor", "问题二")))
+            self.body_round(3, findings=[("P1", "§1.1", "问题三", "§1.1")],
+                            verdicts=ok_verdicts("§1.1", report.finding_id(
+                                DOC, "body", 3, "editor", "问题三")))
+            st = self.st()
+            self.assertEqual(st.status, "handed_off")
+            self.assertEqual(st.next["action"], "handoff")
+
+
+class T16DoneThenChanged(Base):
+    def _done(self) -> None:
+        c = GitView(self.repo.root).head()
+        self.repo.done(DOC, self.u, c)
+        self.repo.commit("done")
+
+    def test_after_done_commit_changes_status(self):
+        self._done()
+        self.assertEqual(self.st().status, "done")
+        self.edit_body(fixture.BODY_TEXT.replace("正文乙。", "正文乙（改）。"), "完成后改动")
+        self.assertEqual(self.st().status, "changed_after_done")
+
+    def test_author_edit_does_not_break_done(self):
+        self._done()
+        sha = self.edit_body(fixture.BODY_TEXT.replace("正文乙。", "正文乙（作者改）。"),
+                             "作者改句子")
+        self.repo.author(DOC, [{"act": "edit", "commit": sha, "mid": "m1", "digest": "作者读改"}])
+        self.repo.commit("author record")
+        self.assertEqual(self.st().status, "done")
+
+
+class T17RulesAndUpstream(Base):
+    def test_rules_change_resets_then_one_new_round(self):
+        self.body_round(1)
+        self.repo.write("prompt/review-rules/L0.md", "# L0\n规则改了。\n")
+        self.repo.commit("改规则")
+        self.body_round(2, rules=self.repo.rules())
+        self.assertEqual(self.st().counter, 1)
+
+    def test_upstream_change_resets_then_one_new_round(self):
+        gv = GitView(self.repo.root)
+        up1 = artifact.content_sig(gv, self.units["outline"], "HEAD")
+        self.repo.write_report(DOC, self.u, 1, "editor", gv.head(), verdicts=ok_verdicts(),
+                               upstream={"outline": up1})
+        self.repo.commit("r01 report")
+        self.repo.write("rewrite-notes/meta/outline/t.md",
+                        fixture.OUTLINE_TEXT.replace("讲什么：交接。", "讲什么：交接（改）。"))
+        self.repo.commit("改上游")
+        gv = GitView(self.repo.root)
+        up2 = artifact.content_sig(gv, self.units["outline"], "HEAD")
+        self.repo.write_report(DOC, self.u, 2, "editor", gv.head(), verdicts=ok_verdicts(),
+                               upstream={"outline": up2})
+        self.repo.commit("r02 report")
+        self.assertEqual(self.st().counter, 1)
+
+
+class T19PathIndependence(Base):
+    def test_two_clones_agree(self):
+        import subprocess
+        import tempfile
+        self.body_round(1)
+        other = tempfile.mkdtemp(prefix="wf5-clone-")
+        subprocess.run(["git", "clone", "-q", str(self.repo.root), other], check=True)
+        try:
+            a = self.st()
+            b = status.unit_state(DOC, "body", root=other, units=source_units())
+            self.assertEqual((a.status, a.counter, len(a.rounds), a.next["action"]),
+                             (b.status, b.counter, len(b.rounds), b.next["action"]))
+        finally:
+            import shutil
+            shutil.rmtree(other, ignore_errors=True)
+
+
+def source_units():
+    return fixture.units()
+
+
+class T20ZeroFindingRounds(Base):
+    def test_zero_finding_rounds_complete(self):
+        self.body_round(1)
+        self.body_round(2)
+        st = self.st()
+        self.assertEqual(st.next["action"], "done")
+        self.assertEqual(st.findings, {})
+
+
+class TamperTest(Base):
+    def test_body_sha_mismatch_is_broken_evidence(self):
+        self.body_round(1)
+        rel = config.report_path(DOC, "body", 1, "editor")
+        p = self.repo.root / rel
+        p.write_text(p.read_text(encoding="utf-8").replace(
+            "- §2.1 OK — §1.1", "- §2.1 OPEN — F-000000000000"), encoding="utf-8")
+        self.repo.commit("改证据")
+        self.assertEqual(self.st().status, "evidence_broken")
+
+
+if __name__ == "__main__":
+    unittest.main()

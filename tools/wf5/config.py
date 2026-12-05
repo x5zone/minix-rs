@@ -1,0 +1,89 @@
+"""config — wf5 的全部可调数字、路径与模型白名单。
+
+数字都有作者原话或实测出处（见 prompt/WORKFLOW-V5-PLAN.md §1、§6）：
+  rounds_max        轮数预算（超出即移交）
+  retry_max         同一角色同一轮最多接受几次（含一次纠错、一次换会话重派）
+  clean_rounds_needed 作者 2026-12-04：连续两轮没有 P0/P1/P2 即收敛
+  open_max          作者 2026-12-04（转作者的条件）：同一条阻断项写了三次「仍成立」
+  p3_fix_max_lines  作者 2026-12-05：P3 当轮修；一条 P3 的提交最多带 6 行改动
+  model_allowlist   作者 2026-12-06：只允许这两个模型跑评审
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def root() -> Path:
+    """仓库根。测试用 WF5_ROOT 指向临时仓库；生产就是仓库根。"""
+    return Path(os.environ.get("WF5_ROOT", str(ROOT))).resolve()
+
+# 证据（入库）：报告、门记录、完成记录、作者记录
+EVIDENCE_DIR = "rewrite-notes/meta/wf5"
+# 运行目录（不入库）：任务说明、切片、日志
+RUNS_DIR = "tmp/workflow-v5/runs"
+REPLAY_DIR = "tmp/workflow-v5/replay"
+PROBE_DIR = "tmp/workflow-v5/probe"
+
+ROUNDS_MAX = 12
+RETRY_MAX = 2
+CLEAN_ROUNDS_NEEDED = 2
+OPEN_MAX = 3
+P3_FIX_MAX_LINES = 6
+
+MODEL_ALLOWLIST = (
+    "opencode-go/hy4-flash",
+    "opencode-go/deepseek-v4.1-flash",
+)
+
+# 必读的规则文件（所有角色都读）：质量规则不是可选的上下文，它们和 brief 一样是合同。
+COMMON_RULES = ("prompt/review-rules/L0.md",)
+# 各类单元追加的规则文件：判据原文，评审者必须自己读到。
+UNIT_RULES = {
+    "doc": ("prompt/review-rules/doc-review.md", "prompt/review-rules/style.md"),
+    "seam": ("prompt/review-rules/doc-review.md", "prompt/review-rules/style.md"),
+    "design": ("prompt/review-rules/code-review.md",
+               "prompt/review-rules/code-excellence.md"),
+    "outline": ("prompt/review-rules/outline-review.md",
+                "prompt/review-rules/style.md"),
+    "scope": ("prompt/review-rules/style.md",),
+    "fact": ("prompt/review-rules/style.md",),
+}
+
+# 评审者不得读取的路径模式（本单元自己的报告输出除外）。
+# 报告与作者记录都是证据：读过别人的证据再写自己的结论，隔离就没了。
+FORBIDDEN_PATTERNS = ("rewrite-notes/meta/wf5/", "/reports/")
+
+# 门：容器镜像与宿主 registry（沿用旧引擎的权威配方）
+DOCKER_IMAGE = "minix-ci:1.94"
+CARGO_REGISTRY = Path.home() / ".cargo" / "registry"
+
+# 报告头的 HTML 注释前缀；一行 JSON，解析比多行键值稳。
+HEADER_OPEN = "<!-- wf5 "
+HEADER_CLOSE = " -->"
+
+
+def evidence_dir(doc: str, unit: str) -> str:
+    return f"{EVIDENCE_DIR}/{doc}/{unit}"
+
+
+def report_path(doc: str, unit: str, n: int, role: str) -> str:
+    return f"{evidence_dir(doc, unit)}/r{n:02d}-{role}.md"
+
+
+def gate_dir(doc: str, unit: str) -> str:
+    return f"{evidence_dir(doc, unit)}/gates"
+
+
+def done_path(doc: str, unit: str) -> str:
+    return f"{evidence_dir(doc, unit)}/done.json"
+
+
+def handoff_path(doc: str, unit: str) -> str:
+    return f"{evidence_dir(doc, unit)}/handoff.json"
+
+
+def author_path(doc: str) -> str:
+    return f"{EVIDENCE_DIR}/{doc}/author.jsonl"

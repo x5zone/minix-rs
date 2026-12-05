@@ -1,0 +1,272 @@
+"""prompt — 评审任务说明：位置、上游、术语、已裁决事项、未结 finding 与修复的 diff。
+
+质量规则在这里落地。P0–P3 的判据、报告格式、RESOLVED 的引文要求、探针的位置、
+「判断只看一手材料」这些句子逐字沿用旧引擎——它们是内容判断规则，不是状态机的一部分。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import artifact, codeset, config, report, table
+from .gitview import GitView, norm_ws
+
+
+@dataclass
+class Pending:
+    id: str
+    level: str
+    location: str
+    claim: str
+    fix: str
+    state: str            # open / fixed
+    fix_commit: str = ""
+    diff: str = ""
+
+
+@dataclass
+class Input:
+    doc: str
+    unit: table.Unit
+    role: table.Role
+    round_id: str
+    dispatch: str
+    head: str
+    prompt_rel: str
+    out_rel: str
+    read_paths: list[tuple[str, str]]
+    positions: list[str]
+    cite_ids: list[str]
+    upstream_lines: list[str]
+    upstream_positions: list[str]
+    pending: list[Pending]
+    waived: list[tuple[str, str, str]]      # (id, level, claim)
+    notes: str = ""
+    root: Path = field(default_factory=lambda: config.ROOT)
+
+
+def build_read_paths(doc: str, unit: table.Unit, role: table.Role, gv: GitView,
+                     rdir: Path) -> list[tuple[str, str]]:
+    """必读集：职责 brief、质量规则、被审内容、上游产物、单元追加材料。"""
+    out: list[tuple[str, str]] = [(role.brief, "你的职责说明")]
+    for rel in config.COMMON_RULES + config.UNIT_RULES.get(unit.kind, ()):
+        if (gv.root / rel).is_file():
+            out.append((rel, "质量规则（判据原文，必须自己读到）"))
+    art = artifact.at(gv, doc, unit, "HEAD")
+    if unit.kind in ("doc", "seam") and unit.chapters:
+        text = artifact.chapter_slice(unit, art.text if art else "")
+        rel = f"{rdir.relative_to(gv.root)}/artifact/{unit.key}-{hashlib8(text)}.md".replace("\\", "/")
+        p = gv.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        out.append((rel, "被审对象（本章切片）"))
+    else:
+        out.append((unit.path, "被审对象"))
+    units = table.units_for(doc)
+    for ik in unit.inputs:
+        iu = units.get(ik)
+        if iu is None:
+            continue
+        iart = artifact.at(gv, doc, iu, "HEAD")
+        if iu.kind in ("doc", "seam") and iu.chapters and iart:
+            text = artifact.chapter_slice(iu, iart.text)
+            rel = (f"{rdir.relative_to(gv.root)}/inputs/{ik}-{hashlib8(text)}.md"
+                   .replace("\\", "/"))
+            p = gv.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+            out.append((rel, f"上游产物（{ik}）"))
+        else:
+            out.append((iu.path, f"上游产物（{ik}）"))
+    for x in unit.extra_reads:
+        if (gv.root / x).is_file():
+            out.append((x, "必读代码/材料"))
+    if unit.kind == "design" and role.name == "design-review":
+        have = {p for p, _ in out}
+        for q in codeset.code_set(gv, doc, unit):
+            if q not in have and (gv.root / q).is_file():
+                out.append((q, "必读代码（本篇代码集）"))
+    return out
+
+
+def hashlib8(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
+def build(inp: Input) -> str:
+    unit, role = inp.unit, inp.role
+    lines = [
+        f"你是 {inp.doc} 的 {role.name}，审「{unit.key}」（{unit.path}）。工作目录 {inp.root}。",
+        f"本轮 {inp.round_id}；派发 {inp.dispatch}。",
+        "",
+        "必读（用 Read 工具从头读到尾，不要用 offset/limit 只读一段；文件长就分段把它读完）：",
+    ]
+    for n, (path, label) in enumerate(inp.read_paths, 1):
+        lines.append(f"{n}. {path} —— {label}")
+    lines += [
+        "",
+        "阅读回执按覆盖率机械核对：任一必读文件覆盖不足 100%，整份报告不接受。",
+        "禁读：不要用 Read 打开 `rewrite-notes/meta/wf5/` 下任何文件（你自己的报告除外；要检查报告内容就"
+        "重新 Write），不要读旧账本 `rewrite-notes/meta/wf/`，不要读任何历史评审报告；也不要经 shell"
+        "（grep/find/cat 等）间接搜索或读取它们。全仓库搜索时把它们排除掉。",
+        "",
+        "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
+    ]
+    for p in inp.positions:
+        lines.append(f"- {p}")
+    if unit.note:
+        lines += ["", f"本单元约束：{unit.note}"]
+    if inp.upstream_lines:
+        lines += ["", "上游状态（前一单元结论）："] + [f"- {x}" for x in inp.upstream_lines]
+    lines += ["", "可引用的上游条目（verdict 行的「依据」与「对照」只能用这些 id）："]
+    for k in inp.cite_ids:
+        lines.append(f"- {k}")
+    if inp.upstream_positions:
+        lines += ["  上游单元的位置也可引用（写成 `<单元>:§N.M`）："]
+        lines += [f"  - {x}" for x in inp.upstream_positions]
+    lines += ["", "术语：中文惯用表达，不直译、不生造。禁用词（出现即 P1）：腿（通路/出口/通道）、"
+              "接缝（衔接）、射程（适用范围）、关在低地址（限制在低地址）。"]
+    if inp.pending:
+        lines += ["", "你此前在本单元的 finding（本轮必须逐条处置：已修好写 RESOLVED 并引用修复后的原文；"
+                      "仍成立写 OPEN，并说明哪一点不成立）："]
+        for f in inp.pending:
+            lines.append(f"- {f.id} [{f.level}] {f.location} — {f.claim}")
+            if f.fix:
+                lines.append(f"  最小修法：{f.fix}")
+            if f.level == "P3":
+                lines.append("  这是 P3：由主对话的 `P3:` 提交结清，本轮不需要你写 RESOLVED；"
+                             "仍然存在也不要重报。")
+                continue
+            if f.state == "fixed" and f.fix_commit:
+                lines.append(f"  主对话已修复（提交 {f.fix_commit[:12]}）。修复的 diff：")
+                if f.diff:
+                    for dl in f.diff.splitlines():
+                        lines.append("    " + dl)
+    else:
+        lines += ["", "你此前在本单元没有未结 finding。"]
+    if inp.waived:
+        lines += ["", "作者已豁免的 finding（不要再重报；它们不再是问题）："]
+        for fid, level, claim in inp.waived:
+            lines.append(f"- {fid} [{level}] {claim[:120]}")
+    if inp.notes:
+        lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", inp.notes]
+    tpl = report.template(
+        inp.positions, inp.cite_ids[:2] or ["<上游条目>"],
+        inp.positions[0] if inp.positions else "位置",
+        [(f.id, f.location) for f in inp.pending if f.state == "fixed" and f.level != "P3"],
+        no_ok=[f.location for f in inp.pending if f.level != "P3"])
+    lines += [
+        "",
+        "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
+        tpl.rstrip("\n"),
+        "",
+        "规则：",
+        "本轮的输出格式以本提示末尾的模板为准；brief 里的「固定输出头」「缺一即无效」是旧格式，"
+        "不适用于本轮。",
+        "所有 verdict（OK / OPEN / RESOLVED）都必须写在 `## Verdicts` 下；另开「此前 finding 处置」"
+        "之类的小节会被整份拒收。",
+        "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
+        "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
+        "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；「见 Findings 的 [P2…]」之类不算依据。",
+        "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。",
+        "- 级别判据（P0–P3，唯一判据；brief 里的 HARD 按 P1、SHOULD 按 P2 计）：",
+        "  P0 事实/契约错误：与 Minix3 C 行为、已冻结设计契约或源码锚点矛盾，或漏掉契约要求的内容"
+        "（P0-fact / P0-code-bug / P0-design-deviation / P0-design-missing / P0-design-wrong /"
+        " P0-test-missing 六类）。风格、结构、措辞、偏好不得判 P0。",
+        "  P1 本步阻断：不是事实错误，但违反本步 L0/L1 的 MUST（must-items.tsv 中有 check 的条目）、"
+        "违反本步契约（scope/大纲/主线承诺未兑现），或命中该角色 brief 的 HARD 判据"
+        "（读者读不下去、构件功能违规、中文直译/生造词、参考手册化、三架构未点明"
+        "「实现各异、语义同一」等）。",
+        "  P2 应修：有明确修法、影响质量或读者体验，但不违反 MUST/契约、不改变事实正确性、"
+        "也不构成「读不下去」。P2 与 P1 一样当轮修完（阻断级），优先级低于 P1。",
+        "  P3 记录级：措辞、括注、指路、格式这类不改变事实正确性、也不构成「读不下去」的问题；"
+        "当轮顺手修。P3 不打断洁净轮计数，但未清 P3 仍不能收敛。",
+        "- P0/P1/P2 都是阻断级、必须当轮修完：有阻断级 finding 的位置，除写 finding 外，还要对该位置"
+        "写 OPEN。**P3 是记录级，位置照常给 OK**：发现 P3 照常写 [P3]，但不要因为它把位置写成 OPEN。",
+        "- 收敛要求连续两轮没有 P0/P1/P2。每一轮都是在当前内容上重新判一遍：某位置确实无误就给 OK"
+        "并写依据；找出 P0/P1/P2 照常写 finding、对该位置写 OPEN——不要因为「上一轮已经通过」而"
+        "降级或略过。",
+        "- RESOLVED 行必须用双引号引用修复后的原文片段（至少 8 个非空白字符），逐字取自该 finding "
+        "自己的位置的当前文本，且在该位置内唯一；不能引用别的位置来结掉本位置的 finding。",
+        "- 无需改动的 finding 写 OPEN，不要写 RESOLVED。已经结清的 finding 不要再写 OPEN；"
+        "新问题写一条新 finding。",
+        "- P3 finding 由主对话的 `P3:` 提交结清，不需要你写 RESOLVED。",
+        "- brief 要求的角色探针/自评行写在 `## Probes` 下：无级别、以「短标签:」开头"
+        "（如 `未读懂处:`、`可删句:`、`回读:`、`结构判定:`）的行一律当 note，不产生 finding。"
+        "**需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行**。`## Verdicts` 下只能有列表项。",
+        "- 读材料要省：必读集按上面的要求读全；其余材料（Rust/C 源码等）先 grep 定位，再用 Read 的"
+        "offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。核实主张所需的范围要读够。",
+        "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
+        "",
+        f"写报告：用 Write 工具把报告写到 {inp.out_rel}（相对仓库根）。报告只用 Write/Edit 工具修改，"
+        "不要用 shell 或 python 脚本改写报告文件。写完后用一两句话结束；引擎在你的进程退出后才读报告。",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def diff_of(gv: GitView, commit: str, paths: list[str]) -> str:
+    """一个提交在给定路径上的 diff（给提出者看修复了什么）。"""
+    out = gv.git("show", "--format=", "--unified=3", commit, "--", *paths,
+                 check=False)
+    return out.strip()
+
+
+def upstream_lines(doc: str, unit: table.Unit, gv: GitView, states: dict) -> tuple[list[str], list[str]]:
+    """上游状态行与可引用的上游位置。"""
+    lines: list[str] = []
+    pos: list[str] = []
+    units = table.units_for(doc)
+    for ik in unit.inputs:
+        iu = units.get(ik)
+        if iu is None:
+            continue
+        st = states.get(ik)
+        if st is not None and st.status == "done" and st.done_record:
+            lines.append(f"{ik}：已完成（{str(st.done_record.get('commit', ''))[:12]}），产物 {iu.path}")
+        elif st is not None:
+            lines.append(f"{ik}：{st.status}（产物 {iu.path}）")
+        art = artifact.at(gv, doc, iu, "HEAD")
+        if art is not None:
+            pos += [f"{ik}:{p.id}" for p in art.positions][:20]
+    return lines, pos
+
+
+def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
+                dispatch: str, gv: GitView, rdir: Path, st, units: dict | None = None,
+                notes: str = "", out_rel: str = "") -> tuple[str, list[tuple[str, str]]]:
+    """一轮里一个角色的完整任务说明与必读集（含任务说明自己）。
+
+    位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
+    """
+    from . import status as status_mod
+    units = units if units is not None else table.units_for(doc)
+    art = artifact.at(gv, doc, unit, "HEAD")
+    positions = [p.id for p in (art.positions if art else [])]
+    read = build_read_paths(doc, unit, role, gv, rdir)
+    rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
+    prompt_rel = f"{rel_dir}/{role.name}.prompt.md"
+    out_rel = out_rel or f"{rel_dir}/reports/{role.name}.md"
+    read = [(prompt_rel, "你的任务说明")] + read
+    cite_ids = list(dict.fromkeys(positions + list(art.entries if art else {})))
+    up_states = {ik: status_mod.unit_state(doc, ik, gv.root, gv, units)
+                 for ik in unit.inputs if ik in units}
+    up_lines, up_pos = upstream_lines(doc, unit, gv, up_states)
+    pending: list[Pending] = []
+    waived: list[tuple[str, str, str]] = []
+    for f in st.findings.values():
+        if f.closed_by == "waive":
+            waived.append((f.id, f.level, f.claim))
+            continue
+        if f.by != role.name or f.state not in ("open", "fixed"):
+            continue
+        diff = diff_of(gv, f.fix_commit, [unit.path]) if f.fix_commit else ""
+        pending.append(Pending(f.id, f.level, f.location, f.claim, f.fix, f.state,
+                               f.fix_commit, diff))
+    pending.sort(key=lambda x: (x.state != "open", x.id))
+    inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
+                head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
+                read_paths=read, positions=positions, cite_ids=cite_ids,
+                upstream_lines=up_lines, upstream_positions=up_pos,
+                pending=pending, waived=waived, notes=notes, root=gv.root)
+    return build(inp), read

@@ -1,0 +1,213 @@
+"""artifact — 一个单元在某个提交下的被审内容：文本、位置、条目、内容指纹。
+
+「单元内容」指评审者实际读的那一部分：doc/seam 单元是它那几章的切片，code 单元是设计
+文档加 os/ 树，其余是产物文件本身。内容指纹只随这些内容变化，别处怎么改都不影响。
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+
+from . import positions, table
+from .gitview import GitView, norm_ws
+
+
+@dataclass
+class Artifact:
+    unit_key: str
+    kind: str
+    text: str
+    lines: list[str]
+    positions: list[positions.Position]
+    entries: dict[str, positions.Position]
+
+    @property
+    def ids(self) -> list[str]:
+        return [p.id for p in self.positions]
+
+    def position(self, pid: str) -> positions.Position | None:
+        return next((p for p in self.positions if p.id == pid), None)
+
+
+def chapter_slice(unit: table.Unit, text: str) -> str:
+    """doc/seam 单元的章切片；带文档 H1 标题，供 doc 类工具解析。"""
+    lines = text.split("\n")
+    heads: list[tuple[int, str]] = []
+    for i, raw in enumerate(lines, 1):
+        m = re.match(r"^##\s+(\d+)\.\s", raw)
+        if m:
+            heads.append((i, m.group(1)))
+    want = {str(c).rstrip(".") for c in unit.chapters}
+    picked = [(i, n) for i, n in heads if n in want]
+    if not picked:
+        return ""
+    start = picked[0][0]
+    after = [i for i, _ in heads if i > picked[-1][0]]
+    end = (after[0] - 1) if after else len(lines)
+    title = lines[0] if lines and lines[0].startswith("# ") and not lines[0].startswith("## ") else ""
+    return ("\n".join(([title] if title else []) + lines[start - 1:end]).rstrip() + "\n")
+
+
+def split_positions(text: str, unit: table.Unit) -> list[positions.Position]:
+    if unit.kind == "scope":
+        return positions.scope_items(text)
+    if unit.kind == "fact":
+        return positions.fact_entries(text)
+    if unit.kind == "doc":
+        return positions.doc_chapter_positions(text, unit.chapters, 3)
+    if unit.kind == "seam":
+        return positions.doc_chapter_positions(text, unit.chapters, 2)
+    return positions.markdown_sections(text, 3)
+
+
+def own_entries(text: str, unit: table.Unit) -> dict[str, positions.Position]:
+    if unit.kind == "scope":
+        return positions.scope_entries(text)
+    if unit.kind == "fact":
+        return {p.id: p for p in positions.fact_entries(text) if p.kind == "entry"}
+    if unit.kind in ("doc", "seam"):
+        return positions.doc_entries(text, unit.chapters)
+    if unit.kind == "design":
+        return positions.doc_entries(text)
+    return positions.outline_entries(text)
+
+
+def from_text(unit: table.Unit, text: str) -> Artifact:
+    return Artifact(unit.key, unit.kind, text, text.split("\n"),
+                    split_positions(text, unit), own_entries(text, unit))
+
+
+def at(gv: GitView, doc: str, unit: table.Unit, rev: str) -> Artifact | None:
+    """某提交下的被审内容；文件不存在返回 None。"""
+    text = gv.show(rev, unit.path)
+    if text is None:
+        return None
+    return from_text(unit, text)
+
+
+def content_sig(gv: GitView, unit: table.Unit, rev: str) -> str:
+    """单元内容指纹：doc/seam 用章切片，design 用设计文档 + os/ 树，其余用整个文件。"""
+    text = gv.show(rev, unit.path)
+    if text is None:
+        return ""
+    if unit.kind in ("doc", "seam") and unit.chapters:
+        return hashlib.sha256(chapter_slice(unit, text).encode("utf-8")).hexdigest()
+    if unit.kind == "design":
+        try:
+            tree = gv.tree_id(rev, "os")
+        except Exception:
+            tree = ""
+        return hashlib.sha256((text + "\0" + tree).encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class Resolver:
+    """把评审者写的位置归一成真实位置；本单元优先，其次上游单元。"""
+
+    def __init__(self, gv: GitView, doc: str, unit: table.Unit, rev: str,
+                 units: dict[str, table.Unit]):
+        self.gv, self.doc, self.unit, self.rev, self.units = gv, doc, unit, rev, units
+        self.own = at(gv, doc, unit, rev)
+        self.up: dict[str, Artifact | None] = {
+            k: at(gv, doc, units[k], rev) for k in unit.inputs if k in units}
+
+    def candidates(self) -> list[tuple[str, Artifact, str]]:
+        """(归属单元 key, artifact, 位置 id)。"""
+        out: list[tuple[str, Artifact, str]] = []
+        if self.own:
+            for p in self.own.positions:
+                out.append((self.unit.key, self.own, p.id))
+            for eid in self.own.entries:
+                out.append((self.unit.key, self.own, eid))
+        for ik, art in self.up.items():
+            if art is None:
+                continue
+            for p in art.positions:
+                out.append((ik, art, p.id))
+            for eid in art.entries:
+                out.append((ik, art, eid))
+        return out
+
+    def resolve(self, location: str) -> tuple[str, Artifact, positions.Position] | None:
+        """返回 (归属单元 key, artifact, position)。容错规则沿用旧引擎。"""
+        cands: list[str] = [location]
+        stripped = location.strip().strip("`'\"“”")
+        if stripped != location:
+            cands.append(stripped)
+        squeezed = re.sub(r"\s+", " ", stripped)
+        if squeezed not in cands:
+            cands.append(squeezed)
+        m = re.match(r"^(§\d+(?:\.\d+)*)\s+\S", squeezed)
+        if m and m.group(1) not in cands:
+            cands.append(m.group(1))
+        mc = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", squeezed)
+        if mc and f"§{mc.group(1)}" not in cands:
+            cands.append(f"§{mc.group(1)}")
+        known = self.candidates()
+        ids = sorted({pid for _, _, pid in known}, key=len, reverse=True)
+        for kid in ids:
+            if (squeezed.startswith(kid) and kid not in cands
+                    and (len(squeezed) == len(kid) or not re.match(r"[\w#§.-]", squeezed[len(kid)]))):
+                cands.append(kid)
+                break
+        pref = {k for k in ids if k.startswith(squeezed + " — ")}
+        if len(pref) == 1:
+            only = pref.pop()
+            if only not in cands:
+                cands.append(only)
+        # 评审者常只写 `F2`；归一成 `fact#F2`
+        facts, scopes, secs = positions.normalize_citations(squeezed)
+        for x in (facts | scopes | secs):
+            if x not in cands:
+                cands.append(x)
+        for c in cands:
+            for uk, art, pid in known:
+                if pid == c:
+                    pos = next((p for p in art.positions if p.id == pid), None) \
+                        or art.entries.get(pid)
+                    if pos is not None:
+                        return uk, art, pos
+        return None
+
+
+def quote_ok(art: Artifact, pos: positions.Position, quote: str) -> bool:
+    """RESOLVED 引文：至少 8 个非空白字符，去空白后在位置文本里恰好出现一次。"""
+    q = norm_ws(quote)
+    if len(q) < 8:
+        return False
+    text = norm_ws(pos.text(art.lines))
+    return text.count(q) == 1
+
+
+def position_text(art: Artifact, pos: positions.Position) -> str:
+    return pos.text(art.lines)
+
+
+def resolve_cite(res: Resolver, cite: str) -> bool:
+    """一个「依据」引用能不能落到真实条目上（本单元或上游的位置/条目）。"""
+    c = (cite or "").strip().strip("`'\"“”")
+    if not c:
+        return False
+    known = res.candidates()
+    ids = {(uk, pid) for uk, _, pid in known}
+    plain = {pid for _, pid in ids}
+    if c in plain:
+        return True
+    if ":" in c:
+        uk, rest = c.split(":", 1)
+        if (uk, rest) in ids:
+            return True
+    facts, scopes, secs = positions.normalize_citations(c)
+    for x in facts | scopes | secs:
+        if x in plain:
+            return True
+        if ":" in x and tuple(x.split(":", 1)) in ids:
+            return True
+    pref = [pid for _, pid in ids if pid.startswith(c + " — ")]
+    if len(pref) == 1:
+        return True
+    for _, pid in ids:
+        if c.startswith(pid) and (len(c) == len(pid) or c[len(pid)] in "（(，,、;； "):
+            return True
+    return False

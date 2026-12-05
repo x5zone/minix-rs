@@ -1,0 +1,225 @@
+"""闭环测试：用假 opencode 走完 派发 → 接受 → 入库 → done，以及六类伪造各被拒一次。"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools.wf5 import cli, config, status, table
+from tools.wf5.tests import fixture
+
+DOC = fixture.DOC
+MODEL = config.MODEL_ALLOWLIST[0]
+SHIM = str(Path(__file__).resolve().parent)
+
+
+class FlowBase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = fixture.Repo()
+        self.addCleanup(self.repo.close)
+        self.units = fixture.seed(self.repo)
+        self.db = tempfile.mktemp(prefix="wf5-oc-", suffix=".db")
+        self.scenario_path = tempfile.mktemp(prefix="wf5-sc-", suffix=".json")
+        self.addCleanup(lambda: [os.unlink(p) for p in (self.db, self.scenario_path,
+                                                        self.db + ".fake.json")
+                                 if os.path.exists(p)])
+        env = {
+            "WF5_ROOT": str(self.repo.root),
+            "WF_OPENCODE_DB": self.db,
+            "WF5_FAKE_SCENARIO": self.scenario_path,
+            "PATH": SHIM + os.pathsep + os.environ.get("PATH", ""),
+        }
+        self.patchers = [
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(table, "units_for", lambda doc: self.units),
+        ]
+        for p in self.patchers:
+            p.start()
+            self.addCleanup(p.stop)
+        self.scenario({"mode": "ok"})
+
+    def scenario(self, obj: dict) -> None:
+        Path(self.scenario_path).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+
+    def cli(self, *args: str) -> int:
+        return cli.main(list(args))
+
+    def state(self, key: str = "body"):
+        return status.unit_state(DOC, key, root=self.repo.root, units=self.units)
+
+
+class HappyPath(FlowBase):
+    def test_two_rounds_then_done(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        self.assertEqual(len(st.rounds), 1)
+        self.assertEqual(st.counter, 1)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "done")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        st = self.state()
+        self.assertEqual(st.status, "done")
+        # 证据都在 git 里
+        files = [p.split("/")[-1] for p in
+                 __import__("subprocess").run(["git", "ls-files", config.evidence_dir(DOC, "body")],
+                                              cwd=self.repo.root, capture_output=True,
+                                              text=True).stdout.splitlines()]
+        self.assertIn("r01-editor.md", files)
+        self.assertIn("r02-editor.md", files)
+        self.assertIn("done.json", files)
+
+    def test_round_refused_when_open_findings(self):
+        self.scenario({"mode": "ok", "findings": [
+            {"level": "P1", "location": "§1.1", "claim": "事实错误", "basis": "§1"}]})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        self.assertEqual(st.next["action"], "fix")
+        rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
+        self.assertEqual(rc, 2)
+
+
+class MultiRole(FlowBase):
+    def test_all_roles_in_one_round(self):
+        u = self.units["body"]
+        self.units["body"] = table.Unit(
+            u.key, u.step, u.path, u.kind, u.inputs,
+            (u.roles[0], table.Role("g18", "prompt/briefs/editor.md")), u.gates,
+            chapters=u.chapters)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        self.assertEqual(len(st.rounds), 1)
+        self.assertEqual(set(st.rounds[0].reports), {"editor", "g18"})
+        self.assertEqual(st.counter, 1)
+
+
+class Correction(FlowBase):
+    def test_skeleton_then_corrected(self):
+        self.scenario({"mode": "ok", "fail_first": True, "fail_mode": "skeleton"})
+        rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
+        self.assertEqual(rc, 0)
+        st = self.state()
+        self.assertEqual(len(st.rounds), 1)
+        plans = list((self.repo.root / config.RUNS_DIR / DOC / "body").glob("r01-*/plan.json"))
+        self.assertTrue(plans)
+        obj = json.loads(plans[0].read_text(encoding="utf-8"))
+        self.assertTrue(any(v["corrections"] for v in obj["roles"].values()))
+
+
+class AuthorWaive(FlowBase):
+    def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:
+        import sqlite3
+        db = tempfile.mktemp(prefix="wf5-zc-", suffix=".db")
+        self.addCleanup(lambda: os.path.exists(db) and os.unlink(db))
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE session(id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER)")
+        con.execute("CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, "
+                    "data TEXT, sequence INTEGER)")
+        con.execute("CREATE TABLE part(id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, "
+                    "time_created INTEGER, data TEXT, sequence INTEGER)")
+        con.execute("INSERT INTO session VALUES('sess_author','',1)")
+        con.execute("INSERT INTO message VALUES(?, 'sess_author', 1, ?, 1)",
+                    (mid, json.dumps({"role": "user", "synthetic": False}, ensure_ascii=False)))
+        con.execute("INSERT INTO part VALUES(?, ?, 'sess_author', 1, ?, 1)",
+                    ("part_" + mid, mid, json.dumps({"type": "text", "text": text},
+                                                    ensure_ascii=False)))
+        con.commit()
+        con.close()
+        os.environ["WF_ZCODE_DB"] = db
+        return db
+
+    def test_waive_requires_real_author_message(self):
+        self.scenario({"mode": "ok", "findings": [
+            {"level": "P1", "location": "§1.1", "claim": "误报", "basis": "§1"}]})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        fid = st.next["findings"][0]["id"]
+        bad = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                       "--mid", "msg_nope", "--digest", "作者豁免这个问题")
+        self.assertEqual(bad, 2)
+        self._fake_author_message("作者说：这条是误报，豁免它。作者豁免这个问题。", mid="msg_ok")
+        ok = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                      "--mid", "msg_ok", "--digest", "作者豁免这个问题")
+        self.assertEqual(ok, 0)
+        self.assertEqual(self.state().findings[fid].closed_by, "waive")
+        self.assertEqual(self.state().next["action"], "round")
+
+
+class AuthorEditAfterDone(FlowBase):
+    def _fake_author_message(self, text: str) -> str:
+        import sqlite3
+        db = tempfile.mktemp(prefix="wf5-zc-", suffix=".db")
+        self.addCleanup(lambda: os.path.exists(db) and os.unlink(db))
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE session(id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER)")
+        con.execute("CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, "
+                    "data TEXT, sequence INTEGER)")
+        con.execute("CREATE TABLE part(id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, "
+                    "time_created INTEGER, data TEXT, sequence INTEGER)")
+        con.execute("INSERT INTO session VALUES('sess_author','',1)")
+        con.execute("INSERT INTO message VALUES('msg_1','sess_author',1,?,1)",
+                    (json.dumps({"role": "user", "synthetic": False}, ensure_ascii=False),))
+        con.execute("INSERT INTO part VALUES('part_1','msg_1','sess_author',1,?,1)",
+                    (json.dumps({"type": "text", "text": text}, ensure_ascii=False),))
+        con.commit()
+        con.close()
+        os.environ["WF_ZCODE_DB"] = db
+        return db
+
+    def test_delayed_author_edit_keeps_done(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        self.assertEqual(self.state().status, "done")
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文乙。", "正文乙（作者改）。"))
+        edit = self.repo.commit("作者改句子")
+        self.repo.write("README.md", "unrelated\n")
+        self.repo.commit("不相干的提交")
+        self._fake_author_message("把这次编辑记为作者编辑：作者读时改了句子。")
+        rc = self.cli("author", "edit", "--doc", DOC, "--commit", edit,
+                      "--mid", "msg_1", "--digest", "作者读时改了句子")
+        self.assertEqual(rc, 0)
+        rec = json.loads((self.repo.root / config.author_path(DOC)).read_text().splitlines()[-1])
+        self.assertEqual(rec["commit"], edit)
+        self.assertEqual(self.state().status, "done")
+
+
+class ForgeryRejected(FlowBase):
+    def _expect_handoff(self, scenario: dict) -> None:
+        self.scenario(scenario)
+        rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
+        self.assertEqual(rc, 2)
+        handoff = self.repo.root / config.handoff_path(DOC, "body")
+        self.assertTrue(handoff.is_file(), scenario)
+        tracked = __import__("subprocess").run(
+            ["git", "ls-files", config.evidence_dir(DOC, "body")], cwd=self.repo.root,
+            capture_output=True, text=True).stdout
+        self.assertNotIn(".md", tracked)      # 没有被接受的报告入库
+        self.assertNotEqual(self.state().status, "done")
+
+    def test_skeleton_never_fixed(self):
+        self._expect_handoff({"mode": "skeleton"})
+
+    def test_wrong_model(self):
+        self._expect_handoff({"mode": "wrong_model"})
+
+    def test_missing_reads(self):
+        self._expect_handoff({"mode": "no_reads"})
+
+    def test_extra_write(self):
+        self._expect_handoff({"mode": "extra_write"})
+
+    def test_tampered_report(self):
+        self._expect_handoff({"mode": "tamper"})
+
+    def test_extra_user_message(self):
+        self._expect_handoff({"mode": "extra_user"})
+
+
+if __name__ == "__main__":
+    unittest.main()

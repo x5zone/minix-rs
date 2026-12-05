@@ -1,0 +1,173 @@
+"""gitview — wf5 用到的全部 git 操作，带进程内缓存。
+
+状态是 git 的纯函数：同一个仓库、同一个 HEAD、同一份证据目录，答案必须一样。
+这里只做薄封装，不做判断。路径一律仓库相对；所有哈希的输入都是相对路径。
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+
+class GitError(RuntimeError):
+    pass
+
+
+class GitView:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self._show: dict[tuple[str, str], str | None] = {}
+        self._blob: dict[tuple[str, str], str | None] = {}
+        self._msg: dict[str, str] = {}
+        self._files: dict[tuple[str, str], list[str]] = {}
+        self._numstat: dict[tuple[str, tuple[str, ...] | None], tuple[int, int]] = {}
+        self._commits: dict[tuple[str, str], list[str]] = {}
+        self._anc: dict[tuple[str, str], bool] = {}
+        self._tree: dict[tuple[str, str], str] = {}
+        self._fp_cache: dict[tuple[str, ...], str] = {}
+
+    # -- 基本 ---------------------------------------------------------------
+    def git(self, *args: str, check: bool = True) -> str:
+        r = subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True)
+        if check and r.returncode != 0:
+            raise GitError(f"git {' '.join(args)} 失败：{r.stderr.strip()[:300]}")
+        return r.stdout
+
+    def head(self) -> str:
+        return self.git("rev-parse", "HEAD").strip()
+
+    def show(self, rev: str, path: str) -> str | None:
+        key = (rev, path)
+        if key not in self._show:
+            r = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=self.root,
+                               capture_output=True, text=True)
+            self._show[key] = r.stdout if r.returncode == 0 else None
+        return self._show[key]
+
+    def blob(self, rev: str, path: str) -> str | None:
+        key = (rev, path)
+        if key not in self._blob:
+            r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}:{path}"],
+                               cwd=self.root, capture_output=True, text=True)
+            self._blob[key] = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+        return self._blob[key]
+
+    def tree_id(self, rev: str, rel: str) -> str:
+        key = (rev, rel)
+        if key not in self._tree:
+            self._tree[key] = self.git("rev-parse", f"{rev}:{rel}").strip()
+        return self._tree[key]
+
+    def message(self, rev: str) -> str:
+        if rev not in self._msg:
+            self._msg[rev] = self.git("log", "-1", "--format=%B", rev)
+        return self._msg[rev]
+
+    def subject(self, rev: str) -> str:
+        return self.git("log", "-1", "--format=%s", rev).strip()
+
+    def parent(self, rev: str) -> str | None:
+        """第一个父提交；根提交返回 None。"""
+        out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
+        return out[1] if len(out) > 1 else None
+
+    # -- 历史 ---------------------------------------------------------------
+    def list_files(self, rev: str, rel_dir: str) -> list[str]:
+        key = (rev, rel_dir)
+        if key not in self._files:
+            out = self.git("ls-tree", "-r", "--name-only", rev, "--", rel_dir + "/")
+            self._files[key] = [x for x in out.splitlines() if x.strip()]
+        return self._files[key]
+
+    def commits_between(self, a: str, b: str) -> list[str]:
+        """(a, b] 之间的提交，由旧到新。a 为空时取 b 之前的全部提交（首次）。"""
+        key = (a, b)
+        if key not in self._commits:
+            rng = f"{a}..{b}" if a else b
+            out = self.git("rev-list", "--reverse", rng)
+            self._commits[key] = [x for x in out.split() if x]
+        return self._commits[key]
+
+    def is_ancestor(self, a: str, b: str) -> bool:
+        """a 是 b 的祖先（a == b 也算）。"""
+        if not a or not b:
+            return False
+        key = (a, b)
+        if key not in self._anc:
+            r = subprocess.run(["git", "merge-base", "--is-ancestor", a, b],
+                               cwd=self.root, capture_output=True, text=True)
+            self._anc[key] = r.returncode == 0
+        return self._anc[key]
+
+    def numstat(self, rev: str, paths: tuple[str, ...] | None = None) -> tuple[int, int]:
+        """某个提交的增删行数；paths 为空时统计整个提交。"""
+        key = (rev, paths)
+        if key not in self._numstat:
+            args = ["show", "--format=", "--numstat", rev]
+            if paths:
+                args += ["--", *paths]
+            out = self.git(*args, check=False)
+            add = dele = 0
+            for line in out.splitlines():
+                parts = line.split("\t")
+                if len(parts) == 3 and parts[0] != "-":
+                    add += int(parts[0])
+                    dele += int(parts[1])
+            self._numstat[key] = (add, dele)
+        return self._numstat[key]
+
+    def changed_paths(self, rev: str) -> list[str]:
+        out = self.git("diff-tree", "--no-commit-id", "--name-only", "-r",
+                       "--root", rev, check=False)
+        return [x.strip() for x in out.splitlines() if x.strip()]
+
+    def dirty(self, paths: list[str] | None = None) -> list[str]:
+        args = ["status", "--porcelain", "-uall"]
+        if paths:
+            args += ["--", *paths]
+        out = self.git(*args)
+        return [ln[3:].strip().strip('"') for ln in out.splitlines() if ln.strip()]
+
+    # -- 指纹 ---------------------------------------------------------------
+    def worktree_fingerprint(self, rels: list[str]) -> str:
+        """一组工作区文件的内容哈希（路径 + 内容），用于规则指纹。"""
+        import hashlib
+        key = tuple(sorted(rels))
+        if key in self._fp_cache:
+            return self._fp_cache[key]
+        h = hashlib.sha256()
+        for rel in key:
+            fp = self.root / rel
+            h.update(rel.encode("utf-8"))
+            if fp.is_file():
+                h.update(fp.read_bytes())
+            else:
+                h.update(b"\0missing")
+        self._fp_cache[key] = h.hexdigest()[:16]
+        return self._fp_cache[key]
+
+
+_TRAILER_RE = re.compile(r"^(Refs|P3):\s*(.+)$", re.M)
+_FID_RE = re.compile(r"F-[0-9a-f]{12}")
+
+
+def trailers(message: str) -> dict[str, list[str]]:
+    """提交说明里的尾注：`Refs: F-…` / `P3: F-…`。同一行可写多个，逗号或空白分隔。"""
+    out: dict[str, list[str]] = {}
+    for kind, rest in _TRAILER_RE.findall(message or ""):
+        ids = _FID_RE.findall(rest)
+        if ids:
+            out.setdefault(kind, []).extend(ids)
+    for k in out:
+        seen: list[str] = []
+        for x in out[k]:
+            if x not in seen:
+                seen.append(x)
+        out[k] = seen
+    return out
+
+
+def norm_ws(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")

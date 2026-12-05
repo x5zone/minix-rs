@@ -1,0 +1,82 @@
+"""dispatch — 引擎自己起 opencode 评审会话。
+
+会话号由引擎生成（篇、单元、轮、角色、时间、随机数），首条消息由引擎生成并逐字核对；
+主对话不转述任何指令。并发只受机器限制：同一轮的角色同时起，各自写各自的报告。
+"""
+from __future__ import annotations
+
+import secrets
+import subprocess
+import time
+from pathlib import Path
+
+from . import config
+
+
+def mint(doc: str, unit: str, n: int, role: str) -> str:
+    """派发号：opencode 的会话号（ses_ 前缀 + 小写字母数字，全库唯一）。"""
+    tag = f"{doc.rsplit('/', 1)[-1][:8]}{unit[:8]}{n:02d}{role[:6]}"
+    tag = "".join(ch for ch in tag.lower() if ch.isalnum())[:24]
+    return f"ses_wf5{tag}{secrets.token_hex(6)}"
+
+
+def bootstrap(doc: str, unit: str, role: str, round_id: str, dispatch: str,
+              prompt_rel: str, out_rel: str) -> str:
+    return "\n".join([
+        f"你是 {doc} 的评审角色 {role}，审「{unit}」。本轮 {round_id}；派发 {dispatch}。",
+        "第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），"
+        "然后严格按它执行；它就是你这一轮的全部指令：",
+        prompt_rel,
+        f"报告用 Write 工具写到：{out_rel}",
+        "不要向任何人提问，也不要等待后续消息。",
+    ]) + "\n"
+
+
+def correction(errors: list[str]) -> str:
+    lines = ["你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；"
+             "改完直接结束）："]
+    lines += [f"- {e}" for e in errors[:20]]
+    return "\n".join(lines) + "\n"
+
+
+def run_one(model: str, session_id: str, message: str, cwd: Path,
+            timeout: float = 3600, log_path: Path | None = None) -> dict:
+    argv = ["opencode", "run", "--session", session_id, "--model", model,
+            "--archived", message]
+    started = time.time()
+    try:
+        r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        rc, out, err = r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired as exc:
+        rc = 124
+        out = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = f"timeout after {timeout}s"
+    if log_path is not None:
+        log_path.write_text(f"rc={rc}\n--- stdout ---\n{out}\n--- stderr ---\n{err}\n",
+                            encoding="utf-8")
+    return {"rc": rc, "stdout": out, "stderr": err, "seconds": round(time.time() - started, 1)}
+
+
+def run_parallel(jobs: list[dict], cwd: Path, timeout: float = 3600) -> list[dict]:
+    """并行起多个会话，等全部结束。jobs: [{model, session, message, log}]。"""
+    procs = []
+    for j in jobs:
+        log = j.get("log")
+        fh = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
+        p = subprocess.Popen(
+            ["opencode", "run", "--session", j["session"], "--model", j["model"],
+             "--archived", j["message"]],
+            cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, text=True)
+        procs.append((j, p, fh))
+    results = []
+    for j, p, fh in procs:
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            rc = 124
+        finally:
+            if fh is not subprocess.DEVNULL:
+                fh.close()
+        results.append({"role": j.get("role", ""), "session": j["session"], "rc": rc})
+    return results

@@ -1,0 +1,88 @@
+"""任务说明的测试：位置全量、质量规则在场、未结 finding 与豁免都写进去。"""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.wf5 import artifact, config, prompt, status, table
+from tools.wf5.gitview import GitView
+
+DOC = "01-stage-kernel/01-boot-shim-bootstrap"
+
+QUALITY = [
+    "P0 事实/契约错误",
+    "P1 本步阻断",
+    "P2 应修",
+    "P3 记录级",
+    "至少 8 个非空白字符",
+    "逐字取自该 finding 自己的位置的当前文本",
+    "无需改动的 finding 写 OPEN",
+    "已经结清的 finding 不要再写 OPEN",
+    "读材料要省",
+    "判断只看一手材料",
+    "中文惯用表达",
+    "禁读",
+    "这一轮是全量轮",
+    "报告只用 Write/Edit 工具修改",
+]
+
+
+class PromptTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.gv = GitView(config.ROOT)
+        cls.units = table.units_for(DOC)
+        cls.tmp = Path(tempfile.mkdtemp(dir=config.ROOT / "tmp", prefix="wf5-prompt-"))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _build(self, key: str, role_name: str):
+        unit = self.units[key]
+        role = next(r for r in unit.roles if r.name == role_name)
+        rdir = self.tmp / key / role_name
+        rdir.mkdir(parents=True, exist_ok=True)
+        st = status.unit_state(DOC, key, root=config.ROOT, gv=self.gv, units=self.units)
+        text, read = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                        dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                        st=st, units=self.units)
+        return unit, text, read
+
+    def test_all_positions_listed_for_every_doc_unit(self):
+        for key in ("body-ch12", "outline-ch12"):
+            unit = self.units[key]
+            art = artifact.at(self.gv, DOC, unit, "HEAD")
+            self.assertIsNotNone(art)
+            ids = [p.id for p in art.positions]
+            for role in unit.roles:
+                _, text, _ = self._build(key, role.name)
+                for pid in ids:
+                    self.assertIn(f"- {pid}", text, f"{key}/{role.name} 缺位置 {pid}")
+
+    def test_quality_rules_present(self):
+        _, text, read = self._build("body-ch12", "editor")
+        for q in QUALITY:
+            self.assertIn(q, text)
+        paths = [p for p, _ in read]
+        for must in ("prompt/review-rules/L0.md", "prompt/review-rules/doc-review.md",
+                     "prompt/review-rules/style.md", "prompt/briefs/editor.md"):
+            self.assertIn(must, paths)
+
+    def test_code_unit_reads_code_excellence(self):
+        _, text, read = self._build("code", "design-review")
+        paths = [p for p, _ in read]
+        self.assertIn("prompt/review-rules/code-review.md", paths)
+        self.assertIn("prompt/review-rules/code-excellence.md", paths)
+        self.assertTrue(any(p.startswith("os/") for p in paths))
+
+    def test_scope_unit_has_glossary_and_note(self):
+        _, text, _ = self._build("scope", "scope-auditor")
+        self.assertIn("禁用词", text)
+        self.assertIn("本单元约束", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
