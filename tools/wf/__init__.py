@@ -1,5 +1,5 @@
 """tools.wf — 一个闭环 × 一张表：按位置登记 verdict 的审查编排器（提案见
-prompt/TODO-workflow-glm5.4-20261130.md）。
+prompt/TODO-workflow.md）。
 
 子模块：
   harness    两个 harness 会话库的只读适配（zcode / opencode），归一成同一接口

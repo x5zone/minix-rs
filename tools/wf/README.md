@@ -290,7 +290,7 @@ CE 门与 design-review 的必读都会被淹没，每条报告都可能读不�
   其中 `run_all.sh` 一个脚本就占 21 分钟（约 50 个测试内核，没有子集参数），其余 6 个脚本合计约 5 分钟。
   同一次实跑 qemu 门 rc=1：2 过、4 败、1 个 SKIP（宿主 U-Boot 装载不了脚本镜像）——门第一次跑就
   抓到了三处此前没有任何门覆盖的破坏（aarch64 UEFI 的 boot-shim 编不过；两次「清过程标签」的修复
-  改了串口路标、QEMU 脚本还在匹配旧串），见 `prompt/TODO-workflow-glm5.4-20261130.md` §25。
+  改了串口路标、QEMU 脚本还在匹配旧串），见 `prompt/TODO-workflow.md` §5（§25 的缺陷清单已在 code 单元修复）。
 - `cargo-check` 按 AGENTS.md 的权威配方在 `minix-ci:1.94` 镜像里跑；镜像自身不带 cargo
   registry，所以门把宿主的 `~/.cargo/registry` 只读挂载进去、设 `CARGO_NET_OFFLINE=true`。
   宿主没有该 registry 时这道门按失败（rc=125）登记。**不要**去掉离线标记：容器联网更新
@@ -365,7 +365,7 @@ DISPATCH-ID: <nonce>
   `c31b7fd6b`（清 clippy 欠账）删掉了只在别的 cfg 下用到的导入——aarch64 UEFI 的 boot-shim 编不过、
   minix-arch / minix-vm 的宿主测试编不过；`61515c049`、`69d924836`（清过程标签）改了三处串口路标，
   QEMU 脚本还在匹配旧串。修复走 code 单元（每条红→绿、提交），再重判一轮；清单见
-  `prompt/TODO-workflow-glm5.4-20261130.md` §25。
+  `prompt/TODO-workflow.md` §5。
 - 正文与大纲的 `§N.M` id 相同；finding id 已把 unit 计入哈希，但正文 verdict 引用
   「大纲节点」时仍用同一个 id（basis 优先取正文自己的节）。
 - 重判轮只派要判的位置（未覆盖的 + 该角色自己的未决 finding 所在的）；凑洁净轮计数的那一轮与
@@ -395,8 +395,7 @@ DISPATCH-ID: <nonce>
   `plan` 再被空转闸拒绝，两边永久打架。旧账本里若已有这种 ADJUDICATE，`next` 按「没给去向」重新 `decide`
   （评审者在那之后仍判 OPEN 也一样，不会被当成「反驳已交给提出者」的争议——那条反驳从没进过它的提示）。
 - `seam` 单元的必读集是整篇切片，不再把各章切片重复列一遍（同一份文字不读两次）。
-- P2/P3 工作清单见 `prompt/TODO-workflow-glm5.4-20261130.md` §16、§23；P2-16（模板往返测试）、
-  P2-17（外部门坏样本全跑）仍是待办。
+- P2/P3 与待拍板清单见 `prompt/TODO-workflow.md` §5 的 30.3（17 条）。
 - `plan.json`/提示在 `tmp/workflow-wf/runs`，不入库；账本记了 `plan_sha`/`prompt_shas`，
   tmp 被清理后该轮不能重放。
 - opencode 读回执的 P0 已修，但尚未在真实 opencode 会话上复验。
