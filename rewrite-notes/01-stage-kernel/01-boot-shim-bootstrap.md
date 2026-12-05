@@ -12,7 +12,7 @@
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核 `.unpaged_bss` 里整理出暂存副本；`kmain` 再把它复制到 `.usermapped` 最终全局。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和三条构造路径的共同接收形状（§1.3）。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域暂存里整理出暂存副本；`kmain` 再把它复制到 `.usermapped` 最终全局。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和三条构造路径的共同接收形状（§1.3）。
 
 范围边界要先说清。`cstart` 内部的 `prot_init`、`init_clock`、`env_get` 键展开、`kinfo`/`kuserinfo` 的逐项填充，属于 [03 篇](03-kmain-cstart.md) 的“交接后初始化”；链接布局、ELF 摆放、换栈进入高半属于 [02 篇](02-higher-half-kernel.md)。本篇只在 `kmain` 的接收段停住，把 `cstart` 当作下游边界，不展开其内部。
 
@@ -20,13 +20,13 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核 `.unpaged_bss` 里构建它的暂存副本（四条不变量见 §1.2；`.unpaged_bss`/`.usermapped` 是链接段名，只用于区分 staging/final 副本，链接布局细节归 02 篇），`local_cbi` 指向这份副本；`kinfo_t` 类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
+第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域暂存里构建它的暂存副本（四条不变量见 §1.2；文件作用域暂存 staging/`.usermapped` final 仅区分暂存与最终副本，具体链接节名归 02 篇），`local_cbi` 指向这份副本；`kinfo_t` 类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制到 `.usermapped` 全局的主体；`kmain` 的签名是 `kinfo_t *local_cbi`，§2.0 展开。
 
-第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核 `.unpaged_bss` 里放一份暂存缓冲承载内核诊断消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
+第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核文件作用域暂存里放一份暂存 BSS 缓冲承载内核消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 `kmess`，避免后续输出依赖暂存副本。
 
 第三个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。
 
-三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本在 `.unpaged_bss` 暂存里，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2 的 I1）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。三个对象各自的字段、生产者/消费者与 I1/I2/I4 的投影见 §2.2 的速查表。
+三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本是文件作用域暂存，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2 的 I1）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。三个对象各自的字段、生产者/消费者与 I1/I2/I4 的投影见 §2.2 的速查表。
 
 ### 1.2 四条不变量
 
@@ -34,12 +34,12 @@
 
 | 编号 | 名称 | 判据 | 破坏形态 |
 |---|---|---|---|
-| I1 | 复制先于使用 | `kmain` 入口先把 `local_cbi` 复制进全局 `kinfo`，再使用 | 把 `pre_init` 暂存当最终全局，读到暂存副本 |
+| I1 | 复制先于使用 | `kmain` 入口先把 `local_cbi` 复制进全局 `kinfo`，再使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 `image[]` 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
 | I3 | 下游顺序 | `cstart` 在复制之后、`BKL_LOCK`（大内核锁）/`proc_init`（进程表初始化）之前运行；两者仅作下游边界标记，内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
 | I4 | 缺省有来源 | `board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 只做名字→板号映射 | 缺省没有生产侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
-I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的 `.unpaged_bss` 暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。复制之后，内核持有的是全局 `kinfo`（`.usermapped` 最终副本），暂存指针只在复制那一小段里出现。
+I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。复制之后，内核持有的是全局 `kinfo`（`.usermapped` 最终副本），暂存指针只在复制那一小段里出现。
 
 I2 的关键是“形状一致”。`image[]` 与 `kinfo.boot_procs[]` 在声明上就是同元素类型的数组；`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 钉住两段尺寸相等，随后一次整段 `memcpy` 把 `image[]` 覆盖到 `boot_procs`。尺寸不等时，复制不是“少一点”，而是越界或截断，后续进程表会读到错误条目。
 
@@ -89,7 +89,7 @@ kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
 
 | 组 | 项 | 自检问题 | 答案要点 |
 |---|---|---|---|
-| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核 `.unpaged_bss` 构建暂存，`kmain` 复制到 `.usermapped`；只在启动早期可用 |
+| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；只在启动早期可用 |
 | 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 |
 | 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | kernel 自带，`kmain` 用它覆盖 `boot_procs`；不是 loader 载荷 |
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 |
@@ -116,7 +116,7 @@ kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
 
 ### 2.0 接收点：kmain 的第一段
 
-`kmain` 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的 `.unpaged_bss` 暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
+`kmain` 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
 
 ```c
 void kmain(kinfo_t *local_cbi)
@@ -134,9 +134,9 @@ void kmain(kinfo_t *local_cbi)
 | 第一次 | `local_cbi`（`pre_init` 暂存 `kinfo`） | `.usermapped` 全局 `kinfo` | `sizeof(kinfo)` |
 | 第二次 | `kinfo.kmess` 指向的 `pre_init` 暂存 `kmessages` | `.usermapped` 全局 `kmess` | `sizeof(kmess)` |
 
-第二次的源地址是从刚复制好的全局 `kinfo` 里读出来的：先有第一次复制，第二次才有正确的 `kinfo.kmess`。两次复制的目标都是 `.usermapped` 最终全局，源都是 `pre_init` 的 `.unpaged_bss` 暂存。复制完成后，后续代码只使用全局 `kinfo`/`kmess`，不再持有 `local_cbi`。
+第二次的源地址是从刚复制好的全局 `kinfo` 里读出来的：先有第一次复制，第二次才有正确的 `kinfo.kmess`。两次复制的目标都是 `.usermapped` 最终全局，源都是 `pre_init` 的文件作用域暂存。复制完成后，后续代码只使用全局 `kinfo`/`kmess`，不再持有 `local_cbi`。
 
-这里的失败形态不是“少复制一个字段”，而是**层次**：如果跳过第一次 `memcpy` 直接使用 `local_cbi`，全局 `kinfo` 不含 `pre_init` 暂存数据；如果把 `local_cbi` 当最终全局，读到的是 `.unpaged_bss` 暂存副本。第二次 `memcpy` 漏掉，全局 `kmess` 缺诊断缓冲。这些失败都不需要“硬件出错”，只要复制层次错一步就会发生。这里只判“缺哪条不变量、坏在哪类数据”；设计取舍对照在 Ch3。
+这里的失败形态不是“少复制一个字段”，而是**层次**：如果跳过第一次 `memcpy` 直接使用 `local_cbi`，全局 `kinfo` 不含 `pre_init` 暂存数据；如果把 `local_cbi` 当最终全局，读到的是 `.unpaged_bss` 暂存副本。第二次 `memcpy` 漏掉，全局 `kmess` 缺该 BSS 缓冲副本。这些失败都不需要“硬件出错”，只要复制层次错一步就会发生。这里只判“缺哪条不变量、坏在哪类数据”；设计取舍对照在 Ch3。
 
 ### 2.1 形状、顺序与缺省来源
 
@@ -189,7 +189,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 ### 2.2 构造侧与接收侧共同字段
 
-构造侧与接收侧要并着看：`pre_init` 在 `.unpaged_bss` 暂存 `kinfo_t` 时写入的字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。
+构造侧与接收侧要并着看：`pre_init` 在文件作用域暂存中写入 `kinfo_t` 字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。
 
 这里的构造侧是 **minix3 i386 的 C 参考路径**（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)），不是 Rust 发送侧的路径分类（后者归本篇设计章 §3.6）。它解析 multiboot（i386 参考路径的引导协议，提供内存图与模块表）参数与内存信息。
 
@@ -209,7 +209,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `bootstrap_start` / `bootstrap_len` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导段回收/边界判断失去依据，后续归 [08 篇](08-system-init-boot-finish.md) |
 | `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，VM（内存服务器）的内存记账少一项输入 |
 | `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，诊断缓冲定位失败 |
-| `kmessages` 消息缓冲区 | `pre_init` 暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
+| `kmessages` 消息缓冲区 | `pre_init` 文件作用域暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
 | `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 loader 载荷**）；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
 | `param_buf` | `get_parameters` 经 `mb_set_param` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 构造侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
