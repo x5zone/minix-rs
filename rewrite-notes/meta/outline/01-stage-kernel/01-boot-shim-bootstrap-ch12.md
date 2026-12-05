@@ -57,7 +57,7 @@
 ### 2.0 接收点：kmain 的第一段
 
 - 讲什么：这一段兑现 I1。`kmain` 的签名 `kinfo_t *local_cbi`；入口 `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 与 `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`；`local_cbi` 是 `pre_init` 的文件作用域暂存 `kinfo`，两次复制的目标是 `.usermapped` 最终 `kinfo`/`kmess`；为什么先复制再使用，而不是把暂存当最终全局。
-- 学会什么：能在代码里指出两次复制的位置，并说明它们分别保护哪类载荷。
+- 学会什么：能在代码里指出两次复制的位置，说明它们分别保护哪类载荷，并回扣 §1.2 的 I1（复制先于使用）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（两次 `memcpy`）。
 - 教学要点：贴这两段代码并逐行标注“源/目标/长度”；不逐行翻译整个 `kmain`。失败形态只到“缺哪条不变量、坏在哪类数据”：跳过第一次 `memcpy`，全局 `kinfo` 不含 `pre_init` 暂存数据；不得把 `local_cbi` 当最终全局。漏第二次 `memcpy`，全局 `kmess` 缺该 BSS 缓冲副本。设计取舍对照在 Ch3。
 
