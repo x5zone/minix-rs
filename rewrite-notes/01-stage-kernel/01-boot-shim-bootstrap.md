@@ -56,10 +56,10 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
 | x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | `arch/i386/pre_init.c:pre_init(u32_t magic, u32_t ebx)` → `get_parameters` 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
-| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `get_parameters` 首句经 `setup_mbi` 把 bootargs 整形为 multiboot 形状，`set_machine_id` 解析板名 | `kmain` 的 `kinfo_t` |
+| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `get_parameters` 首句经 `setup_mbi` 把 bootargs 整理为 multiboot 形状，`set_machine_id` 解析板名 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），`set_machine_id` 先据它定板号，`get_parameters` 首句调 `setup_mbi` 把 bootargs 整形成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），`set_machine_id` 先据它定板号，`get_parameters` 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。riscv64 若按同一契约接一条 C 构造路径，它同样只需在跳转前把三份数据与参数准备成约定的形状——下面这段示意只说明契约的适用性，不代表 Minix3 有对应实现（**[示意：Minix3 C 侧无 riscv 代码]**），移植细节不属于本教程：
 
@@ -69,7 +69,7 @@ static kinfo_t kinfo;        /* 与 i386/earm 相同：文件作用域暂存 */
 
 static void get_parameters_riscv64(kinfo_t *cbi, const struct riscv_boot_info *rbi)
 {
-	setup_mbi(&cbi->mbi, rbi->bootargs);   /* 与 earm 相同：首句把 bootargs 整形为 multiboot 形状 */
+	setup_mbi(&cbi->mbi, rbi->bootargs);   /* 与 earm 相同：首句把 bootargs 整理为 multiboot 形状 */
 	/* 之后的字段填写（mem_high_phys/user_sp/bootstrap_*/kmess/板号缺省）与两套真实路径同构 */
 }
 
