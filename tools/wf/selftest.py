@@ -5145,6 +5145,52 @@ def main() -> int:
             c.ok("12.63(n) 回归块不应抛异常", False, repr(exc)[:300])
 
         try:
+            # (o) 补判的一轮报告作废（必读的产物没读全），但里面写对了漏判 finding 的 RESOLVED：算答复，
+            #     不累加漏判计数——这里数的是评审者理没理它；报告作废归它自己的刹车（next 给补派发）。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263o")
+            en.result(rr2["round_id"], "r1", out2, "s1263o-2")              # 第一次漏判
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"],
+                                        [f'- {P} RESOLVED — {fb} — "D 归 `03-kmain-cstart` 篇。"'
+                                         f" — 依据: scope#ML-1"], []),
+                           "s1263o-3", skip_reads=[SCOPE])                  # 必读没读全 → 整份作废
+            res3 = en.result(rr3["round_id"], "r1", out3, "s1263o-3")
+            st = en.verify(DOC, "scope")
+            nx = en.next_action(DOC)
+            c.ok("12.63o 作废报告里写对的处置行算答复：漏判计数不累加；finding 仍未决；next 给补派发",
+                 res3["void"] and [f["id"] for f in st["open_blocking"]] == [fb]
+                 and en._skipped_blocking(DOC, "scope", st) == {}
+                 and nx["action"] == "dispatch" and "skipped_stuck" not in nx,
+                 f"void={res3['void']} sk={en._skipped_blocking(DOC, 'scope', st)} nx={nx['action']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(o) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (p) 中间有一轮只 plan 过、从没派发：跳过它——不计数，也不断链。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263p")
+            en.result(rr2["round_id"], "r1", out2, "s1263p-2")
+            ledger.append(en.ledger_dir, "round", round_id="r-never-dispatched", doc=DOC, unit="scope",
+                          cause="重判", nonce="x", head="", at_ms=1, plan_path="", plan_sha="",
+                          prompt_shas={}, roles=[])
+            nx = en.next_action(DOC)
+            c.ok("12.63p 中间有一轮只 plan 过、没派发：不计数，第一次漏判仍是补判",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and nx.get("skipped") == [fb],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            rr3 = en.plan(DOC, "scope", nx["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"], [], []), "s1263p-3")
+            en.result(rr3["round_id"], "r1", out3, "s1263p-3")
+            nx = en.next_action(DOC)
+            c.ok("12.63p 没派发的轮不断链：下一轮又漏判 → 连续 2 轮，stalled",
+                 nx["action"] == "stalled" and nx.get("skipped_stuck") == {fb: 2},
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(p) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
             # (i) 最后一轮的 plan.json 读不到：不知道那一轮安排了什么，不数漏判；plan 本来就不把
             #     「plan 读不到」当空转——两边仍一致，不会回到 next 给重判、plan 拒绝。
             rt, h, en = _fresh()
