@@ -42,7 +42,7 @@
 - 三架构: §1.3 x86-32（Multiboot）/ earm（bootargs）两条真实构造路径与 riscv64 示意路径实现各异，接收侧语义同一（同一 `kinfo_t` 接收形状，I1–I4 同一适用）。
 - 讲什么：C 侧构造路径的对照，落在真实 C 源上：x86-32 走 Multiboot（引导器备好 `multiboot_info_t`，`pre_init(u32_t magic, u32_t ebx)` 经 `get_parameters` 整体抄入 `mbi`）；earm 走 bootargs（引导器传 `argv[1]`，`set_machine_id` 解析 `board_name=`，`get_parameters` 首句经 `setup_mbi` 把键值串整形成 multiboot 形状再取字段）。两条真实 C 路径最终填出同一个 `kinfo_t`；riscv64 在 Minix3 C 源没有实现，按同一契约给一条**示意**路径（明确标注，只说明契约如何适用，不展开移植细节），其接收侧同样对准该 `kinfo_t` 形状。发送侧的路径分类与命名归 Ch3 §3.6，本节不认领。
 - 学会什么：能说出两条真实构造路径的取件差异（现成的 `multiboot_info_t` 结构 vs 需要整形的 `bootargs` 键值串与 `board_name=`）与同一接收形状；能指出 riscv64 在 C 侧没有实现、示意只说明契约适用；不把引导器传入方式误当成 CPU 架构。
-- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`（bootargs 入口）、`minix3/minix/kernel/main.c:kmain`（两条路径的共同接收点）。
+- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（Multiboot 入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（i386 参数/memmap 写入）、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`（bootargs 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id`（board_name 解析）、`minix3/minix/kernel/arch/earm/pre_init.c:get_parameters`（bootargs 整形/字段写入）、`minix3/minix/kernel/main.c:kmain`（两条路径的共同接收点）。
 - 教学要点：对照的落点是接收形状同一（I1–I4 对每条路径同一适用），不是路径数量；riscv64 行必须带「示意」标注（Minix3 C 侧无实现），读者问到 riscv 细节按「示意、超出本书范围」回应；「实现各异、语义同一」是全书总纲，在 §1.3 定调；发送侧如何在 Rust 里统一（取件抽象）见 Ch3。
 
 ### 1.4 章末掌握物
