@@ -25,7 +25,7 @@
 
 ### 1.1 接收对象：三件套
 
-- 讲什么：`kmain` 接收的三对象的身份与窗口：`kinfo_t`（`pre_init` 在 `.unpaged_bss` 构建的暂存副本；与 `kmessages` 同窗口）、`kmessages`（`pre_init` 在 `.unpaged_bss` 的暂存诊断缓冲；与 `kinfo_t` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；`.unpaged_bss`（staging）/`.usermapped`（final）仅区分暂存与最终副本，链接布局归 02 篇。
+- 讲什么：`kmain` 接收的三对象的身份与窗口：暂存 `kinfo`（`kinfo_t` 类型，`pre_init` 在 `.unpaged_bss` 构建）、`kmessages`（`pre_init` 在 `.unpaged_bss` 的暂存诊断缓冲，与暂存 `kinfo` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；`.unpaged_bss`（staging）/`.usermapped`（final）仅区分暂存与最终副本，链接布局归 02 篇。
 - 学会什么：能按“谁产生、谁消费、在哪个窗口内可用”描述三个对象，并明确 `image[]` 是 kernel table、`kmessages` 是内核 BSS 缓冲，二者都不是 loader 载荷；不提前判断“是否仍有效”（留 §1.2）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（三件套的接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（暂存 `kinfo`）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（`cbi->kmess = &kmess`）、`minix3/minix/include/minix/param.h`（`kinfo_t` 形状，路径引用）、`minix3/minix/kernel/table.c:image`（`image[]` 定义）。
 - 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态与判据留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实。窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的 `.unpaged_bss` 暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；若涉及内存映射字段（`memmap`/`mmap_size`），只按字段事实描述，不额外声称区间类型分类。
@@ -40,7 +40,7 @@
 ### 1.3 三架构对照
 
 - 三架构: §1.3 x86-32（Multiboot）/ earm（bootargs）两条真实构造路径与 riscv64 示意路径实现各异，接收侧语义同一（同一 `kinfo_t` 接收形状，I1–I4 同一适用）。
-- 讲什么：C 侧构造路径的对照，落在真实 C 源上：x86-32 走 Multiboot（引导器备好 `multiboot_info_t`，`pre_init(u32_t magic, u32_t ebx)` 经 `get_parameters` 整体抄入 `mbi`）；earm 走 bootargs（引导器传 `argv[1]`，`set_machine_id` 解析 `board_name=`，`get_parameters` 首句经 `setup_mbi` 把键值串整形成 multiboot 形状再取字段）。两条路径最终填出同一个 `kinfo_t`。riscv64 在 Minix3 C 源没有实现：按同一契约给一条**示意**路径（明确标注，只说明契约如何适用，不展开移植细节）。发送侧的路径分类与命名归 Ch3 §3.6，本节不认领。
+- 讲什么：C 侧构造路径的对照，落在真实 C 源上：x86-32 走 Multiboot（引导器备好 `multiboot_info_t`，`pre_init(u32_t magic, u32_t ebx)` 经 `get_parameters` 整体抄入 `mbi`）；earm 走 bootargs（引导器传 `argv[1]`，`set_machine_id` 解析 `board_name=`，`get_parameters` 首句经 `setup_mbi` 把键值串整形成 multiboot 形状再取字段）。两条真实 C 路径最终填出同一个 `kinfo_t`；riscv64 在 Minix3 C 源没有实现，按同一契约给一条**示意**路径（明确标注，只说明契约如何适用，不展开移植细节），其接收侧同样对准该 `kinfo_t` 形状。发送侧的路径分类与命名归 Ch3 §3.6，本节不认领。
 - 学会什么：能说出两条真实构造路径的取件差异（现成的 `multiboot_info_t` 结构 vs 需要整形的 `bootargs` 键值串与 `board_name=`）与同一接收形状；能指出 riscv64 在 C 侧没有实现、示意只说明契约适用；不把引导器传入方式误当成 CPU 架构。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`（bootargs 入口）、`minix3/minix/kernel/main.c:kmain`（两条路径的共同接收点）。
 - 教学要点：对照的落点是接收形状同一（I1–I4 对每条路径同一适用），不是路径数量；riscv64 行必须带「示意」标注（Minix3 C 侧无实现），读者问到 riscv 细节按「示意、超出本书范围」回应；「实现各异、语义同一」是全书总纲，在 §1.3 定调；发送侧如何在 Rust 里统一（取件抽象）见 Ch3。
@@ -74,7 +74,7 @@
 ### 2.2 构造侧与接收侧共同字段
 
 - 讲什么：§2.0–§2.1 已给 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据/记账、缺一项会让哪条不变量失真？本节用逐字段映射回答，供逐项核对。
-  - 构造侧（写入暂存与记账）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`，并先按 rounddown 前的 `bootstrap_len` 从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，再将 `bootstrap_len` 向下页对齐。这些记账字段随暂存 `kinfo` 整体复制进入 `.usermapped` 最终副本（I1），本篇只核对生产与交接存在，不展开消费。
+  - 构造侧（以 x86-32 i386 为代表例；锚点见 fact#F5）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 02 篇定义的低端引导暂存区间，本篇只核对其范围被写入并随 I1 复制），并先按 rounddown 前的 `bootstrap_len` 从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，再将 `bootstrap_len` 向下页对齐。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`（见 fact#F2），riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
   - 接收侧（字段如何投影 I1/I2/I4）：三条构造路径（x86-32、earm 两条真实 + riscv64 示意，§1.3 已定义）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
 - 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并把三条构造路径（x86-32、earm 真实 + riscv64 示意）的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（构造入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（multiboot 参数与 memmap/记账）、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`（追加区间）、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`（裁剪保留区）、`minix3/minix/kernel/main.c:kmain`（共同字段的接收点）、`minix3/minix/include/minix/param.h`（字段清单）。
