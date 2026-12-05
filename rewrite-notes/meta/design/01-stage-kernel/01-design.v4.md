@@ -23,7 +23,7 @@
 | D-I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组，并用布局守卫 + 无指针值扫描测试 | 把 `&'static` 指针写进 wire |
 | D-I2 | 来源可追溯 | 每个投影字节有 `SourceRecord`；`audit_source_coverage`，混合来源腿按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
 | D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核腿 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 腿的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
-| D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面在解码时跑 `validate_requiring_sources` + `check_boot_postconditions`，再 store 与建表；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth），之后才消费 | 非法布局进入建表 |
+| D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面解码/store 后不提前消费，统一由 `kmain` 在入口对全局副本跑 `validate_requiring_sources` + `check_boot_postconditions`（所有引导形式的共同终点，defense-in-depth），之后才消费 | 非法布局进入建表 |
 
 ## Ch3. 决策清单
 
