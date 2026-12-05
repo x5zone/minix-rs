@@ -21,11 +21,11 @@
 - 讲什么：内核接手时必须回答的三个问题（带什么、何时带、带成什么形状）；边界：`cstart` 内部初始化归 03 篇，链接布局/ELF 摆放/进入高半归 02 篇。
 - 学会什么：能说出三个问题，并能指出 `cstart` 内部不属于本篇；不提前命名破坏形态（留 §1.2）。
 - 代码锚点：无（理论章）。
-- 教学要点：用三问开场；只指出失效可能发生在哪类数据上，不展开四种破坏形态（§1.2 给）。边界误判：把 `cstart` 内部初始化或链接布局当作本篇接收问题，即为范围误判。
+- 教学要点：用三问开场；只指出哪些数据类别会受影响（不命名破坏形态），四种破坏形态留 §1.2。边界误判：把 `cstart` 内部初始化或链接布局当作本篇接收问题，即为范围误判。
 
 ### 1.1 接收对象：三件套
 
-- 讲什么：`kmain` 接收的三对象的身份与窗口：暂存 `kinfo`（`kinfo_t` 类型，`pre_init` 的文件作用域暂存）、`kmessages`（`pre_init` 的文件作用域暂存诊断缓冲，与暂存 `kinfo` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；文件作用域暂存（staging）/`.usermapped`（final）仅区分暂存与最终副本，具体链接节名归 02 篇。
+- 讲什么：`kmain` 接收的三对象的身份与窗口：暂存 `kinfo`（`kinfo_t` 类型，`pre_init` 的文件作用域暂存）、`kmessages`（`pre_init` 的文件作用域暂存 BSS 缓冲，与暂存 `kinfo` 同窗口）、`image[]`（kernel 自带 `boot_image` 表，不是 loader 载荷）。本节只给“谁产生/谁消费/在哪个窗口内可用”；文件作用域暂存（staging）/`.usermapped`（final）仅区分暂存与最终副本，具体链接节名归 02 篇。
 - 学会什么：能按“谁产生、谁消费、在哪个窗口内可用”描述三个对象，并明确 `image[]` 是 kernel table、`kmessages` 是内核 BSS 缓冲，二者都不是 loader 载荷；不提前判断“是否仍有效”（留 §1.2）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（三件套的接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（暂存 `kinfo`）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（`cbi->kmess = &kmess`）、`minix3/minix/include/minix/param.h`（`kinfo_t` 形状，路径引用）、`minix3/minix/kernel/table.c:image`（`image[]` 定义）。
 - 教学要点：`kinfo_t`/`kmessages` 各给一个“为什么暂存副本不能当最终全局”的概念问题，`image[]` 改问“为什么内核自带表不是 loader 载荷”，但不展开失败对照；复制失误的破坏形态与判据留给 §1.2；本节只写“谁产生/谁消费/在哪个窗口内可用”的字段事实。窗口边界：`kinfo_t`/`kmessages` 的源是 `pre_init` 的文件作用域暂存，复制到 `.usermapped` 最终副本前可用；`image[]` 是内核自带表，无这一窗口；若涉及内存映射字段（`memmap`/`mmap_size`），只按字段事实描述，不额外声称区间类型分类。
@@ -59,7 +59,7 @@
 - 讲什么：这一段兑现 I1。`kmain` 的签名 `kinfo_t *local_cbi`；入口 `memcpy(&kinfo, local_cbi, sizeof(kinfo))` 与 `memcpy(&kmess, kinfo.kmess, sizeof(kmess))`；`local_cbi` 是 `pre_init` 的文件作用域暂存 `kinfo`，两次复制的目标是 `.usermapped` 最终 `kinfo`/`kmess`；为什么先复制再使用，而不是把暂存当最终全局。
 - 学会什么：能在代码里指出两次复制的位置，并说明它们分别保护哪类载荷。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（两次 `memcpy`）。
-- 教学要点：贴这两段代码并逐行标注“源/目标/长度”；不逐行翻译整个 `kmain`。失败形态只到“缺哪条不变量、坏在哪类数据”：跳过第一次 `memcpy`，全局 `kinfo` 不含 `pre_init` 暂存数据；不得把 `local_cbi` 当最终全局。漏第二次 `memcpy`，全局 `kmess` 缺诊断缓冲。设计取舍对照在 Ch3。
+- 教学要点：贴这两段代码并逐行标注“源/目标/长度”；不逐行翻译整个 `kmain`。失败形态只到“缺哪条不变量、坏在哪类数据”：跳过第一次 `memcpy`，全局 `kinfo` 不含 `pre_init` 暂存数据；不得把 `local_cbi` 当最终全局。漏第二次 `memcpy`，全局 `kmess` 缺该 BSS 缓冲副本。设计取舍对照在 Ch3。
 
 ### 2.1 缺省来源、形状与顺序
 
