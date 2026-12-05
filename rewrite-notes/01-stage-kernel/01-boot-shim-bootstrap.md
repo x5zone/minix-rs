@@ -138,37 +138,17 @@ void kmain(kinfo_t *local_cbi)
 
 这里的失败形态不是“少复制一个字段”，而是**层次**：如果跳过第一次 `memcpy` 直接使用 `local_cbi`，全局 `kinfo` 不含 `pre_init` 暂存数据；如果把 `local_cbi` 当最终全局，读到的是 `.unpaged_bss` 暂存副本。第二次 `memcpy` 漏掉，全局 `kmess` 缺该 BSS 缓冲副本。这些失败都不需要“硬件出错”，只要复制层次错一步就会发生。这里只判“缺哪条不变量、坏在哪类数据”；设计取舍对照在 Ch3。
 
-### 2.1 形状、顺序与缺省来源
+### 2.1 缺省来源、形状与顺序
 
-复制完 `kinfo`/`kmess` 之后，`kmain` 还要用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）。这一步的判据是 I2，代码在 [kmain](minix3/minix/kernel/main.c) 的接收段：
+承接 §2.0 已完成的两次复制后，本节只处理 I4/I2/I3，按 I4→I2→I3 顺序展开：先确认板号缺省的生产侧来源，再确认 `image[]` 形状与覆盖，最后确认 `cstart` 作为下游边界的顺序。
 
-```c
-assert(sizeof(kinfo.boot_procs) == sizeof(image));
-memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
-```
-
-`image[]` 在 [image](minix3/minix/kernel/table.c) 中定义、是内核自带的进程镜像表（不是 loader 载荷），`kinfo.boot_procs[]` 与它元素类型相同；`assert` 先确认两段尺寸一致，`memcpy` 再用 `image[]` 覆盖 `boot_procs`。尺寸不一致的后果见 §1.2 的 I2。
-
-四步的顺序可以列成一张表（I4 的 `board` 映射插在第 1 步之后、第 2 步之前，不占表中的一行）：
-
-| 步骤 | 动作 | 兑现 |
-|---|---|---|
-| 1 | 两次入口复制（`kinfo`、`kmess`） | I1 |
-| 2 | `assert(sizeof(kinfo.boot_procs) == sizeof(image))` | I2 前半 |
-| 3 | `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))` | I2 后半 |
-| 4 | `cstart()`，随后才是 `BKL_LOCK()`/`proc_init()` | I3 |
-
-I4 的 `board` 映射不单独占一步：它发生在两次复制之后、断言之前，单列在下面。
-
-表中第 4 步的边界需要展开：`cstart()` 在复制之后、`BKL_LOCK()`/`proc_init()` 之前运行。`BKL_LOCK` 是大内核锁的加锁入口，`proc_init` 是进程表初始化；两者仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开。`cstart` 内部怎么初始化保护结构、怎么按 `env_get` 键填充 `kinfo`/`kuserinfo`，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条。把 `cstart` 的内部顺序搬进本篇，会与 03 篇重复，也会让读者误以为交接的判据是“`cstart` 跑了哪些函数”。
-
-I4 的落点也在这一段。`kmain` 里有一行：
+**I4（缺省来源）**。`kmain` 在两次复制之后做板号映射：
 
 ```c
 machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 ```
 
-这条调用链由两段关键代码和上面那行调用组成，逐段看：
+这条调用链由两段关键代码和上面那行调用组成，逐段看（键缺失→NULL 穿透）：
 
 ```c
 /* get_value 末尾 —— 键缺失时返回 NULL */
@@ -181,25 +161,56 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 		if (strncmp(name, board_id2name[x].name, 40) == 0) {
 ```
 
-上面那行 `kmain` 调用不做 NULL 检查，返回值直接进 `get_board_id_by_name`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。
+`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时 [get_value](minix3/minix/kernel/main.c) 返回 NULL；[get_board_id_by_name](minix3/minix/include/minix/board.h) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [kmain](minix3/minix/kernel/main.c) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。`board` 键之所以存在，是生产侧的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开，只记 ARM 在短名缺失或查表为 0 时由 [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`）、不进入正常交接这一边界。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
-`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时 [get_value](minix3/minix/kernel/main.c) 返回 NULL；[get_board_id_by_name](minix3/minix/include/minix/board.h) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [kmain](minix3/minix/kernel/main.c) 进入 `strncmp`。这就是「缺省必须由生产侧在交接前补齐」的代码理由：接收侧没有兜底。`board` 键之所以存在，是生产侧的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开，只记 ARM 在短名缺失或查表为 0 时由 [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`）、不进入正常交接这一边界。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。把这条写成“接收侧容忍缺省”，就把生产侧 `pre_init` 的责任错记到了 `kmain`。
+**I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）：
+
+```c
+assert(sizeof(kinfo.boot_procs) == sizeof(image));
+memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
+```
+
+`image[]` 在 [image](minix3/minix/kernel/table.c) 中定义，是内核自带的进程镜像表（不是 loader 载荷），`kinfo.boot_procs[]` 与它元素类型相同；`assert` 先确认两段尺寸一致，`memcpy` 再整段覆盖。尺寸不一致的后果见 §1.2 的 I2。
+
+**I3（下游顺序）**。`cstart()` 在复制之后、`BKL_LOCK()`/`proc_init()` 之前运行。`BKL_LOCK` 是大内核锁的加锁入口，`proc_init` 是进程表初始化；两者仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开。`cstart` 内部怎么初始化保护结构、怎么按 `env_get` 键填充 `kinfo`/`kuserinfo`，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条。
+
+三步顺序收成一张表（只记 I4/I2/I3；I1 已在 §2.0 兑现，不重贴两次 `memcpy`）：
+
+| 步骤 | 动作 | 兑现 |
+|---|---|---|
+| 1 | `get_board_id_by_name(env_get(BOARDVARNAME))` 映射板号（缺省来源已由 `pre_init` 写入） | I4 |
+| 2 | `assert(sizeof(kinfo.boot_procs) == sizeof(image))` 后 `memcpy` 覆盖 `boot_procs` | I2 |
+| 3 | `cstart()`，随后才是 `BKL_LOCK()`/`proc_init()` | I3 |
 
 失败形态按四条不变量分组：I1 是跳过第一次 `memcpy` 直接使用 `local_cbi`，或把暂存副本当最终全局（§2.0 已述）；I2 是 `sizeof` 不等导致 `boot_procs` 越界/截断；I3 是 `cstart` 先于复制运行，读到不含引导器数据的 `kinfo`；I4 是缺省没有生产侧来源、未知非空 `board` 名被映射为 0 当板号，或键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp`。
 
 ### 2.2 构造侧与接收侧共同字段
 
-构造侧与接收侧要并着看：`pre_init` 在文件作用域暂存中写入 `kinfo_t` 字段，必须经 `kmain` 的 I1 复制进入 `.usermapped` 最终副本，才算进入内核可消费的交接形状。
+§2.0–§2.1 已给出 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据与记账、缺一项会让哪条不变量失真？本节用逐字段映射回答。
 
-这里的构造侧是 **minix3 i386 的 C 参考路径**（[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)），不是 Rust 发送侧的路径分类（后者归本篇设计章 §3.6）。它解析 multiboot（i386 参考路径的引导协议，提供内存图与模块表）参数与内存信息。
+构造侧以 **minix3 i386 的 C 参考路径**为代表例（锚点见 fact#F5）：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`（见 fact#F2），riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
 
-`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（由 `_kern_unpaged_start` 到 `_kern_unpaged_end` 界定的内核未分页段在物理内存中的起始地址与长度），并由 `_kern_size`（链接器导出的内核镜像大小）与 `bootstrap_len` 计算 `kernel_allocated_bytes`。
+先看一处短节选（`get_parameters` 中 memmap/记账写入附近，语义锚点）：
+
+```c
+/* get_parameters(): 先追加/裁剪 memmap，再写入 bootstrap 记账 */
+add_memmap(kinfo, ...);
+cut_memmap(kinfo, ...);
+kinfo->bootstrap_start = ...;
+kinfo->bootstrap_len   = ...;
+kinfo->kernel_allocated_bytes = /* 先按 rounddown 前的 bootstrap_len 从 _kern_size 扣减 */ ...;
+kinfo->bootstrap_len = rounddown(kinfo->bootstrap_len, ...); /* 再页对齐 */
+```
+
+结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终副本。
+
+`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 02 篇定义的低端引导暂存区间，本篇只核对其范围被写入并随 I1 复制），并先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小）扣减得到 `kernel_allocated_bytes`，再将 `bootstrap_len` 向下页对齐。
 
 `param_buf` 由 `get_parameters` 经 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param) 写入键值串。这些字段中，`memmap`/`bootstrap_*`/`kernel_allocated_bytes` 是构造侧交给接收侧的内存记账；`param_buf` 是键值串，不属于内存记账。
 
 本节把 C 参考路径的写入方统一称「构造侧」；§1.2/§2.1 的「生产侧」与本节「构造侧」同指 `pre_init` 一侧；「发送侧」只指本篇设计章的 Rust 发送侧（分类与命名见 §3.6）。
 
-各条构造/发送路径（C 侧对照见 §1.3，Rust 侧分类见设计章 §3.6）的差异只在取数与布置，C 侧的接收形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）；表中的「构造/接收」列就是 §1.1 所说的生产者/消费者投影：
+接收侧形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|
@@ -207,14 +218,14 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 | `memmap` / `mmap_size` | 构造侧由 `add_memmap`/`cut_memmap` 写入并维护；接收侧随 `kinfo` 整体复制 | I1 | 内存区间为空或错裁，后续分配器无可用页 |
 | `module_list` | 构造侧写入；接收侧随 `kinfo` 整体复制 | I1 | 模块区间错位，启动模块取错或取空 |
 | `bootstrap_start` / `bootstrap_len` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导段回收/边界判断失去依据，后续归 [08 篇](08-system-init-boot-finish.md) |
-| `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，VM（内存服务器）的内存记账少一项输入 |
-| `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，诊断缓冲定位失败 |
-| `kmessages` 消息缓冲区 | `pre_init` 文件作用域暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，诊断输出失去来源 |
+| `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，VM 的内存记账少一项输入 |
+| `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，BSS 缓冲定位失败 |
+| `kmessages` 消息缓冲区 | `pre_init` 文件作用域暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，输出失去来源 |
 | `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 loader 载荷**）；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
 | `param_buf` | `get_parameters` 经 `mb_set_param` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 构造侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-`boot_procs` 的覆盖不走这条：它的值不是 loader 给的，是 `kmain` 用内核自带 `image[]` 覆盖出来的。`cstart` 内部的 `env_get` 键（如 `VERBOSEBOOTVARNAME`）属于 [03 篇](03-kmain-cstart.md)；I4 的 `BOARDVARNAME` 符号链已在 §2.1 讲完，本节不重复。表中字段的后续消费与未列字段的展开按主题归属。`mbi` 的 boot 模块计数、`module_list` 的 boot 循环、`boot_procs` 的 `kmain` 覆盖，以及 `image[]` 的 17 项内容与 boot 循环的 12 个动作归 [06 篇](06-proc-init-boot-proc.md)。`memmap` 的分配器消费与 `bootstrap_*` 的 `kmain` 尾段回收归 [08 篇](08-system-init-boot-finish.md)；链接布局/ELF 摆放/进入高半归 [02 篇](02-higher-half-kernel.md)；`cstart` 内部与 env 键归 [03 篇](03-kmain-cstart.md)。`boot_procs` 转交 VM 后建页表、`module_list` 补 VM 总页数的消费，以及 `kernel_allocated_bytes` 的交接记录归 [09 篇](09-vm-boot-protocol.md)（[init_proc](minix3/minix/servers/vm/main.c:init_proc) 建页表、[init_vm](minix3/minix/servers/vm/main.c:init_vm) 补总页数）。缺项后果只到“缺哪条不变量、坏在哪类数据”，具体对照在本篇设计章。
+表末行的 `BOARDVARNAME` 只写到「谁写入、谁读取、对应哪条不变量」，完整的 `env_get`→NULL→`strncmp` 符号链留在 §2.1。i386 专属的中间字段（如 `minix_panicking`）和 `cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）不进入本表。
 
 ### 2.3 章末掌握物
 
