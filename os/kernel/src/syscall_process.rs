@@ -339,14 +339,14 @@ pub fn dispatch_exec(
                 .get(caller_nr)
                 .map(|c| c.p_endpoint)
                 .expect("dispatch_exec: caller slot must exist");
-            let caller_cr3 = proc_table
+            let caller_root = proc_table
                 .get(caller_nr)
                 .map(|c| c.p_seg.phys_root)
                 .expect("dispatch_exec: caller slot must exist");
 
-            let proc_cr3 = |_pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+            let proc_root = |_pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
                 if endpt == caller_endpt {
-                    Some(caller_cr3)
+                    Some(caller_root)
                 } else {
                     None
                 }
@@ -374,7 +374,7 @@ pub fn dispatch_exec(
                 offset: VirBytes(name_buf.as_mut_ptr() as u64),
             };
 
-            match data_copy_vmcheck(caller_nr, proc_table, src, dst, PROC_NAME_LEN, proc_cr3) {
+            match data_copy_vmcheck(caller_nr, proc_table, src, dst, PROC_NAME_LEN, proc_root) {
                 CrossSpaceResult::Completed(Ok(())) => {
                     // C: ensure null termination (do_exec.c:43)
                     name_buf[PROC_NAME_LEN - 1] = 0;
@@ -996,7 +996,7 @@ fn add_ipc_filter_arm(
         .get(caller_nr)
         .map(|c| c.p_endpoint)
         .expect("syscall_process: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|c| c.p_seg.phys_root)
         .expect("syscall_process: caller slot must exist");
@@ -1022,7 +1022,7 @@ fn add_ipc_filter_arm(
 
     match data_copy_vmcheck(caller_nr, proc_table, src, dst, length, |_pt, endpt| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             None
         }

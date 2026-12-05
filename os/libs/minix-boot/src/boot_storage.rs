@@ -83,6 +83,12 @@ pub struct MapCounts {
 /// so two families cannot be interleaved ("write A, write B, then commit
 /// both"). Every production call site is strictly "write one family, commit
 /// it, move on".
+///
+/// @semantic Single-owner staging for handoff tables/params; exposes only committed prefixes.
+/// @c-anchor [ARCH: no single C struct; C staging is scattered globals/buffers in `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` and `minix3/minix/kernel/main.c:kmain`]
+/// @owner Boot producer (UEFI/shim/direct-boot) owns storage; `BootReport` borrows it.
+/// @failure Double fill/commit-order violation panics; over-capacity or bad commit returns `Err`.
+/// @test `os/libs/minix-boot/src/boot_storage.rs` (module unit tests)
 pub struct BootStorage {
     memmap: [MemoryRegion; WIRE_MEMMAP_CAP],
     memmap_len: usize,
@@ -288,6 +294,12 @@ impl BootStorage {
 /// This is what a v1 sender passes to the kernel entry. The kernel image's
 /// [`crate::KernelInfo`] is the `'static` receiver-side form (backed by its
 /// own storage), not a sender type.
+///
+/// @semantic Borrowed, committed-only view of boot handoff tables plus kernel location scalars.
+/// @c-anchor [ARCH: no direct C equivalent; C passes `kinfo_t*` + globals (`minix3/minix/kernel/main.c:kmain`)]
+/// @owner Borrowed from `BootStorage`; valid only for storage lifetime `'a`.
+/// @failure Cannot represent uncommitted/dirty state; empty/unset families read as empty slices.
+/// @test `os/libs/minix-boot/src/boot_storage.rs` (module unit tests)
 #[derive(Clone, Copy)]
 pub struct BootReport<'a> {
     pub memmap: &'a [MemoryRegion],

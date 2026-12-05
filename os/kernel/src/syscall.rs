@@ -1250,7 +1250,7 @@ fn copy_struct_from_user(
         .get(caller_nr)
         .map(|p| p.p_endpoint)
         .expect("copy_struct_from_user: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|p| p.p_seg.phys_root)
         .expect("copy_struct_from_user: caller slot must exist");
@@ -1262,7 +1262,7 @@ fn copy_struct_from_user(
     // the higher-half range [KERN_VIRT_BASE, KERNEL_DIRECT_MAP_BASE) —
     // `virt_to_phys`'s DM arithmetic underflows to a wrong PA in that range
     // (`0xffff7fff...` shape) → `Completed(Err(_))` → EFAULT. Use
-    // AddressRef::Process instead: the caller's CR3 also maps the kernel
+    // AddressRef::Process instead: the caller's page-table root also maps the kernel
     // higher-half (SYSCALL does not switch page tables), so
     // `resolve_physical` walks the real page table to the correct PA, and
     // `kernel_phys_to_virt` then reaches the same physical memory through
@@ -1273,16 +1273,16 @@ fn copy_struct_from_user(
         endpoint: caller_endpt,
         offset: VirBytes(kernel_buf as u64),
     };
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+    let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(endpt)
                 .and_then(|nr| pt.get(nr))
                 .map(|p| p.p_seg.phys_root)
         }
     };
-    crate::cross_space::data_copy_vmcheck(caller_nr, proc_table, src, dst, bytes, proc_cr3)
+    crate::cross_space::data_copy_vmcheck(caller_nr, proc_table, src, dst, bytes, proc_root)
 }
 
 /// Clear all IPC references for a target process.
@@ -1494,16 +1494,16 @@ pub(crate) fn clear_memreq(proc_table: &mut ProcessTable, target_nr: ProcNr) {
 ///
 /// C: `void release_address_space(struct proc *pr)` — arch/i386/memory.c:986.
 ///
-/// In C this just clears `pr->p_seg.p_cr3_v = NULL` (the kernel-virtual
+/// In C this just clears the kernel-virtual page-table root alias (the kernel-virtual
 /// alias of the page directory). The actual page-table reclamation is
 /// performed by VM via a separate `SYS_CLEAR` → `clear_endpoint` →
 /// `clear_memreq` flow; the kernel itself does not free page tables.
 ///
-/// Rust: clear `p_seg.virt_root` (the alias of `p_cr3_v`) to `None`. The
+/// Rust: clear `p_seg.virt_root` (the kernel-virtual page-table root alias) to `None`. The
 /// physical root (`phys_root`) is preserved so VM can still identify the
 /// page table being released.
 pub(crate) fn release_address_space(target: &mut KProcess) {
-    // C: pr->p_seg.p_cr3_v = NULL
+    // C: clear the kernel-virtual page-table root alias
     target.p_seg.virt_root = None;
 }
 
@@ -2736,7 +2736,7 @@ fn dispatch_vmctl(
         VmCtlParam::ClearMapCache => KcallResult::Ok(0),
 
         // ── SetAddrSpace: switch target's page table root ──
-        // C: arch_do_vmctl.c:48-50 → setcr3(p, SVMCTL_PTROOT, SVMCTL_PTROOT_V)
+        // C: arch_do_vmctl.c:48-50 → install page-table root (SVMCTL_PTROOT, SVMCTL_PTROOT_V)
         // (see vmctl_set_addr_space for the full 5-step C mapping and
         // the vm_running C-bug correction note)
         // Kernel read-on-behalf bypass (riscv-vmddm arch note): KDM
@@ -2859,7 +2859,7 @@ fn dispatch_vmctl(
         //
         // Implemented via `TlbArch` trait (flush_all /
         // flush_addr) + direct field read (GetPdbr). Three architectures
-        // covered: x86_64 (CR3/INVLPG), aarch64 (TLBI ALLE1IS/VAAE1IS),
+        // covered: x86_64 (page-table-root reload/TLB invalidate), aarch64 (TLBI ALLE1IS/VAAE1IS),
         // riscv64 (SFENCE.VMA).
         //
         // The VM server has ZERO callers of
@@ -2872,7 +2872,7 @@ fn dispatch_vmctl(
         // world where VM ever needs explicit TLB maintenance again — do not
         // read the absence of consumers as an unwired edge.
         VmCtlParam::GetPdbr => {
-            // C: arch_do_vmctl.c:38-40 — rv = p->p_seg.p_cr3
+            // C: arch_do_vmctl.c:38-40 — rv = p->p_seg.phys_root (arch page-table root)
             // Return the target process's page table root physical address.
             // This is a simple field read — no arch operation needed.
             match proc_table.get(target_nr) {
@@ -2882,9 +2882,9 @@ fn dispatch_vmctl(
         }
 
         VmCtlParam::FlushTlb => {
-            // C: arch_do_vmctl.c:42-44 — write_cr3(p->p_seg.p_cr3)
+            // C: arch_do_vmctl.c:42-44 — reload page-table root (p->p_seg.phys_root)
             // Flush all non-global TLB entries on the current CPU.
-            // The C code reloads the target's CR3, but the actual effect
+            // The C code reloads the target's page-table root, but the actual effect
             // is a full TLB flush (x86 reloads CR3 → flush). On ARM64/RISC-V
             // the equivalent is tlbi alle1is / sfence.vma zero, zero.
             //
@@ -3315,7 +3315,7 @@ fn dispatch_diagctl(
                 .get(caller_nr)
                 .map(|p| p.p_endpoint)
                 .expect("dispatch_diagctl: caller slot must exist");
-            let caller_cr3 = proc_table
+            let caller_root = proc_table
                 .get(caller_nr)
                 .map(|p| p.p_seg.phys_root)
                 .expect("dispatch_diagctl: caller slot must exist");
@@ -3332,9 +3332,9 @@ fn dispatch_diagctl(
             // what the KernelInfo's reserved table says.
             let stack_va = diagbuf.as_mut_ptr() as u64;
 
-            let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+            let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
                 if endpt == caller_endpt {
-                    Some(caller_cr3)
+                    Some(caller_root)
                 } else {
                     pt.endpoint_to_nr(endpt)
                         .and_then(|nr| pt.get(nr))
@@ -3362,7 +3362,7 @@ fn dispatch_diagctl(
             let dst = AddressRef::Physical(minix_types::PhysBytes(diagbuf_pa));
 
             let copy_result =
-                data_copy_vmcheck(caller_nr, proc_table, src, dst, len, proc_cr3);
+                data_copy_vmcheck(caller_nr, proc_table, src, dst, len, proc_root);
             #[cfg(not(feature = "mock"))]
             match copy_result {
                 CrossSpaceResult::Completed(Ok(())) => {
@@ -3631,7 +3631,7 @@ fn dispatch_getmcontext(
         .get(caller_nr)
         .map(|p| p.p_endpoint)
         .expect("mcontext: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|p| p.p_seg.phys_root)
         .expect("mcontext: caller slot must exist");
@@ -3641,7 +3641,7 @@ fn dispatch_getmcontext(
     // mc is a kernel-stack local whose VA lies in the higher-half range
     // [KERN_VIRT_BASE, KERNEL_DM_BASE); `virt_to_phys` does the VM_DM
     // subtraction on that range and yields a wrong PA. Use
-    // AddressRef::Process instead: the caller's CR3 also maps the kernel
+    // AddressRef::Process instead: the caller's page-table root also maps the kernel
     // higher-half, so resolve_physical walks the real page table to the
     // correct PA (the same fix as copy_struct_from_user).
     // addr_of_mut! does not construct a shared reference (review point):
@@ -3651,11 +3651,11 @@ fn dispatch_getmcontext(
     // First copy: user → kernel.
     {
         // Value-capturing closure — both `src` and `dst` use caller_endpt,
-        // so the closure returns caller_cr3 directly without consulting
+        // so the closure returns caller_root directly without consulting
         // proc_table.
-        let proc_cr3 = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
+        let proc_root = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
             if ept == caller_endpt {
-                Some(caller_cr3)
+                Some(caller_root)
             } else {
                 pt.endpoint_to_nr(ept)
                     .and_then(|nr| pt.get(nr))
@@ -3670,7 +3670,7 @@ fn dispatch_getmcontext(
             endpoint: caller_endpt,
             offset: VirBytes(mc_vaddr),
         };
-        match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_cr3) {
+        match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_root) {
             CrossSpaceResult::Completed(Ok(())) => {}
             CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
             CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
@@ -3684,9 +3684,9 @@ fn dispatch_getmcontext(
     // C: do_mcontext.c:60-65 — data_copy mcontext from kernel → user.
     {
         // value-capturing closure (see the getmcontext note).
-        let proc_cr3 = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
+        let proc_root = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
             if ept == caller_endpt {
-                Some(caller_cr3)
+                Some(caller_root)
             } else {
                 pt.endpoint_to_nr(ept)
                     .and_then(|nr| pt.get(nr))
@@ -3701,7 +3701,7 @@ fn dispatch_getmcontext(
             endpoint: Endpoint(endpt),
             offset: VirBytes(ctx_ptr),
         };
-        match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_cr3) {
+        match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_root) {
             CrossSpaceResult::Completed(Ok(())) => {}
             CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
             CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
@@ -3752,7 +3752,7 @@ fn dispatch_setmcontext(
         .get(caller_nr)
         .map(|p| p.p_endpoint)
         .expect("mcontext: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|p| p.p_seg.phys_root)
         .expect("mcontext: caller slot must exist");
@@ -3762,7 +3762,7 @@ fn dispatch_setmcontext(
     // mc is a kernel-stack local whose VA lies in the higher-half range
     // [KERN_VIRT_BASE, KERNEL_DM_BASE); `virt_to_phys` does the VM_DM
     // subtraction on that range and yields a wrong PA. Use
-    // AddressRef::Process instead: the caller's CR3 also maps the kernel
+    // AddressRef::Process instead: the caller's page-table root also maps the kernel
     // higher-half, so resolve_physical walks the real page table to the
     // correct PA (the same fix as copy_struct_from_user).
     // addr_of_mut! does not construct a shared reference (review point):
@@ -3770,10 +3770,10 @@ fn dispatch_setmcontext(
     let mc_vaddr = core::ptr::addr_of_mut!(mc) as u64;
 
     // Value-capturing closure — both src and dst use caller_endpt, so the
-    // closure returns caller_cr3 directly without consulting proc_table.
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
+    // closure returns caller_root directly without consulting proc_table.
+    let proc_root = |pt: &crate::proc_table::ProcessTable, ept: Endpoint| {
         if ept == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(ept)
                 .and_then(|nr| pt.get(nr))
@@ -3788,7 +3788,7 @@ fn dispatch_setmcontext(
         endpoint: caller_endpt,
         offset: VirBytes(mc_vaddr),
     };
-    match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_cr3) {
+    match data_copy_vmcheck(caller_nr, &mut *proc_table, src, dst, mc_size, proc_root) {
         CrossSpaceResult::Completed(Ok(())) => {}
         CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
         CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,

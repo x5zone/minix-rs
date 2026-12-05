@@ -368,7 +368,7 @@ impl From<CpuIdentity> for CpuInfoEntry {
             },
             // The wire record carries the C x86 identity shape; ARM MIDR
             // fields (implementer/variant/arch/part/revision) and RISC-V
-            // CSR values have no counterpart in it, so non-x86 CPUs report
+            // Architecture-specific register values have no counterpart in it, so non-x86 CPUs report
             // CPU_VENDOR_UNKNOWN with zeroed fields. The typed per-arch
             // identity stays available kernel-side via `smp::cpu_identity`.
             CpuIdentity::Arm(_) | CpuIdentity::Riscv(_) => CpuInfoEntry {
@@ -491,7 +491,7 @@ pub(crate) const MINIX_CPUSTATES: usize = 5;
 /// kernel stack/data VAs live in the higher-half kernel window, outside
 /// both Direct Map windows, so DM `virt_to_phys` arithmetic does not apply
 /// to them); only the caller's user-space `val_ptr` destination goes
-/// through the cross-space PTE walk.
+/// through the cross-space page-table walk.
 ///
 /// Returns `OK` on success, `EFAULT` on address error, `VmSuspend` if the
 /// caller's destination page is not yet faulted in.
@@ -511,13 +511,13 @@ fn copy_struct_to_caller<T>(
         .get(caller_nr)
         .map(|p| p.p_endpoint)
         .expect("copy_struct_to_caller: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|p| p.p_seg.phys_root)
         .expect("copy_struct_to_caller: caller slot must exist");
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+    let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(endpt)
                 .and_then(|nr| pt.get(nr))
@@ -531,7 +531,7 @@ fn copy_struct_to_caller<T>(
         endpoint: caller_endpt,
         offset: VirBytes(val_ptr),
     };
-    match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_cr3) {
+    match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_root) {
         CrossSpaceResult::Completed(Ok(())) => KcallResult::Ok(OK),
         CrossSpaceResult::Completed(Err(_)) => KcallResult::Ok(EFAULT),
         CrossSpaceResult::Suspended(_) => KcallResult::VmSuspend,
@@ -809,13 +809,13 @@ fn getinfo_proc_tab(
         .get(caller_nr)
         .map(|c| c.p_endpoint)
         .expect("getinfo: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|c| c.p_seg.phys_root)
         .expect("getinfo: caller slot must exist");
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+    let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(endpt)
                 .and_then(|nr| pt.get(nr))
@@ -839,7 +839,7 @@ fn getinfo_proc_tab(
             endpoint: caller_endpt,
             offset: VirBytes(val_ptr + (i * elem_size) as u64),
         };
-        match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_cr3) {
+        match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_root) {
             CrossSpaceResult::Completed(Ok(())) => continue,
             CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
             CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
@@ -870,13 +870,13 @@ fn getinfo_priv_tab(
         .get(caller_nr)
         .map(|c| c.p_endpoint)
         .expect("getinfo: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|c| c.p_seg.phys_root)
         .expect("getinfo: caller slot must exist");
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+    let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(endpt)
                 .and_then(|nr| pt.get(nr))
@@ -898,7 +898,7 @@ fn getinfo_priv_tab(
             endpoint: caller_endpt,
             offset: VirBytes(val_ptr + (i * elem_size) as u64),
         };
-        match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_cr3) {
+        match write_to_process_vmcheck(caller_nr, proc_table, src, dst, proc_root) {
             CrossSpaceResult::Completed(Ok(())) => continue,
             CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
             CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
@@ -995,7 +995,7 @@ fn getinfo_regs(
     // data_copy_vmcheck. The process table is a kernel static array living in
     // the higher-half image segment — OUTSIDE both Direct Map windows — so
     // `virt_to_phys` on it yields a bogus physical. Route the copy through
-    // `AddressRef::Process` with the caller's CR3 (which maps the kernel
+    // `AddressRef::Process` with the caller's page-table root (which maps the kernel
     // higher-half too), so `resolve_physical` walks a real page table to the
     // correct PA.
     let (reg_kva, reg_size) = match proc_table.get(target_nr) {
@@ -1013,13 +1013,13 @@ fn getinfo_regs(
         .get(caller_nr)
         .map(|c| c.p_endpoint)
         .expect("getinfo: caller slot must exist");
-    let caller_cr3 = proc_table
+    let caller_root = proc_table
         .get(caller_nr)
         .map(|c| c.p_seg.phys_root)
         .expect("getinfo: caller slot must exist");
-    let proc_cr3 = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
+    let proc_root = |pt: &crate::proc_table::ProcessTable, endpt: Endpoint| {
         if endpt == caller_endpt {
-            Some(caller_cr3)
+            Some(caller_root)
         } else {
             pt.endpoint_to_nr(endpt)
                 .and_then(|nr| pt.get(nr))
@@ -1034,7 +1034,7 @@ fn getinfo_regs(
         endpoint: caller_endpt,
         offset: VirBytes(val_ptr),
     };
-    match data_copy_vmcheck(caller_nr, proc_table, src, dst, reg_size, proc_cr3) {
+    match data_copy_vmcheck(caller_nr, proc_table, src, dst, reg_size, proc_root) {
         CrossSpaceResult::Completed(Ok(())) => KcallResult::Ok(OK),
         CrossSpaceResult::Completed(Err(_)) => KcallResult::Ok(EFAULT),
         CrossSpaceResult::Suspended(_) => KcallResult::VmSuspend,
@@ -1543,7 +1543,7 @@ pub fn dispatch_trace(
 
     // Target's page-table root for cross-space copies (T_GETINS etc.).
     // PhysBytes is Copy, so this extracts the value without holding the borrow.
-    let target_cr3 = target.p_seg.phys_root;
+    let target_root = target.p_seg.phys_root;
 
     match req {
         // ── Implemented: pure flag/RTS operations ───────────────────
@@ -1597,7 +1597,7 @@ pub fn dispatch_trace(
         // C's COPYFROMPROC/COPYTOPROC macros call virtual_copy, which is a
         // byte-level copy (like memcpy) — NO alignment requirement. Rust
         // uses `data_copy_vmcheck` which performs the same byte-level copy
-        // via Direct Map + PTE walk, and additionally handles page faults
+        // via direct map + page-table walk, and additionally handles page faults
         // via VMSUSPEND (C's virtual_copy fails with EFAULT on unmapped
         // pages; data_copy_vmcheck asks VM to fault them in).
 
@@ -1608,7 +1608,7 @@ pub fn dispatch_trace(
             proc_table,
             msg,
             target_endpoint,
-            target_cr3,
+            target_root,
             tr_addr,
         ),
 
@@ -1619,7 +1619,7 @@ pub fn dispatch_trace(
             proc_table,
             msg,
             target_endpoint,
-            target_cr3,
+            target_root,
             tr_addr,
             tr_data,
         ),
@@ -1631,7 +1631,7 @@ pub fn dispatch_trace(
             proc_table,
             msg,
             target_endpoint,
-            target_cr3,
+            target_root,
             tr_addr,
         ),
 
@@ -1642,7 +1642,7 @@ pub fn dispatch_trace(
             proc_table,
             msg,
             target_endpoint,
-            target_cr3,
+            target_root,
             tr_addr,
             tr_data,
         ),
@@ -1664,7 +1664,7 @@ const TRACE_WORD_MASK: u64 = TRACE_WORD_SIZE - 1;
 /// T_GETINS / T_GETDATA — read one C `long` from the target's address space.
 ///
 /// C: do_trace.c — `COPYFROMPROC(tr_addr, &tr_data, sizeof(long))`.
-/// The read goes through `data_copy_vmcheck` (Direct Map + PTE walk); a page
+/// The read goes through `data_copy_vmcheck` (direct map + page-table walk); a page
 /// fault on an unmapped page suspends the caller for VM handling (C fails
 /// with EFAULT there — see the dispatcher's cross-space copy note).
 fn trace_copy_word_from_proc(
@@ -1672,13 +1672,13 @@ fn trace_copy_word_from_proc(
     proc_table: &mut crate::proc_table::ProcessTable,
     msg: &mut Message,
     target_endpoint: Endpoint,
-    target_cr3: PhysBytes,
+    target_root: PhysBytes,
     tr_addr: u64,
 ) -> KcallResult {
     let mut buf: u64 = 0;
-    let proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+    let proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
         if ep == target_endpoint {
-            Some(target_cr3)
+            Some(target_root)
         } else {
             None
         }
@@ -1689,7 +1689,7 @@ fn trace_copy_word_from_proc(
     };
     // `buf` is a kernel-stack local (in the image's high half), so
     // `virt_to_phys` yields a bogus physical address. Use AddressRef::Process
-    // instead (the target CR3 maps the kernel higher half).
+    // instead (the target page-table root maps the kernel higher half).
     let dst = AddressRef::Process {
         endpoint: target_endpoint,
         offset: VirBytes(&mut buf as *mut u64 as u64),
@@ -1700,7 +1700,7 @@ fn trace_copy_word_from_proc(
         src,
         dst,
         TRACE_WORD_SIZE as usize,
-        proc_cr3,
+        proc_root,
     ) {
         CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
         CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
@@ -1719,20 +1719,20 @@ fn trace_copy_word_to_proc(
     proc_table: &mut crate::proc_table::ProcessTable,
     msg: &mut Message,
     target_endpoint: Endpoint,
-    target_cr3: PhysBytes,
+    target_root: PhysBytes,
     tr_addr: u64,
     tr_data: i64,
 ) -> KcallResult {
     let buf: u64 = tr_data as u64;
-    let proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+    let proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
         if ep == target_endpoint {
-            Some(target_cr3)
+            Some(target_root)
         } else {
             None
         }
     };
     // `buf` is a kernel-stack local; use AddressRef::Process instead (the
-    // target CR3 maps the kernel higher half).
+    // target page-table root maps the kernel higher half).
     let src = AddressRef::Process {
         endpoint: target_endpoint,
         offset: VirBytes(&buf as *const u64 as u64),
@@ -1747,7 +1747,7 @@ fn trace_copy_word_to_proc(
         src,
         dst,
         TRACE_WORD_SIZE as usize,
-        proc_cr3,
+        proc_root,
     ) {
         CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
         CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
@@ -1766,13 +1766,13 @@ fn trace_copy_byte_from_proc(
     proc_table: &mut crate::proc_table::ProcessTable,
     msg: &mut Message,
     target_endpoint: Endpoint,
-    target_cr3: PhysBytes,
+    target_root: PhysBytes,
     tr_addr: u64,
 ) -> KcallResult {
     let mut buf: u8 = 0;
-    let proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+    let proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
         if ep == target_endpoint {
-            Some(target_cr3)
+            Some(target_root)
         } else {
             None
         }
@@ -1782,13 +1782,13 @@ fn trace_copy_byte_from_proc(
         offset: VirBytes(tr_addr),
     };
     // `buf` is a kernel-stack local; use AddressRef::Process instead (the
-    // target CR3 maps the kernel higher half). 64-bit kernel: `*mut u8` is
+    // target page-table root maps the kernel higher half). 64-bit kernel: `*mut u8` is
     // 64-bit, so `as u64` does not truncate.
     let dst = AddressRef::Process {
         endpoint: target_endpoint,
         offset: VirBytes(&mut buf as *mut u8 as u64),
     };
-    match data_copy_vmcheck(caller_nr, proc_table, src, dst, 1, proc_cr3) {
+    match data_copy_vmcheck(caller_nr, proc_table, src, dst, 1, proc_root) {
         CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
         CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
         CrossSpaceResult::Completed(Ok(())) => {
@@ -1806,20 +1806,20 @@ fn trace_copy_byte_to_proc(
     proc_table: &mut crate::proc_table::ProcessTable,
     msg: &mut Message,
     target_endpoint: Endpoint,
-    target_cr3: PhysBytes,
+    target_root: PhysBytes,
     tr_addr: u64,
     tr_data: i64,
 ) -> KcallResult {
     let buf: u8 = tr_data as u8;
-    let proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+    let proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
         if ep == target_endpoint {
-            Some(target_cr3)
+            Some(target_root)
         } else {
             None
         }
     };
     // `buf` is a kernel-stack local; use AddressRef::Process instead (the
-    // target CR3 maps the kernel higher half).
+    // target page-table root maps the kernel higher half).
     let src = AddressRef::Process {
         endpoint: target_endpoint,
         offset: VirBytes(&buf as *const u8 as u64),
@@ -1828,7 +1828,7 @@ fn trace_copy_byte_to_proc(
         endpoint: target_endpoint,
         offset: VirBytes(tr_addr),
     };
-    match data_copy_vmcheck(caller_nr, proc_table, src, dst, 1, proc_cr3) {
+    match data_copy_vmcheck(caller_nr, proc_table, src, dst, 1, proc_root) {
         CrossSpaceResult::Suspended(_) => return KcallResult::VmSuspend,
         CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
         CrossSpaceResult::Completed(Ok(())) => {
@@ -2575,7 +2575,7 @@ pub fn dispatch_profile(
                 }
                 ProfIntrType::Nmi => {
                     // NMI watchdog profiling is WONTFIX — requires a complete NMI
-                    // subsystem (NMI vector setup in IDT/VBAR/stvec, separate NMI
+                    // subsystem (per-arch NMI vector setup, separate NMI
                     // stack, NMI-enabled IPI mechanism). The current IRQ framework
                     // (`IrqManager`) handles only maskable interrupts; NMI requires
                     // arch-specific entry points that bypass the standard IRQ path.
@@ -2629,8 +2629,8 @@ pub fn dispatch_profile(
                 (*info).mem_used as usize
             };
 
-            // Capture caller's CR3 for the proc_cr3 closure.
-            let caller_cr3 = proc_table
+            // Capture caller's page-table root for the proc_root closure.
+            let caller_root = proc_table
                 .get(caller_nr)
                 .map(|c| c.p_seg.phys_root)
                 .expect("getinfo: caller slot must exist");
@@ -2642,12 +2642,12 @@ pub fn dispatch_profile(
             // (`profile_clock_hook`, via `profile_sample`).
             // SPROF_INFO is a kernel static (in the image's high half), so
             // `virt_to_phys` yields a bogus physical address. Use
-            // AddressRef::Process instead (sprof_ep's CR3, equal to caller_cr3,
+            // AddressRef::Process instead (sprof_ep's page-table root, equal to caller_root,
             // maps the kernel higher half).
             let info_src_kva = SPROF_INFO.get() as u64;
-            let info_proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+            let info_proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
                 if ep == sprof_ep {
-                    Some(caller_cr3)
+                    Some(caller_root)
                 } else {
                     None
                 }
@@ -2666,7 +2666,7 @@ pub fn dispatch_profile(
                 info_src,
                 info_dst,
                 core::mem::size_of::<SprofInfo>(),
-                info_proc_cr3,
+                info_proc_root,
             ) {
                 crate::vm::CrossSpaceResult::Completed(Ok(())) => {}
                 crate::vm::CrossSpaceResult::Completed(Err(_)) => return KcallResult::Ok(EFAULT),
@@ -2678,12 +2678,12 @@ pub fn dispatch_profile(
             // If no samples were collected (mem_used == 0), this is a no-op.
             if mem_used > 0 {
                 // SPROF_SAMPLE_BUFFER is a kernel static; use
-                // AddressRef::Process instead (sprof_ep's CR3 maps the kernel
+                // AddressRef::Process instead (sprof_ep's page-table root maps the kernel
                 // higher half).
                 let buf_src_kva = SPROF_SAMPLE_BUFFER.get() as u64;
-                let buf_proc_cr3 = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
+                let buf_proc_root = |_pt: &crate::proc_table::ProcessTable, ep: Endpoint| {
                     if ep == sprof_ep {
-                        Some(caller_cr3)
+                        Some(caller_root)
                     } else {
                         None
                     }
@@ -2702,7 +2702,7 @@ pub fn dispatch_profile(
                     buf_src,
                     buf_dst,
                     mem_used,
-                    buf_proc_cr3,
+                    buf_proc_root,
                 ) {
                     crate::vm::CrossSpaceResult::Completed(Ok(())) => {}
                     crate::vm::CrossSpaceResult::Completed(Err(_)) => {
@@ -3314,7 +3314,7 @@ mod tests {
         // sizeof(kinfo.param_buf) = 1024 regardless of the string length;
         // the common tail (do_getinfo.c) E2BIGs when val_len is
         // shorter. A full-size buffer passes the E2BIG gate and reaches the
-        // cross-space copy, which in mock mode misses the PTE walk →
+        // cross-space copy, which in mock mode misses the page-table walk →
         // VmSuspend. (Earlier revisions returned EINVAL unconditionally.)
         use crate::proc::RtsFlagsBits;
         let mut proc_table = crate::test_helpers::test_proc_table();
@@ -3509,7 +3509,7 @@ mod tests {
     fn test_dispatch_trace_getins_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_GETINS: COPYFROMPROC(tr_addr, &tr_data, sizeof(long)).
         // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). In mock mode
-        // the PTE walk always misses (MockPteWalk::walk returns None), so the
+        // the page-table walk always misses (MockPteWalk::walk returns None), so the
         // copy suspends with a Src page fault → KcallResult::VmSuspend, and
         // RTS_VMREQUEST is set on the caller (mirrors C's vm_suspend() path).
         let mut proc_table = make_proc_table_with_user(0, 100);
@@ -3537,7 +3537,7 @@ mod tests {
     //
     // C's COPYFROMPROC/COPYTOPROC use virtual_copy (byte-level copy, no
     // alignment requirement). Rust delegates to `data_copy_vmcheck`, which
-    // performs the same byte-level copy via Direct Map + PTE walk. In mock
+    // performs the same byte-level copy via direct map + page-table walk. In mock
     // mode the walk always misses, so every copy suspends (VmSuspend) —
     // verifying the copy path is actually invoked rather than short-circuited
     // by an alignment check. Only T_GETUSER/T_SETUSER have C-mandated
@@ -3574,7 +3574,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_getdata_aligned_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_GETDATA: COPYFROMPROC with aligned addr.
-        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock PTE walk
+        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock page-table walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
@@ -3628,7 +3628,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_setdata_aligned_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_SETDATA: COPYTOPROC with aligned addr.
-        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock PTE walk
+        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock page-table walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
@@ -4177,7 +4177,7 @@ mod tests {
             &crate::clock::ClockState::new(),
         );
         // Endpoint is valid (SELF replaced with caller's). data_copy_vmcheck
-        // is now wired (was DEFERRED → ENOSYS). In mock mode the PTE walk
+        // is now wired (was DEFERRED → ENOSYS). In mock mode the page-table walk
         // always misses, so the copy suspends → VmSuspend + RTS_VMREQUEST.
         assert_eq!(result, KcallResult::VmSuspend);
         assert!(
@@ -4192,7 +4192,7 @@ mod tests {
     #[test]
     fn test_dispatch_getinfo_proc_returns_proc_info() {
         // GET_PROC with a valid endpoint: data_copy_vmcheck is wired, so the
-        // result is VmSuspend (mock PTE walk misses) rather than ENOSYS.
+        // result is VmSuspend (mock page-table walk misses) rather than ENOSYS.
         use crate::proc::RtsFlagsBits;
 
         let mut proc_table = crate::test_helpers::test_proc_table();
@@ -4247,7 +4247,7 @@ mod tests {
 
     #[test]
     fn test_dispatch_getinfo_proctab_wired_to_data_copy_vmcheck() {
-        // GET_PROCTAB: chunked copy is wired. Mock PTE walk misses on the
+        // GET_PROCTAB: chunked copy is wired. Mock page-table walk misses on the
         // very first element → VmSuspend + RTS_VMREQUEST.
         use crate::proc::RtsFlagsBits;
         let mut proc_table = crate::test_helpers::test_proc_table();

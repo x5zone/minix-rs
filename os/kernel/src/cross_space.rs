@@ -77,7 +77,7 @@ use minix_arch::CurrentDirectMap;
 /// - `src` / `dst`: `AddressRef::Process` for virtual addresses (resolved
 ///   via PTE walk), `AddressRef::Physical` for physical addresses (used
 ///   directly, no walk needed — corresponds to C's `proc_nr_e == NONE`).
-/// - `proc_cr3`: closure resolving `Endpoint → Option<PhysBytes>` (page-table
+/// - `proc_root`: closure resolving `Endpoint → Option<PhysBytes>` (page-table
 ///   root). The dispatcher reads `caller.p_seg.phys_root` and
 ///   `proc_table.get(nr).p_seg.phys_root` before calling this function,
 ///   avoiding the borrow conflict between `&mut caller` and `&proc_table`.
@@ -111,7 +111,7 @@ use minix_arch::CurrentDirectMap;
 /// C takes `struct proc * caller` (raw pointer) and resolves `from_proc` /
 /// `to_proc` to `struct proc *` internally via `isokendpt()` + `proc_addr()`.
 /// Rust takes `AddressRef` values (endpoint + offset, or physical address)
-/// plus a `proc_cr3` closure. Since the caller is identified by number, it
+/// plus a `proc_root` closure. Since the caller is identified by number, it
 /// as `caller_nr: ProcNr` (with `proc_table` in the uniform second slot)
 /// and the suspend side effect re-borrows its slot at the point of use —
 /// the closure captures only copied field values, never a table borrow.
@@ -128,9 +128,9 @@ pub fn data_copy_vmcheck(
     src: AddressRef,
     dst: AddressRef,
     bytes: usize,
-    proc_cr3: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
+    proc_root: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
 ) -> CrossSpaceResult {
-    let result = cross_space_copy::<CurrentDirectMap>(&src, &dst, bytes, proc_table, &proc_cr3);
+    let result = cross_space_copy::<CurrentDirectMap>(&src, &dst, bytes, proc_table, &proc_root);
 
     // On suspend, set RTS_VMREQUEST on the caller and store the copy
     // context so kernel_call_resume() can retry. This inlines C's
@@ -205,9 +205,9 @@ pub fn write_to_process_vmcheck(
     proc_table: &mut ProcessTable,
     src: &[u8],
     dst: AddressRef,
-    proc_cr3: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
+    proc_root: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
 ) -> CrossSpaceResult {
-    let result = cross_space_write::<CurrentDirectMap>(src, &dst, proc_table, &proc_cr3);
+    let result = cross_space_write::<CurrentDirectMap>(src, &dst, proc_table, &proc_root);
 
     if let CrossSpaceResult::Suspended(fault_type) = result {
         // Kernel-local sources cannot fault — only the destination can.
@@ -259,9 +259,9 @@ pub fn read_from_process_vmcheck(
     proc_table: &mut ProcessTable,
     dst: &mut [u8],
     src: AddressRef,
-    proc_cr3: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
+    proc_root: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
 ) -> CrossSpaceResult {
-    let result = cross_space_read::<CurrentDirectMap>(dst, &src, proc_table, &proc_cr3);
+    let result = cross_space_read::<CurrentDirectMap>(dst, &src, proc_table, &proc_root);
 
     if let CrossSpaceResult::Suspended(fault_type) = result {
         // Kernel-local destination cannot fault — only the source can.
@@ -315,9 +315,9 @@ pub fn memset_vmcheck(
     dst: AddressRef,
     value: u8,
     count: usize,
-    proc_cr3: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
+    proc_root: impl Fn(&ProcessTable, Endpoint) -> Option<PhysBytes>,
 ) -> CrossSpaceResult {
-    let result = cross_space_memset::<CurrentDirectMap>(&dst, value, count, proc_table, &proc_cr3);
+    let result = cross_space_memset::<CurrentDirectMap>(&dst, value, count, proc_table, &proc_root);
 
     if let CrossSpaceResult::Suspended(VmFaultType::Dst) = result {
         // Physical addresses cannot fault — only Process addresses can.
@@ -465,7 +465,7 @@ mod tests {
             CrossSpaceResult::Completed(Err(crate::vm::VmCopyError::Domain))
         );
 
-        // EFAULT state: endpoint without a cr3 → Completed(Err(UnknownEndpoint)).
+        // EFAULT state: endpoint without a page-table root → Completed(Err(UnknownEndpoint)).
         let fault = data_copy_vmcheck(
             ProcNr(0),
             &mut table,

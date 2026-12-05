@@ -20,6 +20,12 @@ use crate::platform::PlatformDescSource;
 // from the other's memory. Deliberately no `#[repr(C)]`: field order is not a
 // contract, and the `&'static [T]` fields' internal (ptr, len) order is
 // toolchain-defined anyway.
+///
+/// @semantic Receiver-side in-process boot snapshot (memmap/reserved/modules/params + kernel location).
+/// @c-anchor `minix3/minix/include/minix/param.h:kinfo_t` (layout/field semantics; Rust is not ABI-identical)
+/// @owner Kernel image `.bss` owns reconstructed slices after decode; producers emit `BootReport`/wire.
+/// @failure Invalid/incoherent handoff is rejected by validators before consumption; empty slices mean no entries.
+/// @test `os/libs/minix-boot/src/kernel_info.rs` and handoff decode/store tests under `os/libs/minix-boot/src/`
 #[derive(Clone, Copy)]
 pub struct KernelInfo {
     /// Free physical memory regions — **not** pre-filtered.

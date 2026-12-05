@@ -348,6 +348,12 @@ pub(crate) struct SelfBootParams {
 /// discipline differ) and then call this with their constants. Everything
 /// below is architecture-neutral; the bump allocator and console arrive as
 /// callbacks so no per-arch value is duplicated here.
+///
+/// @semantic Shared direct-boot producer flow that builds a validated `BootReport` and hands it to arch boot.
+/// @c-anchor [ARCH: FW_PAYLOAD direct-boot shape; Minix3 C has no equivalent self-boot path]
+/// @owner `kernel-image` bootface owns the flow; arch-specific face supplies bump/console callbacks.
+/// @failure Panics/halt on invalid DTB/table/layout/module/param state (fail-closed before handoff).
+/// @test `os/kernel-image` bootface/check-layout paths and QEMU boot smoke (`os/qemu-tests/`)
 pub(crate) fn run_self_boot<B, S, H>(
     params: SelfBootParams,
     mut bump_alloc_pages: B,

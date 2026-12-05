@@ -143,6 +143,12 @@ impl<'a> FileBytes<'a> {
 /// `read` returns `None` when the file is absent (non-fatal for optional
 /// modules) or unreadable. Callers use `read_required` to make absence
 /// fatal (e.g. for the kernel itself).
+///
+/// @semantic Abstract source of boot file bytes so one loader serves UEFI and U-Boot paths.
+/// @c-anchor [ARCH: no C equivalent; Minix3 C boot path does not use this loader abstraction]
+/// @owner Implemented by firmware-specific loader; borrowed by shared boot-shim loading routine.
+/// @failure `read` returns `None` on missing/unreadable file; `read_required` panics.
+/// @test `os/boot-shim` loader tests (module/file-loader paths) and boot-shim integration use
 pub trait FileLoader {
     /// Read a file by path. Returns `None` if the file does not exist or
     /// cannot be read.
