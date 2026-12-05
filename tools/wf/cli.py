@@ -153,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  [需修正] {u}")
             for x in res.get("invalid_lines", []):
                 print(f"  [行级无效·不计覆盖] {x}")
+            for fid in res.get("skipped") or []:
+                print(f"  [漏判·这条仍未决] {fid}：评审者没有给出它的有效处置行（没写，或写了被判无效）；"
+                      "next 会点名补判（连续两轮就刹停）")
             if not res["void"] and res.get("invalid_lines"):
                 print(f"  （{len(res['invalid_lines'])} 行无效：这些位置保持未覆盖，"
                       "下一轮只需重判它们；其余行已登记）")

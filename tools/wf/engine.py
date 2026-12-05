@@ -617,21 +617,32 @@ class Engine:
                 errs.append("作者指令需要上一轮之后的作者事件"
                             "（author read/defer/resolve/reclassify）作为依据")
         else:
-            # 空转闸：上一轮之后什么都没发生。但两种情况不算空转——
+            # 空转闸：上一轮之后什么都没发生。但三种情况不算空转——
             # ① 上一轮没把活干完：还有位置没有有效 verdict（评审者写错了一行、漏判了一个位置），
-            #    那些位置本身就是活；旧实现在这里拒绝开轮，而 next 又只给「重判」，单元从此
-            #    卡死（2026-12-04 模拟器 S3/S4 实测）。重复无效由 next 的 _uncovered_stuck 兜底。
+            #    或漏了未决阻断 finding 的处置行，那些本身就是活；旧实现在这里拒绝开轮，而 next
+            #    又只给「重判」，单元从此卡死（2026-12-04 模拟器 S3/S4 实测；漏判处置行见
+            #    `_skipped_blocking`）。重复由 next 的 _uncovered_stuck / 漏判刹车兜底。
             # ② 洁净轮还没凑够：收敛要求连续两轮没有 P0–P2，这一轮就是计数器要的那一轮。
+            skipped = self._skipped_blocking(doc, key, state)
             idle = (last_round is not None
                     and self._idle_since_last_round(doc, key, last_round)
                     and not any(state["uncovered"].values())
-                    and not counter_pending)
+                    and not counter_pending
+                    and not skipped)
             if last_round is None:
                 errs.append("本单元还没有开过轮；第一次请用 首次")
             elif idle:
                 errs.append(f"上一轮（{last_round['round_id']}）零新增，且此后没有任何变化"
                             "（无新 finding、无触及本单元或上游的提交、无 decide/作者事件、"
                             "规则未变、无缺派发）：不要为空转开轮")
+            # 漏判刹车（与 next 同一判据）：同一条未决阻断 finding 连续 SKIPPED_STUCK 轮被安排给
+            # 提出者却没有有效处置行，再开一轮只会重复漏判。挡住「不看 next、直接 plan」的绕行。
+            # 只在位置已覆盖时生效：位置未覆盖时 next 走的是「未覆盖 → 重判」，由位置的漏判刹车负责。
+            # 解除只有两条路（`_skipped_lifted`）：上一轮之后的作者事件、开轮后规则变了。
+            stuck = {fid: n for fid, n in skipped.items() if n >= self.SKIPPED_STUCK}
+            if (stuck and not any(state["uncovered"].values())
+                    and not self._skipped_lifted(doc, last_round)):
+                errs.append("不要为重复漏判开轮：" + self._skipped_stuck_why(doc, stuck))
             # 死锁闸（2026-12-04）：有未决阻断 finding、它指向的位置自最后一次 OPEN 后
             # 没变过、且这条 OPEN 之后还没给过决定 —— 再判一次只会原样再报同一个问题。
             # 这条同时挡住「主对话不看 next、直接 plan」的绕过路径。
@@ -1181,7 +1192,7 @@ class Engine:
             for ve in prepared["verdict_events"]:
                 ledger.append(self.ledger_dir, "verdict", dispatch=d["seq"], void=void, **ve)
         return {"void": void, "reasons": r["reasons"], "unparsed": r["unparsed"],
-                "invalid_lines": r["invalid_lines"],
+                "invalid_lines": r["invalid_lines"], "skipped": prepared["skipped"],
                 "findings": prepared["findings"], "verdicts": prepared["verdicts"],
                 "reads": r["reads"], "seq": d["seq"]}
 
@@ -1488,9 +1499,21 @@ class Engine:
         # 提出者对这种位置写 OK 不作数：要么 RESOLVED / RETRACTED（带证据），要么继续 OPEN。
         mine_key = "author" if role == "author" else role
         open_blocking_here: dict[tuple[str, str], list[str]] = {}
-        for f in self.verify(ev["doc"], unit_key)["open_blocking"]:
+        owed = self.verify(ev["doc"], unit_key)["open_blocking"]
+        for f in owed:
             for who in {f["by"], "author"} if f["by"] == "author" else {f["by"]}:
                 open_blocking_here.setdefault((who, f["location"]), []).append(f["id"])
+        # 漏写的处置行（2026-12-05）：本轮安排给这个角色、它自己还没结掉的阻断级 finding（作者退回的
+        # 由本单元每个角色重判），报告里连一行都没写。位置级的核对看不出来——同一位置另一条 finding
+        # 的 RESOLVED 就让位置「有有效 verdict 行」。只提示、不作废：写出来的行是真工作（P11），
+        # 漏掉的那条由 next 点名补判（`_skipped_blocking`）。写错、被判行级无效的行不在此列，另行提示；
+        # 不带 finding id 的 OPEN 行（`- 位置 OPEN — 依据: …`）算写了那个位置上每一条的处置。
+        planned_here = set(((plan.get("prompts") or {}).get(role) or {}).get("positions") or ())
+        unit_role_names = {r.name for r in unit_obj.roles}
+        owed_here = [f for f in owed
+                     if f["location"] in planned_here
+                     and (f["by"] == role or (f["by"] == "author" and role in unit_role_names))]
+        open_locs: set[str] = set()
 
         def known_cites(cites: list[str]) -> set[str] | None:
             return resolve_cites(cites, entries, unit_key, pos_blobs)
@@ -1633,6 +1656,8 @@ class Engine:
 
         for v in rep.verdicts:
             v.location = locate(v.location) or v.location
+            if v.verdict == "OPEN" and not v.finding_id:
+                open_locs.add(v.location)
             cites_n = [c for c in v.cites]
             if v.verdict == "OK" and not cites_n and has_inputs:
                 line_invalid.append(f"{v.location} 的 OK 没有写它对照了哪些上游条目")
@@ -1745,8 +1770,11 @@ class Engine:
                                        finding_id=v.finding_id, deps=deps,
                                        round_id=ev["round_id"], quote=v.quote[:400],
                                        cites=v.cites))
+        mentioned = {v.finding_id for v in rep.verdicts if v.finding_id}
+        skipped = [f["id"] for f in owed_here
+                   if f["id"] not in mentioned and f["location"] not in open_locs]
         return {"findings": findings, "verdicts": verdicts, "invalid": invalid,
-                "line_invalid": line_invalid,
+                "line_invalid": line_invalid, "skipped": skipped,
                 "finding_events": finding_events, "verdict_events": verdict_events}
 
     def _design_code_changed(self, unit_obj, last_open: dict) -> bool:
@@ -2154,6 +2182,37 @@ class Engine:
                                "(b) 换评审模型；或 (c) 作者下一条消息后用 "
                                "`python3 -m tools.wf author --act read --mid <作者消息 id> --doc <doc> "
                                "--result not-read` 登记一次作者事件，再 `plan --cause 作者指令` 开一轮"}
+
+            def _skipped_next() -> dict | None:
+                # 漏判的处置行（`_skipped_blocking`）：没到阈值就点名补判，连续 SKIPPED_STUCK 轮就刹；
+                # 没有漏判返回 None。第一次漏判不刹——那一轮还有别的有效结论，不是「零新增」；
+                # 补判的一轮仍没有它的处置行，对它就是零新增（作者规则：任一轮零新增有效结论即停并报告）。
+                # 还有位置没覆盖时都不归它管（到没到阈值都一样）：内容变了必须重审，那一轮本来
+                # 就有活要干，next 走得到「未覆盖 → 重判」；漏判的计数不会因此清零。
+                sk = self._skipped_blocking(doc, key, state)
+                if not sk:
+                    return None
+                if any(state["uncovered"].values()):
+                    return None
+                last_rid = last["round_id"]
+                stuck = {fid: n for fid, n in sk.items() if n >= self.SKIPPED_STUCK}
+                if stuck:
+                    lift = self._skipped_lifted(doc, last)
+                    if not lift:
+                        return {"doc": doc, "unit": key, "action": "stalled",
+                                "skipped_stuck": stuck, "round": last_rid,
+                                "open": [f["id"] for f in state["open_blocking"]],
+                                "why": self._skipped_stuck_why(doc, stuck)}
+                    return {"doc": doc, "unit": key, "action": "plan", "cause": lift,
+                            "round": last_rid, "skipped_stuck": stuck, "skipped": list(stuck),
+                            "why": "漏判刹车已解除（上一轮之后有作者事件，或开轮后规则变了）："
+                                   f"再判一轮，评审者要对 {', '.join(stuck)} 写处置行"}
+                return {"doc": doc, "unit": key, "action": "plan", "cause": "重判",
+                        "round": last_rid, "skipped": list(sk),
+                        "why": f"上一轮（{last_rid}）评审者没有给未决阻断 finding {', '.join(sk)} "
+                               "有效处置行（没写，或写了被判无效；位置本身已有有效 verdict，"
+                               "位置级核对看不出来）：再判一轮补上"}
+
             # 位置没有有效 verdict 时先开重判轮：此时 finding 的 OPEN 往往只是「verdict 随
             # 内容变化过期」，decide 无从下手（FIX 需要提交，而刚改的就是内容）。
             #
@@ -2226,9 +2285,10 @@ class Engine:
                     all_decided = all(self._effective_decision(doc, key, f["id"])
                                       for f in state["open_blocking"])
                     if all_decided:
-                        return {"doc": doc, "unit": key, "action": "plan",
-                                "cause": "重判",
-                                "why": "阻断 finding 已有决策且可重判：对位置再判一轮"}
+                        return _skipped_next() or {
+                            "doc": doc, "unit": key, "action": "plan",
+                            "cause": "重判",
+                            "why": "阻断 finding 已有决策且可重判：对位置再判一轮"}
             # 未清 P3 先修。排在「未覆盖 → 重判」之前：P3 的位置可能因为上游变化而 verdict 过期，
             # 那时若先去重判，同一个 P3 只会被原样再报一遍（每轮都有新 finding 事件，空转闸
             # 也拦不住），fix 永远轮不到（2026-12-04 模拟器 S13 实测：5 轮重判、0 次 fix）。
@@ -2293,9 +2353,10 @@ class Engine:
                             "round": last["round_id"],
                             "open": undecided,
                             "why": "有未决阻断 finding，需要修复决策"}
-                return {"doc": doc, "unit": key, "action": "plan",
-                        "cause": "重判",
-                        "why": "阻断 finding 已有决策且位置已变/可重判：对位置再判一轮"}
+                return _skipped_next() or {
+                    "doc": doc, "unit": key, "action": "plan",
+                    "cause": "重判",
+                    "why": "阻断 finding 已有决策且位置已变/可重判：对位置再判一轮"}
             if state["gates_missing"]:
                 stuck = self._gate_stuck(doc, key, state["gates_missing"])
                 if stuck:
@@ -2318,6 +2379,10 @@ class Engine:
     UNCOVERED_STUCK = 3
     FIX_STUCK = 2
     FINDING_CHURN_ROUNDS = 4
+    # 未决阻断 finding 连续几轮「被安排给提出者却没有处置行」才刹。第一次漏判不刹：那一轮还有别的
+    # 有效结论；补判的一轮仍没有它，对它就是零新增——作者规则「任一轮零新增有效结论即停并报告」。
+    # 要改成第一次漏判就停（或与位置的漏判刹车同为 3 轮），只动这个数。
+    SKIPPED_STUCK = 2
 
     def _finding_churn(self, doc: str, key: str) -> dict | None:
         """最近连续 ≥FINDING_CHURN_ROUNDS 个「重判」轮，每轮都报出全新的 finding（id 首次出现）
@@ -2479,6 +2544,99 @@ class Engine:
                     out[f"{w[0]}:{w[1]}"] = n
                     break
         return out
+
+    def _skipped_blocking(self, doc: str, key: str, state: dict) -> dict[str, int]:
+        """漏判的未决阻断 finding：{finding id: 最近连续几轮被安排给提出者却没有有效处置行}。
+
+        「漏判」= 那一轮安排了提出者判这个位置，它的报告里却没有这条 finding 的处置行
+        RESOLVED / OPEN / RETRACTED（漏写，或写了被判行级无效）。位置的覆盖看不出这种漏判：
+        同一位置另一条 finding 的 RESOLVED 就让位置有了有效 verdict。于是 next 给「已有决策，
+        可重判」，plan 的零新增闸只看位置、报「上一轮零新增」拒绝开轮——两边永久打架
+        （2026-12-05 收尾压测 300 回合的 42 个 ENGINE_ERROR 全是它；D01 outline-ch12 §2.1 的
+        三条同源 finding 就是这种形状）。漏掉的处置行本身是活：plan 不为它判空转，next 点名补判。
+
+        只数这条 finding 最近一次被报出 / 作者改级 / 作者 defer **之后**的轮（那之前它还不是
+        现在的阻断项，或已 defer）；报出它的那一轮自带 OPEN 行，算答复。不带 finding id 的
+        OPEN 行（`- 位置 OPEN — 依据: …`）算对那个位置上提出者每条 finding 的答复。作废报告里
+        写对的处置行也算答复——这里数的是「评审者理没理这条 finding」，报告作废另有刹车。
+        没派发的轮跳过；plan.json 读不到的轮不知道安排了什么，不数——上一轮就读不到时
+        plan 本来就不判空转，两边仍一致。
+
+        只在位置已覆盖时才有意义（`next_action` 的 `_skipped_next`）：位置未覆盖时走得到
+        「未覆盖 → 重判」，由位置的漏判刹车（`_uncovered_stuck`）负责。
+        """
+        evs = self.events()
+        rounds = [e for e in evs if e["kind"] == "round" and e.get("doc") == doc
+                  and e.get("unit") == key]
+        if not rounds or not state["open_blocking"]:
+            return {}
+        skel = {e["seq"] for e in evs if e["kind"] == "dispatch" and is_skeleton_dispatch(e)}
+        want = {f["id"] for f in state["open_blocking"]}
+        seqs = [r.get("seq", 0) for r in rounds]
+        born: dict[str, int] = {}          # finding → 它最近一次报出 / 改级 / defer 之前已开的轮数
+        answered: dict[tuple[str, str], set[str]] = {}     # (轮, finding) → 写了处置行的角色
+        open_locs: set[tuple[str, str, str]] = set()       # (轮, 角色, 位置)：不带 finding id 的 OPEN
+        for e in evs:
+            fid = e.get("finding_id")
+            if e["kind"] == "verdict":
+                if fid:
+                    answered.setdefault((e.get("round_id"), fid), set()).add(e.get("role"))
+                elif e.get("verdict") == "OPEN":
+                    open_locs.add((e.get("round_id"), e.get("role"), e.get("location")))
+                continue
+            if fid not in want or e.get("doc") != doc:
+                continue
+            if e["kind"] == "finding" and e.get("dispatch") not in skel:
+                born[fid] = sum(1 for s in seqs if s < e.get("seq", 0))
+            elif e["kind"] in ("reclassify", "author-defer"):
+                born[fid] = max(born.get(fid, 0), sum(1 for s in seqs if s < e.get("seq", 0)))
+        dispatched = {e.get("round_id") for e in evs if e["kind"] == "dispatch"}
+        unit_roles = {r.name for r in self.unit_for(doc, key).roles}
+        out: dict[str, int] = {}
+        for f in state["open_blocking"]:
+            who = unit_roles if f["by"] == "author" else {f["by"]}
+            n = 0
+            for i in range(len(rounds) - 1, born.get(f["id"], 0) - 1, -1):
+                r = rounds[i]
+                rid = r["round_id"]
+                if rid not in dispatched:
+                    continue                  # 没派发的轮：跳过
+                if ((answered.get((rid, f["id"]), set()) & who)
+                        or any((rid, w, f["location"]) in open_locs for w in who)):
+                    break                     # 那一轮提出者写了它的处置行
+                planned = self._round_planned(r)
+                if planned is None:
+                    break                     # 不知道那一轮安排了什么：不数
+                if not any((w, f["location"]) in planned for w in who):
+                    break                     # 那一轮没安排：不算它漏判
+                n += 1
+            if n:
+                out[f["id"]] = n
+        return out
+
+    def _skipped_lifted(self, doc: str, last: dict) -> str:
+        """漏判刹车解除的条件：'' = 没解除；'作者指令' = 上一轮之后有作者事件；
+        '重判' = 开轮之后规则变了（工具批次：提示模板、模型要求都可能因此不同）。
+
+        主对话重新登记 decide、或提交一次改动，都不解除：否则「登记 → 开轮 → 又漏判」
+        可以由主对话自己无限重复（与争议状态「再登记一次也不放行」同向）。
+        """
+        if self._author_events_since(doc, last):
+            return "作者指令"
+        if not self._planned_under_current_rules(last):
+            return "重判"
+        return ""
+
+    def _skipped_stuck_why(self, doc: str, stuck: dict[str, int]) -> str:
+        """漏判刹车的说明：next 的 stalled 与 plan 的拒绝是同一句话（plan 拒绝就按它的话处理）。"""
+        detail = "、".join(f"{fid}（连续 {n} 轮）" for fid, n in stuck.items())
+        return (f"未决阻断 finding {detail} 被安排给提出者，它却没有给出有效处置行"
+                "（RESOLVED / OPEN / RETRACTED：没写，或写了被判无效）：再开一轮只会重复漏判。"
+                "查上一份报告（preflight / result 会点名漏写的 finding），换模型或修提示。"
+                "出口只有两条：作者 `author --act resolve / defer` 给去向；或作者下一条消息后"
+                f"登记一次作者事件（`python3 -m tools.wf author --act read --mid <作者消息 id> "
+                f"--doc {doc} --result not-read`），next 会给 `plan 作者指令`"
+                "（工具批次之后规则指纹变了，同样解除）")
 
     def _round_stale(self, plan: dict) -> str:
         """这一轮的 plan 相对现在是否已经过期；没过期返回空串。"""
@@ -2666,6 +2824,12 @@ class Engine:
         missing = [x for x in plan["prompts"][role]["positions"] if x not in judged]
         if missing:
             out["problems"].append("这些必判位置还没有有效的 verdict 行：" + "、".join(missing))
+        if ev_res["_prepared"]["skipped"]:
+            # 位置级的核对看不出来：同位置另一条 finding 的 RESOLVED 已让位置「有有效 verdict 行」
+            out["problems"].append(
+                "你对这些未决阻断 finding 没有写任何一行（每条都要写：修好了 RESOLVED、仍成立 OPEN；"
+                "同一位置有多条时逐条写）："
+                + "、".join(ev_res["_prepared"]["skipped"]))
         out["ok"] = not out["problems"]
         return out
 

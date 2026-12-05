@@ -4739,6 +4739,437 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             c.ok("12.62(h) 回归块不应抛异常", False, repr(exc)[:300])
 
+        # ---- 12.63 漏判处置行（2026-12-05，收尾定向压测 tail_fuzz #9）----
+        # 300 回合里 42 个 ENGINE_ERROR 全是这一形态：同一位置两条阻断 finding，主对话都登记 FIX 并
+        # 提交；重判轮里评审者只给一条写了 RESOLVED。位置被这条 RESOLVED 覆盖、另一条仍未决——
+        # next 给「已有决策，可重判」，plan 的空转闸只看位置有没有有效 verdict，报「上一轮零新增」
+        # 拒绝开轮，两边永久打架（D01 outline-ch12 §2.1 的三条同源 finding 就是这种形状）。
+        # 漏掉的处置行本身是活（最小闭环里的「原角色复审」）：plan 不该判空转，next 点名补判；
+        # 连续两轮都漏，对这条 finding 就是「零新增有效结论」——停下报告（作者规则）。preflight
+        # 在评审者结束前就指出漏了哪一条。
+        def _skipped_setup(en, h, rt, tag, fb_line=None):
+            """r1：排除范围上两条 P2 → decide FIX → 提交修复 → r2 只给第一条写 RESOLVED。
+            fb_line：第二条的处置行（可用 {fb} / {fa} 占位），默认不写。"""
+            P = P_EXCL
+            rr1 = en.plan(DOC, "scope", "首次")
+            pos = [x["id"] for x in rr1["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr1["round_id"], "r1",
+                          _report_text(rr1["event"]["nonce"],
+                                       [f"- {p} OK — scope#ML-1" for p in pos if p != P]
+                                       + [f"- {P} OPEN — 依据: scope#ML-1"],
+                                       [f"- [P2] {P} — 边界 A 没说清 — 补一句 — 依据: scope#ML-1",
+                                        f"- [P2] {P} — 边界 B 没说清 — 补一句 — 依据: scope#ML-1"]),
+                          f"{tag}-1")
+            fa, fb = [f["id"] for f in en.result(rr1["round_id"], "r1", out, f"{tag}-1")["findings"]]
+            nx = en.next_action(DOC)
+            assert nx["action"] == "decide", nx
+            en.decide(nx["round"], [{"finding_id": f["id"], "disposition": "FIX", "detail": "改"}
+                                    for f in en.verify(DOC, "scope")["open_blocking"]])
+            _fix56(rt, "fix both findings")
+            rr2 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            pos2 = [x["id"] for x in rr2["plan"]["positions"] if x["has_content"]]
+            vs = ([f'- {P} RESOLVED — {fa} — "D 归 `03-kmain-cstart` 篇。" — 依据: scope#ML-1']
+                  + ([fb_line.format(fb=fb, fa=fa)] if fb_line else [])
+                  + [f"- {p} OK — scope#ML-1" for p in pos2 if p != P])
+            out2 = _script(h, rt, en, rr2["round_id"], "r1", _report_text(rr2["event"]["nonce"], vs, []),
+                           f"{tag}-2")
+            return P, fa, fb, rr2, out2
+
+        try:
+            # (a) 复刻压测形态：只给第一条写了 RESOLVED。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263a")
+            pf = en.preflight(rr2["round_id"], "r1")
+            c.ok("12.63a preflight 在结束前指出漏写的处置行（位置级的核对看不出来：位置已有 RESOLVED 行）",
+                 not pf["ok"] and any(fb in x and "没有写任何一行" in x for x in pf["problems"])
+                 and not any("还没有有效的 verdict 行" in x for x in pf["problems"]),
+                 str(pf["problems"]))
+            res2 = en.result(rr2["round_id"], "r1", out2, "s1263a-2")
+            c.ok("12.63a result 照常登记（写出来的 RESOLVED 是真工作），并报出漏写的 finding",
+                 not res2["void"] and res2.get("skipped") == [fb],
+                 f"void={res2['void']} skipped={res2.get('skipped')}")
+            st = en.verify(DOC, "scope")
+            c.ok("12.63a 前置：位置已覆盖、另一条仍未决、门缺",
+                 not any(st["uncovered"].values()) and [f["id"] for f in st["open_blocking"]] == [fb]
+                 and bool(st["gates_missing"]),
+                 json.dumps({"u": st["uncovered"], "ob": [f["id"] for f in st["open_blocking"]],
+                             "g": st["gates_missing"]}, ensure_ascii=False))
+            nx = en.next_action(DOC)
+            c.ok("12.63a next 给重判并点名漏判的 finding（不是 stalled：漏判的那一轮还有别的有效结论）",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and nx.get("unit") == "scope"
+                 and nx.get("skipped") == [fb] and fb in nx.get("why", "")
+                 and "有效处置行" in nx.get("why", "") and "skipped_stuck" not in nx,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:400])
+            rr3 = en.plan(DOC, "scope", nx["cause"])        # 旧引擎在这里抛「上一轮零新增」
+            c.ok("12.63a plan 接受这一轮：漏掉的处置行就是活，不是空转；只安排漏判的位置",
+                 rr3["need"]["r1"] == [P], str(rr3["need"]))
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"],
+                                        [f'- {P} RESOLVED — {fb} — "D 归 `03-kmain-cstart` 篇。"'
+                                         f" — 依据: scope#ML-1"], []), "s1263a-3")
+            res3 = en.result(rr3["round_id"], "r1", out3, "s1263a-3")
+            c.ok("12.63a 补判一轮：提出者补上处置行，finding 结清",
+                 not res3["void"] and not res3["invalid_lines"] and not res3.get("skipped")
+                 and not en.verify(DOC, "scope")["open_blocking"], str(res3)[:300])
+            nx = en.next_action(DOC)
+            c.ok("12.63a 之后 next 去跑门，不再要求评审",
+                 nx["action"] == "gates" and nx.get("unit") == "scope",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            en.gates(DOC, "scope")
+            c.ok("12.63a 门过即收敛", en.verify(DOC, "scope")["converged"])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (b) 补判的一轮评审者又没写它（只重复了一条早已结清的 RESOLVED）：连续两轮 → stalled；
+            #     plan 重判同样拒绝（不看 next、直接开轮的绕行也拦）；作者 resolve 是出口。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263b")
+            en.result(rr2["round_id"], "r1", out2, "s1263b-2")
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"],
+                                        [f'- {P} RESOLVED — {fa} — "D 归 `03-kmain-cstart` 篇。"'
+                                         f" — 依据: scope#ML-1"], []), "s1263b-3")
+            res3 = en.result(rr3["round_id"], "r1", out3, "s1263b-3")
+            c.ok("12.63b 前置：第二轮漏判已登记，位置仍被覆盖",
+                 not res3["void"] and not res3["invalid_lines"] and res3.get("skipped") == [fb]
+                 and not any(en.verify(DOC, "scope")["uncovered"].values()),
+                 f"void={res3['void']} inv={res3['invalid_lines']} skipped={res3.get('skipped')}")
+            nx = en.next_action(DOC)
+            c.ok("12.63b 连续两轮漏判同一条 → stalled，点名 finding 与轮数",
+                 nx["action"] == "stalled" and nx.get("skipped_stuck") == {fb: 2}
+                 and "连续 2 轮" in nx.get("why", "") and fb in nx.get("why", "")
+                 and "uncovered_stuck" not in nx,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:400])
+            try:
+                en.plan(DOC, "scope", "重判")
+                c.ok("12.63b 刹住之后 plan 重判同样拒绝", False, "不该开成")
+            except E.EngineError as exc:
+                c.ok("12.63b 刹住之后 plan 重判同样拒绝", "连续 2 轮" in str(exc), str(exc)[:200])
+            # 主对话重新登记 decide（换了反驳点）不解除刹车：否则「登记 → 开轮 → 又漏判」可以由
+            # 主对话自己无限重复（与争议状态「再登记一次也不放行」同向）。
+            en.decide(rr3["round_id"], [{"finding_id": fb, "disposition": "ADJUDICATE",
+                                         "points": [{"kind": "cmd", "value": f"grep -c 排除范围 {SCOPE}"}]}])
+            nx2 = en.next_action(DOC)
+            c.ok("12.63b 主对话重新登记 decide（换了反驳点）：next 仍是 stalled",
+                 nx2["action"] == "stalled" and nx2.get("skipped_stuck") == {fb: 2}, str(nx2.get("why"))[:200])
+            try:
+                en.plan(DOC, "scope", "重判")
+                c.ok("12.63b 重新登记 decide 之后 plan 仍拒绝", False, "不该开成")
+            except E.EngineError as exc:
+                c.ok("12.63b 重新登记 decide 之后 plan 仍拒绝", "连续 2 轮" in str(exc), str(exc)[:200])
+            h.add_message("m1263b", "wf-1263b 作者：这条我来核对", 10 ** 13, False)
+            en.author("resolve", "m1263b", doc=DOC, finding_id=fb, reason="作者核对过修复")
+            nx = en.next_action(DOC)
+            c.ok("12.63b 出口：作者 resolve 之后 next 去跑门",
+                 nx["action"] == "gates" and nx.get("unit") == "scope",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (c) 写了、但被判行级无效的处置行：对状态机与漏写同价（都没有有效处置行）；
+            #     preflight 给的是那一行的引文提示，不说它「没有写」。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(
+                en, h, rt, "s1263c",
+                fb_line=f'- {P_EXCL} RESOLVED — {{fb}} — "这句原文里并没有出现过" — 依据: scope#ML-1')
+            pf = en.preflight(rr2["round_id"], "r1")
+            c.ok("12.63c preflight 对写错的处置行给引文提示，不说它「没有写」",
+                 not pf["ok"] and any(fb in x and "RESOLVED" in x for x in pf["problems"])
+                 and not any("没有写任何一行" in x for x in pf["problems"]), str(pf["problems"]))
+            res2 = en.result(rr2["round_id"], "r1", out2, "s1263c-2")
+            c.ok("12.63c result：那一行行级无效（不计覆盖），其余照常登记",
+                 not res2["void"] and any(fb in x for x in res2["invalid_lines"])
+                 and not res2.get("skipped"),
+                 f"void={res2['void']} inv={res2['invalid_lines']}")
+            nx = en.next_action(DOC)
+            c.ok("12.63c 位置被第一条的 RESOLVED 覆盖、第二条没有有效处置行：next 同样点名补判，plan 接受",
+                 nx["action"] == "plan" and nx.get("skipped") == [fb]
+                 and "skipped_stuck" not in nx
+                 and en.plan(DOC, "scope", nx["cause"])["need"]["r1"] == [P],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 没有漏判时空转闸照旧：全覆盖、无未决、只差跑门，上一轮之后什么都没发生 → 拒绝开轮。
+            rt, h, en = _fresh()
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1263d-1")
+            _ok_round(rt, h, en, "scope", "r1", "重判", "s1263d-2")
+            try:
+                en.plan(DOC, "scope", "重判")
+                c.ok("12.63d 没有漏判时零新增闸照旧拒绝开轮（漏判例外不放宽它）", False, "不该开成")
+            except E.EngineError as exc:
+                c.ok("12.63d 没有漏判时零新增闸照旧拒绝开轮（漏判例外不放宽它）",
+                     "零新增" in str(exc), str(exc)[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (e) 不误伤：P3 是记录级，位置只挂着 P3 时评审者照常给 OK、不写它的处置行——不算漏判。
+            rt, h, en = _fresh()
+            fid_p3 = E.finding_id_(DOC, P_RERANK, "没说谁维护 rerank 表", "scope")
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1263e-1",
+                      findings=[f"- [P3] {P_RERANK} — 没说谁维护 rerank 表 — 补一句 — 依据: scope#ML-1"],
+                      verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                f"- {P_RERANK} OPEN — {fid_p3} — 依据: scope#ML-1",
+                                f"- {P_EXCL} OK — scope#ML-1"])
+            rr2, res2, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1263e-2",
+                                     verdicts=[f"- {P_RERANK} OK — scope#ML-1"])
+            c.ok("12.63e 未清 P3 的位置照常给 OK、不写它的处置行：登记通过、不算漏判，next 仍是修 P3",
+                 not res2["void"] and not res2["invalid_lines"] and not res2.get("skipped")
+                 and rr2["need"]["r1"] == [P_RERANK]
+                 and en.next_action(DOC)["action"] == "fix",
+                 f"void={res2['void']} inv={res2['invalid_lines']} skipped={res2.get('skipped')} "
+                 f"need={rr2['need']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(e) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (f) 补判的一轮评审者回应 OPEN（「还没修好」）：这是答复，不算连续漏判。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263f")
+            en.result(rr2["round_id"], "r1", out2, "s1263f-2")
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"],
+                                        [f"- {P} OPEN — {fb} — 修得还不对 — 依据: scope#ML-1"], []),
+                           "s1263f-3")
+            res3 = en.result(rr3["round_id"], "r1", out3, "s1263f-3")
+            nx = en.next_action(DOC)
+            c.ok("12.63f 评审者对漏判的 finding 回应 OPEN：算答复——next 给 decide（位置没变、要新的去向），不刹",
+                 not res3["void"] and not res3["invalid_lines"] and nx["action"] == "decide"
+                 and fb in nx.get("open", []) and "skipped_stuck" not in nx,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(f) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (g) 作者退回的 finding 同理：单元角色只给位置写了 OK、没写 finding 的处置行。
+            rt, h, en = _fresh()
+            fid58 = _author_veto58(rt, h, en, "g63")
+            rid = en._last_round(DOC, "scope")["round_id"]
+            en.decide(rid, [{"finding_id": fid58, "disposition": "FIX", "detail": "按作者意见改"}])
+            _fix56(rt, "fix author veto")
+            rr = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            pos58 = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f"- {p} OK — 依据: scope#ML-1" for p in pos58], []), "s1263g-2")
+            pf = en.preflight(rr["round_id"], "r1")
+            res = en.result(rr["round_id"], "r1", out, "s1263g-2")
+            c.ok("12.63g 前置：作者 finding 所在位置的 OK 被接受，finding 仍未决",
+                 not res["void"] and not res["invalid_lines"]
+                 and [f["id"] for f in en.verify(DOC, "scope")["open_blocking"]] == [fid58],
+                 f"void={res['void']} inv={res['invalid_lines']}")
+            c.ok("12.63g preflight 指出没写作者 finding 的处置行",
+                 any(fid58 in x and "没有写任何一行" in x for x in pf["problems"]), str(pf["problems"]))
+            nx = en.next_action(DOC)
+            rr2 = en.plan(DOC, "scope", nx["cause"])     # 旧引擎：next 给重判、plan 抛「上一轮零新增」
+            c.ok("12.63g next 点名漏判的作者 finding，plan 接受补判（只安排那个位置）",
+                 nx["action"] == "plan" and nx.get("skipped") == [fid58]
+                 and rr2["need"]["r1"] == [P_EXCL],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300] + str(rr2["need"]))
+            out = _script(h, rt, en, rr2["round_id"], "r1",
+                          _report_text(rr2["event"]["nonce"],
+                                       [f'- {P_EXCL} RESOLVED — {fid58} — "D 归 `03-kmain-cstart` 篇。"'
+                                        f" — 依据: scope#ML-1"], []), "s1263g-3")
+            res = en.result(rr2["round_id"], "r1", out, "s1263g-3")
+            c.ok("12.63g 补判一轮：单元角色 RESOLVED 结清作者的 finding",
+                 not res["invalid_lines"] and fid58 in en._closed_findings(DOC)
+                 and not en.verify(DOC, "scope")["open_blocking"], str(res["invalid_lines"]))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(g) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (h) 出口一：作者事件。登记之后 next 给「作者指令」轮（不再是 stalled），plan 接受；
+            #     新的一轮评审者又漏判 → 再刹，没有新的作者事件就不再解除（每一轮都要作者在场）。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263h")
+            en.result(rr2["round_id"], "r1", out2, "s1263h-2")
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"], [], []), "s1263h-3")     # 什么都没写
+            en.result(rr3["round_id"], "r1", out3, "s1263h-3")
+            c.ok("12.63h 前置：整份报告只有空节，位置靠上一轮的 RESOLVED 仍覆盖；连续两轮漏判 → stalled",
+                 not any(en.verify(DOC, "scope")["uncovered"].values())
+                 and en.next_action(DOC)["action"] == "stalled",
+                 str(en.verify(DOC, "scope")["uncovered"]))
+            h.add_message("m1263h", "wf-1263h 作者：换了个模型，再判一轮", 10 ** 13, False)
+            en.author("read", "m1263h", digest="wf-1263h", doc=DOC, result="not-read")
+            nx = en.next_action(DOC)
+            c.ok("12.63h 作者事件之后：next 给「作者指令」轮（带 skipped_stuck 供核对），不再是 stalled",
+                 nx["action"] == "plan" and nx["cause"] == "作者指令" and nx.get("unit") == "scope"
+                 and nx.get("skipped_stuck") == {fb: 2},
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            rr4 = en.plan(DOC, "scope", nx["cause"])
+            out4 = _script(h, rt, en, rr4["round_id"], "r1",
+                           _report_text(rr4["event"]["nonce"], [], []), "s1263h-4")
+            en.result(rr4["round_id"], "r1", out4, "s1263h-4")
+            nx = en.next_action(DOC)
+            c.ok("12.63h 解除后的一轮又漏判：再刹（连续 3 轮），没有新的作者事件不再解除",
+                 nx["action"] == "stalled" and nx.get("skipped_stuck") == {fb: 3}, str(nx.get("why"))[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(h) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (j) 出口二：开轮之后规则变了（工具批次）——plan.json 记的规则指纹与当前不同。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263j")
+            en.result(rr2["round_id"], "r1", out2, "s1263j-2")
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"], [], []), "s1263j-3")
+            en.result(rr3["round_id"], "r1", out3, "s1263j-3")
+            c.ok("12.63j 前置：连续两轮漏判 → stalled", en.next_action(DOC)["action"] == "stalled")
+            brief = rt / BRIEF.format("r1")        # 工具批次：改一份进规则指纹的 brief
+            brief.write_text(brief.read_text(encoding="utf-8") + "多读一遍处置行。\n", encoding="utf-8")
+            nx = en.next_action(DOC)
+            c.ok("12.63j 规则指纹变了：next 给重判（刹车解除），plan 接受",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and nx.get("skipped_stuck") == {fb: 2}
+                 and en.plan(DOC, "scope", nx["cause"])["round_id"] != rr3["round_id"],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(j) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (k) 刹住期间改了产物（另一个位置因此未覆盖）：内容变了必须重审，这一轮有活，不归漏判
+            #     刹车管——next 给重判、plan 接受；新一轮里仍不写处置行，计数不清零，再刹。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263k")
+            en.result(rr2["round_id"], "r1", out2, "s1263k-2")
+            rr3 = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"], [], []), "s1263k-3")
+            en.result(rr3["round_id"], "r1", out3, "s1263k-3")
+            c.ok("12.63k 前置：连续两轮漏判 → stalled", en.next_action(DOC)["action"] == "stalled")
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（改了）："), encoding="utf-8")
+            _commit(rt, "product edit while braked")
+            nx = en.next_action(DOC)
+            c.ok("12.63k 刹住期间改了产物（另一位置未覆盖）：next 给重判，不是 stalled",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and "skipped_stuck" not in nx,
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            rr4 = en.plan(DOC, "scope", nx["cause"])
+            out4 = _script(h, rt, en, rr4["round_id"], "r1",
+                           _report_text(rr4["event"]["nonce"],
+                                        [f"- {P_MAIN} OK — scope#ML-1", f"- {P_RERANK} OK — scope#ML-1"],
+                                        []), "s1263k-4")
+            res4 = en.result(rr4["round_id"], "r1", out4, "s1263k-4")
+            nx = en.next_action(DOC)
+            c.ok("12.63k 新一轮里仍没写它的处置行：位置重新覆盖后回到 stalled，计数涨到 3",
+                 not res4["void"] and not any(en.verify(DOC, "scope")["uncovered"].values())
+                 and nx["action"] == "stalled" and nx.get("skipped_stuck") == {fb: 3},
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(k) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (l) 作者把一条 P3 改级成 P2：从改级之后的轮开始数。改级前的轮里评审者对这个只挂 P3 的
+            #     位置照常给 OK（P3 不需要处置行），不能算成漏判。
+            rt, h, en = _fresh()
+            fid = E.finding_id_(DOC, P_RERANK, "没说谁维护 rerank 表", "scope")
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1263l-1",
+                      findings=[f"- [P3] {P_RERANK} — 没说谁维护 rerank 表 — 补一句 — 依据: scope#ML-1"],
+                      verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                f"- {P_RERANK} OPEN — {fid} — 依据: scope#ML-1",
+                                f"- {P_EXCL} OK — scope#ML-1"])
+            _ok_round(rt, h, en, "scope", "r1", "重判", "s1263l-2",
+                      verdicts=[f"- {P_RERANK} OK — scope#ML-1"])
+            h.add_message("m1263l", "wf-1263l 作者：这条应当当轮修掉，改级为 P2", 10 ** 13, False)
+            en.author("reclassify", "m1263l", doc=DOC, finding_id=fid, level="P2",
+                      reason="作者核对后认为这条影响读者理解，不是记录级的问题")
+            st = en.verify(DOC, "scope")
+            sk = en._skipped_blocking(DOC, "scope", st)
+            nx = en.next_action(DOC)
+            c.ok("12.63l 作者把 P3 改级成 P2：改级前对只挂 P3 的位置写过的 OK 不算漏判；next 给 decide",
+                 [f["id"] for f in st["open_blocking"]] == [fid] and sk == {}
+                 and nx["action"] == "decide" and nx.get("open") == [fid],
+                 f"sk={sk} nx={ {k: v for k, v in nx.items() if k != 'bootstrap'} }")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(l) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (m) 不带 finding id 的 `位置 OPEN` 行也是处置：preflight 不说它「没有写」，不计漏判；
+            #     位置按「未覆盖」走，由位置级核对负责。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(
+                en, h, rt, "s1263m", fb_line=f"- {P_EXCL} OPEN — 依据: scope#ML-1")
+            pf = en.preflight(rr2["round_id"], "r1")
+            c.ok("12.63m 不带 finding id 的位置 OPEN 行也算写了处置：preflight 不说它「没有写」",
+                 not any("没有写任何一行" in x for x in pf["problems"]), str(pf["problems"]))
+            res = en.result(rr2["round_id"], "r1", out2, "s1263m-2")
+            st = en.verify(DOC, "scope")
+            c.ok("12.63m 位置按未覆盖走、不计漏判：next 给重判",
+                 not res["void"] and not res.get("skipped") and st["uncovered"]["r1"] == [P]
+                 and en._skipped_blocking(DOC, "scope", st) == {}
+                 and en.next_action(DOC)["action"] == "plan",
+                 f"void={res['void']} skipped={res.get('skipped')} u={st['uncovered']}")
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(m) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (n) 还有位置没覆盖时，到阈值也不刹（next 的第一处出口）：作者 finding 所在的位置靠单元角色的
+            #     OK 覆盖着（作者 finding 连续两轮没有处置行），同时另一个位置两轮都是无效行——
+            #     未覆盖的位置还要重判，next 给重判而不是 stalled；plan 侧同样不拦。
+            rt, h, en = _fresh()
+            fid = _author_veto58(rt, h, en, "n63")            # 作者在 scope#排除范围 退回一条 P1
+            rid = en._last_round(DOC, "scope")["round_id"]
+            en.decide(rid, [{"finding_id": fid, "disposition": "FIX", "detail": "按作者意见改"}])
+            p = rt / SCOPE                                     # 提交落在别的位置：本篇主线因此未覆盖
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（改过）："), encoding="utf-8")
+            _commit(rt, "touch product")
+            for j in range(2):
+                nx = en.next_action(DOC)
+                rr = en.plan(DOC, "scope", nx["cause"])
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"],
+                                           ["- scope#不存在的位置 OK — 依据: scope#ML-1",    # 无效行
+                                            f"- {P_EXCL} OK — 依据: scope#ML-1"], []), f"s1263n-{j}")
+                res = en.result(rr["round_id"], "r1", out, f"s1263n-{j}")
+            st = en.verify(DOC, "scope")
+            sk = en._skipped_blocking(DOC, "scope", st)
+            nx = en.next_action(DOC)
+            c.ok("12.63n 前置：作者 finding 连续两轮没有处置行（计数 2），本篇主线未覆盖",
+                 sk == {fid: 2} and st["uncovered"] == {"r1": [P_MAIN]} and not res["void"],
+                 f"sk={sk} u={st['uncovered']}")
+            c.ok("12.63n 还有位置没覆盖：next 给重判、不是 stalled；plan 接受",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and "skipped_stuck" not in nx
+                 and en.plan(DOC, "scope", nx["cause"])["need"]["r1"] == [P_MAIN, P_EXCL],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(n) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (i) 最后一轮的 plan.json 读不到：不知道那一轮安排了什么，不数漏判；plan 本来就不把
+            #     「plan 读不到」当空转——两边仍一致，不会回到 next 给重判、plan 拒绝。
+            rt, h, en = _fresh()
+            P, fa, fb, rr2, out2 = _skipped_setup(en, h, rt, "s1263i")
+            en.result(rr2["round_id"], "r1", out2, "s1263i-2")
+            (rt / rr2["event"]["plan_path"]).unlink()
+            nx = en.next_action(DOC)
+            rr3 = en.plan(DOC, "scope", nx["cause"])
+            c.ok("12.63i plan.json 读不到：next 给重判、plan 照常接受",
+                 nx["action"] == "plan" and rr3["round_id"] != rr2["round_id"]
+                 and en._skipped_blocking(DOC, "scope", en.verify(DOC, "scope")) == {},
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+            # 读不到的那一轮恰好是第二个漏判轮：同样不数（两边仍一致，不会 next 给重判、plan 拒绝）。
+            out3 = _script(h, rt, en, rr3["round_id"], "r1",
+                           _report_text(rr3["event"]["nonce"], [], []), "s1263i-3")
+            en.result(rr3["round_id"], "r1", out3, "s1263i-3")
+            (rt / rr3["event"]["plan_path"]).unlink()
+            nx = en.next_action(DOC)
+            c.ok("12.63i 阈值本来已到、但最后一轮的 plan.json 读不到：不数它，next 仍是重判、plan 接受",
+                 nx["action"] == "plan" and "skipped_stuck" not in nx
+                 and en.plan(DOC, "scope", nx["cause"])["round_id"] != rr3["round_id"],
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:200])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.63(i) 回归块不应抛异常", False, repr(exc)[:300])
+
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
