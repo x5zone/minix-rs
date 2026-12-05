@@ -20,7 +20,7 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域暂存里构建它的暂存副本，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，暂存副本不再作为后续依据（I1，见 §1.2）。文件作用域暂存 staging/`.usermapped` final 仅区分暂存与最终副本，具体链接节名归 02 篇。
+第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域暂存里构建它的暂存副本，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，暂存副本不再作为后续依据（见 §1.2）。文件作用域暂存 staging/`.usermapped` final 仅区分暂存与最终副本，具体链接节名归 02 篇。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体。
 
@@ -165,7 +165,9 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 [`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [`kmain`](minix3/minix/kernel/main.c:kmain) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。
 
-`board` 键之所以存在，是生产侧（构造侧）的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开，只记 ARM 在短名缺失或查表为 0 时由 [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`）、不进入正常交接这一边界。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
+`board` 键之所以存在，是生产侧（构造侧）的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开。
+
+ARM 有一个边界值得单独记：短名缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`），不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）：
 
