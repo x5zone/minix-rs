@@ -39,7 +39,7 @@
 | I1 | 复制先于使用 | [`kmain`](minix3/minix/kernel/main.c:kmain) 入口先把 `local_cbi` 复制进全局 `kinfo`，再把 `kinfo.kmess` 指向的暂存 `kmessages` 复制进全局 `kmess`，然后才使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到 `kinfo`/`kmess` 暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 [`image[]`](minix3/minix/kernel/table.c:image) 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
 | I3 | 下游顺序 | `cstart` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记（符号见 §2.1/§2.3），内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
-| I4 | 缺省有来源 | `board` 键（`BOARDVARNAME`）由构造侧（`pre_init`）在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有构造侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
+| I4 | 缺省有来源 | `board` 键（`BOARDVARNAME`）由构造侧（产生者，`pre_init`）在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有构造侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
 I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。`kmessages`（内核别名 `kmess`）同样要从暂存缓冲复制到 `.usermapped` 全局 `kmess`，两者都不能把暂存当最终全局。复制之后，内核持有的是全局 `kinfo`/`kmess`，暂存副本只在复制那一小段里出现。
 
@@ -47,13 +47,13 @@ I2 的关键是“形状一致”。`image[]` 与 `kinfo.boot_procs[]` 在声明
 
 I3 的关键是“下游顺序”。`cstart` 是接收之后的第一段 C 初始化；它必须在复制之后运行，否则它读到的 `kinfo` 还没有内容。`cstart` 内部怎么按 `env_get` 键填充，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条边界。
 
-I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 自己补的，而是生产侧 `pre_init` 在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 映射成板号。把缺省来源错记到接收侧，就会与 C 代码的调用链不符。具体的 `env_get`/`strncmp` 符号链留给 §2.1。
+I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 自己补的，而是构造侧（产生者）`pre_init` 在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 映射成板号。把缺省来源错记到接收侧，就会与 C 代码的调用链不符。具体的 `env_get`/`strncmp` 符号链留给 §2.1。
 
 四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。后者是 03 篇的初始化、02 篇的进入高半、以及后续调度/IPC 篇的内容。
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（本节“构造侧”与 §1.2 的“生产侧”同指 `pre_init` 一侧）——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（其发送侧实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（其发送侧实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
