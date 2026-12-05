@@ -37,7 +37,7 @@
 | I1 | 复制先于使用 | `kmain` 入口先把 `local_cbi` 复制进全局 `kinfo`，再使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 `image[]` 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
 | I3 | 下游顺序 | `cstart` 在复制之后、`BKL_LOCK`（大内核锁）/`proc_init`（进程表初始化）之前运行；两者仅作下游边界标记，内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
-| I4 | 缺省有来源 | `board` 键由生产侧 `pre_init` 在交接前写入；`kmain` 只做名字→板号映射 | 缺省没有生产侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
+| I4 | 缺省有来源 | `board` 键由生产侧（本篇亦称构造侧）`pre_init` 在交接前写入；`kmain` 只做名字→板号映射 | 缺省没有生产侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
 I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。复制之后，内核持有的是全局 `kinfo`（`.usermapped` 最终副本），暂存指针只在复制那一小段里出现。
 
@@ -55,11 +55,11 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
-| x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | `arch/i386/pre_init.c:pre_init(u32_t magic, u32_t ebx)` → `get_parameters` 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
-| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | `arch/earm/pre_init.c:pre_init(int, char **)` → `get_parameters` 首句经 `setup_mbi` 把 bootargs 整理为 multiboot 形状，`set_machine_id` 解析板名 | `kmain` 的 `kinfo_t` |
+| x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | [pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init)(`u32_t magic, u32_t ebx`) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
+| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句经 `setup_mbi` 把 bootargs 整理为 multiboot 形状，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，`get_parameters` 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），`set_machine_id` 先据它定板号，`get_parameters` 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。riscv64 若按同一契约接一条 C 构造路径，它同样只需在跳转前把三份数据与参数准备成约定的形状——下面这段示意只说明契约的适用性，不代表 Minix3 有对应实现（**[示意：Minix3 C 侧无 riscv 代码]**），移植细节不属于本教程：
 
@@ -161,7 +161,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 		if (strncmp(name, board_id2name[x].name, 40) == 0) {
 ```
 
-`env_get(BOARDVARNAME)`（内部经 `get_value` 查 `kinfo.param_buf`）取键，键缺失时 [get_value](minix3/minix/kernel/main.c) 返回 NULL；[get_board_id_by_name](minix3/minix/include/minix/board.h) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [kmain](minix3/minix/kernel/main.c) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。`board` 键之所以存在，是生产侧的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开，只记 ARM 在短名缺失或查表为 0 时由 [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`）、不进入正常交接这一边界。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
+`env_get(BOARDVARNAME)`（内部经 `get_value` 查 `kinfo.param_buf`）取键，键缺失时 [get_value](minix3/minix/kernel/main.c) 返回 NULL；[get_board_id_by_name](minix3/minix/include/minix/board.h) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [kmain](minix3/minix/kernel/main.c) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。`board` 键之所以存在，是生产侧（构造侧）的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开，只记 ARM 在短名缺失或查表为 0 时由 [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`）、不进入正常交接这一边界。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）：
 
@@ -206,7 +206,7 @@ kinfo->bootstrap_len = rounddown(kinfo->bootstrap_len, ...); /* 再页对齐 */
 
 `param_buf` 由 `get_parameters` 经 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param) 写入键值串。这些字段中，`memmap`/`bootstrap_*`/`kernel_allocated_bytes` 是构造侧交给接收侧的内存记账；`param_buf` 是键值串，不属于内存记账。
 
-本节把 C 参考路径的写入方统一称「构造侧」；§1.2/§2.1 的「生产侧」与本节「构造侧」同指 `pre_init` 一侧；「发送侧」只指本篇设计章的 Rust 发送侧（分类与命名见 §3.6）。
+本节把 C 参考路径的写入方统一称「构造侧」（与 §1.2/§2.1 的「生产侧」同指 `pre_init` 一侧）；「发送侧」只指本篇设计章的 Rust 发送侧（分类与命名见 §3.6）。
 
 接收侧形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）：
 
