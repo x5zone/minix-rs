@@ -28,7 +28,7 @@
 
 第三个对象是 kernel 的 `image[]`。它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程表，而是在同尺寸核对之后用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是 kernel `image[]`，不是 loader 载荷）。
 
-三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本是文件作用域暂存，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。三个对象各自的字段与生产者/消费者对应关系见 §2.2（对应 §1.2 定义的四条不变量）。
+三个对象的产生者、消费者与可用窗口：`kinfo_t` 与 `kmessages`/`kmess` 由 `pre_init` 产生，副本是文件作用域暂存，只有在 `kmain` 把它复制到 `.usermapped` 最终副本之前可用（复制先于使用，见 §1.2）；`image[]` 由内核自带，不经过 loader，也没有这个窗口。三个对象各自的字段与产生者/消费者对应关系见 §2.2（对应 §1.2 定义的四条不变量）。
 
 ### 1.2 四条不变量
 
@@ -97,7 +97,7 @@ kinfo_t *pre_init_riscv64(const struct riscv_boot_info *rbi)
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 |
 | 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 |
 | 不变量 | I3 | 下游顺序的判据是什么？ | `cstart` 在复制之后、下游初始化之前 |
-| 不变量 | I4 | 缺省有来源的判据是什么？ | `board` 键由生产侧 `pre_init` 在交接前写入 |
+| 不变量 | I4 | 缺省有来源的判据是什么？ | `board` 键由构造侧（产生者）`pre_init` 在交接前写入 |
 | 构造路径 | x86-32 | CPU 架构、引导器传入、接收形状？ | i386 / Multiboot / `kmain` 的 `kinfo_t` |
 | 构造路径 | earm | CPU 架构、引导器传入、接收形状？ | ARM 32 位 / bootargs / `kmain` 的 `kinfo_t` |
 | 构造路径（示意） | riscv64 | CPU 架构、引导器传入、接收形状？ | riscv64 / 引导器约定传入（示意）/ `kmain` 的 `kinfo_t` |
@@ -142,7 +142,7 @@ void kmain(kinfo_t *local_cbi)
 
 ### 2.1 缺省来源、形状与顺序
 
-承接 §2.0 已完成的两次复制后，本节只处理 I4/I2/I3，按 I4→I2→I3 顺序展开：先确认板号缺省的生产侧来源，再确认 `image[]` 形状与覆盖，最后确认 `cstart` 作为下游边界的顺序。
+承接 §2.0 已完成的两次复制后，本节只处理 I4/I2/I3，按 I4→I2→I3 顺序展开：先确认板号缺省的构造侧（产生者）来源，再确认 `image[]` 形状与覆盖，最后确认 `cstart` 作为下游边界的顺序。
 
 **I4（缺省来源）**。`kmain` 在两次复制之后做板号映射：
 
@@ -165,7 +165,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 [`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [`kmain`](minix3/minix/kernel/main.c:kmain) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。
 
-`board` 键之所以存在，是生产侧（构造侧）的 `pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开。
+`board` 键之所以存在，是构造侧（产生者）`pre_init` 在交接前写入的；i386 与 ARM 的分支细节不展开。
 
 ARM 有一个边界值得单独记：短名缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`），不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
