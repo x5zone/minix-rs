@@ -21,7 +21,7 @@
 >
 > **第 067 条说明**：该条是作者粘贴的三份第三方评论文本（HY4/DeepSeek/GPT）。
 > 保留原文是因为它随作者的指令一同发出；同一内容另见
-> `prompt/WORKFLOW-REFACTOR-REVIEWS.md`。
+> `prompt/_archive-v3/refactor-v4-inputs/WORKFLOW-REFACTOR-REVIEWS.md`（2026-12-05 移入归档）。
 >
 > **更新方式**：重跑提取脚本（读 `db.sqlite` 的 `message`/`part` 表，按 `sequence` 排序，
 > 过滤上述注入前缀），全文覆盖本文件。

@@ -164,5 +164,9 @@ tmp/                 — 会话产物与取证（整域不入库）
 - 当前 workflow 版本：`prompt/VERSION` = 4.1。
 - 旧规则、旧 skill、旧 README、三份旧过程文档、三端运行时副本在 `prompt/_archive-v3/`；
   只作素材，不参与现行判定。
-- 本次重构的输入与台账：`prompt/WORKFLOW-REFACTOR-*.md`；执行记录在
-  `prompt/WORKFLOW-REFACTOR-EXECUTION.md`（过程材料，非规则）。
+- 重构材料（2026-12-05 整理后）：
+  - `prompt/WORKFLOW-REFACTOR-DIALOGUE.md` —— 作者 2026-11-25 原始对话，**最高真值源，不动**；
+  - `prompt/WORKFLOW-REFACTOR-PLAN.md` —— 只留第一部分（作者需求 R-1..R-32，已冻结）；
+  - 第二部分（实施计划）与 PENDING / REVIEWS / KICKOFF / EXECUTION 四份，
+    架构已被 `tools/wf` 取代，移入 `prompt/_archive-v3/refactor-v4-inputs/`（过程材料，非规则）。
+- 现行待办与长期原则：`prompt/TODO-workflow.md`（唯一 TODO；2026-12-05 由两份旧 TODO 合并）。
