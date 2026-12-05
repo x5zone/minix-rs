@@ -346,7 +346,11 @@ def cmd_done(args) -> int:
             if not plan.get("dispatch"):
                 failures.append(f"{rid}/{role_name}: 运行记录里没有这个角色的派发")
                 continue
-            sess = session.load(header.get("dispatch", ""))
+            try:
+                sess = session.load(header.get("dispatch", ""))
+            except session.HarnessError as exc:
+                failures.append(f"{rid}/{role_name}: {exc}")
+                continue
             if sess is None:
                 failures.append(f"{rid}/{role_name}: 会话库里查无 {header.get('dispatch')}")
                 continue
@@ -481,7 +485,11 @@ def cmd_audit(args) -> int:
                 if not plan.get("dispatch"):
                     failures.append(f"{key}/{rid}/{role_name}: 运行记录里没有这个角色的派发")
                     continue
-                sess = session.load(header.get("dispatch", ""))
+                try:
+                    sess = session.load(header.get("dispatch", ""))
+                except session.HarnessError as exc:
+                    failures.append(f"{key}/{rid}/{role_name}: {exc}")
+                    continue
                 if sess is None:
                     failures.append(f"{key}/{rid}/{role_name}: 会话查无")
                     continue

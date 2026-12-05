@@ -225,6 +225,11 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         missing = [p.id for p in res.own.positions if p.id not in covered]
         if missing:
             errs.append("缺 verdict 的位置：" + ", ".join(missing))
+    mentioned = {v.finding_id for v in rep.verdicts if v.finding_id}
+    skipped = [f.id for f in pre_state.findings.values()
+               if f.by == role and f.state == "fixed" and f.id not in mentioned]
+    if skipped:
+        errs.append("已修复的 finding 缺处置行（RESOLVED 或 OPEN）：" + ", ".join(skipped))
     codeset = None
     if unit.kind == "design":
         from . import codeset as csm

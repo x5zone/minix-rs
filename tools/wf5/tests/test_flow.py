@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.wf5 import cli, config, status, table
+from tools.wf5 import cli, config, report, status, table
 from tools.wf5.tests import fixture
 
 DOC = fixture.DOC
@@ -187,6 +187,66 @@ class AuthorEditAfterDone(FlowBase):
         rec = json.loads((self.repo.root / config.author_path(DOC)).read_text().splitlines()[-1])
         self.assertEqual(rec["commit"], edit)
         self.assertEqual(self.state().status, "done")
+
+
+class DispositionRequired(FlowBase):
+    def test_fixed_finding_without_disposition_is_refused(self):
+        claim = "事实错误"
+        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        self.scenario({"mode": "ok", "findings": [
+            {"level": "P1", "location": "§1.1", "claim": claim, "basis": "§1"}]})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        # 主对话修复
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", f"正文甲（已修{fid}）。"))
+        self.repo.commit(f"Refs: {fid}")
+        # 下一轮不写处置行（scenario 里没有 resolved）→ 不接受 → 移交
+        self.scenario({"mode": "ok"})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 2)
+        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file())
+
+
+class AuditAndMissingDb(FlowBase):
+    def test_audit_passes_then_catches_tampering(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("audit", "--doc", DOC), 0)
+        rel = config.report_path(DOC, "body", 1, "editor")
+        p = self.repo.root / rel
+        p.write_text(p.read_text(encoding="utf-8").replace("- §2.1 OK — §1", "- §2.1 OPEN — F-000000000000"),
+                     encoding="utf-8")
+        self.repo.commit("篡改证据")
+        self.assertEqual(self.cli("audit", "--doc", DOC), 1)
+        self.assertEqual(self.state().status, "evidence_broken")
+
+    def test_done_refused_when_session_db_missing(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        os.unlink(self.db)
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+        self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
+
+
+class Gates(FlowBase):
+    def _unit_with_gate(self, gate) -> None:
+        u = self.units["body"]
+        self.units["body"] = table.Unit(u.key, u.step, u.path, u.kind, u.inputs, u.roles,
+                                        (gate,), note=u.note, chapters=u.chapters)
+
+    def test_fast_gate_failure_refuses_round(self):
+        self._unit_with_gate(table.Gate("bad-fast", ("python3", "-c", "import sys; sys.exit(1)"),
+                                        "n/a", form_only=True))
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 2)
+        self.assertFalse(list((self.repo.root / config.evidence_dir(DOC, "body")).glob("r*.md")))
+
+    def test_slow_gate_failure_refuses_done(self):
+        self._unit_with_gate(table.Gate("bad-slow", ("python3", "-c", "import sys; sys.exit(1)"),
+                                        "n/a", form_only=True, fast=False))
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.state().next["action"], "done")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+        self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
+        self.assertNotEqual(self.state().status, "done")
 
 
 class ForgeryRejected(FlowBase):
