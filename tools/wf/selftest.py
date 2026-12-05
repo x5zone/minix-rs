@@ -1503,7 +1503,7 @@ def main() -> int:
         c.ok("12.1 收敛后改内容、只重跑机械门 → 仍不收敛（旧实现会重新 converged）",
              not v["converged"] and v["uncovered"]["r1"], str(v["uncovered"]))
 
-        # ---- 12.2 P3 修掉即可（作者 2026-12-03）；但收敛前最后一个洁净轮必须是全量轮（me-agent F2） ----
+        # ---- 12.2 P3 修掉即可（作者 2026-12-03）；连续两轮只有 P3，修掉即收敛（作者 2026-12-05 修订案） ----
         rt, h, en = _fresh()
         fid_a = E.finding_id_(DOC, "scope#rerank 来源", "没说谁维护 rerank 表", "scope")
         fid_b = E.finding_id_(DOC, "scope#排除范围", "排除范围没给理由", "scope")
@@ -1531,31 +1531,31 @@ def main() -> int:
         _commit(rt, "fix P3 b")
         en.gates(DOC, "scope")
         v = en.verify(DOC, "scope")
-        # 作者 2026-12-03：P3 修掉即可，不必「每批 P3 之后」再开确认轮（已修 P3 不再是欠账）；
-        # me-agent 2026-12-03 判决 F2：收敛前的最后一个洁净轮必须是全量轮（对全章再看一眼）。
+        # 作者 2026-12-03：P3 修掉即可，不必「每批 P3 之后」再开确认轮（已修 P3 不再是欠账）。
         c.ok("12.2 最后真实轮的 P3 修掉 + 跑门 → 已修 P3 不再是欠账", not v["open_p3"],
              json.dumps({"p3": [f["id"] for f in v["open_p3"]]}, ensure_ascii=False))
-        c.ok("12.2 已修 P3 的位置按最后真实轮的 blob 算覆盖，但最后一个洁净轮只补判过部分位置（不是全量轮）→ 仍不收敛",
-             not v["converged"] and not v["last_clean_round_full"]
-             and not any(v["uncovered"].values()),
+        # 作者 2026-12-05 修订案：连续两轮只有 P3 即进入收尾（锚点取这两轮的第一轮）；
+        # 此后修掉 P3、跑门即收敛。
+        # 旧规则（me-agent 12-03 F2）要求最后一个洁净轮是全量轮——第二轮只补判了两个位置，
+        # 于是还要再开全量轮；全量轮又报 P3，永远差一轮。
+        c.ok("12.2 连续两轮只有 P3（第二轮只补判部分位置）：修掉 P3、跑门 → 收敛",
+             v["converged"] and not v["last_clean_round_full"] and v["clean_rounds"] == 2
+             and bool(v.get("tail")),
              json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"],
-                         "full": v["last_clean_round_full"]}, ensure_ascii=False))
+                         "full": v["last_clean_round_full"], "tail": v.get("tail")},
+                        ensure_ascii=False))
         nx = en.next_action(DOC)
-        c.ok("12.2 next 给全量重判轮（不再有单独的确认轮）", nx["action"] == "plan" and nx["cause"] == "重判",
+        c.ok("12.2 scope 收敛后 next 轮到下一个单元", nx["action"] == "plan" and nx["unit"] == "fact",
              str(nx)[:200])
-        _ok_round(rt, h, en, "scope", "r1", "重判", "s122-3")
-        v = en.verify(DOC, "scope")
-        c.ok("12.2 全量重判轮之后收敛", v["converged"] and v["last_clean_round_full"],
-             json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"]}, ensure_ascii=False))
-        # 同一豁免不能扩散到别的位置：改一个没有 P3 的位置 → 必须重判
+        # 收敛之后再改别的位置：不是收尾修复。重跑门也不能重新 converged（冻结点）。
         p.write_text(p.read_text(encoding="utf-8").replace(
             "- **本篇主线**：", "- **本篇主线**（改过）："), encoding="utf-8")
-        _commit(rt, "edit a position without P3 after last round")
+        _commit(rt, "edit a position after convergence")
         en.gates(DOC, "scope")
         v = en.verify(DOC, "scope")
-        c.ok("12.2 豁免只给 P3 修复位：最后真实轮之后改别的位置 → 不收敛",
-             not v["converged"] and "scope#本篇主线" in v["uncovered"]["r1"], str(v["uncovered"]))
-
+        c.ok("12.2 收敛之后改别的位置、重跑门 → 仍不收敛（收尾豁免不越过冻结点）",
+             not v["converged"] and "scope#本篇主线" in v["uncovered"]["r1"] and v.get("tail") is None,
+             json.dumps({"u": v["uncovered"], "tail": v.get("tail")}, ensure_ascii=False))
         # ---- 12.3 H2：design 单元里触及 os/ 的提交不能抹掉阻断级 finding ----
         rt, h, en = _fresh(design=True)
         c.ok("12.3 前置：scope 收敛", _converge(rt, h, en, "scope", "r1", "s123a")["converged"])
@@ -1963,7 +1963,7 @@ def main() -> int:
             en.next_action(DOC)
         finally:
             ledger.read_all = orig
-        c.ok("12.13 events() 按文件签名缓存（多次 verify/next 只解析一次）", calls_n["n"] == 1,
+        c.ok("12.13 events() 按文件签名缓存（多次 verify/next 至多再解析一次）", calls_n["n"] <= 1,
              str(calls_n))
         hv = en.handover(DOC)
         c.ok("13. handover 简报简短且含下一步", len(hv) < 6000 and "下一步" in hv, str(len(hv)))
@@ -2643,8 +2643,8 @@ def main() -> int:
             res = en.result(rr["round_id"], "r2", out, "s1238b")
             c.ok("12.38 下一轮写对即恢复覆盖", not res["void"]
                  and not any(en.verify(DOC, "fact")["uncovered"].values()), str(res["invalid_lines"]))
-            # 真正的空转（全覆盖、无阻断、无 P3、洁净轮已够、只差门）仍被拒
-            _ok_round(rt, h, en, "fact", "r2", "确认", "s1238c")
+            # 真正的空转（全覆盖、无阻断、无 P3、洁净轮已够、只差门）仍被拒。
+            # 修订案之后第二轮即满两轮洁净，不能再为「补计数」开第三轮。
             try:
                 en.plan(DOC, "fact", "重判")
                 c.ok("12.38 全覆盖且只差门时仍拒绝开轮（空转闸没有被删掉）", False, "不该开成")
@@ -3510,7 +3510,9 @@ def main() -> int:
             (rt / SCOPE).write_text(SCOPE_TEXT.replace("ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其长度字段。"),
                                     encoding="utf-8")
             _commit(rt, "entry fix")
-            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            while en.next_action(DOC)["action"] == "gates":
+                en.gates(DOC, "scope")
+            rr = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
             out = _script(h, rt, en, rr["round_id"], "r1",
                           _report_text(rr["event"]["nonce"],
                                        [f'- {E57} RESOLVED — {fid57} — "ML-1: 对象 A、B 与其长度字段。"'
@@ -3518,18 +3520,43 @@ def main() -> int:
             res = en.result(rr["round_id"], "r1", out, "s1257e")
             c.ok("12.57d 前置：条目位置上的 finding 修后被 RESOLVED", not res["invalid_lines"]
                  and fid57 not in _open_ids(en), f"{res['invalid_lines']}")
-            # 条目又被别的修复动了一次：RESOLVED 过期，finding 重新进入未决清单；这一轮评审者只给条目 OK
-            (rt / SCOPE).write_text(SCOPE_TEXT.replace("ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其 4 字节长度字段。"),
-                                    encoding="utf-8")
+            # 条目又被别的修复动了一次：RESOLVED 过期，finding 重新进入未决清单；这一轮评审者只给条目 OK，
+            # 同时在别处报一条新的 P2（洁净计数因此清零，后面才需要补计数轮）
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace(
+                "ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其 4 字节长度字段。"), encoding="utf-8")
             _commit(rt, "entry touched again")
             rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
             out = _script(h, rt, en, rr["round_id"], "r1",
                           _report_text(rr["event"]["nonce"],
                                        ["- scope#本篇主线 OK — 依据: scope#ML-2", f"- {E57} OK — 依据: scope#ML-2"],
-                                       []), "s1257f")
+                                       ["- [P2] scope#排除范围 — 去处没指名 — 补篇名 — 依据: scope#ML-2"]), "s1257f")
             en.result(rr["round_id"], "r1", out, "s1257f")
-            # 洁净轮够了但最后一轮不是全量轮 → 补一轮（只判必备位置）：条目上的旧 finding 落到「本轮不重判」组
-            rr = en.plan(DOC, "scope", _to_plan(en, rt)["cause"])
+            # 修这条 P2（不动条目）；下一轮提出者写 RESOLVED
+            fid57b = next(f["id"] for f in en.verify(DOC, "scope")["open_blocking"] if f["id"] != fid57)
+            en.decide(rr["round_id"], [{"finding_id": fid57b, "disposition": "FIX", "detail": "补篇名"}])
+            (rt / SCOPE).write_text(SCOPE_TEXT.replace(
+                "ML-1: 对象 A 与 B。", "ML-1: 对象 A、B 与其 4 字节长度字段。").replace(
+                "D 归别篇。", "D 归 `03-kmain-cstart` 篇。"), encoding="utf-8")
+            _commit(rt, "fix P2 elsewhere")
+            while en.next_action(DOC)["action"] == "gates":
+                en.gates(DOC, "scope")
+            rr = en.plan(DOC, "scope", en.next_action(DOC)["cause"])
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f'- scope#排除范围 RESOLVED — {fid57b} — "D 归 `03-kmain-cstart` 篇。"'
+                                        f" — 依据: scope#ML-2"]
+                                      + [f"- {p} OK" for p in pos57 if p != "scope#排除范围"], []), "s1257x")
+            res = en.result(rr["round_id"], "r1", out, "s1257x")
+            c.ok("12.57d 前置：新 P2 修掉后位置已覆盖、洁净轮 1/2",
+                 not res["invalid_lines"] and not any(en.verify(DOC, "scope")["uncovered"].values())
+                 and en.verify(DOC, "scope")["clean_rounds"] == 1,
+                 f"{res['invalid_lines']} {en.verify(DOC, 'scope')['uncovered']}")
+            # 洁净轮只有 1 轮 → 补计数轮（只判必备位置）：条目上的旧 finding 落到「本轮不重判」组。
+            # （修订案之前这里是「洁净轮够了但最后一轮不是全量轮 → 补一轮」；现在只在计数没凑够时补。）
+            while en.next_action(DOC)["action"] == "gates":
+                en.gates(DOC, "scope")
+            nx = en.next_action(DOC)
+            rr = en.plan(DOC, "scope", nx["cause"])
             ptxt = (rt / rr["plan"]["prompts"]["r1"]["path"]).read_text(encoding="utf-8")
             i = ptxt.find("以下 finding")
             seg = ptxt[i:] if i >= 0 else ""
@@ -3542,7 +3569,7 @@ def main() -> int:
             out = _script(h, rt, en, rr["round_id"], "r1",
                           _report_text(rr["event"]["nonce"], [f"- {p} OK" for p in pos57], []), "s1257g")
             res = en.result(rr["round_id"], "r1", out, "s1257g")
-            _to_plan(en, rt)
+            en.gates(DOC, "scope")
             c.ok("12.57d 不为旧 finding 写行：报告无无效行、它不再是欠账、跑门后 scope 收敛",
                  not res["invalid_lines"] and fid57 not in _open_ids(en)
                  and en.verify(DOC, "scope")["converged"],
@@ -4042,35 +4069,93 @@ def main() -> int:
                     return nxm
             return en.next_action(DOC)
 
+        # 作者 2026-12-05 修订案之后：只有 P3 的轮是洁净轮，连续两轮即进入收尾——修掉、跑门就
+        # 收敛，不再有「只差全量轮」这种状态。刹车改挂到「每轮换一条全新的阻断级 finding」上。
         try:
             rt, h, en = _fresh()
             nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn", "churn"), "s1261a")
+            c.ok("12.61a 连续 5 轮每轮报全新 P3（位置一直没修）：不刹，连续两轮洁净即收尾，修掉 P3 后收敛",
+                 en.verify(DOC, "scope")["converged"] and nx["action"] == "plan" and nx["unit"] == "fact",
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.61(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        # 阻断级版本——打地鼠：每轮在下一个位置报一条全新的 P2（换了说法 = 新 finding id），
+        # 主对话当轮修掉；洁净计数每轮清零。首轮是「首次」，链条从第二轮算起。
+        def _p2_mole(n, sid_prefix):
+            rt, h, en = _fresh()
+            order = [("scope#排除范围", "D 归别篇。"),
+                     ("scope#rerank 来源", "某份 rerank 表。"),
+                     ("scope#本篇主线", "- **本篇主线**：")]
+            text = SCOPE_TEXT
+            cur = {loc: old for loc, old in order}
+            prev = None
+            for i in range(n):
+                loc = order[i % 3][0]
+                cause = "首次" if i == 0 else en.next_action(DOC)["cause"]
+                rr = en.plan(DOC, "scope", cause)
+                ps = [x["id"] for x in rr["plan"]["positions"] if x["has_content"]]
+                vs = [f"- {p} OK — scope#ML-1" for p in ps]
+                if prev:
+                    pf, ploc, pquote = prev
+                    vs = [f'- {ploc} RESOLVED — {pf} — "{pquote}" — 依据: scope#ML-1'
+                          if p == ploc else v for p, v in zip(ps, vs)]
+                vs = [v for p, v in zip(ps, vs) if p != loc]
+                vs.append(f"- {loc} OPEN — 依据: scope#ML-1")
+                fs = [f"- [P2] {loc} — 第 {i} 处边界没说清（换了一处） — 改 — 依据: scope#ML-1"]
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"], vs, fs), f"{sid_prefix}{i}")
+                res = en.result(rr["round_id"], "r1", out, f"{sid_prefix}{i}")
+                if i == n - 1:
+                    return rt, h, en          # 最后一轮只登记报告：下一步本该是 decide
+                fid = res["findings"][0]["id"]
+                en.decide(rr["round_id"], [{"finding_id": fid, "disposition": "FIX", "detail": "改"}])
+                new_t = cur[loc] + f"（修 {i}）"
+                text = text.replace(cur[loc], new_t, 1)
+                cur[loc] = new_t
+                (rt / SCOPE).write_text(text, encoding="utf-8")
+                _commit(rt, f"mole fix {i}")
+                prev = (fid, loc, new_t)
+            return rt, h, en
+
+        try:
+            rt, h, en = _p2_mole(5, "s1261p")
+            nx = en.next_action(DOC)
             ch = (nx.get("finding_churn") or {})
-            c.ok("12.61a 只差全量轮、连续 4 个重判轮每轮报全新 P3：刹车给 stalled，列出 4 轮与新 finding",
+            c.ok("12.61a′ 连续 4 个重判轮每轮换一处报全新 P2（当轮都修了）：刹车给 stalled，列出 4 轮与新 finding",
                  nx["action"] == "stalled" and len(ch.get("rounds") or []) == 4
                  and len(ch.get("findings") or []) == 4
                  and all(x.get("new") for x in ch.get("findings") or [])
                  and "生成" in nx.get("why", "") and "作者指令" in nx.get("why", "")
                  and "author" in nx.get("why", "") and "--mid" in nx.get("why", ""),
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:500])
+            # 作者把这一批了结：没有待 decide/fix 的了，挑刺刹车就不再拦
+            for f in en.verify(DOC, "scope")["open_blocking"]:
+                ledger.append(en.ledger_dir, "author-resolve", doc=DOC, finding_id=f["id"],
+                              reason="作者了结", mid="m-1261p")
+            nx2 = en.next_action(DOC)
+            c.ok("12.61a′ 作者了结这一批之后：挑刺刹车不再拦",
+                 "finding_churn" not in nx2, str({k: v for k, v in nx2.items() if k != "bootstrap"})[:300])
         except Exception as exc:  # noqa: BLE001
-            c.ok("12.61(a) 回归块不应抛异常", False, repr(exc)[:300])
+            c.ok("12.61(a′) 回归块不应抛异常", False, repr(exc)[:300])
 
         try:
-            # (e) 阈值 4 是给机器一次机会：链 3 时先给全量轮，不抢先刹停
-            rt, h, en = _fresh()
-            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "churn"), "s1261e")
-            c.ok("12.61e 链只有 3 轮时：不刹停，先给「对全部位置再判一轮」（全量确认轮）",
-                 nx["action"] == "plan" and "全量轮" in nx.get("why", ""),
+            # (e) 阈值 4 是给机器几次机会：链只有 3 轮时不刹，照常给 decide
+            rt, h, en = _p2_mole(4, "s1261e")
+            nx = en.next_action(DOC)
+            c.ok("12.61e 链只有 3 轮时：不刹停，照常给 decide",
+                 nx["action"] == "decide" and "finding_churn" not in nx,
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(e) 回归块不应抛异常", False, repr(exc)[:300])
 
         try:
             rt, h, en = _fresh()
-            nx = _churn_fixture(en, h, rt, ("churn", "churn", "churn", "clean", "churn", "churn", "churn"), "s1261b")
-            c.ok("12.61b 中间有一轮没有新 finding：链条断掉，不给 stalled（回到正常的全量轮提示）",
-                 nx["action"] != "stalled" and en._finding_churn(DOC, "scope") is None,
+            nx = _churn_fixture(en, h, rt, ("churn", "churn", "clean"), "s1261b")
+            c.ok("12.61b 第三轮没有新 finding（只撤回）：照常收敛，不给 stalled",
+                 nx["action"] == "plan" and nx["unit"] == "fact"
+                 and en.verify(DOC, "scope")["converged"]
+                 and en._finding_churn(DOC, "scope") is None,
                  str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(b) 回归块不应抛异常", False, repr(exc)[:300])
@@ -4206,6 +4291,9 @@ def main() -> int:
             c.ok("12.61f 无派发轮不参与链：r19 之后链仍是 r11–r18（8 轮）",
                  bool(ch19) and ch19["rounds"] == [f"r{i:02d}" for i in range(11, 19)],
                  str(ch19 and ch19["rounds"])[:240])
+            add_round("r19b")
+            add_dispatch("r19b")                  # 有派发、没有 finding 的轮（评审干净）同样断链
+            c.ok("12.61f 没有新 finding 的轮断链", en._finding_churn(DOC, "scope") is None)
             one("r20", "F-gggg0001")               # 同 id 再报：不算新 → 断链
             for i in range(21, 25):
                 one(f"r{i:02d}", f"F-hhhh{i:04d}")
@@ -4215,6 +4303,441 @@ def main() -> int:
                  str(ch.get("rounds") if ch else None)[:240])
         except Exception as exc:  # noqa: BLE001
             c.ok("12.61(f) 回归块不应抛异常", False, repr(exc)[:300])
+
+
+        # ---- 12.62 收尾（作者 2026-12-05 修订案）：连续两轮只有 P3，评审到此为止 ----
+        # 这段洁净轮里给过、且在最后一个洁净轮开轮时仍然有效的 verdict 算数；此后对产物的修改
+        # （修 P3 及必要联动）不再要求重判——主对话自查提交、门过即收敛。旧规则要求「最后一个
+        # 洁净轮是全量轮」（F2）：部分轮修一次就过期一次，永远差一轮。全量通读改由 plan 保证：
+        # 有一轮洁净之后再判就是全量轮。收敛时账本记一笔标记；标记之后再改产物要重新经过两轮。
+        P_MAIN, P_RERANK, P_EXCL = "scope#本篇主线", "scope#rerank 来源", "scope#排除范围"
+        ALL = sorted([P_MAIN, P_RERANK, P_EXCL])
+        try:
+            # (a) r1 全量只报 P3 → 修掉 → r2 全量再报一条 P3：连续两轮只有 P3，收尾修复。
+            #     修 P3 时联动改了别的位置（那里没有 P3）也不必再评审；门过即收敛；账本留收敛标记。
+            rt, h, en = _fresh()
+            fid_a = E.finding_id_(DOC, P_RERANK, "没说谁维护 rerank 表", "scope")
+            fid_b = E.finding_id_(DOC, P_EXCL, "排除范围没给理由", "scope")
+            rr1, _, _ = _ok_round(rt, h, en, "scope", "r1", "首次", "s1262a-1",
+                                  findings=[f"- [P3] {P_RERANK} — 没说谁维护 rerank 表 — 补一句 — 依据: scope#ML-1"],
+                                  verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                            f"- {P_RERANK} OPEN — {fid_a} — 依据: scope#ML-1",
+                                            f"- {P_EXCL} OK — scope#ML-1"])
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "某份 rerank 表。", "某份 rerank 表，由引导阶段维护。"), encoding="utf-8")
+            _commit(rt, "fix P3 a")
+            en.gates(DOC, "scope")
+            rr2, _, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1262a-2",
+                                  findings=[f"- [P3] {P_EXCL} — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"],
+                                  verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                            f"- {P_RERANK} RESOLVED — {fid_a}"
+                                            + ' — "某份 rerank 表，由引导阶段维护。" — 依据: scope#ML-1',
+                                            f"- {P_EXCL} OPEN — {fid_b} — 依据: scope#ML-1"])
+            c.ok("12.62a 有一轮洁净在手、有位置要补判：这一轮按全量开（部分轮修一次过期一次，"
+                 "全量轮永远凑不上）", sorted(rr2["need"]["r1"]) == ALL, str(rr2["need"]))
+            nx = en.next_action(DOC)
+            c.ok("12.62a 连续两轮只有 P3：next 给收尾修复，写明只修 P3、提交前自查、不再开评审轮",
+                 nx["action"] == "fix" and nx.get("unit") == "scope" and nx.get("open") == [fid_b]
+                 and bool(nx.get("tail")) and "自查" in nx.get("why", "")
+                 and "不要再开评审轮" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:400])
+            # 修 P3 b；同时「本篇主线」被联动改了——那里没有 P3，也不必再开一轮
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "D 归别篇。", "D 归别篇（理由：不属于本篇）。").replace(
+                "- **本篇主线**：", "- **本篇主线**（与排除范围同步）："), encoding="utf-8")
+            _commit(rt, "fix P3 b + sync main line")
+            nx = en.next_action(DOC)
+            c.ok("12.62a 最后一个洁净轮之后改的位置不算未覆盖：next 直接去跑门",
+                 nx["action"] == "gates", str(nx)[:200])
+            en.gates(DOC, "scope")
+            v = en.verify(DOC, "scope")
+            c.ok("12.62a 修掉 P3（含联动位置）、跑门 → 收敛",
+                 v["converged"] and not any(v["uncovered"].values()) and not v["open_p3"],
+                 json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"],
+                             "p3": len(v["open_p3"])}, ensure_ascii=False))
+            c.ok("12.62a verify 列出最后一个洁净轮之后的收尾提交（未经评审，供作者核对）",
+                 bool(v.get("tail")) and len(v["tail"]["commits"]) == 1
+                 and "fix P3 b" in v["tail"]["commits"][0]
+                 and v["tail"]["rounds"] == [rr1["round_id"], rr2["round_id"]],
+                 json.dumps(v.get("tail"), ensure_ascii=False))
+            c.ok("12.62a progress 把收尾提交带给作者",
+                 en.progress(DOC)["units"]["scope"]["tail"] == v["tail"]["commits"],
+                 json.dumps(en.progress(DOC)["units"]["scope"], ensure_ascii=False)[:200])
+
+            def stamps_():
+                return [e for e in en.events() if e["kind"] == "converged"]
+            c.ok("12.62a 收敛时在账本记下收敛标记（记下当时的 HEAD）",
+                 len(stamps_()) == 1 and stamps_()[0]["doc"] == DOC and stamps_()[0]["unit"] == "scope"
+                 and stamps_()[0]["head"] == v["head"], str(stamps_()))
+            en.gates(DOC, "scope")            # 同一 head 上重跑门：不重复记标记
+            c.ok("12.62a 同一 head 上再跑门不重复记标记", len(stamps_()) == 1, str(stamps_()))
+            _commit(rt, "ledger only")        # 只提交账本：HEAD 移动，产物没动
+            en.gates(DOC, "scope")
+            c.ok("12.62a 标记之后只动了账本（HEAD 移动、产物没动）：不重复记标记",
+                 len(stamps_()) == 1, str(stamps_()))
+            # 收敛标记之后再改产物：不是收尾修复。重跑门也不能重新收敛，要重新评审。
+            # （联动改过的「本篇主线」当时靠豁免算覆盖，重开之后同样要重判。）
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "由引导阶段维护。", "由引导阶段维护（收敛后改的）。"), encoding="utf-8")
+            _commit(rt, "edit after convergence")
+            en.gates(DOC, "scope")
+            v2 = en.verify(DOC, "scope")
+            c.ok("12.62a 收敛标记之后再改产物：重跑门也不收敛，要重新评审",
+                 not v2["converged"] and sorted(v2["uncovered"]["r1"]) == sorted([P_MAIN, P_RERANK])
+                 and v2.get("tail") is None and len(stamps_()) == 1,
+                 json.dumps({"u": v2["uncovered"], "conv": v2["converged"]}, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(a) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (b) 洁净轮之前改过、评审者又漏判的位置：不享受收尾豁免——r1 的旧 OK 在最后一个
+            #     洁净轮开轮时就已经过期，捞回来就是假收敛。这个位置仍要判（下一轮全量）。
+            rt, h, en = _fresh()
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1262b-1")
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（没人审过的改动）："), encoding="utf-8")
+            _commit(rt, "unreviewed edit between rounds")
+            rr2, res2, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1262b-2",
+                                     verdicts=[f"- {P_RERANK} OK — scope#ML-1",
+                                               f"- {P_EXCL} OK — scope#ML-1"])    # 漏判「本篇主线」
+            c.ok("12.62b 前置：第 2 轮是全量轮、报告漏了一个位置也被登记（位置保持未覆盖）",
+                 sorted(rr2["need"]["r1"]) == ALL and not res2["void"], str(rr2["need"]))
+            v = en.verify(DOC, "scope")
+            c.ok("12.62b 洁净轮之前改过、评审者漏判的位置：两轮洁净也不收敛（过期的旧 OK 不捞回）",
+                 not v["converged"] and v["uncovered"]["r1"] == [P_MAIN] and v["clean_rounds"] == 2,
+                 json.dumps({"u": v["uncovered"], "clean": v["clean_rounds"],
+                             "conv": v["converged"]}, ensure_ascii=False))
+            nx = en.next_action(DOC)
+            c.ok("12.62b next 是重判（全量通读），不是收尾修复、也不是 stalled",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and nx.get("unit") == "scope"
+                 and "uncovered_stuck" not in nx and "对全部位置通读" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            rr3 = en.plan(DOC, "scope", "重判")
+            o = _script(h, rt, en, rr3["round_id"], "r1",
+                        _report_text(rr3["event"]["nonce"],
+                                     [f"- {q} OK — scope#ML-1" for q in ALL], []), "s1262b-3")
+            en.result(rr3["round_id"], "r1", o, "s1262b-3")
+            en.gates(DOC, "scope")
+            c.ok("12.62b 补判全量之后收敛", en.verify(DOC, "scope")["converged"])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(b) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (c) 收敛之后再改产物：收尾豁免以收敛标记为界，要重新经过两轮。
+            rt, h, en = _fresh()
+            c.ok("12.62c 前置：两轮后收敛", _converge(rt, h, en, "scope", "r1", "s1262c")["converged"])
+
+            def stamps_():
+                return [e for e in en.events() if e["kind"] == "converged"]
+            c.ok("12.62c 收敛发生在 result 里：标记随之记下（随后的 gates 不重复记）",
+                 len(stamps_()) == 1 and stamps_()[0]["unit"] == "scope"
+                 and stamps_()[0]["head"] == en.verify(DOC, "scope")["head"], str(stamps_()))
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（收敛后的改动）："), encoding="utf-8")
+            _commit(rt, "post-convergence edit")
+            v = en.verify(DOC, "scope")
+            c.ok("12.62c 收敛标记之后再改产物：豁免不适用，未审改动使 verdict 过期",
+                 not v["converged"] and v["uncovered"]["r1"] == [P_MAIN] and v.get("tail") is None,
+                 json.dumps({"u": v["uncovered"], "conv": v["converged"], "tail": v.get("tail")},
+                            ensure_ascii=False))
+            fid_c = E.finding_id_(DOC, P_MAIN, "措辞可以更顺", "scope")
+            rr3, _, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1262c-3",
+                                  findings=[f"- [P3] {P_MAIN} — 措辞可以更顺 — 改 — 依据: scope#ML-1"],
+                                  verdicts=[f"- {P_MAIN} OPEN — {fid_c} — 依据: scope#ML-1",
+                                            f"- {P_RERANK} OK — scope#ML-1",
+                                            f"- {P_EXCL} OK — scope#ML-1"])
+            c.ok("12.62c 重开后的第一轮按全量开", sorted(rr3["need"]["r1"]) == ALL, str(rr3["need"]))
+            nx = en.next_action(DOC)
+            c.ok("12.62c 重开之后只有一轮洁净：next 是普通的修 P3（不是收尾修复）",
+                 nx["action"] == "fix" and not nx.get("tail") and nx.get("open") == [fid_c], str(nx)[:300])
+            # 修 P3，同时联动改了「排除范围」（那里没有 P3）
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "（收敛后的改动）", "（收敛后的改动，已顺句）").replace(
+                "D 归别篇。", "D 归别篇（与主线同步）。"), encoding="utf-8")
+            _commit(rt, "fix P3 after reopen + sync another position")
+            v = en.verify(DOC, "scope")
+            # P3 c 本身修掉即算处置（作者 2026-12-03：P3 修掉不必再开确认轮）；
+            # 联动改到的「排除范围」没有 P3，重开后只洁净了一轮，不享受豁免，要再审。
+            c.ok("12.62c 重开后只洁净了一轮：联动改到的位置不享受豁免，要再审",
+                 not v["converged"] and v["uncovered"]["r1"] == [P_EXCL] and v.get("tail") is None
+                 and not v["open_p3"],
+                 json.dumps({"u": v["uncovered"], "tail": v.get("tail")}, ensure_ascii=False))
+            nx = en.next_action(DOC)
+            c.ok("12.62c 此时 next 是重判（全量通读），不是跑门",
+                 nx["action"] == "plan" and nx["cause"] == "重判"
+                 and "对全部位置通读" in nx.get("why", ""), str(nx)[:300])
+            rr4, _, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1262c-4")
+            nx = en.next_action(DOC)
+            c.ok("12.62c 重开后第二轮洁净：next 去跑门", nx["action"] == "gates", str(nx)[:200])
+            en.gates(DOC, "scope")
+            v = en.verify(DOC, "scope")
+            rids = [e["round_id"] for e in en.events() if e["kind"] == "round"
+                    and e.get("unit") == "scope"]
+            c.ok("12.62c 重开后连续两轮洁净 → 重新收敛，标记按新 head 再记一笔",
+                 v["converged"] and len(stamps_()) == 2
+                 and stamps_()[1]["head"] == v["head"] != stamps_()[0]["head"]
+                 and v["tail"]["rounds"] == rids and v["clean_rounds"] == 4,
+                 json.dumps({"conv": v["converged"], "tail": v.get("tail"), "stamps": len(stamps_())},
+                            ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(c) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (d) 位置一直覆盖着、只是几轮部分轮没安排它，之后被改：不是「连续几轮被安排了却没拿到
+            #     verdict」。前三轮各带一条 P2（计数清零），部分轮只判「排除范围」，都没安排「本篇主线」。
+            rt, h, en = _fresh()
+            variants = [("排除范围没给去处", "D 归别篇。", "D 归 `03-kmain-cstart` 篇。"),
+                        ("没说是哪个入口", "D 归 `03-kmain-cstart` 篇。",
+                         "D 归 `03-kmain-cstart` 篇（内核入口）。"),
+                        ("没说启动汇编在哪", "D 归 `03-kmain-cstart` 篇（内核入口）。",
+                         "D 归 `03-kmain-cstart` 篇（内核入口，启动汇编见 02 篇）。")]
+            prev = None                      # 上一轮的 P2：这一轮写 RESOLVED
+            for i, (claim, old_t, new_t) in enumerate(variants):
+                fid = E.finding_id_(DOC, P_EXCL, claim, "scope")
+                planned = ALL if i == 0 else [P_EXCL]
+                vs = [f"- {q} OK — scope#ML-1" for q in planned if q != P_EXCL]
+                if prev:
+                    pf, quote = prev
+                    vs.insert(0, f'- {P_EXCL} RESOLVED — {pf} — "{quote}" — 依据: scope#ML-1')
+                vs.append(f"- {P_EXCL} OPEN — {fid} — 依据: scope#ML-1")
+                fs = [f"- [P2] {P_EXCL} — {claim} — 补一句 — 依据: scope#ML-1"]
+                rr = en.plan(DOC, "scope", "首次" if i == 0 else "重判")
+                c.ok(f"12.62d 前置：第 {i + 1} 轮安排的位置 = {planned}",
+                     sorted(rr["need"]["r1"]) == sorted(planned), str(rr["need"]))
+                out = _script(h, rt, en, rr["round_id"], "r1",
+                              _report_text(rr["event"]["nonce"], vs, fs), f"s1262d-{i + 1}")
+                res = en.result(rr["round_id"], "r1", out, f"s1262d-{i + 1}")
+                en.decide(rr["round_id"], [{"finding_id": res["findings"][0]["id"],
+                                            "disposition": "FIX", "detail": "补一句"}])
+                p = rt / SCOPE
+                p.write_text(p.read_text(encoding="utf-8").replace(old_t, new_t), encoding="utf-8")
+                _commit(rt, f"fix P2 #{i + 1}")
+                prev = (res["findings"][0]["id"], new_t)
+            pf, quote = prev
+            rr = en.plan(DOC, "scope", "重判")          # 第 4 轮：只判「排除范围」，没有新 finding
+            c.ok("12.62d 前置：第 4 轮只安排「排除范围」", rr["need"]["r1"] == [P_EXCL], str(rr["need"]))
+            out = _script(h, rt, en, rr["round_id"], "r1",
+                          _report_text(rr["event"]["nonce"],
+                                       [f'- {P_EXCL} RESOLVED — {pf} — "{quote}" — 依据: scope#ML-1'],
+                                       []), "s1262d-4")
+            en.result(rr["round_id"], "r1", out, "s1262d-4")
+            v = en.verify(DOC, "scope")
+            c.ok("12.62d 前置：四轮之后「本篇主线」仍有有效 verdict、洁净 1/2",
+                 v["coverage"]["r1"][P_MAIN] and v["clean_rounds"] == 1 and v.get("tail") is None,
+                 json.dumps({"cov": v["coverage"]["r1"], "clean": v["clean_rounds"]},
+                            ensure_ascii=False))
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（之后才改）："), encoding="utf-8")
+            _commit(rt, "edit a position that was covered all along")
+            nx = en.next_action(DOC)
+            c.ok("12.62d 没安排它的轮不算「没拿到 verdict」：next 给重判（全量通读），不是 stalled",
+                 nx["action"] == "plan" and nx["cause"] == "重判" and "uncovered_stuck" not in nx
+                 and nx["unit"] == "scope" and "对全部位置通读" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:300])
+            c.ok("12.62d 有一轮洁净在手：plan 把这一轮开成全量",
+                 sorted(en.plan(DOC, "scope", "重判")["need"]["r1"]) == ALL)
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(d) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (e) 上游条目变了不算收尾修复：豁免只放宽本单元自己的产物，引用上游的 verdict 照样过期。
+            rt, h, en = _fresh()
+            _converge(rt, h, en, "scope", "r1", "s1262e-0")
+            fid_e = E.finding_id_(DOC, "fact#F1", "没说 A 的长度单位", "fact")
+            _ok_round(rt, h, en, "fact", "r2", "首次", "s1262e-1",
+                      verdicts=[f"- fact#F1 OK — scope#ML-1", f"- fact#F2 OK — scope#ML-2"])
+            _ok_round(rt, h, en, "fact", "r2", "重判", "s1262e-2",
+                      findings=[f"- [P3] fact#F1 — 没说 A 的长度单位 — 补一句 — 依据: scope#ML-1"],
+                      verdicts=[f"- fact#F1 OPEN — {fid_e} — 依据: scope#ML-1",
+                                f"- fact#F2 OK — scope#ML-2"])
+            v = en.verify(DOC, "fact")
+            c.ok("12.62e 前置：fact 连续两轮只有 P3，处于收尾",
+                 bool(v.get("tail")) and [f["id"] for f in v["open_p3"]] == [fid_e], str(v.get("tail")))
+            ps = rt / SCOPE
+            ps.write_text(ps.read_text(encoding="utf-8").replace(
+                "对象 A 与 B。", "对象 A、B 与 C。"), encoding="utf-8")
+            _commit(rt, "upstream entry changed")
+            v = en.verify(DOC, "fact")
+            c.ok("12.62e 上游条目变了：引用它的 verdict 过期，不享受收尾豁免",
+                 not v["converged"] and v["uncovered"]["r2"] == ["fact#F1"]
+                 and [f["id"] for f in v["open_p3"]] == [fid_e],
+                 json.dumps({"u": v["uncovered"], "p3": [f["id"] for f in v["open_p3"]]},
+                            ensure_ascii=False))
+            c.ok("12.62e 上游变了之后这条 P3 仍是欠账（没有被豁免成「已处置」）",
+                 [f["id"] for f in v["open_p3"]] == [fid_e], str([f["id"] for f in v["open_p3"]]))
+
+            # 收尾中既有 P3 要修、又有位置要补判（洁净轮之前改过、评审者漏判的）：修复提示如实
+            # 说「修完还要再判一轮」，不说「到此为止」。
+            rt, h, en = _fresh()
+            fid_h = E.finding_id_(DOC, P_EXCL, "排除范围没给理由", "scope")
+            line = f"- [P3] {P_EXCL} — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1262e-3", findings=[line],
+                      verdicts=[f"- {P_MAIN} OK — scope#ML-1", f"- {P_RERANK} OK — scope#ML-1",
+                                f"- {P_EXCL} OPEN — {fid_h} — 依据: scope#ML-1"])
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（没人审过的改动）："), encoding="utf-8")
+            _commit(rt, "unreviewed edit between rounds")
+            _ok_round(rt, h, en, "scope", "r1", "重判", "s1262e-4", findings=[line],
+                      verdicts=[f"- {P_RERANK} OK — scope#ML-1",
+                                f"- {P_EXCL} OPEN — {fid_h} — 依据: scope#ML-1"])   # 漏判「本篇主线」
+            v = en.verify(DOC, "scope")
+            c.ok("12.62e 前置：连续两轮只有 P3，且有一个位置漏判",
+                 bool(v.get("tail")) and v["uncovered"]["r1"] == [P_MAIN], str(v.get("tail")))
+            nx = en.next_action(DOC)
+            c.ok("12.62e 收尾中还有位置要补判：修复提示如实说「修完还要再判一轮」，不说「到此为止」",
+                 nx["action"] == "fix" and nx.get("unit") == "scope" and nx.get("open") == [fid_h]
+                 and "还有位置要补判" in nx.get("why", "") and "不要再开评审轮" not in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:400])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(e) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (f) design 单元：P3 修在代码里。同样「修掉 P3、自查提交」——提示写明过一遍代码改动、
+            #     跑测试；修完不必再审，门过即收敛。收敛标记之后再改代码，要重新经过两轮。
+            rt, h, en = _fresh(design=True)
+            _converge(rt, h, en, "scope", "r1", "s1262f-0")
+            _converge(rt, h, en, "fact", "r2", "s1262f-1")
+            us = dict(en.units)
+            us["code"] = table.Unit(
+                key="code", step=5, kind="design", path="rewrite-notes/meta/design/x.md",
+                inputs=("fact",), roles=(table.Role("r2", BRIEF.format("r2")),),
+                gates=(table.Gate("code-ok", ("python3", "-c", "raise SystemExit(0)"), "n/a"),))
+            en.units = us
+            en._view_cache.clear()
+            POS = "§Ch1. 核心抽象"
+            fid1 = E.finding_id_(DOC, POS, "没说字段由谁维护", "code")
+            fid2 = E.finding_id_(DOC, POS, "没说单位是字节还是字", "code")
+            _ok_round(rt, h, en, "code", "r2", "首次", "s1262f-2",
+                      findings=[f"- [P3] {POS} — 没说字段由谁维护 — 补一句 — 依据: fact#F1"],
+                      verdicts=[f"- {POS} OPEN — {fid1} — 依据: fact#F1"])
+            nx = en.next_action(DOC)
+            c.ok("12.62f 前置：code 单元第一轮只有 P3 → 普通的修 P3（还没有收尾豁免）",
+                 nx["action"] == "fix" and nx.get("unit") == "code" and not nx.get("tail"), str(nx)[:300])
+            (rt / "os" / "lib.rs").write_text(
+                "#![no_std]\npub fn a() { /* 字段由 A 构建，引导阶段维护 */ }\n", encoding="utf-8")
+            _commit(rt, "fix P3: say who maintains the field")
+            rr2, res2, _ = _ok_round(rt, h, en, "code", "r2", "重判", "s1262f-3",
+                                     findings=[f"- [P3] {POS} — 没说单位是字节还是字 — 补一句 — 依据: fact#F1"],
+                                     verdicts=[f"- {POS} RESOLVED — {fid1}"
+                                               + ' — "实现在 `os/lib.rs`。" — 依据: fact#F1',
+                                               f"- {POS} OPEN — {fid2} — 依据: fact#F1"])
+            c.ok("12.62f 前置：代码改过之后第二轮只有 P3（上一条已 RESOLVED）",
+                 not res2["void"] and len(res2["verdicts"]) == 2, str(res2)[:300])
+            nx = en.next_action(DOC)
+            c.ok("12.62f design 单元连续两轮只有 P3：收尾修复写明「修掉 P3、自查提交」——"
+                 "过一遍代码改动、跑测试",
+                 nx["action"] == "fix" and nx.get("unit") == "code" and nx.get("open") == [fid2]
+                 and bool(nx.get("tail")) and "自查这次代码改动" in nx.get("why", "")
+                 and "跑一遍相关测试" in nx.get("why", "") and "不要再开评审轮" in nx.get("why", ""),
+                 str({k: v for k, v in nx.items() if k != "bootstrap"})[:400])
+            (rt / "os" / "lib.rs").write_text(
+                "#![no_std]\n/// 字段单位：字节。\npub fn a() { /* 字段由 A 构建 */ }\n", encoding="utf-8")
+            _commit(rt, "fix P3: document the unit")
+            nx = en.next_action(DOC)
+            c.ok("12.62f 修在代码里的 P3 不必再审：next 去跑门",
+                 nx["action"] == "gates" and nx.get("unit") == "code", str(nx)[:200])
+            g = en.gates(DOC, "code")
+            v = en.verify(DOC, "code")
+            st = [e for e in en.events() if e["kind"] == "converged" and e.get("unit") == "code"]
+            c.ok("12.62f 门过即收敛，标记记下",
+                 g["ok"] and v["converged"] and len(st) == 1 and st[0]["head"] == v["head"], str(st))
+            (rt / "os" / "lib.rs").write_text(
+                "#![no_std]\n/// 字段单位：字节。\npub fn a() { /* 字段由 A 构建 */ }\npub fn extra() {}\n",
+                encoding="utf-8")
+            _commit(rt, "post-convergence code change")
+            en.gates(DOC, "code")
+            v = en.verify(DOC, "code")
+            c.ok("12.62f 收敛标记之后又改了代码：重跑门也不收敛，要重新评审",
+                 not v["converged"] and v.get("tail") is None,
+                 json.dumps({"conv": v["converged"], "u": v["uncovered"]}, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(f) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (g) 作者 resolve 掉最后一条 P3 也能收敛：作者事件只带篇名，标记照样记下；
+            #     标记之后再改产物同样要重新评审。
+            rt, h, en = _fresh()
+            fid = E.finding_id_(DOC, P_EXCL, "排除范围没给理由", "scope")
+            line = f"- [P3] {P_EXCL} — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"
+            vs = [f"- {P_MAIN} OK — scope#ML-1", f"- {P_RERANK} OK — scope#ML-1",
+                  f"- {P_EXCL} OPEN — {fid} — 依据: scope#ML-1"]
+            _ok_round(rt, h, en, "scope", "r1", "首次", "s1262g-1", findings=[line], verdicts=vs)
+            en.gates(DOC, "scope")
+            _ok_round(rt, h, en, "scope", "r1", "重判", "s1262g-2", findings=[line], verdicts=vs)
+            h.add_message("m1262g", "wf-1262g 作者：这条 P3 不改了", 10 ** 13, False)
+            en.author("resolve", "m1262g", doc=DOC, finding_id=fid, reason="作者认为不必改")
+            st = [e for e in en.events() if e["kind"] == "converged"]
+            v = en.verify(DOC, "scope")
+            c.ok("12.62g 作者 resolve 掉最后的 P3：单元收敛，标记照样记下",
+                 v["converged"] and len(st) == 1 and st[0]["head"] == v["head"], str(st))
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（resolve 之后又改）："), encoding="utf-8")
+            _commit(rt, "edit after author-resolve convergence")
+            en.gates(DOC, "scope")
+            c.ok("12.62g 标记之后再改产物：重跑门也不收敛", not en.verify(DOC, "scope")["converged"])
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(g) 回归块不应抛异常", False, repr(exc)[:300])
+
+        try:
+            # (h) 旧规则下收敛的单元还没有收敛标记：豁免只认现行规则下开的洁净轮。落地之后、
+            #     第一次登记门之前改了它的产物，不会被当成收尾修复——与旧引擎一样要重判。
+            rt, h, en = _fresh()
+            fid_a = E.finding_id_(DOC, P_RERANK, "没说谁维护 rerank 表", "scope")
+            fid_b = E.finding_id_(DOC, P_EXCL, "排除范围没给理由", "scope")
+            en.rules_fingerprint = lambda: "0" * 64          # type: ignore[method-assign]  旧规则
+            try:
+                _ok_round(rt, h, en, "scope", "r1", "首次", "s1262h-1",
+                          findings=[f"- [P3] {P_RERANK} — 没说谁维护 rerank 表 — 补一句 — 依据: scope#ML-1"],
+                          verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                    f"- {P_RERANK} OPEN — {fid_a} — 依据: scope#ML-1",
+                                    f"- {P_EXCL} OK — scope#ML-1"])
+                p = rt / SCOPE
+                p.write_text(p.read_text(encoding="utf-8").replace(
+                    "某份 rerank 表。", "某份 rerank 表，由引导阶段维护。"), encoding="utf-8")
+                _commit(rt, "fix P3 a")
+                en.gates(DOC, "scope")
+                _ok_round(rt, h, en, "scope", "r1", "重判", "s1262h-2",
+                          findings=[f"- [P3] {P_EXCL} — 排除范围没给理由 — 补一句 — 依据: scope#ML-1"],
+                          verdicts=[f"- {P_MAIN} OK — scope#ML-1",
+                                    f"- {P_RERANK} RESOLVED — {fid_a}"
+                                    + ' — "某份 rerank 表，由引导阶段维护。" — 依据: scope#ML-1',
+                                    f"- {P_EXCL} OPEN — {fid_b} — 依据: scope#ML-1"])
+            finally:
+                del en.rules_fingerprint                       # type: ignore[attr-defined]
+            p = rt / SCOPE
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "- **本篇主线**：", "- **本篇主线**（落地之后、第一次登记门之前改的）："), encoding="utf-8")
+            _commit(rt, "unreviewed edit before the first stamp")
+            en.gates(DOC, "scope")
+            v = en.verify(DOC, "scope")
+            c.ok("12.62h 没有收敛标记、洁净轮不是现行规则下开的：改过的产物不享受收尾豁免",
+                 not v["converged"] and v["uncovered"]["r1"] == [P_MAIN] and v.get("tail") is None
+                 and not any(e["kind"] == "converged" for e in en.events()),
+                 json.dumps({"u": v["uncovered"], "conv": v["converged"], "tail": v.get("tail")},
+                            ensure_ascii=False))
+            p.write_text(p.read_text(encoding="utf-8").replace(
+                "D 归别篇。", "D 归别篇（理由：不属于本篇）。"), encoding="utf-8")
+            _commit(rt, "fix P3 b")
+            nx = en.next_action(DOC)
+            c.ok("12.62h 修掉 P3 之后仍有位置没审：next 是重判（全量通读）",
+                 nx["action"] == "plan" and "对全部位置通读" in nx.get("why", ""), str(nx)[:300])
+            rr3, _, _ = _ok_round(rt, h, en, "scope", "r1", "重判", "s1262h-3")
+            c.ok("12.62h 现行规则下的这一轮按全量开", sorted(rr3["need"]["r1"]) == ALL, str(rr3["need"]))
+            en.gates(DOC, "scope")
+            v = en.verify(DOC, "scope")
+            st = [e for e in en.events() if e["kind"] == "converged"]
+            c.ok("12.62h 现行规则下再判一轮之后收敛，标记记下",
+                 v["converged"] and len(st) == 1 and v["tail"]["rounds"][-1] == rr3["round_id"],
+                 json.dumps({"conv": v["converged"], "stamps": len(st), "tail": v.get("tail")},
+                            ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            c.ok("12.62(h) 回归块不应抛异常", False, repr(exc)[:300])
 
     finally:
         shutil.rmtree(root, ignore_errors=True)
