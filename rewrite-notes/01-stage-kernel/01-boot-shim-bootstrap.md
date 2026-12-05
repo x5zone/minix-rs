@@ -38,7 +38,7 @@
 |---|---|---|---|
 | I1 | 复制先于使用 | `kmain` 入口先把 `local_cbi` 复制进全局 `kinfo`，再使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 `image[]` 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
-| I3 | 下游顺序 | `cstart` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记，内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
+| I3 | 下游顺序 | `cstart` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记（符号见 §2.1/§2.3），内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
 | I4 | 缺省有来源 | `board` 键由生产侧（本篇亦称构造侧）`pre_init` 在交接前写入；`kmain` 只做名字→板号映射 | 缺省没有生产侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
 I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。复制之后，内核持有的是全局 `kinfo`（`.usermapped` 最终副本），暂存指针只在复制那一小段里出现。
