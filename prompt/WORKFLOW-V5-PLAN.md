@@ -18,7 +18,7 @@
 
 ## 0. 一页纸
 
-**要做的事**：用一个约三千八百行的新引擎替换 `tools/wf`。挂得住复杂度的不是行数，是开关数：
+**要做的事**：用一个约四千二百行的新引擎替换 `tools/wf`。挂得住复杂度的不是行数，是开关数：
 状态机只有四个数字。规则是作者口述的那一套：
 每个单元一轮一轮地评审，每轮把所有问题修完，连续两轮没有 P0/P1/P2 就收敛。
 
@@ -139,7 +139,7 @@ done ⇔ 计数器 ≥ 2，且没有 open 或 fixed 的 finding（含 P3）
      ∧ 最近两轮读到的规则就是当前的规则
      ∧ 轮数 <= rounds_max
      ∧ 完成记录与从证据算出来的状态一致（单元、轮数、计数器、门、上游）
-否则状态是 in_review、needs_author、handed_off 三者之一
+否则状态是 in_review、needs_author、handed_off 之一；证据损坏时状态是 evidence_broken，交作者
 ```
 
 `done.json` 不是「宣布即完成」：状态每次都从报告、plan、修复提交、作者记录、门记录重算；
@@ -178,6 +178,9 @@ done ⇔ 计数器 ≥ 2，且没有 open 或 fixed 的 finding（含 P3）
 「入库后只读」是机械核对的：报告与 plan 都必须只由一个提交引入，且 HEAD 里的内容等于引入时的内容；
 被改过的报告或 plan 直接判证据损坏。plan 与报告互相绑定（head、派发号、报告路径、轮次号），
 复制一份旧报告冒充新一轮会被拒。
+
+证据损坏（状态 `evidence_broken`）没有自动修复：主对话不得改写已入库的证据，只能停下来交给作者；
+未入库的多余文件可以直接删掉（工作区脏时 `round` 本来也会拒绝）。
 
 `wf5 round` 在一轮结束后把被接受的报告与本轮 plan 提交进 git，只加它自己的文件。
 `tmp/` 下的运行目录只是草稿；干净克隆里没有 `tmp/` 也能复算状态（表层排除 tmp 下的提示与切片）。
@@ -311,22 +314,24 @@ tools/wf5/
   config.py     rounds_max=12, retry_max=2, clean_rounds_needed=2, open_max=3, p3_fix_max_lines=6,
                 model_allowlist, evidence_dir, runs_dir
   table.py      单元表，从 tools/wf/table.py 改：产物路径、上游、角色与 brief、必读集、
-                哪些门在每轮之前跑、哪些门只在完成之前跑
-  report.py     模板与解析，取 tools/wf/report.py 里的解析部分
+                门的 fast 标记（哪些在每轮之前跑、哪些只在完成之前跑）
+  report.py     报告头与正文的解析、报告模板
   prompt.py     任务说明：位置、上游结论、术语表、已裁决事项、未结清的 finding 与修复的 diff
-  gitview.py    某版本的文件内容、两次提交之间改没改单元文件、提交尾注、某提交的 diff
-  status.py     纯函数：finding 状态、计数器、单元状态、下一步
+  artifact.py   位置切分、章切片、单元内容指纹、位置的归一与解析
+  codeset.py    设计单元的代码集（必读与 CE 门的被审清单）
+  gitview.py    某版本的文件内容、两次提交之间改没改单元文件、提交尾注、某提交的 diff/numstat
+  status.py     纯函数：finding 状态、计数器、单元状态、下一步、证据只读与 plan 绑定核对
   session.py    opencode 会话读取（只留 opencode 一种）加逐条回复的模型
   dispatch.py   起进程、超时、退出码、纠错重发、重试
-  accept.py     六项检查；写头部
-  runner.py     门：跑命令、记 rc 与日志、坏样本自检；慢门只在 done 时跑
+  accept.py     六项检查；写头部；作者记录的在线复核
+  gates.py      门：跑命令、记 rc 与日志、坏样本自检；内建门；慢门只在 done 时跑
   cli.py        next / round / done / status / author / audit / selftest
-tests/          纯函数测试、性质测试、假评审者
+tests/          纯函数、场景、性质、闭环、硬化与假评审者
 ```
 
 行数预算（不含测试与三个原样搬来的模块 `positions.py`、`must.py`、`regress_gate.py`，超出即停）：
-核心不超过 4400 行（实测 4176；第 1 轮对抗评审修完 P0/P1 后增加 351 行，都是证据核对）；
-其中状态机 `status.py` 加 `artifact.py` 不超过 1100 行（实测 1022）。
+核心不超过 4400 行（实测约 4208；第 1 轮对抗评审修完 P0/P1 后增加约 383 行，都是证据核对）；
+其中状态机 `status.py` 加 `artifact.py` 不超过 1100 行（实测约 1048）。
 行数不是复杂度的判据，开关数才是：状态机只有四个数字（轮数预算、纠错重试、干净轮数、三次 OPEN），
 没有任何跳过、接受、强制、豁免类开关。2026-12-06 的 me-agent 代裁
 （`tmp/workflow-v5/adjudications/loc-budget-and-hardening.md`）同意这个修订，并要求删掉单元表里
@@ -357,7 +362,7 @@ tests/          纯函数测试、性质测试、假评审者
 建 `config.py`、`report.py`、`gitview.py`、`status.py`，以及 §8 里不需要会话的测试。
 在临时 git 仓库里摆好提交和报告文件，断言状态。
 
-完成判据：全部测试绿；`status.py` 加 `gitview.py` 不超过 300 行；路径不同的两个克隆输出逐字相同；
+完成判据：全部测试绿；`status.py` 加 `artifact.py` 不超过 1100 行（§6）；路径不同的两个克隆输出逐字相同；
 §8 的四条性质在随机 300 回合上全部成立。
 
 ### 阶段 2 · 在真实历史上回放
@@ -468,7 +473,8 @@ tests/          纯函数测试、性质测试、假评审者
 - 需要给引擎加一个新的开关、特判或豁免才能往下走。
 - 第一次试跑用完轮数预算仍没到完成。
 
-预算：阶段 1 到 4 合计不超过 4 个工作会话；新引擎含测试不超过 2500 行（估算）；
+预算：阶段 1 到 4 合计不超过 4 个工作会话；核心不超过 4400 行、测试另计（§6；早先的
+「含测试 2500 行」估算已作废）；
 每条新规则必须先有一条失败的测试；试跑期间不改引擎与规则；
 不得新增跳过、接受、强制类的开关（`prompt/TODO-workflow.md` §2 的已否决清单继续有效）。
 

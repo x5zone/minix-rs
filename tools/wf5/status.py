@@ -378,18 +378,19 @@ def _new_finding(st: FindingState, r: RoundInfo) -> None:
 
 
 def _author_targets(findings: dict[str, FindingState]) -> list[str]:
-    """需要作者出手的目标：同一 finding 三次仍成立，或同一位置三个不同轮次都报阻断。"""
+    """需要作者出手的目标（具体的 finding 编号，作者豁免命令才能作用在上面）：
+    同一 finding 三次仍成立，或同一位置三个不同轮次都报阻断（列出该位置所有未结的阻断项）。"""
     targets: set[str] = set()
-    groups: dict[tuple[str, str], set[int]] = {}
+    groups: dict[tuple[str, str], list[FindingState]] = {}
     for f in findings.values():
         if f.state not in ("open", "fixed") or not f.blocking:
             continue
         if f.open_rounds >= config.OPEN_MAX:
             targets.add(f.id)
-        groups.setdefault((f.by, f.location), set()).add(f.first_round)
-    for (by, loc), firsts in groups.items():
-        if len(firsts) >= config.OPEN_MAX:
-            targets.add(f"{by}@{loc}")
+        groups.setdefault((f.by, f.location), []).append(f)
+    for _key, fs in groups.items():
+        if len({f.first_round for f in fs}) >= config.OPEN_MAX:
+            targets |= {f.id for f in fs}
     return sorted(targets)
 
 
@@ -707,18 +708,29 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         up_ok = (done_rec.get("upstream") or {}) == upstream_now
         rec_ok = (done_rec.get("unit") == key
                   and done_rec.get("rounds") == len(rounds)
-                  and done_rec.get("counter") == counter
                   and bool(done_rec.get("rules")))
         gates_rec = done_rec.get("gates") or {}
         gates_ok = (set(gates_rec) == unit_gates
                     and all(v == 0 for v in gates_rec.values()))
-        if (done_commit and gv.is_ancestor(done_commit, head) and findings_ok
-                and up_ok and rec_ok and gates_ok
-                and counter >= config.CLEAN_ROUNDS_NEEDED
-                and not substantive(
-                    gv, doc, unit, done_commit, head, findings,
-                    {f.id for f in findings.values() if f.level == "P3" and f.state == "open"},
-                    author_edits, units)):
+        common_ok = (bool(done_commit) and gv.is_ancestor(done_commit, head)
+                     and findings_ok and up_ok and rec_ok and gates_ok
+                     and not substantive(
+                         gv, doc, unit, done_commit, head, findings,
+                         {f.id for f in findings.values()
+                          if f.level == "P3" and f.state == "open"},
+                         author_edits, units))
+        # 完成时的计数器要用「完成记录里的规则与上游」重算：规则在完成之后变了，
+        # 不重开已完成的单元（§1.8），但记录的计数必须与当时的证据一致。
+        hist_counter = counter
+        if common_ok and counter < config.CLEAN_ROUNDS_NEEDED:
+            try:
+                _hf, hist_counter, _e = simulate(
+                    gv, doc, unit, rounds, author, str(done_rec.get("rules")),
+                    dict(done_rec.get("upstream") or {}), head, units)
+            except Exception:
+                hist_counter = counter
+        if (common_ok and hist_counter >= config.CLEAN_ROUNDS_NEEDED
+                and done_rec.get("counter") == hist_counter):
             status = "done"
         else:
             status = "changed_after_done"

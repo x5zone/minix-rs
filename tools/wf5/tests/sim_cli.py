@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import random
@@ -38,6 +40,7 @@ class Sim:
         self.zc = tempfile.mktemp(prefix="wf5-sim-zc-", suffix=".db")
         self.sc = tempfile.mktemp(prefix="wf5-sim-sc-", suffix=".json")
         self.markers: dict[str, str] = {}
+        self.fix_counts: dict[str, int] = {}
         self._make_zcode()
         env = {
             "WF5_ROOT": str(self.repo.root),
@@ -76,7 +79,10 @@ class Sim:
         Path(self.sc).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
 
     def cli(self, *args: str) -> int:
-        return cli.main(list(args))
+        # CLI 会打印状态与总结；模拟器里静音，日志只留每步一行
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            return cli.main(list(args))
 
     def state(self):
         return status.unit_state(DOC, "body", root=self.repo.root, units=self.units,
@@ -94,7 +100,8 @@ class Sim:
         for f in st.findings.values():
             if f.state != "open":
                 continue
-            self.markers[f.id] = f"已修{f.id}"
+            self.fix_counts[f.id] = self.fix_counts.get(f.id, 0) + 1
+            self.markers[f.id] = f"已修{f.id}-{self.fix_counts[f.id]}"
             markers = "".join(f"{self.markers[k]}。" for k in sorted(self.markers))
             self._write_text(BASE.replace("正文甲。", "正文甲。" + markers))
             self.repo.commit(("Refs: " if f.blocking else "P3: ") + f.id)
@@ -129,7 +136,8 @@ class Sim:
                              "claim": f"第 {n} 轮的第 {k} 个问题", "basis": "§1"})
         pending_open = [f.id for f in st.findings.values()
                         if f.state == "open" and f.blocking]
-        resolved = {f.id: f"已修{f.id}" for f in st.findings.values() if f.state == "fixed"}
+        resolved = {f.id: self.markers.get(f.id, f"已修{f.id}")
+                    for f in st.findings.values() if f.state == "fixed"}
         # 15%：把一条已修复的阻断项判成「仍成立」，用来走到三次 OPEN 转作者
         fixed = [f for f in st.findings.values() if f.state == "fixed" and f.blocking]
         if fixed and self.rng.random() < 0.15:

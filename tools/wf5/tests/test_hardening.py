@@ -144,6 +144,17 @@ class A7CrossUnitLocation(Base):
 
 
 class A8DoneStale(Base):
+    def test_rules_change_does_not_reopen_done(self):
+        for n in (1, 2):
+            self.body_round(n)
+        c = GitView(self.repo.root).head()
+        self.repo.done(DOC, self.u, c)
+        self.repo.commit("done")
+        self.assertEqual(self.st().status, "done")
+        self.repo.write("prompt/review-rules/L0.md", "# L0\n规则改了。\n")
+        self.repo.commit("改规则")
+        self.assertEqual(self.st().status, "done")
+
     def _real_done(self) -> None:
         for n in (1, 2):
             self.body_round(n)
@@ -205,6 +216,22 @@ class A11BareOpen(Base):
         st = self.st()
         self.assertEqual(st.findings[fid].state, "open")
         self.assertEqual(st.findings[fid].open_rounds, 2)
+
+
+class A11SameLocationThreeRounds(Base):
+    def test_group_targets_are_concrete_finding_ids(self):
+        fids = []
+        for n in (1, 2, 3):
+            claim = f"第 {n} 轮的新说法"
+            fid = report.finding_id(DOC, "body", n, "editor", "§1.1", claim, "P1")
+            fids.append(fid)
+            self.body_round(n, findings=[("P1", "§1.1", claim, "§1")],
+                            verdicts=ok_verdicts("§1.1", fid))
+        st = self.st()
+        self.assertEqual(st.status, "needs_author")
+        self.assertEqual(st.next["action"], "author")
+        for fid in fids:
+            self.assertIn(fid, st.next["reason"])
 
 
 class A13LineInvalidNotClean(Base):

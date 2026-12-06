@@ -26,7 +26,7 @@ class GitView:
         self._commits: dict[tuple[str, str], list[str]] = {}
         self._anc: dict[tuple[str, str], bool] = {}
         self._tree: dict[tuple[str, str], str] = {}
-        self._fp_cache: dict[tuple[str, ...], str] = {}
+        self._fp_cache: dict[tuple[str, ...], tuple[tuple, str]] = {}
         self._adds: dict[str, list[str]] = {}
 
     # -- 基本 ---------------------------------------------------------------
@@ -162,11 +162,24 @@ class GitView:
 
     # -- 指纹 ---------------------------------------------------------------
     def worktree_fingerprint(self, rels: list[str]) -> str:
-        """一组工作区文件的内容哈希（路径 + 内容），用于规则指纹。"""
+        """一组工作区文件的内容哈希（路径 + 内容），用于规则指纹。
+
+        缓存按 (mtime_ns, size) 校验：同一进程里规则文件被改了，指纹必须跟着变
+        （长生命周期进程与测试共用 GitView 时踩过这个坑）。"""
         import hashlib
         key = tuple(sorted(rels))
-        if key in self._fp_cache:
-            return self._fp_cache[key]
+        sig = []
+        for rel in key:
+            fp = self.root / rel
+            try:
+                st = fp.stat()
+                sig.append((rel, st.st_mtime_ns, st.st_size))
+            except OSError:
+                sig.append((rel, 0, 0))
+        sig_t = tuple(sig)
+        cached = self._fp_cache.get(key)
+        if cached is not None and cached[0] == sig_t:
+            return cached[1]
         h = hashlib.sha256()
         for rel in key:
             fp = self.root / rel
@@ -175,8 +188,9 @@ class GitView:
                 h.update(fp.read_bytes())
             else:
                 h.update(b"\0missing")
-        self._fp_cache[key] = h.hexdigest()[:16]
-        return self._fp_cache[key]
+        out = h.hexdigest()[:16]
+        self._fp_cache[key] = (sig_t, out)
+        return out
 
 
 _TRAILER_RE = re.compile(r"^(Refs|P3):\s*(.+)$", re.M)
