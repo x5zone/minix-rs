@@ -128,6 +128,9 @@ def build(inp: Input) -> str:
         "禁读：不要用 Read/grep/shell 读取 `rewrite-notes/meta/{wf5,wf,review,coordination,db}/`、"
         "`deputy-log.md` 或任何 `/reports/` 下的历史评审报告（你自己的报告除外；要检查报告内容就重新 Write）；"
         "全仓库搜索时把它们排除掉。",
+        "不要用 git 管道取提交内容（`git show`、`git log -p`、`git diff <sha>`、`git cat-file`）："
+        "引擎把它们一律按「读历史元数据」拒收，整轮白跑。要复核修复，读下面的 finding 一节；"
+        "修复的 diff 已随本节给出，不必也不该去提交里取。",
         "",
         "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
     ]

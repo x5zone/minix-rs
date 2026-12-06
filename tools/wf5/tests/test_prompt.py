@@ -108,6 +108,15 @@ class PromptTest(unittest.TestCase):
         self.assertIn("禁用词", text)
         self.assertIn("本单元约束", text)
 
+    def test_git_plumbing_is_named_in_the_prompt(self):
+        # accept 把 `git show/log/diff <sha>` 一律当读历史并拒收（防绕过路径隔离）。
+        # 任务说明必须说出来：修复 diff 已经随说明给出，评审者不必也不该去取提交内容。
+        # 实测 r02 的评审者正是用 `git show <sha> --stat` 复核修复，白跑一整轮。
+        _, text, _ = self._build("scope", "scope-auditor")
+        self.assertIn("git show", text)
+        self.assertIn("git log", text)
+        self.assertIn("修复的 diff 已随本节给出", text)
+
 
 if __name__ == "__main__":
     unittest.main()
