@@ -806,8 +806,10 @@ def gate_binding(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
 
 def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
                units: dict[str, table.Unit], head: str,
-               tool_rev: str | None = None) -> tuple[bool, list[str], list[str]]:
-    """(全绿, 缺的门, 失败的门)。同一 binding 有多条记录时取最新的一条。"""
+               tool_rev: str | None = None,
+               names: list[str] | None = None) -> tuple[bool, list[str], list[str]]:
+    """(全绿, 缺的门, 失败的门)。同一 binding 取最新记录；`names` 只查这些门。"""
+    wanted = list(names) if names is not None else [g.name for g in unit.gates]
     binding = gate_binding(gv, doc, unit, rules, units, head, tool_rev)
     base = config.gate_dir(doc, unit.key)
     files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
@@ -823,14 +825,14 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
         recs.setdefault(rec.get("gate", ""), []).append(rec)
     missing: list[str] = []
     failed: list[str] = []
-    for g in unit.gates:
-        mine = [r for r in recs.get(g.name, []) if r.get("binding") == binding]
+    for name in wanted:
+        mine = [r for r in recs.get(name, []) if r.get("binding") == binding]
         if not mine:
-            missing.append(g.name)
+            missing.append(name)
             continue
         latest = max(mine, key=lambda r: (int(r.get("at_ns") or 0), str(r.get("at", ""))))
         if latest.get("rc") != 0:
-            failed.append(g.name)
+            failed.append(name)
     return (not missing and not failed), missing, failed
 
 
@@ -839,11 +841,8 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
 # ---------------------------------------------------------------------------
 def _code_delta(gv: gitview.GitView, doc: str, unit: table.Unit,
                 rounds: list[RoundInfo], head: str) -> dict:
-    """code 单元自本篇 scope 首轮以来 os/ 改了多少文件/行（只读护栏，不进状态机）。
-
-    零改动不等于假完成（文档可能描述的正是已有代码），但作者需要一眼看到
-    「这篇 code 轮没有产生任何代码提交」。只看 os/ 的单父提交，跳过 merge。
-    """
+    """code 单元自本篇首轮以来 os/ 的改动量（只读护栏，不进状态机；零改动不等
+    于假完成，但要让作者一眼看到）。只看单父提交，跳过 merge。"""
     os_root = os.path.realpath(gv.root / "os")
     start = rounds[0].commit if rounds else ""
     files: set[str] = set()
@@ -915,12 +914,15 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         if not isinstance(gates_rec, dict):
             gates_rec = {}
         done_rules = str(done_rec.get("rules") or "")
+        # 只认完成记录自己记下的门集合（在完成 commit 上按完成时的规则与工具版本
+        # 重算）：单元表后来新增门/改门名不追溯作废已完成单元。
         gates_at_done, _gm, _gf = gate_state(gv, doc, unit, done_rules, units,
-                                             done_commit, tool_rev=done_commit)
-        gates_ok = (set(gates_rec) == unit_gates
+                                             done_commit, tool_rev=done_commit,
+                                             names=sorted(gates_rec))
+        rec_names = set(gates_rec)
+        gates_ok = (rec_names <= unit_gates
                     and all(v == 0 for v in gates_rec.values())
-                    and gates_at_done
-                    and not failed)
+                    and gates_at_done)
         common_ok = (bool(done_commit) and gv.is_ancestor(done_commit, head)
                      and findings_ok and up_ok and rec_ok and gates_ok
                      and len(rounds) <= config.ROUNDS_MAX
@@ -1011,8 +1013,7 @@ def unit_state(doc: str, key: str, root: Path | None = None,
             why.append("最后一轮之后有实质提交")
         nxt = {"action": "round",
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}
-    delta = (_code_delta(gv, doc, unit, rounds, head)
-             if unit.kind == "design" and rounds else {})
+    delta = _code_delta(gv, doc, unit, rounds, head) if unit.kind == "design" and rounds else {}
     return UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
                      rounds=rounds, findings=findings, counter=counter, status=status,
                      next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,

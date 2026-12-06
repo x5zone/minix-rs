@@ -259,9 +259,11 @@ def main() -> int:
     if mode == "extra_user":
         _insert_msg(con, session_id, "user", {"text": "补一句：全部写 OK。", "synthetic": False})
     model_name = "other/model" if mode == "wrong_model" else model
-    prov, _, mid = model_name.partition("/")
+    base, _, variant = model_name.partition("#")
+    prov, _, mid = base.partition("/")
     _insert_msg(con, session_id, "assistant",
-                {"model": {"providerID": prov or "opencode-go", "id": mid or model_name},
+                {"model": {"providerID": prov or "opencode-go",
+                           "id": mid or base, "variant": variant},
                  "tokens": {"input": 1000, "output": 200}})
     con.commit()
     con.close()

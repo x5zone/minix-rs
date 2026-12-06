@@ -237,12 +237,15 @@ def message_models(session_id: str) -> list[dict]:
             d = _loads(data)
             m = d.get("model") or {}
             name = ""
+            variant = ""
             if isinstance(m, dict) and m.get("id"):
                 name = f"{m.get('providerID', '')}/{m.get('id')}".strip("/")
+                variant = str(m.get("variant") or "")
             elif isinstance(m, str):
                 name = m
             tok = d.get("tokens") or {}
-            out.append({"model": name, "created_ms": int(created or 0),
+            out.append({"model": name, "variant": variant,
+                        "created_ms": int(created or 0),
                         "tokens_in": int(tok.get("input") or 0),
                         "tokens_out": int(tok.get("output") or 0)})
         if not out:

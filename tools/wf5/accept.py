@@ -215,18 +215,29 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     later = [m.strip() for m in sess.later_user_messages]
     if later != allowed:
         reasons.append(f"首条之后有 {len(later)} 条非引擎消息（当前允许 {len(allowed)} 条纠错）")
-    want_model = str(plan.get("model") or "").split("#", 1)[0].strip()
+    want = str(plan.get("model") or "").strip()
+    want_model, _, want_variant = want.partition("#")
+    want_model = want_model.strip()
     bad_models = []
+    bad_variants = []
     for m in session.message_models(sess.id):
         if not (m["tokens_in"] or m["tokens_out"]):
             continue
         got = str(m["model"] or "").split("#", 1)[0]
         if not want_model or got != want_model:
             bad_models.append(m["model"] or "(空)")
+            continue
+        # 指定了思考深度就核对；没指定不核对（各模型默认档不同）。
+        if want_variant and str(m.get("variant") or "") != want_variant:
+            bad_variants.append(str(m.get("variant") or "(空)"))
     if bad_models:
         reasons.append("模型与本轮指定不一致：回复用了 "
                        + ", ".join(sorted(set(bad_models)))
                        + f"；本轮指定 {want_model or '(未记录)'}")
+    if bad_variants:
+        reasons.append("思考深度与本轮指定不一致：回复的 variant 是 "
+                       + ", ".join(sorted(set(bad_variants)))
+                       + f"；本轮指定 {want_variant}")
     # 读回执：按行覆盖 100%，内容等于 plan 记下的内容（优先用本轮 commit 里的 blob）。
     temp_prefix = config.RUNS_DIR.rstrip("/") + "/"
     for path, want in (plan.get("read_shas") or {}).items():

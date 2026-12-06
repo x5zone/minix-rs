@@ -38,6 +38,13 @@ P3_FIX_MAX_LINES = 6
 # 是否就是本轮派发指定的模型。这里只是不传 --model 时的默认值。
 DEFAULT_MODEL = "opencode-go/hy4-flash"
 
+# 思考深度：opencode 用 `provider/model#variant` 表达。档位名由模型目录给出，
+# 各家的「最高档」叫法不同（实测会话库里 high / xhigh / max 都在用），所以这里
+# 按「已知最高档优先」依次探测：xhigh → max → high；某个不可用时 opencode 报
+# `Variant unavailable`（rc=1），引擎换下一个。命中即停，得到该模型可用的最高档。
+# 空元组 = 只在显式 --variant 时附加。
+THINKING_VARIANTS = ("xhigh", "max", "high")
+
 # 必读的规则文件（所有角色都读）：质量规则不是可选的上下文，它们和 brief 一样是合同。
 COMMON_RULES = ("prompt/review-rules/L0.md",)
 # 各类单元追加的规则文件：判据原文，评审者必须自己读到。

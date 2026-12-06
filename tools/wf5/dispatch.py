@@ -39,6 +39,16 @@ def correction(errors: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def with_variant(model: str, variant: str) -> str:
+    """把思考深度附加到 opencode 的模型选择器：`provider/model#variant`。"""
+    return model if not variant or "#" in model else f"{model}#{variant}"
+
+
+def variant_unavailable(rc: int, stdout: str, stderr: str) -> bool:
+    """opencode 对未知变体报 `Variant unavailable ...`（实测 rc=1）。"""
+    return rc != 0 and "Variant unavailable" in (stdout or "") + (stderr or "")
+
+
 def run_one(model: str, session_id: str, message: str, cwd: Path,
             timeout: float = 3600, log_path: Path | None = None) -> dict:
     argv = ["opencode", "run", "--session", session_id, "--model", model,

@@ -46,7 +46,10 @@ audit    --doc <篇> [--unit <单元>]        重做全部报告的出处核验�
 selftest                                   单元测试 + 各门工具自己的坏样本自测
 ```
 
-模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `opencode-go/hy4-flash`。`provider/model#variant` 形式原样传给 opencode；验收核对 `provider/model` 部分。
+模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `opencode-go/hy4-flash`。
+思考深度用 `provider/model#variant` 表达：开轮前按 `config.THINKING_VARIANTS` 依次探测，
+不可用（`Variant unavailable`）换下一个；显式 `--variant` 优先。plan 记完整选择器，
+验收核对模型与 variant；不支持变体的模型落到可用档。
 
 ## 证据（全部在 git 里，入库后只读）
 

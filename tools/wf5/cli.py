@@ -76,6 +76,11 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _save_plan(rdir: Path, plan_obj: dict) -> None:
+    (rdir / "plan.json").write_text(json.dumps(plan_obj, ensure_ascii=False, indent=1),
+                                    encoding="utf-8")
+
+
 def _round_dir(doc: str, unit: str, round_id: str, root: Path) -> Path:
     return root / config.RUNS_DIR / doc / unit / round_id
 
@@ -221,6 +226,26 @@ def cmd_round(args) -> int:
     if not str(model).strip():
         print("拒绝：--model 不能为空。")
         return 2
+    # 思考深度：显式 --variant 优先；否则按 config.THINKING_VARIANTS 依次探测，
+    # 不可用（opencode 报 Variant unavailable）就换下一个。模型选择器里已带 # 则跳过。
+    cands = [args.variant] if args.variant else list(config.THINKING_VARIANTS)
+    cands = [v for v in cands if v and "#" not in model]
+    if cands:
+        picked = ""
+        for c in cands:
+            r = dispatch.run_one(dispatch.with_variant(model, c),
+                                 f"ses_wf5probe{secrets.token_hex(6)}",
+                                 "只回复：ok", root, timeout=min(180, args.timeout))
+            if dispatch.variant_unavailable(r["rc"], r["stdout"], r["stderr"]):
+                print(f"思考深度 {c} 不可用，换下一个。")
+                continue
+            picked = c
+            break
+        if not picked:
+            print("拒绝：指定的思考深度都不可用。")
+            return 2
+        model = dispatch.with_variant(model, picked)
+        print(f"思考深度：{picked}")
     n = len(st.rounds) + 1
     round_id = f"r{n:02d}-{secrets.token_hex(4)}"
     rdir = _round_dir(doc, key, round_id, root)
@@ -233,14 +258,13 @@ def cmd_round(args) -> int:
                                     model=model, notes=args.notes or "")
         plans[role.name] = plan
         jobs.append(job)
+    upstream = {ik: artifact.content_sig(gv, units[ik], "HEAD")
+                for ik in unit.inputs if ik in units}
     plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": gv.head(),
                 "rules": status.rules_hash(gv), "model": model,
                 "created_ms": int(time.time() * 1000),
-                "upstream": {ik: artifact.content_sig(gv, units[ik], "HEAD")
-                             for ik in unit.inputs if ik in units},
-                "roles": plans}
-    (rdir / "plan.json").write_text(json.dumps(plan_obj, ensure_ascii=False, indent=1),
-                                    encoding="utf-8")
+                "upstream": upstream, "roles": plans}
+    _save_plan(rdir, plan_obj)
     print(f"派发 {round_id}：{len(jobs)} 个角色，模型 {model}")
     failed: dict[str, list[str]] = {}
     for generation in range(2):
@@ -724,6 +748,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
     p.add_argument("--model")
+    p.add_argument("--variant", help="思考深度（high/max/…）；不填则按 config 依次尝试")
     p.add_argument("--notes", default="")
     p.add_argument("--timeout", type=float, default=3600)
     p.set_defaults(func=cmd_round)

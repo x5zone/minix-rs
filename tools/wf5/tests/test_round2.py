@@ -151,6 +151,53 @@ class CodeDelta(Base):
         self.assertEqual(self.st().code_delta, {})
 
 
+
+class WorkflowChangeKeepsDone(Base):
+    def _done(self):
+        for n in (1, 2):
+            self.body_round(n)
+        c = GitView(self.repo.root).head()
+        self.repo.done(DOC, self.units["body"], c)
+        self.repo.commit("done")
+        self.assertEqual(self.st().status, "done")
+
+    def test_rule_edit_does_not_reopen_done(self):
+        self._done()
+        self.repo.write("prompt/review-rules/style.md", "# style\n规则改了。\n")
+        self.repo.commit("rules edit")
+        self.assertEqual(self.st().status, "done")
+
+    def test_new_gate_does_not_reopen_done(self):
+        self._done()
+        u = self.units["body"]
+        gate = table.Gate("new-gate", ("python3", "-c", "import sys; sys.exit(0)"),
+                          "n/a", form_only=True)
+        units = dict(self.units)
+        units["body"] = dataclasses.replace(u, gates=(gate,))
+        st = status.unit_state(DOC, "body", root=self.repo.root, units=units)
+        self.assertEqual(st.status, "done")
+
+    def test_content_change_still_reopens(self):
+        self._done()
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT + "\n新增一段。\n")
+        self.repo.commit("content")
+        self.assertEqual(self.st().status, "changed_after_done")
+
+
+class ThinkingVariant(Base):
+    def test_variant_appended_to_selector(self):
+        from tools.wf5 import dispatch
+        self.assertEqual(dispatch.with_variant("a/b", "high"), "a/b#high")
+        self.assertEqual(dispatch.with_variant("a/b#low", "high"), "a/b#low")
+        self.assertEqual(dispatch.with_variant("a/b", ""), "a/b")
+
+    def test_variant_unavailable_detected(self):
+        from tools.wf5 import dispatch
+        self.assertTrue(dispatch.variant_unavailable(
+            1, "", "Error: Variant unavailable for opencode-go/hy4-flash: zzz"))
+        self.assertFalse(dispatch.variant_unavailable(0, "ok", ""))
+
+
 class MergeNotSubstantive(Base):
     def test_merge_does_not_reopen_a_reviewed_content(self):
         # 主线：c0（正文 v1）→ 无关提交；分支：从 c0 改正文 v2；merge 回来。
