@@ -63,7 +63,7 @@
 
 ### 2.1 缺省来源、形状与顺序
 
-- 讲什么：承接 §2.0 两次复制完成后，本节只处理 I4/I2/I3。展开序是 I4→I2→I3；这不是 §1.2 的定义序，而是 kmain 代码里出现的先后（板号映射在 `assert` 与 `cstart` 边界之前）。§2.3 的清单按同一序排列，两处都保留 I 编号回指。
+- 讲什么：承接 §2.0 两次复制完成后，本节只处理 I4/I2/I3。展开序是 I4→I2→I3，依据是 `minix3/minix/kernel/main.c:kmain` 里这些代码出现的先后：复制之后先做板号映射（I4），再 `assert`/`boot_procs`（I2），最后到 `cstart` 边界（I3）；§1.2 的 I1–I4 是定义序，本节不按定义序铺开。§2.3 的清单行序与此一致，两处都保留 I 编号回指。
   - I4（缺省来源/板号）：`env_get(BOARDVARNAME)` 从 `kinfo.param_buf` 取键，键缺失时返回 NULL（`get_value` 末尾），`kmain` 不做 NULL 检查，直接把返回值交给 `get_board_id_by_name`（`board.h` 的 `strncmp` 无 NULL 守卫）；`board` 键的缺省由生产侧 `pre_init` 在交接前写入（fact F2）。`get_board_id_by_name` 只把不认识的非空名字映射为 0。边界注记：i386/ARM 的具体分支差异不在本篇展开；ARM 短名缺失或查表为 0 时的故障链见 fact#F2，本节只标注不进入正常交接，不展开分支。
   - I2（形状一致）：`assert(sizeof(kinfo.boot_procs)==sizeof(image))` 与 `memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs))`。
   - I3（顺序）：`cstart` 在复制之后、`BKL_LOCK`/`proc_init` 之前（`cstart` 内部归 03，`BKL_LOCK`/`proc_init` 仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开）。
@@ -86,7 +86,7 @@
 
 ### 2.3 章末掌握物
 
-- 讲什么：一张“步骤 / 对应不变量 / 出处节”索引表，行序即 kmain 代码出现顺序：`memcpy(&kinfo, local_cbi, sizeof(kinfo))`、`memcpy(&kmess, kinfo.kmess, sizeof(kmess))`、I4 映射、`sizeof` 断言、`boot_procs` 复制、`cstart` 边界；表头写明“前两项是 §2.0 的复制步骤，其后按 kmain 代码出现顺序 I4→I2→I3”，与 §2.1 同序；索引只指回 §2.0–§2.1，不重述代码事实；字段清单见 §2.2，概念自检表见 §1.4，三者不互相重复。
+- 讲什么：一张“步骤 / 对应不变量 / 出处节”索引表，行序即 `minix3/minix/kernel/main.c:kmain` 的代码出现顺序（复制 → I4 → I2 → I3）：`memcpy(&kinfo, local_cbi, sizeof(kinfo))`、`memcpy(&kmess, kinfo.kmess, sizeof(kmess))`、I4 映射、`sizeof` 断言、`boot_procs` 复制、`cstart` 边界；表头写明“前两项是 §2.0 的复制步骤，其后按 kmain 代码出现顺序 I4→I2→I3”，与 §2.1 同序；索引只指回 §2.0–§2.1，不重述代码事实；字段清单见 §2.2，概念自检表见 §1.4，三者不互相重复。
 - 学会什么：能用清单核对 Ch2 的四条不变量落点，并说出缺项对应哪条不变量。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（清单对应的接收契约）。
 - 教学要点：清单与 §1.4 的自检表分列“概念层/代码层”；清单遍历序与 §2.1 一致（I4→I2→I3），开头两句是 §2.0 的复制前提；失败边界同 §2.0–§2.1（字段缺项见 §2.2）。
