@@ -60,6 +60,21 @@ class LocationAndQuote(Base):
         self.assertEqual(st.counter, 0)
 
 
+class SameLocationQuote(Base):
+    def test_surviving_quote_with_other_replacement_is_allowed(self):
+        c1 = self.repo.commit("起点")
+        self.repo.write("rewrite-notes/t.md",
+                        "### 1.1 入口\n\n问题句。\n幸存句。\n乙句。\n")
+        c1 = self.repo.commit("原文")
+        self.repo.write("rewrite-notes/t.md",
+                        "### 1.1 入口\n\n幸存句。\n乙句（新）。\n")
+        c2 = self.repo.commit("删问题句并替换乙句")
+        gv = GitView(self.repo.root)
+        ok, why = status.quote_new(gv, DOC, self.units["body"], "§1.1",
+                                   c1, c2, "幸存句。", self.units)
+        self.assertTrue(ok, why)
+
+
 class DesignCodeFix(Base):
     def test_code_only_refs_closes_design_finding(self):
         u = table.Unit("code", 5, "rewrite-notes/design.md", "design", (),
@@ -92,6 +107,23 @@ class MissingArtifact(Base):
         self.assertIn("产物还不存在", st.next["reason"])
 
 
+class MergeNotSubstantive(Base):
+    def test_merge_does_not_reopen_a_reviewed_content(self):
+        # 主线：c0（正文 v1）→ 无关提交；分支：从 c0 改正文 v2；merge 回来。
+        c0 = GitView(self.repo.root).head()
+        fixture.git(self.repo.root, "checkout", "-q", "-b", "feature")
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲（v2）。"))
+        c2 = self.repo.commit("feature 改正文")
+        fixture.git(self.repo.root, "checkout", "-q", "master")
+        self.repo.write("README.md", "unrelated\n")
+        self.repo.commit("无关提交")
+        fixture.git(self.repo.root, "merge", "--no-ff", "-q", "-m", "merge feature", "feature")
+        gv = GitView(self.repo.root)
+        m = gv.head()
+        self.assertFalse(status.substantive(
+            gv, DOC, self.units["body"], c2, m, {}, set(), set(), self.units))
+
+
 class EvidenceImmutability(Base):
     def test_deleted_round_is_broken(self):
         for n in (1, 2):
@@ -120,6 +152,16 @@ class EvidenceImmutability(Base):
         st = self.st()
         self.assertEqual(st.status, "evidence_broken")
         self.assertTrue(any("删除/改名" in e for e in st.errors), st.errors)
+
+    def test_deleting_extraneous_file_is_not_broken(self):
+        self.body_round(1)
+        rel = f"{config.evidence_dir(DOC, 'body')}/notes.md"
+        self.repo.write(rel, "杂文件\n")
+        self.repo.commit("误放杂文件")
+        import subprocess
+        subprocess.run(["git", "rm", "-q", rel], cwd=self.repo.root, check=True)
+        self.repo.commit("删杂文件")
+        self.assertNotEqual(self.st().status, "evidence_broken")
 
     def test_plan_not_object_is_broken(self):
         self.body_round(1)
@@ -282,10 +324,21 @@ class AcceptHardening(Base):
                              command="python3 -c \"import os; os.remove('tmp/x')\""),
             session.ToolCall(tool="bash", at_ms=2,
                              command="perl -pi -e 's/a/b/' tmp/x"),
+            session.ToolCall(tool="bash", at_ms=3, command="rm tmp/x"),
+            session.ToolCall(tool="bash", at_ms=4,
+                             command="python3 -c \"import subprocess; subprocess.run(['touch','x'])\""),
         ]
         sess = self._sess(plan, calls)
         reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
         self.assertTrue(any("shell 里出现写文件动作" in r for r in reasons), reasons)
+
+    def test_perl_module_switch_is_not_a_write(self):
+        plan = self._plan(self._full_reads())
+        calls = [session.ToolCall(tool="bash", at_ms=1,
+                                  command="perl -Mstrict -e 'print 1'")]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertFalse(any("shell 里出现写文件动作" in r for r in reasons), reasons)
 
 
 if __name__ == "__main__":

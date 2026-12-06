@@ -112,6 +112,16 @@ class UnitState:
 
 
 _REPORT_NAME = re.compile(r"^r(\d{2})-([a-z0-9-]+)\.md$")
+# 只把真正的证据文件算进「删除/改名即损坏」：杂文件（比如误放的 notes.md）不算证据。
+_EVIDENCE_NAME = re.compile(r"^(?:r\d{2}-[a-z0-9-]+\.md|r\d{2}\.plan\.json|"
+                            r"done\.json|handoff\.json)$")
+
+
+def _is_evidence_path(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    if _EVIDENCE_NAME.match(name):
+        return True
+    return "/gates/" in path and name.endswith(".json")
 _SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
@@ -126,7 +136,8 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
     warnings: list[str] = []
     base = config.evidence_dir(doc, unit.key)
     # 证据被删除/改名也是篡改：删掉最后一轮就能让状态回到 done（第 2 轮 A2-5）
-    deleted = [x for x in gv.deleted_paths(base) if x.startswith(base + "/")]
+    deleted = [x for x in gv.deleted_paths(base)
+               if x.startswith(base + "/") and _is_evidence_path(x)]
     if deleted:
         errors.append("证据目录里有被删除/改名的文件：" + ", ".join(deleted[:5]))
     files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
@@ -386,8 +397,10 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
     added, deleted = _text_changes(old_text, new_text)
     if q in gitview.norm_ws("\n".join(added)):
         return True, ""
-    if not added and deleted:
-        return True, ""          # 纯删句：引用幸存原文
+    # 幸存原文：这次提交在该位置确实删了文本，引文不在新增行里（是留下来的原文）。
+    # 同一位置同时修多条 finding 时，「删 A + 替换 B」不能让 A 的纯删句结清失效。
+    if deleted and q not in gitview.norm_ws("\n".join(added)):
+        return True, ""
     if code_changed:
         return True, ""          # design 单元：修复在 os/ 代码里
     return False, "引文不是这次修复新增的（旧引文或只改了空白）"
@@ -423,6 +436,9 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
         return False
     saw_change = False
     for c in gv.commits_between(a, b):
+        # merge 提交不是修复提交：它带进来的内容由分支上的提交负责；端点差异仍 fail-closed。
+        if gv.parent_count(c) > 1:
+            continue
         parent = gv.parent(c)
         if artifact.content_sig(gv, unit, c) == artifact.content_sig(gv, unit, parent or ""):
             continue
@@ -445,6 +461,8 @@ def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
     if not after:
         return ""
     for c in gv.commits_between(after, up_to):
+        if gv.parent_count(c) != 1:
+            continue
         if fid not in gitview.trailers(gv.message(c)).get("Refs", []):
             continue
         if (_location_changed(gv, doc, unit, c, location, units)
@@ -920,8 +938,8 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         bad = [ik for ik, s in up_states.items() if s.status != "done"]
         nxt = {"action": "upstream", "reason": "上游单元未完成：" + ", ".join(bad)}
     elif failed:
-        nxt = {"action": "fix", "reason": "门失败：" + ", ".join(failed),
-               "gate_failures": failed}
+        nxt = {"action": "gates", "reason": "门失败：先修因，再跑 `wf5 gates` 重跑门："
+                         + ", ".join(failed), "gate_failures": failed}
     elif counter >= config.CLEAN_ROUNDS_NEEDED and len(rounds) > config.ROUNDS_MAX:
         nxt = {"action": "handoff",
                "reason": f"收敛发生在轮数预算之后（{len(rounds)} > {config.ROUNDS_MAX}）"}

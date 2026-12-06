@@ -22,7 +22,7 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 |---|---|
 | `fix` | 按列出的 finding 改文件、提交；阻断项的提交说明写 `Refs: F-…`，P3 写 `P3: F-…` |
 | `round` | 跑 `wf5 round --doc <篇> --unit <单元> --model opencode-go/hy4-flash` |
-| `gates` | 计数已到 2、门还没跑：跑 `wf5 done`（它会先跑门再宣布完成；`done` 接受 `done`/`gates` 两种下一步） |
+| `gates` | 门失败/过期：先修因，再跑 `wf5 gates` 重跑门；门全绿后 `next` 会给 `round` 或 `done` |
 | `done` | 跑 `wf5 done --doc <篇> --unit <单元>` |
 | `upstream` | 先完成上游单元 |
 | `author` | 停下来交给作者（证据损坏，或同一目标三次仍成立） |
@@ -37,6 +37,7 @@ next     --doc <篇> [--unit <单元>]        下一步做什么（唯一入口�
 round    --doc <篇> --unit <单元> [--model <模型>] [--notes <说明>]
                                           跑快门 → 并行派发全部角色 → 接受 → 入库
 done     --doc <篇> --unit <单元>          从 git 读最近两轮 plan 重做出处核验 → 全部门 → 写完成
+gates    --doc <篇> --unit <单元>          只跑全部门并更新门记录（门失败后的恢复入口）
 status   --doc <篇> [--json]               整篇一张表
 author   waive --doc <篇> --finding F-… --mid <消息号> --digest <原话片段>
 author   edit  --doc <篇> --commit <sha> --mid <消息号> --digest <原话片段>
@@ -101,7 +102,7 @@ tmp/workflow-v5/runs/... 运行草稿（提示、切片、日志；不入库）
 ## 开发与自测
 
 ```bash
-python3 -m unittest discover -s tools/wf5/tests -t . -q   # 104 个测试，约 1.5 分钟
+python3 -m unittest discover -s tools/wf5/tests -t . -q   # 111 个测试，约 1.5 分钟
 python3 -m tools.wf5 selftest                             # 上面的测试 + 14 个门工具自测
 python3 tmp/workflow-v5/soak.py                           # 大 soak：20 个随机种子（会话产物，不入库）
 ```

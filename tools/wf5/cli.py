@@ -351,6 +351,30 @@ def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
     return obj
 
 
+def cmd_gates(args) -> int:
+    """只跑门并更新门记录，不宣布完成：门失败/过期后的恢复入口。"""
+    doc, key = args.doc, args.unit
+    root = config.root()
+    gv = _gv(root)
+    units = table.units_for(doc)
+    st = status.unit_state(doc, key, root, gv, units)
+    if st.errors:
+        print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
+        return 2
+    if gv.dirty():
+        print("拒绝：工作区不干净。")
+        return 2
+    print("跑全部门（含慢门）……")
+    cres = gates.run(doc, key, only_fast=False, root=root)
+    bad = {k: v for k, v in cres.items() if v != 0}
+    if bad:
+        print("门没过：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
+        return 2
+    st2 = status.unit_state(doc, key, root, gv, units)
+    print(f"门已更新；下一步是 {st2.next['action']}：{st2.next.get('reason', '')}")
+    return 0
+
+
 def cmd_done(args) -> int:
     doc, key = args.doc, args.unit
     root = config.root()
@@ -445,7 +469,7 @@ def cmd_done(args) -> int:
 # ---------------------------------------------------------------------------
 # author
 # ---------------------------------------------------------------------------
-_NEG_AUTH = re.compile(r"不要|不用|无需|不必|取消|撤回|撤销|拒绝|不得|不该|勿|别")
+_NEG_AUTH = re.compile(r"不要|不予|无需|不必|取消|撤回|撤销|拒绝|不得|不该|勿")
 _AFFIRM_AUTH = {
     "waive": re.compile(r"豁免|同意|批准|放行|准予"),
     "edit": re.compile(r"登记|编辑|采纳|记录|认可"),
@@ -458,6 +482,9 @@ def _outside_quotes(text: str, pos: int) -> bool:
     if prefix.lstrip().startswith(">"):
         return False
     return (prefix.count('"') % 2 == 0 and prefix.count("「") <= prefix.count("」")
+            and prefix.count("“") <= prefix.count("”")
+            and prefix.count("‘") <= prefix.count("’")
+            and prefix.count("『") <= prefix.count("』")
             and prefix.count("`") % 2 == 0)
 
 
@@ -678,6 +705,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--notes", default="")
     p.add_argument("--timeout", type=float, default=3600)
     p.set_defaults(func=cmd_round)
+
+    p = sub.add_parser("gates", help="只跑全部门并更新门记录（不宣布完成）")
+    p.add_argument("--doc", required=True)
+    p.add_argument("--unit", required=True)
+    p.set_defaults(func=cmd_gates)
 
     p = sub.add_parser("done", help="核验出处、跑全部门、写完成记录")
     p.add_argument("--doc", required=True)

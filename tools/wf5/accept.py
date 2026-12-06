@@ -26,16 +26,16 @@ _WRITE_REDIR = re.compile(
     r"(?:^|[\s;|&(]|\d|&)>{1,2}\s*(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
 _WRITE_TEE = re.compile(r"\btee\s+(?:-a\s+)?(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
 _WRITE_SHELL = re.compile(
-    r"\bsed\s+-i\b|\b(?:cp|mv|install|truncate|dd|touch|ln|chmod|wget)\b|"
-    r"\bperl\b[^|;&]*\s-[A-Za-z]*i[A-Za-z]*\b|\bgit\s+(?:checkout|restore|reset|clean)\b|"
+    r"\bsed\s+-i\b|\b(?:cp|mv|install|truncate|dd|touch|ln|chmod|wget|rm|rmdir)\b|"
+    r"\bperl\b[^|;&]*\s-[A-Za-z]*i(?:\s|$|\.)|\bgit\s+(?:checkout|restore|reset|clean)\b|"
     r"\bcurl\b[^|;&]*-o\b|\bfind\b[^|;&]*-delete\b|"
     r"\bpython[0-9.]*\b[^|;&]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|"
     r"\bwrite_bytes\b|\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|"
-    r"unlink|replace)\b|\bshutil\.|\bpathlib\.)|"
+    r"unlink|replace)\b|\bshutil\.|\bpathlib\.|\bsubprocess\.)|"
     # `python -c "import os; ..."`：分号会让上面的 [^|;&]* 提前停下；整句再扫一遍写动作。
     r"\bpython[0-9.]*\b[^\n]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|\bwrite_bytes\b|"
     r"\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|unlink|replace)\b|"
-    r"\bshutil\.|\bpathlib\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
+    r"\bshutil\.|\bpathlib\.|\bsubprocess\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
 
 
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
@@ -104,10 +104,13 @@ def _expected_reads(plan: dict, role: str, unit: table.Unit,
     rdir = str(Path(prompt_rel).parent) if prompt_rel else ""
 
     role_obj = next((r for r in unit.roles if r.name == role), None)
-    if role_obj is not None:
-        out.append(role_obj.brief)
-    out += list(config.COMMON_RULES)
-    out += list(config.UNIT_RULES.get(unit.kind, ()))
+    for rel in ([role_obj.brief] if role_obj is not None else []):
+        if gv.show(head, rel) is not None or (gv.root / rel).is_file():
+            out.append(rel)
+    for rel in list(config.COMMON_RULES) + list(config.UNIT_RULES.get(unit.kind, ())):
+        # 与 prompt.build_read_paths 同构：文件不存在（旧夹具/裁剪树）时不要求读。
+        if gv.show(head, rel) is not None or (gv.root / rel).is_file():
+            out.append(rel)
 
     if unit.kind in ("doc", "seam") and unit.chapters:
         art = artifact.at(gv, doc, unit, head) if head else None

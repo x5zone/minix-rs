@@ -51,6 +51,20 @@ class PromptTest(unittest.TestCase):
                                         st=st, units=self.units)
         return unit, text, read
 
+    def test_expected_reads_matches_prompt_read_paths(self):
+        # accept 的必读集派生与 prompt 的必读集必须同构，防止日后漂移造成误拒/误收。
+        from tools.wf5 import accept
+        unit = self.units["seam"]
+        role = next(r for r in unit.roles if r.name == "editor")
+        rdir = self.tmp / "seam-expected"
+        rdir.mkdir(parents=True, exist_ok=True)
+        built = prompt.build_read_paths(DOC, unit, role, self.gv, rdir)
+        rel = str(rdir.relative_to(config.ROOT))
+        plan = {"doc": DOC, "unit": "seam", "role": role.name, "head": self.gv.head(),
+                "prompt_rel": f"{rel}/{role.name}.prompt.md"}
+        expected = accept._expected_reads(plan, role.name, unit, self.units, self.gv)
+        self.assertEqual(set(expected), {p for p, _ in built} | {plan["prompt_rel"]})
+
     def test_all_positions_listed_for_every_doc_unit(self):
         for key in ("body-ch12", "outline-ch12"):
             unit = self.units[key]
