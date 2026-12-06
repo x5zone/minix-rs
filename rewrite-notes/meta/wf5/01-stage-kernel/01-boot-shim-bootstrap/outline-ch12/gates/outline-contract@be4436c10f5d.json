@@ -1,0 +1,17 @@
+{
+ "gate": "outline-contract",
+ "commit": "be4436c10f5d589a7244fc93b44e0b54a0e7f76b",
+ "binding": {
+  "content": "a488ad250ee19dec3895443dbffc2f530af8e525007469b311e375e8537f9060",
+  "rules": "5c1fcd6749d0d48e",
+  "input:scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "gate:outline-contract": "e37240337081ec5dec3f58a532c198d049f213c1377fc255685320ca3455ba0b",
+  "gate:anchors-unique": "internal",
+  "gate:three-arch-line": "internal"
+ },
+ "rc": 1,
+ "at_ns": 1796598197390882164,
+ "at": "2026-12-07T07:03:17+0800",
+ "log": "[FAIL] /home/xzhao/github/minix-rs/rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md:\n  - 构件声明 Ch1「术语候选」超过 4 条（逐章口径，实测 5）\n  - 构件声明 Ch1 术语候选须为「词：为何」形态：路径身份与数量归 Ch3）。\n"
+}
