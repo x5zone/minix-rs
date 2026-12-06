@@ -31,11 +31,11 @@ _WRITE_SHELL = re.compile(
     r"\bcurl\b[^|;&]*-o\b|\bfind\b[^|;&]*-delete\b|"
     r"\bpython[0-9.]*\b[^|;&]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|"
     r"\bwrite_bytes\b|\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|"
-    r"unlink|replace)\b|\bshutil\.|\bpathlib\.|\bsubprocess\.)|"
+    r"unlink|replace)\b|\bshutil\.|\bsubprocess\.)|"
     # `python -c "import os; ..."`：分号会让上面的 [^|;&]* 提前停下；整句再扫一遍写动作。
     r"\bpython[0-9.]*\b[^\n]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|\bwrite_bytes\b|"
     r"\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|unlink|replace)\b|"
-    r"\bshutil\.|\bpathlib\.|\bsubprocess\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
+    r"\bshutil\.|\bsubprocess\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
 
 
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
@@ -179,6 +179,57 @@ def _plan_gaps(plan: dict) -> list[str]:
     return errs
 
 
+def _test_audit_shell_ok(cmd: str, root) -> bool:
+    """test-audit 的变异副本只能写 tmp/；实现文件本身只读。"""
+    import shlex
+    tmp_root = os.path.realpath(os.path.join(str(root), "tmp"))
+    if "tmp/" not in cmd:
+        return False
+    try:
+        toks = shlex.split(cmd)
+    except ValueError:
+        return False
+
+    def under(p: str) -> bool:
+        real = os.path.realpath(p if os.path.isabs(p)
+                                else os.path.join(str(root), p))
+        return real == tmp_root or real.startswith(tmp_root + os.sep)
+
+    for i, t in enumerate(toks):
+        rest = toks[i + 1:]
+        if t in ("cp", "install"):
+            args = [a for a in rest if not a.startswith("-")]
+            if not args or not under(args[-1]):
+                return False
+        elif t == "mv":
+            args = [a for a in rest if not a.startswith("-")]
+            if len(args) < 2 or not all(under(a) for a in args[:2]):
+                return False
+        elif t in ("sed", "perl"):
+            has_i = any(a.startswith("-i") or
+                        (a.startswith("-") and "i" in a[1:]) for a in rest)
+            if has_i:
+                files = [a for a in rest if not a.startswith("-")
+                         and not a.startswith(("s/", "s#", "'s/"))]
+                if not files or not under(files[-1]):
+                    return False
+        elif t in ("touch", "rm", "rmdir", "mkdir", "chmod", "ln", "truncate", "dd"):
+            args = [a for a in rest if not a.startswith("-")]
+            if not args or not all(under(a) for a in args):
+                return False
+        elif t in ("git",):
+            return False
+        elif t.startswith("python"):
+            code = " ".join(rest)
+            if ("write_text" in code or "write_bytes" in code or "open(" in code) and "tmp/" not in code:
+                return False
+            if any(f"'{x}/" in code or f'"{x}/' in code
+                   for x in ("os", "rewrite-notes", "prompt", "tools", "minix3")):
+                if "tmp/" not in code:
+                    return False
+    return True
+
+
 def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
            units: dict[str, table.Unit], allow_temp_missing: bool
            ) -> tuple[list[str], dict[str, float]]:
@@ -249,6 +300,8 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
                            + session.format_ranges(gaps) + "）")
     # 写边界：Write/Edit 只能写报告；shell 里出现写文件动作一律拒收
     out_abs = os.path.realpath(gv.root / plan.get("out_rel", ""))
+    test_audit = plan.get("role") == "test-audit"
+    tmp_root = os.path.realpath(gv.root / "tmp") + os.sep
     for c in sess.calls:
         if c.tool in ("write", "edit"):
             if not c.path:
@@ -256,7 +309,7 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
                 continue
             real = os.path.realpath(c.path if os.path.isabs(c.path)
                                     else str(gv.root / c.path))
-            if real != out_abs:
+            if real != out_abs and not (test_audit and real.startswith(tmp_root)):
                 reasons.append("写了报告以外的文件：" + str(c.path)[-100:])
         elif c.tool == "bash" and c.command:
             cmd = c.command
@@ -265,6 +318,8 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
             bad = [t for t in targets
                    if t not in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2")]
             if bad or _WRITE_SHELL.search(cmd):
+                if test_audit and _test_audit_shell_ok(cmd, gv.root):
+                    continue
                 reasons.append("shell 里出现写文件动作：" + cmd[:100])
     reasons += _forbidden(sess, plan, gv)
     return reasons, reads
@@ -278,37 +333,47 @@ def _strip_exclusions(cmd: str) -> str:
 
 
 def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[str]:
-    """禁读集：别的报告、作者记录、历史元数据。自己的报告输出路径不算。"""
+    """禁读集：别的报告、作者记录、旧账本、历史元数据。自己的报告输出路径不算。"""
     hits: list[str] = []
     own = os.path.realpath(str(gv.root / plan.get("out_rel", "")))
-    ev_root = os.path.realpath(gv.root / config.EVIDENCE_DIR)
-    old_ledger = os.path.realpath(gv.root / "rewrite-notes/meta/wf")
-    review_meta = os.path.realpath(gv.root / "rewrite-notes/meta/review")
-    ev_rel = config.EVIDENCE_DIR
+    own_rel = str(plan.get("out_rel") or "")
+    abs_patterns = [os.path.realpath(gv.root / p) for p in config.FORBIDDEN_PATTERNS
+                    if not p.startswith("/")]
+    rel_patterns = list(config.FORBIDDEN_PATTERNS)
+
+    def _blocked(real: str) -> bool:
+        if real == own:
+            return False
+        if "/reports/" in real:
+            return True
+        return any(real == f or real.startswith(f.rstrip("/") + "/") for f in abs_patterns)
+
     for c in sess.calls:
         if c.tool in ("read", "grep", "glob") and c.path:
             real = os.path.realpath(c.path if os.path.isabs(c.path)
                                     else str(gv.root / c.path))
-            if real != own and (real.startswith(ev_root) or real.startswith(old_ledger)
-                                or real.startswith(review_meta) or "/reports/" in real):
+            if _blocked(real):
                 hits.append("读取了禁读文件：" + str(c.path)[-90:])
         pattern = (c.pattern or "") if c.tool in ("grep", "glob") else ""
-        if pattern and any(x in _norm_path(pattern) for x in
-                           (ev_rel, "rewrite-notes/meta/wf/", "rewrite-notes/meta/review/",
-                            "reports/")):
-            hits.append("grep/glob 的模式里带了禁读路径：" + pattern[:80])
+        if pattern:
+            norm = _norm_path(pattern)
+            if any(p.rstrip("/") in norm for p in rel_patterns):
+                hits.append("grep/glob 的模式里带了禁读路径：" + pattern[:80])
         if c.tool == "bash" and c.command:
             cmd = _strip_exclusions(c.command)
             norm = _norm_path(cmd)
-            if any(x in norm for x in (ev_rel, "rewrite-notes/meta/wf",
-                                       "rewrite-notes/meta/review", "/reports/")):
-                # 自己的报告路径除外
-                if not (own and own.replace(str(gv.root) + "/", "") in norm):
-                    hits.append("访问了禁读路径：" + cmd[:100])
-            if "cd " in cmd and any(x in norm for x in ("meta/wf", "reports")):
+            for p in rel_patterns:
+                if p.rstrip("/") not in norm:
+                    continue
+                if own_rel and own_rel in norm and p.rstrip("/") == config.EVIDENCE_DIR:
+                    continue
+                hits.append("访问了禁读路径：" + cmd[:100])
+                break
+            if "cd " in cmd and any(x in norm for x in
+                                   ("meta/wf", "meta/review", "meta/coordination",
+                                    "meta/db", "reports")):
                 hits.append("cd 到禁读目录附近：" + cmd[:100])
     return hits
-
 
 def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
                pre_state, units: dict[str, table.Unit]) -> list[str]:

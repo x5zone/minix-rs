@@ -107,9 +107,9 @@ def build(inp: Input) -> str:
     lines += [
         "",
         "阅读回执按覆盖率机械核对：任一必读文件覆盖不足 100%，整份报告不接受。",
-        "禁读：不要用 Read 打开 `rewrite-notes/meta/wf5/` 下任何文件（你自己的报告除外；要检查报告内容就"
-        "重新 Write），不要读旧账本 `rewrite-notes/meta/wf/`，不要读任何历史评审报告；也不要经 shell"
-        "（grep/find/cat 等）间接搜索或读取它们。全仓库搜索时把它们排除掉。",
+        "禁读：不要用 Read/grep/shell 读取 `rewrite-notes/meta/{wf5,wf,review,coordination,db}/`、"
+        "`deputy-log.md` 或任何 `/reports/` 下的历史评审报告（你自己的报告除外；要检查报告内容就重新 Write）；"
+        "全仓库搜索时把它们排除掉。",
         "",
         "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
     ]
@@ -201,6 +201,9 @@ def build(inp: Input) -> str:
         "offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。核实主张所需的范围要读够。",
         "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
         "",
+        *(["test-audit 的变异测试：只在 `tmp/` 下的副本里改代码（例如 `cp -r os tmp/audit-copy` 再改副本），"
+           "不要改 `os/`、`rewrite-notes/`、`prompt/`、`tools/`；报告仍只写报告路径。"]
+          if inp.role.name == "test-audit" else []),
         f"写报告：用 Write 工具把报告写到 {inp.out_rel}（相对仓库根）。报告只用 Write/Edit 工具修改，"
         "不要用 shell 或 python 脚本改写报告文件。报告的最后一行必须是 `SUBAGENT WORK END`"
         "（前面可以留空行）；没有它引擎会当作还没写完，整份报告不接受。写完后用一两句话结束；"

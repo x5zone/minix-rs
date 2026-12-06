@@ -370,6 +370,40 @@ class AcceptHardening(Base):
                                             self.units, True)
             self.assertTrue(any("必读集缺了引擎要求的文件" in r for r in reasons), (path, reasons))
 
+    def test_test_audit_mutation_only_under_tmp(self):
+        plan = self._plan(self._full_reads())
+        plan["role"] = "test-audit"
+        plan["out_rel"] = config.report_path(DOC, "body", 1, "test-audit")
+        ok_calls = [
+            session.ToolCall(tool="write", at_ms=1,
+                             path="tmp/audit-copy/os/kernel/src/lib.rs"),
+            session.ToolCall(tool="bash", at_ms=2, command="cp -r os tmp/audit-copy"),
+        ]
+        reasons, _reads = accept._basic(plan, self._sess(plan, ok_calls),
+                                        GitView(self.repo.root), self.units, True)
+        self.assertFalse(any("写了报告以外的文件" in r or "shell 里出现写文件动作" in r
+                             for r in reasons), reasons)
+        bad_calls = [
+            session.ToolCall(tool="write", at_ms=1, path="os/kernel/src/lib.rs"),
+            session.ToolCall(tool="bash", at_ms=2,
+                             command="sed -i 's/a/b/' os/kernel/src/lib.rs"),
+        ]
+        reasons, _reads = accept._basic(plan, self._sess(plan, bad_calls),
+                                        GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("写了报告以外的文件" in r or "shell 里出现写文件动作" in r
+                            for r in reasons), reasons)
+
+    def test_history_metadata_reads_are_rejected(self):
+        plan = self._plan(self._full_reads())
+        calls = [
+            session.ToolCall(tool="read", at_ms=1,
+                             path="rewrite-notes/meta/coordination/review-eval/traps/T08-adjacent-scope.md"),
+            session.ToolCall(tool="read", at_ms=2, path="rewrite-notes/meta/db/finding.csv"),
+        ]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("禁读" in r for r in reasons), reasons)
+
     def test_grep_pattern_with_evidence_path_is_rejected(self):
         plan = self._plan(self._full_reads())
         calls = [session.ToolCall(tool="grep", at_ms=1, pattern="rewrite-notes/meta/wf5/")]

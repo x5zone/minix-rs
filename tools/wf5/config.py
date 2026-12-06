@@ -54,7 +54,15 @@ UNIT_RULES = {
 
 # 评审者不得读取的路径模式（本单元自己的报告输出除外）。
 # 报告与作者记录都是证据：读过别人的证据再写自己的结论，隔离就没了。
-FORBIDDEN_PATTERNS = ("rewrite-notes/meta/wf5/", "/reports/")
+FORBIDDEN_PATTERNS = (
+    "rewrite-notes/meta/wf5/",
+    "rewrite-notes/meta/wf/",
+    "rewrite-notes/meta/review/",
+    "rewrite-notes/meta/coordination/",
+    "rewrite-notes/meta/db/",
+    "rewrite-notes/meta/deputy-log.md",
+    "/reports/",
+)
 
 # 门：容器镜像与宿主 registry（沿用旧引擎的权威配方）
 DOCKER_IMAGE = "minix-ci:1.94"

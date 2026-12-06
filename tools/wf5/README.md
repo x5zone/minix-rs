@@ -71,9 +71,10 @@ tmp/workflow-v5/runs/... 运行草稿（提示、切片、日志；不入库）
 1. 工作区必须干净；快门（除 `cargo-test`/`qemu-tests` 外的门）先跑，不过不派发。
 2. 引擎为每个角色生成派发号、任务说明（位置、上游结论、术语、已豁免项、未结 finding 与修复的 diff）、
    必读集，起 `opencode run --session <派发号> --model <本轮指定模型>`，并行等全部结束。
+   `round` 是同步的：在它返回前不要改工作区——评审读的是本轮 plan 的 head，中途提交会在下一轮被当实质改动。
 3. 接受：会话号与首条消息逐字核对；逐条回复的模型与本轮指定的一致；必读按行 100%；报告只能由该会话的
    `Write`/`Edit` 写成（严格重放，没有兜底）；只能写报告路径；禁读集（别的报告、作者记录、
-   旧账本、历史元数据）一次都不能碰；格式、位置覆盖、处置行、引文、引用、MUST 探针都核对。
+   旧账本、历史元数据：`meta/{wf5,wf,review,coordination,db}/`、`deputy-log.md`、`/reports/`）一次都不能碰；格式、位置覆盖、处置行、引文、引用、MUST 探针都核对。
    报告正文最后一行必须是 `SUBAGENT WORK END`；缺了按「没写完」拒收。
 4. 不合格当场向同一个会话发纠错消息（最多两条），仍不行换一个新会话重派一次，再不行移交。
 5. 全过：写头部（含真实读回执）、写本轮 plan，与报告一起入库。工作区多出报告以外的改动即移交。
@@ -103,7 +104,7 @@ tmp/workflow-v5/runs/... 运行草稿（提示、切片、日志；不入库）
 ## 开发与自测
 
 ```bash
-python3 -m unittest discover -s tools/wf5/tests -t . -q   # 120 个测试，约 1.5 分钟
+python3 -m unittest discover -s tools/wf5/tests -t . -q   # 122 个测试，约 1.5 分钟
 python3 -m tools.wf5 selftest                             # 上面的测试 + 14 个门工具自测
 python3 tmp/workflow-v5/soak.py                           # 大 soak：20 个随机种子（会话产物，不入库）
 ```
