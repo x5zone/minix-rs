@@ -195,6 +195,14 @@ class AuthorWaive(FlowBase):
                       "--mid", "msg_curly", "--digest", "作者豁免这个问题")
         self.assertEqual(rc, 2)
 
+    def test_positive_words_are_not_over_rejected(self):
+        fid = self._finding()
+        self._fake_author_message(
+            f"批准豁免 {fid}，别拖了。作者豁免这个问题。", mid="msg_positive")
+        rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                      "--mid", "msg_positive", "--digest", "作者豁免这个问题")
+        self.assertEqual(rc, 0)
+
 
 class AuthorEditAfterDone(FlowBase):
     def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:

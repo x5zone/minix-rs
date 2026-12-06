@@ -135,13 +135,19 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
     errors: list[str] = []
     warnings: list[str] = []
     base = config.evidence_dir(doc, unit.key)
-    # 证据被删除/改名也是篡改：删掉最后一轮就能让状态回到 done（第 2 轮 A2-5）
-    deleted = [x for x in gv.deleted_paths(base)
-               if x.startswith(base + "/") and _is_evidence_path(x)]
+    roles = {r.name for r in unit.roles}
+    # 证据被删除/改名也是篡改：删掉最后一轮就能让状态回到 done（第 2 轮 A2-5）。
+    # 不是本单元角色的报告只是杂文件（下方 warnings 会忽略），删它不算证据损坏。
+    def _deleted_evidence(x: str) -> bool:
+        if not (x.startswith(base + "/") and _is_evidence_path(x)):
+            return False
+        m = _REPORT_NAME.match(x.rsplit("/", 1)[-1])
+        return not (m and m.group(2) not in roles)
+
+    deleted = [x for x in gv.deleted_paths(base) if _deleted_evidence(x)]
     if deleted:
         errors.append("证据目录里有被删除/改名的文件：" + ", ".join(deleted[:5]))
     files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
-    roles = {r.name for r in unit.roles}
     by_round: dict[int, dict[str, tuple[dict, report.Report]]] = {}
     for path in files:
         name = path.rsplit("/", 1)[-1]

@@ -163,6 +163,16 @@ class EvidenceImmutability(Base):
         self.repo.commit("删杂文件")
         self.assertNotEqual(self.st().status, "evidence_broken")
 
+    def test_deleting_unknown_role_report_is_not_broken(self):
+        self.body_round(1)
+        rel = f"{config.evidence_dir(DOC, 'body')}/r01-outsider.md"
+        self.repo.write(rel, "不是本单元的角色\n")
+        self.repo.commit("误放杂角色报告")
+        import subprocess
+        subprocess.run(["git", "rm", "-q", rel], cwd=self.repo.root, check=True)
+        self.repo.commit("删杂角色报告")
+        self.assertNotEqual(self.st().status, "evidence_broken")
+
     def test_plan_not_object_is_broken(self):
         self.body_round(1)
         p = self.repo.root / config.plan_path(DOC, "body", 1)
