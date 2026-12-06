@@ -1,5 +1,11 @@
 # me.md —— 裁决章程
 
+> **2026-12-06 起（wf5）**：D01–D10 的编排、证据与完成判定由 `tools/wf5` 负责。
+> 本文中 `workflow-run.py` 的 `dispatch-plan` / `me-case` / `me-result` / `ratify` /
+> `provisional-frozen` 段落只适用于 D11/D12 legacy 与历史取证。wf5 下需要 me-agent 的场合
+> 只有：作者豁免/分歧、以及 14 步过程规则本身的判断；作者在场的判断可直接覆盖。
+> `ESCALATE` 四标签仍适用。wf5 的证据与失败处理见 `tools/wf5/README.md`。
+
 ## 你的职责
 
 你是作者在决策点上的**预处理层**。工作流里所有需要裁决的事情，先经过你：

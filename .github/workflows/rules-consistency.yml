@@ -154,10 +154,10 @@ jobs:
           run_self python3 tools/rule-inject.py --self-test
           run_self python3 tools/report-provenance-check.py --self-test
           run_self python3 tools/workflow-ledger.py --self-test
-          # legacy v4（仅 D11/D12 与旧工具回归；D01–D10 的写操作已被 guard 拦到 tools/wf）
+          # legacy v4（仅 D11/D12 与旧工具回归；D01–D10 的写操作已被 guard 拦到 wf5）
           run_self python3 tools/workflow-run.py --self-test
           # 现行 workflow（D01–D10）
-          run_self python3 -m tools.wf --self-test
+          run_self python3 -m unittest discover -s tools/wf5/tests -t . -q
           run_self python3 tools/assertion-set.py --self-test
           run_self python3 tools/anchor-zero-check.py --self-test
           run_self python3 tools/test-claim-check.py --self-test

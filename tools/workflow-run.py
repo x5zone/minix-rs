@@ -8684,8 +8684,9 @@ def main() -> int:
             and getattr(args, "doc", "")
             and re.search(r"(?:^|/)01-stage-kernel/(?:0[1-9]|10)-", str(args.doc))
             and os.environ.get("MINIX_ALLOW_LEGACY_WORKFLOW") != "1"):
-        sys.exit("旧 v4 流水线已归档：D01–D10 用 `python3 -m tools.wf ...`（tools/wf/README.md）；"
-                 "确需旧路径请显式设 MINIX_ALLOW_LEGACY_WORKFLOW=1 并只用于 D11/D12/历史取证。")
+        sys.exit("旧 v4 流水线已归档：D01–D10 用 `python3 -m tools.wf5 ...`"
+                 "（tools/wf5/README.md）；确需旧路径请显式设 "
+                 "MINIX_ALLOW_LEGACY_WORKFLOW=1 并只用于 D11/D12/历史取证。")
     if args.cmd == "start":
         return cmd_start(args)
     if args.cmd == "complete":

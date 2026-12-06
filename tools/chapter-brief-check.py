@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""chapter-brief-check.py — 审查 brief 与 tools/wf 报告合同的一致性检查
+"""chapter-brief-check.py — 审查 brief 与报告合同的一致性检查（legacy v4 工具）
 
 检查 `prompt/briefs/*.md`：
-- tools/wf 实际使用的 19 份角色 brief 都声明「报告格式以派发提示末尾的模板为准」，
+- 旧 v4 实际使用的 19 份角色 brief 都声明「报告格式以派发提示末尾的模板为准」，
   且不再带旧输出头（DOC / VERDICT / HARD-REJECTIONS / INPUT-SHA256 …）；
 - 大纲两视角、六视角、reader-b 的输入限定与固定节名仍在（防误删）。
 
-为什么不再要求固定输出头：tools/wf 的报告只有 `DISPATCH-ID` + `## Findings` + `## Verdicts`，
-派发身份、必读哈希与隔离由读回执和账本核对。brief 里再写一份旧输出头，评审者就要在两套
-格式之间猜，猜错的那套会让整份报告作废（详见 tools/wf/README.md「报告合同」）。
+为什么不再要求固定输出头：旧 v4 的报告只有 `DISPATCH-ID` + `## Findings` + `## Verdicts`，
+派发身份、必读哈希与隔离由读回执和账本核对。现行 D01–D10 由 `tools/wf5` 派发，
+报告格式见 `tools/wf5/README.md`；本工具只作 legacy 回归。
 """
 from __future__ import annotations
 

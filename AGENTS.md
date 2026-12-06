@@ -18,20 +18,20 @@ Minix3 C 行为 > 设计契约 > Rust 实现 > 文档 > AI 分析。任何偏离
 
 | 任务性质 | 加载 | 入口 |
 |---|---|---|
-| 推进单篇 14 步（D01–D10） | L0 + `process` + 对应 L1 | `tools/wf` / skill `workflow`（运行手册 `tools/wf/README.md`） |
+| 推进单篇 14 步（D01–D10） | L0 + `process` + 对应 L1 | `tools/wf5` / skill `workflow`（运行手册 `tools/wf5/README.md`） |
 | 旧 v4 流水线（D11/D12 legacy 与历史取证） | L0 + 旧 process | `tools/workflow-run.py`（只读/归档；其 ratify、provisional-frozen、me-case 不作为新流程完成证据） |
 | 文档审查（章/篇） | L0 + `doc-review` + `style` + `briefs/` | skill `doc-review` |
 | 代码审查 | L0 + `code-review` + `triggers/unsafe` | skill `code-review` |
-| 代码设计审查（第 6 步） | L0 + `code-review` + `code-excellence` + `briefs/design-review` | workflow step 6 |
+| 代码设计审查（第 5 步 code 单元） | L0 + `code-review` + `code-excellence` + `briefs/design-review` | `wf5 round --unit code` |
 | 测试审查 | L0 + `test-audit` | skill `test-audit` |
 | 大纲审查 | L0 + `outline-review` + 大纲 brief | skill `outline-review` |
 | 修复 | L0 + `triggers/fix` + 对应任务包 | 主对话；修复不派 subagent |
 | 准备出版 | L0 + `triggers/publication` | `tools/publish-gate.sh --note <读者记录> [--code <rs...>] <doc...>` |
 
-> **现行 workflow（2026-12-01 起）**：D01–D10 的 14 步以 `tools/wf` 为唯一权威入口：
-> `python3 -m tools.wf next --doc ... --json` 给出 plan/dispatch/decide/gates；
-> `plan/result/decide/gates/verify/progress/author/recover` 是全部命令；报告合同、读回执、
-> void 语义、门切片与收敛判据见 `tools/wf/README.md`。旧 `workflow-run.py` 的
+> **现行 workflow（2026-12-06 起）**：D01–D10 的 14 步以 `tools/wf5` 为唯一权威入口：
+> `python3 -m tools.wf5 next --doc ... --json` 给出下一步（fix/round/done/gates/upstream/author/handoff）；
+> `round/gates/done/status/author/audit/selftest` 是全部命令；规则与失败处理见
+> `tools/wf5/README.md` 与 `prompt/WORKFLOW-V5-PLAN.md`。旧 `workflow-run.py` 的
 > `ratify`/`provisional-frozen`/`me-case`/`author-evidence` 链只服务 D11/D12 legacy 与历史取证，
 > **不得作为 D01–D10 新流程的完成证据**。
 
@@ -55,7 +55,7 @@ P2/P3 不计，没有 check 的条目只作 SHOULD。
 | 2 | C 源码事实（fact） | `meta/fact/<stage>/<doc>.md` |
 | 3 | Ch1&&Ch2 大纲 | `meta/outline/<stage>/<doc>-ch12.md` |
 | 4 | Ch1&&Ch2 正文 | 正式文档 Ch1–Ch2 |
-| 5 | Rust 代码撰写 + 审查收敛 | `os/` + `code-freeze.json` + design-review + 三对抗 |
+| 5 | Rust 代码撰写 + 审查收敛 | `os/` + 代码集（引擎派生）+ design-review + 三角色对抗 |
 | 6 | （已合并入 step5，不再单独开工） | — |
 | 7 | Ch3&&Ch4 大纲 | `meta/outline/<stage>/<doc>-ch34.md` |
 | 8 | Ch3&&Ch4 正文 | 正式文档 Ch3–Ch4 |
@@ -69,13 +69,15 @@ P2/P3 不计，没有 check 的条目只作 SHOULD。
 - **顺序不可跳**：一篇未完成不开下一篇；D00 在该 stage 收尾时才写。
 - **上游冻结**：每步收敛即冻结；下游只拿上游摘要 + 本章，不读上游全文。
   唯一回改出口：下游发现上游明显错误矛盾，或对主线的重大遗漏；必须指名、留痕、定向重做。
-- **代码冻结**：第 6 步后写 Ch3–Ch6 不得改代码；改代码只作废 `doc_code_ref` 命中的步骤。
+- **代码冻结**：第 6 步后写 Ch3–Ch6 不得改代码；wf5 按上游内容指纹自动重开受影响的下游单元
+  （改代码只作废 `doc_code_ref` 命中的步骤）。
 - **零欠账**：不允许新增 defer/TODO；`deferred-unapproved` 不得使步骤 frozen。
   唯一例外是作者亲笔 `defer-approved`（decision / until / consequence），到期自动回到阻断项。
-- **轮次**：第 5–6 步不设数值上限，但任一轮零新增有效结论即停并报告；其余步骤有限轮次。
-  每轮事前声明 `expected_new_info`，完成记 `new_info_hit`。
-- **派发**：读/审/核对可派 subagent；P0/P1 定级、冲突消解、DoD、修复、正文撰写留主对话。
-  派发输入包四项必填：位置、前一单元结论、术语表、已裁决事项。回报每条 ≤100 字。
+- **轮次**：wf5 一轮 = 这个单元的全部角色各自在干净上下文里通读整个单元；计数器连续两轮没有
+  P0/P1/P2 即收敛；轮数预算 12，超出即移交。P3 在计数器到 2 时当轮修掉。
+- **派发**：wf5 引擎自己生成任务说明、起会话、验收报告并入库；主对话不读报告、不转述提示、
+  不写报告，只按 `next` 修文件与提交。人工发起的 doc/code review 仍按四项输入包派发：
+  位置、前一单元结论、术语表、已裁决事项。回报每条 ≤100 字。
 
 ## 硬约束
 
@@ -99,32 +101,30 @@ P2/P3 不计，没有 check 的条目只作 SHOULD。
 
 ## 审查与证据
 
-> **旧 v4 路径（legacy，仅 D11/D12 与历史取证）**：以下 `workflow-run.py` 的 dispatch/me-case/
-> ratify/provisional-frozen 链已被 `tools/wf` 取代；新流程的完成证据只看 wf 账本与 `verify`。
-> 保留本节是为了旧篇目与历史追溯，不是当前 14 步的操作说明。
+> **现行（2026-12-06 起，D01–D10）**：编排、证据与完成判定由 `tools/wf5` 负责。
+> `wf5 next` 是唯一入口：`round` 起会话、验收、入库；`done` 重做核验并跑全部门；
+> `status` 从 git 复算；`author waive|edit` 登记作者记录；`audit` 重做在线核验。
+> 证据在 `rewrite-notes/meta/wf5/<篇>/<单元>/`，报告与 plan 入库后只读；
+> 规则与失败处理见 `tools/wf5/README.md` 与 `prompt/WORKFLOW-V5-PLAN.md`。
 
 - 机械门：`tools/` 下的自测与增量门；没有命令与输出的「已完成」一律作废。
-- **派发出处（subagent P0 修复）**：语义步的六视角（文档步）/大纲三视角/代码步
-  三对抗角色（step5=三角色；step6=design-review+三角色）必须经
-  `workflow-run.py dispatch-plan` → 主 agent 用 harness Task 真派发 → `dispatch-result`
-  登记；`report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
-  报告自报的 `REVIEWER-MODEL/ISOLATION` 不再是独立性证据。me-agent 每语义步
-  `me-case`/`me-result` 预审（verdict 不作冻结门，但 BLOCK/ESCALATE 会拦住 ratify），
-  完成落 `provisional-frozen`；**只有 `ratify --author-evidence` 能转
-  `completed-waived`（记 `ratified-by-author` 事件），`--delegated` 代签关闭已删除**。
-  override 须显式 `--override-block --reason` 并留 open P0，且只能由作者亲签通道放行。
-  P2/P3 一律进 finding 表的可见 backlog（`backlog_id`）；complete/ratify 检查记账完整性，
-  P2 阻断 author-read/出版，P3 只打印清单。细则见 `prompt/skill/workflow/SKILL.md` 与
-  `prompt/me.md`；迁移裁定见 `rewrite-notes/meta/coordination/workflow-refactor/P0-MIGRATION-RULING.md`。
 - 结构门：章级六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
-  大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。
-  reader-b 是附加报告，不计入正文 6/6。报告必须写 `INPUT-SHA256`，不符即作废。
+  大纲 gate 3/3（instructional-outline / editor-outline / reader-b）。reader-b 是附加报告，
+  不计入正文 6/6。wf5 的文档单元按角色表派发，报告头部由引擎写，不再要求手写 `INPUT-SHA256`。
 - 修复：按 `prompt/review-rules/triggers/fix.md` 的动手前五件事；一次一条；修后留痕。
+  wf5 下阻断项提交写 `Refs: F-…`，P3 写 `P3: F-…`，改动必须落在 finding 的位置上。
 - **技能必须显式调用**：需要技能时经 Skill 工具真正调用；「规则已加载」不算调用。
-- 需要裁决：按 `prompt/me.md` 起 me-agent；me-agent 判不了才停。作者在场可直接覆盖。
-- **author-pass 只在最终终态**：14 步全部完成（frozen / completed-waived）、**全严重级 open=0**、各语义步真实派发报告与 me 预审齐备后，
-  先过 `workflow-run author-read-eligibility --doc ... --stage ... --author-evidence <session:<message-id>>`（session: 须命中本地会话库真实用户消息且正文含本次操作摘要串，查无即拒），才允许 `author-read`。
-  中途任何步骤都不要求作者阅读或对半成品求 PASS；读者验证由派发的 beginner-me/编辑/学生报告承担。
+- 需要裁决：按 `prompt/me.md` 起 me-agent；wf5 下 me-agent 只用于作者豁免/分歧与流程外决策。
+  作者在场可直接覆盖。
+
+> **旧 v4 路径（legacy，仅 D11/D12 与历史取证）**：以下 `workflow-run.py` 的 dispatch/me-case/
+> ratify/provisional-frozen 链只服务旧篇目与历史追溯，**不得作为 D01–D10 的完成证据**。
+
+- 派发出处（legacy）：语义步的六视角 / 大纲三视角 / 代码步三角色经
+  `workflow-run.py dispatch-plan` → harness Task 真派发 → `dispatch-result` 登记；
+  `report-provenance-check.py` 验正文信息量 + 角色探针 + 发现句不重复。
+- author-pass / author-read（legacy）：只在旧 v4 终态使用；wf5 的作者介入只有
+  `wf5 author waive|edit` 与 `next=author`。
 - CI：`.github/workflows/rules-consistency.yml` 常驻执行规则一致性、工具自测；出版门在
   显式出版时运行（`tools/publish-gate.sh --note <读者记录> [--code <rs...>] <doc...>`），
   不随每次 push 阻断。
@@ -137,7 +137,9 @@ P2/P3 不计，没有 check 的条目只作 SHOULD。
   `docker run --rm -v "$PWD:/work" -w /work/os -m 2g minix-ci:1.94 cargo test -j 1 -p <pkg>`。
 - 三架构真机门见 `os/qemu-tests/README.md`。
 - 账本与编排自测：`python3 tools/workflow-ledger.py --self-test`、
-  `python3 tools/workflow-run.py --self-test`（legacy）；新核心是 `python3 -m tools.wf --self-test`。
+  `python3 tools/workflow-run.py --self-test`（legacy）；现行引擎是
+  `python3 -m unittest discover -s tools/wf5/tests -t . -q` 与
+  `python3 -m tools.wf5 selftest`（测试 + 14 个门工具自测）。
 
 ## 目录
 
@@ -146,6 +148,7 @@ minix3/              — 原始 Minix3 C 源码（ground truth，禁止修改）
 os/                  — Rust 实现：内核、用户态服务器、驱动、库
 rewrite-notes/       — 教程正式稿：<stage>/<NN>-<slug>.md
   meta/              — 中间产物：scope/ fact/ outline/ db/ design/ review/ coordination/
+  meta/wf5/          — wf5 证据：<篇>/<单元>/{rNN-*.md,rNN.plan.json,gates/,done.json}
 prompt/              — 规则与技能的唯一规范源
   review-rules/      — L0、L1 任务包、L2 triggers、checklists、词表、大纲模板
   briefs/            — 六视角 + reader-b + 大纲两视角 + design-review + 三对抗 + 摘要/衔接
@@ -153,6 +156,8 @@ prompt/              — 规则与技能的唯一规范源
   me.md              — 裁决章程
   _archive-v3/       — 旧 workflow 归档（只作素材）
 tools/               — 门禁与机械校验工具（路径真源：tools/notes-layout.conf）
+  wf5/               — 现行 workflow 引擎（next/round/done/status/author/audit）
+  _archive/wf/       — 旧 v4 引擎归档（只服务 D11/D12 与历史取证）
 tmp/                 — 会话产物与取证（整域不入库）
 ```
 
@@ -161,12 +166,13 @@ tmp/                 — 会话产物与取证（整域不入库）
 
 ## 版本与归档
 
-- 当前 workflow 版本：`prompt/VERSION` = 4.1。
+- 规则版本：`prompt/VERSION` = 4.1；现行编排引擎是 `tools/wf5`。
 - 旧规则、旧 skill、旧 README、三份旧过程文档、三端运行时副本在 `prompt/_archive-v3/`；
-  只作素材，不参与现行判定。
+  只作素材，不参与现行判定。旧 v4 引擎在 `tools/_archive/wf/`，只服务 D11/D12 与历史取证。
 - 重构材料（2026-12-05 整理后）：
   - `prompt/WORKFLOW-REFACTOR-DIALOGUE.md` —— 作者 2026-11-25 原始对话，**最高真值源，不动**；
   - `prompt/WORKFLOW-REFACTOR-PLAN.md` —— 只留第一部分（作者需求 R-1..R-32，已冻结）；
+  - `prompt/WORKFLOW-V5-PLAN.md` —— wf5 的设计与六条规则（现行）；
   - 第二部分（实施计划）与 PENDING / REVIEWS / KICKOFF / EXECUTION 四份，
-    架构已被 `tools/wf` 取代，移入 `prompt/_archive-v3/refactor-v4-inputs/`（过程材料，非规则）。
+    架构已被 `tools/wf5` 取代，移入 `prompt/_archive-v3/refactor-v4-inputs/`（过程材料，非规则）。
 - 现行待办与长期原则：`prompt/TODO-workflow.md`（唯一 TODO；2026-12-05 由两份旧 TODO 合并）。

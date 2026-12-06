@@ -1,10 +1,18 @@
 # TODO — workflow 现行待办与长期原则
 
+> **2026-12-06 现行（wf5）**：D01–D10 的编排、证据与完成判定已切换到 `tools/wf5`
+> （`next/round/done/status/author/audit`，运行手册 `tools/wf5/README.md`）。
+> 设计与六条规则见 `prompt/WORKFLOW-V5-PLAN.md`。本文下面各节提到 `tools/wf` 的内容
+> 是 v4 的历史记录，只作 legacy 追溯；现行待办看本节与 §1–§3 仍然有效的原则。
+>
+> wf5 切换状态：引擎与 111 个测试完成；三轮对抗评审；真实 02/scope 试点 5 轮收敛并通过
+> 干净克隆复算。切换项：AGENTS/skill/CI/归档/README 已改；剩余是最终验证与作者复核。
+>
 > **本文件是唯一 TODO。** 2026-11-30/12-01 的两份旧 TODO 已清理：
 > 其中针对已废弃 v4 流水线（`tools/workflow-run.py`、cascade、ME 链）的 §1–§31 实测缺口
-> 与重构方案（已由 `tools/wf` 实现）已删除；只保留仍然有效的条目。
+> 与重构方案（已由 `tools/wf5` 实现）已删除；只保留仍然有效的条目。
 >
-> 清理依据：每一项都对照现行 `tools/wf` 与 `prompt/review-rules/` 核实过——
+> 清理依据：每一项都对照当时的 `tools/wf` 与 `prompt/review-rules/` 核实过——
 > 旧条目的机制在新流程里不存在（cascade 零命中、`dispatch-plan` 已由 `wf plan` 取代、
 > `INPUT-SHA256` 现由 brief 明确禁止写），或已由后续批次实现（结束标记、scope 禁 os/、引文判据等）。详见 `tmp/workflow-wf/d01-review/todo_audit.md`。
 >

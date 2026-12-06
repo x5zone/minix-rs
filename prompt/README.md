@@ -1,4 +1,4 @@
-# prompt/ — Minix-RS workflow v4
+# prompt/ — Minix-RS workflow（v5 引擎 / 规则 4.1）
 
 本目录是规则与技能的唯一规范源。旧 workflow 已整体归档在 `_archive-v3/`，只作素材，
 不是现行约束。
@@ -34,7 +34,8 @@
 - `me.md` — 裁决章程（作者授权 me-agent 的边界）。
 - `VERSION` — 单一版本轴。
 - `_archive-v3/` — 旧 workflow 归档（rules/skill/README/三份旧过程文档/三端运行时副本），只作素材。
-- `WORKFLOW-REFACTOR-*.md` — 本次重构的输入与执行台账。
+- `WORKFLOW-V5-PLAN.md` — 现行 wf5 的设计、六条规则与证据模型。
+- `WORKFLOW-REFACTOR-*.md` — 本次重构的输入与执行台账（历史材料）。
 
 ## 真值优先序
 
@@ -45,7 +46,9 @@ Minix3 C 行为 > 设计契约 > Rust 实现 > 文档 > AI 分析。
 - `cargo build` / `cargo test`（workspace 根在 `os/`）。
 - 内核宿主测：`cargo test -p minix-kernel --features mock`。
 - 机械门自测：`python3 tools/<tool>.py --self-test`、`bash tools/<tool>.sh --self-test`。
-- 账本：`python3 tools/workflow-ledger.py --self-test`。
+- wf5 编排：`python3 -m unittest discover -s tools/wf5/tests -t . -q`、
+  `python3 -m tools.wf5 selftest`。
+- 账本（legacy）：`python3 tools/workflow-ledger.py --self-test`。
 
 ## 改完必跑（三端）
 
@@ -71,10 +74,11 @@ bash tools/lint-review-rules.sh
 - 规则只写 `prompt/review-rules/` 与 `prompt/briefs/`；`_archive-v3` 只作素材。
 - 新增规则必须有真实案例与可重放证据；没有装置的要求只作建议，不进强制集。
 - 评审报告、执行台账、过程记录不是规则，不承担门禁。
-- `review-units.py`、`chapter-freeze-check.py` 等旧工具保留自测；v4 状态只经
-  `workflow-ledger.py` / `workflow-run.py`。
+- `review-units.py`、`chapter-freeze-check.py` 等旧工具保留自测；旧 v4 状态只经
+  `workflow-ledger.py` / `workflow-run.py`（legacy，D11/D12 与历史取证）。
+- 现行 D01–D10 的编排与证据只经 `tools/wf5`；`tools/_archive/wf/` 只作历史归档。
 
 ## 版本
 
-`VERSION` = 4.0。所有新规则、brief、技能、README 只引用这个版本轴；旧版本号只存在于
-`_archive-v3/`。
+`VERSION` = 4.1（规则版本轴）。现行编排引擎是 `tools/wf5`（2026-12-06 切换）；
+所有新规则、brief、技能、README 只引用这个版本轴；旧版本号只存在于 `_archive-v3/`。
