@@ -102,6 +102,34 @@ class GateEvidence(Base):
         self.repo.commit("伪造完成记录")
         self.assertNotEqual(self.st().status, "done")
 
+    def test_forged_gate_subset_is_not_done(self):
+        """对抗评审发现（P0）：伪造 gates + gates_unit 只写跑过的门，漏掉没跑的门。
+
+        完成记录是证据、不是授权：它不能决定「哪套门要满足」。门集合必须等于当前
+        单元表要求的集合。"""
+        from tools.wf5 import table
+        u = self.units["body"]
+        g1 = table.Gate("fastpass", ("python3", "-c", "import sys; sys.exit(0)"),
+                        "n/a", form_only=True, fast=True)
+        g2 = table.Gate("slowfail", ("python3", "-c", "import sys; sys.exit(1)"),
+                        "n/a", form_only=True, fast=False)
+        self.units["body"] = table.Unit(u.key, u.step, u.path, u.kind, u.inputs,
+                                        u.roles, (g1, g2), note=u.note,
+                                        chapters=u.chapters)
+        self.repo.set_gate(DOC, self.units["body"], "fastpass", 0)
+        self.repo.commit("只跑了快门的记录")
+        self._two_rounds()
+        head = GitView(self.repo.root).head()
+        st = self.st()
+        for rec in ({"gates": {"fastpass": 0}},
+                    {"gates": {"fastpass": 0}, "gates_unit": ["fastpass"]}):
+            body = {"commit": head, "unit": "body", "rounds": len(st.rounds),
+                    "counter": st.counter, "rules": st.rules, "upstream": st.upstream}
+            body.update(rec)
+            self.repo.write(config.done_path(DOC, "body"), json.dumps(body))
+            self.repo.commit("伪造完成记录")
+            self.assertNotEqual(self.st().status, "done", rec)
+
     def test_gate_record_rc_tamper_is_ignored(self):
         from tools.wf5 import table
         u = self.units["body"]

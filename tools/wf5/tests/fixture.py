@@ -136,7 +136,10 @@ class Repo:
                    json.dumps({"commit": commit, "unit": unit.key, "upstream": upstream,
                                "rounds": len(st.rounds), "counter": st.counter,
                                "rules": st.rules,
-                               "gates": {g.name: 0 for g in unit.gates}},
+                               # 引擎写的完成记录带 gates_unit（完成时的门清单）；
+                               # 夹具照它写，否则就成了「旧记录」路径。
+                               "gates": {g.name: 0 for g in unit.gates},
+                               "gates_unit": sorted(g.name for g in unit.gates)},
                               ensure_ascii=False))
 
 

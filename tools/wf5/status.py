@@ -992,28 +992,21 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         gates_rec = done_rec.get("gates")
         if not isinstance(gates_rec, dict):
             gates_rec = {}
-        rec_names = set(gates_rec)
         done_rules = str(done_rec.get("rules") or "")
-        # 完成记录自己记下的门集合 = 完成时单元表要求的全部门（`gates_unit`）。
-        # 两条硬约束：
-        #   · `gates` 不能是空表以外的任意子集——`"gates": {}` 是最直接的假完成，
-        #     实测能让带门单元的 status 判 done；
-        #   · 每个门必须在完成 commit 的那套绑定下真的跑绿（按当时工具版本重算）。
-        # 旧记录没有 `gates_unit`（fixture 与历史记录）时退回「不能为空表」，
-        # 不追溯：单元表后来新增门不重开已完成单元（计划 §1.8）。
-        gates_unit_rec = done_rec.get("gates_unit")
-        if isinstance(gates_unit_rec, list):
-            # 新记录：完成时单元表要求的全部门都记下来，且必须与实跑集合一样。
-            names_ok = rec_names == set(str(x) for x in gates_unit_rec)
-        elif rec_names:
-            names_ok = True
-        else:
-            # 旧记录且 gates 为空：只有当这个单元在 HEAD 上确实没有任何门记录时，
-            # 才可能是「完成时单元本来没有门」。否则就是伪造的空表。
-            gate_base = config.gate_dir(doc, key)
-            names_ok = not [p for p in gv.list_files(head, gate_base)
-                            if p.startswith(gate_base + "/")]
-        gates_ok = names_ok and all(v == 0 for v in gates_rec.values())
+        rec_names = set(gates_rec)
+        # 门核验：记录里的门集合必须**等于**当前单元表要求的门集合，且每个都跑绿。
+        #
+        # 为什么不信 `gates_unit`（完成记录里自报的清单）：伪造者只要把没跑过的门
+        # 从清单里去掉就能判 done（实测：记录 `gates={"fastpass":0}` +
+        # `gates_unit=["fastpass"]`，漏掉没跑的 `slowfail`，status 判 done）。
+        # 完成记录是证据，不是授权：它不能决定「哪套门要满足」。
+        #
+        # 代价：单元表在单元完成之后**新增门**，这个单元会变成 changed_after_done
+        # （next.code=gate_set_changed），而不是静默保持 done。这是有意的取舍——
+        # 「跳过一道没跑的门」比「表变了要重走一次 done」危险得多。规则本来也要求
+        # 跑文档期间不得改表（table.py 头部），这条让违规变得可见而不是被吞掉。
+        gates_ok = (rec_names == unit_gates
+                    and all(v == 0 for v in gates_rec.values()))
         if gates_ok:
             gates_at_done, _gm, _gf = gate_state(
                 gv, doc, unit, done_rules, units, done_commit,
@@ -1090,6 +1083,14 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         bad = [ik for ik, s in up_states.items() if s.status != "done"]
         nxt = {"action": "upstream", "code": "upstream_unfinished",
                "reason": "上游单元未完成：" + ", ".join(bad)}
+    elif status == "changed_after_done" and done_rec is not None and (
+            isinstance(done_rec.get("gates"), dict)
+            and set(done_rec["gates"]) != unit_gates):
+        # 门集合变了优先于「门没跑」：缺的门是表变出来的，不是没跑。
+        nxt = {"action": "author", "code": "gate_set_changed",
+               "reason": "完成之后单元表的门集合变了：完成记录 "
+                         f"{sorted(set(done_rec.get('gates') or {}))} vs 当前 "
+                         f"{sorted(unit_gates)}；按规则表不该在跑文档期间改"}
     elif failed:
         nxt = {"action": "gates", "code": "gate_failed",
                "reason": "门失败：先修因，再跑 `wf5 gates` 重跑门："

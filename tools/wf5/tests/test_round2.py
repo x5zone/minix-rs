@@ -170,7 +170,15 @@ class WorkflowChangeKeepsDone(Base):
         self.repo.commit("rules edit")
         self.assertEqual(self.st().status, "done")
 
-    def test_new_gate_does_not_reopen_done(self):
+    def test_new_gate_surfaces_as_gate_set_changed(self):
+        """单元表在完成之后加门：不静默保持 done，而是明确报 gate_set_changed。
+
+        2026-12-07 改了语义。旧行为是「新增门不重开已完成单元」，实现方式是只核
+        **完成记录自己记下的门**——这等于信任完成记录决定「哪套门要满足」，伪造者
+        只要漏记没跑过的门就能判 done（实测：`gates={"fastpass":0}` + 漏掉没跑的
+        `slowfail`，status=done）。规则本来就要求跑文档期间不得改表（table.py 头部），
+        所以现在让「表变了」变成可见的 `gate_set_changed`，交作者判断，而不是
+        静默 done 或者静默重开。"""
         self._done()
         u = self.units["body"]
         gate = table.Gate("new-gate", ("python3", "-c", "import sys; sys.exit(0)"),
@@ -178,7 +186,8 @@ class WorkflowChangeKeepsDone(Base):
         units = dict(self.units)
         units["body"] = dataclasses.replace(u, gates=(gate,))
         st = status.unit_state(DOC, "body", root=self.repo.root, units=units)
-        self.assertEqual(st.status, "done")
+        self.assertEqual(st.status, "changed_after_done")
+        self.assertEqual(st.next["code"], "gate_set_changed")
 
     def test_content_change_still_reopens(self):
         self._done()
