@@ -229,7 +229,6 @@ def _test_audit_shell_ok(cmd: str, root) -> bool:
                     return False
     return True
 
-
 def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
            units: dict[str, table.Unit], allow_temp_missing: bool
            ) -> tuple[list[str], dict[str, float]]:

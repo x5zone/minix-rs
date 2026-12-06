@@ -63,7 +63,6 @@ FORBIDDEN_PATTERNS = (
     "rewrite-notes/meta/deputy-log.md",
     "/reports/",
 )
-
 # 门：容器镜像与宿主 registry（沿用旧引擎的权威配方）
 DOCKER_IMAGE = "minix-ci:1.94"
 CARGO_REGISTRY = Path.home() / ".cargo" / "registry"
