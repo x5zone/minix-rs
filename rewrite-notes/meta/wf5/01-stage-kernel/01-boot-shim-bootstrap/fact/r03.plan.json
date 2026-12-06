@@ -1,0 +1,58 @@
+{
+ "round_id": "r03-180d9e33",
+ "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+ "unit": "fact",
+ "head": "017d8e63cc35f81e38c2b79639408356e3083f76",
+ "rules": "5c1fcd6749d0d48e",
+ "model": "opencode-go/hy4-flash#high",
+ "created_ms": 1796596856699,
+ "upstream": {
+  "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+ },
+ "roles": {
+  "fact-auditor": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "fact",
+   "role": "fact-auditor",
+   "round_id": "r03-180d9e33",
+   "dispatch": "ses_wf501bootfact03factaf8988185b25e",
+   "head": "017d8e63cc35f81e38c2b79639408356e3083f76",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-180d9e33",
+   "upstream": {
+    "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-180d9e33/fact-auditor.prompt.md": "6e285e7305f5f176d1348020ed3e23de3f0be6330f0c8d163082a797f2a2322f",
+    "prompt/briefs/fact-auditor.md": "ec58c504c37694a555f4c4fa8f7bf6465cbf97fc0cacb3f09589e81f672e2b22",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-180d9e33/fact-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-fact-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 fact-auditor，审「fact」。本轮 r03-180d9e33；派发 ses_wf501bootfact03factaf8988185b25e。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-180d9e33/fact-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-fact-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r03-180d9e33/fact-auditor.prompt.md": 1.0,
+    "prompt/briefs/fact-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "pre",
+    "fact#F1",
+    "fact#F2",
+    "fact#F3",
+    "fact#F5",
+    "fact#非主线",
+    "fact#F4"
+   ],
+   "last_rc": 0
+  }
+ }
+}
