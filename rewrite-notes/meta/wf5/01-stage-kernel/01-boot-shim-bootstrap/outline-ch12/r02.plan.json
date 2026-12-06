@@ -1,0 +1,191 @@
+{
+ "round_id": "r02-fd17620a",
+ "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+ "unit": "outline-ch12",
+ "head": "d147902364a2d77616f8329aa61a4ec46603c9c6",
+ "rules": "5c1fcd6749d0d48e",
+ "model": "opencode-go/iceman-contributor-free",
+ "created_ms": 1796598293185,
+ "upstream": {
+  "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+  "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+ },
+ "roles": {
+  "instructional-outline": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "outline-ch12",
+   "role": "instructional-outline",
+   "round_id": "r02-fd17620a",
+   "dispatch": "ses_wf501bootoutline02instru04f91bdc7f19",
+   "head": "d147902364a2d77616f8329aa61a4ec46603c9c6",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a",
+   "upstream": {
+    "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/instructional-outline.prompt.md": "2b4024470cdef4bac8eeaa6e40cb45aa7736bd568365c97d14e9de9831cb4a4b",
+    "prompt/briefs/instructional-outline.md": "ffad9c4faa3987173a5da7243f565884fdfbaed299124159da07854b6cdabd43",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "84a965d542a2498af96bdf7a10d6f320ba4ee3d0b182cdbddf86aaaec30ea71b",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/instructional-outline.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-instructional-outline.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 instructional-outline，审「outline-ch12」。本轮 r02-fd17620a；派发 ses_wf501bootoutline02instru04f91bdc7f19。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/instructional-outline.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-instructional-outline.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/instructional-outline.prompt.md": 1.0,
+    "prompt/briefs/instructional-outline.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/iceman-contributor-free",
+   "positions": [
+    "§01-boot-shim-bootstrap — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§Ch2 大纲（C 实现）",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§审查",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  },
+  "editor-outline": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "outline-ch12",
+   "role": "editor-outline",
+   "round_id": "r02-fd17620a",
+   "dispatch": "ses_wf501bootoutline02editorb8c521236e2c",
+   "head": "d147902364a2d77616f8329aa61a4ec46603c9c6",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a",
+   "upstream": {
+    "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/editor-outline.prompt.md": "433e9981d8835572047527b7181ef59800ee520b45874207a14832d293fe436b",
+    "prompt/briefs/editor-outline.md": "72d53ea784a74e1c01c260e34124a3683452bce8556b56e73549e524cd826d89",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "84a965d542a2498af96bdf7a10d6f320ba4ee3d0b182cdbddf86aaaec30ea71b",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/editor-outline.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-editor-outline.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 editor-outline，审「outline-ch12」。本轮 r02-fd17620a；派发 ses_wf501bootoutline02editorb8c521236e2c。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/editor-outline.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-editor-outline.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/editor-outline.prompt.md": 1.0,
+    "prompt/briefs/editor-outline.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/iceman-contributor-free",
+   "positions": [
+    "§01-boot-shim-bootstrap — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§Ch2 大纲（C 实现）",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§审查",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  },
+  "reader-b": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "outline-ch12",
+   "role": "reader-b",
+   "round_id": "r02-fd17620a",
+   "dispatch": "ses_wf501bootoutline02reader5a725b402558",
+   "head": "d147902364a2d77616f8329aa61a4ec46603c9c6",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a",
+   "upstream": {
+    "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/reader-b.prompt.md": "029d2ad2aab73b659f540331e5f782bca2ed83de5f9261063ef4c23763cd9b01",
+    "prompt/briefs/reader-b.md": "8f6f933838fba507828a3ac7880855b7c0492e36647ef7d7a33c9048e306bc31",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "84a965d542a2498af96bdf7a10d6f320ba4ee3d0b182cdbddf86aaaec30ea71b",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/reader-b.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-reader-b.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 reader-b，审「outline-ch12」。本轮 r02-fd17620a；派发 ses_wf501bootoutline02reader5a725b402558。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/reader-b.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-reader-b.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- F-73ab8ba3b27b 的 RESOLVED 引文不在 §构件声明 的当前文本里，或不唯一（至少 8 个非空白字符）\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/outline-ch12/r02-fd17620a/reader-b.prompt.md": 1.0,
+    "prompt/briefs/reader-b.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/iceman-contributor-free",
+   "positions": [
+    "§01-boot-shim-bootstrap — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§Ch2 大纲（C 实现）",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§审查",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  }
+ }
+}
