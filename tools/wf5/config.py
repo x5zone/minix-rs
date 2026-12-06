@@ -1,4 +1,4 @@
-"""config — wf5 的全部可调数字、路径与模型白名单。
+"""config — wf5 的全部可调数字、路径与模型策略。
 
 数字都有作者原话或实测出处（见 prompt/WORKFLOW-V5-PLAN.md §1、§6）：
   rounds_max        轮数预算（超出即移交）
@@ -6,7 +6,8 @@
   clean_rounds_needed 作者 2026-12-04：连续两轮没有 P0/P1/P2 即收敛
   open_max          作者 2026-12-04（转作者的条件）：同一条阻断项写了三次「仍成立」
   p3_fix_max_lines  作者 2026-12-05：P3 当轮修；一条 P3 的提交最多带 6 行改动
-  model_allowlist   作者 2026-12-06：只允许这两个模型跑评审
+  default_model     不传 --model 时的默认值；模型不设白名单，传什么用什么，
+                    验收逐条核对每条回复是否就是本轮派发指定的那个模型
 """
 from __future__ import annotations
 
@@ -33,10 +34,9 @@ CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
 P3_FIX_MAX_LINES = 6
 
-MODEL_ALLOWLIST = (
-    "opencode-go/hy4-flash",
-    "opencode-go/deepseek-v4.1-flash",
-)
+# 模型不设白名单：`--model` 传什么就用什么；验收逐条核对每条有实际用量的回复
+# 是否就是本轮派发指定的模型。这里只是不传 --model 时的默认值。
+DEFAULT_MODEL = "opencode-go/hy4-flash"
 
 # 必读的规则文件（所有角色都读）：质量规则不是可选的上下文，它们和 brief 一样是合同。
 COMMON_RULES = ("prompt/review-rules/L0.md",)

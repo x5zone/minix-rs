@@ -166,6 +166,9 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
         if header is None:
             errors.append(f"报告没有合法头部（不是证据）：{path}")
             continue
+        if not report.has_end_marker(body):
+            errors.append(f"{path}: 报告最后一行不是 {report.END_MARKER}")
+            continue
         rep, perrs = report.parse_partial(text)
         if perrs:
             errors.extend(f"{path}: {e}" for e in perrs)

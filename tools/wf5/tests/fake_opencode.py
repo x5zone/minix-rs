@@ -157,7 +157,10 @@ def _body(ctx: dict, scenario: dict, doc: str, unit: str, role: str, n: int,
     out = ["## Findings"] + (flines or ["（无）"]) + ["", "## Verdicts"] + (vlines or ["（无）"])
     if mode != "skeleton":
         out += ["", "## Probes"] + [f"- {x}" for x in probes]
-    return "\n".join(out) + "\n"
+    text = "\n".join(out) + "\n"
+    if mode != "skeleton":
+        text = text.rstrip("\n") + f"\n{wf5report.END_MARKER}\n"
+    return text
 
 
 def main() -> int:

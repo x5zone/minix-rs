@@ -169,6 +169,17 @@ class EvidenceImmutability(Base):
         self.assertEqual(st.status, "evidence_broken")
         self.assertTrue(any("删除/改名" in e for e in st.errors), st.errors)
 
+    def test_missing_end_marker_is_broken(self):
+        self.body_round(1)
+        rel = config.report_path(DOC, "body", 1, "editor")
+        p = self.repo.root / rel
+        p.write_text(p.read_text(encoding="utf-8").replace("SUBAGENT WORK END\n", ""),
+                     encoding="utf-8")
+        self.repo.commit("去掉结束标记")
+        st = self.st()
+        self.assertEqual(st.status, "evidence_broken")
+        self.assertTrue(any("SUBAGENT WORK END" in e for e in st.errors), st.errors)
+
     def test_deleting_extraneous_file_is_not_broken(self):
         self.body_round(1)
         rel = f"{config.evidence_dir(DOC, 'body')}/notes.md"
@@ -276,6 +287,7 @@ class AcceptHardening(Base):
                 "dispatch": "ses_x", "head": head, "rules": "x",
                 "upstream": {}, "out_rel": config.report_path(DOC, "body", 1, "editor"),
                 "prompt_rel": "tmp/workflow-v5/runs/x/body.prompt.md",
+                "model": "opencode-go/hy4-flash",
                 "bootstrap": "你是评审者。\n", "read_shas": read_shas or {},
                 "corrections": [], "created_ms": 1}
 

@@ -110,7 +110,7 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
                          for ik in unit.inputs if ik in units},
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
             "bootstrap": boot, "corrections": [], "reads": {},
-            "model_allowlist": list(config.MODEL_ALLOWLIST),
+            "model": model,
             "positions": [p.id for p in artifact.at(gv, doc, unit, head).positions]}
     job = {"role": role.name, "model": model, "session": disp,
            "message": boot, "log": str(rdir / f"{role.name}.run0.log")}
@@ -129,7 +129,7 @@ def _check_role(plan: dict, gv: gitview.GitView, pre_state, units: dict) -> list
     return accept.check(plan, text, sess, gv, pre_state, units)
 
 
-NO_CORRECT_MARKERS = ("白名单外的模型", "写了报告以外的文件", "shell 里出现写文件动作",
+NO_CORRECT_MARKERS = ("与本轮指定模型不一致", "写了报告以外的文件", "shell 里出现写文件动作",
                       "首条 user 消息", "会话早于本轮派发", "会话号与引擎派发的号不一致",
                       "报告不是用 Write/Edit 写出来的", "评审进程超时")
 
@@ -214,9 +214,9 @@ def cmd_round(args) -> int:
     if bad:
         print("门没过，不派发：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
         return 2
-    model = args.model or config.MODEL_ALLOWLIST[0]
-    if model not in config.MODEL_ALLOWLIST:
-        print("拒绝：模型不在白名单里：" + model)
+    model = args.model or config.DEFAULT_MODEL
+    if not str(model).strip():
+        print("拒绝：--model 不能为空。")
         return 2
     n = len(st.rounds) + 1
     round_id = f"r{n:02d}-{secrets.token_hex(4)}"
@@ -423,6 +423,7 @@ def cmd_done(args) -> int:
                 continue
             plan = dict(plan_obj["roles"].get(role_name) or {})
             plan.setdefault("created_ms", plan_obj.get("created_ms"))
+            plan.setdefault("model", plan_obj.get("model"))
             if not plan.get("dispatch"):
                 failures.append(f"{rid}/{role_name}: 运行记录里没有这个角色的派发")
                 continue

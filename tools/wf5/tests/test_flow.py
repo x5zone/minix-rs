@@ -12,7 +12,7 @@ from tools.wf5 import cli, config, report, status, table
 from tools.wf5.tests import fixture
 
 DOC = fixture.DOC
-MODEL = config.MODEL_ALLOWLIST[0]
+MODEL = config.DEFAULT_MODEL
 SHIM = str(Path(__file__).resolve().parent)
 
 
@@ -54,6 +54,11 @@ class FlowBase(unittest.TestCase):
 
 
 class HappyPath(FlowBase):
+    def test_arbitrary_model_is_accepted(self):
+        model = "custom/model-x"
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", model), 0)
+        self.assertEqual(len(self.state().rounds), 1)
+
     def test_two_rounds_then_done(self):
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
         st = self.state()

@@ -3,8 +3,8 @@
 与旧引擎的差别只有三处（其余容错规则是实测修出来的，原样保留）：
   · 头部是引擎写的一行 JSON（commit / unit / role / round / dispatch / rules /
     upstream / reads / body_sha）。没有合法头部的文件不是证据，一律忽略。
-  · 正文是三节：Findings / Verdicts / Probes。没有 nonce，没有结束标记——引擎等进程
-    退出才读报告，读到的就是终稿。
+  · 正文是三节：Findings / Verdicts / Probes。正文最后一行必须是 `SUBAGENT WORK END`：
+    它只判断「这份文件是不是终稿」，不承担状态机（引擎仍等进程退出才读）。
   · 没有 RETRACTED。认为一条阻断项不成立，评审者写 OPEN 并说明；结清只能由提出者
     RESOLVED，或作者豁免。
 
@@ -39,6 +39,23 @@ _UNIT_QUALIFIED = re.compile(
 _HEADER = re.compile(r"^<!-- wf5 (\{.*\}) -->\s*$", re.M)
 _SECTION = re.compile(r"^## (Findings|Verdicts|Probes)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
+
+# 子代理干完活才写的最后一行；只用来判断「这份文件是不是终稿」，不承担状态机。
+# 引擎虽然等进程退出才读，但进程可能没写完就退出；没有它整份报告不接受。
+END_MARKER = "SUBAGENT WORK END"
+
+
+def has_end_marker(text: str) -> bool:
+    lines = text.rstrip().splitlines()
+    return bool(lines) and lines[-1].strip() == END_MARKER
+
+
+def strip_end_marker(text: str) -> str:
+    """去掉最后一行结束标记（它不参与三节解析，但保留在 body 里参与哈希）。"""
+    lines = text.rstrip().splitlines()
+    if lines and lines[-1].strip() == END_MARKER:
+        lines = lines[:-1]
+    return "\n".join(lines).rstrip() + ("\n" if lines else "")
 
 
 @dataclass
@@ -179,6 +196,7 @@ def parse_partial(text: str) -> tuple[Report, list[str]]:
 
 def parse_body(body: str) -> tuple[Report, list[str]]:
     """评审者写的正文（没有引擎头部）：三节与逐行格式。"""
+    body = strip_end_marker(body)
     errs: list[str] = []
     bad = _PLACEHOLDER.search(body)
     if bad:

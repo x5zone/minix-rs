@@ -23,7 +23,7 @@ from tools.wf5 import cli, config, report, status, table
 from tools.wf5.tests import fixture
 
 DOC = fixture.DOC
-MODEL = config.MODEL_ALLOWLIST[0]
+MODEL = config.DEFAULT_MODEL
 POS = ("§1", "§1.1", "§2", "§2.1")
 BASE = fixture.BODY_TEXT
 LOC = "§1.1"

@@ -22,7 +22,7 @@ python3 -m tools.wf5 audit  --doc <篇> [--unit <单元>]
 python3 -m tools.wf5 selftest
 ```
 
-模型白名单：`opencode-go/hy4-flash`、`opencode-go/deepseek-v4.1-flash`。每次派发都显式传模型。
+模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `opencode-go/hy4-flash`。
 
 ## 按 next 行动
 
@@ -78,6 +78,8 @@ tmp/workflow-v5/runs/...                  运行草稿（不入库）
 
 - 报告按 P0–P3 分级：P0 事实/契约错误；P1 本步阻断；P2 应修；P3 记录级。
   P0/P1/P2 阻断收敛；P3 在计数器到 2 时当轮修。
+- 报告正文最后一行必须是 `SUBAGENT WORK END`；缺了引擎按「没写完」拒收。它只判断终稿，
+  不承担状态机（引擎等进程退出才读报告）。
 - 文档步六视角 6/6（beginner-me / g18 / editor / navigator / reference / instructional）；
   大纲 gate 3/3（instructional-outline / editor-outline / reader-b）；
   代码步 design-review + `code-correctness` / `test-audit` / `design-subtraction`。

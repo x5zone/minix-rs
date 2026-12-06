@@ -88,6 +88,8 @@ class Repo:
         lines += verdicts or []
         lines += ["", "## Probes", "- 回读: 无异常，共读一遍。"]
         body = body_override if body_override is not None else "\n".join(lines) + "\n"
+        if not body.rstrip().endswith(report.END_MARKER):
+            body = body.rstrip("\n") + f"\n{report.END_MARKER}\n"
         header = {"commit": commit, "unit": unit.key, "role": role, "round": f"r{n:02d}",
                   "dispatch": "ses_test", "rules": rules or self.rules(),
                   "upstream": upstream or {}, "reads": {},
@@ -100,7 +102,7 @@ class Repo:
                 "created_ms": 1,
                 "roles": {role: {"dispatch": "ses_test", "out_rel": rel, "head": commit,
                                  "read_shas": {}, "positions": [],
-                                 "prompt_rel": "tmp/test.prompt.md",
+                                 "prompt_rel": "tmp/test.prompt.md", "model": "opencode-go/hy4-flash",
                                  "bootstrap": "test", "corrections": []}}}
         self.write(config.plan_path(doc, unit.key, n),
                    json.dumps(plan, ensure_ascii=False, indent=1))

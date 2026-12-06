@@ -3,7 +3,7 @@
 六件事（与 prompt/WORKFLOW-V5-PLAN.md §2.2 一一对应）：
   1. 会话由引擎创建：会话号等于派发号；首条 user 消息与引子逐字一致；
      首条之后的消息只能是引擎发出的纠错消息。
-  2. 每条有实际用量的回复，模型都在引擎的白名单里（逐条读，不采信会话行）。
+  2. 每条有实际用量的回复，模型就是本轮派发指定的那个（逐条读，不采信会话行）。
   3. 必读文件按行计 100% 读到，且读到的内容等于本轮 plan 记下的哈希。
   4. 报告由该会话的 Write/Edit 写成：按时间重放，结果必须等于磁盘内容（没有兜底）。
   5. 没有读禁读集（别的报告、作者记录、历史元数据）；没有写报告路径以外的文件（含 shell 写）。
@@ -42,6 +42,8 @@ def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
           pre_state, units: dict[str, table.Unit]) -> list[str]:
     """完整接受检查：出处 + 内容 + 语义。返回不接受的理由；空表 = 接受。"""
     reasons, _reads = _basic(plan, sess, gv, units, allow_temp_missing=False)
+    if not report.has_end_marker(text):
+        reasons.append(f"报告最后一行不是 {report.END_MARKER}：子代理没写完（或漏了结束标记）")
     rep, errs = report.parse_body(text)
     reasons += errs
     ok, why = report_from_session(sess, text.encode("utf-8"), plan["out_rel"], gv.root)
@@ -158,7 +160,7 @@ def _plan_gaps(plan: dict) -> list[str]:
     """plan 自身的形状与它和报告路径/轮次的绑定。"""
     errs: list[str] = []
     for k in ("doc", "unit", "role", "round_id", "dispatch", "head", "rules",
-              "upstream", "out_rel", "prompt_rel", "bootstrap", "read_shas"):
+              "upstream", "out_rel", "prompt_rel", "model", "bootstrap", "read_shas"):
         if k not in plan or plan[k] in (None, ""):
             errs.append(f"plan 缺 {k}")
     if errs:
@@ -205,13 +207,18 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     later = [m.strip() for m in sess.later_user_messages]
     if later != allowed:
         reasons.append(f"首条之后有 {len(later)} 条非引擎消息（当前允许 {len(allowed)} 条纠错）")
-    allow_models = set(config.MODEL_ALLOWLIST)
+    want_model = str(plan.get("model") or "").split("#", 1)[0].strip()
     bad_models = []
     for m in session.message_models(sess.id):
-        if (m["tokens_in"] or m["tokens_out"]) and m["model"] not in allow_models:
+        if not (m["tokens_in"] or m["tokens_out"]):
+            continue
+        got = str(m["model"] or "").split("#", 1)[0]
+        if not want_model or got != want_model:
             bad_models.append(m["model"] or "(空)")
     if bad_models:
-        reasons.append("用了白名单外的模型：" + ", ".join(sorted(set(bad_models))))
+        reasons.append("模型与本轮指定不一致：回复用了 "
+                       + ", ".join(sorted(set(bad_models)))
+                       + f"；本轮指定 {want_model or '(未记录)'}")
     # 读回执：按行覆盖 100%，内容等于 plan 记下的内容（优先用本轮 commit 里的 blob）。
     temp_prefix = config.RUNS_DIR.rstrip("/") + "/"
     for path, want in (plan.get("read_shas") or {}).items():
