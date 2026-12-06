@@ -227,6 +227,13 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             # 紧跟数字的 `&` 是上一个重定向的 fd（`>&2`），不是后台分隔符
             i += 2
             continue
+        if ch == "+" and not cur_open and not cur:
+            # `find -exec … {} +` 的终止符：归到前一条命令，不切开
+            flush_word(i)
+            if words:
+                words.append("+")
+            i += 1
+            continue
         if ch in ";|&\n(){}":
             flush_cmd(i)
             i += 1
@@ -307,6 +314,12 @@ def _apply(cmd: Command, words: list[str]) -> None:
         if prog not in _PREFIX_PROGRAMS:
             break
         ws = ws[1:]
+        if prog == "xargs":
+            # xargs 自己的选项：`-0`（无参数）、`-n 1` / `-I{}`（带参数）
+            while ws and ws[0].startswith("-"):
+                opt = ws.pop(0)
+                if opt in ("-n", "-I", "-P", "-L", "-s", "-a", "-E", "-d") and ws:
+                    ws.pop(0)
         # timeout 的第一个非选项参数是时长；xargs 后面直接是命令
         if prog == "timeout":
             while ws and ws[0].startswith("-"):
@@ -394,14 +407,25 @@ READ_ONLY_PROGRAMS = {
 # 内联代码的写 API 是每种语言里有限的一组名字；认不出按会写处理。
 _INTERPRETERS = {"perl", "ruby", "node", "nodejs", "python", "python3", "php", "lua"}
 _INLINE_CODE_FLAGS = ("-e", "-E", "-c", "--eval", "-l", "-p", "-n")
-# 写 API 词元：出现即按「会写」处理（fail-closed，不看它是不是字符串）。
+# 写 API 词元：出现即按「会写」处理（fail-closed）。
+# 注意不能把裸 `open(` 列进来：`json.load(open('x'))` 是最常见的**只读**写法，
+# 判它会误杀只读脚本（对抗评审的 reproducer）。写成 `open(…,'w')` 的才在下面单列。
 _CODE_WRITE_TOKENS = (
     "write_text", "write_bytes", "writeFile", "writeFileSync", "appendFile",
-    "File.write", "File.open", "IO.write", "unlink", "remove(", "rmdir",
-    "rename(", "makedirs", "mkdir", "symlink", "link(", "truncate", "shutil",
-    "os.system", "subprocess", "exec(", "spawn", "child_process", "chmod",
-    "chown", "open(", "fopen", "fwrite", "module(",
+    "File.write", "IO.write", "unlink", "os.remove", "os.rmdir", "os.rename",
+    "os.replace", "os.makedirs", "os.mkdir", "os.symlink", "os.link",
+    # `import shutil` / `subprocess.__name__` 是只读；只有这些调用才是写
+    "shutil.copy", "shutil.move", "shutil.rmtree", "shutil.copytree",
+    "os.system", "subprocess.run", "subprocess.call", "subprocess.check_output",
+    "subprocess.Popen", "subprocess.check_call", "child_process.", "os.chmod",
+    "os.chown", "fwrite", "Path.mkdir", "mkdir(", "rmdir(", "rename(",
+    # 会话库是验收证据：写它就是伪造回执
+    "sqlite3.connect", "sqlite3.Connection", ".touch(", "os.truncate",
+    "zipfile.ZipFile", "tarfile.open", "gzip.open", "Path.write",
 )
+# 写模式 open：`open(p,'w')` / `open(p, "a")` / `open(p, mode="wb")`
+_OPEN_WRITE_RE = re.compile(
+    r"open\s*\([^)]*,\s*(?:mode\s*=\s*)?[\'\"][rbt]*[wax+]")
 # git 的只读子命令（其余子命令按「可能写」处理）。
 GIT_READ_SUBCOMMANDS = {
     "status", "log", "show", "diff", "blame", "grep", "ls-files", "ls-tree",
@@ -411,9 +435,12 @@ GIT_READ_SUBCOMMANDS = {
 }
 # 这些程序的「写」由参数决定（-i、-delete、重定向），不带这些参数就是只读。
 _SED_WRITE_FLAGS = ("-i", "--in-place")
-_FIND_WRITE_FLAGS = ("-delete", "-exec", "-execdir", "-ok", "-okdir",
-                     "-fprint", "-fprint0", "-fprintf", "-fls")
-_AWK_WRITE_MARK = (">", ">>", "|")
+_FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
+_FIND_WRITE_FLAGS = ("-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
+# /dev/null 与 fd 复制不是写目标（`cmd 2>/dev/null` 是最常见的只读写法）
+_SINK_TARGETS = {"/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2", "/dev/zero"}
+# awk 的写是 `print > "f"` / `print | "cmd"` / `system(...)`；比较与正则交替不是写
+_AWK_WRITE_RE = re.compile(r"(?:print|printf)\s*(?:>>?|\|)|system\s*\(")
 
 
 def _sed_inplace(cmd: Command) -> bool:
@@ -462,13 +489,15 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
     if not prog:
         return ((True, list(cmd.redirects), "空命令或只有重定向")
                 if cmd.redirects else (False, [], ""))
-    if cmd.redirects:
-        return True, list(cmd.redirects), f"{prog} 的重定向"
+    real_redirects = [x for x in cmd.redirects
+                      if x not in _SINK_TARGETS and not x.startswith("/dev/fd/")]
+    if real_redirects:
+        return True, real_redirects, f"{prog} 的重定向"
     if prog in _INTERPRETERS:
         if _interp_inplace(cmd):
             return True, [], f"{prog} 就地改写（-i）"
         code = " ".join(cmd.argv[1:])
-        if any(tok in code for tok in _CODE_WRITE_TOKENS):
+        if any(tok in code for tok in _CODE_WRITE_TOKENS) or _OPEN_WRITE_RE.search(code):
             return True, [], f"{prog} 内联代码里有写 API"
         return False, [], ""
     if prog in READ_ONLY_PROGRAMS:
@@ -478,16 +507,44 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
             has_e = any(a in ("-e", "--expression", "-f", "--file") for a in cmd.argv[1:])
             files = ops if has_e else ops[1:]
             return True, files, "sed --in-place"
-        if prog == "find" and any(f in _FIND_WRITE_FLAGS for f in cmd.argv[1:]):
-            return True, [], "find -delete/-exec"
+        if prog == "find":
+            args = cmd.argv[1:]
+            if "-delete" in args:
+                return True, [], "find -delete"
+            for flag in _FIND_EXEC_FLAGS:
+                if flag not in args:
+                    continue
+                j = args.index(flag)
+                rest = args[j + 1:]
+                # 取到 `;` / `+` / `\;` 为止的内层命令
+                stop = next((k for k, a in enumerate(rest) if a in (";", "+", "\\;")),
+                            len(rest))
+                inner = rest[:stop]
+                if inner and inner[0].rsplit("/", 1)[-1] in READ_ONLY_PROGRAMS:
+                    # `find … -exec grep -l x {} +` 是只读
+                    continue
+                return True, [], f"find {flag}"
         if prog == "git":
-            sub = next((a for a in cmd.argv[1:] if not a.startswith("-")), "")
+            args = list(cmd.argv[1:])
+            i = 0
+            while i < len(args):
+                a = args[i]
+                if a in ("-C", "--git-dir", "--work-tree", "-c", "--namespace"):
+                    i += 2                     # 选项带一个参数
+                    continue
+                if a.startswith("-"):
+                    i += 1
+                    continue
+                break
+            sub = args[i] if i < len(args) else ""
             if sub not in GIT_READ_SUBCOMMANDS:
                 return True, [], f"git {sub or '(无子命令)'}"
         if prog in ("awk", "gawk", "mawk"):
+            # 只看程序文本里的写语法：`print > "f"` / `printf | "cmd"` / `system(…)`。
+            # `awk '$3 > 100'` 与 `awk '/a|b/'` 是只读（引号里的 `>` 不是重定向）。
             blob = " ".join(cmd.argv[1:])
-            if any(m in blob for m in _AWK_WRITE_MARK) or "system(" in blob:
-                return True, [], "awk 重定向/system()"
+            if _AWK_WRITE_RE.search(blob):
+                return True, [], "awk 里 print 重定向/system()"
         if prog in ("sh", "bash"):
             # `bash -c "…"` 的整段是另一条命令：递归判，把内层的写目标带上来。
             for i, a in enumerate(cmd.argv):

@@ -286,9 +286,12 @@ def parse_numbered_output(text: str) -> list[tuple[int, str]]:
     return out
 
 
+# 只读命令的形式要认全：`sed -n '1,100p' f`（范围带引号是最常见的写法）、
+# `head -100 f`（省略 -n）、`tail -20 f`。判不全就会把「确实读完了」报成 0 覆盖。
 _BASH_READ = re.compile(
-    r"^\s*(?:cat\s+(?P<cat>\S+)|sed\s+-n\s+(?P<a>\d+)\s*,\s*(?P<b>\d+)p\s+(?P<sed>\S+)"
-    r"|head\s+-n\s+(?P<hn>\d+)\s+(?P<head>\S+)|tail\s+-n\s+(?P<tn>\d+)\s+(?P<tail>\S+))\s*$")
+    r"^\s*(?:cat\s+(?P<cat>\S+)|sed\s+-n\s+[\'\"]?(?P<a>\d+)\s*,\s*(?P<b>\d+)p[\'\"]?\s+(?P<sed>\S+)"
+    r"|head\s+(?:-n\s*|-)(?P<hn>\d+)\s+(?P<head>\S+)"
+    r"|tail\s+(?:-n\s*|-)(?P<tn>\d+)\s+(?P<tail>\S+))\s*$")
 
 
 def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str],

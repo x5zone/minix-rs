@@ -76,7 +76,12 @@ def command(*, root: Path, out_dir: Path | None, argv: list[str],
                        "--unshare-pid", "--unshare-ipc",
                        "--die-with-parent",
                        "--chdir", r]
-    # 会话库与 HOME 下的状态目录：opencode 自己要写（日志、快照）。
+    # opencode 自己的运行目录（二进制、配置、缓存、pty 状态）与会话库都要可写：
+    # opencode 进程自己会写会话库（这才是验收读的那份）。**已知残余**：会话库可写
+    # 意味着评审者理论上能往库里插伪造回执。写边界检查补了 `sqlite3.connect(…)`
+    # 一类写法（见 shellparse._CODE_WRITE_TOKENS），但 SQL 可以通过别的语言/工具
+    # 写进去，这条在「同一系统用户」的信任边界内挡不死（README 已写明）。
+    # 真正的解法是权限分离（让评审进程以另一个用户跑），属于附录里的可选加固。
     home = Path.home()
     for sub in (".local/share/opencode", ".local/state", ".cache/opencode",
                 ".config/opencode", ".opencode"):

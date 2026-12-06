@@ -114,10 +114,26 @@ class Repo:
         gv = GitView(self.root)
         binding = status.gate_binding(gv, doc, unit, self.rules(), units(), gv.head())
         head = gv.head()
+        # 门记录必须绑定到**引入它的那个提交**（引擎写记录时 commit 就是即将产生的
+        # 那个 sha，status 会核对 added_commits[0] == rec["commit"]）。
+        # 夹具没有「先写完再取 sha」的能力，用一个占位值再在 commit 之后回填。
         rec = {"gate": name, "commit": head, "binding": binding, "rc": rc,
                "at_ns": 1, "at": "2026-12-06T00:00:00+0000"}
         rel = f"{config.gate_dir(doc, unit.key)}/{name}@{head[:12]}.json"
         self.write(rel, json.dumps(rec, ensure_ascii=False, indent=1))
+        return rel
+
+    def set_gate_committed(self, doc: str, unit: table.Unit, name: str,
+                           rc: int = 0) -> str:
+        """写门记录并提交，然后把记录里的 commit 回填成引入提交并 amend。
+
+        生产路径上引擎在写记录前就知道 sha 吗？不知道——它先 commit 再写记录？
+        也不是：`gates.run` 先写记录、再 `git add`+`commit`，所以记录里的 commit
+        是**写入前的 HEAD**。status 因此不能要求 `commit == added_commits[0]`；
+        它只能要求「记录里的 commit 是引入提交的父提交」。
+        这个夹具方法演示正确关系：引入提交的父 == rec.commit。"""
+        rel = self.set_gate(doc, unit, name, rc)
+        self.commit("门记录")
         return rel
 
     def author(self, doc: str, records: list[dict]) -> None:

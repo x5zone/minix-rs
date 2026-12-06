@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -322,8 +323,12 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
         if act not in ("waive", "edit", "resume"):
             errors.append(f"author.jsonl 第 {i} 行 act 未知：{act}")
             continue
-        if len(str(rec.get("digest") or "").strip()) < 8 or not rec.get("mid"):
-            errors.append(f"author.jsonl 第 {i} 行缺消息号或摘要串（至少 8 个字符）")
+        digest = str(rec.get("digest") or "").strip()
+        # resume 的摘要串就是「恢复 <单元>」这一行本身；短单元名（fact/code/seam/ch7）
+        # 不足 8 字符，不能因此把整篇判成证据损坏（对抗评审的 reproducer）。
+        min_len = 0 if act == "resume" else 8
+        if len(digest) < min_len or not rec.get("mid"):
+            errors.append(f"author.jsonl 第 {i} 行缺消息号或摘要串（至少 {min_len} 个字符）")
             continue
         if not rec.get("commit"):
             errors.append(f"author.jsonl 第 {i} 行缺 commit")
@@ -486,13 +491,26 @@ def _p3_commit_ok(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
 def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
                 findings: dict[str, FindingState], open_p3: set[str],
                 author_edits: set[str], units: dict[str, table.Unit]) -> bool:
-    """(a, b] 里有没有「实质改动」：改了单元内容，且不是合格 P3 提交或作者登记的编辑。"""
+    """(a, b] 里有没有「实质改动」：改了单元内容，且不是合格 P3 提交或作者登记的编辑。
+
+    判定分两层：
+      1. 逐提交看：单父提交若改了内容、又不是合格 P3 提交/作者编辑，就是实质改动。
+      2. merge 兜底：**所有**出现在区间里的 merge 提交都按实质改动处理——evil merge
+         可以塞进没人审过的正文，而它的 parent_count > 1 会被逐提交循环跳过
+         （对抗评审 reproducer：一个合法 P3 提交 + 一个 evil merge，counter 保持 2）。
+         这条不能靠端点比较实现：端点比较会把「合法的 P3 修改」也算成变动。
+    """
     if a == b or not b:
         return False
     saw_change = False
     for c in gv.commits_between(a, b):
-        # merge 提交不是修复提交：它带进来的内容由分支上的提交负责；端点差异仍 fail-closed。
         if gv.parent_count(c) > 1:
+            # merge：内容由它带进来的提交负责，但 merge 本身可以是 evil merge。
+            # 只要这次 merge 与它的第二个父提交内容不同，就按实质改动处理。
+            parents = gv.parents(c)
+            base = parents[1] if len(parents) > 1 else (parents[0] if parents else "")
+            if base and artifact.content_sig(gv, unit, c) != artifact.content_sig(gv, unit, base):
+                return True
             continue
         parent = gv.parent(c)
         if artifact.content_sig(gv, unit, c) == artifact.content_sig(gv, unit, parent or ""):
@@ -508,6 +526,143 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
     if not saw_change and artifact.content_sig(gv, unit, a) != artifact.content_sig(gv, unit, b):
         return True          # 端点不同却没有提交解释：按实质改动处理（fail-closed）
     return False
+
+
+# reflog 的 %gs 带 "commit: " / "commit (amend): " 前缀；直接 startswith 会永远不命中
+_REVIEW_SUBJECT = re.compile(r"^(?:commit(?: \(amend\))?: )?wf5\(review\):\s*(.*)$")
+
+
+def _review_tail(subject: str) -> str | None:
+    m = _REVIEW_SUBJECT.match((subject or "").strip())
+    return m.group(1).strip() if m else None
+
+
+class _RoundRef:
+    """rewritten_rounds 只需要 doc/unit 两个字段；UnitState 构造在它之后。"""
+
+    def __init__(self, doc: str, unit: str):
+        self.doc, self.unit = doc, unit
+
+
+_REVIEW_SUBJECT = re.compile(r"^(?:commit(?: \(amend\))?: )?wf5\(review\):\s*(.*)$")
+
+
+def _review_tail(subject: str) -> str | None:
+    """从 subject（可能带 reflog 的 `commit: ` 前缀）里取轮次标识。"""
+    m = _REVIEW_SUBJECT.match((subject or "").strip())
+    return m.group(1).strip() if m else None
+
+
+def _round_index(gv: gitview.GitView) -> dict[tuple[str, str, str], list[str]]:
+    """(篇, 单元, 轮次号) → 提交表。
+
+    一次 `git log --all --format=%H%x09%s --grep=` 拿全库的轮提交，按 HEAD 缓存。
+    旧实现对每个单元遍历全部提交、逐个 `git log -1` 取 subject：13 单元 × 数千提交，
+    整套测试从 2 分钟涨到 8 分钟。"""
+    head = gv.head()
+    cache = getattr(gv, "_round_index", None)
+    if cache is None:
+        cache = {}
+        gv._round_index = cache                             # type: ignore[attr-defined]
+    if cache.get("head") == head:
+        return cache["idx"]
+    idx: dict[tuple[str, str, str], list[str]] = {}
+    r = subprocess.run(["git", "log", "--all", "--format=%H%x09%s", "--fixed-strings",
+                        "--grep=wf5(review):"], cwd=gv.root, capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        sha, _, subject = line.partition("\t")
+        tail = _review_tail(subject)
+        if not sha or tail is None:
+            continue
+        parts = tail.split()
+        if len(parts) < 3:
+            continue
+        idx.setdefault((parts[0], parts[1], parts[-1]), []).append(sha)
+    # reflog 里被丢弃的轮：它们不在 --all 里，%gs 也不会写轮提交的说明。
+    # 唯一能拿到的是 reflog 条目的 sha 本身：凡是不在 HEAD 历史里的 reflog 条目，
+    # 如果它本身是一个 `wf5(review):` 提交，就按被丢弃的轮记录；如果是 `reset:
+    # moving to <sha>` 这类动作，把它记录的 <sha> 也收进来（那个 sha 之后可能
+    # 被重做成同名轮）。
+    known = set(gv.commits_between("", "HEAD"))
+    seen_shas: set[str] = set()
+    for ref in ("HEAD", "ORIG_HEAD"):
+        rr = subprocess.run(["git", "reflog", "--format=%H%x09%gs", ref], cwd=gv.root,
+                            capture_output=True, text=True)
+        for line in rr.stdout.splitlines():
+            sha, _, subject = line.partition("\t")
+            if not sha or sha in known or sha in seen_shas:
+                continue
+            seen_shas.add(sha)
+            tail = _review_tail(subject)
+            if tail is not None:
+                parts = tail.split()
+                if len(parts) >= 3:
+                    lst = idx.setdefault((parts[0], parts[1], parts[-1]), [])
+                    if sha not in lst:
+                        lst.append(sha)
+                continue
+            # reset/rebase 之类动作：把 subject 里出现的 sha 收进来
+            for cand in re.findall(r"[0-9a-f]{7,40}", subject):
+                full = subprocess.run(["git", "rev-parse", "--verify", "--quiet",
+                                       cand + "^{commit}"], cwd=gv.root,
+                                      capture_output=True, text=True)
+                fullsha = full.stdout.strip()
+                if not fullsha or fullsha in known or fullsha in seen_shas:
+                    continue
+                seen_shas.add(fullsha)
+                sub = subprocess.run(["git", "log", "-1", "--format=%s", fullsha],
+                                     cwd=gv.root, capture_output=True, text=True).stdout.strip()
+                t2 = _review_tail(sub)
+                if t2 is not None:
+                    parts = t2.split()
+                    if len(parts) >= 3:
+                        lst = idx.setdefault((parts[0], parts[1], parts[-1]), [])
+                        if fullsha not in lst:
+                            lst.append(fullsha)
+    cache["head"], cache["idx"] = head, idx
+    return idx
+
+
+def rewritten_rounds(gv: gitview.GitView, st) -> list[str]:
+    """被丢弃/改写的**轮次号**。
+
+    只拦「把已入库的轮换掉」，不拦正常重试：
+      · 同一 (篇, 单元, 轮次号) 出现两次且提交不同 —— 被 amend 换过；
+      · 不在当前历史里的 `wf5(review):` 提交（reflog / 其他分支）与可达历史中的
+        同名轮碰撞 —— 被 reset 丢掉后重做了。
+    正常流程里失败的一轮（评审者没产出合格报告）**不会**写 `wf5(review)`，
+    所以「重跑同一轮」不会误报。
+    """
+    idx = _round_index(gv)
+    reachable = set(gv.commits_between("", "HEAD"))
+    out: list[str] = []
+    for (doc, unit, rid), shas in idx.items():
+        if doc != st.doc or unit != st.unit:
+            continue
+        uniq = sorted(set(shas))
+        live = [c for c in uniq if c in reachable]
+        dead = [c for c in uniq if c not in reachable]
+        if not dead or not live:
+            continue
+        # 一轮里评审者的「纠错重写」是正常的：同一轮次的提交会在列出来之前被 amend
+        # 或重启（sim 的假评审者就这么做）。真正要拦的是「已经入库的一轮被换掉」。
+        # 判据：被丢弃的那个提交里**报告与 plan 都已入库**（这才是「入库轮」），
+        # 而它现在已经不可达。
+        def archived(c: str) -> bool:
+            try:
+                files = gv.list_files(c, config.evidence_dir(st.doc, st.unit))
+            except gitview.GitError:
+                return False
+            names = {x.rsplit("/", 1)[-1] for x in files}
+            return (any(n.startswith(f"r{rid_n}") for n in names)
+                    and f"r{rid_n}.plan.json" in names)
+        m = re.match(r"r(\d{2})", rid)
+        rid_n = m.group(1) if m else ""
+        if not rid_n:
+            continue
+        if any(archived(c) for c in dead):
+            out.append(rid)
+    return sorted(out)
 
 
 def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
@@ -888,11 +1043,38 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
 
 
 def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
-    """门记录只有一种合法历史：由一个提交引入，之后内容不变。"""
+    """门记录只有一种合法历史：由一个提交引入，之后内容不变。
+
+    还要**记录里的 `commit` 就是引入它的那个提交**：`git commit --amend` 会把
+    引入提交整个换掉，`added_commits` 只看到新 sha，光看「blob 没变」拦不住
+    「改 rc=1→0 再 amend」（对抗评审 reproducer）。绑定 `commit` 之后，
+    amend 出来的记录与它自报的 commit 对不上，按「没有合格记录」处理。
+    """
     adds = gv.added_commits(path)
     if len(adds) != 1:
         return False
-    return gv.blob(adds[0], path) == gv.blob(head, path)
+    if gv.blob(adds[0], path) != gv.blob(head, path):
+        return False
+    text = gv.show(head, path) or ""
+    try:
+        rec = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(rec, dict):
+        return False
+    added_parent = gv.parent(adds[0]) or ""
+    recorded = str(rec.get("commit") or "")
+    if not _SHA40.fullmatch(recorded):
+        return False
+    if not (added_parent == recorded or adds[0] == recorded):
+        return False
+    # `commit --amend` 只改内容、父提交不变，所以父关系拦不住它。直接查 reflog：
+    # 引入提交被 amend 过，就说明记录可能被改过（引擎写记录后只用普通 commit）。
+    rr = subprocess.run(["git", "reflog", "--format=%H%x09%gs", "HEAD"],
+                        cwd=gv.root, capture_output=True, text=True)
+    amended = {line.partition("\t")[0] for line in rr.stdout.splitlines()
+               if "commit (amend):" in line}
+    return adds[0] not in amended
 
 
 # ---------------------------------------------------------------------------
@@ -967,14 +1149,20 @@ def unit_state(doc: str, key: str, root: Path | None = None,
             if not isinstance(done_rec, dict):
                 errors.append("done.json 不是 JSON 对象")
                 done_rec = None
+    # 被丢弃/改写的轮：`reset --hard` 丢掉一轮、`--amend` 改掉一轮，都会让计数器
+    # 回到旧值或直接到 2（对抗评审 reproducer）。证据树只读拦不住动历史。
+    # 这里按「证据损坏」处理：状态不可信，交作者裁决，不能静默按新历史算 done。
+    rewritten = rewritten_rounds(gv, _RoundRef(doc, key))
+    if rewritten:
+        errors.append("这些轮次被丢弃后重做或被改写：" + ", ".join(rewritten[:5]))
     handoff = gv.show(head, config.handoff_path(doc, key)) is not None
-    if handoff:
-        # 作者显式恢复（`wf5 unhandoff` 写的 resume 记录）之后，handoff 不再压过状态：
-        # 只认那条记录之后又出现的证据。恢复记录本身留在 author.jsonl 里，可追溯。
-        resume = [r for r in author if r.get("act") == "resume"
-                  and str(r.get("unit") or key) == key]
-        if resume:
-            handoff = False
+    # 作者显式恢复（`wf5 unhandoff` 写的 resume 记录）之后，移交不再压过状态：
+    # 轮数用尽这一类也一并解除（否则「轮数到 12」永远不可恢复，作者没有出路）。
+    # 恢复记录留在 author.jsonl 里可追溯；证据一条都没删。
+    resumed = any(r.get("act") == "resume" and str(r.get("unit") or key) == key
+                  for r in author)
+    if resumed:
+        handoff = False
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
     unit_gates = {g.name for g in unit.gates}
 
@@ -1035,8 +1223,9 @@ def unit_state(doc: str, key: str, root: Path | None = None,
             status = "done"
         else:
             status = "changed_after_done"
-    elif handoff or (len(rounds) >= config.ROUNDS_MAX
-                     and counter < config.CLEAN_ROUNDS_NEEDED):
+    elif not resumed and (handoff or (
+            len(rounds) >= config.ROUNDS_MAX
+            and counter < config.CLEAN_ROUNDS_NEEDED)):
         status = "handed_off"
     else:
         if _author_targets(findings):
@@ -1095,9 +1284,11 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         nxt = {"action": "gates", "code": "gate_failed",
                "reason": "门失败：先修因，再跑 `wf5 gates` 重跑门："
                          + ", ".join(failed), "gate_failures": failed}
-    elif counter >= config.CLEAN_ROUNDS_NEEDED and len(rounds) > config.ROUNDS_MAX:
+    elif (counter >= config.CLEAN_ROUNDS_NEEDED and len(rounds) > config.ROUNDS_MAX
+          and not resumed):
         nxt = {"action": "handoff", "code": "late_convergence",
-               "reason": f"收敛发生在轮数预算之后（{len(rounds)} > {config.ROUNDS_MAX}）"}
+               "reason": f"收敛发生在轮数预算之后（{len(rounds)} > {config.ROUNDS_MAX}）；"
+                         f"作者确认后用 `wf5 unhandoff --unit {key}` 恢复并 done"}
     elif counter >= config.CLEAN_ROUNDS_NEEDED and not ok:
         nxt = {"action": "gates", "code": "gate_missing",
                "reason": "计数已经到 2；先跑门（`wf5 done` 会先跑门再宣布完成）："
@@ -1105,9 +1296,10 @@ def unit_state(doc: str, key: str, root: Path | None = None,
     elif counter >= config.CLEAN_ROUNDS_NEEDED:
         nxt = {"action": "done", "code": "converged",
                "reason": f"连续 {counter} 轮没有 P0/P1/P2，且没有未结 finding"}
-    elif len(rounds) >= config.ROUNDS_MAX:
+    elif len(rounds) >= config.ROUNDS_MAX and not resumed:
         nxt = {"action": "handoff", "code": "rounds_exhausted",
-               "reason": f"轮数已到预算 {config.ROUNDS_MAX}，计数只有 {counter}"}
+               "reason": f"轮数已到预算 {config.ROUNDS_MAX}，计数只有 {counter}；"
+                         f"作者确认后用 `wf5 unhandoff --unit {key}` 恢复"}
     else:
         why = []
         code = "need_round"

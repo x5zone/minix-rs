@@ -271,7 +271,8 @@ def _shell_write_violation(cmd: str, root, test_audit: bool) -> tuple[bool, str]
     interpreters = {c.program for c in parsed.commands if c.program in shellparse._INTERPRETERS}
     if interpreters:
         for body in parsed.heredocs:
-            if any(tok in body for tok in shellparse._CODE_WRITE_TOKENS):
+            if (any(tok in body for tok in shellparse._CODE_WRITE_TOKENS)
+                    or shellparse._OPEN_WRITE_RE.search(body)):
                 return True, "heredoc 里的代码有写动作"
     for target in parsed.redirects:
         if target in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2"):
@@ -357,6 +358,15 @@ def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[s
                 hits.append("grep/glob 的模式里带了禁读路径：" + pattern[:80])
         if c.tool == "bash" and c.command:
             cmd = _strip_exclusions(c.command)
+            # git 管道能从提交里取出别人的报告内容，不必写出路径：
+            # `git log -p --all`、`git show <sha>:<path>`、`git cat-file -p <sha>`。
+            # 这些命令按「读了历史元数据」处理（沙箱也会把证据目录遮掉，这是第二道）。
+            if _git_plumbing_reads(cmd):
+                hits.append("用 git 管道读历史内容：" + cmd[:90])
+                continue
+            if _session_db_read(cmd):
+                hits.append("读会话库/作者库：" + cmd[:90])
+                continue
             norm = _norm_path(cmd)
             p = _path_hits(norm)
             if p and not (own_rel and own_rel in norm
@@ -368,6 +378,33 @@ def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[s
             for h in _forbidden_follow_cd(cmd, os.path.realpath(str(gv.root)), _blocked):
                 hits.append(h)
     return hits
+
+
+# git 管道能按 sha 取出内容，不必写路径：`git show <sha>`、`git show <sha>:<path>`、
+# `git cat-file -p <sha>`、`git log -p`、`git log --all`（会列出所有分支上的报告）。
+# 一律按「读了历史元数据」处理（沙箱也把证据目录遮掉，这是第二道）。
+_GIT_PLUMBING = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:"
+    r"log\s+(?:-p|--patch|-u|--all|--graph)|"
+    r"show\s+\S|"
+    r"cat-file|"
+    r"diff\s+\S|"
+    r"archive|"
+    r"rev-list\s+--objects|"
+    r"format-patch)")
+
+
+# 会话库/作者库本身也是证据：读它就能看到别的会话的原始记录与作者消息。
+_SESSION_DB = re.compile(r"(?:opencode|db)\.sqlite|opencode\.db|\.local/share/opencode")
+
+
+def _session_db_read(cmd: str) -> bool:
+    return bool(_SESSION_DB.search(cmd or ""))
+
+
+def _git_plumbing_reads(cmd: str) -> bool:
+    """这条命令是不是在用 git 管道取历史/对象内容（可以绕过路径字面检查）。"""
+    return bool(_GIT_PLUMBING.search(cmd or ""))
 
 
 def _forbidden_follow_cd(cmd: str, root, blocked) -> list[str]:

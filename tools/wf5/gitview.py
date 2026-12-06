@@ -63,6 +63,13 @@ class GitView:
             self._tree[key] = self.git("rev-parse", f"{rev}:{rel}").strip()
         return self._tree[key]
 
+    def root_tree(self, rev: str) -> str:
+        """提交的根树对象（`.:` 对根提交不可用，用 ^{tree}）。"""
+        key = (rev, "^{tree}")
+        if key not in self._tree:
+            self._tree[key] = self.git("rev-parse", f"{rev}^{{tree}}").strip()
+        return self._tree[key]
+
     def message(self, rev: str) -> str:
         if rev not in self._msg:
             self._msg[rev] = self.git("log", "-1", "--format=%B", rev)
@@ -78,6 +85,10 @@ class GitView:
 
     def parent_count(self, rev: str) -> int:
         return max(0, len(self._parents(rev)) - 1)
+
+    def parents(self, rev: str) -> list[str]:
+        """全部父提交（第一个是主线父）。"""
+        return self._parents(rev)[1:]
 
     def _parents(self, rev: str) -> list[str]:
         if rev not in self._parents_cache:
@@ -278,5 +289,12 @@ def trailers(message: str) -> dict[str, list[str]]:
     return out
 
 
+# 不可见字符：零宽空格/连接符、BOM、词连接符、软连字符。它们在渲染上与不存在
+# 完全一样，但按字节不同——插一个就算「实质改动」、旧引文也能通过 quote_new
+# （对抗评审 reproducer：P1 的修复提交只加 U+200B，肉眼无变化，finding 却结清）。
+_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u2060-\u2064\ufeff\u180e]")
+_WS = re.compile(r"\s+")
+
+
 def norm_ws(text: str) -> str:
-    return re.sub(r"\s+", "", text or "")
+    return _WS.sub("", _INVISIBLE.sub("", text or ""))

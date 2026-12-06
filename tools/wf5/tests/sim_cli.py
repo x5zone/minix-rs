@@ -165,10 +165,21 @@ class Sim:
             if act == "handoff":
                 return {"terminal": "handoff", "steps": step, "rounds": len(st.rounds)}
             if act == "author":
+                code = st.next.get("code")
+                if code in ("gate_set_changed", "artifact_missing", "evidence_broken"):
+                    # 这几类要作者改事实（表/产物/证据），模拟器不该自己造；
+                    # 记为终态并断言状态确实需要作者。
+                    assert st.status in ("changed_after_done", "waiting_artifact",
+                                         "evidence_broken"), (code, st.status)
+                    return {"terminal": "author", "steps": step,
+                            "rounds": len(st.rounds), "code": code}
+                if code == "rounds_exhausted":
+                    return {"terminal": "handoff", "steps": step,
+                            "rounds": len(st.rounds), "code": code}
                 target = [f for f in st.findings.values()
                           if f.state in ("open", "fixed") and f.blocking
                           and f.open_rounds >= config.OPEN_MAX]
-                assert target, "author 动作却没有目标"
+                assert target, ("author 动作却没有目标", code, st.status)
                 self.waive(target[0].id)
                 continue
             if act == "fix":

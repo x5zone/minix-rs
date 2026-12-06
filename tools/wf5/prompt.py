@@ -42,6 +42,7 @@ class Input:
     pending: list[Pending]
     waived: list[tuple[str, str, str]]      # (id, level, claim)
     ce_lines: list[str] = field(default_factory=list)   # code 单元的 CE 机械层结果表
+    audit_dir: str = ""                                 # test-audit 的实验目录（可写）
     notes: str = ""
     root: Path = field(default_factory=lambda: config.ROOT)
 
@@ -223,8 +224,11 @@ def build(inp: Input) -> str:
         "offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。核实主张所需的范围要读够。",
         "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
         "",
-        *(["test-audit 的变异测试：只在 `tmp/` 下的副本里改代码（例如 `cp -r os tmp/audit-copy` 再改副本），"
-           "不要改 `os/`、`rewrite-notes/`、`prompt/`、`tools/`；报告仍只写报告路径。"]
+        *([f"test-audit 的变异测试：只在 {inp.audit_dir or 'tmp/audit-<派发号>'} 里改代码与跑测试"
+           f"（先 `cp -r os {inp.audit_dir or 'tmp/audit-<派发号>'}/os` 再改副本）；"
+           "`os/`、`rewrite-notes/`、`prompt/`、`tools/` 在沙箱里是只读的，写会当场失败。"
+           "跑 cargo 时要 `--target-dir` 指到那个可写目录里（`os/target` 写不进去）。"
+           "报告仍只写报告路径。"]
           if inp.role.name == "test-audit" else []),
         f"写报告：用 Write 工具把报告写到 {inp.out_rel}（相对仓库根）。报告只用 Write/Edit 工具修改，"
         "不要用 shell 或 python 脚本改写报告文件。报告的最后一行必须是 `SUBAGENT WORK END`"
@@ -296,7 +300,8 @@ def upstream_lines(doc: str, unit: table.Unit, gv: GitView, states: dict) -> tup
 
 def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 dispatch: str, gv: GitView, rdir: Path, st, units: dict | None = None,
-                notes: str = "", out_rel: str = "") -> tuple[str, list[tuple[str, str]]]:
+                notes: str = "", out_rel: str = "",
+                audit_dir: str = "") -> tuple[str, list[tuple[str, str]]]:
     """一轮里一个角色的完整任务说明与必读集（含任务说明自己）。
 
     位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
@@ -332,5 +337,5 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
                 pending=pending, waived=waived, ce_lines=ce_lines, notes=notes,
-                root=gv.root)
+                audit_dir=audit_dir, root=gv.root)
     return build(inp), read

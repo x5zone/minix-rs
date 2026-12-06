@@ -398,3 +398,222 @@ class NextActionCodes(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdversarialFalseKills(Base):
+    """对抗评审（false-kill 角度）发现的误杀。"""
+
+    def _violation(self, cmd: str, test_audit: bool = False) -> bool:
+        bad, _why = accept._shell_write_violation(cmd, self.repo.root, test_audit)
+        return bad
+
+    def test_dev_null_redirect_is_not_a_write(self):
+        for cmd in ("grep -rn foo . 2>/dev/null", "rg foo src/ 2>/dev/null",
+                    "find . -name '*.rs' 2>/dev/null", "git status 2>/dev/null"):
+            self.assertFalse(self._violation(cmd), cmd)
+        # 真写进仓库里不算只读（test-audit 写到 tmp 下才是允许的）
+        self.assertTrue(self._violation("cargo test -p x > tmp/y.log 2>&1"))
+        self.assertFalse(self._violation("cargo test -p x > tmp/y.log 2>&1", test_audit=True))
+
+    def test_awk_comparison_and_alternation_are_read_only(self):
+        for cmd in ("awk -F'|' '{print $2}' f", "awk '$3 > 100' f", "awk '/a|b/' f"):
+            self.assertFalse(self._violation(cmd), cmd)
+        self.assertTrue(self._violation("awk '{print > \"out\"}' f"))
+
+    def test_git_global_options_before_subcommand(self):
+        for cmd in ("git -C . log -1", "git -c core.pager=cat log -1",
+                    "git --no-pager log -1"):
+            self.assertFalse(self._violation(cmd), cmd)
+
+    def test_xargs_and_find_exec_read_only(self):
+        for cmd in ("xargs -0 grep -l foo", "find . -name '*.rs' -exec grep -l x {} +"):
+            self.assertFalse(self._violation(cmd), cmd)
+        self.assertTrue(self._violation("find . -name '*.rs' -exec rm {} \\;"))
+
+    def test_read_only_heredoc_with_open_is_accepted(self):
+        body = "import json\nprint(json.load(open('x.json')))\n"
+        self.assertFalse(self._violation("python3 - <<'PY'\n" + body + "PY"))
+        self.assertFalse(self._violation("python3 -c \"open('x').read()\""))
+        self.assertTrue(self._violation("python3 -c \"open('x','w')\""))
+        self.assertTrue(self._violation("python3 -c \"open('x', mode='a')\""))
+
+    def test_quoted_sed_range_counts_as_a_read(self):
+        lines = [f"L{i}" for i in range(1, 21)]
+        out = "\n".join(lines)
+        for cmd in ("sed -n '1,20p' f", "sed -n 1,20p f", "head -20 f", "head -n 20 f",
+                    "tail -20 f"):
+            calls = [session.ToolCall(tool="bash", at_ms=1, command=cmd, output=out)]
+            ranges = session.covered_ranges(calls, "f", lines, root=self.repo.root)
+            self.assertEqual(session.covered_fraction(ranges, 1, 20), 1.0, cmd)
+
+    def test_identity_error_markers_match_accept_errors(self):
+        from tools.wf5 import cli as cli_mod
+        for msg in ("模型与本轮指定不一致：回复用了 a/b；本轮指定 c/d",
+                    "思考深度与本轮指定不一致：回复的 variant 是 low；本轮指定 high",
+                    "会话里没有可核对的模型回复（无法确认这一轮真跑过）",
+                    "用了无法核对动作的工具（execute）：只接受 read、grep、glob、write、edit、bash"):
+            self.assertTrue(any(m in msg for m in cli_mod.NO_CORRECT_MARKERS), msg)
+
+
+class AdversarialDeadlocks(Base):
+    """对抗评审发现的死路：每一种终态都必须有作者出口。"""
+
+    def test_unhandoff_offers_a_path_when_rounds_are_exhausted(self):
+        """轮数用尽时 `unhandoff` 必须可执行——以前它只认 handoff.json，
+        而轮数用尽从不写 handoff.json，于是这条状态永远没有作者出口。"""
+        from tools.wf5 import cli as cli_mod
+        import os as osmod
+        import sqlite3
+        import tempfile
+        db = tempfile.mktemp(prefix="wf5-zc4-", suffix=".db")
+        self.addCleanup(lambda: osmod.path.exists(db) and osmod.unlink(db))
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE session(id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER)")
+        con.execute("CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, "
+                    "time_created INTEGER, data TEXT, sequence INTEGER)")
+        con.execute("CREATE TABLE part(id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, "
+                    "time_created INTEGER, data TEXT, sequence INTEGER)")
+        con.execute("INSERT INTO session VALUES('s', NULL, 1)")
+        con.execute("INSERT INTO message VALUES('m', 's', 1, ?, 1)",
+                    (json.dumps({"role": "user", "synthetic": False}),))
+        con.execute("INSERT INTO part VALUES('p', 'm', 's', 1, ?, 1)",
+                    (json.dumps({"type": "text", "text": "恢复 body"}),))
+        con.commit()
+        con.close()
+        # 一轮带阻断项：轮数达到预算（1），计数器为 0 → rounds_exhausted。
+        # patch 必须罩住 unhandoff 调用：它读的是同一个模块级常量。
+        budget = mock.patch.object(config, "ROUNDS_MAX", 1)
+        budget.start()
+        self.addCleanup(budget.stop)
+        claim = "问题"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        st = self.st()
+        # 轮数到预算 + 有阻断项：next 可选 fix 或 rounds_exhausted（两者都在死路里）
+        self.assertIn(st.next["code"], ("open_findings", "rounds_exhausted", "confirm_fixed"))
+        self.assertGreaterEqual(len(st.rounds), 1)
+        with mock.patch.dict(osmod.environ, {"WF_ZCODE_DB": db,
+                                            "WF5_ROOT": str(self.repo.root)}), \
+             mock.patch.object(__import__("tools.wf5.table", fromlist=["x"]),
+                               "units_for", lambda doc: self.units):
+            rc = cli_mod.main(["unhandoff", "--doc", DOC, "--unit", "body", "--mid", "m"])
+        self.assertEqual(rc, 0, "轮数用尽时必须能 unhandoff")
+        st = self.st()
+        self.assertEqual(st.errors, [])
+        self.assertNotEqual(st.next["code"], "rounds_exhausted")
+
+    def test_unhandoff_resume_with_short_unit_name_is_not_broken_evidence(self):
+        """`恢复 fact` 只有 7 个字符；旧代码把它当「摘要串太短」，整篇判证据损坏。"""
+        head = GitView(self.repo.root).head()
+        for key in ("fact", "code", "seam", "ch7"):
+            self.repo.write(config.author_path(DOC), json.dumps(
+                {"act": "resume", "unit": key, "mid": "m1", "digest": f"恢复 {key}",
+                 "commit": head}) + "\n")
+            self.repo.commit(f"resume {key}")
+            st = status.unit_state(DOC, "body", root=self.repo.root, units=self.units)
+            self.assertEqual(st.errors, [], key)
+
+
+class AdversarialFakeCompletion(Base):
+    """对抗评审（fake-completion 角度）发现的绕过。每条都有 reproducer。"""
+
+    def test_zero_width_char_fix_is_not_substantive(self):
+        claim = "问题"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲。\u200b"))
+        self.repo.commit(f"Refs: {fid}")
+        self.assertEqual(self.st().findings[fid].state, "open")
+
+    def test_evil_merge_is_substantive(self):
+        from tools.wf5 import status as status_mod
+        c0 = GitView(self.repo.root).head()
+        fixture.git(self.repo.root, "checkout", "-q", "-b", "feature")
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（分支）。"))
+        self.repo.commit("feature")
+        fixture.git(self.repo.root, "checkout", "-q", "master")
+        self.repo.commit("main")
+        fixture.git(self.repo.root, "merge", "--no-ff", "-q", "--no-commit", "feature")
+        # evil merge：在 merge 提交里再塞一段没人审过的正文
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文乙。", "正文乙（未审）。"))
+        self.repo.commit("evil merge")
+        gv = GitView(self.repo.root)
+        self.assertTrue(status_mod.substantive(
+            gv, DOC, self.units["body"], c0, gv.head(), {}, set(), set(), self.units))
+
+    def test_amended_gate_record_rc_flip_is_ignored(self):
+        from tools.wf5 import table
+        u = self.units["body"]
+        gate = table.Gate("must-pass", ("python3", "-c", "import sys; sys.exit(1)"),
+                          "n/a", form_only=True, fast=False)
+        self.units["body"] = table.Unit(u.key, u.step, u.path, u.kind, u.inputs,
+                                        u.roles, (gate,), note=u.note,
+                                        chapters=u.chapters)
+        rel = self.repo.set_gate(DOC, self.units["body"], "must-pass", 1)
+        self.repo.commit("门记录 rc=1")
+        p = self.repo.root / rel
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec["rc"] = 0
+        p.write_text(json.dumps(rec), encoding="utf-8")
+        fixture.git(self.repo.root, "add", "-A")
+        fixture.git(self.repo.root, "commit", "-q", "--amend", "--no-edit")
+        ok, missing, failed = status.gate_state(
+            GitView(self.repo.root), DOC, self.units["body"], self.repo.rules(),
+            self.units, GitView(self.repo.root).head())
+        self.assertFalse(ok)
+
+    def test_git_plumbing_reads_are_forbidden(self):
+        own = config.report_path(DOC, "body", 1, "editor")
+        plan = {"out_rel": own}
+        for cmd in ("git show 24160d077f278c742a516847",
+                    "git show HEAD:rewrite-notes/meta/wf5/x/r01-g18.md",
+                    "git cat-file -p abc1234", "git log --all -p",
+                    "cat ~/.local/share/opencode/opencode.db"):
+            s = session.Session(id="s", parent_id="", started_ms=0, first_prompt="",
+                                calls=[session.ToolCall(tool="bash", at_ms=1, command=cmd)])
+            self.assertTrue(accept._forbidden(s, plan, GitView(self.repo.root)), cmd)
+
+    def test_session_db_writes_are_forbidden(self):
+        for cmd in ("python3 -c \"import sqlite3; sqlite3.connect('d').execute('insert')\"",
+                    "python3 -c \"import pathlib; pathlib.Path('x').touch()\""):
+            self.assertTrue(accept._shell_write_violation(
+                cmd, self.repo.root, False)[0], cmd)
+
+    def test_import_statements_are_not_writes(self):
+        for cmd in ("python3 -c \"import subprocess; print(subprocess.__name__)\"",
+                    "python3 -c \"import shutil; print(shutil.which('git'))\""):
+            self.assertFalse(accept._shell_write_violation(
+                cmd, self.repo.root, False)[0], cmd)
+
+    def test_history_rewrite_guard_is_wired(self):
+        """`reset --hard` 丢掉一轮再重做，rewritten_rounds 必须报出来（A1）。
+
+        提交说明要带 `wf5(review):`（那才是引擎入库轮的方式）；`body_round`
+        写的是 `rNN report`，所以这里自己提交。"""
+        def review_round(n: int, clean: bool = True) -> str:
+            h = GitView(self.repo.root).head()
+            if clean:
+                verdicts = ok_verdicts()
+            else:
+                claim = f"第{n}轮的问题"
+                fid = report.finding_id(DOC, "body", n, "editor", "§1.1", claim, "P1")
+                verdicts = ok_verdicts("§1.1", fid)
+                self.repo.write_report(DOC, self.u, n, "editor", h,
+                                       findings=[("P1", "§1.1", claim, "§1")],
+                                       verdicts=verdicts)
+                return self.repo.commit(f"wf5(review): {DOC} body r{n:02d}-aaaa1111")
+            self.repo.write_report(DOC, self.u, n, "editor", h, verdicts=verdicts)
+            return self.repo.commit(f"wf5(review): {DOC} body r{n:02d}-aaaa1111")
+
+        c1 = review_round(1)
+        review_round(2, clean=False)          # 报过阻断的 r02
+        fixture.git(self.repo.root, "reset", "--hard", "-q", c1)
+        review_round(2, clean=True)           # 丢掉它，重做成干净轮
+        st = self.st()
+        self.assertTrue(status.rewritten_rounds(GitView(self.repo.root), st))
+        self.assertEqual(st.status, "evidence_broken")

@@ -100,9 +100,12 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
     仓库只读时，可写的只有收货目录与（test-audit 的）实验目录。"""
     disp = dispatch.mint(doc, unit.key, n, role.name)
     out_rel = config.intake_path(doc, unit.key, n, role.name)
+    audit_dir = (f"{config.RUNS_DIR}/{doc}/{unit.key}/{round_id}/audit-{disp[-6:]}"
+                 if role.name == "test-audit" else "")
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
-                                    units=units, notes=notes, out_rel=out_rel)
+                                    units=units, notes=notes, out_rel=out_rel,
+                                    audit_dir=audit_dir)
     prompt_path = rdir / f"{role.name}.prompt.md"
     prompt_path.write_text(text, encoding="utf-8")
     prompt_rel = _rel(prompt_path, gv.root)
@@ -141,9 +144,21 @@ def _check_role(plan: dict, gv: gitview.GitView, pre_state, units: dict) -> list
     return accept.check(plan, text, sess, gv, pre_state, units)
 
 
-NO_CORRECT_MARKERS = ("与本轮指定模型不一致", "写了报告以外的文件", "shell 里出现写文件动作",
-                      "首条 user 消息", "会话早于本轮派发", "会话号与引擎派发的号不一致",
-                      "报告不是用 Write/Edit 写出来的", "评审进程超时")
+# 这些错误纠错消息改不了（模型/身份/越界/超时）：直接换新会话，不要浪费一次纠错。
+# 每条都必须是 accept.py 里实际用到的措辞；对不上就会变成「发两次纠错再判失败」。
+NO_CORRECT_MARKERS = (
+    "模型与本轮指定不一致",          # accept._basic
+    "思考深度与本轮指定不一致",      # accept._basic
+    "会话里没有可核对的模型回复",    # accept._basic
+    "写了报告以外的文件",            # accept._basic
+    "shell 里出现写文件动作",        # accept._basic
+    "用了无法核对动作的工具",        # accept._basic（execute/subagent）
+    "首条 user 消息",                # accept._basic
+    "会话早于本轮派发",              # accept._basic
+    "会话号与引擎派发的号不一致",    # accept._basic
+    "报告不是用 Write/Edit 写出来的",  # accept.report_from_session
+    "评审进程超时",
+)
 
 
 def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: dict,
@@ -395,57 +410,6 @@ def cmd_round(args) -> int:
 # ---------------------------------------------------------------------------
 # done
 # ---------------------------------------------------------------------------
-def _rewritten_rounds(gv: gitview.GitView, st) -> list[str]:
-    """被丢弃/改写过的**轮次号**。
-
-    只拦「把已存在的轮改掉或丢掉」：
-      · 当前历史里没有、但 reflog/其他分支里还有的 `wf5(review):` 提交，且其
-        (篇, 单元, 轮次号) 与当前历史中的同名单元碰撞 —— 说明这一轮被丢弃后重做了；
-      · 同一 (篇, 单元, 轮次号) 在可达历史里出现两次且提交不同 —— 被 amend 换过。
-    正常流程里失败的一轮（评审者没产出合格报告）**不会**写 `wf5(review)`，所以
-    「重跑同一轮」不会误报；只有「已经入库的轮被换掉」才会。"""
-    mine = f" {st.doc} {st.unit} "
-    seen: dict[str, str] = {}
-    dupes: set[str] = set()
-
-    def collect(revs: list[str], reachable: bool) -> None:
-        for c in revs:
-            try:
-                subject = gv.subject(c)
-            except gitview.GitError:
-                continue
-            if not subject.startswith("wf5(review):"):
-                continue
-            tail = subject[len("wf5(review):"):]
-            if f" {st.doc} {st.unit} " not in f" {tail.strip()} ":
-                # 只看本单元
-                parts = tail.split()
-                if not (len(parts) >= 2 and parts[0] == st.doc and parts[1] == st.unit):
-                    continue
-            rid = tail.split()[-1] if tail.split() else ""
-            key = f"{st.doc}|{st.unit}|{rid}"
-            if key in seen and seen[key] != c:
-                dupes.add(rid or c[:12])
-            else:
-                seen[key] = c
-
-    collect(list(gv.commits_between("", "HEAD")), True)
-    # reflog / 其他分支里另外存在的轮提交：只关心「当前历史没有、但同名轮已存在」
-    r = subprocess.run(["git", "log", "--all", "--format=%H", "--fixed-strings",
-                        "--grep=wf5(review):"], cwd=gv.root, capture_output=True, text=True)
-    heads = set(gv.commits_between("", "HEAD"))
-    extra = [x.strip() for x in r.stdout.splitlines() if x.strip() and x.strip() not in heads]
-    for ref in ("HEAD", "ORIG_HEAD"):
-        rr = subprocess.run(["git", "reflog", "--format=%H|%gs", ref], cwd=gv.root,
-                            capture_output=True, text=True)
-        for line in rr.stdout.splitlines():
-            sha, _, subject = line.partition("|")
-            if subject.startswith("wf5(review):") and sha not in heads and sha not in extra:
-                extra.append(sha)
-    collect(extra, False)
-    return sorted(dupes)
-
-
 def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
                         dispatch: str, head: str) -> dict | None:
     """从 git 的 HEAD 里读那一轮的 plan，并确认它就是该派发的那一份。"""
@@ -514,7 +478,7 @@ def cmd_done(args) -> int:
     # 把阻断轮改成干净轮，都能让计数器回到旧值或直接到 2（实测）。证据树不可变拦不住
     # 这两种操作——它们不动文件，动历史。查法不依赖审计日志：找 reflog 里仍可达、
     # 但不在 HEAD 历史里的 `wf5(review):` 提交，只要有就拒绝并交作者。
-    rewritten = _rewritten_rounds(gv, st)
+    rewritten = status.rewritten_rounds(gv, st)
     if rewritten:
         print("拒绝：这些轮次被丢弃后重做或被改写："
               + ", ".join(rewritten[:5])
@@ -526,10 +490,7 @@ def cmd_done(args) -> int:
     # 作者记录在线复核：每条 waive/edit 的消息号与摘要串
     author, aerrs = status.load_author(gv, doc, gv.head())
     for rec in author:
-        target = (str(rec.get("finding") or "") if rec.get("act") == "waive"
-                  else str(rec.get("edit") or rec.get("commit") or "")[:7])
-        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")), target,
-                          str(rec.get("act") or ""))
+        why = _check_author_record(rec)
         if why:
             print(f"拒绝：作者记录不能核验（{rec.get('act')}）：{why}")
             return 2
@@ -733,9 +694,18 @@ def cmd_unhandoff(args) -> int:
     doc, key = args.doc, args.unit
     root = config.root()
     gv = _gv(root)
+    # 只有「真的在移交状态」才需要恢复。轮数用尽（`rounds_exhausted`）与
+    # 收敛晚于预算（`late_convergence`）都不会写 handoff.json，但它们同样是作者
+    # 才能解除的状态——以前这条命令只认 handoff.json，于是这两种情况永远没有出口
+    # （对抗评审的 reproducer：13 轮收敛后 done 永远拒绝）。
     hrel = config.handoff_path(doc, key)
-    if gv.show("HEAD", hrel) is None:
-        print("拒绝：这个单元没有移交记录，不需要恢复。")
+    st = status.unit_state(doc, key, root, gv)
+    needs = (gv.show("HEAD", hrel) is not None
+             or st.next.get("code") in ("rounds_exhausted", "late_convergence")
+             or st.status == "handed_off"
+             or len(st.rounds) >= config.ROUNDS_MAX)
+    if not needs:
+        print("拒绝：这个单元不在移交状态，不需要恢复。")
         return 2
     line = f"恢复 {key}"
     text = _message_text(args.mid)
@@ -750,6 +720,26 @@ def cmd_unhandoff(args) -> int:
     _append_author(doc, rec, gv)
     print(f"已恢复：{key}。下一步按证据重算（再看 `wf5 next --doc {doc} --unit {key}`）。")
     return 0
+
+
+def _check_author_record(rec: dict) -> str:
+    """在线核验一条作者记录；空串 = 通过。
+
+    resume 的「摘要串」就是「恢复 <单元>」那一行本身（不是防重放的随机串）：
+    直接核这一行，不去套 waive/edit 的 digest 规则。"""
+    act = str(rec.get("act") or "")
+    mid = str(rec.get("mid", ""))
+    if act == "resume":
+        text = _message_text(mid)
+        if text is None:
+            return "消息号在会话库里查无：" + mid
+        line = str(rec.get("digest") or f"恢复 {rec.get('unit', '')}").strip()
+        if not any(raw.strip() == line for raw in text.splitlines()):
+            return f"消息里没有一行独立的「{line}」"
+        return ""
+    target = (str(rec.get("finding") or "") if act == "waive"
+              else str(rec.get("edit") or rec.get("commit") or "")[:7])
+    return _author_msg(mid, str(rec.get("digest", "")), target, act)
 
 
 def _message_text(mid: str) -> str | None:
@@ -773,10 +763,7 @@ def cmd_audit(args) -> int:
     author, aerrs = status.load_author(gv, args.doc, head)
     failures += [f"author: {e}" for e in aerrs]
     for rec in author:
-        target = (str(rec.get("finding") or "") if rec.get("act") == "waive"
-                  else str(rec.get("edit") or rec.get("commit") or "")[:7])
-        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")), target,
-                          str(rec.get("act") or ""))
+        why = _check_author_record(rec)
         if why:
             failures.append(f"author/{rec.get('act')}: {why}")
     for key in keys:
