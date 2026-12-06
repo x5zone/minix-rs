@@ -45,47 +45,63 @@ class Input:
     root: Path = field(default_factory=lambda: config.ROOT)
 
 
-def build_read_paths(doc: str, unit: table.Unit, role: table.Role, gv: GitView,
-                     rdir: Path) -> list[tuple[str, str]]:
-    """必读集：职责 brief、质量规则、被审内容、上游产物、单元追加材料。"""
-    out: list[tuple[str, str]] = [(role.brief, "你的职责说明")]
+def read_plan(doc: str, unit: table.Unit, brief: str, gv: GitView,
+              head: str, rdir_rel: str,
+              units: dict[str, table.Unit] | None = None) -> list[tuple[str, str, str | None]]:
+    """必读集的唯一派生：(路径, 说明, 切片正文或 None)。
+
+    `build_read_paths` 用它写切片；`accept._expected_reads` 只取路径核对。
+    两份同构的派生是未来漂移的来源（me-agent 2026-12-06 建议合并），这里只留一份。
+    """
+    exists = lambda rel: gv.show(head, rel) is not None or (gv.root / rel).is_file()
+    out: list[tuple[str, str, str | None]] = [(brief, "你的职责说明", None)]
     for rel in config.COMMON_RULES + config.UNIT_RULES.get(unit.kind, ()):
-        if (gv.root / rel).is_file():
-            out.append((rel, "质量规则（判据原文，必须自己读到）"))
-    art = artifact.at(gv, doc, unit, "HEAD")
+        if exists(rel):
+            out.append((rel, "质量规则（判据原文，必须自己读到）", None))
+    art = artifact.at(gv, doc, unit, head)
     if unit.kind in ("doc", "seam") and unit.chapters:
         text = artifact.chapter_slice(unit, art.text if art else "")
-        rel = f"{rdir.relative_to(gv.root)}/artifact/{unit.key}-{hashlib8(text)}.md".replace("\\", "/")
-        p = gv.root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
-        out.append((rel, "被审对象（本章切片）"))
+        out.append((f"{rdir_rel}/artifact/{unit.key}-{hashlib8(text)}.md",
+                    "被审对象（本章切片）", text))
     else:
-        out.append((unit.path, "被审对象"))
-    units = table.units_for(doc)
+        out.append((unit.path, "被审对象", None))
+    units = units if units is not None else table.units_for(doc)
     for ik in unit.inputs:
         iu = units.get(ik)
         if iu is None:
             continue
-        iart = artifact.at(gv, doc, iu, "HEAD")
-        if iu.kind in ("doc", "seam") and iu.chapters and iart:
-            text = artifact.chapter_slice(iu, iart.text)
-            rel = (f"{rdir.relative_to(gv.root)}/inputs/{ik}-{hashlib8(text)}.md"
-                   .replace("\\", "/"))
-            p = gv.root / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, encoding="utf-8")
-            out.append((rel, f"上游产物（{ik}）"))
-        else:
-            out.append((iu.path, f"上游产物（{ik}）"))
+        if iu.kind in ("doc", "seam") and iu.chapters:
+            iart = artifact.at(gv, doc, iu, head)
+            if iart is not None:
+                text = artifact.chapter_slice(iu, iart.text)
+                out.append((f"{rdir_rel}/inputs/{ik}-{hashlib8(text)}.md",
+                            f"上游产物（{ik}）", text))
+                continue
+        out.append((iu.path, f"上游产物（{ik}）", None))
     for x in unit.extra_reads:
-        if (gv.root / x).is_file():
-            out.append((x, "必读代码/材料"))
+        if exists(x):
+            out.append((x, "必读代码/材料", None))
     if unit.kind == "design":
-        have = {p for p, _ in out}
+        have = {p for p, _l, _t in out}
         for q in codeset.code_set(gv, doc, unit):
             if q not in have and (gv.root / q).is_file():
-                out.append((q, "必读代码（本篇代码集）"))
+                out.append((q, "必读代码（本篇代码集）", None))
+    return out
+
+
+def build_read_paths(doc: str, unit: table.Unit, role: table.Role, gv: GitView,
+                     rdir: Path, units: dict[str, table.Unit] | None = None
+                     ) -> list[tuple[str, str]]:
+    """必读集（并写出本章/上游切片）：职责 brief、质量规则、被审内容、上游、追加材料。"""
+    rdir_rel = str(rdir.relative_to(gv.root)).replace("\\", "/")
+    out: list[tuple[str, str]] = []
+    for path, label, text in read_plan(doc, unit, role.brief, gv, gv.head(), rdir_rel,
+                                       table.units_for(doc) if units is None else units):
+        if text is not None:
+            p = gv.root / path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        out.append((path, label))
     return out
 
 
@@ -250,7 +266,7 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
     units = units if units is not None else table.units_for(doc)
     art = artifact.at(gv, doc, unit, "HEAD")
     positions = [p.id for p in (art.positions if art else [])]
-    read = build_read_paths(doc, unit, role, gv, rdir)
+    read = build_read_paths(doc, unit, role, gv, rdir, units)
     rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
     prompt_rel = f"{rel_dir}/{role.name}.prompt.md"
     out_rel = out_rel or f"{rel_dir}/reports/{role.name}.md"

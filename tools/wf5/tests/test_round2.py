@@ -123,6 +123,34 @@ class MissingArtifact(Base):
         self.assertIn("产物还不存在", st.next["reason"])
 
 
+class CodeDelta(Base):
+    def test_design_unit_reports_os_changes_since_first_round(self):
+        u = dataclasses.replace(self.units["body"], key="code", kind="design",
+                                step=5, path="rewrite-notes/meta/design/x.md",
+                                roles=(table.Role("design-review", "prompt/briefs/design-review.md"),))
+        self.repo.write("rewrite-notes/meta/design/x.md", "# 设计\n\n### 1.1 入口\n\n约定。\n")
+        self.repo.commit("设计")
+        units = dict(self.units)
+        units["code"] = u
+        claim = "问题"
+        fid = report.finding_id(DOC, "code", 1, "design-review", "§1.1", claim, "P1")
+        self.repo.write_report(DOC, u, 1, "design-review", GitView(self.repo.root).head(),
+                               findings=[("P1", "§1.1", claim, "§1")],
+                               verdicts=[f"- §1.1 OPEN — {fid}"],
+                               units_table=units, rules=self.repo.rules())
+        self.repo.commit("轮")
+        self.repo.write("os/only_on_disk.rs", "fn x() {}\n")
+        self.repo.write("os/kernel/src/lib.rs", "fn y() {}\n")
+        self.repo.commit("代码提交")
+        st = status.unit_state(DOC, "code", root=self.repo.root, units=units)
+        self.assertGreaterEqual(st.code_delta["files"], 1)
+        self.assertGreaterEqual(st.code_delta["added"], 1)
+
+    def test_doc_unit_has_no_code_delta(self):
+        self.body_round(1)
+        self.assertEqual(self.st().code_delta, {})
+
+
 class MergeNotSubstantive(Base):
     def test_merge_does_not_reopen_a_reviewed_content(self):
         # 主线：c0（正文 v1）→ 无关提交；分支：从 c0 改正文 v2；merge 回来。

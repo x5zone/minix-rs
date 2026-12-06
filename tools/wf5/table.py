@@ -266,34 +266,3 @@ def _cached(doc: str) -> dict[str, Unit]:
 
 # 兼容旧调用：D01 的完整单元表
 UNITS = _cached(f"{STAGE}/{DOC_IDS[0]}")
-
-
-def role_brief(engine_or_units, name: str) -> str:
-    units = getattr(engine_or_units, "units", engine_or_units)
-    if isinstance(units, dict) and all(isinstance(v, Unit) for v in units.values()):
-        for u in units.values():
-            for r in u.roles:
-                if r.name == name:
-                    return r.brief
-    for doc in DOCS:
-        for u in _cached(doc).values():
-            for r in u.roles:
-                if r.name == name:
-                    return r.brief
-    raise KeyError(f"没有角色 {name} 的 brief")
-
-
-def unit_for(doc: str, key: str) -> Unit:
-    if doc not in DOCS:
-        raise KeyError(f"未登记的篇：{doc}")
-    if key not in DOCS[doc]:
-        raise KeyError(f"{doc} 没有单元 {key}")
-    return _cached(doc)[key]
-
-
-def all_paths(doc: str) -> list[str]:
-    return [u.path for u in _cached(doc).values()]
-
-
-# 禁读集：评审会话不得读取的路径模式。
-FORBIDDEN_PATTERNS: tuple[str, ...] = ("/reports/", "/ledger/")

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,6 +107,7 @@ class UnitState:
     done_record: dict | None
     errors: list[str]
     warnings: list[str] = field(default_factory=list)
+    code_delta: dict = field(default_factory=dict)
 
     def finding_list(self) -> list[FindingState]:
         return sorted(self.findings.values(), key=lambda f: (f.first_round, f.id))
@@ -835,6 +837,35 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
 # ---------------------------------------------------------------------------
 # 一个单元的状态
 # ---------------------------------------------------------------------------
+def _code_delta(gv: gitview.GitView, doc: str, unit: table.Unit,
+                rounds: list[RoundInfo], head: str) -> dict:
+    """code 单元自本篇 scope 首轮以来 os/ 改了多少文件/行（只读护栏，不进状态机）。
+
+    零改动不等于假完成（文档可能描述的正是已有代码），但作者需要一眼看到
+    「这篇 code 轮没有产生任何代码提交」。只看 os/ 的单父提交，跳过 merge。
+    """
+    os_root = os.path.realpath(gv.root / "os")
+    start = rounds[0].commit if rounds else ""
+    files: set[str] = set()
+    added = deleted = 0
+    for c in gv.commits_between(start, head):
+        if gv.parent_count(c) != 1:
+            continue
+        paths = [p for p in gv.changed_paths(c)
+                 if os.path.realpath(gv.root / p) == os_root
+                 or os.path.realpath(gv.root / p).startswith(os_root + os.sep)]
+        if not paths:
+            continue
+        files.update(paths)
+        a, d, binary = gv.numstat3(c, tuple(paths))
+        if binary:
+            continue
+        added += a
+        deleted += d
+    return {"files": len(files), "added": added, "deleted": deleted,
+            "since": start[:12] if start else ""}
+
+
 def unit_state(doc: str, key: str, root: Path | None = None,
                gv: gitview.GitView | None = None,
                units: dict[str, table.Unit] | None = None) -> UnitState:
@@ -980,11 +1011,14 @@ def unit_state(doc: str, key: str, root: Path | None = None,
             why.append("最后一轮之后有实质提交")
         nxt = {"action": "round",
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}
+    delta = (_code_delta(gv, doc, unit, rounds, head)
+             if unit.kind == "design" and rounds else {})
     return UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
                      rounds=rounds, findings=findings, counter=counter, status=status,
                      next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,
                      upstream=upstream_now, upstream_ready=upstream_ready,
-                     done_record=done_rec, errors=errors, warnings=warnings)
+                     done_record=done_rec, errors=errors, warnings=warnings,
+                     code_delta=delta)
 
 
 def doc_state(doc: str, root: Path | None = None,

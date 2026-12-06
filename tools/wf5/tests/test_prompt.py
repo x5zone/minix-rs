@@ -62,7 +62,7 @@ class PromptTest(unittest.TestCase):
         rel = str(rdir.relative_to(config.ROOT))
         plan = {"doc": DOC, "unit": "seam", "role": role.name, "head": self.gv.head(),
                 "prompt_rel": f"{rel}/{role.name}.prompt.md"}
-        expected = accept._expected_reads(plan, role.name, unit, self.units, self.gv)
+        expected = accept._expected_reads(plan, unit, role.name, self.units, self.gv)
         self.assertEqual(set(expected), {p for p, _ in built} | {plan["prompt_rel"]})
 
     def test_design_roles_all_read_the_code_set(self):

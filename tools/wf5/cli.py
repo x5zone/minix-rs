@@ -44,15 +44,18 @@ def cmd_status(args) -> int:
                               if f.state == "open" and not f.blocking),
             "next": st.next.get("action"), "reason": st.next.get("reason", ""),
             "gates_missing": st.missing_gates, "gates_failed": st.failed_gates,
-            "errors": st.errors,
+            "errors": st.errors, "code_delta": st.code_delta,
         })
     if args.json:
         _print(rows)
     else:
         for r in rows:
             flag = "!" if r["status"] in ("needs_author", "evidence_broken") else " "
+            delta = r.get("code_delta") or {}
+            mark = (f"  代码 +{delta['added']}/-{delta['deleted']}（{delta['files']} 文件）"
+                    if delta else "")
             print(f"{flag}{r['unit']:<14} {r['status']:<18} 轮 {r['rounds']:>2}  计数 {r['counter']}  "
-                  f"下一步 {r['next']:<8} {r['reason'][:70]}")
+                  f"下一步 {r['next']:<8} {r['reason'][:70]}{mark}")
     return 0
 
 
@@ -457,13 +460,20 @@ def cmd_done(args) -> int:
            "counter": st2.counter, "rules": st2.rules, "upstream": st2.upstream,
            "gates": cres, "findings": {f.id: f.closed_by for f in st2.findings.values()},
            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    if st2.code_delta:
+        rec["code_delta"] = st2.code_delta
     p = gv.root / config.done_path(doc, key)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     subprocess.run(["git", "add", _rel(p, gv.root)], cwd=gv.root, check=True)
     subprocess.run(["git", "commit", "-q", "--no-verify", "-m", f"wf5(done): {doc} {key}"],
                    cwd=gv.root, check=True)
-    print(f"完成：{key}（{len(st2.rounds)} 轮，连续 {st2.counter} 轮干净）")
+    if st2.code_delta:
+        d = st2.code_delta
+        print(f"完成：{key}（{len(st2.rounds)} 轮，连续 {st2.counter} 轮干净；"
+              f"自 {d['since']} 起 os/ 改动 +{d['added']}/-{d['deleted']}，{d['files']} 个文件）")
+    else:
+        print(f"完成：{key}（{len(st2.rounds)} 轮，连续 {st2.counter} 轮干净）")
     return 0
 
 

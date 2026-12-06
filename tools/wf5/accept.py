@@ -19,7 +19,7 @@ import os
 import re
 from pathlib import Path
 
-from . import artifact, config, gitview, must, report, session, table
+from . import artifact, codeset, config, gitview, must, prompt, report, session, table
 
 _SHA40 = re.compile(r"[0-9a-f]{40}")
 _WRITE_REDIR = re.compile(
@@ -88,62 +88,20 @@ def _norm_path(t: str) -> str:
     return "/".join(parts)
 
 
-def _expected_reads(plan: dict, role: str, unit: table.Unit,
+def _expected_reads(plan: dict, unit: table.Unit, role: str,
                     units: dict[str, table.Unit], gv: gitview.GitView) -> list[str]:
-    """引擎重新派生这一轮的必读集（不信任 plan 自报）。
-
-    必读集必须与 `prompt.build_read_paths` 同构：任务说明、职责 brief、L0 与单元规则、
-    被审内容（doc/seam 是本章切片的精确路径）、上游产物（同样是切片）、单元追加材料、
-    design-review 的代码集。切片路径按内容哈希精确派生；不能用 basename 前缀冒充
-    （第 3 轮 P1：假 tmp 切片名绕过必读集）。
-    """
-    out: list[str] = []
+    """引擎重新派生必读集（不信任 plan 自报）；与 `prompt.read_plan` 同一份派生。"""
     prompt_rel = str(plan.get("prompt_rel") or "")
-    if prompt_rel:
-        out.append(prompt_rel)
-    head = plan.get("head", "")
-    doc = plan.get("doc", "")
-    rdir = str(Path(prompt_rel).parent) if prompt_rel else ""
-
+    if not prompt_rel:
+        return []
+    rdir = str(Path(prompt_rel).parent)
     role_obj = next((r for r in unit.roles if r.name == role), None)
-    for rel in ([role_obj.brief] if role_obj is not None else []):
-        if gv.show(head, rel) is not None or (gv.root / rel).is_file():
-            out.append(rel)
-    for rel in list(config.COMMON_RULES) + list(config.UNIT_RULES.get(unit.kind, ())):
-        # 与 prompt.build_read_paths 同构：文件不存在（旧夹具/裁剪树）时不要求读。
-        if gv.show(head, rel) is not None or (gv.root / rel).is_file():
-            out.append(rel)
-
-    if unit.kind in ("doc", "seam") and unit.chapters:
-        art = artifact.at(gv, doc, unit, head) if head else None
-        if art is not None and rdir:
-            text = artifact.chapter_slice(unit, art.text)
-            h = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
-            out.append(f"{rdir}/artifact/{unit.key}-{h}.md")
-    else:
-        out.append(unit.path)
-
-    for ik in unit.inputs:
-        iu = units.get(ik)
-        if iu is None:
-            continue
-        if iu.kind in ("doc", "seam") and iu.chapters:
-            iart = artifact.at(gv, doc, iu, head) if head else None
-            if iart is not None and rdir:
-                text = artifact.chapter_slice(iu, iart.text)
-                h = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
-                out.append(f"{rdir}/inputs/{ik}-{h}.md")
-            else:
-                out.append(iu.path)
-        else:
-            out.append(iu.path)
-
-    for x in unit.extra_reads:
-        if gv.show(head, x) is not None or (gv.root / x).is_file():
-            out.append(x)
+    brief = role_obj.brief if role_obj is not None else ""
+    paths = [p for p, _l, _t in prompt.read_plan(
+        plan.get("doc", ""), unit, brief, gv, plan.get("head", ""), rdir, units)]
+    out = [prompt_rel] + [x for x in paths if x]
     if unit.kind == "design":
-        from . import codeset
-        out += codeset.code_set(gv, doc, unit)
+        out += codeset.code_set(gv, plan.get("doc", ""), unit)
     return list(dict.fromkeys(out))
 
 
@@ -237,7 +195,7 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     reads: dict[str, float] = {}
     unit = units.get(plan.get("unit", ""))
     if unit is not None:
-        missing = [p for p in _expected_reads(plan, plan.get("role", ""), unit, units, gv)
+        missing = [p for p in _expected_reads(plan, unit, plan.get("role", ""), units, gv)
                    if not _read_covered(p, unit, plan.get("read_shas") or {})]
         if missing:
             reasons.append("必读集缺了引擎要求的文件：" + ", ".join(missing[:8]))
