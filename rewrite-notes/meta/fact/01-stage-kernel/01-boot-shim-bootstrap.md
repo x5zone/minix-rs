@@ -75,7 +75,9 @@
   从 `_kern_size` 扣减得到 `kernel_allocated_bytes`，随后再把 `bootstrap_len` 向下页对齐。`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
   调用 `get_parameters`；这些字段是发送侧交给接收侧的内存记账。
 
-## 非主线（不在本篇展开）
+## 非主线
+
+本篇这里只列不入 Ch1/Ch2 的相邻范围，具体机制不在本篇展开。
 
 - `cstart` 的 `prot_init`/`init_clock`/`intr_init`/`arch_init` 顺序与 env 键展开归 03；
   APIC/watchdog/SMP 的硬件机制归后续平台/时钟中断篇或架构实现，本篇只记其存在与依赖。
