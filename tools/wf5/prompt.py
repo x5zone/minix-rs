@@ -81,7 +81,7 @@ def build_read_paths(doc: str, unit: table.Unit, role: table.Role, gv: GitView,
     for x in unit.extra_reads:
         if (gv.root / x).is_file():
             out.append((x, "必读代码/材料"))
-    if unit.kind == "design" and role.name == "design-review":
+    if unit.kind == "design":
         have = {p for p, _ in out}
         for q in codeset.code_set(gv, doc, unit):
             if q not in have and (gv.root / q).is_file():

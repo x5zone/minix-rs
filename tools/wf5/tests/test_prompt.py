@@ -65,6 +65,17 @@ class PromptTest(unittest.TestCase):
         expected = accept._expected_reads(plan, role.name, unit, self.units, self.gv)
         self.assertEqual(set(expected), {p for p, _ in built} | {plan["prompt_rel"]})
 
+    def test_design_roles_all_read_the_code_set(self):
+        from tools.wf5 import codeset
+        unit = self.units["code"]
+        role = next(r for r in unit.roles if r.name == "code-correctness")
+        rdir = self.tmp / "code-correctness"
+        rdir.mkdir(parents=True, exist_ok=True)
+        built = prompt.build_read_paths(DOC, unit, role, self.gv, rdir)
+        want = set(codeset.code_set(self.gv, DOC, unit))
+        self.assertTrue(want)
+        self.assertLessEqual(want, {p for p, _ in built})
+
     def test_all_positions_listed_for_every_doc_unit(self):
         for key in ("body-ch12", "outline-ch12"):
             unit = self.units[key]

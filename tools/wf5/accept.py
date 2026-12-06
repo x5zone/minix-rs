@@ -141,7 +141,7 @@ def _expected_reads(plan: dict, role: str, unit: table.Unit,
     for x in unit.extra_reads:
         if gv.show(head, x) is not None or (gv.root / x).is_file():
             out.append(x)
-    if unit.kind == "design" and role == "design-review":
+    if unit.kind == "design":
         from . import codeset
         out += codeset.code_set(gv, doc, unit)
     return list(dict.fromkeys(out))

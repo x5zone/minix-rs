@@ -759,7 +759,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 f.state, f.closed_by = "closed", "p3"
     if final_change:
         counter = 0
-    return findings, counter, errors
+    return findings, counter, errors, final_change
 
 
 # ---------------------------------------------------------------------------
@@ -849,8 +849,8 @@ def unit_state(doc: str, key: str, root: Path | None = None,
     errors += aerrs
     upstream_now = {ik: artifact.content_sig(gv, units[ik], head)
                     for ik in unit.inputs if ik in units}
-    findings, counter, serrs = simulate(gv, doc, unit, rounds, author, rules,
-                                        upstream_now, head, units)
+    findings, counter, serrs, final_change = simulate(gv, doc, unit, rounds, author, rules,
+                                                      upstream_now, head, units)
     errors += serrs
     ok, missing, failed = gate_state(gv, doc, unit, rules, units, head)
     up_states = {ik: unit_state(doc, ik, root, gv, units) for ik in unit.inputs if ik in units}
@@ -903,7 +903,7 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         hist_counter = counter
         if common_ok and counter < config.CLEAN_ROUNDS_NEEDED:
             try:
-                _hf, hist_counter, _e = simulate(
+                _hf, hist_counter, _e, _fc = simulate(
                     gv, doc, unit, rounds, author, str(done_rec.get("rules")),
                     dict(done_rec.get("upstream") or {}), head, units)
             except Exception:
@@ -976,10 +976,7 @@ def unit_state(doc: str, key: str, root: Path | None = None,
                 why.append("规则在上一轮之后变了")
             if not r.upstream_ok:
                 why.append("上游在上一轮之后变了")
-        if rounds and substantive(
-                gv, doc, unit, rounds[-1].commit, head, findings,
-                {f.id for f in findings.values() if f.level == "P3" and f.state == "open"},
-                author_edits, units):
+        if rounds and final_change:
             why.append("最后一轮之后有实质提交")
         nxt = {"action": "round",
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}

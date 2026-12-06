@@ -150,6 +150,19 @@ class ScopeCoverageGate(Base):
         self.assertEqual(gates._scope_coverage(art, {"scope": scope}), 0)
 
 
+class P3AfterRound(Base):
+    def test_p3_commit_is_not_reported_as_substantive(self):
+        claim = "措辞"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P3")
+        self.body_round(1, findings=[("P3", "§1.1", claim, "§1.1")])
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（润）。"))
+        self.repo.commit(f"P3: {fid}")
+        st = self.st()
+        self.assertEqual(st.counter, 1)
+        self.assertNotIn("实质提交", st.next.get("reason", ""))
+
+
 class EvidenceImmutability(Base):
     def test_deleted_round_is_broken(self):
         for n in (1, 2):
