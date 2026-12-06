@@ -29,13 +29,6 @@ _SHA40 = re.compile(r"[0-9a-f]{40}")
 # 在轮次之后跑命令，`subagent` 起的子会话有完整 shell（实测会话库里有这两种记录）。
 # 认不出的工具一律拒收：宁可整轮失败，也不能留一条看不见的路。
 KNOWN_TOOLS = {"read", "grep", "glob", "write", "edit", "bash"}
-_WRITE_REDIR = re.compile(
-    r"(?:^|[\s;|&(]|\d|&)>{1,2}\s*(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
-_WRITE_TEE = re.compile(r"\btee\s+(?:-a\s+)?(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
-# 只保留给「不认得的写法」兜底：真正的判定在 shellparse（结构化命令位）。
-_WRITE_SHELL = re.compile(r"\bsed\s+-i\b|\bperl\b[^|;&]*\s-[A-Za-z]*i(?:\s|$|\.)")
-
-
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
           pre_state, units: dict[str, table.Unit]) -> list[str]:
     """完整接受检查：出处 + 内容 + 语义。返回不接受的理由；空表 = 接受。"""

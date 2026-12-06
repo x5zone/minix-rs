@@ -552,9 +552,6 @@ def cmd_done(args) -> int:
     rec = {"commit": gv.head(), "unit": key, "rounds": len(st2.rounds),
            "counter": st2.counter, "rules": st2.rules, "upstream": st2.upstream,
            "gates": cres,
-           # 完成当时单元表要求的全部门。status 用它实现「新增门不追溯作废已完成
-           # 单元」，同时要求记录里的门都在这个清单里（漏门即不算完成）。
-           "gates_unit": sorted({g.name for g in units[key].gates}),
            "findings": {f.id: f.closed_by for f in st2.findings.values()},
            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     if st2.code_delta:

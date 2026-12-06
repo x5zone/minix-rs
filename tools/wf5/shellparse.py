@@ -22,8 +22,6 @@ _PREFIX_PROGRAMS = {
     "sudo", "doas", "env", "command", "builtin", "nohup", "time", "nice", "ionice",
     "timeout", "stdbuf", "unbuffer", "chronic", "setsid", "watch", "xargs",
 }
-# 这些前缀会吃掉一个参数（`env -u X`、`nice -n 5`、`timeout 10`）。
-_PREFIX_ARG = {"nice": {"-n"}, "ionice": {"-c", "-n"}, "timeout": None}
 
 
 def _is_assignment(tok: str) -> bool:
@@ -406,7 +404,6 @@ READ_ONLY_PROGRAMS = {
 # 解释器：只在「没有就地改写标志、内联代码里也没有写 API」时按只读处理。
 # 内联代码的写 API 是每种语言里有限的一组名字；认不出按会写处理。
 _INTERPRETERS = {"perl", "ruby", "node", "nodejs", "python", "python3", "php", "lua"}
-_INLINE_CODE_FLAGS = ("-e", "-E", "-c", "--eval", "-l", "-p", "-n")
 # 写 API 词元：出现即按「会写」处理（fail-closed）。
 # 注意不能把裸 `open(` 列进来：`json.load(open('x'))` 是最常见的**只读**写法，
 # 判它会误杀只读脚本（对抗评审的 reproducer）。写成 `open(…,'w')` 的才在下面单列。
@@ -434,9 +431,7 @@ GIT_READ_SUBCOMMANDS = {
     "version", "help", "branch", "tag", "remote", "config", "var", "check-ignore",
 }
 # 这些程序的「写」由参数决定（-i、-delete、重定向），不带这些参数就是只读。
-_SED_WRITE_FLAGS = ("-i", "--in-place")
 _FIND_EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
-_FIND_WRITE_FLAGS = ("-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
 # /dev/null 与 fd 复制不是写目标（`cmd 2>/dev/null` 是最常见的只读写法）
 _SINK_TARGETS = {"/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2", "/dev/zero"}
 # awk 的写是 `print > "f"` / `print | "cmd"` / `system(...)`；比较与正则交替不是写

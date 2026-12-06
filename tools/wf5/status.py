@@ -1184,15 +1184,13 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         rec_names = set(gates_rec)
         # 门核验：记录里的门集合必须**等于**当前单元表要求的门集合，且每个都跑绿。
         #
-        # 为什么不信 `gates_unit`（完成记录里自报的清单）：伪造者只要把没跑过的门
-        # 从清单里去掉就能判 done（实测：记录 `gates={"fastpass":0}` +
-        # `gates_unit=["fastpass"]`，漏掉没跑的 `slowfail`，status 判 done）。
-        # 完成记录是证据，不是授权：它不能决定「哪套门要满足」。
+        # 不能让完成记录自报「哪套门要满足」：伪造者只写跑过的门、漏掉没跑的，
+        # 就能判 done（实测：`gates={"fastpass":0}` 漏掉 `slowfail`，status=done）。
+        # 完成记录是证据，不是授权。
         #
-        # 代价：单元表在单元完成之后**新增门**，这个单元会变成 changed_after_done
-        # （next.code=gate_set_changed），而不是静默保持 done。这是有意的取舍——
-        # 「跳过一道没跑的门」比「表变了要重走一次 done」危险得多。规则本来也要求
-        # 跑文档期间不得改表（table.py 头部），这条让违规变得可见而不是被吞掉。
+        # 代价：单元表在完成之后新增门，这个单元变成 changed_after_done
+        # （next.code=gate_set_changed），而不是静默保持 done。规则本来就要求跑
+        # 文档期间不得改表（table.py 头部），这条让违规可见而不是被吞掉。
         gates_ok = (rec_names == unit_gates
                     and all(v == 0 for v in gates_rec.values()))
         if gates_ok:
