@@ -996,12 +996,16 @@ def doc_state(doc: str, root: Path | None = None,
 
 def doc_next(doc: str, root: Path | None = None,
              units: dict[str, table.Unit] | None = None) -> dict:
-    """整篇的下一步：按单元顺序找第一个没完成的单元。"""
+    """整篇的下一步：按单元顺序找第一个没完成的单元。
+
+    惰性逐单元：找到第一个未完成就返回，不再算后面所有单元（复杂篇的 next 从分钟级降到秒级）。
+    `status` 仍可显式要全表。
+    """
     units = units if units is not None else table.units_for(doc)
-    states = doc_state(doc, root, units)
-    order = list(units)
-    for k in order:
-        st = states[k]
+    root = Path(root) if root else config.root()
+    gv = gitview.GitView(root)
+    for k in units:
+        st = unit_state(doc, k, root, gv, units)
         if st.status != "done":
             out = {"unit": k, "status": st.status, **st.next}
             if st.errors:
