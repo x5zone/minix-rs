@@ -1,0 +1,56 @@
+{
+ "round_id": "r02-d880b427",
+ "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+ "unit": "scope",
+ "head": "8798a7ea0f589243f34c6cdc701e74f38e0dfe25",
+ "rules": "5c1fcd6749d0d48e",
+ "model": "opencode-go/iceman-contributor-free",
+ "created_ms": 1796592006924,
+ "upstream": {},
+ "roles": {
+  "scope-auditor": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "scope",
+   "role": "scope-auditor",
+   "round_id": "r02-d880b427",
+   "dispatch": "ses_wf501bootscope02scope69a92396c8c7",
+   "head": "8798a7ea0f589243f34c6cdc701e74f38e0dfe25",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-d880b427",
+   "upstream": {},
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-d880b427/scope-auditor.prompt.md": "2a0b8f452bff31398fe068e4c4b239914d8ee5d66ce1106677fa78d396ab5657",
+    "prompt/briefs/scope-auditor.md": "e80bc31e9d58941ab46a94e556a98f23b44ba7676ebe986ded806c2646c41300",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "e75e0bcaede914f4ddc5842919917800c9e50b481d12e7a4544654fdb27b3d6b"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-d880b427/scope-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-scope-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 scope-auditor，审「scope」。本轮 r02-d880b427；派发 ses_wf501bootscope02scope69a92396c8c7。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-d880b427/scope-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-scope-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- verdict 的引用无法解析（scope#rerank 来源）：scope#rerank\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/scope/r02-d880b427/scope-auditor.prompt.md": 1.0,
+    "prompt/briefs/scope-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/iceman-contributor-free",
+   "positions": [
+    "pre",
+    "scope#本篇主线",
+    "scope#rerank 来源",
+    "scope#纳入范围",
+    "scope#排除范围",
+    "scope#锚点补充",
+    "scope#边界补充",
+    "scope#越界检查",
+    "scope#可核对锚点"
+   ],
+   "last_rc": 0
+  }
+ }
+}
