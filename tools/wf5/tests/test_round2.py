@@ -74,6 +74,22 @@ class SameLocationQuote(Base):
                                    c1, c2, "幸存句。", self.units)
         self.assertTrue(ok, why)
 
+    def test_pure_move_is_allowed_but_whitespace_is_not(self):
+        self.repo.write("rewrite-notes/t.md", "### 1.1 入口\n\n甲句。\n乙句。\n")
+        c1 = self.repo.commit("原文")
+        self.repo.write("rewrite-notes/t.md", "### 1.1 入口\n\n乙句。\n甲句。\n")
+        c2 = self.repo.commit("移句")
+        gv = GitView(self.repo.root)
+        ok, why = status.quote_new(gv, DOC, self.units["body"], "§1.1",
+                                   c1, c2, "甲句。", self.units)
+        self.assertTrue(ok, why)
+        c3 = self.repo.commit("空提交")
+        self.repo.write("rewrite-notes/t.md", "### 1.1 入口\n\n乙句。\n甲句。 \n")
+        c4 = self.repo.commit("只加空格")
+        ok2, _ = status.quote_new(gv, DOC, self.units["body"], "§1.1",
+                                  c3, c4, "甲句。", self.units)
+        self.assertFalse(ok2)
+
 
 class DesignCodeFix(Base):
     def test_code_only_refs_closes_design_finding(self):

@@ -102,7 +102,7 @@ tmp/workflow-v5/runs/... 运行草稿（提示、切片、日志；不入库）
 ## 开发与自测
 
 ```bash
-python3 -m unittest discover -s tools/wf5/tests -t . -q   # 114 个测试，约 1.5 分钟
+python3 -m unittest discover -s tools/wf5/tests -t . -q   # 115 个测试，约 1.5 分钟
 python3 -m tools.wf5 selftest                             # 上面的测试 + 14 个门工具自测
 python3 tmp/workflow-v5/soak.py                           # 大 soak：20 个随机种子（会话产物，不入库）
 ```

@@ -409,6 +409,12 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
         return True, ""
     if code_changed:
         return True, ""          # design 单元：修复在 os/ 代码里
+    if not added and not deleted:
+        # 纯移句：行集合不变、顺序变了；prompt 合同允许引用幸存原文。
+        # 只差空白（含空格/换行）不算。
+        if gitview.norm_ws(old_text) != gitview.norm_ws(new_text):
+            return True, ""
+        return False, "只改了空白"
     return False, "引文不是这次修复新增的（旧引文或只改了空白）"
 
 
