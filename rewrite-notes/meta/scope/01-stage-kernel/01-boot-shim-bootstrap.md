@@ -4,7 +4,7 @@
   - ML-1: 接收段必须落位的三份数据是什么：`kinfo_t`、`kmessages`/`kmess`、`image[]`。
   - ML-2: 交接成立的四条接收侧不变量分别是什么：复制时机、形状一致、下游顺序、缺省来源。
   - ML-3: 本篇只认领 `kinfo_t` 作为唯一 C 侧接收形状与接收侧不变量；构造侧路径的身份与数量（含辅助面）不在本篇核对，由 Ch3 依据 fact/design 锚定。
-  - 最强边界风险：01 与 03 共享 `minix3/minix/kernel/main.c:kmain` 锚点；01 只认领交接接收（`local_cbi` 复制、`kinfo.boot_procs` 接收侧复制、板号缺省），03 认领 `cstart`/env 填充与向可调度推进，因此边界仍成立。
+  - 最强边界风险：01 与 03 共享 `minix3/minix/kernel/main.c:kmain` 锚点；完整边界见「边界补充」。
 - **rerank 来源**：`rewrite-notes/01-stage-kernel/doc_rerank_HY4.md`
 - **纳入范围**：Ch1 的交接理论与本质建模；Ch2 的构造侧（`pre_init`/`get_parameters` 的 multiboot 参数与 `memmap` 构造、`cut_memmap`、`bootstrap_start`/`bootstrap_len`、`kernel_allocated_bytes`）与接收侧（`kmain` 的 `memcpy`/`assert`、`kinfo_t`、板号缺省）；Ch3 的 Rust 发送侧事实（构造侧路径身份与数量由 fact/design 锚定）与设计；Ch4–Ch7 的章节落点：实现、测试、诊断、参见。
 - **排除范围**：`cstart` 内部初始化与 `env_get` 键填充归 `03-kmain-cstart`；`system_init`、`kmain` 尾段的 bootstrap 内存回收（`add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)`）与 `bsp_finish_booting` 归 `08-system-init-boot-finish`；链接布局、ELF 摆放、进入高半归 `02-higher-half-kernel`；`image[]` 的 17 项内容与 boot 循环的 12 个动作归 `06-proc-init-boot-proc`；UEFI/OpenSBI 协议细节（旧附录 A）与跨模块契约/线格式统一视图（rerank G-13）归待建 `32-cross-module-contracts`。
