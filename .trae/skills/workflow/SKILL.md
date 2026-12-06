@@ -31,7 +31,7 @@ python3 -m tools.wf5 selftest
 | action | 主对话做什么 |
 |---|---|
 | `fix` | 按列出的 finding 改文件、提交。阻断项写 `Refs: F-…`，P3 写 `P3: F-…`；改动必须落在 finding 的位置上。 |
-| `round` | 跑 `wf5 round`。引擎自己生成任务说明、起会话、验收、入库；主对话不读报告、不转述提示、不写报告。 |
+| `round` | 跑 `wf5 round`（默认 hy4-flash；`--model` 可换）。引擎自己生成任务说明、起会话、验收、入库；主对话不读报告、不转述提示、不写报告。 |
 | `gates` | 门失败/过期：先修因，再跑 `wf5 gates` 重跑门；门全绿后 `next` 给 `round` 或 `done`。 |
 | `done` | 跑 `wf5 done`：从 git 读最近两轮 plan 重做出处核验，跑全部门，全过才写完成记录。 |
 | `upstream` | 先完成上游单元；上游变了，先让上游重新收敛。 |

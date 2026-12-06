@@ -33,7 +33,14 @@ def _anchors_unique(art: artifact.Artifact, ups: dict[str, str]) -> int:
 def _scope_coverage(art: artifact.Artifact, ups: dict[str, str]) -> int:
     text = art.text
     scope_text = ups.get("scope", "")
-    covered = set(re.findall(r"覆盖[:：]\s*(ML-\d+)", text))
+
+    def _mls(line: str) -> set[str]:
+        return set(re.findall(r"ML-\d+", line))
+
+    # 一条 `覆盖:` 行可以写多个主线（`ML-1, ML-2` 或 `ML-1、ML-2`），不要只取第一个。
+    covered: set[str] = set()
+    for line in re.findall(r"覆盖[:：]\s*([^\n]+)", text):
+        covered |= _mls(line)
     declared = set(re.findall(r"^\s*[-*]\s+(ML-\d+)\s*[:：]", scope_text or text, re.M))
     if declared - covered:
         print("scope-coverage: 有主线没被 fact 覆盖：" + ", ".join(sorted(declared - covered)),
@@ -53,8 +60,9 @@ def _scope_coverage(art: artifact.Artifact, ups: dict[str, str]) -> int:
     ml_cover: dict[str, str] = {}
     for m in re.finditer(r"(?ms)^## (F-?\d+).*?(?=^## |\Z)", text):
         entry = m.group(0)
-        for ml in set(re.findall(r"覆盖[:：]\s*(ML-\d+)", entry)):
-            ml_cover[ml] = ml_cover.get(ml, "") + "\n" + entry
+        for line in re.findall(r"覆盖[:：]\s*([^\n]+)", entry):
+            for ml in _mls(line):
+                ml_cover[ml] = ml_cover.get(ml, "") + "\n" + entry
     slines = scope_text.split("\n")
     from . import positions as posmod
     for mid_, pos in posmod.scope_entries(scope_text).items():

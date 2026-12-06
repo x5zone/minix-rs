@@ -21,7 +21,7 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 | action | 做什么 |
 |---|---|
 | `fix` | 按列出的 finding 改文件、提交；阻断项的提交说明写 `Refs: F-…`，P3 写 `P3: F-…` |
-| `round` | 跑 `wf5 round --doc <篇> --unit <单元> --model opencode-go/hy4-flash` |
+| `round` | 跑 `wf5 round --doc <篇> --unit <单元>`（默认 hy4-flash；`--model` 可换） |
 | `gates` | 门失败/过期：先修因，再跑 `wf5 gates` 重跑门；门全绿后 `next` 会给 `round` 或 `done` |
 | `done` | 跑 `wf5 done --doc <篇> --unit <单元>` |
 | `upstream` | 先完成上游单元 |

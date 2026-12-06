@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from tools.wf5 import accept, config, report, session, status, table
+from tools.wf5 import accept, artifact, config, gates, report, session, status, table
 from tools.wf5.gitview import GitView
 from tools.wf5.tests import fixture
 from tools.wf5.tests.test_status import Base, ok_verdicts
@@ -138,6 +138,16 @@ class MergeNotSubstantive(Base):
         m = gv.head()
         self.assertFalse(status.substantive(
             gv, DOC, self.units["body"], c2, m, {}, set(), set(), self.units))
+
+
+class ScopeCoverageGate(Base):
+    def test_one_coverage_line_can_name_multiple_mainlines(self):
+        scope = "- ML-1: 甲 `kernel.lds`\n- ML-2: 乙 `kernel.lds`\n"
+        fact = ("## F1 甲\n\n- `minix3/x/kernel.lds` 双基址。\n\n"
+                "覆盖: ML-1, ML-2\n")
+        unit = table.Unit("fact", 2, "f.md", "fact", (), (), ())
+        art = artifact.from_text(unit, fact)
+        self.assertEqual(gates._scope_coverage(art, {"scope": scope}), 0)
 
 
 class EvidenceImmutability(Base):
