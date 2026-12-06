@@ -1,0 +1,18 @@
+{
+ "commit": "eead39a6f3684241ccde72da90b6e5f24aa14310",
+ "unit": "fact",
+ "rounds": 3,
+ "counter": 2,
+ "rules": "5c1fcd6749d0d48e",
+ "upstream": {
+  "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+ },
+ "gates": {
+  "anchor-zero": 0,
+  "scope-coverage": 0
+ },
+ "findings": {
+  "F-4d9bc4f9769a": "resolved"
+ },
+ "at": "2026-12-07T06:50:07+0800"
+}
