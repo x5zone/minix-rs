@@ -130,7 +130,7 @@ class UnitState:
 _REPORT_NAME = re.compile(r"^r(\d{2})-([a-z0-9-]+)\.md$")
 # 只把真正的证据文件算进「删除/改名即损坏」：杂文件（比如误放的 notes.md）不算证据。
 _EVIDENCE_NAME = re.compile(r"^(?:r\d{2}-[a-z0-9-]+\.md|r\d{2}\.plan\.json|"
-                            r"done\.json|handoff\.json)$")
+                            r"done\.json|handoff\.json|attempts\.jsonl)$")
 
 
 def _is_evidence_path(path: str) -> bool:
