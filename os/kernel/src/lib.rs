@@ -503,7 +503,8 @@ fn prepare_kernel_image_v1(
     #[cfg(target_arch = "x86_64")]
     windows.push(0, DEV_PIECE);
     let windows = windows.check(support.phys_addr_limit());
-    build_bootstrap_root_and_enable::<BootArchImpl>(root_page, &policy.kernel(), windows);
+    let _built = build_bootstrap_root_and_enable::<BootArchImpl>(
+        root_page, &policy.kernel(), windows);
     let bump_next = boot_alloc::boot_alloc_next();
     // SAFETY: `arena_pa` is the `ARENA_CAP` arena the boot-shim allocated
     // below `boot_dm_admissible_end` (LOADER_DATA on UEFI legs, bump pages on
@@ -1039,8 +1040,8 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: minimal boot identity window; cross-image legs map the high half only, not the low 4 GiB]
-    build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
+    // [ARCH: minimal boot identity window; cross-image paths map the high half only, not the low 4 GiB]
+    let _built = build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
     // 07-paging_init_design §6.1: every candidate is preflighted
@@ -1316,7 +1317,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     root_page: PhysBytes,
     policy: &KernelMapPolicy<A>,
     windows: CheckedWindows<'_>,
-) {
+) -> A::Paging {
     let kern_huge = policy.page_size();
     let layout = policy.layout();
     // The bootstrap root is constructed BEFORE the Direct Map exists
@@ -1525,6 +1526,52 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     // TTBR1-resident alias so serial output survives `switch_address_space`.
     #[cfg(target_arch = "aarch64")]
     minix_plat::arm64::early_console::use_high_mmio_window();
+
+    // Returned for host tests: the mock arch keeps the simulated table in the
+    // handle, so callers can assert the mappings the production loops emitted.
+    paging
+}
+
+/// Host-test entry: run the production Steps 1–3 builder with the mock arch
+/// and return the simulated page table.
+///
+/// The unit and integration tests assert *these* mappings instead of
+/// re-implementing the Step 1/2 loops: a test that repeats the loops only
+/// proves the test's copy works, and a mutation in the production loop stays
+/// green (D02 code-review finding, 2026-12-06).
+#[cfg(feature = "mock")]
+pub fn build_bootstrap_root_mock(
+    kern_virt_base: VirBytes,
+    kern_phys_base: PhysBytes,
+    kern_size: u64,
+    root_page: PhysBytes,
+) -> minix_arch::paging::mock::MockPaging {
+    use minix_arch::arch::boot_arch::MockBootArch;
+    let support = detect_boot_page_support::<MockBootArch>()
+        .unwrap_or_else(|e| panic!("boot support: {e}"));
+    let kernel_layout = KernelLayout {
+        virtual_base: kern_virt_base.0,
+        physical_base: kern_phys_base.0,
+        size: kern_size,
+    };
+    let dm_layout = DirectMapLayout::<MockBootArch>::from_arch();
+    let policy = plan_boot_pages::<MockBootArch>(&support, kernel_layout, &dm_layout)
+        .unwrap_or_else(|e| panic!("boot policy: {e}"));
+    let mut windows = BootWindows::new();
+    push_common_boot_windows(
+        &mut windows,
+        kern_phys_base.0,
+        kern_size,
+        root_page.0,
+        boot_alloc::boot_alloc_region(),
+        &[],
+        &[],
+    );
+    #[cfg(target_arch = "x86_64")]
+    windows.push(0, DEV_PIECE);
+    let checked = windows.check(support.phys_addr_limit());
+    let kernel_policy = policy.kernel();
+    build_bootstrap_root_and_enable::<MockBootArch>(root_page, &kernel_policy, checked)
 }
 
 /// Land a boot-shim slice into a kernel `.bss` store.
@@ -2221,6 +2268,14 @@ pub extern "C" fn kmain(kernel_info: &KernelInfo) -> ! {
     );
 }
 
+/// Whether the PC captured at kmain entry still lies inside the loaded
+/// kernel image. Used by the x86_64/aarch64 test carriers, where the image
+/// executes at its low load address: a transition that jumps wild must fail.
+#[cfg_attr(not(feature = "qemu_test"), allow(dead_code))]
+fn pc_in_kmain_image(pc: u64, phys_base: u64, size: u64) -> bool {
+    size > 0 && pc >= phys_base && pc < phys_base.saturating_add(size)
+}
+
 /// Verification function called from the naked kmain entry point.
 ///
 /// Receives captured register values as arguments:
@@ -2276,19 +2331,20 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     // Frame pointer must be zero (set by HigherHalf transition)
     let fp_zero = fp == 0;
 
-    // Note: PC check is architecture-dependent. In the real kernel, kmain
-    // is linked at a high virtual address, so PC >= kern_high. In QEMU
-    // test kernels, x86_64/aarch64 UEFI loads the test binary at a low
-    // address, so PC may not be in the high range; those two keep PC as
-    // informational. The riscv64 carrier is different: its direct leg adds
-    // `delta` before `jalr`, so entering kmain at a low PC means the delta
-    // path is broken — PC is a required condition there.
+    // PC check is architecture-dependent, but never vacuous:
+    // - riscv64: the direct leg adds `delta` before `jalr`, so kmain must be
+    //   entered at a high VA; a low PC means the delta path is broken.
+    // - x86_64/aarch64: the UEFI test carrier executes at its load address
+    //   (low), so "high" is not required; the required condition is that the
+    //   captured PC still lies inside the loaded kernel image — a jump to a
+    //   wild address outside the image must fail this check.
     let pc_at_high = pc >= kern_high;
+    let pc_in_image = pc_in_kmain_image(pc, kernel_info.kern_phys_base.0, kernel_info.kern_size);
 
     #[cfg(target_arch = "riscv64")]
     let pc_ok = pc_at_high;
     #[cfg(not(target_arch = "riscv64"))]
-    let pc_ok = true;
+    let pc_ok = pc_in_image;
 
     if sp_ok && sp_aligned && fp_zero && pc_ok {
         Console::write_str("### TEST_RESULT: PASS test-higher-half ###\n");
@@ -2301,8 +2357,8 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
             Console::write_str("  FAIL: PC not at high address (riscv64 delta path broken)\n");
         }
         #[cfg(not(target_arch = "riscv64"))]
-        if !pc_at_high {
-            Console::write_str("  INFO: PC not at high address (expected in test kernel)\n");
+        if !pc_in_image {
+            Console::write_str("  FAIL: PC outside the loaded kernel image\n");
         }
         if !sp_aligned {
             Console::write_str("  FAIL: SP not at the architecture's entry alignment\n");
@@ -5733,83 +5789,57 @@ mod tests {
 
     #[test]
     fn test_boot_flow_identity_and_kernel_map() {
-        let memmap: &'static [minix_boot::MemoryRegion] = &[
-            minix_boot::MemoryRegion {
-                base: PhysBytes(0x200000),
-                len: 0x1000000,
-            }, // 16MB
-        ];
-        let info = KernelInfo {
-            memmap,
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200000, // 2MB kernel
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            authority: minix_boot::RamAuthority::DTB,
+        let _boot = crate::test_sync::lock_boot_globals();
+        crate::boot_alloc::init_boot_pt_alloc(0x20_0000, 0x30_0000);
+        let kern_virt = 0xFFFF_8000_0000_0000u64;
+        let kern_phys = 0x20_0000u64;
+        let kern_size = 0x20_0000u64;
+        let root_page = PhysBytes(0x1000);
+
+        // Run the PRODUCTION Steps 1–3 builder (mock arch). Asserting the
+        // production table — not a test-local copy of the loops — is what
+        // makes a mutation in the builder turn this test red.
+        let paging = crate::build_bootstrap_root_mock(
+            VirBytes(kern_virt),
+            PhysBytes(kern_phys),
+            kern_size,
+            root_page,
+        );
+
+        let query = |va: u64| {
+            use minix_arch::paging::Paging;
+            paging.query(VirBytes(va))
         };
 
-        let root_page = PhysBytes(0x1000);
-        let mut paging = MockPaging::new_from_page(root_page, minix_arch::paging::PteChannel::Identity);
+        // Step 1 (identity): kernel LMA is mapped at VA == PA with the
+        // production flags (supervisor-only + executable) and without DEVICE.
+        let (pa, flags) = query(kern_phys).expect("kernel LMA not identity-mapped");
+        assert_eq!(pa.0, kern_phys);
+        assert!(flags.contains(PageFlags::EXECUTABLE));
+        assert!(!flags.contains(PageFlags::USER_ACCESSIBLE));
+        assert!(!flags.contains(PageFlags::DEVICE));
 
-        let huge_size = MockPaging::FALLBACK_HUGE_PAGE_SIZE;
+        // Step 2 (kernel high half): kern_virt_base + offset -> kern_phys_base + offset.
+        let (pa_hi, flags_hi) = query(kern_virt).expect("kernel high half not mapped");
+        assert_eq!(pa_hi.0, kern_phys);
+        assert!(flags_hi.contains(PageFlags::EXECUTABLE));
+        let last = kern_virt + kern_size - 1;
+        let last_page = last & !0x1F_FFFF;
+        let (pa_last, _) = query(last_page).expect("kernel tail not mapped");
+        assert_eq!(pa_last.0, kern_phys + (last_page - kern_virt));
 
-        // Test Step 1: Identity mapping. The production flags are
-        // supervisor-only + executable; `read_write()` would include
-        // USER_ACCESSIBLE and hide a flag regression.
-        let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
-        let region = &info.memmap[0];
-        let mut addr = region.base.0;
-        let end = addr + region.len as u64;
-        let mut identity_pages = 0u64;
-        while addr < end {
-            paging
-                .map_huge(VirBytes(addr), PhysBytes(addr), huge_size, id_flags)
-                .unwrap();
-            addr += huge_size.bytes();
-            identity_pages += 1;
-        }
-        assert!(identity_pages > 0, "no identity pages mapped");
+        // Step 3: enable recorded the root page.
+        assert_eq!(crate::current_root_phys(), Some(root_page));
+    }
 
-        // Verify identity mapping — query a mapped huge-page-aligned address
-        let query_addr = region.base.0; // 2 MiB-aligned base, mapped at first iteration
-        let result = paging.query(VirBytes(query_addr));
-        let (_, flags) = result.expect("identity mapping not found");
-        assert!(
-            !flags.contains(PageFlags::USER_ACCESSIBLE),
-            "identity mapping must be supervisor-only"
-        );
-        assert!(
-            flags.contains(PageFlags::EXECUTABLE),
-            "identity mapping must be executable (next fetch after the switch)"
-        );
-
-        // Test Step 2: Kernel high-address mapping
-        let mut offset = 0u64;
-        let mut kernel_pages = 0u64;
-        while offset < info.kern_size {
-            paging
-                .map_huge(
-                    VirBytes(info.kern_virt_base.0 + offset),
-                    PhysBytes(info.kern_phys_base.0 + offset),
-                    huge_size,
-                    id_flags,
-                )
-                .unwrap();
-            offset += huge_size.bytes();
-            kernel_pages += 1;
-        }
-        assert!(kernel_pages > 0, "no kernel pages mapped");
-
-        // Test Step 3: Enable paging
-        // SAFETY: Test context — page tables were set up by the test above.
-        // enable() loads CR3 with the test page table root. No concurrent
-        // access since this is single-threaded test code.
-        let root_phys = unsafe { paging.enable() };
-        assert_eq!(root_phys, PhysBytes(0));
+    /// A wild jump (PC outside the loaded image) must be distinguishable
+    /// from a legitimate low-address entry in the x86_64/aarch64 carriers.
+    #[test]
+    fn pc_in_image_rejects_wild_jumps() {
+        assert!(pc_in_kmain_image(0x20_1000, 0x20_0000, 0x20_0000));
+        assert!(!pc_in_kmain_image(0x10_0000, 0x20_0000, 0x20_0000));
+        assert!(!pc_in_kmain_image(0x0, 0x20_0000, 0x20_0000));
+        assert!(!pc_in_kmain_image(0x20_1000, 0x20_0000, 0));
     }
 
     /// M6 (partial, host-side): Step 1 emits 2 MiB pieces and device-window
