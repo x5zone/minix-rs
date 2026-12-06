@@ -156,7 +156,7 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
     if gv.dirty():
         raise RuntimeError("工作区不干净：先提交再跑门")
     rules = status.rules_hash(gv)
-    binding = status.gate_binding(gv, doc, unit, rules, units)
+    binding = status.gate_binding(gv, doc, unit, rules, units, gv.head())
     art = artifact.at(gv, doc, unit, "HEAD")
     if art is None:
         raise RuntimeError(f"被审对象不存在：{unit.path}")
@@ -169,7 +169,7 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
         from . import codeset
         files = codeset.ce_files(gv, doc, unit)
         manifest = {"files": [{"path": str(root / q),
-                               "sha256": __import__("hashlib").sha256(
+                               "sha": __import__("hashlib").sha256(
                                    (root / q).read_bytes()).hexdigest()}
                               for q in files]}
         cf = root / config.RUNS_DIR / "codeset" / f"{doc.replace('/', '__')}-{key}-{head[:12]}.json"
@@ -212,6 +212,8 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
                 tail = (r.stdout or "")[-1500:] + (r.stderr or "")[-1500:]
             except subprocess.TimeoutExpired:
                 rc, tail = 124, "timeout"
+            except OSError as exc:
+                rc, tail = 127, f"门工具无法执行：{exc}"
         results[g.name] = rc
         if write_records:
             import json

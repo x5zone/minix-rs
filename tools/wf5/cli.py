@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -101,15 +102,16 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         fp = gv.root / path
         if fp.is_file():
             read_shas[path] = _sha(fp)
+    head = gv.head()
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
-            "dispatch": disp, "head": gv.head(), "rules": status.rules_hash(gv),
+            "dispatch": disp, "head": head, "rules": status.rules_hash(gv),
             "run_dir": str(rdir),
-            "upstream": {ik: artifact.content_sig(gv, units[ik], "HEAD")
+            "upstream": {ik: artifact.content_sig(gv, units[ik], head)
                          for ik in unit.inputs if ik in units},
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
-            "bootstrap": boot, "corrections": [],
+            "bootstrap": boot, "corrections": [], "reads": {},
             "model_allowlist": list(config.MODEL_ALLOWLIST),
-            "positions": [p.id for p in artifact.at(gv, doc, unit, "HEAD").positions]}
+            "positions": [p.id for p in artifact.at(gv, doc, unit, head).positions]}
     job = {"role": role.name, "model": model, "session": disp,
            "message": boot, "log": str(rdir / f"{role.name}.run0.log")}
     return job, plan
@@ -251,8 +253,6 @@ def cmd_round(args) -> int:
             break
     if failed:
         for role_name, plan in plans.items():
-            if role_name not in failed:
-                continue
             bad = gv.root / plan["out_rel"]
             if bad.is_file():
                 bad.replace(Path(plan["run_dir"]) / f"{role_name}.rejected.md")
@@ -261,10 +261,14 @@ def cmd_round(args) -> int:
         for role_name, errs in failed.items():
             print(f"[{role_name}] " + "；".join(errs[:5]))
         return 2
-    # 写头部、提交
+    # 写头部、写本轮 plan（入库）、提交
     allowed = {plan["out_rel"] for plan in plans.values()}
     extra = [p for p in gv.dirty() if p not in allowed]
     if extra:
+        for plan in plans.values():
+            bad = gv.root / plan["out_rel"]
+            if bad.is_file():
+                bad.replace(Path(plan["run_dir"]) / f"{plan['role']}.rejected.md")
         _handoff(doc, key, "评审者写了报告以外的文件", extra, gv)
         print("移交：工作区多出报告以外的改动：\n  " + "\n  ".join(extra[:10]))
         return 2
@@ -272,12 +276,22 @@ def cmd_round(args) -> int:
         path = gv.root / plan["out_rel"]
         text = path.read_text(encoding="utf-8")
         _h, body = report.split_header(text)
+        try:
+            sess = session.load(plan["dispatch"])
+            plan["reads"] = accept.receipts(plan, sess, gv) if sess else {}
+        except session.HarnessError:
+            plan["reads"] = {}
         path.write_text(accept.write_header(plan, body), encoding="utf-8")
-    subprocess.run(["git", "add", *[plan["out_rel"] for plan in plans.values()]],
-                   cwd=gv.root, check=True)
+    plan_obj["roles"] = plans
+    evidence_plan = gv.root / config.plan_path(doc, key, n)
+    evidence_plan.write_text(json.dumps(plan_obj, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
+    subprocess.run(["git", "add", *[plan["out_rel"] for plan in plans.values()],
+                    _rel(evidence_plan, gv.root)], cwd=gv.root, check=True)
     subprocess.run(["git", "commit", "-q", "-m", f"wf5(review): {doc} {key} {round_id}"],
                    cwd=gv.root, check=True)
-    after = status.unit_state(doc, key, root, gv, units)
+    gv2 = gitview.GitView(root)
+    after = status.unit_state(doc, key, root, gv2, units)
     summary = {"round": round_id, "accepted": sorted(plans),
                "findings": [{"id": f.id, "level": f.level, "location": f.location,
                              "by": f.by, "state": f.state} for f in after.findings.values()],
@@ -289,19 +303,25 @@ def cmd_round(args) -> int:
 # ---------------------------------------------------------------------------
 # done
 # ---------------------------------------------------------------------------
-def _load_role_plan(doc: str, unit: str, rid: str, dispatch: str,
-                    root: Path) -> dict | None:
-    """按轮次号与派发号找回那一轮的 plan.json（失败重派过的轮目录不止一个）。"""
-    base = root / config.RUNS_DIR / doc / unit
-    for p in sorted(base.glob(f"{rid}-*/plan.json")):
-        try:
-            obj = json.loads(p.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            continue
-        if obj.get("round_id", "").startswith(rid) and any(
-                r.get("dispatch") == dispatch for r in (obj.get("roles") or {}).values()):
-            return obj
-    return None
+def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
+                        dispatch: str, head: str) -> dict | None:
+    """从 git 的 HEAD 里读那一轮的 plan，并确认它就是该派发的那一份。"""
+    m = re.match(r"r(\d{2})", rid)
+    if not m:
+        return None
+    p = config.plan_path(doc, unit, int(m.group(1)))
+    text = gv.show(head, p)
+    if text is None:
+        return None
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not str(obj.get("round_id", "")).startswith(rid):
+        return None
+    if not any(r.get("dispatch") == dispatch for r in (obj.get("roles") or {}).values()):
+        return None
+    return obj
 
 
 def cmd_done(args) -> int:
@@ -310,18 +330,25 @@ def cmd_done(args) -> int:
     gv = _gv(root)
     units = table.units_for(doc)
     st = status.unit_state(doc, key, root, gv, units)
+    if st.errors:
+        print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
+        return 2
     if st.next["action"] != "done" or st.status == "done":
         if st.status == "done":
             print("这个单元已经完成了。")
             return 0
         print(f"拒绝：下一步是 {st.next['action']}：{st.next.get('reason', '')}")
         return 2
-    if st.errors:
-        print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
-        return 2
     if gv.dirty():
         print("拒绝：工作区不干净。")
         return 2
+    # 作者记录在线复核：每条 waive/edit 的消息号与摘要串
+    author, aerrs = status.load_author(gv, doc, gv.head())
+    for rec in author:
+        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")))
+        if why:
+            print(f"拒绝：作者记录不能核验（{rec.get('act')}）：{why}")
+            return 2
     # 在线重做出处核验：最近两轮
     tail = st.rounds[-config.CLEAN_ROUNDS_NEEDED:]
     failures: list[str] = []
@@ -337,9 +364,10 @@ def cmd_done(args) -> int:
             if hashlib.sha256(body.encode("utf-8")).hexdigest() != header.get("body_sha"):
                 failures.append(f"{rid}/{role_name}: 正文与头部 body_sha 不符")
                 continue
-            plan_obj = _load_role_plan(doc, key, rid, header.get("dispatch", ""), root)
+            plan_obj = _load_evidence_plan(gv, doc, key, rid, header.get("dispatch", ""),
+                                           gv.head())
             if plan_obj is None:
-                failures.append(f"{rid}/{role_name}: 找不到运行记录 plan.json")
+                failures.append(f"{rid}/{role_name}: 找不到入库的本轮 plan")
                 continue
             plan = dict(plan_obj["roles"].get(role_name) or {})
             plan.setdefault("created_ms", plan_obj.get("created_ms"))
@@ -392,8 +420,15 @@ def _author_msg(mid: str, digest: str) -> str:
         return "消息号在会话库里查无：" + mid
     if msg.get("is_subagent") or msg.get("synthetic"):
         return "这条消息不是作者发给主对话的（子代理或合成消息）"
-    if len(digest.strip()) < 8 or digest.strip() not in (msg.get("text") or ""):
+    d = digest.strip()
+    text = msg.get("text") or ""
+    if len(d) < 8 or d not in text:
         return "消息正文里没有这次操作的摘要串"
+    # 否定语境不算授权（「不要豁免」「取消这次编辑」）
+    for m in re.finditer(re.escape(d), text):
+        before = text[max(0, m.start() - 4):m.start()]
+        if re.search(r"(?:不要|不用|无需|不必|取消|撤回|撤销|别)$", before):
+            return "摘要串出现在否定语境里（不要/取消/撤回…）"
     return ""
 
 
@@ -462,9 +497,16 @@ def cmd_audit(args) -> int:
     units = table.units_for(args.doc)
     keys = [args.unit] if args.unit else list(units)
     failures: list[str] = []
+    head = gv.head()
+    author, aerrs = status.load_author(gv, args.doc, head)
+    failures += [f"author: {e}" for e in aerrs]
+    for rec in author:
+        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")))
+        if why:
+            failures.append(f"author/{rec.get('act')}: {why}")
     for key in keys:
         unit = units[key]
-        rounds, errs = status.load_rounds(gv, args.doc, unit, "HEAD")
+        rounds, errs, _warns = status.load_rounds(gv, args.doc, unit, head)
         failures += [f"{key}: {e}" for e in errs]
         for r in rounds:
             for role_name, header in r.headers.items():
@@ -475,10 +517,10 @@ def cmd_audit(args) -> int:
                         body.encode("utf-8")).hexdigest():
                     failures.append(f"{key}/{rid}/{role_name}: 头部或正文哈希不符")
                     continue
-                plan_obj = _load_role_plan(args.doc, key, rid, header.get("dispatch", ""),
-                                           config.root())
+                plan_obj = _load_evidence_plan(gv, args.doc, key, rid,
+                                               header.get("dispatch", ""), head)
                 if plan_obj is None:
-                    failures.append(f"{key}/{rid}/{role_name}: 找不到运行记录")
+                    failures.append(f"{key}/{rid}/{role_name}: 找不到入库的本轮 plan")
                     continue
                 plan = dict(plan_obj["roles"].get(role_name) or {})
                 plan.setdefault("created_ms", plan_obj.get("created_ms"))

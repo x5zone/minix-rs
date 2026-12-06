@@ -94,13 +94,24 @@ class Repo:
                   "body_sha": hashlib.sha256(body.encode("utf-8")).hexdigest()}
         rel = config.report_path(doc, unit.key, n, role)
         self.write(rel, report.render_header(header) + body)
+        # 每轮 plan 也入库：与报告头一致、只读（status 会核对）
+        plan = {"round_id": f"r{n:02d}-test", "doc": doc, "unit": unit.key,
+                "head": commit, "rules": header["rules"], "upstream": header["upstream"],
+                "created_ms": 1,
+                "roles": {role: {"dispatch": "ses_test", "out_rel": rel,
+                                 "read_shas": {}, "positions": [],
+                                 "prompt_rel": "tmp/test.prompt.md",
+                                 "bootstrap": "test", "corrections": []}}}
+        self.write(config.plan_path(doc, unit.key, n),
+                   json.dumps(plan, ensure_ascii=False, indent=1))
         return rel
 
     def set_gate(self, doc: str, unit: table.Unit, name: str, rc: int = 0) -> str:
         from tools.wf5 import status
         from tools.wf5.gitview import GitView
         gv = GitView(self.root)
-        binding = status.gate_binding(gv, doc, unit, self.rules(), {unit.key: unit})
+        binding = status.gate_binding(gv, doc, unit, self.rules(), {unit.key: unit},
+                                      gv.head())
         head = gv.head()
         rec = {"gate": name, "commit": head, "binding": binding, "rc": rc}
         rel = f"{config.gate_dir(doc, unit.key)}/{name}@{head[:12]}.json"
@@ -113,8 +124,18 @@ class Repo:
         self.write(rel, text)
 
     def done(self, doc: str, unit: table.Unit, commit: str) -> None:
+        from tools.wf5 import artifact, status
+        from tools.wf5.gitview import GitView
+        gv = GitView(self.root)
+        us = units()
+        upstream = {ik: artifact.content_sig(gv, us[ik], commit) for ik in unit.inputs if ik in us}
+        st = status.unit_state(doc, unit.key, root=self.root, units=us)
         self.write(config.done_path(doc, unit.key),
-                   json.dumps({"commit": commit, "unit": unit.key}, ensure_ascii=False))
+                   json.dumps({"commit": commit, "unit": unit.key, "upstream": upstream,
+                               "rounds": len(st.rounds), "counter": st.counter,
+                               "rules": st.rules,
+                               "gates": {g.name: 0 for g in unit.gates}},
+                              ensure_ascii=False))
 
 
 # ---------------------------------------------------------------------------
@@ -176,15 +197,52 @@ def units() -> dict[str, table.Unit]:
     }
 
 
-def seed(repo: Repo) -> dict[str, table.Unit]:
+def _clean_two_rounds(repo: Repo, doc: str, unit: table.Unit) -> None:
+    """真跑两个干净轮再写完成记录：done 分支要求计数器真的到 2，捷径不成立。"""
+    from tools.wf5 import artifact
+    from tools.wf5.gitview import GitView
+    gv = GitView(repo.root)
+    head = gv.head()
+    art = artifact.at(gv, doc, unit, head)
+    ids = [p.id for p in art.positions] if art else []
+    cite = ids[0] if ids else "pre"
+    verdicts = [f"- {p} OK — {cite}" for p in ids]
+    for n in (1, 2):
+        h = GitView(repo.root).head()
+        repo.write_report(doc, unit, n, "editor", h, verdicts=verdicts)
+        repo.commit(f"r{n:02d} report")
+    c = GitView(repo.root).head()
+    repo.done(doc, unit, c)
+    repo.commit("done")
+
+
+_TEMPLATE_REPO: Repo | None = None
+
+
+def _build_seed(repo: Repo) -> None:
     repo.write("rewrite-notes/meta/scope/t.md", SCOPE_TEXT)
     repo.write("rewrite-notes/meta/fact/t.md", FACT_TEXT)
     repo.write("rewrite-notes/meta/outline/t.md", OUTLINE_TEXT)
     repo.write("rewrite-notes/t.md", BODY_TEXT)
-    head = repo.commit("seed artifacts")
-    # 上游当作已完成：body 的下一步才可能到 done；改上游的测试会自己把它变成「收敛后被改动」。
+    repo.commit("seed artifacts")
+    # 上游单元真跑两个干净轮再完成：body 的下一步才可能到 done。
     units_ = units()
     for k in ("scope", "fact", "outline"):
-        repo.done(DOC, units_[k], head)
-    repo.commit("seed upstream done records")
-    return units_
+        _clean_two_rounds(repo, DOC, units_[k])
+
+
+def seed(repo: Repo) -> dict[str, table.Unit]:
+    """每个测试拷贝一份预先建好的模板仓库（含上游两个干净轮），不再重复造提交。"""
+    global _TEMPLATE_REPO
+    import shutil
+    if _TEMPLATE_REPO is None:
+        tpl = Repo()
+        _build_seed(tpl)
+        _TEMPLATE_REPO = tpl
+    for p in repo.root.iterdir():
+        if p.is_dir():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+    shutil.copytree(_TEMPLATE_REPO.root, repo.root, dirs_exist_ok=True)
+    return units()

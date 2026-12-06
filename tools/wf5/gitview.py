@@ -27,6 +27,7 @@ class GitView:
         self._anc: dict[tuple[str, str], bool] = {}
         self._tree: dict[tuple[str, str], str] = {}
         self._fp_cache: dict[tuple[str, ...], str] = {}
+        self._adds: dict[str, list[str]] = {}
 
     # -- 基本 ---------------------------------------------------------------
     def git(self, *args: str, check: bool = True) -> str:
@@ -73,6 +74,17 @@ class GitView:
         out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
         return out[1] if len(out) > 1 else None
 
+    def parent_count(self, rev: str) -> int:
+        out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
+        return max(0, len(out) - 1)
+
+    def added_commits(self, path: str) -> list[str]:
+        """这个路径的引入提交（由旧到新；删除后重加会有多个）。"""
+        if path not in self._adds:
+            out = self.git("log", "--diff-filter=A", "--format=%H", "--", path, check=False)
+            self._adds[path] = [x for x in out.split() if x][::-1]
+        return self._adds[path]
+
     # -- 历史 ---------------------------------------------------------------
     def list_files(self, rev: str, rel_dir: str) -> list[str]:
         key = (rev, rel_dir)
@@ -117,6 +129,24 @@ class GitView:
                     dele += int(parts[1])
             self._numstat[key] = (add, dele)
         return self._numstat[key]
+
+    def numstat3(self, rev: str, paths: tuple[str, ...] | None = None) -> tuple[int, int, bool]:
+        """(新增, 删除, 是否含二进制)。merge 提交与二进制改动由调用方按「不合格」处理。"""
+        args = ["show", "--format=", "--numstat", rev]
+        if paths:
+            args += ["--", *paths]
+        out = self.git(*args, check=False)
+        add = dele = 0
+        binary = False
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 3:
+                if parts[0] == "-" or parts[1] == "-":
+                    binary = True
+                else:
+                    add += int(parts[0])
+                    dele += int(parts[1])
+        return add, dele, binary
 
     def changed_paths(self, rev: str) -> list[str]:
         out = self.git("diff-tree", "--no-commit-id", "--name-only", "-r",

@@ -119,7 +119,11 @@ def load(session_id: str) -> Session | None:
             "SELECT id, parent_id, time_created, model, tokens_input, tokens_output "
             "FROM session_v2 WHERE id = ?", (session_id,)).fetchone()
         if not row:
-            legacy = con.execute("SELECT id FROM session WHERE id = ?", (session_id,)).fetchone()
+            try:
+                legacy = con.execute("SELECT id FROM session WHERE id = ?",
+                                     (session_id,)).fetchone()
+            except sqlite3.OperationalError:
+                legacy = None
             if not legacy:
                 return None
             return _load_legacy(con, session_id)
@@ -240,9 +244,13 @@ def message_models(session_id: str) -> list[dict]:
                         "tokens_in": int(tok.get("input") or 0),
                         "tokens_out": int(tok.get("output") or 0)})
         if not out:
-            for type_, data, created in con.execute(
-                    "SELECT type, data, time_created FROM message WHERE session_id = ? "
-                    "ORDER BY time_created", (session_id,)):
+            try:
+                rows = con.execute(
+                    "SELECT data, time_created FROM message WHERE session_id = ? "
+                    "ORDER BY time_created", (session_id,)).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            for data, created in rows:
                 d = _loads(data)
                 if d.get("role") != "assistant":
                     continue

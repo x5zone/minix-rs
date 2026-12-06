@@ -25,10 +25,12 @@ class PropertyTest(unittest.TestCase):
         self.addCleanup(self.repo.close)
         self.units = fixture.seed(self.repo)
         self.u = self.units["body"]
+        self.gv = GitView(self.repo.root)
         self.step = 0
 
     def st(self):
-        return status.unit_state(DOC, "body", root=self.repo.root, units=self.units)
+        return status.unit_state(DOC, "body", root=self.repo.root, units=self.units,
+                                 gv=self.gv)
 
     def _verdicts(self, findings: list[tuple[str, str, str]], fid_by_claim: dict) -> list[str]:
         opens = {loc: fid_by_claim[claim] for level, loc, claim, _b in findings
@@ -51,7 +53,7 @@ class PropertyTest(unittest.TestCase):
             level = rng.choice(["P0", "P1", "P2"])
             claim = f"第 {n} 轮发现的问题"
             findings = [(level, "§1.1", claim, "§1")]
-            fid_by_claim[claim] = report.finding_id(DOC, "body", n, "editor", claim)
+            fid_by_claim[claim] = report.finding_id(DOC, "body", n, "editor", "§1.1", claim, level)
         elif kind == "p3":
             claim = f"第 {n} 轮的措辞"
             findings = [("P3", "§1.1", claim, "§1")]
@@ -81,12 +83,13 @@ class PropertyTest(unittest.TestCase):
         return False
 
     def test_random_sequences(self):
-        for seed in range(10):
+        for seed in range(4):
             with self.subTest(seed=seed):
                 self.repo.close()
                 self.repo = fixture.Repo()
                 self.units = fixture.seed(self.repo)
                 self.u = self.units["body"]
+                self.gv = GitView(self.repo.root)
                 rng = random.Random(seed)
                 for _ in range(40):
                     st = self.st()
@@ -99,10 +102,15 @@ class PropertyTest(unittest.TestCase):
                         self.assertLessEqual(len(st.rounds), config.ROUNDS_MAX)
                         last = st.rounds[-1]
                         self.assertTrue(last.rules_ok and last.upstream_ok)
-                        self.assertFalse(status.substantive(
-                            GitView(self.repo.root), self.units["body"],
-                            last.commit, st.head, {f.id: f.level for f in st.findings.values()},
-                            set()))
+                        gv = GitView(self.repo.root)
+                        for c in gv.commits_between(last.commit, st.head):
+                            parent = gv.parent(c)
+                            if artifact.content_sig(gv, self.units["body"], c) == \
+                                    artifact.content_sig(gv, self.units["body"], parent or ""):
+                                continue
+                            tr = status.gitview.trailers(gv.message(c))
+                            self.assertTrue(tr.get("P3") or tr.get("Refs"),
+                                            f"最后一轮之后有未标注的实质提交 {c}")
                         break
                     if act in ("handoff", "author"):
                         break

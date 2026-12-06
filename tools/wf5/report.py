@@ -35,7 +35,7 @@ _PLACEHOLDER = re.compile(
     r"<(?:级别|位置|主张|最小修法|上游条目|修复后原文片段|OK\|OPEN|RESOLVED)>")
 _PROBE_ITEM = re.compile(r"^[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_ -]{0,11}[:：](?=\s*\S)")
 _UNIT_QUALIFIED = re.compile(
-    r"^\[P[0-3]\]\s*(?:outline-ch\d+|body-ch\d+|scope|fact|code|ch7|seam)[:：](?=\S)")
+    r"^\[P[0-3]\]\s*(?:outline(?:-ch\d+)?|body-ch\d+|scope|fact|code|ch7|seam)[:：](?=\S)")
 _HEADER = re.compile(r"^<!-- wf5 (\{.*\}) -->\s*$", re.M)
 _SECTION = re.compile(r"^## (Findings|Verdicts|Probes)\s*$", re.M)
 _ITEM = re.compile(r"^\s*[-*]\s+(.*)$")
@@ -227,12 +227,15 @@ def parse_body(body: str) -> tuple[Report, list[str]]:
     if vprose:
         errs.append("[Verdicts] 有非列表行；所有 verdict 必须是列表项：" + vprose[0][:60])
     for item in vitems:
-        if is_probe_item(item):
-            rep.notes.append(item)
-            continue
+        # 先按 verdict 解析：位置可能带单元前缀（`outline:§1.1 RESOLVED — …`），
+        # 不能在探针判断里被当成「标签:」剥掉（第 1 轮对抗评审 A7 的变体）。
         try:
             rep.verdicts.append(_parse_verdict(item))
+            continue
         except ReportFormatError as exc:
+            if is_probe_item(item):
+                rep.notes.append(item)
+                continue
             errs.append(f"[Verdicts] {exc}")
     pitems, pprose = _lines(_section(body, "Probes"))
     rep.notes.extend(pprose)
@@ -456,9 +459,16 @@ def _parse_verdict(raw: str) -> VerdictLine:
     return VerdictLine(location=location, verdict=verdict, cites=deduped)
 
 
-def finding_id(doc: str, unit: str, n: int, role: str, claim: str) -> str:
-    """finding 编号：单元、轮、角色、finding 原文。确定性，不另存表。"""
+def finding_id(doc: str, unit: str, n: int, role: str, location: str, claim: str,
+               level: str) -> str:
+    """finding 编号：单元、轮、角色、位置、级别、finding 原文。确定性，不另存表。
+
+    位置与级别进哈希：同一句主张可以描述两个位置的两个问题（评审者常这么写），
+    只按主张算会把第二条静默丢掉（第 1 轮对抗评审 A2 的 P0）。
+    """
     import hashlib
     norm = re.sub(r"[\s，。；、,.;:：]+", "", (claim or "").lower())[:80]
-    h = hashlib.sha256(f"{doc}|{unit}|r{n:02d}|{role}|{norm}".encode("utf-8")).hexdigest()[:12]
+    loc = re.sub(r"\s+", "", location or "")
+    h = hashlib.sha256(f"{doc}|{unit}|r{n:02d}|{role}|{loc}|{level}|{norm}"
+                       .encode("utf-8")).hexdigest()[:12]
     return f"F-{h}"

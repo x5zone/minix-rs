@@ -48,7 +48,9 @@ class FlowBase(unittest.TestCase):
         return cli.main(list(args))
 
     def state(self, key: str = "body"):
-        return status.unit_state(DOC, key, root=self.repo.root, units=self.units)
+        from tools.wf5.gitview import GitView
+        return status.unit_state(DOC, key, root=self.repo.root, units=self.units,
+                                 gv=GitView(self.repo.root))
 
 
 class HappyPath(FlowBase):
@@ -132,6 +134,17 @@ class AuthorWaive(FlowBase):
         os.environ["WF_ZCODE_DB"] = db
         return db
 
+    def test_negated_digest_is_rejected(self):
+        self.scenario({"mode": "ok"})
+        self._fake_author_message("不要作者豁免这个问题，继续修。", mid="msg_no")
+        head = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=self.repo.root,
+                                            capture_output=True, text=True).stdout.strip()
+        self.repo.author(DOC, [{"act": "waive", "finding": "F-000000000000",
+                                "mid": "msg_no", "digest": "作者豁免这个问题",
+                                "commit": head}])
+        self.repo.commit("记录")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+
     def test_waive_requires_real_author_message(self):
         self.scenario({"mode": "ok", "findings": [
             {"level": "P1", "location": "§1.1", "claim": "误报", "basis": "§1"}]})
@@ -192,7 +205,7 @@ class AuthorEditAfterDone(FlowBase):
 class DispositionRequired(FlowBase):
     def test_fixed_finding_without_disposition_is_refused(self):
         claim = "事实错误"
-        fid = report.finding_id(DOC, "body", 1, "editor", claim)
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
         self.scenario({"mode": "ok", "findings": [
             {"level": "P1", "location": "§1.1", "claim": claim, "basis": "§1"}]})
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
@@ -209,13 +222,13 @@ class DispositionRequired(FlowBase):
 class AuditAndMissingDb(FlowBase):
     def test_audit_passes_then_catches_tampering(self):
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
-        self.assertEqual(self.cli("audit", "--doc", DOC), 0)
+        self.assertEqual(self.cli("audit", "--doc", DOC, "--unit", "body"), 0)
         rel = config.report_path(DOC, "body", 1, "editor")
         p = self.repo.root / rel
         p.write_text(p.read_text(encoding="utf-8").replace("- §2.1 OK — §1", "- §2.1 OPEN — F-000000000000"),
                      encoding="utf-8")
         self.repo.commit("篡改证据")
-        self.assertEqual(self.cli("audit", "--doc", DOC), 1)
+        self.assertEqual(self.cli("audit", "--doc", DOC, "--unit", "body"), 1)
         self.assertEqual(self.state().status, "evidence_broken")
 
     def test_done_refused_when_session_db_missing(self):
@@ -224,6 +237,82 @@ class AuditAndMissingDb(FlowBase):
         os.unlink(self.db)
         self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
         self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
+
+
+class UpstreamChangeAfterDone(FlowBase):
+    def test_upstream_change_invalidates_done(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        self.assertEqual(self.state().status, "done")
+        self.repo.write("rewrite-notes/meta/outline/t.md",
+                        fixture.OUTLINE_TEXT.replace("讲什么：交接。", "讲什么：交接（改）。"))
+        self.repo.commit("上游改了")
+        st = self.state()
+        self.assertEqual(st.status, "changed_after_done")
+        self.assertEqual(st.next["action"], "round")
+
+
+class EvidenceBindings(FlowBase):
+    def test_header_reads_and_plan_are_in_git(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        text = (self.repo.root / config.report_path(DOC, "body", 1, "editor")).read_text(
+            encoding="utf-8")
+        header, _body = report.split_header(text)
+        self.assertTrue(header.get("reads"))
+        tracked = __import__("subprocess").run(
+            ["git", "ls-files", config.evidence_dir(DOC, "body")], cwd=self.repo.root,
+            capture_output=True, text=True).stdout
+        self.assertIn("r01.plan.json", tracked)
+
+    def test_done_works_in_fresh_clone(self):
+        import shutil
+        import subprocess
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        clone = tempfile.mkdtemp(prefix="wf5-clone-")
+        self.addCleanup(lambda: shutil.rmtree(clone, ignore_errors=True))
+        subprocess.run(["git", "clone", "-q", str(self.repo.root), clone], check=True)
+        old_root = os.environ.get("WF5_ROOT")
+        os.environ["WF5_ROOT"] = clone
+        try:
+            self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+            st = status.unit_state(DOC, "body", root=Path(clone), units=self.units)
+            self.assertEqual(st.status, "done")
+        finally:
+            if old_root is None:
+                os.environ.pop("WF5_ROOT", None)
+            else:
+                os.environ["WF5_ROOT"] = old_root
+
+    def test_forged_author_waive_blocks_done(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        head = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=self.repo.root,
+                                            capture_output=True, text=True).stdout.strip()
+        self.repo.author(DOC, [{"act": "waive", "finding": "F-000000000000",
+                                "mid": "msg_forged", "digest": "作者豁免这条误报",
+                                "commit": head}])
+        self.repo.commit("手写作者豁免")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+        self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
+
+
+class NewForgeries(FlowBase):
+    def _reject(self, mode: str) -> None:
+        self.scenario({"mode": mode})
+        rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
+        self.assertEqual(rc, 2, mode)
+        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file(), mode)
+
+    def test_report_written_by_shell(self):
+        self._reject("bash_write")
+
+    def test_shell_redirection_write(self):
+        self._reject("shell_write")
+
+    def test_grep_v_bypass_forbidden_read(self):
+        self._reject("forbidden_read")
 
 
 class Gates(FlowBase):

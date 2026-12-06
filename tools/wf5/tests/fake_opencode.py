@@ -138,7 +138,7 @@ def _body(ctx: dict, scenario: dict, doc: str, unit: str, role: str, n: int,
         flines.append(f"- [{f['level']}] {f['location']} — {f['claim']} — 改一下 — "
                       f"依据: {f.get('basis') or cite}")
         if f["level"] in BLOCKING:
-            opened[f["location"]] = wf5report.finding_id(doc, unit, n, role, f["claim"])
+            opened[f["location"]] = wf5report.finding_id(doc, unit, n, role, f["location"], f["claim"], f["level"])
     vlines: list[str] = []
     for p in ctx["positions"]:
         if p in opened:
@@ -219,10 +219,29 @@ def main() -> int:
     Path(out_rel).parent.mkdir(parents=True, exist_ok=True)
     Path(out_rel).write_text(body + ("多出来的一行\n" if mode == "tamper" else ""),
                              encoding="utf-8")
-    _insert_part(con, session_id, "wr", 100,
-                 {"type": "tool", "state": {"status": "completed",
-                                            "input": {"path": out_rel, "content": body},
-                                            "metadata": {}, "content": [{"text": "Wrote file"}]}})
+    if mode == "bash_write":
+        # 用 shell 写报告（没有 Write 记录）：接受检查必须拒
+        _insert_part(con, session_id, "shw", 100,
+                     {"type": "tool", "state": {"status": "completed",
+                                                "input": {"command": f"cat > {out_rel} <<'EOF'"},
+                                                "metadata": {}, "content": [{"text": ""}]}})
+    else:
+        _insert_part(con, session_id, "wr", 100,
+                     {"type": "tool", "state": {"status": "completed",
+                                                "input": {"path": out_rel, "content": body},
+                                                "metadata": {},
+                                                "content": [{"text": "Wrote file"}]}})
+    if mode == "shell_write":
+        _insert_part(con, session_id, "shx", 101,
+                     {"type": "tool", "state": {"status": "completed",
+                                                "input": {"command": "echo x > tmp/evil.txt"},
+                                                "metadata": {}, "content": [{"text": ""}]}})
+    if mode == "forbidden_read":
+        cmd = (f"cat rewrite-notes/meta/wf5/{doc}/outline/done.json; grep -v x /dev/null")
+        _insert_part(con, session_id, "shr", 102,
+                     {"type": "tool", "state": {"status": "completed",
+                                                "input": {"command": cmd},
+                                                "metadata": {}, "content": [{"text": ""}]}})
     if mode == "extra_write":
         Path("tmp").mkdir(exist_ok=True)
         Path("tmp/wf5-extra.txt").write_text("不该写的文件\n", encoding="utf-8")

@@ -73,6 +73,10 @@ def report_path(doc: str, unit: str, n: int, role: str) -> str:
     return f"{evidence_dir(doc, unit)}/r{n:02d}-{role}.md"
 
 
+def plan_path(doc: str, unit: str, n: int) -> str:
+    return f"{evidence_dir(doc, unit)}/r{n:02d}.plan.json"
+
+
 def gate_dir(doc: str, unit: str) -> str:
     return f"{evidence_dir(doc, unit)}/gates"
 

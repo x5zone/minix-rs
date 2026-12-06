@@ -3,11 +3,13 @@
 六件事（与 prompt/WORKFLOW-V5-PLAN.md §2.2 一一对应）：
   1. 会话由引擎创建：会话号等于派发号；首条 user 消息与引子逐字一致；
      首条之后的消息只能是引擎发出的纠错消息。
-  2. 每条有实际用量的回复，模型都在白名单里（逐条读，不采信会话行）。
+  2. 每条有实际用量的回复，模型都在引擎的白名单里（逐条读，不采信会话行）。
   3. 必读文件按行计 100% 读到，且读到的内容等于本轮 plan 记下的哈希。
-  4. 报告由该会话的 Write/Edit 写成：按时间重放，结果等于磁盘内容。
-  5. 没有读禁读集（别的报告、作者记录）；没有写报告路径以外的文件。
+  4. 报告由该会话的 Write/Edit 写成：按时间重放，结果必须等于磁盘内容（没有兜底）。
+  5. 没有读禁读集（别的报告、作者记录、历史元数据）；没有写报告路径以外的文件（含 shell 写）。
   6. 格式通过；每条位置有 verdict；引文、引用、发现行、MUST 探针都成立。
+
+plan 是这一轮的事实：它必须与报告头、报告路径、轮次号一致；入库后按「只读」核对。
 """
 from __future__ import annotations
 
@@ -19,11 +21,17 @@ from pathlib import Path
 
 from . import artifact, config, gitview, must, report, session, table
 
+_SHA40 = re.compile(r"[0-9a-f]{40}")
+_WRITE_REDIR = re.compile(r"(?:^|[\s;|&(])(?:>|>>)\s*(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
+_WRITE_TEE = re.compile(r"\btee\s+(?:-a\s+)?(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
+_WRITE_SHELL = re.compile(r"\bsed\s+-i\b|\b(?:cp|mv|install|truncate|dd)\b|"
+                          r"\bopen\s*\([^)]*['\"][wa]b?['\"]")
+
 
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
           pre_state, units: dict[str, table.Unit]) -> list[str]:
     """完整接受检查：出处 + 内容 + 语义。返回不接受的理由；空表 = 接受。"""
-    reasons = _basic(plan, sess, gv)
+    reasons, _reads = _basic(plan, sess, gv, allow_temp_missing=False)
     rep, errs = report.parse_body(text)
     reasons += errs
     ok, why = report_from_session(sess, text.encode("utf-8"), plan["out_rel"], gv.root)
@@ -35,59 +43,103 @@ def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
 
 def check_provenance(plan: dict, text: str, sess: session.Session,
                      gv: gitview.GitView) -> list[str]:
-    """只核出处（done / audit 用）：会话、模型、读回执、写边界、报告由该会话写成。"""
-    reasons = _basic(plan, sess, gv)
+    """只核出处（done / audit 用）：会话、模型、读回执、写边界、报告由该会话写成。
+
+    tmp 下的提示与切片不入库：它们在本轮之后可能被清掉，核不到就跳过（并记一条说明），
+    不把「干净克隆里没有 tmp」当成伪造。
+    """
+    reasons, _reads = _basic(plan, sess, gv, allow_temp_missing=True)
     ok, why = report_from_session(sess, text.encode("utf-8"), plan["out_rel"], gv.root)
     if not ok:
         reasons.append(why)
     return reasons
 
 
-def _basic(plan: dict, sess: session.Session, gv: gitview.GitView) -> list[str]:
+def receipts(plan: dict, sess: session.Session, gv: gitview.GitView) -> dict[str, float]:
+    """这一轮的读回执覆盖率（写进报告头，供长期复核）。"""
+    _reasons, reads = _basic(plan, sess, gv, allow_temp_missing=True)
+    return reads
+
+
+def _plan_gaps(plan: dict) -> list[str]:
+    """plan 自身的形状与它和报告路径/轮次的绑定。"""
+    errs: list[str] = []
+    for k in ("doc", "unit", "role", "round_id", "dispatch", "head", "rules",
+              "upstream", "out_rel", "bootstrap", "read_shas"):
+        if k not in plan or plan[k] in (None, ""):
+            errs.append(f"plan 缺 {k}")
+    if errs:
+        return errs
+    m = re.fullmatch(r"r(\d{2})-.+", str(plan["round_id"]))
+    if not m:
+        return ["plan 的 round_id 形状不对（应 rNN-…）"]
+    if not _SHA40.fullmatch(str(plan["head"])):
+        errs.append("plan 的 head 不是 40 位 sha")
+    n = int(m.group(1))
+    want = config.report_path(plan["doc"], plan["unit"], n, plan["role"])
+    if plan["out_rel"] != want:
+        errs.append(f"plan 的 out_rel 不是本轮的正式报告路径（应为 {want}）")
+    if not plan.get("read_shas"):
+        errs.append("plan 的 read_shas 为空")
+    return errs
+
+
+def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
+           allow_temp_missing: bool) -> tuple[list[str], dict[str, float]]:
     """出处检查：会话、首条消息、模型、读回执、写边界、禁读。"""
-    reasons: list[str] = []
+    reasons: list[str] = list(_plan_gaps(plan))
+    reads: dict[str, float] = {}
     if sess is None:
-        return ["会话库里查无该会话"]
-    if sess.id != plan["dispatch"]:
+        return reasons + ["会话库里查无该会话"], reads
+    if sess.id != plan.get("dispatch"):
         reasons.append("会话号与引擎派发的号不一致")
     # 不要求有 parent_id：`opencode run` 起的会话是顶层会话（探针实测 parent_id 为空）。
-    # 「由引擎创建」由「会话号等于引擎生成的派发号 + 首条消息逐字一致 + 会话晚于本轮」证明。
     if sess.started_ms and plan.get("created_ms") and sess.started_ms < plan["created_ms"] - 5000:
         reasons.append("会话早于本轮派发")
     first = session.strip_injected_prefix(sess)
-    if first != plan["bootstrap"].strip():
+    if first != str(plan.get("bootstrap", "")).strip():
         reasons.append("首条 user 消息与引擎发出的引子不一致")
     allowed = [c.strip() for c in plan.get("corrections") or []]
     later = [m.strip() for m in sess.later_user_messages]
     if later != allowed:
         reasons.append(f"首条之后有 {len(later)} 条非引擎消息（当前允许 {len(allowed)} 条纠错）")
-    allow_models = set(plan.get("model_allowlist") or ())
+    allow_models = set(config.MODEL_ALLOWLIST)
     bad_models = []
     for m in session.message_models(sess.id):
         if (m["tokens_in"] or m["tokens_out"]) and m["model"] not in allow_models:
             bad_models.append(m["model"] or "(空)")
     if bad_models:
         reasons.append("用了白名单外的模型：" + ", ".join(sorted(set(bad_models))))
-    # 读回执：按行覆盖 100%，且读到的内容等于 plan 记下的内容
+    # 读回执：按行覆盖 100%，内容等于 plan 记下的内容（优先用本轮 commit 里的 blob）。
+    temp_prefix = config.RUNS_DIR.rstrip("/") + "/"
     for path, want in (plan.get("read_shas") or {}).items():
         fp = gv.root / path
-        if not fp.is_file():
-            reasons.append(f"必读文件不存在：{path}")
-            continue
-        data = fp.read_bytes()
-        if want and hashlib.sha256(data).hexdigest() != want:
-            reasons.append(f"{path} 在本轮开始后变了（内容与 plan 不符）")
+        data = fp.read_bytes() if fp.is_file() else b""
+        cur_ok = bool(want) and hashlib.sha256(data).hexdigest() == want
+        if not cur_ok:
+            blob = gv.show(plan.get("head", ""), path) if plan.get("head") else None
+            if blob is not None and hashlib.sha256(blob.encode("utf-8")).hexdigest() == want:
+                data = blob.encode("utf-8")
+                cur_ok = True
+        if not cur_ok:
+            if not fp.is_file():
+                if allow_temp_missing and path.startswith(temp_prefix):
+                    continue                      # 运行目录不入库：跳过，不做伪造处理
+                reasons.append(f"必读文件不存在：{path}")
+            else:
+                reasons.append(f"{path} 在本轮开始后变了（内容与 plan 不符）")
             continue
         lines = data.decode("utf-8", errors="replace").split("\n")
         n = len(lines) - (1 if lines and lines[-1] == "" else 0)
         ranges = session.covered_ranges(sess.calls, path, lines, gv.root)
         frac = session.covered_fraction(ranges, 1, max(1, n))
+        reads[path] = round(frac, 3)
         if frac < 1.0:
             gaps = session.uncovered_ranges(ranges, 1, max(1, n))
             reasons.append(f"没有完整读到 {path}（覆盖 {frac:.1%}；没读到的行段："
                            + session.format_ranges(gaps) + "）")
-    # 写边界：只允许写报告文件
-    out_abs = os.path.realpath(gv.root / plan["out_rel"])
+    # 写边界：Write/Edit 只能写报告；shell 里出现写文件动作一律拒收
+    out_abs = os.path.realpath(gv.root / plan.get("out_rel", ""))
     for c in sess.calls:
         if c.tool in ("write", "edit"):
             if not c.path:
@@ -97,38 +149,58 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView) -> list[str]:
                                     else str(gv.root / c.path))
             if real != out_abs:
                 reasons.append("写了报告以外的文件：" + str(c.path)[-100:])
+        elif c.tool == "bash" and c.command:
+            cmd = c.command
+            targets = [t.strip().strip("'\"") for t in _WRITE_REDIR.findall(cmd)]
+            targets += [t.strip().strip("'\"") for t in _WRITE_TEE.findall(cmd)]
+            bad = []
+            for t in targets:
+                if t in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2"):
+                    continue
+                real = os.path.realpath(t if os.path.isabs(t) else str(gv.root / t))
+                if real != out_abs:
+                    bad.append(t)
+            if bad or _WRITE_SHELL.search(cmd):
+                reasons.append("shell 里出现写文件动作：" + cmd[:100])
     reasons += _forbidden(sess, plan, gv)
-    return reasons
+    return reasons, reads
+
+
+def _strip_exclusions(cmd: str) -> str:
+    """去掉属于「排除写法」的参数（`grep -v X`、`rg -g '!X'`），其余照常扫描。"""
+    cmd = re.sub(r"\bgrep\b[^|;&]*?\s-[a-zA-Z]*v[a-zA-Z]*\s+(\"[^\"]*\"|'[^']*'|\S+)", " ", cmd)
+    cmd = re.sub(r"\brg\b[^|;&]*?-g\s+(\"[^\"]*\"|'[^']*'|\S+)", " ", cmd)
+    return cmd
 
 
 def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[str]:
-    """禁读集：别的报告、作者记录。自己的报告输出路径不算。"""
+    """禁读集：别的报告、作者记录、历史元数据。自己的报告输出路径不算。"""
     hits: list[str] = []
-    own = os.path.realpath(str(gv.root / plan["out_rel"]))
-    ev_dir = os.path.join(config.EVIDENCE_DIR, "")
+    own = os.path.realpath(str(gv.root / plan.get("out_rel", "")))
+    ev_root = os.path.realpath(gv.root / config.EVIDENCE_DIR)
+    old_ledger = os.path.realpath(gv.root / "rewrite-notes/meta/wf")
+    review_meta = os.path.realpath(gv.root / "rewrite-notes/meta/review")
+    pat = re.compile(r"(?<![\w.-])(rewrite-notes/meta/wf5/[^\s'\";|&)]*"
+                     r"|rewrite-notes/meta/wf/[^\s'\";|&)]*"
+                     r"|rewrite-notes/meta/review/[^\s'\";|&)]*"
+                     r"|/[^\s'\";|&)]*?/reports/[^\s'\";|&)]*)")
     for c in sess.calls:
-        blob = " ".join(x for x in (c.path or "", c.command or "") if x)
-        if not blob:
-            continue
-        # 放宽 grep -v / rg -g '!…' 这类排除写法：它们在「排除」证据目录
-        for m in re.finditer(r"(?<![\w.-])(rewrite-notes/meta/wf5/\S*|/\S*reports/\S*)",
-                             blob.replace("\\", "/")):
-            tok = m.group(1).rstrip("'\",;:)]}")
-            if not tok:
-                continue
-            real = os.path.realpath(tok if os.path.isabs(tok) else str(gv.root / tok))
-            if real == own:
-                continue
-            if tok.startswith(ev_dir) or "/reports/" in tok or tok.startswith(ev_dir.rstrip("/")):
-                if "grep -v" in (c.command or "") or "rg -g" in (c.command or ""):
-                    continue
-                hits.append("访问了禁读路径：" + tok[-90:])
         if c.tool in ("read", "grep", "glob") and c.path:
             real = os.path.realpath(c.path if os.path.isabs(c.path)
                                     else str(gv.root / c.path))
-            if real != own and (real.startswith(os.path.realpath(config.EVIDENCE_DIR))
-                                or "/reports/" in real):
+            if real != own and (real.startswith(ev_root) or real.startswith(old_ledger)
+                                or real.startswith(review_meta) or "/reports/" in real):
                 hits.append("读取了禁读文件：" + str(c.path)[-90:])
+        if c.tool == "bash" and c.command:
+            cmd = _strip_exclusions(c.command)
+            for m in pat.finditer(cmd.replace("\\", "/")):
+                tok = m.group(1).rstrip("'\",;:)]}")
+                if not tok:
+                    continue
+                real = os.path.realpath(tok if os.path.isabs(tok) else str(gv.root / tok))
+                if real == own:
+                    continue
+                hits.append("访问了禁读路径：" + tok[-90:])
     return hits
 
 
@@ -139,11 +211,21 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
     role = plan["role"]
     res = artifact.Resolver(gv, doc, unit, plan["head"], units)
     errs: list[str] = []
+
+    def canon_of(loc) -> str:
+        return loc[2].id if loc[0] == unit.key else f"{loc[0]}:{loc[2].id}"
+
     pending_block = {(f.by, f.location) for f in pre_state.findings.values()
                      if f.level in report.BLOCKING and f.state in ("open", "fixed")}
-    new_ids = {report.finding_id(doc, key, int(plan["round_id"][1:3]), role, f.claim)
-               for f in rep.findings}
-    new_block_locs = {(f.location) for f in rep.findings if f.level in report.BLOCKING}
+    new_ids = {report.finding_id(doc, key, int(plan["round_id"][1:3]), role, f.location,
+                                 f.claim, f.level) for f in rep.findings}
+    new_block_canon: set[str] = set()
+    for f in rep.findings:
+        if f.level not in report.BLOCKING:
+            continue
+        loc = res.resolve(f.location)
+        if loc is not None:
+            new_block_canon.add(canon_of(loc))
     findings_out: list[dict] = []
     seam = unit.kind == "seam"
 
@@ -158,13 +240,12 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         if loc is None:
             errs.append(f"发现的位置 {f.location} 不是本单元或上游的真实位置")
             continue
-        loc_unit, loc_art, loc_pos = loc
         bad = [c for c in f.basis if not artifact.resolve_cite(res, c)]
         if bad:
             errs.append(f"发现的引用无法解析（{f.location}）：{', '.join(bad)[:80]}")
         if seam and not two_coords(" ".join([f.claim, f.fix] + f.basis)):
             errs.append(f"接缝发现缺两个真实节坐标（§N.M / ChN.M）：{f.claim[:60]}")
-        findings_out.append({"level": f.level, "location": loc_pos.id, "claim": f.claim,
+        findings_out.append({"level": f.level, "location": canon_of(loc), "claim": f.claim,
                              "fix": f.fix, "basis": f.basis, "check": f.check})
     covered: set[str] = set()
     for v in rep.verdicts:
@@ -172,23 +253,28 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         if loc is None:
             errs.append(f"verdict 的位置 {v.location} 不是本单元或上游的真实位置")
             continue
-        loc_unit, loc_art, loc_pos = loc
-        loc_id = loc_pos.id
-        if loc_unit == unit.key:
-            covered.add(loc_id)
+        canon = canon_of(loc)
+        if loc[0] == unit.key:
+            covered.add(loc[2].id)
         bad = [c for c in v.cites if not artifact.resolve_cite(res, c)]
         if bad:
             errs.append(f"verdict 的引用无法解析（{v.location}）：{', '.join(bad)[:80]}")
         if seam and v.verdict in ("OK", "OPEN") and not two_coords(" ".join(v.cites)):
             errs.append(f"接缝 verdict 的「依据」必须给两个真实节坐标：{v.location}")
         if v.verdict == "OK":
-            if (role, loc_id) in pending_block:
-                errs.append(f"{loc_id} 的 OK 不作数：你在该位置有未结的阻断 finding")
+            if (role, canon) in pending_block:
+                errs.append(f"{canon} 的 OK 不作数：你在该位置有未结的阻断 finding")
             continue
         if v.verdict == "OPEN":
             if not v.finding_id:
-                if loc_id not in new_block_locs:
-                    errs.append(f"{loc_id} 的 OPEN 没有对应的 finding（问题必须写成 finding 行）")
+                if canon in new_block_canon:
+                    continue
+                cands = [f for f in pre_state.findings.values()
+                         if f.by == role and f.location == canon and f.blocking
+                         and f.state in ("open", "fixed")]
+                if len(cands) == 1:
+                    continue          # 唯一一条未结阻断项：裸 OPEN 视为对它维持
+                errs.append(f"{canon} 的 OPEN 没有对应的 finding（问题必须写成 finding 行）")
                 continue
             f = pre_state.findings.get(v.finding_id)
             if f is None:
@@ -212,13 +298,13 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
             errs.append(f"{v.finding_id} 是 P3，由 `P3:` 提交结清，不要写 RESOLVED")
             continue
         if not f.fix_commit:
-            errs.append(f"{v.finding_id} 还没有 `Refs: {v.finding_id}` 的修复提交")
+            errs.append(f"{v.finding_id} 还没有真正改动该位置的 `Refs: {v.finding_id}` 提交")
             continue
-        if loc_id != f.location:
-            errs.append(f"RESOLVED 的位置 {loc_id} 与 finding 的位置 {f.location} 不一致")
+        if canon != f.location:
+            errs.append(f"RESOLVED 的位置 {canon} 与 finding 的位置 {f.location} 不一致")
             continue
-        if not artifact.quote_ok(loc_art, loc_pos, v.quote):
-            errs.append(f"{v.finding_id} 的 RESOLVED 引文不在 {loc_id} 的当前文本里，"
+        if not artifact.quote_ok(loc[1], loc[2], v.quote):
+            errs.append(f"{v.finding_id} 的 RESOLVED 引文不在 {canon} 的当前文本里，"
                         "或不唯一（至少 8 个非空白字符）")
             continue
     if res.own is not None:
@@ -240,7 +326,7 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
 
 
 # ---------------------------------------------------------------------------
-# 报告出处：重放该会话的 Write/Edit，结果必须等于磁盘
+# 报告出处：重放该会话的 Write/Edit，结果必须等于磁盘（没有兜底）
 # ---------------------------------------------------------------------------
 def _norm_ws(text: str) -> str:
     return re.sub(r"[ \t\r\f\v]+", " ", text).strip()
@@ -279,32 +365,11 @@ def report_from_session(sess: session.Session, report_bytes: bytes, out_rel: str
     text = report_bytes.decode("utf-8", errors="replace")
     ops = sess.report_ops(str(Path(out_rel)), root=root)
     final = replay_ops(ops)
-    if final is not None and _norm_ws(final) == _norm_ws(text):
-        return True, ""
-    own_lines: set[str] = set()
-    kept: set[str] = set()
-    for c in sess.calls:
-        src = c.content if c.tool in ("write", "edit") else (
-            c.command if c.tool == "bash" else None)
-        if not src:
-            continue
-        ls = {x.strip() for x in src.splitlines() if x.strip()}
-        own_lines |= ls
-        if c.tool in ("write", "edit"):
-            kept |= ls
-    lines = [ln.strip() for ln in text.splitlines()
-             if ln.strip() and ln.strip() not in ("## Findings", "## Verdicts", "## Probes")]
-    if not lines:
-        return False, "报告是空的"
-    for ln in lines:
-        if ln not in own_lines:
-            return False, "报告有内容行不出自该会话（磁盘上的报告有会话之外的改动）"
-    for c in sess.calls:
-        if c.tool == "edit" and c.old:
-            for ln in c.old.splitlines():
-                ln = ln.strip()
-                if len(ln) >= 12 and ln in lines and ln not in kept:
-                    return False, "报告里出现了该会话用 Edit 删掉的行（磁盘上的报告有会话之外的改动）"
+    if final is None:
+        return False, ("报告不是用 Write/Edit 写出来的（没有 Write 记录）："
+                       "不接受 shell 或外部改写")
+    if _norm_ws(final) != _norm_ws(text):
+        return False, "报告内容与该会话的 Write/Edit 结果不一致（磁盘上的报告有会话之外的改动）"
     return True, ""
 
 

@@ -88,6 +88,19 @@ def at(gv: GitView, doc: str, unit: table.Unit, rev: str) -> Artifact | None:
 
 def content_sig(gv: GitView, unit: table.Unit, rev: str) -> str:
     """单元内容指纹：doc/seam 用章切片，design 用设计文档 + os/ 树，其余用整个文件。"""
+    cache = getattr(gv, "_sig_cache", None)
+    if cache is None:
+        cache = {}
+        gv._sig_cache = cache                      # type: ignore[attr-defined]
+    key = (unit.key, unit.path, rev)
+    if key in cache:
+        return cache[key]
+    sig = _content_sig(gv, unit, rev)
+    cache[key] = sig
+    return sig
+
+
+def _content_sig(gv: GitView, unit: table.Unit, rev: str) -> str:
     text = gv.show(rev, unit.path)
     if text is None:
         return ""
@@ -144,7 +157,14 @@ class Resolver:
         mc = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", squeezed)
         if mc and f"§{mc.group(1)}" not in cands:
             cands.append(f"§{mc.group(1)}")
-        known = self.candidates()
+        known_all = self.candidates()
+        # 带单元前缀的位置（`outline:§1.1`）只在该单元里解析：body 与 outline 共用 §1.1
+        # 时不能把上游问题记到本地位置上（第 1 轮对抗评审 A7）。
+        pref_unit = None
+        munit = re.match(r"^([A-Za-z0-9_-]+):(\S.*)$", squeezed)
+        if munit and munit.group(1) in {uk for uk, _, _ in known_all}:
+            pref_unit = munit.group(1)
+        known = [x for x in known_all if pref_unit is None or x[0] == pref_unit]
         ids = sorted({pid for _, _, pid in known}, key=len, reverse=True)
         for kid in ids:
             if (squeezed.startswith(kid) and kid not in cands
@@ -198,6 +218,8 @@ def resolve_cite(res: Resolver, cite: str) -> bool:
         uk, rest = c.split(":", 1)
         if (uk, rest) in ids:
             return True
+        if uk in {u for u, _ in ids}:
+            return False          # 限定了单元：该单元里没有这个位置就是解析不了
     facts, scopes, secs = positions.normalize_citations(c)
     for x in facts | scopes | secs:
         if x in plain:
