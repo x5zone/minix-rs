@@ -1,0 +1,33 @@
+{
+ "commit": "171b10f4b74b8961933563c24a108e485dd9a37c",
+ "unit": "outline-ch12",
+ "rounds": 5,
+ "counter": 2,
+ "rules": "5c1fcd6749d0d48e",
+ "upstream": {
+  "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+  "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+ },
+ "gates": {
+  "outline-contract": 0,
+  "anchors-unique": 0,
+  "three-arch-line": 0
+ },
+ "findings": {
+  "F-8d04e1ce14d3": "resolved",
+  "F-f69fd0760b52": "resolved",
+  "F-47781124fa58": "resolved",
+  "F-5ad79ec79c27": "resolved",
+  "F-73ab8ba3b27b": "resolved",
+  "F-5a6f3d128c37": "resolved",
+  "F-7227a0b981c2": "resolved",
+  "F-dc63a487e544": "resolved",
+  "F-60b62c0789a4": "resolved",
+  "F-f14928e35de3": "resolved",
+  "F-e79c873c11d0": "resolved",
+  "F-efb21853a5ce": "resolved",
+  "F-e531815e44e7": "resolved",
+  "F-d5776c6cca93": "p3"
+ },
+ "at": "2026-12-07T07:45:56+0800"
+}
