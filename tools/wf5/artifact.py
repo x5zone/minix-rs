@@ -176,6 +176,15 @@ class Resolver:
             only = pref.pop()
             if only not in cands:
                 cands.append(only)
+        # 位置 id 带长括注时（`fact#非主线（不在本篇展开）`），评审者会自然缩写掉括注
+        # （`fact#非主线`）。只有唯一前缀时按它解析：多个位置同前缀仍然拒收，
+        # 不能把 A 位置的问题记到 B 上。
+        if "#" in squeezed:
+            same_prefix = {pid for _, _, pid in known if pid.startswith(squeezed)}
+            if len(same_prefix) == 1:
+                only2 = same_prefix.pop()
+                if only2 not in cands:
+                    cands.append(only2)
         # 评审者常只写 `F2`；归一成 `fact#F2`
         facts, scopes, secs = positions.normalize_citations(squeezed)
         for x in (facts | scopes | secs):
