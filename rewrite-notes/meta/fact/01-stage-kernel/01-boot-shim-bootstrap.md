@@ -53,7 +53,7 @@
   `minix3/minix/kernel/arch/earm/pre_init.c:mb_set_param` 无 NULL 守卫直接 `strlen(value)`；
   而 `get_parameters` 先写 `ARCHVARNAME` 再写 `BOARDVARNAME`，因此最早崩溃点发生在 `ARCHVARNAME` 参数，
   该故障路径上键写入与交接均未完成。`get_board_id_by_name` 只把不认识的非空名字映射为 0；
-  I4 不是“接收侧处理 NULL/缺省”。
+  这不是“接收侧处理 NULL/缺省”，而是查表失败的既有行为。
 
 覆盖: ML-2
 
