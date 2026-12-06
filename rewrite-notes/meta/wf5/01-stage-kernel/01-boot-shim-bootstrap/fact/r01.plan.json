@@ -1,0 +1,60 @@
+{
+ "round_id": "r01-775f53bd",
+ "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+ "unit": "fact",
+ "head": "9627cb6deac0d63dec3007f863b05fbdea87d374",
+ "rules": "5c1fcd6749d0d48e",
+ "model": "opencode-go/iceman-contributor-free",
+ "created_ms": 1796594670539,
+ "upstream": {
+  "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+ },
+ "roles": {
+  "fact-auditor": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "fact",
+   "role": "fact-auditor",
+   "round_id": "r01-775f53bd",
+   "dispatch": "ses_wf501bootfact01factadb2319852e65",
+   "head": "9627cb6deac0d63dec3007f863b05fbdea87d374",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-775f53bd",
+   "upstream": {
+    "scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-775f53bd/fact-auditor.prompt.md": "f7e4ec30d7e4e01be35a593fcb45e8db2e5a8fca346f89bc66e6ab122237dab6",
+    "prompt/briefs/fact-auditor.md": "ec58c504c37694a555f4c4fa8f7bf6465cbf97fc0cacb3f09589e81f672e2b22",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "d4b117cb681e47321893f2f458ee3867af30106bfbc17f28142155140f8e7a96",
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-775f53bd/fact-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-fact-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 fact-auditor，审「fact」。本轮 r01-775f53bd；派发 ses_wf501bootfact01factadb2319852e65。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-775f53bd/fact-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-fact-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- 报告只能有 Findings、Verdicts、Probes 三节；多出的节会被整份拒收：Fact Table\n- 缺 verdict 的位置：pre, fact#F1, fact#F2, fact#F3, fact#F5, fact#非主线（不在本篇展开）, fact#F4\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/fact/r01-775f53bd/fact-auditor.prompt.md": 1.0,
+    "prompt/briefs/fact-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/iceman-contributor-free",
+   "positions": [
+    "pre",
+    "fact#F1",
+    "fact#F2",
+    "fact#F3",
+    "fact#F5",
+    "fact#非主线（不在本篇展开）",
+    "fact#F4"
+   ],
+   "last_rc": 0
+  }
+ }
+}
