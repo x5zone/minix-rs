@@ -74,10 +74,8 @@
 ### 2.2 构造侧与接收侧共同字段
 
 - 讲什么：§2.0–§2.1 已给 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据/记账、缺一项会让哪条不变量失真？本节用逐字段映射回答，供逐项核对。分两段：
-  - 构造侧记账——为什么此刻要知道这些字段如何写入暂存：接收侧的字段值不是凭空出现的，它们由构造侧按引导器的参数来源写进暂存 `kinfo_t`，再随 I1 整体复制；先看清写入路径，才能判断接收侧拿到的值是否可信。本节只交代这条链路与关键字段，rounddown 前后的扣减时序留到教学要点与节选里。
-  - 接收侧投影——如何回扣 I1/I2/I4：逐字段说明每个字段服务哪条不变量、缺项时哪条判据失真。
-  - 构造侧（以 x86-32 i386 为代表例；锚点见 fact#F5）：`pre_init` → `get_parameters` 把 multiboot 参数与内存信息写入暂存 `kinfo_t`；`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用区间并更新 `memmap`/`mmap_size`；同一函数填 `bootstrap_start`/`bootstrap_len` 与 `kernel_allocated_bytes`（bootstrap 指 02 篇定义的低端引导暂存区间，本篇只核对其范围被写入并随 I1 复制；先扣减后页对齐的时序见教学要点与节选）。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`（见 fact#F2），riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
-  - 接收侧（字段如何投影 I1/I2/I4）：本篇对照的构造路径（见 §1.3；身份与数量归 Ch3）在 C 侧的接收形状同一。与 I1–I4 相关的字段：`mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖全局 `kinfo.boot_procs`）、`kmessages`（I1 字段复制，消息缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
+  - 构造侧记账（x86-32 i386 为代表例，锚点见 fact#F5）——为什么此刻要知道这些字段如何写入暂存：接收侧的字段值不是凭空出现的，它们由构造侧按引导器的参数来源写进暂存 `kinfo_t`，再随 I1 整体复制；先看清写入路径，才能判断接收侧拿到的值是否可信。代表例走 `pre_init` → `get_parameters`：`add_memmap` 追加区间、`cut_memmap` 裁掉内核与模块占用，同一函数填 `bootstrap_start`/`bootstrap_len` 与 `kernel_allocated_bytes`（先扣减后页对齐的时序见教学要点与节选）。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源（见 fact#F2），riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异。
+  - 接收侧投影——如何回扣 I1/I2/I4：逐字段说明每个字段服务哪条不变量、缺项时哪条判据失真。共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”；与 I1–I4 相关的字段是 `mbi`、`memmap`/`mmap_size`、`module_list`（I1 整体复制）、`boot_procs`（I2，由 kernel `image[]` 覆盖）、`kmessages`（I1 字段复制，缓冲区回指 §2.0 第二次 `memcpy`）、`param_buf`（I1 搬运，`BOARDVARNAME` 子行见 §2.1 的 I4 落点）；I3 是调用顺序判据，不落字段。
 - 学会什么：能说明 `get_parameters` 如何构造 memmap/引导记账字段，并把本篇对照的构造路径（x86-32、earm 已证实的 C 侧路径与 riscv64 示意）的共同接收字段清单与 §1.2 的 I1/I2/I4 字段投影对应起来；不要求逐路径映射，也不重复 §1.3 的路径枚举。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`（构造入口）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（multiboot 参数与 memmap/记账）、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`（追加区间）、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`（裁剪保留区）、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`（另一套参数来源的构造入口）、`minix3/minix/kernel/arch/earm/pre_init.c:get_parameters`（bootargs 整形后写入暂存 `kinfo`）、`minix3/minix/kernel/main.c:kmain`（共同字段的接收点）、`minix3/minix/include/minix/param.h`（字段清单）。
 - 教学要点：
