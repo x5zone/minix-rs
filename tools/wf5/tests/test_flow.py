@@ -203,6 +203,16 @@ class AuthorWaive(FlowBase):
                       "--mid", "msg_positive", "--digest", "作者豁免这个问题")
         self.assertEqual(rc, 0)
 
+    def test_negation_adjacent_to_verb_is_rejected(self):
+        fid = self._finding()
+        for n, word in enumerate(("不用", "别")):
+            mid = f"msg_neg_verb_{n}"
+            self._fake_author_message(
+                f"{word}豁免 {fid}，继续修。作者豁免这个问题。", mid=mid)
+            rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                          "--mid", mid, "--digest", "作者豁免这个问题")
+            self.assertEqual(rc, 2, word)
+
 
 class AuthorEditAfterDone(FlowBase):
     def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:

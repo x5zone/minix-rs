@@ -469,11 +469,19 @@ def cmd_done(args) -> int:
 # ---------------------------------------------------------------------------
 # author
 # ---------------------------------------------------------------------------
-_NEG_AUTH = re.compile(r"不要|不予|无需|不必|取消|撤回|撤销|拒绝|不得|不该|勿")
+_NEG_AUTH = re.compile(r"不要|不用|不予|无需|不必|取消|撤回|撤销|拒绝|不得|不该|勿|别")
 _AFFIRM_AUTH = {
     "waive": re.compile(r"豁免|同意|批准|放行|准予"),
     "edit": re.compile(r"登记|编辑|采纳|记录|认可"),
 }
+
+
+def _negated_before(text: str, pos: int) -> bool:
+    """紧邻 pos 的 6 个字符里有没有否定词。
+
+    只看紧邻，是为了区分「别豁免 F-…」（否定）和「批准 F-…，别拖了」（肯定）。
+    """
+    return bool(_NEG_AUTH.search(text[max(0, pos - 6):pos]))
 
 
 def _outside_quotes(text: str, pos: int) -> bool:
@@ -497,11 +505,14 @@ def _authorized_target(text: str, target: str, action: str) -> bool:
     for m in re.finditer(re.escape(target), text):
         if not _outside_quotes(text, m.start()):
             continue
-        window = text[max(0, m.start() - 60):min(len(text), m.end() + 60)]
-        if _NEG_AUTH.search(window):
+        if _negated_before(text, m.start()):
             continue
-        if pat is not None and not pat.search(window):
-            continue
+        if pat is not None:
+            window_start = max(0, m.start() - 60)
+            window = text[window_start:min(len(text), m.end() + 60)]
+            verbs = list(pat.finditer(window))
+            if not any(not _negated_before(text, window_start + v.start()) for v in verbs):
+                continue
         return True
     return False
 
