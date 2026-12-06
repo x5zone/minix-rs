@@ -166,6 +166,27 @@ class AuthorWaive(FlowBase):
         self.assertEqual(self.state().findings[fid].closed_by, "waive")
         self.assertEqual(self.state().next["action"], "round")
 
+    def _finding(self):
+        self.scenario({"mode": "ok", "findings": [
+            {"level": "P1", "location": "§1.1", "claim": "误报", "basis": "§1"}]})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        return self.state().next["findings"][0]["id"]
+
+    def test_negated_target_is_rejected(self):
+        fid = self._finding()
+        self._fake_author_message(f"不要豁免 {fid}，继续修。作者豁免这个问题。", mid="msg_neg_target")
+        rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                      "--mid", "msg_neg_target", "--digest", "作者豁免这个问题")
+        self.assertEqual(rc, 2)
+
+    def test_quoted_target_is_rejected(self):
+        fid = self._finding()
+        self._fake_author_message(
+            f"他说过「豁免 {fid}」，这不算。作者豁免这个问题。", mid="msg_quoted_target")
+        rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                      "--mid", "msg_quoted_target", "--digest", "作者豁免这个问题")
+        self.assertEqual(rc, 2)
+
 
 class AuthorEditAfterDone(FlowBase):
     def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:
@@ -262,7 +283,35 @@ class UpstreamChangeAfterDone(FlowBase):
         self.repo.commit("上游改了")
         st = self.state()
         self.assertEqual(st.status, "changed_after_done")
+        # 上游自己的 done 记录也过期了：先把上游重新收敛，再回来重审本篇。
+        self.assertEqual(st.next["action"], "upstream")
+
+
+class RecompleteAfterDone(FlowBase):
+    def test_changed_artifact_can_be_recompleted(self):
+        for _ in range(2):
+            self.assertEqual(
+                self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        self.assertEqual(self.state().status, "done")
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（新）。"))
+        self.repo.commit("完成之后改正文")
+        st = self.state()
+        self.assertEqual(st.status, "changed_after_done")
         self.assertEqual(st.next["action"], "round")
+        for _ in range(2):
+            self.assertEqual(
+                self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        st = self.state()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "done")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        st = self.state()
+        self.assertEqual(st.status, "done")
+        self.assertEqual(len(st.rounds), 4)
+        rec = json.loads((self.repo.root / config.done_path(DOC, "body")).read_text())
+        self.assertEqual(rec["rounds"], 4)
 
 
 class TimeoutRejected(FlowBase):
@@ -391,9 +440,11 @@ class Gates(FlowBase):
                                         "n/a", form_only=True, fast=False))
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
-        # 门没跑：next 先给 gates（done 会先跑门），不是直接 done
+        # 快门没跑过慢门：next 给 gates；done 必须真的跑门，而不是在门口拒绝
         self.assertEqual(self.state().next["action"], "gates")
         self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+        recs = list((self.repo.root / config.gate_dir(DOC, "body")).glob("bad-slow@*.json"))
+        self.assertTrue(recs, "done 没有真的跑慢门（gates 死锁）")
         self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
         self.assertNotEqual(self.state().status, "done")
 

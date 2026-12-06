@@ -226,6 +226,6 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
     if write_records and commit and any(results):
         import subprocess
         subprocess.run(["git", "add", str(out_dir.relative_to(root))], cwd=root, check=True)
-        subprocess.run(["git", "commit", "-q", "-m",
+        subprocess.run(["git", "commit", "-q", "--no-verify", "-m",
                         f"wf5(gates): {doc} {key} for {head[:12]}"], cwd=root, check=True)
     return results

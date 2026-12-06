@@ -1,6 +1,7 @@
 """第 2 轮对抗评审发现的回归测试（A2-x / B 轮的证据信任面）。"""
 from __future__ import annotations
 
+import dataclasses
 import json
 import unittest
 from unittest import mock
@@ -59,6 +60,38 @@ class LocationAndQuote(Base):
         self.assertEqual(st.counter, 0)
 
 
+class DesignCodeFix(Base):
+    def test_code_only_refs_closes_design_finding(self):
+        u = table.Unit("code", 5, "rewrite-notes/design.md", "design", (),
+                       (table.Role("design-review", "prompt/briefs/design-review.md"),), ())
+        self.repo.write("rewrite-notes/design.md", "# 设计\n\n### 1.1 入口\n\n约定。\n")
+        c1 = self.repo.commit("设计")
+        self.repo.write("os/x.rs", "fn x() {}\n")
+        c2 = self.repo.commit("Refs: F-000000000000")
+        gv = GitView(self.repo.root)
+        units = {"code": u}
+        self.assertEqual(status._fix_commit(gv, DOC, u, "F-000000000000", "§1.1",
+                                            c1, c2, units), c2)
+        ok, why = status.quote_new(gv, DOC, u, "§1.1", c1, c2, "约定。", units)
+        self.assertTrue(ok, why)
+
+
+class MissingArtifact(Base):
+    def test_missing_design_does_not_crash_units_for(self):
+        with mock.patch.dict(table.DESIGN, {"03": "rewrite-notes/meta/design/none.md"}):
+            units = table.units_for("01-stage-kernel/03-kmain-cstart")
+        self.assertEqual(units["code"].path, "rewrite-notes/meta/design/none.md")
+
+    def test_missing_artifact_asks_author(self):
+        missing = dataclasses.replace(self.units["body"], path="rewrite-notes/missing.md")
+        units = dict(self.units)
+        units["body"] = missing
+        st = status.unit_state(DOC, "body", root=self.repo.root, units=units)
+        self.assertEqual(st.status, "waiting_artifact")
+        self.assertEqual(st.next["action"], "author")
+        self.assertIn("产物还不存在", st.next["reason"])
+
+
 class EvidenceImmutability(Base):
     def test_deleted_round_is_broken(self):
         for n in (1, 2):
@@ -76,6 +109,17 @@ class EvidenceImmutability(Base):
                         config.plan_path(DOC, "body", 3)], cwd=self.repo.root, check=True)
         self.repo.commit("删掉第三轮证据")
         self.assertEqual(self.st().status, "evidence_broken")
+
+    def test_renamed_round_is_broken(self):
+        self.body_round(1)
+        src = config.report_path(DOC, "body", 1, "editor")
+        dst = f"{config.evidence_dir(DOC, 'body')}/x.md"
+        import subprocess
+        subprocess.run(["git", "mv", src, dst], cwd=self.repo.root, check=True)
+        self.repo.commit("把报告改名")
+        st = self.st()
+        self.assertEqual(st.status, "evidence_broken")
+        self.assertTrue(any("删除/改名" in e for e in st.errors), st.errors)
 
     def test_plan_not_object_is_broken(self):
         self.body_round(1)
@@ -163,6 +207,7 @@ class AcceptHardening(Base):
         return {"doc": DOC, "unit": "body", "role": "editor", "round_id": "r01-test",
                 "dispatch": "ses_x", "head": head, "rules": "x",
                 "upstream": {}, "out_rel": config.report_path(DOC, "body", 1, "editor"),
+                "prompt_rel": "tmp/workflow-v5/runs/x/body.prompt.md",
                 "bootstrap": "你是评审者。\n", "read_shas": read_shas or {},
                 "corrections": [], "created_ms": 1}
 
@@ -177,6 +222,7 @@ class AcceptHardening(Base):
             fp = self.repo.root / rel
             out[rel] = hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else ""
         out["tmp/workflow-v5/runs/x/artifact/body-a.md"] = "0" * 64
+        out["tmp/workflow-v5/runs/x/body.prompt.md"] = "0" * 64
         return out
 
     def _sess(self, plan, calls=None) -> session.Session:
@@ -211,12 +257,35 @@ class AcceptHardening(Base):
         reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
         self.assertTrue(any("禁读" in r for r in reasons), reasons)
 
+    def test_missing_brief_or_prompt_is_rejected(self):
+        for path in ("prompt/briefs/editor.md", "tmp/workflow-v5/runs/x/body.prompt.md"):
+            reads = self._full_reads()
+            reads.pop(path)
+            plan = self._plan(reads)
+            sess = self._sess(plan)
+            reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root),
+                                            self.units, True)
+            self.assertTrue(any("必读集缺了引擎要求的文件" in r for r in reasons), (path, reasons))
+
     def test_grep_pattern_with_evidence_path_is_rejected(self):
         plan = self._plan(self._full_reads())
         calls = [session.ToolCall(tool="grep", at_ms=1, pattern="rewrite-notes/meta/wf5/")]
         sess = self._sess(plan, calls)
         reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
         self.assertTrue(any("禁读" in r for r in reasons), reasons)
+
+
+    def test_python_semicolon_and_perl_inplace_are_rejected(self):
+        plan = self._plan(self._full_reads())
+        calls = [
+            session.ToolCall(tool="bash", at_ms=1,
+                             command="python3 -c \"import os; os.remove('tmp/x')\""),
+            session.ToolCall(tool="bash", at_ms=2,
+                             command="perl -pi -e 's/a/b/' tmp/x"),
+        ]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("shell 里出现写文件动作" in r for r in reasons), reasons)
 
 
 if __name__ == "__main__":

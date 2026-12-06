@@ -78,6 +78,10 @@ while [ $# -gt 0 ]; do
 done
 
 run_self_test() {
+  # 钩子调用时 git 会导出 GIT_DIR；临时仓库里的 git -C 会因此指回主仓库，
+  # 触发同一个 pre-commit 钩子并无限递归。自测必须在隔离环境里建仓库。
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR \
+        GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
   local tmp
   tmp="$(mktemp -d)"
   cat >"$tmp/hit.md" <<'EOF'

@@ -149,10 +149,19 @@ class GitView:
         return add, dele, binary
 
     def deleted_paths(self, rel_dir: str) -> list[str]:
-        """这个目录下被删除/改名过的文件（证据只读性检查）。"""
-        out = self.git("log", "--diff-filter=D", "--format=", "--name-only", "--",
+        """这个目录下被删除/改名过的文件（证据只读性检查）。
+
+        纯改名是 `R100`，`--diff-filter=D` 抓不到；必须把 rename 的源路径也算进来，
+        否则把报告 `git mv` 成同目录的 `x.md` 就能让一轮证据消失（第 3 轮 P0）。
+        """
+        out = self.git("log", "--diff-filter=DR", "--format=", "--name-status", "--",
                        rel_dir + "/", check=False)
-        return sorted({x.strip() for x in out.splitlines() if x.strip()})
+        paths: set[str] = set()
+        for line in out.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2 and parts[0][:1] in ("D", "R"):
+                paths.add(parts[1].strip())
+        return sorted(p for p in paths if p)
 
     def diff_lines(self, a: str, b: str, path: str) -> tuple[list[str], list[str]]:
         """a..b 在这个文件上的新增行与删除行（不含 diff 头）。"""

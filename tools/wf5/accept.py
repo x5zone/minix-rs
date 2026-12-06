@@ -27,11 +27,15 @@ _WRITE_REDIR = re.compile(
 _WRITE_TEE = re.compile(r"\btee\s+(?:-a\s+)?(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
 _WRITE_SHELL = re.compile(
     r"\bsed\s+-i\b|\b(?:cp|mv|install|truncate|dd|touch|ln|chmod|wget)\b|"
-    r"\bperl\b[^|;&]*-i\b|\bgit\s+(?:checkout|restore|reset|clean)\b|"
+    r"\bperl\b[^|;&]*\s-[A-Za-z]*i[A-Za-z]*\b|\bgit\s+(?:checkout|restore|reset|clean)\b|"
     r"\bcurl\b[^|;&]*-o\b|\bfind\b[^|;&]*-delete\b|"
     r"\bpython[0-9.]*\b[^|;&]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|"
-    r"\bwrite_bytes\b|\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir)\b|"
-    r"\bshutil\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
+    r"\bwrite_bytes\b|\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|"
+    r"unlink|replace)\b|\bshutil\.|\bpathlib\.)|"
+    # `python -c "import os; ..."`：分号会让上面的 [^|;&]* 提前停下；整句再扫一遍写动作。
+    r"\bpython[0-9.]*\b[^\n]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|\bwrite_bytes\b|"
+    r"\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|unlink|replace)\b|"
+    r"\bshutil\.|\bpathlib\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
 
 
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
@@ -84,39 +88,74 @@ def _norm_path(t: str) -> str:
 
 def _expected_reads(plan: dict, role: str, unit: table.Unit,
                     units: dict[str, table.Unit], gv: gitview.GitView) -> list[str]:
-    """引擎重新派生这一轮的必读集（不信任 plan 自报）。"""
-    out: list[str] = [unit.path]
+    """引擎重新派生这一轮的必读集（不信任 plan 自报）。
+
+    必读集必须与 `prompt.build_read_paths` 同构：任务说明、职责 brief、L0 与单元规则、
+    被审内容（doc/seam 是本章切片的精确路径）、上游产物（同样是切片）、单元追加材料、
+    design-review 的代码集。切片路径按内容哈希精确派生；不能用 basename 前缀冒充
+    （第 3 轮 P1：假 tmp 切片名绕过必读集）。
+    """
+    out: list[str] = []
+    prompt_rel = str(plan.get("prompt_rel") or "")
+    if prompt_rel:
+        out.append(prompt_rel)
+    head = plan.get("head", "")
+    doc = plan.get("doc", "")
+    rdir = str(Path(prompt_rel).parent) if prompt_rel else ""
+
+    role_obj = next((r for r in unit.roles if r.name == role), None)
+    if role_obj is not None:
+        out.append(role_obj.brief)
+    out += list(config.COMMON_RULES)
+    out += list(config.UNIT_RULES.get(unit.kind, ()))
+
+    if unit.kind in ("doc", "seam") and unit.chapters:
+        art = artifact.at(gv, doc, unit, head) if head else None
+        if art is not None and rdir:
+            text = artifact.chapter_slice(unit, art.text)
+            h = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+            out.append(f"{rdir}/artifact/{unit.key}-{h}.md")
+    else:
+        out.append(unit.path)
+
     for ik in unit.inputs:
         iu = units.get(ik)
-        if iu is not None:
+        if iu is None:
+            continue
+        if iu.kind in ("doc", "seam") and iu.chapters:
+            iart = artifact.at(gv, doc, iu, head) if head else None
+            if iart is not None and rdir:
+                text = artifact.chapter_slice(iu, iart.text)
+                h = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+                out.append(f"{rdir}/inputs/{ik}-{h}.md")
+            else:
+                out.append(iu.path)
+        else:
             out.append(iu.path)
-    out += list(unit.extra_reads)
+
+    for x in unit.extra_reads:
+        if gv.show(head, x) is not None or (gv.root / x).is_file():
+            out.append(x)
     if unit.kind == "design" and role == "design-review":
         from . import codeset
-        out += codeset.code_set(gv, plan["doc"], unit)
-    return [p for p in dict.fromkeys(out)
-            if gv.show(plan.get("head", ""), p) is not None or (gv.root / p).is_file()]
+        out += codeset.code_set(gv, doc, unit)
+    return list(dict.fromkeys(out))
 
 
 def _read_covered(path: str, unit: table.Unit, reads: dict[str, str]) -> bool:
-    """必读的一个逻辑文件是否被覆盖：原路径，或本单元/上游的章切片。"""
-    if path in reads:
-        return True
-    prefixes = [f"{unit.key}-"] + [f"{ik}-" for ik in unit.inputs]
-    for p in reads:
-        if not p.startswith(config.RUNS_DIR.rstrip("/") + "/"):
-            continue
-        name = Path(p).name
-        if any(name.startswith(pre) for pre in prefixes):
-            return True
-    return False
+    """必读的一个文件是否被读回执精确覆盖。
+
+    doc/seam 的章切片与上游切片在 plan 的 read_shas 里是精确路径；不再接受
+    「本单元名前缀的任意 tmp 文件」这种兜底（第 3 轮 P1）。
+    """
+    return path in reads
 
 
 def _plan_gaps(plan: dict) -> list[str]:
     """plan 自身的形状与它和报告路径/轮次的绑定。"""
     errs: list[str] = []
     for k in ("doc", "unit", "role", "round_id", "dispatch", "head", "rules",
-              "upstream", "out_rel", "bootstrap", "read_shas"):
+              "upstream", "out_rel", "prompt_rel", "bootstrap", "read_shas"):
         if k not in plan or plan[k] in (None, ""):
             errs.append(f"plan 缺 {k}")
     if errs:

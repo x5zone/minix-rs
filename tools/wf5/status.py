@@ -322,14 +322,50 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
         return False
 
 
+def _design_code_changed(gv: gitview.GitView, commit: str) -> bool:
+    """design 单元的修复也可以只改 os/ 代码（旧 `_design_code_changed` 的语义）。
+
+    design-review 的 finding 常常是设计文档对代码的偏离；把修复绑死在设计文档文本上
+    会让真正的代码修复永远结不清（第 3 轮 P1）。
+    """
+    return (gv.parent_count(commit) == 1
+            and any(p.startswith("os/") for p in gv.changed_paths(commit)))
+
+
+def _code_changed_between(gv: gitview.GitView, a: str, b: str) -> bool:
+    return any(p.startswith("os/")
+               for c in gv.commits_between(a, b)
+               for p in gv.changed_paths(c))
+
+
+def _text_lines(text: str) -> set[str]:
+    return {gitview.norm_ws(x) for x in text.splitlines() if gitview.norm_ws(x)}
+
+
+def _text_changes(old_text: str, new_text: str) -> tuple[list[str], list[str]]:
+    """位置文本的实质增删行：只差空白的行不算新增/删除。
+
+    这样「给长句加一个空格再引用旧句」不会因为整行被 git 标成 + 而蒙混过关
+    （第 3 轮 A2-2 / D-5）。
+    """
+    old_lines = [x for x in old_text.splitlines() if gitview.norm_ws(x)]
+    new_lines = [x for x in new_text.splitlines() if gitview.norm_ws(x)]
+    old_norm = _text_lines(old_text)
+    new_norm = _text_lines(new_text)
+    added = [x for x in new_lines if gitview.norm_ws(x) not in old_norm]
+    deleted = [x for x in old_lines if gitview.norm_ws(x) not in new_norm]
+    return added, deleted
+
+
 def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
               location: str, last_open_commit: str, new_commit: str, quote: str,
               units: dict[str, table.Unit]) -> tuple[bool, str]:
     """RESOLVED 的引文是不是这次修复「新」写出来的。
 
-    三条：位置在区间内真的有净变化；引文在当前位置文本里；引文出现在区间的新增行里，
-    或者这次修复是纯删句（没有新增行，允许引用幸存下来的原文）。
-    这挡住「加一个空格 + 旧引文」和「修了又 revert」两种净改动为零/非实质的假修。
+    三条：位置在区间内真的有净变化；引文在当前位置文本里；引文出现在位置文本的实质
+    新增行里，或者这次修复是纯删句（没有实质新增行，允许引用幸存下来的原文）。
+    只差空白的行不算新增；design 单元允许「只改 os/ 代码」的修复，此时引文只要求在
+    当前位置文本里（代码 diff 才是修复证据）。
     """
     a = _resolver(gv, doc, unit, last_open_commit, units)
     b = _resolver(gv, doc, unit, new_commit, units)
@@ -340,17 +376,20 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
         return False, "位置在区间里换了归属或编号"
     old_text = artifact.position_text(la[1], la[2])
     new_text = artifact.position_text(lb[1], lb[2])
-    if old_text == new_text:
+    code_changed = unit.kind == "design" and _code_changed_between(
+        gv, last_open_commit, new_commit)
+    if old_text == new_text and not code_changed:
         return False, "位置在区间内没有净变化（修了又回退？）"
     q = gitview.norm_ws(quote)
     if q not in gitview.norm_ws(new_text):
         return False, "引文不在位置的当前文本里"
-    path = units[la[0]].path
-    added, deleted = gv.diff_lines(last_open_commit, new_commit, path)
-    if q in gitview.norm_ws("".join(added)):
+    added, deleted = _text_changes(old_text, new_text)
+    if q in gitview.norm_ws("\n".join(added)):
         return True, ""
     if not added and deleted:
         return True, ""          # 纯删句：引用幸存原文
+    if code_changed:
+        return True, ""          # design 单元：修复在 os/ 代码里
     return False, "引文不是这次修复新增的（旧引文或只改了空白）"
 
 
@@ -367,7 +406,8 @@ def _p3_commit_ok(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
         f = findings.get(x)
         if f is None or f.level != "P3" or x not in open_p3:
             return False
-        if not _location_changed(gv, doc, unit, commit, f.location, units):
+        if not (_location_changed(gv, doc, unit, commit, f.location, units)
+                or (unit.kind == "design" and _design_code_changed(gv, commit))):
             return False
     add, dele, binary = gv.numstat3(commit, None)
     if binary:
@@ -407,7 +447,8 @@ def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
     for c in gv.commits_between(after, up_to):
         if fid not in gitview.trailers(gv.message(c)).get("Refs", []):
             continue
-        if _location_changed(gv, doc, unit, c, location, units):
+        if (_location_changed(gv, doc, unit, c, location, units)
+                or (unit.kind == "design" and _design_code_changed(gv, c))):
             return c
     return ""
 
@@ -845,6 +886,9 @@ def unit_state(doc: str, key: str, root: Path | None = None,
     else:
         if _author_targets(findings):
             status = "needs_author"
+    # 产物不存在：主对话还没写（或删了）；直接指作者，不要派发/跑门。
+    if status not in ("evidence_broken", "done") and not (gv.root / unit.path).is_file():
+        status = "waiting_artifact"
     # 下一步
     nxt: dict = {"action": "", "reason": ""}
     open_fix = [f for f in findings.values() if f.state in ("open", "fixed")]
@@ -854,14 +898,15 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         nxt = {"action": "author", "reason": "证据损坏：" + errors[0]}
     elif status == "done":
         nxt = {"action": "done", "reason": "单元已完成"}
-    elif status == "changed_after_done":
-        nxt = {"action": "round", "reason": "完成之后有实质改动，要重新评审"}
     elif status == "handed_off":
         nxt = {"action": "handoff", "reason": "轮数用尽或已移交"}
     elif status == "needs_author":
         nxt = {"action": "author",
                "reason": "这些目标已经三次仍成立（或同位置三轮报阻断）："
                          + ", ".join(_author_targets(findings))}
+    elif status == "waiting_artifact":
+        nxt = {"action": "author",
+               "reason": f"本单元的产物还不存在：{unit.path}；先在主对话撰写并提交"}
     elif open_only:
         nxt = {"action": "fix",
                "findings": [{"id": f.id, "level": f.level, "location": f.location,

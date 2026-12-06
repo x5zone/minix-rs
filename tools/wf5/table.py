@@ -152,8 +152,10 @@ def units_for(doc: str) -> dict[str, Unit]:
     num = short[:2]
     docfile = f"rewrite-notes/{doc}.md"
     design = DESIGN.get(num)
-    if not design or not (ROOT / design).is_file():
-        raise KeyError(f"{doc} 没有可用的 design 文档（{design}）")
+    if not design:
+        raise KeyError(f"{doc} 没有登记 design 文档")
+    # 不在这里检查设计文档是否存在：scope/fact/outline 单元不需要它；设计文档未入库时，
+    # 只有 code 单元会显示「产物不存在」，而不是整篇 status 直接崩溃（第 3 轮试点发现）。
     code_reads = _code_refs(doc)
     units: dict[str, Unit] = {
         "scope": Unit("scope", 1, _meta(doc, "scope"), "scope", (),
