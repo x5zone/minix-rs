@@ -1,0 +1,15 @@
+{
+ "gate": "anchor-zero",
+ "commit": "993c95c1291bb1dbfac3875c77392d79534f3780",
+ "binding": {
+  "content": "d4b117cb681e47321893f2f458ee3867af30106bfbc17f28142155140f8e7a96",
+  "rules": "5c1fcd6749d0d48e",
+  "input:scope": "8b952b2943bec5fe46bfda7034f9fccd37fc87401c045dfd5b2ac3e1954e046b",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585",
+  "gate:scope-coverage": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1796594656819571866,
+ "at": "2026-12-07T06:04:16+0800",
+ "log": "anchor-zero-check: 7 节，候选 43，锚点 14，失败 0，WARN 0\n"
+}
