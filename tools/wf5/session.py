@@ -293,6 +293,10 @@ _BASH_READ = re.compile(
 
 def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str],
                    root=None) -> list[tuple[int, int]]:
+    """这个会话对 path 的读覆盖（行区间合并后）。
+
+    Read 工具的输出可能只含几行（`offset/limit`）：必须按**实际出现的行号**计覆盖，
+    不能取首尾当整段——只读第 1 行与第 N 行会被误算成 100%（实测）。"""
     base = str(root) if root else os.getcwd()
 
     def _real(p: str) -> str:
@@ -310,8 +314,10 @@ def covered_ranges(calls: list[ToolCall], path: str, blob_lines: list[str],
                 continue
             ok = all(n - 1 < len(blob_lines) and text == blob_lines[n - 1]
                      for n, text in pairs)
-            if ok:
-                ranges.append((pairs[0][0], pairs[-1][0]))
+            if not ok:
+                continue
+            for n, _text in pairs:
+                ranges.append((n, n))
         elif c.tool == "bash" and c.command:
             m = _BASH_READ.match(c.command.strip())
             if not m:

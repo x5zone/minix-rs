@@ -48,6 +48,7 @@ class Sim:
             "WF_ZCODE_DB": self.zc,
             "WF5_FAKE_SCENARIO": self.sc,
             "PATH": str(Path(__file__).resolve().parent) + os.pathsep + os.environ.get("PATH", ""),
+            "WF5_NO_SANDBOX": "1",     # 假评审者不在真实路径上；沙箱由 canary 自测覆盖
         }
         self.patchers = [mock.patch.dict(os.environ, env),
                          mock.patch.object(table, "units_for", lambda doc: self.units)]

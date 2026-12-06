@@ -43,7 +43,21 @@ def rule_files(root: Path) -> list[str]:
 
 
 def rules_hash(gv: gitview.GitView) -> str:
-    return gv.worktree_fingerprint(rule_files(gv.root))
+    """规则指纹：从 **HEAD 的 blob** 算，不读工作区。
+
+    读工作区会让同一 HEAD 在不同克隆/不同时刻给出不同状态（脏工作区翻指纹 ⇒ 计数器归零），
+    正是计划 §1.7 承诺「只读 git、任意克隆同结果」被破坏的地方。工作区脏由开轮的
+    dirty 检查负责，不进状态判定。
+    """
+    h = hashlib.sha256()
+    for rel in rule_files(gv.root):
+        blob = gv.blob("HEAD", rel)
+        h.update(rel.encode("utf-8"))
+        if blob is not None:
+            h.update(blob.encode("utf-8"))
+        else:
+            h.update(b"\0missing")
+    return h.hexdigest()[:16]
 
 
 # ---------------------------------------------------------------------------
@@ -250,8 +264,12 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
                         errors.append(f"r{n:02d}/{role}: plan 的 head 与报告头不一致")
                     if rp.get("dispatch") != h.get("dispatch"):
                         errors.append(f"r{n:02d}/{role}: plan 的派发号与报告头不一致")
-                    if rp.get("out_rel") != f"{base}/r{n:02d}-{role}.md":
-                        errors.append(f"r{n:02d}/{role}: plan 的 out_rel 与报告路径不一致")
+                    # plan 的 out_rel 必须指向本轮报告：新记录是收货路径（评审者写的地方，
+                    # 引擎验收后自己写证据），旧记录是证据路径本身（历史证据不追溯）。
+                    allowed_out = {config.intake_path(doc, unit.key, n, role),
+                                   f"{base}/r{n:02d}-{role}.md"}
+                    if rp.get("out_rel") not in allowed_out:
+                        errors.append(f"r{n:02d}/{role}: plan 的 out_rel 不是本轮报告路径")
                     if rp.get("read_shas") is None:
                         errors.append(f"r{n:02d}/{role}: plan 缺 read_shas")
                 padds = gv.added_commits(ppath)
@@ -271,12 +289,23 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
 
 
 def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], list[str]]:
-    """作者记录：每条都必须带真实消息号与摘要串（形状检查；内容由 done/audit 在线复核）。"""
-    text = gv.show(head, config.author_path(doc))
+    """作者记录：每条都必须带真实消息号与摘要串（形状检查；内容由 done/audit 在线复核）。
+
+    作者记录也是证据：被删除/改名即证据损坏。不查这一条，删掉 `author.jsonl` 就能
+    静默撤销豁免与作者编辑（实测：finding 从 closed 变回 open、状态回退，无任何报错）。
+    """
+    rel = config.author_path(doc)
+    parent_dir = rel.rsplit("/", 1)[0] if "/" in rel else "."
+    if rel in gv.deleted_paths(parent_dir):
+        return [], [f"作者记录被删除或改名：{rel}"]
+    text = gv.show(head, rel)
     if not text:
         return [], []
     out: list[dict] = []
     errors: list[str] = []
+    adds = gv.added_commits(rel)
+    if len(adds) > 1:
+        errors.append(f"作者记录被删除后重建过（引入提交 {len(adds)} 个）：{rel}")
     for i, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -290,7 +319,7 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
             errors.append(f"author.jsonl 第 {i} 行不是 JSON 对象")
             continue
         act = rec.get("act")
-        if act not in ("waive", "edit"):
+        if act not in ("waive", "edit", "resume"):
             errors.append(f"author.jsonl 第 {i} 行 act 未知：{act}")
             continue
         if len(str(rec.get("digest") or "").strip()) < 8 or not rec.get("mid"):
@@ -326,7 +355,13 @@ def _resolver(gv: gitview.GitView, doc: str, unit: table.Unit, rev: str,
 
 def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
                       location: str, units: dict[str, table.Unit]) -> bool:
-    """这个提交有没有改动该 finding 所在位置的文本。"""
+    """这个提交有没有实质改动该 finding 所在位置的文本。
+
+    「只差空白」不算改动：给长句加一个空格、把段落重排成同一行集合，都不改变内容。
+    旧实现是裸文本比较（尾随空格也算「真改」），实测可以让「加空格 + 旧引文」的假修复
+    结清 finding（P0），同时让 RESOLVED 永远到不了（引文不是新增行）——同一个 bug 的
+    两个方向。位置在修复提交里消失时不在这里判（见 README「已知残余」）。
+    """
     parent = gv.parent(commit)
     if not parent:
         return False
@@ -339,7 +374,10 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
         # 同一归属单元、同一位置编号：本地 §1.1 被删后不能拿上游 §1.1 冒充「位置变了」
         if la[0] != lb[0] or la[2].id != lb[2].id:
             return False
-        return artifact.position_text(la[1], la[2]) != artifact.position_text(lb[1], lb[2])
+        old_text = artifact.position_text(lb[1], lb[2])
+        new_text = artifact.position_text(la[1], la[2])
+        added, deleted = _text_changes(old_text, new_text)
+        return bool(added or deleted)
     except Exception:
         return False
 
@@ -808,7 +846,11 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
                units: dict[str, table.Unit], head: str,
                tool_rev: str | None = None,
                names: list[str] | None = None) -> tuple[bool, list[str], list[str]]:
-    """(全绿, 缺的门, 失败的门)。同一 binding 取最新记录；`names` 只查这些门。"""
+    """(全绿, 缺的门, 失败的门)。同一 binding 取最新记录；`names` 只查这些门。
+
+    门记录和报告一样是证据：必须由单个提交引入且之后没被改过（改 rc=1→0 是最直接的
+    假完成路径）。格式不合法（不是对象、类型不对）按「这道门没有合格记录」处理，
+    不能让 status 崩。"""
     wanted = list(names) if names is not None else [g.name for g in unit.gates]
     binding = gate_binding(gv, doc, unit, rules, units, head, tool_rev)
     base = config.gate_dir(doc, unit.key)
@@ -822,7 +864,16 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
             rec = json.loads(text)
         except json.JSONDecodeError:
             continue
-        recs.setdefault(rec.get("gate", ""), []).append(rec)
+        if not isinstance(rec, dict):
+            continue
+        name = rec.get("gate")
+        if not isinstance(name, str) or not name:
+            continue
+        if not _gate_record_immutable(gv, path, head):
+            continue
+        if not isinstance(rec.get("rc"), int):
+            continue
+        recs.setdefault(name, []).append(rec)
     missing: list[str] = []
     failed: list[str] = []
     for name in wanted:
@@ -834,6 +885,14 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
         if latest.get("rc") != 0:
             failed.append(name)
     return (not missing and not failed), missing, failed
+
+
+def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
+    """门记录只有一种合法历史：由一个提交引入，之后内容不变。"""
+    adds = gv.added_commits(path)
+    if len(adds) != 1:
+        return False
+    return gv.blob(adds[0], path) == gv.blob(head, path)
 
 
 # ---------------------------------------------------------------------------
@@ -867,9 +926,20 @@ def _code_delta(gv: gitview.GitView, doc: str, unit: table.Unit,
 
 def unit_state(doc: str, key: str, root: Path | None = None,
                gv: gitview.GitView | None = None,
-               units: dict[str, table.Unit] | None = None) -> UnitState:
+               units: dict[str, table.Unit] | None = None,
+               _memo: dict[str, "UnitState"] | None = None) -> UnitState:
+    """一个单元的状态。
+
+    `_memo` 是本次计算内的共享缓存：算下游时用它的上游结果，不再沿依赖递归重算。
+    旧实现里 13 个单元要算 369 次 `unit_state`（全表 3 分 27 秒，实测），
+    有了它整篇按单元数各算一次。参数带下划线是有意的：调用方不该传它。
+    """
     root = Path(root) if root else config.root()
     gv = gv or gitview.GitView(root)
+    if _memo is None:
+        _memo = {}
+    if key in _memo:
+        return _memo[key]
     head = gv.head()
     units = units if units is not None else table.units_for(doc)
     unit = units[key]
@@ -883,7 +953,8 @@ def unit_state(doc: str, key: str, root: Path | None = None,
                                                       upstream_now, head, units)
     errors += serrs
     ok, missing, failed = gate_state(gv, doc, unit, rules, units, head)
-    up_states = {ik: unit_state(doc, ik, root, gv, units) for ik in unit.inputs if ik in units}
+    up_states = {ik: unit_state(doc, ik, root, gv, units, _memo)
+                 for ik in unit.inputs if ik in units}
     upstream_ready = all(s.status == "done" for s in up_states.values())
     done_text = gv.show(head, config.done_path(doc, key))
     done_rec = None
@@ -897,6 +968,13 @@ def unit_state(doc: str, key: str, root: Path | None = None,
                 errors.append("done.json 不是 JSON 对象")
                 done_rec = None
     handoff = gv.show(head, config.handoff_path(doc, key)) is not None
+    if handoff:
+        # 作者显式恢复（`wf5 unhandoff` 写的 resume 记录）之后，handoff 不再压过状态：
+        # 只认那条记录之后又出现的证据。恢复记录本身留在 author.jsonl 里，可追溯。
+        resume = [r for r in author if r.get("act") == "resume"
+                  and str(r.get("unit") or key) == key]
+        if resume:
+            handoff = False
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
     unit_gates = {g.name for g in unit.gates}
 
@@ -909,20 +987,38 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         up_ok = (done_rec.get("upstream") or {}) == upstream_now
         rec_ok = (done_rec.get("unit") == key
                   and done_rec.get("rounds") == len(rounds)
-                  and bool(done_rec.get("rules")))
+                  and bool(done_rec.get("rules"))
+                  and bool(_SHA40.fullmatch(done_commit)))
         gates_rec = done_rec.get("gates")
         if not isinstance(gates_rec, dict):
             gates_rec = {}
-        done_rules = str(done_rec.get("rules") or "")
-        # 只认完成记录自己记下的门集合（在完成 commit 上按完成时的规则与工具版本
-        # 重算）：单元表后来新增门/改门名不追溯作废已完成单元。
-        gates_at_done, _gm, _gf = gate_state(gv, doc, unit, done_rules, units,
-                                             done_commit, tool_rev=done_commit,
-                                             names=sorted(gates_rec))
         rec_names = set(gates_rec)
-        gates_ok = (rec_names <= unit_gates
-                    and all(v == 0 for v in gates_rec.values())
-                    and gates_at_done)
+        done_rules = str(done_rec.get("rules") or "")
+        # 完成记录自己记下的门集合 = 完成时单元表要求的全部门（`gates_unit`）。
+        # 两条硬约束：
+        #   · `gates` 不能是空表以外的任意子集——`"gates": {}` 是最直接的假完成，
+        #     实测能让带门单元的 status 判 done；
+        #   · 每个门必须在完成 commit 的那套绑定下真的跑绿（按当时工具版本重算）。
+        # 旧记录没有 `gates_unit`（fixture 与历史记录）时退回「不能为空表」，
+        # 不追溯：单元表后来新增门不重开已完成单元（计划 §1.8）。
+        gates_unit_rec = done_rec.get("gates_unit")
+        if isinstance(gates_unit_rec, list):
+            # 新记录：完成时单元表要求的全部门都记下来，且必须与实跑集合一样。
+            names_ok = rec_names == set(str(x) for x in gates_unit_rec)
+        elif rec_names:
+            names_ok = True
+        else:
+            # 旧记录且 gates 为空：只有当这个单元在 HEAD 上确实没有任何门记录时，
+            # 才可能是「完成时单元本来没有门」。否则就是伪造的空表。
+            gate_base = config.gate_dir(doc, key)
+            names_ok = not [p for p in gv.list_files(head, gate_base)
+                            if p.startswith(gate_base + "/")]
+        gates_ok = names_ok and all(v == 0 for v in gates_rec.values())
+        if gates_ok:
+            gates_at_done, _gm, _gf = gate_state(
+                gv, doc, unit, done_rules, units, done_commit,
+                tool_rev=done_commit, names=sorted(rec_names))
+            gates_ok = gates_at_done
         common_ok = (bool(done_commit) and gv.is_ancestor(done_commit, head)
                      and findings_ok and up_ok and rec_ok and gates_ok
                      and len(rounds) <= config.ROUNDS_MAX
@@ -953,80 +1049,100 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         if _author_targets(findings):
             status = "needs_author"
     # 产物不存在：主对话还没写（或删了）；直接指作者，不要派发/跑门。
-    if status not in ("evidence_broken", "done") and not (gv.root / unit.path).is_file():
+    # 用 HEAD 判断，不读工作区：工作区删了未提交的产物不该改变状态。
+    if status not in ("evidence_broken", "done") and gv.show(head, unit.path) is None:
         status = "waiting_artifact"
-    # 下一步
-    nxt: dict = {"action": "", "reason": ""}
+    # 下一步。`code` 是给主对话做机械分支用的（actor/action 只说明谁做什么，
+    # 同一种 action 现在也会对应几种原因，reason 是给人看的，不参与判定）。
+    nxt: dict = {"action": "", "code": "", "reason": ""}
     open_fix = [f for f in findings.values() if f.state in ("open", "fixed")]
     open_only = [f for f in open_fix if f.state == "open"]
     fixed_only = [f for f in open_fix if f.state == "fixed"]
     if status in ("evidence_broken",):
-        nxt = {"action": "author", "reason": "证据损坏：" + errors[0]}
+        nxt = {"action": "author", "code": "evidence_broken",
+               "reason": "证据损坏：" + errors[0]}
     elif status == "done":
-        nxt = {"action": "done", "reason": "单元已完成"}
+        nxt = {"action": "done", "code": "done", "reason": "单元已完成"}
     elif status == "handed_off":
-        nxt = {"action": "handoff", "reason": "轮数用尽或已移交"}
+        nxt = {"action": "handoff",
+               "code": ("rounds_exhausted" if len(rounds) >= config.ROUNDS_MAX
+                        and counter < config.CLEAN_ROUNDS_NEEDED else "handed_off"),
+               "reason": ("轮数已到预算" if len(rounds) >= config.ROUNDS_MAX
+                          else "已移交（作者可用 `wf5 unhandoff` 恢复）")}
     elif status == "needs_author":
-        nxt = {"action": "author",
+        nxt = {"action": "author", "code": "targets_three_rounds",
                "reason": "这些目标已经三次仍成立（或同位置三轮报阻断）："
                          + ", ".join(_author_targets(findings))}
     elif status == "waiting_artifact":
-        nxt = {"action": "author",
+        nxt = {"action": "author", "code": "artifact_missing",
                "reason": f"本单元的产物还不存在：{unit.path}；先在主对话撰写并提交"}
     elif open_only:
-        nxt = {"action": "fix",
+        nxt = {"action": "fix", "code": "open_findings",
                "findings": [{"id": f.id, "level": f.level, "location": f.location,
                              "claim": f.claim, "fix": f.fix, "state": f.state,
-                             "fix_commit": f.fix_commit, "by": f.by} for f in open_only]}
-    elif fixed_only:
-        nxt = {"action": "round",
+                             "fix_commit": f.fix_commit, "by": f.by}
+                            for f in open_only]}
+    elif fixed_only and upstream_ready:
+        nxt = {"action": "round", "code": "confirm_fixed",
                "reason": "有已修复、等提出者确认的 finding：" + ", ".join(f.id for f in fixed_only),
                "confirm": [f.id for f in fixed_only]}
     elif not upstream_ready:
         bad = [ik for ik, s in up_states.items() if s.status != "done"]
-        nxt = {"action": "upstream", "reason": "上游单元未完成：" + ", ".join(bad)}
+        nxt = {"action": "upstream", "code": "upstream_unfinished",
+               "reason": "上游单元未完成：" + ", ".join(bad)}
     elif failed:
-        nxt = {"action": "gates", "reason": "门失败：先修因，再跑 `wf5 gates` 重跑门："
+        nxt = {"action": "gates", "code": "gate_failed",
+               "reason": "门失败：先修因，再跑 `wf5 gates` 重跑门："
                          + ", ".join(failed), "gate_failures": failed}
     elif counter >= config.CLEAN_ROUNDS_NEEDED and len(rounds) > config.ROUNDS_MAX:
-        nxt = {"action": "handoff",
+        nxt = {"action": "handoff", "code": "late_convergence",
                "reason": f"收敛发生在轮数预算之后（{len(rounds)} > {config.ROUNDS_MAX}）"}
     elif counter >= config.CLEAN_ROUNDS_NEEDED and not ok:
-        nxt = {"action": "gates",
+        nxt = {"action": "gates", "code": "gate_missing",
                "reason": "计数已经到 2；先跑门（`wf5 done` 会先跑门再宣布完成）："
                          + ", ".join(missing)}
     elif counter >= config.CLEAN_ROUNDS_NEEDED:
-        nxt = {"action": "done",
+        nxt = {"action": "done", "code": "converged",
                "reason": f"连续 {counter} 轮没有 P0/P1/P2，且没有未结 finding"}
     elif len(rounds) >= config.ROUNDS_MAX:
-        nxt = {"action": "handoff",
+        nxt = {"action": "handoff", "code": "rounds_exhausted",
                "reason": f"轮数已到预算 {config.ROUNDS_MAX}，计数只有 {counter}"}
     else:
         why = []
+        code = "need_round"
         if rounds:
             r = rounds[-1]
             if not r.rules_ok:
                 why.append("规则在上一轮之后变了")
+                code = "rules_changed"
             if not r.upstream_ok:
                 why.append("上游在上一轮之后变了")
+                code = "upstream_changed"
         if rounds and final_change:
             why.append("最后一轮之后有实质提交")
-        nxt = {"action": "round",
+            code = "content_changed"
+        if status == "changed_after_done":
+            why.insert(0, "完成之后内容有实质改动（重新评审收敛后可再 done）")
+            code = "reopen_after_done"
+        nxt = {"action": "round", "code": code,
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}
     delta = _code_delta(gv, doc, unit, rounds, head) if unit.kind == "design" and rounds else {}
-    return UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
-                     rounds=rounds, findings=findings, counter=counter, status=status,
-                     next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,
-                     upstream=upstream_now, upstream_ready=upstream_ready,
-                     done_record=done_rec, errors=errors, warnings=warnings,
-                     code_delta=delta)
+    st = UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
+                   rounds=rounds, findings=findings, counter=counter, status=status,
+                   next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,
+                   upstream=upstream_now, upstream_ready=upstream_ready,
+                   done_record=done_rec, errors=errors, warnings=warnings,
+                   code_delta=delta)
+    _memo[key] = st
+    return st
 
 
 def doc_state(doc: str, root: Path | None = None,
               units: dict[str, table.Unit] | None = None) -> dict[str, UnitState]:
     gv = gitview.GitView(Path(root) if root else config.root())
     units = units if units is not None else table.units_for(doc)
-    return {k: unit_state(doc, k, root, gv, units) for k in units}
+    memo: dict[str, UnitState] = {}
+    return {k: unit_state(doc, k, root, gv, units, memo) for k in units}
 
 
 def doc_next(doc: str, root: Path | None = None,
@@ -1039,11 +1155,13 @@ def doc_next(doc: str, root: Path | None = None,
     units = units if units is not None else table.units_for(doc)
     root = Path(root) if root else config.root()
     gv = gitview.GitView(root)
+    memo: dict[str, UnitState] = {}
     for k in units:
-        st = unit_state(doc, k, root, gv, units)
+        st = unit_state(doc, k, root, gv, units, memo)
         if st.status != "done":
             out = {"unit": k, "status": st.status, **st.next}
             if st.errors:
                 out["errors"] = st.errors[:5]
             return out
-    return {"unit": "", "status": "done", "action": "done", "reason": "全部单元完成"}
+    return {"unit": "", "status": "done", "action": "done", "code": "all_done",
+            "reason": "全部单元完成"}

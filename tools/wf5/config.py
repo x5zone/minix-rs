@@ -25,6 +25,9 @@ def root() -> Path:
 EVIDENCE_DIR = "rewrite-notes/meta/wf5"
 # 运行目录（不入库）：任务说明、切片、日志
 RUNS_DIR = "tmp/workflow-v5/runs"
+# 收货目录（不入库）：评审者只写这里，引擎验收后自己写证据。
+# 评审进程对证据树没有写权限——这是「证据只读」最实质的一处。
+INTAKE_DIR = "tmp/workflow-v5/intake"
 REPLAY_DIR = "tmp/workflow-v5/replay"
 PROBE_DIR = "tmp/workflow-v5/probe"
 
@@ -87,6 +90,10 @@ def report_path(doc: str, unit: str, n: int, role: str) -> str:
     return f"{evidence_dir(doc, unit)}/r{n:02d}-{role}.md"
 
 
+def intake_path(doc: str, unit: str, n: int, role: str) -> str:
+    return f"{INTAKE_DIR}/{doc}/{unit}/r{n:02d}-{role}.md"
+
+
 def plan_path(doc: str, unit: str, n: int) -> str:
     return f"{evidence_dir(doc, unit)}/r{n:02d}.plan.json"
 
@@ -101,6 +108,11 @@ def done_path(doc: str, unit: str) -> str:
 
 def handoff_path(doc: str, unit: str) -> str:
     return f"{evidence_dir(doc, unit)}/handoff.json"
+
+
+def attempt_path(doc: str, unit: str) -> str:
+    """收货失败记录：不是终态，不阻塞下一轮（与 handoff.json 分开）。"""
+    return f"{evidence_dir(doc, unit)}/attempts.jsonl"
 
 
 def author_path(doc: str) -> str:

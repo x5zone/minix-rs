@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 
 from . import (accept, artifact, config, dispatch, gates, gitview, prompt, report,
-               session, status, table)
+               sandbox, session, status, table)
 
 
 def _gv(root: Path | None = None) -> gitview.GitView:
@@ -92,16 +93,19 @@ def _rel(path: Path, root: Path) -> str:
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                     n: int, gv: gitview.GitView, rdir: Path, st, units: dict,
                     model: str, notes: str) -> tuple[dict, dict]:
-    """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。"""
+    """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。
+
+    评审者把报告写到**收货目录**（`tmp/.../intake/<篇>/<单元>/rNN-role.md`），不是证据树：
+    证据由引擎在验收通过后自己写入，评审进程对证据树没有写权限。这也是沙箱的前提——
+    仓库只读时，可写的只有收货目录与（test-audit 的）实验目录。"""
     disp = dispatch.mint(doc, unit.key, n, role.name)
-    report_rel = config.report_path(doc, unit.key, n, role.name)
+    out_rel = config.intake_path(doc, unit.key, n, role.name)
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
-                                    units=units, notes=notes, out_rel=report_rel)
+                                    units=units, notes=notes, out_rel=out_rel)
     prompt_path = rdir / f"{role.name}.prompt.md"
     prompt_path.write_text(text, encoding="utf-8")
     prompt_rel = _rel(prompt_path, gv.root)
-    out_rel = report_rel
     (gv.root / out_rel).parent.mkdir(parents=True, exist_ok=True)
     boot = dispatch.bootstrap(doc, unit.key, role.name, round_id, disp, prompt_rel, out_rel)
     (rdir / f"{role.name}.bootstrap.txt").write_text(boot, encoding="utf-8")
@@ -163,25 +167,43 @@ def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: 
             f"{plan['role']}.correction{attempt + 1}.txt").write_text(corr, encoding="utf-8")
         res = dispatch.run_one(
             model, plan["dispatch"], corr, gv.root, timeout=timeout,
-            log_path=Path(plan["run_dir"]) / f"{plan['role']}.correction{attempt + 1}.log")
+            log_path=Path(plan["run_dir"]) / f"{plan['role']}.correction{attempt + 1}.log",
+            out_dir=Path(plan["run_dir"]), role=plan["role"],
+            run_dir=Path(plan["run_dir"]))
         plan["last_rc"] = res["rc"]
         if res["rc"] == 124:
             return errs + ["纠错消息超时"]
     return errs
 
 
-def _handoff(doc: str, unit: str, reason: str, details, gv: gitview.GitView) -> None:
+def _handoff(doc: str, unit: str, reason: str, details, gv: gitview.GitView,
+             attempt: bool = False) -> None:
+    """记一次移交。
+
+    `attempt=True`（评审者产不出合格报告）写的是**尝试记录**：它不是终态，
+    下一轮照常可以再开；只有轮数用尽才是真移交。旧实现把两种情况都写成
+    `handoff.json`、让单元永远 `handed_off`，D02 的 code 单元就是这样卡死的。"""
     if isinstance(details, dict):
         details = [f"{k}: {'；'.join(str(x)[:1500] for x in v[:4])}"
                    for k, v in list(details.items())[:20]]
     rec = {"doc": doc, "unit": unit, "reason": reason,
            "details": [str(x)[:2000] for x in list(details)[:30]],
            "commit": gv.head(), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    p = gv.root / config.handoff_path(doc, unit)
+    rel = (config.attempt_path(doc, unit) if attempt
+           else config.handoff_path(doc, unit))
+    p = gv.root / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    if attempt:
+        # attempts.jsonl 是追加日志：一行一条。写成多行 pretty JSON 会让第二次
+        # 追加之后整个文件不是合法 JSONL（实测踩过）。
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    else:
+        p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     subprocess.run(["git", "add", _rel(p, gv.root)], cwd=gv.root, check=True)
-    subprocess.run(["git", "commit", "-q", "--no-verify", "-m", f"wf5(handoff): {doc} {unit}"],
+    kind = "attempt" if attempt else "handoff"
+    subprocess.run(["git", "commit", "-q", "--no-verify", "-m",
+                    f"wf5({kind}): {doc} {unit}"],
                    cwd=gv.root, check=True)
 
 
@@ -216,6 +238,14 @@ def cmd_round(args) -> int:
         for p in dirty[:10]:
             print("  " + p)
         return 2
+    sb_ok, sb_why = sandbox.canary(root)
+    if not sb_ok:
+        if os.environ.get("WF5_NO_SANDBOX"):
+            # 测试模式（fixture 的假仓库不在真实路径上）。生产环境不设这个变量。
+            print("警告：沙箱被 WF5_NO_SANDBOX 关掉，本轮的写边界只剩事后检查。")
+        else:
+            print("拒绝派发：沙箱不可用，写边界只剩启发式就不算证据——" + sb_why)
+            return 2
     print("跑每轮之前的门……")
     cres = gates.run(doc, key, only_fast=True, root=root)
     bad = {k: v for k, v in cres.items() if v != 0}
@@ -241,11 +271,16 @@ def cmd_round(args) -> int:
                 continue
             picked = c
             break
-        if not picked:
-            print("拒绝：指定的思考深度都不可用。")
+        if picked:
+            model = dispatch.with_variant(model, picked)
+            print(f"思考深度：{picked}")
+        elif args.variant:
+            # 显式指定却不可用：这是配置错误，拒绝。
+            print(f"拒绝：指定的思考深度 {args.variant} 在这个模型上不可用。")
             return 2
-        model = dispatch.with_variant(model, picked)
-        print(f"思考深度：{picked}")
+        else:
+            # 自动探测全不可用：该模型没有变体档（免费模型常见），用裸模型。
+            print("思考深度：该模型不支持变体，用默认档。")
     n = len(st.rounds) + 1
     round_id = f"r{n:02d}-{secrets.token_hex(4)}"
     rdir = _round_dir(doc, key, round_id, root)
@@ -281,7 +316,8 @@ def cmd_round(args) -> int:
                 jobs.append(job)
             if not jobs:
                 break
-        results = dispatch.run_parallel(jobs, gv.root, timeout=args.timeout)
+        results = dispatch.run_parallel(jobs, gv.root, timeout=args.timeout,
+                                       out_dir=rdir, run_dir=rdir)
         rc_by_role = {r.get("role", ""): r.get("rc") for r in results}
         failed = {}
         for role_name, plan in plans.items():
@@ -303,20 +339,23 @@ def cmd_round(args) -> int:
             details[role_name] = list(errs) + (["原文（前 1500 字）：" + text[:1500]] if text else [])
             if bad.is_file():
                 bad.replace(Path(plan["run_dir"]) / f"{role_name}.rejected.md")
-        _handoff(doc, key, "评审者产不出合格报告", details, gv)
+        _handoff(doc, key, "评审者产不出合格报告", details, gv, attempt=True)
         print("移交：有角色始终产不出合格报告。")
         for role_name, errs in failed.items():
             print(f"[{role_name}] " + "；".join(errs[:5]))
         return 2
-    # 写头部、写本轮 plan（入库）、提交
+    # 工作区不许有其他改动：沙箱把仓库挂成只读，这一条现在应当恒成立；
+    # 不成立说明沙箱没生效——那是环境故障，照样拒收并留尝试记录。
     allowed = {plan["out_rel"] for plan in plans.values()}
-    extra = [p for p in gv.dirty() if p not in allowed]
+    intake_abs = {str((gv.root / r).resolve()) for r in allowed}
+    extra = [p for p in gv.dirty()
+             if str((gv.root / p).resolve()) not in intake_abs and p not in allowed]
     if extra:
         for plan in plans.values():
             bad = gv.root / plan["out_rel"]
             if bad.is_file():
                 bad.replace(Path(plan["run_dir"]) / f"{plan['role']}.rejected.md")
-        _handoff(doc, key, "评审者写了报告以外的文件", extra, gv)
+        _handoff(doc, key, "评审者写了报告以外的文件", extra, gv, attempt=True)
         print("移交：工作区多出报告以外的改动：\n  " + "\n  ".join(extra[:10]))
         return 2
     for role_name, plan in plans.items():
@@ -328,12 +367,17 @@ def cmd_round(args) -> int:
             plan["reads"] = accept.receipts(plan, sess, gv, units) if sess else {}
         except session.HarnessError:
             plan["reads"] = {}
-        path.write_text(accept.write_header(plan, body), encoding="utf-8")
+        # 引擎自己把报告写进证据树：评审进程只写收货目录。
+        ev_rel = config.report_path(doc, key, n, role_name)
+        ev_path = gv.root / ev_rel
+        ev_path.parent.mkdir(parents=True, exist_ok=True)
+        ev_path.write_text(accept.write_header(plan, body), encoding="utf-8")
+        path.unlink()
     plan_obj["roles"] = plans
     evidence_plan = gv.root / config.plan_path(doc, key, n)
     evidence_plan.write_text(json.dumps(plan_obj, ensure_ascii=False, indent=1),
                              encoding="utf-8")
-    subprocess.run(["git", "add", *[plan["out_rel"] for plan in plans.values()],
+    subprocess.run(["git", "add", *[config.report_path(doc, key, n, r) for r in plans],
                     _rel(evidence_plan, gv.root)], cwd=gv.root, check=True)
     subprocess.run(["git", "commit", "-q", "--no-verify", "-m",
                     f"wf5(review): {doc} {key} {round_id}"],
@@ -351,6 +395,57 @@ def cmd_round(args) -> int:
 # ---------------------------------------------------------------------------
 # done
 # ---------------------------------------------------------------------------
+def _rewritten_rounds(gv: gitview.GitView, st) -> list[str]:
+    """被丢弃/改写过的**轮次号**。
+
+    只拦「把已存在的轮改掉或丢掉」：
+      · 当前历史里没有、但 reflog/其他分支里还有的 `wf5(review):` 提交，且其
+        (篇, 单元, 轮次号) 与当前历史中的同名单元碰撞 —— 说明这一轮被丢弃后重做了；
+      · 同一 (篇, 单元, 轮次号) 在可达历史里出现两次且提交不同 —— 被 amend 换过。
+    正常流程里失败的一轮（评审者没产出合格报告）**不会**写 `wf5(review)`，所以
+    「重跑同一轮」不会误报；只有「已经入库的轮被换掉」才会。"""
+    mine = f" {st.doc} {st.unit} "
+    seen: dict[str, str] = {}
+    dupes: set[str] = set()
+
+    def collect(revs: list[str], reachable: bool) -> None:
+        for c in revs:
+            try:
+                subject = gv.subject(c)
+            except gitview.GitError:
+                continue
+            if not subject.startswith("wf5(review):"):
+                continue
+            tail = subject[len("wf5(review):"):]
+            if f" {st.doc} {st.unit} " not in f" {tail.strip()} ":
+                # 只看本单元
+                parts = tail.split()
+                if not (len(parts) >= 2 and parts[0] == st.doc and parts[1] == st.unit):
+                    continue
+            rid = tail.split()[-1] if tail.split() else ""
+            key = f"{st.doc}|{st.unit}|{rid}"
+            if key in seen and seen[key] != c:
+                dupes.add(rid or c[:12])
+            else:
+                seen[key] = c
+
+    collect(list(gv.commits_between("", "HEAD")), True)
+    # reflog / 其他分支里另外存在的轮提交：只关心「当前历史没有、但同名轮已存在」
+    r = subprocess.run(["git", "log", "--all", "--format=%H", "--fixed-strings",
+                        "--grep=wf5(review):"], cwd=gv.root, capture_output=True, text=True)
+    heads = set(gv.commits_between("", "HEAD"))
+    extra = [x.strip() for x in r.stdout.splitlines() if x.strip() and x.strip() not in heads]
+    for ref in ("HEAD", "ORIG_HEAD"):
+        rr = subprocess.run(["git", "reflog", "--format=%H|%gs", ref], cwd=gv.root,
+                            capture_output=True, text=True)
+        for line in rr.stdout.splitlines():
+            sha, _, subject = line.partition("|")
+            if subject.startswith("wf5(review):") and sha not in heads and sha not in extra:
+                extra.append(sha)
+    collect(extra, False)
+    return sorted(dupes)
+
+
 def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
                         dispatch: str, head: str) -> dict | None:
     """从 git 的 HEAD 里读那一轮的 plan，并确认它就是该派发的那一份。"""
@@ -415,6 +510,16 @@ def cmd_done(args) -> int:
     if not already and st.next["action"] not in ("done", "gates"):
         print(f"拒绝：下一步是 {st.next['action']}：{st.next.get('reason', '')}")
         return 2
+    # 被丢弃/改写的轮：`git reset --hard` 把一轮报过阻断的提交丢掉、`git commit --amend`
+    # 把阻断轮改成干净轮，都能让计数器回到旧值或直接到 2（实测）。证据树不可变拦不住
+    # 这两种操作——它们不动文件，动历史。查法不依赖审计日志：找 reflog 里仍可达、
+    # 但不在 HEAD 历史里的 `wf5(review):` 提交，只要有就拒绝并交作者。
+    rewritten = _rewritten_rounds(gv, st)
+    if rewritten:
+        print("拒绝：这些轮次被丢弃后重做或被改写："
+              + ", ".join(rewritten[:5])
+              + "。请交作者处理；不要用改写已入库轮次的方式重跑评审。")
+        return 2
     if gv.dirty():
         print("拒绝：工作区不干净。")
         return 2
@@ -428,8 +533,11 @@ def cmd_done(args) -> int:
         if why:
             print(f"拒绝：作者记录不能核验（{rec.get('act')}）：{why}")
             return 2
-    # 在线重做出处核验：最近两轮
-    tail = st.rounds[-config.CLEAN_ROUNDS_NEEDED:]
+    # 在线重做出处核验：**全部轮次**。
+    # 旧实现只核最近两轮（`tail = st.rounds[-2:]`），伪造者只要让最后两轮是真的、
+    # 早轮写成自编报告 + 自编 plan，就能拿到 done——离线检查拦「改了又改」，
+    # 拦不住「一开始就编好」。全量核验的成本是读会话库 N×角色次，可接受。
+    tail = st.rounds
     failures: list[str] = []
     for r in tail:
         for role_name, header in r.headers.items():
@@ -504,56 +612,33 @@ def cmd_done(args) -> int:
 # ---------------------------------------------------------------------------
 # author
 # ---------------------------------------------------------------------------
-_NEG_AUTH = re.compile(r"不要|不用|不予|无需|不必|取消|撤回|撤销|拒绝|不得|不该|勿|别")
-_AFFIRM_AUTH = {
-    "waive": re.compile(r"豁免|同意|批准|放行|准予"),
-    "edit": re.compile(r"登记|编辑|采纳|记录|认可"),
-}
-
-
-def _negated_before(text: str, pos: int) -> bool:
-    """紧邻 pos 的 6 个字符里有没有否定词。
-
-    只看紧邻，是为了区分「别豁免 F-…」（否定）和「批准 F-…，别拖了」（肯定）。
-    """
-    return bool(_NEG_AUTH.search(text[max(0, pos - 6):pos]))
-
-
-def _outside_quotes(text: str, pos: int) -> bool:
-    start = text.rfind("\n", 0, pos) + 1
-    prefix = text[start:pos]
-    if prefix.lstrip().startswith(">"):
-        return False
-    return (prefix.count('"') % 2 == 0 and prefix.count("「") <= prefix.count("」")
-            and prefix.count("“") <= prefix.count("”")
-            and prefix.count("‘") <= prefix.count("’")
-            and prefix.count("『") <= prefix.count("』")
-            and prefix.count("`") % 2 == 0)
+# 授权只认**整行精确的肯定式**，不解释自然语言：
+#   waive：去掉首尾空白后恰好是 `豁免 F-<12hex>` 或 `批准豁免 F-<12hex>`
+#   edit ：去掉首尾空白后恰好是 `登记 <短 sha>` 或 `登记作者编辑 <短 sha>`
+# 旧实现按句内关键词判断（否定词表 + ±60 窗口 + 引号计数），14 条语句里 6 条
+# 否定的说法被当成授权：不同意/不批准/反对/驳回…的豁免请求/…我没有同意/
+# 上一轮同意过这一轮不行/如果门全绿了就豁免。补词表补不完——否定、条件、疑问、
+# 引用是自然语言的全部空间，而授权只有一种形状。作者多写一行，换掉一整类误判。
+_AUTH_LINE_WAIVE = re.compile(r"^(?:批准)?豁免\s*(F-[0-9a-f]{12})$")
+_AUTH_LINE_EDIT = re.compile(r"^登记(?:作者编辑)?\s*([0-9a-f]{7,12})$")
 
 
 def _authorized_target(text: str, target: str, action: str) -> bool:
-    """点名对象要出现在肯定语境里，且同一窗口有授权动词。
+    """作者消息里有一行恰好是授权语句，且点名对象就是这次操作的对象。
 
-    「F-… 不要豁免」「引用一段旧话里的 F-…」都不算（第 3 轮 P1）。
-    """
-    pat = _AFFIRM_AUTH.get(action)
-    for m in re.finditer(re.escape(target), text):
-        if not _outside_quotes(text, m.start()):
-            continue
-        if _negated_before(text, m.start()):
-            continue
-        if pat is not None:
-            window_start = max(0, m.start() - 60)
-            window = text[window_start:min(len(text), m.end() + 60)]
-            verbs = list(pat.finditer(window))
-            if not any(not _negated_before(text, window_start + v.start()) for v in verbs):
-                continue
-        return True
+    整行匹配（strip 之后）天然拒掉：否定句、条件句、疑问句、引用、以及
+    「豁免 F-… 和 F-…」这类一行多个对象的写法（必须一条一条批）。"""
+    pat = _AUTH_LINE_WAIVE if action == "waive" else _AUTH_LINE_EDIT
+    for raw in (text or "").splitlines():
+        m = pat.match(raw.strip())
+        if m and m.group(1) == target:
+            return True
     return False
 
 
 def _author_msg(mid: str, digest: str, must_contain: str = "",
                 action: str = "") -> str:
+    """作者消息核验：消息真实、是作者本人发的、正文含摘要串、含整行授权语句。"""
     msg = session.user_message(mid)
     if not msg:
         return "消息号在会话库里查无：" + mid
@@ -563,15 +648,14 @@ def _author_msg(mid: str, digest: str, must_contain: str = "",
     text = msg.get("text") or ""
     if len(d) < 8 or d not in text:
         return "消息正文里没有这次操作的摘要串"
-    if must_contain and must_contain not in text:
+    if not must_contain:
+        return "内部错误：没有点名对象"
+    if must_contain not in text:
         return f"消息正文里没有点名这次操作的对象（{must_contain}）"
-    if must_contain and not _authorized_target(text, must_contain, action):
-        return "点名对象只出现在否定或引用语境里，不构成授权"
-    # 否定语境不算授权（「不要豁免」「取消这次编辑」）
-    for m in re.finditer(re.escape(d), text):
-        before = text[max(0, m.start() - 4):m.start()]
-        if re.search(r"(?:不要|不用|无需|不必|取消|撤回|撤销|别)$", before):
-            return "摘要串出现在否定语境里（不要/取消/撤回…）"
+    if not _authorized_target(text, must_contain, action):
+        hint = ("豁免 <F-id>" if action == "waive" else "登记 <短 sha>")
+        return (f"消息里没有一行独立的授权语句（请另起一行、只写「{hint}」；"
+                "否定、条件、引用都不算授权）")
     return ""
 
 
@@ -620,7 +704,7 @@ def cmd_author(args) -> int:
     if not gv.is_ancestor(args.commit, gv.head()):
         print("拒绝：这个提交不是 HEAD 的祖先")
         return 2
-    paths = gv.changed_paths(args.commit)
+    paths = gv.changed_paths(args.commit, merge_diff=True)
     if not any(p.startswith("rewrite-notes/") or p.startswith("os/") for p in paths):
         print("拒绝：这次提交没有改文档或代码：" + ", ".join(paths[:5]))
         return 2
@@ -631,6 +715,46 @@ def cmd_author(args) -> int:
     _append_author(args.doc, rec, gv)
     print("已登记作者编辑：" + args.commit[:12])
     return 0
+
+
+# ---------------------------------------------------------------------------
+# unhandoff：作者的显式恢复（移交是终态，但作者能推翻它，且必须留痕）
+# ---------------------------------------------------------------------------
+def cmd_unhandoff(args) -> int:
+    """作者确认继续：在 handoff.json 旁边写一条恢复记录，状态重新按证据算。
+
+    移交（轮数用尽）仍是终态——这条命令不删除任何证据，只在 `author.jsonl` 追加
+    `{"act": "resume", ...}`；恢复之后若证据本身已收敛，`next` 会给 done/gates，
+    否则给 round。作者消息同样要整行精确：`恢复 <单元名>`（或 `继续 <单元名>`）。"""
+    doc, key = args.doc, args.unit
+    root = config.root()
+    gv = _gv(root)
+    hrel = config.handoff_path(doc, key)
+    if gv.show("HEAD", hrel) is None:
+        print("拒绝：这个单元没有移交记录，不需要恢复。")
+        return 2
+    line = f"恢复 {key}"
+    text = _message_text(args.mid)
+    if text is None:
+        print("拒绝：消息号在会话库里查无：" + args.mid)
+        return 2
+    if not any(raw.strip() == line for raw in text.splitlines()):
+        print(f'拒绝：作者消息里没有一行独立的「{line}」（整行精确，别的写法不算）。')
+        return 2
+    rec = {"act": "resume", "unit": key, "mid": args.mid, "digest": line,
+           "commit": gv.head(), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    _append_author(doc, rec, gv)
+    print(f"已恢复：{key}。下一步按证据重算（再看 `wf5 next --doc {doc} --unit {key}`）。")
+    return 0
+
+
+def _message_text(mid: str) -> str | None:
+    msg = session.user_message(mid)
+    if not msg:
+        return None
+    if msg.get("is_subagent") or msg.get("synthetic"):
+        return None
+    return msg.get("text") or ""
 
 
 # ---------------------------------------------------------------------------
@@ -776,6 +900,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit")
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("unhandoff", help="作者显式恢复一个已移交的单元（留痕）")
+    p.add_argument("--doc", required=True)
+    p.add_argument("--unit", required=True)
+    p.add_argument("--mid", required=True, help="作者消息号（消息里要有一行「恢复 <单元>」）")
+    p.set_defaults(func=cmd_unhandoff)
 
     p = sub.add_parser("selftest", help="单元测试与门的坏样本自检")
     p.add_argument("--doc")

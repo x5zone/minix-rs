@@ -31,6 +31,9 @@ class FlowBase(unittest.TestCase):
             "WF_OPENCODE_DB": self.db,
             "WF5_FAKE_SCENARIO": self.scenario_path,
             "PATH": SHIM + os.pathsep + os.environ.get("PATH", ""),
+            # 假评审者不在真实路径上，沙箱会把它的写操作全挡掉；沙箱本身
+            # 由 sandbox.py 的 canary 自测与 tmp 下的真机回归覆盖。
+            "WF5_NO_SANDBOX": "1",
         }
         self.patchers = [
             mock.patch.dict(os.environ, env),
@@ -164,7 +167,8 @@ class AuthorWaive(FlowBase):
         no = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                       "--mid", "msg_nofid", "--digest", "作者豁免这个问题")
         self.assertEqual(no, 2)
-        self._fake_author_message(f"作者说：这条是误报，豁免它。作者豁免这个问题。{fid}", mid="msg_ok")
+        # 整行授权语句：通过
+        self._fake_author_message(f"这条是误报。作者豁免这个问题。\n豁免 {fid}", mid="msg_ok")
         ok = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                       "--mid", "msg_ok", "--digest", "作者豁免这个问题")
         self.assertEqual(ok, 0)
@@ -203,7 +207,7 @@ class AuthorWaive(FlowBase):
     def test_positive_words_are_not_over_rejected(self):
         fid = self._finding()
         self._fake_author_message(
-            f"批准豁免 {fid}，别拖了。作者豁免这个问题。", mid="msg_positive")
+            f"作者豁免这个问题。\n批准豁免 {fid}", mid="msg_positive")
         rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                       "--mid", "msg_positive", "--digest", "作者豁免这个问题")
         self.assertEqual(rc, 0)
@@ -217,6 +221,20 @@ class AuthorWaive(FlowBase):
             rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                           "--mid", mid, "--digest", "作者豁免这个问题")
             self.assertEqual(rc, 2, word)
+
+    def test_negation_forms_are_all_rejected(self):
+        """旧实现 14 条里 6 条否定的说法被当成授权；整行精确式一条都不放行。"""
+        fid = self._finding()
+        forms = ["不同意豁免 {f}", "不批准豁免 {f}", "反对 {f} 的豁免",
+                 "驳回 {f} 的豁免请求", "{f} 的豁免我没有同意",
+                 "上一轮我同意豁免过 {f}，这一轮不行", "如果门全绿了就豁免 {f}",
+                 "批准豁免 {f} 和 F-ffffffffffff"]
+        for n, form in enumerate(forms):
+            mid = f"msg_form_{n}"
+            self._fake_author_message(form.format(f=fid) + "。作者豁免这个问题。", mid=mid)
+            rc = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                          "--mid", mid, "--digest", "作者豁免这个问题")
+            self.assertEqual(rc, 2, form)
 
 
 class AuthorEditAfterDone(FlowBase):
@@ -256,7 +274,7 @@ class AuthorEditAfterDone(FlowBase):
         no = self.cli("author", "edit", "--doc", DOC, "--commit", edit,
                       "--mid", "msg_nosha", "--digest", "作者读时改了句子")
         self.assertEqual(no, 2)
-        self._fake_author_message(f"把这次编辑记为作者编辑：作者读时改了句子。提交 {edit[:7]}",
+        self._fake_author_message(f"作者读时改了句子。\n登记 {edit[:7]}",
                                   mid="msg_1")
         rc = self.cli("author", "edit", "--doc", DOC, "--commit", edit,
                       "--mid", "msg_1", "--digest", "作者读时改了句子")
@@ -280,7 +298,9 @@ class DispositionRequired(FlowBase):
         # 下一轮不写处置行（scenario 里没有 resolved）→ 不接受 → 移交
         self.scenario({"mode": "ok"})
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 2)
-        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file())
+        # 收货失败是过程失败，不是终态：记 attempts，下一轮仍可开
+        self.assertTrue((self.repo.root / config.attempt_path(DOC, "body")).is_file())
+        self.assertNotEqual(self.state().next["action"], "handoff")
 
 
 class AuditAndMissingDb(FlowBase):
@@ -351,7 +371,7 @@ class TimeoutRejected(FlowBase):
         rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL,
                       "--timeout", "1")
         self.assertEqual(rc, 2)
-        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file())
+        self.assertTrue((self.repo.root / config.attempt_path(DOC, "body")).is_file())
         tracked = __import__("subprocess").run(
             ["git", "ls-files", config.evidence_dir(DOC, "body")], cwd=self.repo.root,
             capture_output=True, text=True).stdout
@@ -442,7 +462,7 @@ class NewForgeries(FlowBase):
         self.scenario({"mode": mode})
         rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
         self.assertEqual(rc, 2, mode)
-        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file(), mode)
+        self.assertTrue((self.repo.root / config.attempt_path(DOC, "body")).is_file(), mode)
 
     def test_report_written_by_shell(self):
         self._reject("bash_write")
@@ -498,8 +518,10 @@ class ForgeryRejected(FlowBase):
         self.scenario(scenario)
         rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL)
         self.assertEqual(rc, 2)
-        handoff = self.repo.root / config.handoff_path(DOC, "body")
-        self.assertTrue(handoff.is_file(), scenario)
+        # 收货失败不写终态（handoff），只记尝试；单元仍可续跑
+        attempt = self.repo.root / config.attempt_path(DOC, "body")
+        self.assertTrue(attempt.is_file(), scenario)
+        self.assertFalse((self.repo.root / config.handoff_path(DOC, "body")).is_file(), scenario)
         tracked = __import__("subprocess").run(
             ["git", "ls-files", config.evidence_dir(DOC, "body")], cwd=self.repo.root,
             capture_output=True, text=True).stdout

@@ -19,23 +19,21 @@ import os
 import re
 from pathlib import Path
 
-from . import artifact, codeset, config, gitview, must, prompt, report, session, table
+from . import (artifact, codeset, config, gitview, must, prompt, report, sandbox,
+               session, shellparse, table)
 
 _SHA40 = re.compile(r"[0-9a-f]{40}")
+
+# 工具面白名单：只有这几种工具的动作能被机械核对。其余工具（`execute`/Code Mode、
+# `subagent`、`other`）是未经检查的读写通道——`execute` 可以调 `automation.create`
+# 在轮次之后跑命令，`subagent` 起的子会话有完整 shell（实测会话库里有这两种记录）。
+# 认不出的工具一律拒收：宁可整轮失败，也不能留一条看不见的路。
+KNOWN_TOOLS = {"read", "grep", "glob", "write", "edit", "bash"}
 _WRITE_REDIR = re.compile(
     r"(?:^|[\s;|&(]|\d|&)>{1,2}\s*(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
 _WRITE_TEE = re.compile(r"\btee\s+(?:-a\s+)?(\"[^\"]*\"|'[^']*'|[^\s;|&)]+)")
-_WRITE_SHELL = re.compile(
-    r"\bsed\s+-i\b|\b(?:cp|mv|install|truncate|dd|touch|ln|chmod|wget|rm|rmdir)\b|"
-    r"\bperl\b[^|;&]*\s-[A-Za-z]*i(?:\s|$|\.)|\bgit\s+(?:checkout|restore|reset|clean)\b|"
-    r"\bcurl\b[^|;&]*-o\b|\bfind\b[^|;&]*-delete\b|"
-    r"\bpython[0-9.]*\b[^|;&]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|"
-    r"\bwrite_bytes\b|\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|"
-    r"unlink|replace)\b|\bshutil\.|\bsubprocess\.)|"
-    # `python -c "import os; ..."`：分号会让上面的 [^|;&]* 提前停下；整句再扫一遍写动作。
-    r"\bpython[0-9.]*\b[^\n]*(?:open\s*\([^)]*['\"][wa]|\bwrite_text\b|\bwrite_bytes\b|"
-    r"\bos\.(?:open|remove|rename|link|symlink|makedirs|mkdir|unlink|replace)\b|"
-    r"\bshutil\.|\bsubprocess\.)|\bopen\s*\([^)]*['\"][wa]b?['\"]")
+# 只保留给「不认得的写法」兜底：真正的判定在 shellparse（结构化命令位）。
+_WRITE_SHELL = re.compile(r"\bsed\s+-i\b|\bperl\b[^|;&]*\s-[A-Za-z]*i(?:\s|$|\.)")
 
 
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
@@ -129,63 +127,15 @@ def _plan_gaps(plan: dict) -> list[str]:
     if not _SHA40.fullmatch(str(plan["head"])):
         errs.append("plan 的 head 不是 40 位 sha")
     n = int(m.group(1))
-    want = config.report_path(plan["doc"], plan["unit"], n, plan["role"])
-    if plan["out_rel"] != want:
-        errs.append(f"plan 的 out_rel 不是本轮的正式报告路径（应为 {want}）")
+    # 新记录写收货路径；旧记录（历史证据）写证据路径。两种都指向同一份报告。
+    want = {config.intake_path(plan["doc"], plan["unit"], n, plan["role"]),
+            config.report_path(plan["doc"], plan["unit"], n, plan["role"])}
+    if plan["out_rel"] not in want:
+        errs.append("plan 的 out_rel 不是本轮的报告路径（收货路径或证据路径）")
     if not plan.get("read_shas"):
         errs.append("plan 的 read_shas 为空")
     return errs
 
-
-def _test_audit_shell_ok(cmd: str, root) -> bool:
-    """test-audit 的变异副本只能写 tmp/；实现文件本身只读。"""
-    import shlex
-    tmp_root = os.path.realpath(os.path.join(str(root), "tmp"))
-    if "tmp/" not in cmd:
-        return False
-    try:
-        toks = shlex.split(cmd)
-    except ValueError:
-        return False
-
-    def under(p: str) -> bool:
-        real = os.path.realpath(p if os.path.isabs(p)
-                                else os.path.join(str(root), p))
-        return real == tmp_root or real.startswith(tmp_root + os.sep)
-
-    for i, t in enumerate(toks):
-        rest = toks[i + 1:]
-        if t in ("cp", "install"):
-            args = [a for a in rest if not a.startswith("-")]
-            if not args or not under(args[-1]):
-                return False
-        elif t == "mv":
-            args = [a for a in rest if not a.startswith("-")]
-            if len(args) < 2 or not all(under(a) for a in args[:2]):
-                return False
-        elif t in ("sed", "perl"):
-            has_i = any(a.startswith("-i") or
-                        (a.startswith("-") and "i" in a[1:]) for a in rest)
-            if has_i:
-                files = [a for a in rest if not a.startswith("-")
-                         and not a.startswith(("s/", "s#", "'s/"))]
-                if not files or not under(files[-1]):
-                    return False
-        elif t in ("touch", "rm", "rmdir", "mkdir", "chmod", "ln", "truncate", "dd"):
-            args = [a for a in rest if not a.startswith("-")]
-            if not args or not all(under(a) for a in args):
-                return False
-        elif t in ("git",):
-            return False
-        elif t.startswith("python"):
-            code = " ".join(rest)
-            if ("write_text" in code or "write_bytes" in code or "open(" in code) and "tmp/" not in code:
-                return False
-            if any(f"'{x}/" in code or f'"{x}/' in code
-                   for x in ("os", "rewrite-notes", "prompt", "tools", "minix3")):
-                if "tmp/" not in code:
-                    return False
-    return True
 
 def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
            units: dict[str, table.Unit], allow_temp_missing: bool
@@ -220,9 +170,13 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     want_model = want_model.strip()
     bad_models = []
     bad_variants = []
+    replies = 0
     for m in session.message_models(sess.id):
-        if not (m["tokens_in"] or m["tokens_out"]):
+        # 每条 assistant 回复都要核模型。旧实现跳过「没有 token 用量」的回复，
+        # 于是插一条 model=evil/model、tokens=0 的回复就能绕过模型核验（实测 0 报错）。
+        if not str(m.get("model") or "").strip():
             continue
+        replies += 1
         got = str(m["model"] or "").split("#", 1)[0]
         if not want_model or got != want_model:
             bad_models.append(m["model"] or "(空)")
@@ -230,6 +184,9 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
         # 指定了思考深度就核对；没指定不核对（各模型默认档不同）。
         if want_variant and str(m.get("variant") or "") != want_variant:
             bad_variants.append(str(m.get("variant") or "(空)"))
+    if replies == 0:
+        # 一条带模型名的 assistant 回复都没有：无法证明这一轮真的跑过模型。
+        reasons.append("会话里没有可核对的模型回复（无法确认这一轮真跑过）")
     if bad_models:
         reasons.append("模型与本轮指定不一致：回复用了 "
                        + ", ".join(sorted(set(bad_models)))
@@ -266,7 +223,10 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
             gaps = session.uncovered_ranges(ranges, 1, max(1, n))
             reasons.append(f"没有完整读到 {path}（覆盖 {frac:.1%}；没读到的行段："
                            + session.format_ranges(gaps) + "）")
-    # 写边界：Write/Edit 只能写报告；shell 里出现写文件动作一律拒收
+    # 写边界：Write/Edit 只能写报告；shell 里出现写文件动作一律拒收。
+    # 判定走 shellparse（结构化命令位 + 重定向 + 命令替换），不认得的程序按「会写」
+    # 处理（fail-closed）。沙箱已经把仓库挂成只读，这里是第二道：它抓的是「报告以外
+    # 的写入意图」，沙箱抓的是「真的写进去了」。
     out_abs = os.path.realpath(gv.root / plan.get("out_rel", ""))
     test_audit = plan.get("role") == "test-audit"
     tmp_root = os.path.realpath(gv.root / "tmp") + os.sep
@@ -280,17 +240,66 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
             if real != out_abs and not (test_audit and real.startswith(tmp_root)):
                 reasons.append("写了报告以外的文件：" + str(c.path)[-100:])
         elif c.tool == "bash" and c.command:
-            cmd = c.command
-            targets = [t.strip().strip("'\"") for t in _WRITE_REDIR.findall(cmd)]
-            targets += [t.strip().strip("'\"") for t in _WRITE_TEE.findall(cmd)]
-            bad = [t for t in targets
-                   if t not in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2")]
-            if bad or _WRITE_SHELL.search(cmd):
-                if test_audit and _test_audit_shell_ok(cmd, gv.root):
-                    continue
-                reasons.append("shell 里出现写文件动作：" + cmd[:100])
+            bad, why = _shell_write_violation(c.command, gv.root, test_audit)
+            if bad:
+                reasons.append("shell 里出现写文件动作：" + (why or c.command)[:140])
+        elif c.tool not in KNOWN_TOOLS:
+            # 未知工具（execute / subagent / other）：写读边界完全不适用，只能拒。
+            reasons.append(f"用了无法核对动作的工具（{c.tool}）：只接受 "
+                           + "、".join(sorted(KNOWN_TOOLS)))
     reasons += _forbidden(sess, plan, gv)
     return reasons, reads
+
+
+def _under_tmp(target: str, root, tmp_root: str) -> bool:
+    real = shellparse.resolve_target(str(target), str(root))
+    return real == tmp_root.rstrip("/") or real.startswith(tmp_root)
+
+
+def _shell_write_violation(cmd: str, root, test_audit: bool) -> tuple[bool, str]:
+    """这条 shell 是不是「写了报告以外的东西」。返回 (违规, 理由)。
+
+    非 test-audit 角色：任何写动作都算违规（它们只需要只读 grep/ls 一类）。
+    test-audit：允许写，但**每个写目标**都要落在 `tmp/` 下（逐个 realpath，
+    不做「命令行里出现过 tmp/」这种子串判定——那种判定可以 `sed -i ... ../outside tmp/x`
+    两边都过）。"""
+    parsed = shellparse.parse(cmd)
+    if not parsed.ok:
+        return True, "shell 解析失败（按可能写处理）：" + (parsed.reason or cmd)
+    # heredoc 正文是 stdin 里的代码：对解释器命令要查写 API
+    # （`python3 - <<EOF` + `open(...,'w')` 会把正文摘掉，只看命令位会漏）。
+    interpreters = {c.program for c in parsed.commands if c.program in shellparse._INTERPRETERS}
+    if interpreters:
+        for body in parsed.heredocs:
+            if any(tok in body for tok in shellparse._CODE_WRITE_TOKENS):
+                return True, "heredoc 里的代码有写动作"
+    for target in parsed.redirects:
+        if target in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2"):
+            continue
+        tmp_sep = os.path.realpath(os.path.join(str(root), "tmp")) + os.sep
+        if test_audit and _under_tmp(target, root, tmp_sep):
+            continue
+        return True, f"重定向写入 {target}"
+    for c in parsed.commands:
+        writes, targets, why = shellparse.command_writes(c)
+        if not writes:
+            continue
+        if not test_audit:
+            return True, why or c.raw
+        tmp_root = os.path.realpath(os.path.join(str(root), "tmp")) + os.sep
+        # test-audit：写目标必须全部在 tmp/ 下；算不出目标时按「可能越界」处理
+        if c.program == "git":
+            return True, "test-audit 不能跑 git"
+        for t in targets:
+            if _under_tmp(t, root, tmp_root):
+                continue
+            return True, f"{c.program} 写到 tmp 之外：{t}"
+        if targets:
+            continue
+        # 目标算不出来（cargo test/build、cp -r 之类）：允许，但必须显式写 tmp
+        if "tmp/" not in cmd:
+            return True, f"{c.program} 可能写到 tmp 之外"
+    return False, ""
 
 
 def _strip_exclusions(cmd: str) -> str:
@@ -301,20 +310,39 @@ def _strip_exclusions(cmd: str) -> str:
 
 
 def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[str]:
-    """禁读集：别的报告、作者记录、旧账本、历史元数据。自己的报告输出路径不算。"""
+    """禁读集：别的报告、作者记录、旧账本、历史元数据。自己的报告输出路径不算。
+
+    路径按**路径段边界**比：`rewrite-notes/meta/wf/` 不能命中 `rewrite-notes/meta/wf5/…`
+    （去斜杠后做子串匹配时它是前缀，实测让评审者读自己的报告被判「访问禁读路径」）。
+    自己的报告整份豁免：读它只是为了重写时核对格式。
+    """
     hits: list[str] = []
     own = os.path.realpath(str(gv.root / plan.get("out_rel", "")))
     own_rel = str(plan.get("out_rel") or "")
-    abs_patterns = [os.path.realpath(gv.root / p) for p in config.FORBIDDEN_PATTERNS
+    abs_patterns = [os.path.realpath(gv.root / p.rstrip("/")) for p in config.FORBIDDEN_PATTERNS
                     if not p.startswith("/")]
-    rel_patterns = list(config.FORBIDDEN_PATTERNS)
+    rel_patterns = [p.rstrip("/") for p in config.FORBIDDEN_PATTERNS]
 
     def _blocked(real: str) -> bool:
         if real == own:
             return False
+        if own_rel and real == os.path.realpath(gv.root / own_rel):
+            return False
         if "/reports/" in real:
             return True
-        return any(real == f or real.startswith(f.rstrip("/") + "/") for f in abs_patterns)
+        return any(real == f or real.startswith(f + "/") for f in abs_patterns)
+
+    def _path_hits(norm: str) -> str:
+        """归一化路径里有没有出现禁读目录（按段边界）。
+
+        `rewrite-notes/meta/wf/` 与 `rewrite-notes/meta/wf5/…` 是不同的目录：
+        前者只有完整出现一个路径段才算命中。"""
+        for p in rel_patterns:
+            if norm == p or norm.startswith(p + "/") or f"{p}/" in norm or f"/{p}/" in norm:
+                return p
+            if norm.endswith("/" + p):
+                return p
+        return ""
 
     for c in sess.calls:
         if c.tool in ("read", "grep", "glob") and c.path:
@@ -325,22 +353,41 @@ def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[s
         pattern = (c.pattern or "") if c.tool in ("grep", "glob") else ""
         if pattern:
             norm = _norm_path(pattern)
-            if any(p.rstrip("/") in norm for p in rel_patterns):
+            if _path_hits(norm):
                 hits.append("grep/glob 的模式里带了禁读路径：" + pattern[:80])
         if c.tool == "bash" and c.command:
             cmd = _strip_exclusions(c.command)
             norm = _norm_path(cmd)
-            for p in rel_patterns:
-                if p.rstrip("/") not in norm:
-                    continue
-                if own_rel and own_rel in norm and p.rstrip("/") == config.EVIDENCE_DIR:
-                    continue
+            p = _path_hits(norm)
+            if p and not (own_rel and own_rel in norm
+                          and not _path_hits(norm.replace(own_rel, ""))):
                 hits.append("访问了禁读路径：" + cmd[:100])
-                break
-            if "cd " in cmd and any(x in norm for x in
-                                   ("meta/wf", "meta/review", "meta/coordination",
-                                    "meta/db", "reports")):
-                hits.append("cd 到禁读目录附近：" + cmd[:100])
+                continue
+            # `cd <禁读目录> && cat x` 一类：路径拆开写时字面扫描看不到。
+            # 按命令顺序维护 cwd，把每个像路径的操作数解析成绝对路径再判。
+            for h in _forbidden_follow_cd(cmd, os.path.realpath(str(gv.root)), _blocked):
+                hits.append(h)
+    return hits
+
+
+def _forbidden_follow_cd(cmd: str, root, blocked) -> list[str]:
+    """按 `cd` 更新虚拟 cwd，检查每条命令的路径操作数是不是落在禁读目录里。"""
+    hits: list[str] = []
+    cwd = str(root)
+    for c in shellparse.parse(cmd).commands:
+        prog = c.program
+        if prog in ("cd", "pushd"):
+            ops = c.operands()
+            if ops:
+                cwd = shellparse.resolve_target(ops[0], cwd)
+            continue
+        for a in c.operands():
+            if not ("/" in a or a in (".", "..") or a.startswith("~")):
+                continue
+            real = shellparse.resolve_target(a, cwd)
+            if blocked(real):
+                hits.append("访问了禁读路径（cd 后相对路径）：" + a[:80])
+                return hits
     return hits
 
 def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,

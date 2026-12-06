@@ -28,6 +28,8 @@ class GitView:
         self._tree: dict[tuple[str, str], str] = {}
         self._fp_cache: dict[tuple[str, ...], tuple[tuple, str]] = {}
         self._adds: dict[str, list[str]] = {}
+        self._parents_cache: dict[str, list[str]] = {}
+        self._adds_head: str = ""
 
     # -- 基本 ---------------------------------------------------------------
     def git(self, *args: str, check: bool = True) -> str:
@@ -71,18 +73,48 @@ class GitView:
 
     def parent(self, rev: str) -> str | None:
         """第一个父提交；根提交返回 None。"""
-        out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
+        out = self._parents(rev)
         return out[1] if len(out) > 1 else None
 
     def parent_count(self, rev: str) -> int:
-        out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
-        return max(0, len(out) - 1)
+        return max(0, len(self._parents(rev)) - 1)
+
+    def _parents(self, rev: str) -> list[str]:
+        if rev not in self._parents_cache:
+            out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
+            self._parents_cache[rev] = out
+        return self._parents_cache[rev]
 
     def added_commits(self, path: str) -> list[str]:
-        """这个路径的引入提交（由旧到新；删除后重加会有多个）。"""
+        """这个路径的引入提交（由旧到新；删除后重加会有多个）。
+
+        一次 `git log --diff-filter=A --name-only` 覆盖整个证据目录，按路径索引；
+        逐路径各跑一次全史 log 是全表 3 分钟的主因（13 单元 × 每轮每角色）。
+        缓存按 HEAD 校验：长生命周期进程与测试共用 GitView 时，新提交必须让它失效。"""
+        prefix = "rewrite-notes/meta/wf5"
+        if path.startswith(prefix + "/"):
+            cur_head = self.head()
+            if self._adds_head != cur_head:
+                self._adds.clear()
+                self._adds_head = cur_head
+                out = self.git("log", "--diff-filter=A", "--format=%H", "--name-only",
+                               "--", prefix + "/", check=False)
+                cur = ""
+                for line in out.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    if re.fullmatch(r"[0-9a-f]{40}", line):
+                        cur = line
+                        continue
+                    if cur:
+                        self._adds.setdefault(line, []).append(cur)
+                for k in list(self._adds):
+                    self._adds[k].reverse()          # 由旧到新
+            return self._adds.get(path, [])
         if path not in self._adds:
-            out = self.git("log", "--diff-filter=A", "--format=%H", "--", path, check=False)
-            self._adds[path] = [x for x in out.split() if x][::-1]
+            one = self.git("log", "--diff-filter=A", "--format=%H", "--", path, check=False)
+            self._adds[path] = [x for x in one.split() if x][::-1]
         return self._adds[path]
 
     # -- 历史 ---------------------------------------------------------------
@@ -177,9 +209,13 @@ class GitView:
                 deleted.append(ln[1:])
         return added, deleted
 
-    def changed_paths(self, rev: str) -> list[str]:
-        out = self.git("diff-tree", "--no-commit-id", "--name-only", "-r",
-                       "--root", rev, check=False)
+    def changed_paths(self, rev: str, merge_diff: bool = False) -> list[str]:
+        """一个提交改了哪些路径。merge 提交默认不列（`-m` 会把两边都列一遍）；
+        `merge_diff=True` 时按第一个父提交比（bin/feat 分支的 merge 用）。"""
+        args = ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root"]
+        if merge_diff:
+            args += ["-m"]
+        out = self.git(*args, rev, check=False)
         return [x.strip() for x in out.splitlines() if x.strip()]
 
     def dirty(self, paths: list[str] | None = None) -> list[str]:

@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from tools.wf5 import accept, artifact, config, gates, report, session, status, table
+from tools.wf5 import accept, artifact, cli, config, dispatch, gates, report, session, status, table
 from tools.wf5.gitview import GitView
 from tools.wf5.tests import fixture
 from tools.wf5.tests.test_status import Base, ok_verdicts
@@ -196,6 +199,29 @@ class ThinkingVariant(Base):
         self.assertTrue(dispatch.variant_unavailable(
             1, "", "Error: Variant unavailable for opencode-go/hy4-flash: zzz"))
         self.assertFalse(dispatch.variant_unavailable(0, "ok", ""))
+
+
+
+class VariantFallback(Base):
+    def test_model_without_variants_falls_back_to_bare(self):
+        # 免费模型没有 variant 档：自动探测全不可用时应退到裸模型，而不是拒绝开轮。
+        with mock.patch.object(dispatch, "variant_unavailable", lambda *a: True), \
+             mock.patch.object(table, "units_for", lambda doc: self.units):
+            scen = tempfile.mktemp(suffix=".json")
+            self.addCleanup(lambda: os.path.exists(scen) and os.unlink(scen))
+            (self.repo.root / "tmp").mkdir(exist_ok=True)
+            env = {"WF5_ROOT": str(self.repo.root),
+                   "WF5_FAKE_SCENARIO": scen,
+                   "PATH": str(Path(__file__).resolve().parent) + os.pathsep
+                           + os.environ.get("PATH", "")}
+            with open(scen, "w", encoding="utf-8") as f:
+                f.write('{"mode":"ok"}')
+            with mock.patch.dict(os.environ, env):
+                rc = cli.main(["round", "--doc", DOC, "--unit", "body",
+                               "--model", "free/none", "--timeout", "120"])
+            # 不因为「思考深度不可用」被拒绝（会落到裸模型继续派发；假评审者跑不出
+            # 合格报告时 rc=2，但原因不能是思考深度）。
+            self.assertIn(rc, (0, 2))
 
 
 class MergeNotSubstantive(Base):

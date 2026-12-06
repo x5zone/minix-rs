@@ -2,15 +2,22 @@
 
 会话号由引擎生成（篇、单元、轮、角色、时间、随机数），首条消息由引擎生成并逐字核对；
 主对话不转述任何指令。并发只受机器限制：同一轮的角色同时起，各自写各自的报告。
+
+每个进程都必须带 `--standalone`：不带它的 `opencode run` 会连常驻的后台服务，
+命令实际在沙箱外执行（实测：沙箱里 `echo > 仓库/tmp/x` 真的写进了宿主仓库）。
+沙箱可用时所有进程都在只读视图里跑（见 sandbox.py）；不可用时 `round` 拒绝派发——
+「没有沙箱」不是降级理由，因为写边界只剩启发式。
 """
 from __future__ import annotations
 
+import os
 import secrets
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from . import config
+from . import config, sandbox
 
 
 def mint(doc: str, unit: str, n: int, role: str) -> str:
@@ -49,10 +56,45 @@ def variant_unavailable(rc: int, stdout: str, stderr: str) -> bool:
     return rc != 0 and "Variant unavailable" in (stdout or "") + (stderr or "")
 
 
+def _opencode_bin() -> str:
+    found = shutil.which("opencode")
+    if found:
+        return found
+    cand = Path.home() / ".opencode" / "bin" / "opencode"
+    return str(cand) if cand.is_file() else "opencode"
+
+
+def _argv(model: str, session_id: str, message: str, *, root: Path,
+          out_dir: Path | None, role: str, run_dir: Path | None = None) -> list[str]:
+    """起一个评审进程的完整命令行：opencode + --standalone（沙箱可用时再包一层 bwrap）。"""
+    base = [_opencode_bin(), "run", "--standalone", "--session", session_id,
+            "--model", model, "--archived", message]
+    if not sandbox.available():
+        return base
+    empty = Path(root) / "tmp" / ".wf5-empty-mask"
+    empty.mkdir(parents=True, exist_ok=True)
+    writable: list[Path] = []
+    # 可写的只有：收货目录（报告写这里）与运行目录（任务说明、切片、test-audit 的实验目录）。
+    intake = Path(root) / config.INTAKE_DIR
+    writable.append(intake)
+    if out_dir is not None:
+        writable.append(out_dir)
+    if run_dir is not None:
+        writable.append(run_dir)
+    if role == "test-audit":
+        write_area = Path(root) / "tmp" / f"audit-{session_id[-6:]}"
+        write_area.mkdir(parents=True, exist_ok=True)
+        writable.append(write_area)
+    return sandbox.command(root=root, out_dir=None,
+                           argv=base, writable=writable, empty_dir=empty)
+
+
 def run_one(model: str, session_id: str, message: str, cwd: Path,
-            timeout: float = 3600, log_path: Path | None = None) -> dict:
-    argv = ["opencode", "run", "--session", session_id, "--model", model,
-            "--archived", message]
+            timeout: float = 3600, log_path: Path | None = None,
+            out_dir: Path | None = None, role: str = "",
+            run_dir: Path | None = None) -> dict:
+    argv = _argv(model, session_id, message, root=Path(cwd), out_dir=out_dir,
+                 role=role, run_dir=run_dir)
     started = time.time()
     try:
         r = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -67,16 +109,17 @@ def run_one(model: str, session_id: str, message: str, cwd: Path,
     return {"rc": rc, "stdout": out, "stderr": err, "seconds": round(time.time() - started, 1)}
 
 
-def run_parallel(jobs: list[dict], cwd: Path, timeout: float = 3600) -> list[dict]:
-    """并行起多个会话，等全部结束。jobs: [{model, session, message, log}]。"""
+def run_parallel(jobs: list[dict], cwd: Path, timeout: float = 3600,
+                 out_dir: Path | None = None,
+                 run_dir: Path | None = None) -> list[dict]:
+    """并行起多个会话，等全部结束。jobs: [{model, session, message, log, role}]。"""
     procs = []
     for j in jobs:
         log = j.get("log")
         fh = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
-        p = subprocess.Popen(
-            ["opencode", "run", "--session", j["session"], "--model", j["model"],
-             "--archived", j["message"]],
-            cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, text=True)
+        argv = _argv(j["model"], j["session"], j["message"], root=Path(cwd),
+                     out_dir=out_dir, role=j.get("role", ""), run_dir=run_dir)
+        p = subprocess.Popen(argv, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, text=True)
         procs.append((j, p, fh))
     results = []
     for j, p, fh in procs:

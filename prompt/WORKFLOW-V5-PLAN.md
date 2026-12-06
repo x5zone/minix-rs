@@ -127,7 +127,10 @@ design 单元的 finding 允许只改 `os/` 代码来修：此时修复证据是
 
 主对话认为一条阻断项不成立，没有撤回通道，只能请作者豁免：
 `wf5 author waive --finding F-… --mid <作者消息号> --digest "<原话片段>"`。消息号会被核对，
-而且作者消息里必须点名这次的 finding 编号（`author edit` 要点名提交短 sha）。
+而且作者消息里必须有一行**恰好**是 `豁免 F-<12 位十六进制>`（或 `批准豁免 F-…`）；
+`author edit` 要求一行恰好是 `登记 <短 sha>`。整行精确匹配不解释自然语言：否定、条件、
+疑问、引用一律不命中——「不同意豁免 F-…」「驳回…的豁免请求」「…我没有同意」这类句子
+在句内匹配下都被当成授权过（14 条探针里 6 条）。作者多写一行，换掉一整类误判。
 
 > 作者 2026-12-04：这个我有一点担心，它是一个能作废 finding 的机制，是否会造成逃逸出口？
 > 造成假工作的逃逸出口?
@@ -239,7 +242,10 @@ finding 编号由引擎在接受时按「单元、轮、角色、位置、级别
    - 每条有实际用量的回复，模型就是本轮派发指定的那个（§3，逐条读）；
    - 必读文件读全，按行计 100%；
    - 报告由该会话的写入操作写成，重放结果等于磁盘内容；
-   - 没有读禁读集（别的报告、作者记录、旧账本、历史元数据：`meta/{wf5,wf,review,coordination,db}/`、`deputy-log.md`、`/reports/`），没有写报告路径以外的文件
+   - 只用了 `read/grep/glob/write/edit/bash` 六种工具（`execute`/`subagent`/未知工具是未检查的
+     读写通道，直接拒收）；没有读禁读集（别的报告、作者记录、旧账本、历史元数据：
+     `meta/{wf5,wf,review,coordination,db}/`、`deputy-log.md`、`/reports/`；按路径段边界判定，
+     `meta/wf/` 不误命中 `meta/wf5/`），没有写收货目录以外的文件
      （`Write`/`Edit` 与 shell 重定向、`tee`、`sed -i`、`cp`/`mv`、`python -c` 里的写动作、
      `perl -pi` 都查；shell 解析是启发式，硬链接一类写法挡不住，见 §9）；
    - 格式通过；每条位置有 verdict；它自己每一条 fixed 的 finding 都写了 RESOLVED 或 OPEN；
@@ -271,7 +277,12 @@ finding 编号由引擎在接受时按「单元、轮、角色、位置、级别
   不传 `--model` 时用 `config.DEFAULT_MODEL`（默认 `opencode-go/hy4-flash`）。
 - **逐条回复核对模型**：读每条回复自带的模型字段。会话行记的只是最近一次用的模型（已核对）。
 - **每次派发一个新会话**。被中断的不复用。
-- **工具由 opencode 进程执行**，和现在一样。评审者把报告写到引擎指定的路径，引擎在进程退出后读它。
+- **评审进程跑在沙箱里**（`sandbox.py`）：仓库与历史目录只读挂载、禁读目录用空目录遮掉，
+  可写的只有收货目录与 test-audit 的实验目录。评审者越界写会当场得到 EROFS，能立刻换做法，
+  不必等整轮被拒。沙箱不可用时不派发——「没有沙箱」不是降级理由，写边界就只剩启发式了。
+  每个进程都带 `--standalone`：默认的 `opencode run` 连常驻后台服务，命令会在沙箱外执行。
+- **工具由 opencode 进程执行**，和现在一样。评审者把报告写到**收货目录**
+  （`tmp/workflow-v5/intake/…`），引擎验收通过后自己写证据并提交：评审进程对证据树没有写权限。
 - **不合格就当场改**：引擎向同一个会话发只含错误清单的纠错消息，最多 `retry_max` 条；
   仍不合格换一个新会话重派一次（身份/模型/越界/超时这类纠错改不了的问题直接换会话）；
   再不合格进 handed_off。每个角色每轮最多两次会话。
@@ -342,7 +353,7 @@ Rust 代码的冻结同理：代码单元完成后，谁再改它声明的代码
 ```
 tools/wf5/
   config.py     rounds_max=12, retry_max=2, clean_rounds_needed=2, open_max=3, p3_fix_max_lines=6,
-                model_allowlist, evidence_dir, runs_dir
+                thinking_variants（不设 model_allowlist）, evidence_dir, runs_dir, intake_dir
   table.py      单元表，从 tools/wf/table.py 改：产物路径、上游、角色与 brief、必读集、
                 门的 fast 标记（哪些在每轮之前跑、哪些只在完成之前跑）
   report.py     报告头与正文的解析、报告模板
@@ -352,19 +363,25 @@ tools/wf5/
   gitview.py    某版本的文件内容、两次提交之间改没改单元文件、提交尾注、某提交的 diff/numstat
   status.py     纯函数：finding 状态、计数器、单元状态、下一步、证据只读与 plan 绑定核对
   session.py    opencode 会话读取（只留 opencode 一种）加逐条回复的模型
-  dispatch.py   起进程、超时、退出码、纠错重发、重试
-  accept.py     六项检查；写头部；作者记录的在线复核
+  dispatch.py   起进程（必须 --standalone）、超时、退出码、纠错重发、重试
+  sandbox.py    评审进程的强制边界：bwrap 只读挂载仓库、空目录遮禁读、收货目录可写；
+                开轮前 canary 自检（写仓库必须 EROFS，且真 opencode 在沙箱里写不进仓库）
+  shellparse.py 结构化读 shell（命令位、引号外重定向、命令替换）；写边界判定在它上面
+  accept.py     六项检查；写头部；作者记录的在线复核；工具白名单；收货目录验收
   gates.py      门：跑命令、记 rc 与日志、坏样本自检；内建门；慢门只在 done 时跑
-  cli.py        next / round / done / status / author / audit / selftest
+  cli.py        next / round / done / status / author / audit / unhandoff / selftest
 tests/          纯函数、场景、性质、闭环、硬化与假评审者
 ```
 
 行数告警线（不含测试与三个原样搬来的模块 `positions.py`、`must.py`、`regress_gate.py`）——
 **不是硬上限**：超出时在提交说明里写一句为什么，不阻止提交、不需要裁决。行数只用来观察趋势，
 判断标准始终是规则是否更少、更清晰、更不容易出错：
-告警线：核心 4800 行（当前约 4843）、`status.py` 加 `artifact.py` 1300 行（当前约 1290）。
+告警线：核心 4800 行（2026-12-07 约 5235，含新增的 `sandbox.py`、`shellparse.py` 与
+沙箱/收货目录/历史不可改写三条强制检查；沙箱换掉的是原先五处 shell 解释器，净增量主要是
+「把口头的规则变成内核强制」）、`status.py` 加 `artifact.py` 1300 行（约 1402）。
 行数不是复杂度的判据，开关数才是：状态机只有四个数字（轮数预算、纠错重试、干净轮数、三次 OPEN），
-没有任何跳过、接受、强制、豁免类开关。2026-12-06 的 me-agent 代裁
+没有任何跳过、接受、强制、豁免类开关。2026-12-07 的 cross-review 只加了强制检查、没有加开关：
+沙箱、工具白名单、整行精确授权、历史不可改写、门记录只读。2026-12-06 的 me-agent 代裁
 （`tmp/workflow-v5/adjudications/loc-budget-and-hardening.md`）同意这个修订，并要求删掉单元表里
 三个旧引擎留下的死字段（已删）。
 

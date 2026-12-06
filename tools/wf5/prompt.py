@@ -41,6 +41,7 @@ class Input:
     upstream_positions: list[str]
     pending: list[Pending]
     waived: list[tuple[str, str, str]]      # (id, level, claim)
+    ce_lines: list[str] = field(default_factory=list)   # code 单元的 CE 机械层结果表
     notes: str = ""
     root: Path = field(default_factory=lambda: config.ROOT)
 
@@ -161,6 +162,11 @@ def build(inp: Input) -> str:
                         lines.append("    " + dl)
     else:
         lines += ["", "你此前在本单元没有未结 finding。"]
+    if inp.ce_lines:
+        lines += ["", "CE 机械层（引擎开轮前已经跑过，结果如下；你**不要再执行** code-excellence "
+                      "工具，直接引用这张表：报告 `## Probes` 下的 `CE-01:` 行这样写："
+                      "`CE-01: PASS — evidence: 表：<下表对应行>`。若下表是 FAIL，就按 FATAL 报一条 finding）："]
+        lines += [f"- {x}" for x in inp.ce_lines]
     if inp.waived:
         lines += ["", "作者已豁免的 finding（不要再重报；它们不再是问题）："]
         for fid, level, claim in inp.waived:
@@ -228,6 +234,39 @@ def build(inp: Input) -> str:
     return "\n".join(lines) + "\n"
 
 
+def ce_result_lines(doc: str, unit: table.Unit, gv: GitView) -> list[str]:
+    """code 单元的 CE-01/03/04 机械层结果（开轮前跑，直接进任务说明）。
+
+    旧做法要求 design-review 自己去跑被禁写的工具、自己造清单：合同要求一个被禁止的
+    动作（P2#7）。现在引擎先跑，把结果表给它引用；报告的 `CE-01:` 探针行引用这张表
+    就算 evidence（must.py 认「表」）。跑不出来时给一行说明，评审者按 FAIL 走 finding。
+    """
+    import subprocess
+    from . import codeset
+    files = codeset.ce_files(gv, doc, unit)
+    out: list[str] = [f"代码集：{len(files)} 个 os/**/*.rs 文件"]
+    try:
+        manifest_dir = gv.root / config.RUNS_DIR / "codeset"
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        head = gv.head()
+        manifest = manifest_dir / f"{doc.replace('/', '__')}-{unit.key}-{head[:12]}.json"
+        manifest.write_text(__import__("json").dumps(
+            {"files": [{"path": str(gv.root / q),
+                        "sha": __import__("hashlib").sha256(
+                            (gv.root / q).read_bytes()).hexdigest()} for q in files]},
+            ensure_ascii=False, indent=1), encoding="utf-8")
+        r = subprocess.run(["python3", "tools/code-excellence-check.py", "--freeze",
+                            str(manifest), "--only", "CE-01,CE-03,CE-04"],
+                           cwd=gv.root, capture_output=True, text=True, timeout=600)
+        tail = (r.stdout or "")[-2000:] + (r.stderr or "")[-1000:]
+    except (OSError, subprocess.SubprocessError) as exc:
+        out.append(f"engine-run: FAIL — {exc}（工具跑不起来，按 FAIL 报 finding）")
+        return out
+    lines = [x for x in tail.splitlines() if x.strip()][-12:]
+    out += lines or [f"engine-run: FAIL — 工具没有输出（rc={r.returncode}）"]
+    return out
+
+
 def diff_of(gv: GitView, commit: str, paths: list[str]) -> str:
     """一个提交在给定路径上的 diff（给提出者看修复了什么）。"""
     out = gv.git("show", "--format=", "--unified=3", commit, "--", *paths,
@@ -287,9 +326,11 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
         pending.append(Pending(f.id, f.level, f.location, f.claim, f.fix, f.state,
                                f.fix_commit, diff))
     pending.sort(key=lambda x: (x.state != "open", x.id))
+    ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
     inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
                 head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
-                pending=pending, waived=waived, notes=notes, root=gv.root)
+                pending=pending, waived=waived, ce_lines=ce_lines, notes=notes,
+                root=gv.root)
     return build(inp), read
