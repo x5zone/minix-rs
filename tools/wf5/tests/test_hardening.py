@@ -124,7 +124,8 @@ class A7CrossUnitLocation(Base):
     def test_qualified_upstream_location_is_not_shadowed(self):
         claim = "上游大纲的问题"
         fid = report.finding_id(DOC, "body", 1, "editor", "outline:§1.1", claim, "P1")
-        self.body_round(1, findings=[("P1", "outline:§1.1", claim, "§1")])
+        self.body_round(1, findings=[("P1", "outline:§1.1", claim, "§1")],
+                        verdicts=[f"- outline:§1.1 OPEN — {fid}"] + ok_verdicts())
         st = self.st()
         self.assertEqual(st.findings[fid].location, "outline:§1.1")
         # 改本地正文不能修上游位置

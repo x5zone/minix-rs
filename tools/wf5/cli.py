@@ -129,13 +129,24 @@ def _check_role(plan: dict, gv: gitview.GitView, pre_state, units: dict) -> list
     return accept.check(plan, text, sess, gv, pre_state, units)
 
 
+NO_CORRECT_MARKERS = ("白名单外的模型", "写了报告以外的文件", "shell 里出现写文件动作",
+                      "首条 user 消息", "会话早于本轮派发", "会话号与引擎派发的号不一致",
+                      "报告不是用 Write/Edit 写出来的", "评审进程超时")
+
+
 def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: dict,
                              model: str, timeout: float) -> list[str]:
     errs: list[str] = []
     for attempt in range(config.RETRY_MAX + 1):
-        errs = _check_role(plan, gv, pre_state, units)
+        if attempt == 0 and plan.get("last_rc") == 124:
+            errs = ["评审进程超时（rc=124）"]
+        else:
+            errs = _check_role(plan, gv, pre_state, units)
         if not errs:
             return []
+        # 身份/模型/越界一类问题：纠错消息改不了，直接换新会话（计划 §3）
+        if any(m in e for e in errs for m in NO_CORRECT_MARKERS):
+            return errs
         if attempt == config.RETRY_MAX:
             break
         corr = dispatch.correction(errs)
@@ -145,6 +156,7 @@ def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: 
         res = dispatch.run_one(
             model, plan["dispatch"], corr, gv.root, timeout=timeout,
             log_path=Path(plan["run_dir"]) / f"{plan['role']}.correction{attempt + 1}.log")
+        plan["last_rc"] = res["rc"]
         if res["rc"] == 124:
             return errs + ["纠错消息超时"]
     return errs
@@ -152,8 +164,10 @@ def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: 
 
 def _handoff(doc: str, unit: str, reason: str, details, gv: gitview.GitView) -> None:
     if isinstance(details, dict):
-        details = [f"{k}: {'；'.join(v[:3])}" for k, v in list(details.items())[:20]]
-    rec = {"doc": doc, "unit": unit, "reason": reason, "details": list(details)[:30],
+        details = [f"{k}: {'；'.join(str(x)[:1500] for x in v[:4])}"
+                   for k, v in list(details.items())[:20]]
+    rec = {"doc": doc, "unit": unit, "reason": reason,
+           "details": [str(x)[:2000] for x in list(details)[:30]],
            "commit": gv.head(), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     p = gv.root / config.handoff_path(doc, unit)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -240,9 +254,11 @@ def cmd_round(args) -> int:
                 jobs.append(job)
             if not jobs:
                 break
-        dispatch.run_parallel(jobs, gv.root, timeout=args.timeout)
+        results = dispatch.run_parallel(jobs, gv.root, timeout=args.timeout)
+        rc_by_role = {r.get("role", ""): r.get("rc") for r in results}
         failed = {}
         for role_name, plan in plans.items():
+            plan["last_rc"] = rc_by_role.get(role_name)
             errs = _accept_with_corrections(plan, gv, st, units, model, args.timeout)
             if errs:
                 failed[role_name] = errs
@@ -252,11 +268,15 @@ def cmd_round(args) -> int:
         if not failed:
             break
     if failed:
-        for role_name, plan in plans.items():
+        details: dict[str, list[str]] = {}
+        for role_name, errs in failed.items():
+            plan = plans[role_name]
             bad = gv.root / plan["out_rel"]
+            text = bad.read_text(encoding="utf-8", errors="replace") if bad.is_file() else ""
+            details[role_name] = list(errs) + (["原文（前 1500 字）：" + text[:1500]] if text else [])
             if bad.is_file():
                 bad.replace(Path(plan["run_dir"]) / f"{role_name}.rejected.md")
-        _handoff(doc, key, "评审者产不出合格报告", {k: v for k, v in failed.items()}, gv)
+        _handoff(doc, key, "评审者产不出合格报告", details, gv)
         print("移交：有角色始终产不出合格报告。")
         for role_name, errs in failed.items():
             print(f"[{role_name}] " + "；".join(errs[:5]))
@@ -278,7 +298,7 @@ def cmd_round(args) -> int:
         _h, body = report.split_header(text)
         try:
             sess = session.load(plan["dispatch"])
-            plan["reads"] = accept.receipts(plan, sess, gv) if sess else {}
+            plan["reads"] = accept.receipts(plan, sess, gv, units) if sess else {}
         except session.HarnessError:
             plan["reads"] = {}
         path.write_text(accept.write_header(plan, body), encoding="utf-8")
@@ -317,9 +337,15 @@ def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
         obj = json.loads(text)
     except json.JSONDecodeError:
         return None
+    if not isinstance(obj, dict):
+        return None
     if not str(obj.get("round_id", "")).startswith(rid):
         return None
-    if not any(r.get("dispatch") == dispatch for r in (obj.get("roles") or {}).values()):
+    roles = obj.get("roles")
+    if not isinstance(roles, dict):
+        return None
+    if not any(isinstance(r, dict) and r.get("dispatch") == dispatch
+               for r in roles.values()):
         return None
     return obj
 
@@ -333,10 +359,8 @@ def cmd_done(args) -> int:
     if st.errors:
         print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
         return 2
-    if st.next["action"] != "done" or st.status == "done":
-        if st.status == "done":
-            print("这个单元已经完成了。")
-            return 0
+    already = st.status == "done"
+    if not already and st.next["action"] != "done":
         print(f"拒绝：下一步是 {st.next['action']}：{st.next.get('reason', '')}")
         return 2
     if gv.dirty():
@@ -345,7 +369,9 @@ def cmd_done(args) -> int:
     # 作者记录在线复核：每条 waive/edit 的消息号与摘要串
     author, aerrs = status.load_author(gv, doc, gv.head())
     for rec in author:
-        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")))
+        target = (str(rec.get("finding") or "") if rec.get("act") == "waive"
+                  else str(rec.get("edit") or rec.get("commit") or "")[:7])
+        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")), target)
         if why:
             print(f"拒绝：作者记录不能核验（{rec.get('act')}）：{why}")
             return 2
@@ -383,7 +409,7 @@ def cmd_done(args) -> int:
                 failures.append(f"{rid}/{role_name}: 会话库里查无 {header.get('dispatch')}")
                 continue
             failures += [f"{rid}/{role_name}: {x}"
-                         for x in accept.check_provenance(plan, body, sess, gv)]
+                         for x in accept.check_provenance(plan, body, sess, gv, units)]
     if failures:
         print("拒绝：出处核验不过：\n  " + "\n  ".join(failures[:20]))
         return 2
@@ -397,6 +423,9 @@ def cmd_done(args) -> int:
     if st2.next["action"] != "done":
         print("拒绝：门跑完之后状态变了：" + st2.next.get("reason", ""))
         return 2
+    if already:
+        print("这个单元已经完成；出处与门复核通过。")
+        return 0
     rec = {"commit": gv.head(), "unit": key, "rounds": len(st2.rounds),
            "counter": st2.counter, "rules": st2.rules, "upstream": st2.upstream,
            "gates": cres, "findings": {f.id: f.closed_by for f in st2.findings.values()},
@@ -414,7 +443,7 @@ def cmd_done(args) -> int:
 # ---------------------------------------------------------------------------
 # author
 # ---------------------------------------------------------------------------
-def _author_msg(mid: str, digest: str) -> str:
+def _author_msg(mid: str, digest: str, must_contain: str = "") -> str:
     msg = session.user_message(mid)
     if not msg:
         return "消息号在会话库里查无：" + mid
@@ -424,6 +453,8 @@ def _author_msg(mid: str, digest: str) -> str:
     text = msg.get("text") or ""
     if len(d) < 8 or d not in text:
         return "消息正文里没有这次操作的摘要串"
+    if must_contain and must_contain not in text:
+        return f"消息正文里没有点名这次操作的对象（{must_contain}）"
     # 否定语境不算授权（「不要豁免」「取消这次编辑」）
     for m in re.finditer(re.escape(d), text):
         before = text[max(0, m.start() - 4):m.start()]
@@ -445,7 +476,8 @@ def _append_author(doc: str, rec: dict, gv: gitview.GitView) -> None:
 
 def cmd_author(args) -> int:
     gv = _gv()
-    why = _author_msg(args.mid, args.digest)
+    target = args.finding if args.action == "waive" else args.commit[:7]
+    why = _author_msg(args.mid, args.digest, target)
     if why:
         print("拒绝：" + why)
         return 2
@@ -501,7 +533,9 @@ def cmd_audit(args) -> int:
     author, aerrs = status.load_author(gv, args.doc, head)
     failures += [f"author: {e}" for e in aerrs]
     for rec in author:
-        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")))
+        target = (str(rec.get("finding") or "") if rec.get("act") == "waive"
+                  else str(rec.get("edit") or rec.get("commit") or "")[:7])
+        why = _author_msg(str(rec.get("mid", "")), str(rec.get("digest", "")), target)
         if why:
             failures.append(f"author/{rec.get('act')}: {why}")
     for key in keys:
@@ -536,7 +570,7 @@ def cmd_audit(args) -> int:
                     failures.append(f"{key}/{rid}/{role_name}: 会话查无")
                     continue
                 failures += [f"{key}/{rid}/{role_name}: {x}"
-                             for x in accept.check_provenance(plan, body, sess, gv)]
+                             for x in accept.check_provenance(plan, body, sess, gv, units)]
     if failures:
         print(f"审计不过：{len(failures)} 条")
         for x in failures[:30]:

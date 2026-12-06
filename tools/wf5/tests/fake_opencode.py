@@ -219,6 +219,9 @@ def main() -> int:
     Path(out_rel).parent.mkdir(parents=True, exist_ok=True)
     Path(out_rel).write_text(body + ("多出来的一行\n" if mode == "tamper" else ""),
                              encoding="utf-8")
+    if mode == "slow":
+        import time as _t
+        _t.sleep(5)
     if mode == "bash_write":
         # 用 shell 写报告（没有 Write 记录）：接受检查必须拒
         _insert_part(con, session_id, "shw", 100,

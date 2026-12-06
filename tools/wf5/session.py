@@ -42,6 +42,7 @@ class ToolCall:
     offset: int | None = None
     limit: int | None = None
     command: str | None = None
+    pattern: str | None = None
     content: str | None = None
     output: str = ""
     truncated: bool = False
@@ -159,6 +160,7 @@ def load(session_id: str) -> Session | None:
                 path=inp.get("path") or inp.get("file_path"),
                 offset=inp.get("offset"), limit=inp.get("limit"),
                 command=inp.get("command"),
+                pattern=inp.get("pattern"),
                 content=inp.get("content") or inp.get("newString") or inp.get("new_string"),
                 output=out, truncated=bool(md.get("truncated")),
                 old=inp.get("oldString") or inp.get("old_string"),

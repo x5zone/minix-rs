@@ -98,7 +98,7 @@ class Repo:
         plan = {"round_id": f"r{n:02d}-test", "doc": doc, "unit": unit.key,
                 "head": commit, "rules": header["rules"], "upstream": header["upstream"],
                 "created_ms": 1,
-                "roles": {role: {"dispatch": "ses_test", "out_rel": rel,
+                "roles": {role: {"dispatch": "ses_test", "out_rel": rel, "head": commit,
                                  "read_shas": {}, "positions": [],
                                  "prompt_rel": "tmp/test.prompt.md",
                                  "bootstrap": "test", "corrections": []}}}
@@ -110,10 +110,10 @@ class Repo:
         from tools.wf5 import status
         from tools.wf5.gitview import GitView
         gv = GitView(self.root)
-        binding = status.gate_binding(gv, doc, unit, self.rules(), {unit.key: unit},
-                                      gv.head())
+        binding = status.gate_binding(gv, doc, unit, self.rules(), units(), gv.head())
         head = gv.head()
-        rec = {"gate": name, "commit": head, "binding": binding, "rc": rc}
+        rec = {"gate": name, "commit": head, "binding": binding, "rc": rc,
+               "at_ns": 1, "at": "2026-12-06T00:00:00+0000"}
         rel = f"{config.gate_dir(doc, unit.key)}/{name}@{head[:12]}.json"
         self.write(rel, json.dumps(rec, ensure_ascii=False, indent=1))
         return rel

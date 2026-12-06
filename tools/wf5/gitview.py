@@ -148,6 +148,26 @@ class GitView:
                     dele += int(parts[1])
         return add, dele, binary
 
+    def deleted_paths(self, rel_dir: str) -> list[str]:
+        """这个目录下被删除/改名过的文件（证据只读性检查）。"""
+        out = self.git("log", "--diff-filter=D", "--format=", "--name-only", "--",
+                       rel_dir + "/", check=False)
+        return sorted({x.strip() for x in out.splitlines() if x.strip()})
+
+    def diff_lines(self, a: str, b: str, path: str) -> tuple[list[str], list[str]]:
+        """a..b 在这个文件上的新增行与删除行（不含 diff 头）。"""
+        out = self.git("diff", "--unified=0", a, b, "--", path, check=False)
+        added: list[str] = []
+        deleted: list[str] = []
+        for ln in out.splitlines():
+            if ln.startswith("+++") or ln.startswith("---"):
+                continue
+            if ln.startswith("+"):
+                added.append(ln[1:])
+            elif ln.startswith("-"):
+                deleted.append(ln[1:])
+        return added, deleted
+
     def changed_paths(self, rev: str) -> list[str]:
         out = self.git("diff-tree", "--no-commit-id", "--name-only", "-r",
                        "--root", rev, check=False)

@@ -74,6 +74,10 @@ def run_parallel(jobs: list[dict], cwd: Path, timeout: float = 3600) -> list[dic
             rc = p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             p.kill()
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
             rc = 124
         finally:
             if fh is not subprocess.DEVNULL:

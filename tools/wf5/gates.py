@@ -218,6 +218,7 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
         if write_records:
             import json
             rec = {"gate": g.name, "commit": head, "binding": binding, "rc": rc,
+                   "at_ns": __import__("time").time_ns(),
                    "at": __import__("time").strftime("%Y-%m-%dT%H:%M:%S%z"),
                    "log": (tail if not g.internal else "")[-2000:]}
             (out_dir / f"{g.name}@{head[:12]}.json").write_text(

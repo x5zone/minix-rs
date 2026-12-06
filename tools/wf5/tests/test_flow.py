@@ -154,7 +154,12 @@ class AuthorWaive(FlowBase):
         bad = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                        "--mid", "msg_nope", "--digest", "作者豁免这个问题")
         self.assertEqual(bad, 2)
-        self._fake_author_message("作者说：这条是误报，豁免它。作者豁免这个问题。", mid="msg_ok")
+        # 只说「豁免这个问题」但没点名 finding：拒绝
+        self._fake_author_message("作者说：这条是误报，豁免它。作者豁免这个问题。", mid="msg_nofid")
+        no = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
+                      "--mid", "msg_nofid", "--digest", "作者豁免这个问题")
+        self.assertEqual(no, 2)
+        self._fake_author_message(f"作者说：这条是误报，豁免它。作者豁免这个问题。{fid}", mid="msg_ok")
         ok = self.cli("author", "waive", "--doc", DOC, "--finding", fid,
                       "--mid", "msg_ok", "--digest", "作者豁免这个问题")
         self.assertEqual(ok, 0)
@@ -163,7 +168,7 @@ class AuthorWaive(FlowBase):
 
 
 class AuthorEditAfterDone(FlowBase):
-    def _fake_author_message(self, text: str) -> str:
+    def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:
         import sqlite3
         db = tempfile.mktemp(prefix="wf5-zc-", suffix=".db")
         self.addCleanup(lambda: os.path.exists(db) and os.unlink(db))
@@ -174,10 +179,11 @@ class AuthorEditAfterDone(FlowBase):
         con.execute("CREATE TABLE part(id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, "
                     "time_created INTEGER, data TEXT, sequence INTEGER)")
         con.execute("INSERT INTO session VALUES('sess_author','',1)")
-        con.execute("INSERT INTO message VALUES('msg_1','sess_author',1,?,1)",
-                    (json.dumps({"role": "user", "synthetic": False}, ensure_ascii=False),))
-        con.execute("INSERT INTO part VALUES('part_1','msg_1','sess_author',1,?,1)",
-                    (json.dumps({"type": "text", "text": text}, ensure_ascii=False),))
+        con.execute("INSERT INTO message VALUES(?, 'sess_author', 1, ?, 1)",
+                    (mid, json.dumps({"role": "user", "synthetic": False}, ensure_ascii=False)))
+        con.execute("INSERT INTO part VALUES(?, ?, 'sess_author', 1, ?, 1)",
+                    ("part_" + mid, mid, json.dumps({"type": "text", "text": text},
+                                                    ensure_ascii=False)))
         con.commit()
         con.close()
         os.environ["WF_ZCODE_DB"] = db
@@ -193,7 +199,13 @@ class AuthorEditAfterDone(FlowBase):
         edit = self.repo.commit("作者改句子")
         self.repo.write("README.md", "unrelated\n")
         self.repo.commit("不相干的提交")
-        self._fake_author_message("把这次编辑记为作者编辑：作者读时改了句子。")
+        # 没点名提交短 sha：拒绝
+        self._fake_author_message("把这次编辑记为作者编辑：作者读时改了句子。", mid="msg_nosha")
+        no = self.cli("author", "edit", "--doc", DOC, "--commit", edit,
+                      "--mid", "msg_nosha", "--digest", "作者读时改了句子")
+        self.assertEqual(no, 2)
+        self._fake_author_message(f"把这次编辑记为作者编辑：作者读时改了句子。提交 {edit[:7]}",
+                                  mid="msg_1")
         rc = self.cli("author", "edit", "--doc", DOC, "--commit", edit,
                       "--mid", "msg_1", "--digest", "作者读时改了句子")
         self.assertEqual(rc, 0)
@@ -251,6 +263,53 @@ class UpstreamChangeAfterDone(FlowBase):
         st = self.state()
         self.assertEqual(st.status, "changed_after_done")
         self.assertEqual(st.next["action"], "round")
+
+
+class TimeoutRejected(FlowBase):
+    def test_reviewer_timeout_is_not_accepted(self):
+        self.scenario({"mode": "slow"})
+        rc = self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL,
+                      "--timeout", "1")
+        self.assertEqual(rc, 2)
+        self.assertTrue((self.repo.root / config.handoff_path(DOC, "body")).is_file())
+        tracked = __import__("subprocess").run(
+            ["git", "ls-files", config.evidence_dir(DOC, "body")], cwd=self.repo.root,
+            capture_output=True, text=True).stdout
+        self.assertNotIn(".md", tracked)
+
+
+class DoneRechecks(FlowBase):
+    def test_forged_done_shortcut_is_refused(self):
+        u = self.units["body"]
+        gate = table.Gate("bad-slow", ("python3", "-c", "import sys; sys.exit(1)"),
+                          "n/a", form_only=True, fast=False)
+        self.units["body"] = table.Unit(u.key, u.step, u.path, u.kind, u.inputs, u.roles,
+                                        (gate,), note=u.note, chapters=u.chapters)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        head = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=self.repo.root,
+                                            capture_output=True, text=True).stdout.strip()
+        self.repo.write(config.done_path(DOC, "body"),
+                        json.dumps({"commit": head, "unit": "body", "rounds": 2,
+                                    "counter": 2, "rules": self.repo.rules(),
+                                    "upstream": {}, "gates": {"bad-slow": 0}}))
+        self.repo.commit("手写完成记录")
+        self.assertNotEqual(self.state().status, "done")
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
+        self.assertFalse((self.repo.root / config.done_path(DOC, "body")).read_text(
+            encoding="utf-8").find('"bad-slow"') < 0)
+
+    def test_done_after_forged_author_record_is_refused(self):
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 0)
+        head = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=self.repo.root,
+                                            capture_output=True, text=True).stdout.strip()
+        self.repo.author(DOC, [{"act": "edit", "edit": head, "commit": head,
+                                "mid": "msg_no_such", "digest": "作者编辑这次提交"}])
+        self.repo.commit("伪造作者编辑")
+        self.assertEqual(self.state().status, "done")   # 离线只能看形状
+        self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)  # 在线复核拒
 
 
 class EvidenceBindings(FlowBase):
@@ -332,7 +391,8 @@ class Gates(FlowBase):
                                         "n/a", form_only=True, fast=False))
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
         self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body", "--model", MODEL), 0)
-        self.assertEqual(self.state().next["action"], "done")
+        # 门没跑：next 先给 gates（done 会先跑门），不是直接 done
+        self.assertEqual(self.state().next["action"], "gates")
         self.assertEqual(self.cli("done", "--doc", DOC, "--unit", "body"), 2)
         self.assertFalse((self.repo.root / config.done_path(DOC, "body")).exists())
         self.assertNotEqual(self.state().status, "done")

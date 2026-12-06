@@ -1,0 +1,223 @@
+"""第 2 轮对抗评审发现的回归测试（A2-x / B 轮的证据信任面）。"""
+from __future__ import annotations
+
+import json
+import unittest
+from unittest import mock
+
+from tools.wf5 import accept, config, report, session, status, table
+from tools.wf5.gitview import GitView
+from tools.wf5.tests import fixture
+from tools.wf5.tests.test_status import Base, ok_verdicts
+
+DOC = fixture.DOC
+
+
+class LocationAndQuote(Base):
+    def test_deleted_local_location_is_not_fixed_by_upstream(self):
+        claim = "问题"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        # 把本地 §1.1 整节删掉，提交说明引用它（上游 outline 也有 §1.1）
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.split("### 1.1 入口")[0]
+                        + "## 2. 交接\n\n### 2.1 载荷\n\n正文乙。\n")
+        self.repo.commit(f"Refs: {fid}")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "open")
+
+    def test_cosmetic_space_fix_with_old_quote_is_rejected(self):
+        claim = "问题"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲。 "))
+        self.repo.commit(f"Refs: {fid}")
+        verdicts = [f'- §1.1 RESOLVED — {fid} — "### 1.1 入口"',
+                    "- §1 OK — §1", "- §2 OK — §1", "- §2.1 OK — §1"]
+        self.body_round(2, verdicts=verdicts)
+        st = self.st()
+        self.assertNotEqual(st.findings[fid].state, "closed")
+        self.assertEqual(st.counter, 0)
+
+    def test_fix_then_revert_cannot_be_resolved(self):
+        claim = "问题"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲（改）。"))
+        self.repo.commit(f"Refs: {fid}")
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT)
+        self.repo.commit("恢复原文")
+        verdicts = [f'- §1.1 RESOLVED — {fid} — "正文甲。"',
+                    "- §1 OK — §1", "- §2 OK — §1", "- §2.1 OK — §1"]
+        self.body_round(2, verdicts=verdicts)
+        st = self.st()
+        self.assertNotEqual(st.findings[fid].state, "closed")
+        self.assertEqual(st.counter, 0)
+
+
+class EvidenceImmutability(Base):
+    def test_deleted_round_is_broken(self):
+        for n in (1, 2):
+            self.body_round(n)
+        c = GitView(self.repo.root).head()
+        self.repo.done(DOC, self.u, c)
+        self.repo.commit("done")
+        claim = "done 之后的新问题"
+        fid = report.finding_id(DOC, "body", 3, "editor", "§1.1", claim, "P0")
+        self.body_round(3, findings=[("P0", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.assertEqual(self.st().status, "changed_after_done")
+        import subprocess
+        subprocess.run(["git", "rm", "-q", config.report_path(DOC, "body", 3, "editor"),
+                        config.plan_path(DOC, "body", 3)], cwd=self.repo.root, check=True)
+        self.repo.commit("删掉第三轮证据")
+        self.assertEqual(self.st().status, "evidence_broken")
+
+    def test_plan_not_object_is_broken(self):
+        self.body_round(1)
+        p = self.repo.root / config.plan_path(DOC, "body", 1)
+        p.write_text("[]", encoding="utf-8")
+        self.repo.commit("坏 plan")
+        st = self.st()
+        self.assertEqual(st.status, "evidence_broken")
+        self.assertTrue(any("plan 不是 JSON 对象" in e for e in st.errors))
+
+    def test_malformed_author_line_is_broken(self):
+        self.repo.write(config.author_path(DOC), "[]\n")
+        self.repo.commit("坏 author")
+        st = self.st()
+        self.assertEqual(st.status, "evidence_broken")
+
+    def test_copied_round_with_same_commit_is_broken(self):
+        self.body_round(1)
+        src = self.repo.root / config.report_path(DOC, "body", 1, "editor")
+        text = src.read_text(encoding="utf-8")
+        header, body = report.split_header(text)
+        header["round"] = "r02"
+        (self.repo.root / config.report_path(DOC, "body", 2, "editor")).write_text(
+            report.render_header(header) + body, encoding="utf-8")
+        plan = json.loads((self.repo.root / config.plan_path(DOC, "body", 1))
+                          .read_text(encoding="utf-8"))
+        plan["round_id"] = "r02-test"
+        plan["roles"]["editor"]["out_rel"] = config.report_path(DOC, "body", 2, "editor")
+        (self.repo.root / config.plan_path(DOC, "body", 2)).write_text(
+            json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        self.repo.commit("复制旧轮")
+        st = self.st()
+        self.assertEqual(st.status, "evidence_broken")
+        self.assertTrue(any("轮提交相同" in e for e in st.errors))
+
+
+class DoneRecompute(Base):
+    def _gated(self):
+        u = self.units["body"]
+        gate = table.Gate("must-pass", ("python3", "-c", "import sys; sys.exit(0)"),
+                          "n/a", form_only=True, fast=False)
+        unit = table.Unit(u.key, u.step, u.path, u.kind, u.inputs, u.roles, (gate,),
+                          note=u.note, chapters=u.chapters)
+        self.units["body"] = unit
+        return unit
+
+    def _two_rounds_done(self) -> None:
+        for n in (1, 2):
+            self.body_round(n)
+        c = GitView(self.repo.root).head()
+        self.repo.done(DOC, self.units["body"], c)
+        self.repo.commit("done")
+
+    def test_done_record_without_gate_records_is_not_done(self):
+        self._gated()
+        self._two_rounds_done()
+        self.assertEqual(self.st().status, "changed_after_done")
+
+    def test_done_with_gate_record_at_done_commit_is_done(self):
+        unit = self._gated()
+        self.repo.set_gate(DOC, unit, "must-pass", 0)
+        self.repo.commit("门记录")
+        self._two_rounds_done()
+        self.assertEqual(self.st().status, "done")
+
+    def test_over_budget_rounds_cannot_be_done(self):
+        with mock.patch.object(config, "ROUNDS_MAX", 2):
+            claim = "问题"
+            fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+            self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                            verdicts=ok_verdicts("§1.1", fid))
+            self.repo.write("rewrite-notes/t.md",
+                            fixture.BODY_TEXT.replace("正文甲。", f"正文甲（已修{fid}）。"))
+            self.repo.commit(f"Refs: {fid}")
+            self.body_round(2, verdicts=[f'- §1.1 RESOLVED — {fid} — "正文甲（已修{fid}）。"']
+                            + ["- §1 OK — §1", "- §2 OK — §1", "- §2.1 OK — §1"])
+            self.body_round(3)
+            st = self.st()
+            self.assertNotEqual(st.next["action"], "done")
+
+
+class AcceptHardening(Base):
+    def _plan(self, read_shas=None) -> dict:
+        head = GitView(self.repo.root).head()
+        return {"doc": DOC, "unit": "body", "role": "editor", "round_id": "r01-test",
+                "dispatch": "ses_x", "head": head, "rules": "x",
+                "upstream": {}, "out_rel": config.report_path(DOC, "body", 1, "editor"),
+                "bootstrap": "你是评审者。\n", "read_shas": read_shas or {},
+                "corrections": [], "created_ms": 1}
+
+    def _full_reads(self) -> dict:
+        import hashlib
+        gv = GitView(self.repo.root)
+        paths = ["prompt/briefs/editor.md", "prompt/review-rules/L0.md",
+                 "prompt/review-rules/doc-review.md", "prompt/review-rules/style.md",
+                 "rewrite-notes/t.md"]
+        out = {}
+        for rel in paths:
+            fp = self.repo.root / rel
+            out[rel] = hashlib.sha256(fp.read_bytes()).hexdigest() if fp.is_file() else ""
+        out["tmp/workflow-v5/runs/x/artifact/body-a.md"] = "0" * 64
+        return out
+
+    def _sess(self, plan, calls=None) -> session.Session:
+        return session.Session(id="ses_x", parent_id="", started_ms=2,
+                               first_prompt=plan["bootstrap"], later_user_messages=[],
+                               calls=calls or [])
+
+    def test_tmp_only_read_shas_are_rejected(self):
+        plan = self._plan({"tmp/workflow-v5/runs/nonexistent/x.md": "0" * 64})
+        sess = self._sess(plan)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("必读集缺了引擎要求的文件" in r for r in reasons), reasons)
+
+    def test_numbered_redirect_and_python_write_are_rejected(self):
+        plan = self._plan(self._full_reads())
+        calls = [
+            session.ToolCall(tool="bash", at_ms=1,
+                             command="echo x 1> tmp/evil.txt"),
+            session.ToolCall(tool="bash", at_ms=2,
+                             command="python3 -c \"open('tmp/evil2','w').write('x')\""),
+            session.ToolCall(tool="bash", at_ms=3, command="touch tmp/evil3"),
+        ]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("shell 里出现写文件动作" in r for r in reasons), reasons)
+
+    def test_cd_bypass_forbidden_read_is_rejected(self):
+        plan = self._plan(self._full_reads())
+        calls = [session.ToolCall(tool="bash", at_ms=1,
+                                  command="cd rewrite-notes && cat meta/wf5/x")]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("禁读" in r for r in reasons), reasons)
+
+    def test_grep_pattern_with_evidence_path_is_rejected(self):
+        plan = self._plan(self._full_reads())
+        calls = [session.ToolCall(tool="grep", at_ms=1, pattern="rewrite-notes/meta/wf5/")]
+        sess = self._sess(plan, calls)
+        reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("禁读" in r for r in reasons), reasons)
+
+
+if __name__ == "__main__":
+    unittest.main()

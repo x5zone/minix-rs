@@ -166,7 +166,7 @@ def build(inp: Input) -> str:
         "不适用于本轮。",
         "所有 verdict（OK / OPEN / RESOLVED）都必须写在 `## Verdicts` 下；另开「此前 finding 处置」"
         "之类的小节会被整份拒收。",
-        "- Findings 每条以 [P0]…[P3] 开头；P0/P1 必须写「依据: <上游条目>」。",
+        "- Findings 每条以 [P0]…[P3] 开头；P0/P1/P2 必须写「依据: <上游条目>」。",
         "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
         "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；「见 Findings 的 [P2…]」之类不算依据。",
         "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。",
