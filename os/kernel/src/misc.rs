@@ -739,8 +739,7 @@ fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
         vir_kern_start,
         nr_procs: NR_PROCS as i32,
         nr_tasks: NR_TASKS as i32,
-        // C: kinfo.release/version — the kernel build identity
-        // (config.h OS_RELEASE/OS_VERSION; minix-types kerninfo family).
+        // C: kinfo.release/version — kernel build identity (OS_RELEASE/OS_VERSION).
         release: strlcpy_fixed::<6>(minix_types::OS_RELEASE),
         version: strlcpy_fixed::<6>(minix_types::OS_VERSION),
         _padding: [0; 4],
@@ -4593,8 +4592,7 @@ mod tests {
     #[test]
     fn test_sprof_stop_returns_ebusy_when_not_running() {
         // C: do_sprofile.c — PROF_STOP without prior PROF_START yields EBUSY.
-        // This is the only test for that state-machine edge; ENOSYS is only
-        // reachable by pre-setting SPROFILING=true to simulate a run.
+        // Sole test for that edge; ENOSYS needs SPROFILING pre-set.
         let _lock = sprof_test_setup();
         let mut proc_table = crate::test_helpers::test_proc_table();
         let mut msg = Message::default();
