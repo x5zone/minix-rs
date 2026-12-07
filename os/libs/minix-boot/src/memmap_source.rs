@@ -1653,7 +1653,7 @@ mod tests {
     #[test]
     fn collect_owned_is_repeatable_for_the_same_input() {
         // Two owned collections over the same blob must produce the same
-        // projection: boot faces take one owned snapshot per consumer.
+        // projection: each boot face takes one owned snapshot per consumer.
         let blob = build_fdt(&[(0x8000_0000, 0x4000)], false);
         let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned4 = DtbMemoryMap::new(&fdt, 0)
