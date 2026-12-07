@@ -60,11 +60,25 @@ class PromptExcludesBuildArtifacts(unittest.TestCase):
                       inspect.getsource(cli._make_role_plan))
 
     def test_copy_skips_existing_workspace(self):
-        # 同一轮重派不能重建：已经铺好的副本直接复用。
+        # 同一轮重派不能重建：stamp 与当前 HEAD 一致时直接复用。
         import inspect
         src = inspect.getsource(cli._prepare_audit_workspace)
-        self.assertIn("if (audit / \"os\" / \"Cargo.toml\").is_file():", src)
+        self.assertIn(".src-head", src)
         self.assertIn("return", src)
+
+    def test_rebuild_when_head_changed(self):
+        # 源码变了必须重铺：副本是快照，评审者改的是它，不能拿旧快照评新代码。
+        import inspect
+        src = inspect.getsource(cli._prepare_audit_workspace)
+        self.assertIn("_git_head_short", src)
+        self.assertIn("rmtree", src)
+
+    def test_rsync_failure_does_not_silently_fall_back(self):
+        # 非 FileNotFoundError 的失败必须抛：静默退回 cp 会再复制 43 GB。
+        import inspect
+        src = inspect.getsource(cli._prepare_audit_workspace)
+        self.assertIn("except FileNotFoundError", src)
+        self.assertIn("RuntimeError", src)
 
 
 if __name__ == "__main__":

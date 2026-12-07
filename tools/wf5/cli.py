@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -95,15 +96,31 @@ def _rel(path: Path, root: Path) -> str:
 AUDIT_COPY_EXCLUDES = ("target", "target_smp", "tmp", ".dockercargo", ".cargo-shared")
 
 
+def _git_head_short(root: Path) -> str:
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=30)
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
     """引擎自己把 os/ 的可写副本铺好，评审者不用（也不该）自己复制。
 
-    只做一次：目录里已经有 os/Cargo.toml 就跳过——同一轮的重派复用同一份。
+    幂等（按 `.src-head` 标记）：同一 HEAD 下重复调用直接复用，评审者的改动
+    （变异实验）因此能在重派/纠错之间保留；HEAD 变了就重铺，避免拿旧快照评新代码。
     用 rsync --exclude 而不是 `cp -r`：源码净重 32 MB，带 target 是 43 GB。
     """
     audit = root / audit_rel
-    if (audit / "os" / "Cargo.toml").is_file():
+    stamp = audit / ".src-head"
+    head = _git_head_short(root)
+    # 源码变了就重铺：副本是快照，评审者改的是它，不能拿旧快照评新代码。
+    if (audit / "os" / "Cargo.toml").is_file() and stamp.is_file() \
+            and stamp.read_text(encoding="utf-8").strip() == head:
         return
+    if audit.is_dir():
+        shutil.rmtree(audit, ignore_errors=True)
     audit.mkdir(parents=True, exist_ok=True)
     (audit / "tmp").mkdir(exist_ok=True)
     args = ["rsync", "-a"] + [f"--exclude={x}" for x in AUDIT_COPY_EXCLUDES]
@@ -112,11 +129,17 @@ def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
     # 引擎不把它变成硬要求：退回路径只慢，不会放大体积）。
     try:
         subprocess.run(args, check=True, capture_output=True, timeout=600)
-    except (OSError, subprocess.SubprocessError):
-        subprocess.run(["cp", "-r", f"{root}/os", f"{audit}/os"], check=False,
+    except FileNotFoundError:
+        # rsync 不在：退回 cp，但立刻删掉排除项，体积仍然只有源码量级。
+        subprocess.run(["cp", "-r", f"{root}/os", f"{audit}/os"], check=True,
                        capture_output=True)
         for name in AUDIT_COPY_EXCLUDES:
-            subprocess.run(["rm", "-rf", f"{audit}/os/{name}"], check=False)
+            shutil.rmtree(audit / "os" / name, ignore_errors=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        # 其它失败（超时、非零退出）直接抛：静默退回 cp 会再复制 43 GB，
+        # 正是这次事故要防的路径。
+        raise RuntimeError(f"准备 test-audit 副本失败：{exc}") from exc
+    stamp.write_text(head + "\n", encoding="utf-8")
 
 
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
