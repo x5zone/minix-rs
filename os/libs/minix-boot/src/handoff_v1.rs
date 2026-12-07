@@ -3,7 +3,7 @@
 //! This module defines the **only** authoritative binary shape for data that
 //! crosses from a boot surface into a separately linked kernel image. The
 //! design rationale lives in `rewrite-notes/01-stage-kernel/01-code-design.md`.
-//! The envelope carries the protocol header fields (`magic`/`version`/
+//! The envelope carries its protocol header fields (`magic`/`version`/
 //! `size`), `arena_len`, the kernel scalars as fixed-width wire types, the
 //! runtime handoff fields patched in after the root switch, and one
 //! `byte_len` descriptor per payload partition. Payload addresses are *not*
