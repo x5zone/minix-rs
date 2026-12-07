@@ -19,8 +19,8 @@ use minix_plat::NR_IRQ_VECTORS;
 use minix_platform::PlatformDesc;
 use minix_types::{BootImageStruct, IrqHookStruct, KinfoStruct, PrivInfoStruct, ProcInfoStruct};
 use minix_types::{
-    Endpoint, MessKrnLsysSysGetwhoami, MessLsysKrnSysGetinfo, MessLsysKrnSysTrace, Message,
-    VirBytes,
+    strlcpy_fixed, Endpoint, MessKrnLsysSysGetwhoami, MessLsysKrnSysGetinfo, MessLsysKrnSysTrace,
+    Message, VirBytes,
 };
 
 use crate::clock::ClockState;
@@ -741,8 +741,8 @@ fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
         nr_tasks: NR_TASKS as i32,
         // C: kinfo.release/version — the kernel build identity
         // (config.h OS_RELEASE/OS_VERSION; minix-types kerninfo family).
-        release: minix_types::strlcpy_fixed::<6>(minix_types::OS_RELEASE),
-        version: minix_types::strlcpy_fixed::<6>(minix_types::OS_VERSION),
+        release: strlcpy_fixed::<6>(minix_types::OS_RELEASE),
+        version: strlcpy_fixed::<6>(minix_types::OS_VERSION),
         _padding: [0; 4],
     }
 }
@@ -3073,9 +3073,9 @@ mod tests {
         assert_eq!(info.vir_kern_start as u64, 0xffff_8000_0000_0000);
         assert_eq!(info.nr_procs, NR_PROCS as i32);
         assert_eq!(info.nr_tasks, NR_TASKS as i32);
-        assert_eq!(&info.release[..], &minix_types::strlcpy_fixed::<6>(
+        assert_eq!(&info.release[..], &strlcpy_fixed::<6>(
             minix_types::OS_RELEASE)[..]);
-        assert_eq!(&info.version[..], &minix_types::strlcpy_fixed::<6>(
+        assert_eq!(&info.version[..], &strlcpy_fixed::<6>(
             minix_types::OS_VERSION)[..]);
     }
 
