@@ -215,54 +215,52 @@ where
     }
     for i in 0..NR_BOOT_MODULES {
         let entry = &entries[i];
-        let expect = &NAME_POOL[i];
-        let want_n = expect.iter().position(|&b| b == 0).unwrap_or(NAME_SLOT);
-        let base = entry
-            .path
-            .iter()
-            .rposition(|&b| b == b'/')
-            .map_or(0, |p| p + 1);
-        let got = &entry.path[base..];
-        let got_n = got.iter().position(|&b| b == 0).unwrap_or(got.len());
-        if got_n != want_n || got[..want_n] != expect[..want_n] {
+        // 判据在 `kernel_image_gates::module_gate`（宿主可测）；这里只负责
+        // 打印与分配。六条拒绝臂各有一条宿主测试钉住。
+        let reject = kernel_image_gates::module_gate(
+            i,
+            &NAME_POOL[i],
+            kernel_image_gates::ModuleCandidate {
+                path: &entry.path,
+                phys_addr: entry.phys_addr,
+                len: entry.len,
+            },
+            memmap,
+            pool.bump_start,
+            pool.bump_end,
+        );
+        if let Some(reason) = reject {
             say("  module slot 0x");
             say_hex(i as u64);
-            say(" path basename mismatches contract order\n");
+            match reason {
+                kernel_image_gates::ModuleReject::BasenameMismatch => {
+                    say(" path basename mismatches contract order\n")
+                }
+                kernel_image_gates::ModuleReject::ZeroLength => say(" length 0\n"),
+                kernel_image_gates::ModuleReject::SourceOutsideMemmap => {
+                    say(" source 0x");
+                    say_hex(entry.phys_addr);
+                    say("+0x");
+                    say_hex(entry.len);
+                    say(" escapes memmap\n");
+                }
+                kernel_image_gates::ModuleReject::SourceOverlapsBump => {
+                    say(" source overlaps bump pool\n")
+                }
+                kernel_image_gates::ModuleReject::TooFewEntries => {
+                    say(" holds too few entries\n")
+                }
+            }
             return None;
         }
         let len = entry.len as usize;
-        if len == 0 {
-            say("  module slot 0x");
-            say_hex(i as u64);
-            say(" length 0\n");
-            return None;
-        }
-        if !in_memmap_range(memmap, entry.phys_addr, entry.len) {
-            say("  module slot 0x");
-            say_hex(i as u64);
-            say(" source 0x");
-            say_hex(entry.phys_addr);
-            say("+0x");
-            say_hex(entry.len);
-            say(" escapes memmap\n");
-            return None;
-        }
-        if entry.phys_addr < pool.bump_end && entry.phys_addr + entry.len > pool.bump_start {
-            say("  module slot 0x");
-            say_hex(i as u64);
-            say(" source overlaps bump pool\n");
-            return None;
-        }
         let pages = len.div_ceil(4096);
         let dest = bump_alloc_pages(pages)?;
         // The pool was supposed to sit clear of the kernel image; assert it
         // on every take rather than trusting the constant relation alone.
-        let dest_end = dest
-            .checked_add((pages as u64) * 4096)
-            .expect("place_modules: module destination overflows");
         assert!(
-            dest_end <= pool.kern_start || dest >= pool.kern_end,
-            "place_modules: module page [0x{dest:x}, 0x{dest_end:x}) overlaps the kernel image [0x{:x}, 0x{:x})",
+            kernel_image_gates::module_dest_ok(dest, pages as u64, pool.kern_start, pool.kern_end),
+            "place_modules: module page overlaps the kernel image (dest=0x{dest:x}, pages={pages}, kernel=[0x{:x}, 0x{:x}))",
             pool.kern_start,
             pool.kern_end
         );

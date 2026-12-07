@@ -44,6 +44,85 @@ pub fn dtb_bounded(
         && (end <= kern_phys_base || dtb_pa >= kern_phys_base + kern_size)
 }
 
+/// One module-table entry as the gate sees it (no `boot-shim` dependency, so
+/// the host tests can build entries freely).
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleCandidate<'a> {
+    /// NUL-terminated path bytes, as written by the shim.
+    pub path: &'a [u8],
+    /// Physical source address of the module blob.
+    pub phys_addr: u64,
+    /// Byte length of the blob.
+    pub len: u64,
+}
+
+/// Why `place_modules` would refuse one candidate, or `None` when it passes
+/// every gate that does not depend on the bump allocator.
+///
+/// The bump-page gate (page exhaustion, destination overlapping the kernel)
+/// needs the allocator and stays in the caller; everything that can be
+/// decided from the candidate alone lives here so the host suite can pin it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleReject {
+    /// Entry count below the kernel contract.
+    TooFewEntries,
+    /// Basename does not match the contract order at this slot.
+    BasenameMismatch,
+    /// Zero-length blob.
+    ZeroLength,
+    /// Source span escapes every memmap range.
+    SourceOutsideMemmap,
+    /// Source span overlaps the caller's bump pool.
+    SourceOverlapsBump,
+}
+
+/// Gate one module candidate.
+///
+/// `slot` is the contract position (`0..NR_BOOT_MODULES`), `expected` is the
+/// name pool row for that slot, `memmap` is the live map, and
+/// `bump_start`/`bump_end` bound the caller's bump pool.
+pub fn module_gate<'a>(
+    slot: usize,
+    expected: &[u8],
+    candidate: ModuleCandidate<'a>,
+    memmap: &[MemoryRegion],
+    bump_start: u64,
+    bump_end: u64,
+) -> Option<ModuleReject> {
+    let want_n = expected.iter().position(|&b| b == 0).unwrap_or(expected.len());
+    let base = candidate
+        .path
+        .iter()
+        .rposition(|&b| b == b'/')
+        .map_or(0, |p| p + 1);
+    let got = &candidate.path[base..];
+    let got_n = got.iter().position(|&b| b == 0).unwrap_or(got.len());
+    if got_n != want_n || got.get(..want_n) != expected.get(..want_n) {
+        return Some(ModuleReject::BasenameMismatch);
+    }
+    let _ = slot;
+    if candidate.len == 0 {
+        return Some(ModuleReject::ZeroLength);
+    }
+    if !in_memmap_range(memmap, candidate.phys_addr, candidate.len) {
+        return Some(ModuleReject::SourceOutsideMemmap);
+    }
+    let src_end = candidate.phys_addr.saturating_add(candidate.len);
+    if candidate.phys_addr < bump_end && src_end > bump_start {
+        return Some(ModuleReject::SourceOverlapsBump);
+    }
+    None
+}
+
+/// The destination-page gate: the freshly allocated pages must be clear of
+/// the kernel image span.
+pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> bool {
+    let Some(dest_end) = dest.checked_add(pages * 4096) else {
+        return false;
+    };
+    dest_end <= kern_start || dest >= kern_end
+}
+
 #[cfg(test)]
 extern crate std;
 
@@ -98,6 +177,61 @@ mod tests {
     #[test]
     fn dtb_bounded_accepts_a_span_starting_at_the_kernel_end() {
         assert!(dtb_bounded(0x5000_1000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+    }
+
+    #[test]
+    fn module_gate_rejects_basename_mismatch() {
+        let map = [region(0x1000, 0x10000)];
+        let cand = ModuleCandidate { path: b"kernel.elf\0", phys_addr: 0x2000, len: 0x100 };
+        assert_eq!(
+            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            Some(ModuleReject::BasenameMismatch)
+        );
+    }
+
+    #[test]
+    fn module_gate_rejects_zero_length() {
+        let map = [region(0x1000, 0x10000)];
+        let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x2000, len: 0 };
+        assert_eq!(
+            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            Some(ModuleReject::ZeroLength)
+        );
+    }
+
+    #[test]
+    fn module_gate_rejects_source_outside_memmap() {
+        let map = [region(0x1000, 0x1000)];
+        let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x3000, len: 0x100 };
+        assert_eq!(
+            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            Some(ModuleReject::SourceOutsideMemmap)
+        );
+    }
+
+    #[test]
+    fn module_gate_rejects_source_overlapping_bump() {
+        let map = [region(0x1000, 0x10000)];
+        let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x9000, len: 0x100 };
+        assert_eq!(
+            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            Some(ModuleReject::SourceOverlapsBump)
+        );
+    }
+
+    #[test]
+    fn module_gate_accepts_a_clean_candidate() {
+        let map = [region(0x1000, 0x10000)];
+        let cand = ModuleCandidate { path: b"/a/b/ds\0", phys_addr: 0x2000, len: 0x100 };
+        assert_eq!(module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000), None);
+    }
+
+    #[test]
+    fn module_dest_gate_rejects_kernel_overlap_and_overflow() {
+        assert!(module_dest_ok(0x1000, 1, 0x2000, 0x3000));
+        assert!(!module_dest_ok(0x1800, 1, 0x2000, 0x3000));
+        assert!(module_dest_ok(0x3000, 1, 0x2000, 0x3000));
+        assert!(!module_dest_ok(u64::MAX - 100, 1, 0x2000, 0x3000));
     }
 
     #[test]
