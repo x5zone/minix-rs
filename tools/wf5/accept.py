@@ -525,8 +525,16 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         if not f.fix_commit:
             errs.append(f"{v.finding_id} 还没有真正改动该位置的 `Refs: {v.finding_id}` 提交")
             continue
-        if canon != f.location:
+        # finding 的位置可能已经退役（改名/合并）：这时 RESOLVED 写当前的本单元
+        # 位置即可，判定靠 fix_commit 已经确认「这条 finding 被真实修过」。
+        from . import status as status_mod_loc
+        retired = status_mod_loc._location_retired(
+            gv, plan["doc"], unit, f.last_open_commit, plan["head"], f.location, units)
+        if canon != f.location and not retired:
             errs.append(f"RESOLVED 的位置 {canon} 与 finding 的位置 {f.location} 不一致")
+            continue
+        if retired and loc[0] != unit.key:
+            errs.append(f"RESOLVED 的位置 {canon} 不在本单元（{unit.key}）内")
             continue
         if not artifact.quote_ok(loc[1], loc[2], v.quote):
             errs.append(f"{v.finding_id} 的 RESOLVED 引文不在 {canon} 的当前文本里，"
