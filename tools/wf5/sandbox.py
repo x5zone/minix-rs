@@ -88,6 +88,17 @@ def command(*, root: Path, out_dir: Path | None, argv: list[str],
         p = home / sub
         if p.exists():
             args += ["--bind", str(p), str(p)]
+    # opencode 还会在 `/tmp/opencode` 下建锁与 pty 状态。宿主没这个目录时
+    # （例如 tmp 被清过），沙箱里 `--ro-bind / /` 让它 mkdir 直接 EROFS，
+    # 四个角色全部连会话都起不来（实测：code 单元 r01 全灭）。给这一条路径
+    # 单独绑成可写；只绑它，不放开整个 /tmp。
+    oc_tmp = Path("/tmp/opencode")
+    try:
+        oc_tmp.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    if oc_tmp.is_dir():
+        args += ["--bind", str(oc_tmp), str(oc_tmp)]
     if empty_dir is not None:
         for p in masked_dirs(Path(root)):
             args += ["--ro-bind", str(empty_dir), str(p)]

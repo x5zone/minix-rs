@@ -287,5 +287,25 @@ class A14CloneFullEquality(Base):
             shutil.rmtree(other, ignore_errors=True)
 
 
+class T11SandboxOpencodeTmp(unittest.TestCase):
+    """opencode 需要在 /tmp/opencode 下建锁；沙箱把 / 只读挂载时这条必须仍然可写。
+
+    实测：宿主 /tmp/opencode 被清掉后，code 单元四个角色全部
+    `EROFS: read-only file system, mkdir '/tmp/opencode'`，一轮整体移交。
+    """
+
+    def test_sandbox_binds_opencode_tmp_writable(self):
+        from tools.wf5 import sandbox
+        from pathlib import Path
+        root = Path(config.ROOT)
+        if not sandbox.available():
+            self.skipTest("bwrap 不可用")
+        argv = sandbox.command(root=root, out_dir=None, argv=["true"])
+        text = " ".join(argv)
+        self.assertIn("/tmp/opencode", text)
+        # 且只放开这一条，不放开整个 /tmp
+        self.assertNotIn("--bind /tmp /tmp", text)
+
+
 if __name__ == "__main__":
     unittest.main()
