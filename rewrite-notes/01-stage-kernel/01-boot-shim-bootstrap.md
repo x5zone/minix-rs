@@ -63,7 +63,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 **实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
 
-**语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。riscv64 若按同一契约接一条 C 构造路径，它同样只需在跳转前把三份数据与参数准备成约定的形状——下面这段示意只说明契约的适用性，不代表 Minix3 有对应实现（**[示意：Minix3 C 侧无 riscv 代码]**），移植细节不属于本教程：
+**语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。
 
 **示意（非本仓库代码）**：riscv64 若照这份契约接一条构造路径，只需三步——设 `board` 键（同 earm 的 `set_machine_id`）、把引导器串整形成 multiboot 形状后填暂存 `kinfo`、返回 `&kinfo` 让 `kmain` 原样接收。三份数据与参数要准备成的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
 
