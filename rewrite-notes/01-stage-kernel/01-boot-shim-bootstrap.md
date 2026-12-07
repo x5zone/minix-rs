@@ -73,19 +73,19 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 读到这里，应该能先自答下面这张自检表，再对照“答案要点”核对，不需要翻回前文。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；构造侧路径的完整身份与数量归 Ch3。
 
-| 组 | 项 | 自检问题 | 答案要点 |
-|---|---|---|---|
-| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；只在启动早期可用 |
-| 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 |
-| 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | kernel 自带，`kmain` 用它覆盖 `boot_procs`；不是 loader 载荷 |
-| 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 |
-| 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 |
-| 不变量 | I3 | 下游顺序的判据是什么？ | `cstart` 在复制之后、下游初始化之前 |
-| 不变量 | I4 | 缺省有来源的判据是什么？ | `board` 键由构造侧（产生者）`pre_init` 在交接前写入 |
-| 构造路径 | x86-32 | CPU 架构、引导器传入、接收形状？ | i386 / Multiboot / `kmain` 的 `kinfo_t` |
-| 构造路径 | earm | CPU 架构、引导器传入、接收形状？ | ARM 32 位 / bootargs / `kmain` 的 `kinfo_t` |
-| 构造路径（示意） | riscv64 | CPU 架构、引导器传入、接收形状？ | riscv64 / 引导器约定传入（示意）/ `kmain` 的 `kinfo_t` |
-| 缺项 | 汇总 | 缺哪一项时交接不成立？ | 任一不变量被破坏；最易写反的是 I4（缺省由 `pre_init` 写） |
+| 组 | 项 | 自检问题 | 答案要点 | 回指 |
+|---|---|---|---|---|
+| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；只在启动早期可用 | §1.1 |
+| 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
+| 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | kernel 自带，`kmain` 用它覆盖 `boot_procs`；不是 loader 载荷 | §1.1 |
+| 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 | §1.2 |
+| 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 | §1.2 |
+| 不变量 | I3 | 下游顺序的判据是什么？ | `cstart` 在复制之后、下游初始化之前 | §1.2 |
+| 不变量 | I4 | 缺省有来源的判据是什么？ | `board` 键由构造侧（产生者）`pre_init` 在交接前写入 | §1.2 |
+| 构造路径 | x86-32 | CPU 架构、引导器传入、接收形状？ | i386 / Multiboot / `kmain` 的 `kinfo_t` | §1.3 |
+| 构造路径 | earm | CPU 架构、引导器传入、接收形状？ | ARM 32 位 / bootargs / `kmain` 的 `kinfo_t` | §1.3 |
+| 构造路径（示意） | riscv64 | CPU 架构、引导器传入、接收形状？ | riscv64 / 引导器约定传入（示意）/ `kmain` 的 `kinfo_t` | §1.3 |
+| 缺项 | 汇总 | 缺哪一项时交接不成立？ | 任一不变量被破坏；最易写反的是 I4（缺省由 `pre_init` 写） | — |
 
 三问的回收点：§1.1 回收“带什么”，§1.2 的 I1 回收“何时带”、I2 回收“带成什么形状”；I3 把“何时带”延伸到下游边界，I4 补齐“带什么/带成什么形状”的来源完整性（缺省从何而来）。三问只做开场，I1–I4 是完整判据。末行“缺项”是元信息，不回指小节。
 
@@ -116,7 +116,7 @@ void kmain(kinfo_t *local_cbi)
 第一次 [`memcpy`](minix3/minix/kernel/main.c:kmain) 把整个 `kinfo_t` 复制到全局 `kinfo`；第二次 [`memcpy`](minix3/minix/kernel/main.c:kmain) 把 `kinfo.kmess` 指向的消息缓冲复制到全局 `kmess`。两次复制的关系可以逐行拆开：
 
 | 复制 | 源 | 目标 | 长度 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 第一次 | `local_cbi`（`pre_init` 暂存 `kinfo`） | `.usermapped` 全局 `kinfo` | `sizeof(kinfo)` |
 | 第二次 | `kinfo.kmess` 指向的 `pre_init` 暂存 `kmessages` | `.usermapped` 全局 `kmess` | `sizeof(kmess)` |
 
@@ -199,7 +199,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 接收侧形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 loader 引导信息头，`module_list` 是 loader 模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `mbi` | 构造侧由 `get_parameters` 写入；接收侧随 `kinfo` 整体复制 | I1 | loader 引导信息头丢失，后续模块/内存信息无法追溯 |
 | `memmap` / `mmap_size` | 构造侧由 `add_memmap`/`cut_memmap` 写入并维护；接收侧随 `kinfo` 整体复制 | I1 | 内存区间为空或错裁，后续分配器无可用页 |
 | `module_list` | 构造侧写入；接收侧随 `kinfo` 整体复制 | I1 | 模块区间错位，启动模块取错或取空 |
@@ -215,17 +215,16 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 ### 2.3 章末掌握物
 
-Ch2 的代码接收检查清单只有五步，按顺序走：
+Ch2 的代码接收检查清单只有五步。行序说明：前两步是 §2.0 的复制，其后三步按 `minix3/minix/kernel/main.c:kmain` 的代码出现顺序排列（I4 → I2 → I3），与 §2.1 的展开序一致。
 
 | 步骤 | 检查点 | 对应不变量 | 出处节 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 1 | `kmain` 入口有 `memcpy(&kinfo, local_cbi, sizeof(kinfo))` | I1 | §2.0 |
 | 2 | 紧接着有 `memcpy(&kmess, kinfo.kmess, sizeof(kmess))` | I1 | §2.0 |
 | 3 | `BOARDVARNAME` 的缺省来源是 `pre_init`，`kmain` 只做名字→板号映射 | I4 | §2.1 |
 | 4 | `assert(sizeof(kinfo.boot_procs) == sizeof(image))` 且随后用 `image[]` 覆盖 `boot_procs` | I2 | §2.1 |
 | 5 | `cstart()` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)/[`proc_init`](minix3/minix/kernel/proc.c:proc_init) 之前 | I3 | §2.1 |
 
-行序说明：前两步是 §2.0 的复制，其后三步按 `minix3/minix/kernel/main.c:kmain` 的代码出现顺序排列（I4 → I2 → I3），与 §2.1 的展开序一致。
 
 这张表与 §1.4 的概念自检表分工不同：§1.4 问“接收对象/不变量/路径怎么数”，§2.3 问“代码里这五步在不在”。两张表都填得出来，Ch1/Ch2 的契约才算闭合；填不出来时，回到 §2.0–§2.2 的对应段落。
 
@@ -252,7 +251,7 @@ C 侧仍是 Multiboot：`minix3` 的引导协议、`head.S` 与 `pre_init.c` 的
 换代把第一步的分工重新切开：
 
 | 步骤 | C（Multiboot + MINIX boot2） | Rust（UEFI 路径） | Rust（U-Boot shim 路径；`FW_PAYLOAD` 直核形态不在本表，见 §3.1.1） |
-|---|---|---|---|
+|---|---|---|---|---|
 | 识别可执行文件 | ELF 头（本仓 boot2）或前 8KB 的识别头（GRUB 一类 Multiboot 引导器） | UEFI 的 PE/COFF 头（boot-shim 自身；被装载的 `kernel.elf` 仍是 ELF） | ELF 头 + U-Boot `bootelf` 约定 |
 | 读内核与模块到内存 | 引导器代劳：`multiboot` / `load_mods` | boot-shim 自己读：`SimpleFileSystem` 协议 + `loader::KERNEL_PATH` / `MODULE_NAMES` | U-Boot 代劳读文件（`fatload`），boot-shim 按 `BootFileTable` 查地址 |
 | 内存布局 | 引导器填 `mbi.mmap_*`；内核遍历 | boot-shim 自己取固件内存图，分成可用表与保留表（交付形状见 §3.2，分流规则见 §4.2） | 读 DTB `/memory` 节点的 `reg`，同样分成两张表 |
@@ -297,7 +296,7 @@ C 里 `kinfo` 是一个全局变量。`pre_init.c` 开头就定义 `kinfo_t kinf
 Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型的角色边界摆在一起：
 
 | 类型 | 形态与可见性 | 谁构造 | 提交与生命周期规则 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `BootReport<'_>` | 发送侧借用视图；字段是 `&'a [T]` 切片加三个标量 | 发送侧从 `BootStorage` 或调用方切片构造 | 不拥有载荷，`'a` 不得跨过交接；跨镜像前必须序列化 |
 | `BootHandoffV1` | `#[repr(C)]` 固定宽度 wire；只含标量与 `byte_len` 描述符 | 发送侧序列化进 arena；运行期字段在根切换后原地补写 | 住 arena，一次性；接收侧按固定偏移解码，wire 上没有任何指针 |
 | `BootStorage` | **字段私有**的定长存储；五个 `fill_*` 族覆盖六类载荷 | 发送侧在栈上或静态区构造 | 每族 `fill_*` 只接受一次调用；写与提交是一步；`report()` 只暴露已提交前缀 |
@@ -433,7 +432,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 信封占 128 B，`ENVELOPE_CAP` 为 256 B；之后是固定分区（偏移/容量/元素）：
 
 | 分区 | 偏移 | 容量 | 元素宽度 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `memmap` | 256 | 128 项 | 16 B |
 | `reserved_regions` | 2304 | 256 项 | 16 B |
 | `boot_modules` | 6400 | 12 项 | 32 B（16 B 名字槽 + start + len） |
@@ -533,7 +532,7 @@ Rust 侧把**页表页**分配抽出来（`pt_alloc.rs` 的 [os/arch/src/arch/pt
 boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/src/boot_alloc.rs:fn alloc](os/kernel/src/boot_alloc.rs)）。它从区间起点向上取页并记 `used_bytes`；换手由一次初始化、两次引导侧 `PT_ALLOC` 注册、VM 侧一次注册与一次 VM `PT_FREE` 归还钩子注册组成：
 
 | 时刻 | 谁写这个槽 | 代码 | 依据 |
-|---|---|---|---|
+|---|---|---|---|---|
 | shim 进程内、进入内核镜像之前 | 初始化 bump 池（**不写注册槽**） | `boot_alloc::init_boot_pt_alloc(bump_base, bump_end);` | [uefi_helpers.rs](os/boot-shim/src/uefi_helpers.rs)、[uboot_main.rs](os/boot-shim/src/uboot_main.rs) |
 | shim 进程内 Step 0 与接收镜像的 `resume_additive`（同一 helper `boot_validate_and_prepare`） | 只有“未注册”时才写——每个二进制各有一份 `PT_ALLOC` 静态，接收镜像的这份在它自己的 `.bss` 里首次注册；两次注册不冲突 | `if !pt_alloc::is_registered() { pt_alloc::register(boot_alloc::boot_pt_alloc); }` | [os/kernel/src/lib.rs:fn boot_validate_and_prepare](os/kernel/src/lib.rs) |
 | VM 初始化 | VM 在自己的地址空间里注册（并注册归还钩子） | `register(crate::alloc_page::vm_pt_alloc)` 与 `register_free(crate::alloc_page::vm_pt_free)` | [vm_server.rs](os/servers/vm/src/vm_server.rs) |
@@ -598,7 +597,7 @@ pub struct BootPrepareResult<'a> {
 `FileLoader` 只承诺“给一段字节”，字节的所有权由实现的返回类型说清：
 
 | 变体 | 谁拥有字节 | 哪条路径 | 生命周期约束 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `FileBytes::Borrowed(&'a [u8])` | 引导器/固件暂存区 | U-Boot shim：`UbootFileLoader` 查 `BootFileTable`，文件已由 `fatload` 预载 | 借用存活期间调用方不得覆写表所在内存；该表在 shim 运行前写好，运行期不再改 |
 | `FileBytes::Owned(Vec<u8>)` | 本次读取新分配的缓冲 | UEFI：`UefiFileLoader` 走 `SimpleFileSystem`，读进 `Vec` | 随 `FileBytes` 一起 drop；调用方拿走所有权，不存在悬垂 |
 
@@ -747,7 +746,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 三条发送入口与两条接收面的入口、下游与落盘入口放在一张表里；本表按入口列，不是按五条路径逐行对应。读这张表先看“落盘入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
 
 | 入口 | 所属路径 | 下游 | 落盘入口 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `prepare_and_enter_kernel_image` | x86_64 / aarch64 UEFI | `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1` | `store_kernel_info` |
 | `uboot_main` → `prepare_boot` | riscv64 U-Boot shim | `enter_kernel_image_v1` → `arch_boot_resume_v1` | `store_kernel_info` |
 | `run_self_boot`（`bootface` / `bootface_a64`） | 两个直核面 | `arch_boot` → `arch_boot_finish` | `store_boot_report` |
@@ -759,7 +758,7 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 跨镜像跳转的入口寄存器约定也放在本节。三条 v1 路径都只传 arena 基址一个数；`arch_boot_resume_v1` 的签名就是 `pub fn arch_boot_resume_v1(arena_pa: u64) -> !`，RAM 权威与根页表物理地址都从信封解码（`scalars.ram_authority` 写进 `KernelInfo.authority`，`scalars.root_page` 交给加性恢复）：
 
 | 路径 | 发送侧约定 | 镜像入口如何接收 | 接收函数 |
-|---|---|---|---|
+|---|---|---|---|---|
 | x86_64 UEFI | `rbx` = arena 物理基址 | `_start` 清 `.bss` 时保留 `rbx`，随后 `mov rdi, rbx`；Rust 面按第一个参数收到 | `arch_boot_resume_v1(arena_pa)` |
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
@@ -830,7 +829,7 @@ UEFI 固件
 当前只有 `RUNTIME` 能到达判定步 4——另两位（`NON_VOLATILE`/`SPECIAL_PURPOSE`）在步 1 已被拦下。
 
 | 步 | 判据 | 命中 | 未命中 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 判定步 1 | 类型 ≤ `LAST_KNOWN`、属性只有 `KNOWN` 位、无 `AMBIGUOUS`/`PROFILE_ONLY` 位、无 ISA 属性（`ISA_VALID` 或 `ISA_MASK` 任一置位即拒） | 继续 | 报错（`UnknownType`/`AmbiguousAttribute`/`ProfileAttribute`/`UnknownAttribute`/`IsaAttributes`） |
 | 判定步 2 | 类型 ∈ {`UNACCEPTED`, `PAL_CODE`} | `RefuseToBoot`（先于后续一切） | 继续 |
 | 内联闸 | `checked_shape`：描述符结构可表示 | 继续 | 报错 |
@@ -861,7 +860,7 @@ fn bootstrap_alloc_limit() -> u64 {
 两种 `FileLoader` 实现的差异只在字节来源与所有权：
 
 | 实现 | 来源 | 返回变体 | 读取边界 |
-|---|---|---|---|
+|---|---|---|---|---|
 | [UefiFileLoader](os/boot-shim/src/uefi_helpers.rs) | UEFI `SimpleFileSystem` 协议 | `FileBytes::Owned(Vec<u8>)` | 每次读取新分配缓冲；文件路径的正斜杠转成 UEFI 分隔符 |
 | [UbootFileLoader](os/boot-shim/src/opensbi_helpers.rs) | `BootFileTable`（U-Boot `fatload` 预载） | `FileBytes::Borrowed(&'a [u8])` | 借用表内字节；表在 shim 运行前写好、运行期不再改 |
 
@@ -1005,7 +1004,7 @@ self.next.store(next, Ordering::Release);
 接收侧读的是信封里的 `bump_next`，不是从 `bump_base` 重发：
 
 | 信封字段 | 偏移 | 写入时机 | 接收侧用途 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `root_page` | 48 | 建根之后、跳转之前原地补写 | 记录活动根；不重建 |
 | `bump_base` | 56 | 同上 | `BootAlloc` 区间起点 |
 | `bump_next` | 64 | 同上 | `resume` 的续接游标 |
@@ -1150,7 +1149,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 缺口只登记三态，状态迁移必须有证据：
 
 | 状态 | 含义 | 关闭证据 | 本文实例 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 未测 | 可在宿主或测试内核补断言 | 新增断言通过 | x86 hello-boot 不检查 memmap 覆盖 → 由 test-memmap 门关闭 |
 | 已证明不可测 | 受架构或固件限制宿主无法执行 | 只能是真机门；通过后转“已关闭” | 切页表入口不能在宿主执行 → `test-paging-enable` 门关闭 |
 | 已关闭 | 关闭证据已通过 | — | 上两例关闭后的状态 |
@@ -1191,7 +1190,7 @@ unsafe {
 里程碑清单（每条给源码位置与**适用路径**；这些字符串是排查时的定位依据。清单里没有独立的 step3 路标——开分页夹在 `step1+2` 与 `step4` 之间，源码未单独打点）。表中 **DM = Direct Map**（全篇同一含义，定义见 §4.8），"DM coverage" 指把 Direct Map 线性窗口在活动根上加法建立；"device window empty" 指这次没有需要并入的设备窗口：
 
 | 输出 | 阶段 | 适用路径 | 位置 |
-|---|---|---|---|
+|---|---|---|---|---|
 | `boot-shim: prepare_and_enter enter (handoff v1 arena)` | 进入 arena 交接准备 | UEFI 发送路径（x86_64/aarch64） | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
 | `boot-shim: kernel loaded (entry staged)` | 内核段已拷贝 | UEFI 发送路径 | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
 | `boot-shim: 12 boot modules loaded` | 12 个模块已就位 | UEFI 发送路径 | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
@@ -1250,7 +1249,7 @@ raw_serial_line("boot-shim panic: ");
 表的前两行是 **C 原作的失败模式**（`boot.cfg` 指令次序、`head.S` 的 `push` 次序）——重写产品没有这两个触发点，列出只为对照 §2.1/§2.2 的断言行为，排查重写链时直接跳过；其余各行是 Rust 链上会遇到的。
 
 | 失败模式 | 触发点 | 现场信号 | 下一步确认 |
-|---|---|---|---|
+|---|---|---|---|---|
 | 引导器指令次序错（`load_mods` 在 `multiboot` 之后） | [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的 `assert(mbi->mi_mods_count > 0)`（为什么不是查 `HAS_MODS` 的那条，见 §2.1） | 未开串口调试（默认）：屏幕刷出 `Minix panic. System diagnostics buffer:` 与 `press any key to reboot`、等一个按键才复位；命令行里写了 `cttyline=`（`do_serial_debug` 为真）时走**互斥**的另一条通路——panic 由串口同步输出后立即复位，不刷屏、也不等按键。这条断言排在命令行解析之后，所以 `cttyline=` 已经生效；对照下一行那条在解析之前，串口一定不出声 | 核对 `boot.cfg.default` 的 `;` 分隔次序 |
 | 参数压栈次序错（x86-32） | [pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` | 同样刷屏等按键，但串口一定不出声——这条断言在命令行解析之前，`do_serial_debug` 还是 `.bss` 的零初值；报出的表达式里带着 `magic` 这个名字，而它当时装的是地址（值本身不打印，见 §2.2 的说明） | 核对 `head.S` 两条 `push` 的次序 |
 | 模块缺失 | `loader.rs:load_boot_modules_into` | `boot-shim: required boot module 'X' not found at <路径>` | 核对盘上 12 个模块名（`test-shim-bootmarks-*.sh` 的 `mdir` 前置检查会先报） |
