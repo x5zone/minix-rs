@@ -234,6 +234,10 @@ def resolve_cite(res: Resolver, cite: str) -> bool:
     c = (cite or "").strip().strip("`'\"“”")
     if not c:
         return False
+    # 先走位置解析（它已处理尾缀标点、唯一前缀与 `F2`→`fact#F2` 一类归一）：
+    # 评审者常把引用写成 `§Ch1.`、`§1.2,` 这种句子片段。
+    if res.resolve(c) is not None:
+        return True
     known = res.candidates()
     ids = {(uk, pid) for uk, _, pid in known}
     plain = {pid for _, pid in ids}

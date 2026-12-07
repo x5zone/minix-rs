@@ -137,6 +137,15 @@ class CitationTailTest(unittest.TestCase):
         self.assertIsNotNone(r.resolve("§1.2,"))
         self.assertIsNotNone(r.resolve("§Ch3. 决策清单 —"))
 
+    def test_resolve_cite_accepts_sentence_fragments(self):
+        # 实测：评审者把「依据」写成 `§Ch1.`（带句点），resolve_cite 逐字符比对
+        # 判解析不到，整轮移交。引用应当走同一套归一。
+        from tools.wf5 import artifact
+        r = self._resolver()
+        self.assertTrue(artifact.resolve_cite(r, "§Ch1."))
+        self.assertTrue(artifact.resolve_cite(r, "§2.2"))
+        self.assertFalse(artifact.resolve_cite(r, "§9.9"))
+
     def test_chapter_only_reference_resolves_when_unique(self):
         r = self._resolver()
         got = r.resolve("§Ch1.")
