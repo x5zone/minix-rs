@@ -4592,12 +4592,9 @@ mod tests {
 
     #[test]
     fn test_sprof_stop_returns_ebusy_when_not_running() {
-        // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
-        // C: do_sprofile.c — PROF_STOP without prior PROF_START -> EBUSY.
-        // This is the single test for that state-machine edge: the former
-        // `test_sprof_stop_without_start_returns_ebusy` duplicated the same
-        // setup and assertion and was removed. ENOSYS is only reachable by
-        // pre-setting SPROFILING=true to simulate a running profile.
+        // C: do_sprofile.c — PROF_STOP without prior PROF_START yields EBUSY.
+        // This is the only test for that state-machine edge; ENOSYS is only
+        // reachable by pre-setting SPROFILING=true to simulate a run.
         let _lock = sprof_test_setup();
         let mut proc_table = crate::test_helpers::test_proc_table();
         let mut msg = Message::default();
