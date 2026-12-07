@@ -131,6 +131,9 @@ def build(inp: Input) -> str:
         "不要用 git 管道取提交内容（`git show`、`git log -p`、`git diff <sha>`、`git cat-file`）："
         "引擎把它们一律按「读历史元数据」拒收，整轮白跑。要复核修复，读下面的 finding 一节；"
         "修复的 diff 已随本节给出，不必也不该去提交里取。",
+        "**只能用 read / grep / glob / write / edit / bash 这几件工具**：不要起子代理"
+        "（task / subagent），不要用任何别的工具——引擎认不出的一律拒收，整轮作废。"
+        "待办列表（todowrite）可以，但它不影响判定。",
         "",
         "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
     ]

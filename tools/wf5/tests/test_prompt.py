@@ -108,6 +108,13 @@ class PromptTest(unittest.TestCase):
         self.assertIn("禁用词", text)
         self.assertIn("本单元约束", text)
 
+    def test_prompt_forbids_subagents(self):
+        # 实测：评审者起 task 子代理被映射成 other 整轮拒收（连挡 2 轮）。
+        # 子代理有完整 shell，是写边界的逃逸通道，必须明说。
+        _, text, _ = self._build("code", "test-audit")
+        self.assertIn("task / subagent", text)
+        self.assertIn("只能用 read / grep / glob / write / edit / bash", text)
+
     def test_git_plumbing_is_named_in_the_prompt(self):
         # accept 把 `git show/log/diff <sha>` 一律当读历史并拒收（防绕过路径隔离）。
         # 任务说明必须说出来：修复 diff 已经随说明给出，评审者不必也不该去取提交内容。
