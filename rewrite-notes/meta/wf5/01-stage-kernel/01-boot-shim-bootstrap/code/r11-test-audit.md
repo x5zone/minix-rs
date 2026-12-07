@@ -1,0 +1,24 @@
+<!-- wf5 {"body_sha": "20865911c94df8e1774230b2408070af679804892b38c86561117d43a2536fc6", "commit": "192cfc4d385f23ab5644a1481cddd2dd43a90749", "dispatch": "ses_wf501bootcode11testab43806422d80", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kerninfo.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r11-8355c435/inputs/body-ch12-0839851b.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r11-8355c435/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r11", "rules": "e290b256b35f9b3c", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P2] §Ch3. 决策清单 — 完备性/无效空转：`load_boot_modules_into` 的宿主测试只断言 `BootModule.name`/`len`，从不读回 `start` 指向的模块字节；把 [copy_from_nonoverlapping](os/boot-shim/src/loader.rs) 的长度实参改成 0 后 `cargo test -p boot-shim --lib` 仍 134 passed（exit 0），12 个模块 blob 会带着占位内容交付 — 在 `test_load_boot_modules_loads_all_in_contract_order` 末尾用 `core::slice::from_raw_parts(modules[0].start.0 as *const u8, modules[0].len)` 读回，断言首模块字节为 `0x10`、页尾 BSS 为零 — 依据: §Ch3. 决策清单, §Ch1. 核心抽象
+- [P3] §Ch1. 核心抽象 — 虚构/测试自身正确性：`collect_owned_carries_the_same_projections_without_touching_the_statics` 与 `second_owned_collection_on_the_same_face_is_safe` 的名字和注释引用已不存在的 `'static` 表与 `DTB_COLLECT_TAKEN`，`dtb_collect_and_collect_with_sources_agree` 声称比较两个入口却只把 `collect_owned()` 与自身比较 — 改名并把注释改成「同一输入两次 collect_owned 结果一致」，或把断言换成 records 覆盖 tables 的关系（`dtb_source_records_cover_every_projected_span` 已覆盖该性质） — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量
+- [P3] §Ch3. 决策清单 — 失败路径：[kern_stack_top](os/libs/minix-boot/src/kernel_info.rs) 的 `checked_add` 溢出 expect 与 [load_kernel_with_loader_gated](os/boot-shim/src/loader.rs) 的 `entry_point == kern_virt_base` 断言没有测试抵达（把后者的比较对象改成 `0u64` 后 `cargo test -p boot-shim --lib` 仍 134 passed；该函数在宿主测试里零调用） — 各补一条负例：前者用 `kern_virt_base = u64::MAX` 加 `kern_size = 1` 触发 panic，后者用现有 `build_minimal_elf`（e_entry 与首段 VMA 不等）加空 layout 闸触发 assert — 依据: §Ch3. 决策清单, §Ch1. 核心抽象
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明
+- §Ch1. 核心抽象 RESOLVED — F-371cbe95be88 — "kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量"
+- §Ch2. 四条不变量 OK — §Ch1. 核心抽象, §Ch2. 四条不变量
+- §Ch3. 决策清单 OPEN — 依据: §Ch3. 决策清单, §Ch1. 核心抽象
+- §Ch4. 衔接声明 OK — §Ch1. 核心抽象, §Ch4. 衔接声明, body-ch12:§1.3
+
+## Probes
+- CE-01: PASS — evidence: 表：failures: []；warnings: [CE-02, CE-05, CE-06, CE-08]；freeze_failures: []（代码集 10 个 os/**/*.rs）
+- 变异演练: [BootStorage::report](os/libs/minix-boot/src/boot_storage.rs) 把 kern_size 交接值改成 0 → TMPDIR=/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r11-8355c435/audit/tmp cargo test --target-dir /home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r11-8355c435/audit/target -p minix-boot --lib boot_storage::tests::report_exposes_only_the_committed_prefixes → exit 101（红：left 0, right 4194304）
+- 变异: §Ch1 内核位置标量 — 同上变异被 report_exposes_only_the_committed_prefixes 抓住；另把 audit_source_coverage_for 的 InputObjectId 过滤删掉后 authority_filter_tests 两条各 panic（exit 101），两处均已在临时副本还原并复跑 219 passed；模块拷贝长度改 0 的变异则存活（134 passed），已记入 §Ch3 的 P2
+- 覆盖: 必读 21 份全文读完（main.c 401–522 补读；pre_init.c 243 行；10 个代码文件合计约 13.6k 行）；基线 cargo test -p minix-boot -p boot-shim --lib = 353 passed（219 + 134）
+- 回读: 五个位置逐条对照 §Ch1 的三份数据加 §Ch2 的 D-I1–D-I4 加 §Ch3 的 P-1..P-8 加 §Ch4 的发送侧落点；QEMU 裁决文件列出的 6 个脚本串口字面量均在 os/ 源中以字面量存在（kernel loaded、12 boot modules、entering kernel image v1、resuming high-half boot、entering scheduler 等）
+- 可删句: memmap_source.rs 里「The static slice still reads the first collection's values」与「DTB_COLLECT_TAKEN」两段注释描述的是已删除的实现，留在测试里会误导读者
+- 结构判定: 设计 §Ch1–§Ch4 的锚点（FileLoader、run_self_boot、BootReport、BootHandoffV1、KernelInfo、normalize_param_buf）与代码一一对应；未发现其它测试名对不上代码的情形
+- 未读懂处: 无；D-I3 的 UEFI「source 记录直写 wire」与 D-I4 的跨镜像时序不在本代码集，已按上游与 kernel/tests 的顺序钉核过
+
+SUBAGENT WORK END
