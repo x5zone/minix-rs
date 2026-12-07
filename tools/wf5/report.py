@@ -399,6 +399,14 @@ def _parse_verdict(raw: str) -> VerdictLine:
     parts = [p.strip() for p in re.split(r"\s+—\s+", remainder)] if remainder else []
 
     if verdict == "RESOLVED":
+        # 评审者常把 finding id 写在位置和 RESOLVED 之间
+        # （`§Ch1. 核心抽象 — F-da29212d3b89 — RESOLVED — "引文"`）。位置、id、
+        # 引文都在，只是词序不同，按等价接受：把尾巴上的 ` — F-xxx` 剥出来。
+        location = re.sub(r"\s+—\s*$", "", location)
+        trail = re.match(r"^(.*?)\s+—\s+(F-[0-9a-f]{12})$", location)
+        if trail:
+            location = trail.group(1).strip()
+            parts = [trail.group(2)] + parts
         if not parts or not _FID_RE.match(parts[0]):
             raise ReportFormatError(
                 f"RESOLVED 行的第二段必须是 finding id（形如 F-0123abcd4567）：{raw[:60]}")

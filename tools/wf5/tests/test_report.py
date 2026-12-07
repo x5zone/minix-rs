@@ -99,5 +99,50 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(header["body_sha"], hashlib.sha256(body.encode("utf-8")).hexdigest())
 
 
+class VerdictWordOrderTest(unittest.TestCase):
+    """RESOLVED 行的等价词序：位置、finding id、引文都在，只是顺序不同。"""
+
+    def test_finding_id_before_resolved_is_accepted(self):
+        v = report._parse_verdict(
+            '§Ch1. 核心抽象 — F-da29212d3b89 — RESOLVED — "六个有读者字段"')
+        self.assertEqual(v.location, "§Ch1. 核心抽象")
+        self.assertEqual(v.verdict, "RESOLVED")
+        self.assertEqual(v.finding_id, "F-da29212d3b89")
+        self.assertEqual(v.quote, "六个有读者字段")
+
+    def test_canonical_order_still_works(self):
+        v = report._parse_verdict(
+            '§Ch1. 核心抽象 RESOLVED — F-da29212d3b89 — "六个有读者字段"')
+        self.assertEqual(v.finding_id, "F-da29212d3b89")
+
+    def test_resolved_without_id_is_still_rejected(self):
+        with self.assertRaises(report.ReportFormatError):
+            report._parse_verdict('§Ch1. 核心抽象 RESOLVED — "只有引文"')
+
+
+class CitationTailTest(unittest.TestCase):
+    """引用尾部的标点与只写章号的缩写。"""
+
+    def _resolver(self):
+        from tools.wf5 import artifact, gitview, table
+        from tools.wf5.gitview import GitView
+        from tools.wf5 import config
+        gv = GitView(config.ROOT)
+        units = table.units_for("01-stage-kernel/01-boot-shim-bootstrap")
+        return artifact.Resolver(gv, "01-stage-kernel/01-boot-shim-bootstrap",
+                                 units["code"], "HEAD", units)
+
+    def test_trailing_punctuation_is_stripped(self):
+        r = self._resolver()
+        self.assertIsNotNone(r.resolve("§1.2,"))
+        self.assertIsNotNone(r.resolve("§Ch3. 决策清单 —"))
+
+    def test_chapter_only_reference_resolves_when_unique(self):
+        r = self._resolver()
+        got = r.resolve("§Ch1.")
+        self.assertIsNotNone(got)
+        self.assertEqual(got[2].id, "§Ch1. 核心抽象")
+
+
 if __name__ == "__main__":
     unittest.main()

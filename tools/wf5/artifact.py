@@ -151,6 +151,11 @@ class Resolver:
         squeezed = re.sub(r"\s+", " ", stripped)
         if squeezed not in cands:
             cands.append(squeezed)
+        # 评审者常把引用写成句子片段：尾部带句点、破折号或逗号
+        # （`§Ch1.`、`§Ch3. 决策清单 —`、`§1.2,`）。剥掉这些标点再解析。
+        trimmed = re.sub(r"[\s.,，。;；:：—–\-]+$", "", squeezed)
+        if trimmed and trimmed != squeezed and trimmed not in cands:
+            cands.append(trimmed)
         m = re.match(r"^(§\d+(?:\.\d+)*)\s+\S", squeezed)
         if m and m.group(1) not in cands:
             cands.append(m.group(1))
@@ -185,6 +190,17 @@ class Resolver:
                 only2 = same_prefix.pop()
                 if only2 not in cands:
                     cands.append(only2)
+        # 只写章号的引用（`§Ch1`、`§1.2` 被剥成 `§Ch1`）在只有一个同前缀位置时
+        # 按该位置解析；同前缀多个仍然拒收，不能猜。
+        for probe in (trimmed, squeezed):
+            if not probe.startswith("§"):
+                continue
+            same = {pid for _, _, pid in known
+                    if pid.startswith(probe) and pid != probe}
+            if len(same) == 1:
+                only3 = same.pop()
+                if only3 not in cands:
+                    cands.append(only3)
         # 评审者常只写 `F2`；归一成 `fact#F2`
         facts, scopes, secs = positions.normalize_citations(squeezed)
         for x in (facts | scopes | secs):

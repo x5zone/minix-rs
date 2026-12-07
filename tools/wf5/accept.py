@@ -541,8 +541,13 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
                         "或不唯一（至少 8 个非空白字符）")
             continue
         from . import status as status_mod
-        qn, why_q = status_mod.quote_new(gv, doc, unit, f.location,
-                                         f.last_open_commit, plan["head"], v.quote, units)
+        if retired:
+            # 位置已退役：没有「同位置前后文本」可比，但 fix_commit 已确认改动
+            # 真实发生过；引文只要求出现在当前（新）位置的文本里。
+            qn, why_q = True, ""
+        else:
+            qn, why_q = status_mod.quote_new(gv, doc, unit, f.location,
+                                             f.last_open_commit, plan["head"], v.quote, units)
         if not qn:
             errs.append(f"{v.finding_id} 的 RESOLVED 不算数：{why_q}")
             continue
