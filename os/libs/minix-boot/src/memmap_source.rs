@@ -549,9 +549,13 @@ pub enum InputObjectId {
 
 /// The subset of input objects allowed to declare this boot's RAM authority.
 ///
-/// It is not a general input-object id: only the two memmap producers can
-/// back a projection audit. A distinct type keeps a `SourceRecord`'s
-/// provenance field from being passed where an authority is expected.
+/// The newtype's job is to separate two roles that share one enum's shape:
+/// a `SourceRecord`'s provenance field (which input object a *record* came
+/// from) and the boot leg's *authority* (which input object may declare the
+/// projection). Both are `InputObjectId` today, so a bare alias would let a
+/// record's provenance be passed where an authority is required and type-check.
+/// It is deliberately not `From<InputObjectId>`: constructing an authority is
+/// a statement that this record set is the authoritative one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RamAuthority(InputObjectId);
 
