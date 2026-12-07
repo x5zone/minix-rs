@@ -390,6 +390,11 @@ def parse(text: str) -> Parsed:
 # ---------------------------------------------------------------------------
 # 只读白名单：认不出的一律按「可能写」处理
 # ---------------------------------------------------------------------------
+# shell 的结构关键字：它们是语法的一部分，不是被执行的程序。
+# 把它们当命令会让 `for f in …; do …; done` 被逐词判成「for 不在白名单里」。
+SHELL_KEYWORDS = {"for", "do", "done", "while", "until", "if", "then", "else",
+                  "elif", "fi", "case", "esac", "in", "!", "{", "}", "[[", "]]"}
+
 READ_ONLY_PROGRAMS = {
     "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",
     "wc", "sort", "uniq", "cut", "tr", "diff", "cmp", "file", "stat", "du", "df",
@@ -481,6 +486,10 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
     对 test-audit 这类「允许写但只能在 tmp 下」的角色，目标必须尽量报准：
     报错方向就会把合法命令误杀、把越界写放行。"""
     prog = cmd.program
+    if prog in SHELL_KEYWORDS:
+        # 结构关键字本身不执行；它后面的词由解析器当成别的命令逐个判。
+        return (False, [], "") if not cmd.redirects else (True, list(cmd.redirects),
+                                                          "结构关键字带重定向")
     if not prog:
         return ((True, list(cmd.redirects), "空命令或只有重定向")
                 if cmd.redirects else (False, [], ""))

@@ -596,6 +596,17 @@ class AdversarialFakeCompletion(Base):
         self.assertIn('"todowrite": "note"', text)
         self.assertNotIn('"task": ', text)
 
+    def test_shell_keywords_are_not_programs(self):
+        # 实测：`for f in …; do …; done` 被逐词判成「for 不在只读白名单里」，
+        # 评审者只是读文件也被拒。
+        from tools.wf5 import shellparse
+        for cmd in ("for f in a b; do echo $f; done",
+                    "while read l; do echo $l; done < x",
+                    "if true; then echo y; fi"):
+            parsed = shellparse.parse(cmd)
+            for c in parsed.commands:
+                self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；
         # 静态算不出绝对路径，但路径里带 tmp 就该按可写区放行（实测卡了 3 轮）。
