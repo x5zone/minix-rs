@@ -229,9 +229,13 @@ def build(inp: Input) -> str:
         "",
         *([f"test-audit 的变异测试：只在 {inp.audit_dir or 'tmp/audit-<派发号>'} 里改代码与跑测试"
            f"（先 `cp -r os {inp.audit_dir or 'tmp/audit-<派发号>'}/os` 再改副本）；"
-           "`os/`、`rewrite-notes/`、`prompt/`、`tools/` 在沙箱里是只读的，写会当场失败。"
-           "跑 cargo 时要 `--target-dir` 指到那个可写目录里（`os/target` 写不进去）。"
-           "报告仍只写报告路径。"]
+           "`os/`、`rewrite-notes/`、`prompt/`、`tools/` 在沙箱里是只读的，写会当场失败。",
+           "**每一条 cargo 命令都必须显式带 `--target-dir <上面那个可写目录>/target`**，"
+           "而且命令行里要能看到那个 tmp/ 路径——引擎按写目标逐个核，"
+           "无法确认目标在 tmp/ 下就按越界拒收。",
+           "**不要用 heredoc 写脚本**（`python3 - <<EOF`、`bash - <<EOF` 里的正文被引擎"
+           "当作可能的写动作，直接拒收）。要跑多行实验就写成 `tmp/.../x.sh` 再用 bash 执行，"
+           "或者用单行命令加 `;` 串起来。报告仍只写报告路径。"]
           if inp.role.name == "test-audit" else []),
         f"写报告：用 Write 工具把报告写到 {inp.out_rel}（相对仓库根）。报告只用 Write/Edit 工具修改，"
         "不要用 shell 或 python 脚本改写报告文件。报告的最后一行必须是 `SUBAGENT WORK END`"

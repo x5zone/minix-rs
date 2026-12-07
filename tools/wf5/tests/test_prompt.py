@@ -117,6 +117,21 @@ class PromptTest(unittest.TestCase):
         self.assertIn("git log", text)
         self.assertIn("修复的 diff 已随本节给出", text)
 
+    def test_test_audit_prompt_names_target_dir_and_heredoc(self):
+        # 实测：test-audit 裸跑 cargo（写 os/target）和 heredoc 脚本都被拒收，
+        # 白跑一轮。任务说明必须显式说清两条。
+        unit = self.units["code"]
+        role = next(r for r in unit.roles if r.name == "test-audit")
+        rdir = self.tmp / "test-audit-prompt"
+        rdir.mkdir(parents=True, exist_ok=True)
+        text, _ = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                     dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                     st=status.unit_state(DOC, "code", root=config.ROOT,
+                                                          gv=self.gv, units=self.units),
+                                     units=self.units)
+        self.assertIn("--target-dir", text)
+        self.assertIn("不要用 heredoc", text)
+
 
 if __name__ == "__main__":
     unittest.main()
