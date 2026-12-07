@@ -974,6 +974,28 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "memmap[0] has zero length")]
+    fn test_validate_rejects_zero_length_memmap() {
+        // A forged wire descriptor with len 0 is reachable input; the guard
+        // must stay and be pinned.
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0x100000), len: 0 }];
+        let mut info = make_valid_info();
+        info.memmap = &BAD;
+        info.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved_regions[0] has zero length")]
+    fn test_validate_rejects_zero_length_reserved() {
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0x1da00000), len: 0 }];
+        let mut info = make_valid_info();
+        info.reserved_regions = &BAD;
+        info.validate();
+    }
+
+    #[test]
     #[should_panic(expected = "platform_sources[0] span overflows u64")]
     fn test_validate_rejects_overflowing_platform_source_span() {
         // A blob descriptor whose address+length wraps must be refused, not

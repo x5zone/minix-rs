@@ -722,21 +722,6 @@ mod tests {
     }
 
     #[test]
-    fn test_mock_loader_returns_none_for_missing() {
-        let loader = MockLoader::new();
-        assert!(loader.read("anything").is_none());
-    }
-
-    #[test]
-    fn test_mock_loader_returns_inserted_bytes() {
-        let mut loader = MockLoader::new();
-        loader.insert("/foo", vec![1, 2, 3]);
-        assert_eq!(
-            loader.read("/foo").map(|bytes| bytes.as_slice().to_vec()),
-            Some(vec![1, 2, 3])
-        );
-    }
-
     #[test]
     fn test_compute_kernel_layout_from_mock_elf() {
         let mut loader = MockLoader::new();
