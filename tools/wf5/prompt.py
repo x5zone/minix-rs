@@ -136,6 +136,8 @@ def build(inp: Input) -> str:
         "待办列表（todowrite）可以，但它不影响判定。",
         "",
         "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
+        "上面 finding 里写的位置如果不在下面这张清单里（改名或合并过），"
+        "verdict 一律用清单里的新位置 id，不要照抄旧的。",
     ]
     for p in inp.positions:
         lines.append(f"- {p}")
