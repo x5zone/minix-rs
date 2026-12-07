@@ -205,7 +205,7 @@ where
         module_table.len()
     );
     let entries = table.valid_entries();
-    if entries.len() < NR_BOOT_MODULES {
+    if !kernel_image_gates::module_table_ok(entries.len(), NR_BOOT_MODULES) {
         say("  table holds 0x");
         say_hex(entries.len() as u64);
         say(" entries, kernel contract needs 0x");
@@ -215,8 +215,8 @@ where
     }
     for i in 0..NR_BOOT_MODULES {
         let entry = &entries[i];
-        // 判据在 `kernel_image_gates::module_gate`（宿主可测）；这里只负责
-        // 打印与分配。六条拒绝臂各有一条宿主测试钉住。
+        // Gates live in `kernel_image_gates::module_gate` (host-testable);
+        // this loop only prints and allocates.
         let reject = kernel_image_gates::module_gate(
             i,
             &NAME_POOL[i],

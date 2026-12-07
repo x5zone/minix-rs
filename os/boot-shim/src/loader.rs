@@ -1044,8 +1044,10 @@ mod tests {
             result.is_err(),
             "a destination overlapping the ELF source must halt validation"
         );
-        // 这一层只证明「布局校验拒绝了重叠镜像」；源缓冲区在宿主上不会被写，
-        // 因为 `validate()` 是纯计算（真正的写入在物理加载路径里，宿主测不了）。
+        // This layer only proves the layout check rejects an overlapping image.
+        // The source buffer is never written on the host because `validate()` is
+        // pure computation; the actual write happens in the physical load path,
+        // which cannot run on the host.
     }
 
     #[test]

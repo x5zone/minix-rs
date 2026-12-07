@@ -1096,7 +1096,7 @@ fn getinfo_hz(
 /// GET_MACHINE — processor count, BSP id, APIC mode, and ACPI RSDP.
 ///
 /// C: do_getinfo.c — copy machine info
-/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
+/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs).
 /// try_smp_state() returns None before boot init (e.g. in unit
 /// tests); fall back to single-CPU defaults in that case.
 /// Build the GET_MACHINE wire record from the three runtime facts.
@@ -1184,7 +1184,7 @@ fn getinfo_cpu_info(
 /// (e.g. in unit tests that skip boot), return EINVAL — matching
 /// C's behavior of not having the data available.
 ///
-/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
+/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs).
 /// try_irq_manager() returns None before boot init (e.g. in unit
 /// tests); we return EINVAL in that case.
 fn getinfo_irq_actids(
@@ -1241,7 +1241,7 @@ fn getinfo_idle_tsc(
 /// C uses a static `copy` variable to preserve counters while
 /// wiping the original. We snapshot under BKL, then wipe.
 ///
-/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
+/// SAFETY: BKL is held by kernel_call_dispatch (syscall.rs).
 fn getinfo_randomness(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1278,7 +1278,7 @@ fn getinfo_randomness_bin(
     if bin < 0 || bin >= crate::krandom::RANDOM_SOURCES as i32 {
         return KcallResult::Ok(EINVAL);
     }
-    // SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
+    // SAFETY: BKL is held by kernel_call_dispatch (syscall.rs).
     let bin_snapshot = match unsafe { crate::krandom::try_krandom() } {
         Some(kr) => {
             let bin_idx = bin as usize;
@@ -1316,7 +1316,7 @@ fn getinfo_irq_hooks(
 ) -> KcallResult {
     let mut hooks: [IrqHookStruct; crate::syscall_device::NR_IRQ_HOOKS] =
         [IrqHookStruct::default(); crate::syscall_device::NR_IRQ_HOOKS];
-    // SAFETY: BKL is held by kernel_call_dispatch (syscall.rs:245).
+    // SAFETY: BKL is held by kernel_call_dispatch (syscall.rs).
     if let Some(mgr) = unsafe { crate::try_irq_manager() } {
         for (slot, hook) in hooks.iter_mut().enumerate() {
             if let (Some(irq), Some(id), Some(ep), Some(notify_id), Some(policy)) = (

@@ -89,6 +89,7 @@ pub fn module_gate<'a>(
     bump_start: u64,
     bump_end: u64,
 ) -> Option<ModuleReject> {
+    let _ = slot;
     let want_n = expected.iter().position(|&b| b == 0).unwrap_or(expected.len());
     let base = candidate
         .path
@@ -100,7 +101,6 @@ pub fn module_gate<'a>(
     if got_n != want_n || got.get(..want_n) != expected.get(..want_n) {
         return Some(ModuleReject::BasenameMismatch);
     }
-    let _ = slot;
     if candidate.len == 0 {
         return Some(ModuleReject::ZeroLength);
     }
@@ -112,6 +112,11 @@ pub fn module_gate<'a>(
         return Some(ModuleReject::SourceOverlapsBump);
     }
     None
+}
+
+/// Entry-count gate: the table must carry at least the contract's slots.
+pub fn module_table_ok(entries: usize, required: usize) -> bool {
+    entries >= required
 }
 
 /// The destination-page gate: the freshly allocated pages must be clear of
@@ -177,6 +182,12 @@ mod tests {
     #[test]
     fn dtb_bounded_accepts_a_span_starting_at_the_kernel_end() {
         assert!(dtb_bounded(0x5000_1000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+    }
+
+    #[test]
+    fn module_table_gate_rejects_short_tables() {
+        assert!(module_table_ok(12, 12));
+        assert!(!module_table_ok(11, 12));
     }
 
     #[test]

@@ -315,8 +315,9 @@ mod tests {
     use super::*;
     use crate::platform::PlatformDescSource;
 
-    /// 未填充的 storage 必须暴露空表：`unwrap_or(0)` 若被改成容量常量，
-    /// `report()` 会把整块清零的占位记录当成已提交数据交出去。
+    /// An unfilled storage must expose empty tables: if `unwrap_or(0)` were
+    /// changed to a capacity constant, `report()` would hand out the whole
+    /// zeroed placeholder array as committed data.
     #[test]
     fn empty_storage_exposes_no_tables() {
         let s = BootStorage::new();
@@ -395,6 +396,11 @@ mod tests {
         assert_eq!(report.boot_modules[0].name, "vm");
         assert_eq!(report.platform_sources.len(), 1);
         assert_eq!(report.param_buf, b"a=b");
+        // The three kernel-location scalars ride along with the tables; a zeroed
+        // `kern_size` would pass every table assertion above.
+        assert_eq!(report.kern_virt_base.0, 0xFFFF_8000_0000_0000);
+        assert_eq!(report.kern_phys_base.0, 0x20_0000);
+        assert_eq!(report.kern_size, 0x40_0000);
     }
 
     #[test]

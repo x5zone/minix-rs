@@ -1309,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "carries no memory-map source records")]
     fn boot_report_strict_rejects_same_layout_without_sources() {
         // D-I4: strict validation requires source coverage for the same projection.
         let info = make_valid_info();
