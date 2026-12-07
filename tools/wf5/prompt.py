@@ -227,21 +227,16 @@ def build(inp: Input) -> str:
         "offset/limit 只读需要核实的范围，不要整文件倾倒、不要重复读同一段。核实主张所需的范围要读够。",
         "- 判断只看一手材料：被审对象、上游产物、它们锚点指向的源码。不要照抄示例行。",
         "",
-        *([f"test-audit 的变异测试：只在 {inp.audit_dir or 'tmp/audit-<派发号>'} 里改代码与跑测试。"
-           "`os/`、`rewrite-notes/`、`prompt/`、`tools/` 在沙箱里是只读的，写会当场失败，"
-           "所以要先复制一份可写副本——**必须排除构建产物**，否则一次复制 40 GB 以上：",
-           "```",
-           "rsync -a --exclude=target --exclude=target_smp --exclude=tmp \\",
-           "         --exclude=.dockercargo --exclude=.cargo-shared \\",
-           f"         os/ {inp.audit_dir or 'tmp/audit-<派发号>'}/os/",
-           "```",
-           "（`os/` 源码只有 32 MB；`target*`/`tmp`/`.dockercargo` 是被 .gitignore 忽略的"
-           "构建产物与历史实验目录，复制它们纯粹浪费磁盘与时间。不要用 `cp -r os`。）",
-           f"**target 目录全轮共用一份**：每一条 cargo 命令都带 "
-           f"`--target-dir {inp.audit_dir or 'tmp/audit-<派发号>'}/target`，"
+        *([f"test-audit 的变异测试：**引擎已经在 "
+           f"{inp.audit_dir or 'tmp/audit-<轮次>'}/os/ 里给你铺好了可写副本**"
+           "（已排除 target/target_smp/tmp/.dockercargo/.cargo-shared 这些构建产物，"
+           "源码净重 32 MB）。**直接改这份副本，不要再复制**——"
+           "`cp -r os` 会把 42 GB 的 `os/target` 一起搬过来，一天能写满磁盘。",
+           f"跑 cargo 时用 **`--target-dir {inp.audit_dir or 'tmp/audit-<轮次>'}/target`**，"
+           "全轮共用这一份：第一遍编译慢，之后所有变异实验复用同一批产物。"
            "命令行里要能看到那个 tmp/ 路径——引擎按写目标逐个核，"
-           "无法确认目标在 tmp/ 下就按越界拒收。第一遍编译慢，之后所有变异实验复用同一份产物。",
-           f"**TMPDIR 也指到 {inp.audit_dir or 'tmp/audit-<派发号>'}/tmp**"
+           "无法确认目标在 tmp/ 下就按越界拒收。",
+           f"**TMPDIR 也指到 {inp.audit_dir or 'tmp/audit-<轮次>'}/tmp**"
            "（`TMPDIR=$PWD/../tmp cargo test ...`）：cargo 与测试运行时的临时文件"
            "默认落 /tmp，不钉死就可能写到别处。",
            "**不要用 heredoc 写脚本**（`python3 - <<EOF`、`bash - <<EOF` 里的正文被引擎"

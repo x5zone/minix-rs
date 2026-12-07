@@ -30,19 +30,41 @@ class AuditDirIsPerRound(unittest.TestCase):
 
 
 class PromptExcludesBuildArtifacts(unittest.TestCase):
-    def test_prompt_teaches_rsync_with_excludes(self):
+    def test_prompt_says_copy_is_prepared(self):
+        # 复制由引擎做（cli._prepare_audit_workspace），提示不再教复制命令。
         import inspect
         from tools.wf5 import prompt
         src = inspect.getsource(prompt.build)
-        for flag in ("--exclude=target", "--exclude=target_smp", "--exclude=tmp",
-                     "--exclude=.dockercargo"):
-            self.assertIn(flag, src, flag)
+        self.assertIn("铺好了可写副本", src)
+        self.assertIn("不要再复制", src)
         self.assertNotIn("先 `cp -r os", src)
+        self.assertNotIn("rsync -a", src)
 
     def test_prompt_pins_tmpdir(self):
         import inspect
         from tools.wf5 import prompt
         self.assertIn("TMPDIR=", inspect.getsource(prompt.build))
+
+    def test_engine_prepares_the_copy(self):
+        # 结构性保证：副本由引擎铺好，评审者根本不用复制。
+        # 否则「提示说了不要 cp -r os」只是建议，不照做就再写满一次磁盘。
+        import inspect
+        src = inspect.getsource(cli._prepare_audit_workspace)
+        self.assertIn("rsync", src)
+        self.assertIn("AUDIT_COPY_EXCLUDES", src)
+        # 排除项本身在模块常量里
+        self.assertEqual(set(cli.AUDIT_COPY_EXCLUDES),
+                         {"target", "target_smp", "tmp", ".dockercargo", ".cargo-shared"})
+        # 且必须接到 _make_role_plan 上
+        self.assertIn("_prepare_audit_workspace",
+                      inspect.getsource(cli._make_role_plan))
+
+    def test_copy_skips_existing_workspace(self):
+        # 同一轮重派不能重建：已经铺好的副本直接复用。
+        import inspect
+        src = inspect.getsource(cli._prepare_audit_workspace)
+        self.assertIn("if (audit / \"os\" / \"Cargo.toml\").is_file():", src)
+        self.assertIn("return", src)
 
 
 if __name__ == "__main__":

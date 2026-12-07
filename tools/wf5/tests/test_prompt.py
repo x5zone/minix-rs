@@ -144,13 +144,12 @@ class PromptTest(unittest.TestCase):
                                      st=status.unit_state(DOC, "code", root=config.ROOT,
                                                           gv=self.gv, units=self.units),
                                      units=self.units, audit_dir="tmp/x/audit")
-        # 断言「没有把 cp -r 当做法教」：提示里可以有「不要用 cp -r os」这类警告，
-        # 但不能出现把它写成操作步骤的形态。
+        # 引擎预铺副本后，提示不再教任何复制命令；只警告不要复制。
         self.assertNotIn("先 `cp -r os", text)
-        self.assertNotIn("cp -r os tmp/audit-", text)
-        for flag in ("--exclude=target", "--exclude=target_smp", "--exclude=tmp",
-                     "--exclude=.dockercargo"):
-            self.assertIn(flag, text, flag)
+        self.assertNotIn("rsync -a", text)      # 复制由引擎做，不该出现在任务说明里
+        self.assertIn("已经", text)
+        self.assertIn("铺好了可写副本", text)
+        self.assertIn("不要再复制", text)
         # 共享 target：命令行里必须是 audit 目录下的 target，不是会话目录
         self.assertIn("--target-dir tmp/x/audit/target", text)
         self.assertIn("TMPDIR=", text)

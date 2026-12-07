@@ -90,6 +90,35 @@ def _rel(path: Path, root: Path) -> str:
     return str(path.relative_to(root)).replace("\\", "/")
 
 
+# test-audit 的源码副本要排除的目录：全是 .gitignore 里的构建产物/历史实验目录。
+# 事故（2026-12-07）：os/target 42 GB 被 `cp -r os` 一起复制，一天写满 WSL 虚拟盘。
+AUDIT_COPY_EXCLUDES = ("target", "target_smp", "tmp", ".dockercargo", ".cargo-shared")
+
+
+def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
+    """引擎自己把 os/ 的可写副本铺好，评审者不用（也不该）自己复制。
+
+    只做一次：目录里已经有 os/Cargo.toml 就跳过——同一轮的重派复用同一份。
+    用 rsync --exclude 而不是 `cp -r`：源码净重 32 MB，带 target 是 43 GB。
+    """
+    audit = root / audit_rel
+    if (audit / "os" / "Cargo.toml").is_file():
+        return
+    audit.mkdir(parents=True, exist_ok=True)
+    (audit / "tmp").mkdir(exist_ok=True)
+    args = ["rsync", "-a"] + [f"--exclude={x}" for x in AUDIT_COPY_EXCLUDES]
+    args += [f"{root}/os/", f"{audit}/os/"]
+    # rsync 不可用时退回 cp，但逐项排除（Linux 上 rsync 是常见依赖，
+    # 引擎不把它变成硬要求：退回路径只慢，不会放大体积）。
+    try:
+        subprocess.run(args, check=True, capture_output=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        subprocess.run(["cp", "-r", f"{root}/os", f"{audit}/os"], check=False,
+                       capture_output=True)
+        for name in AUDIT_COPY_EXCLUDES:
+            subprocess.run(["rm", "-rf", f"{audit}/os/{name}"], check=False)
+
+
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                     n: int, gv: gitview.GitView, rdir: Path, st, units: dict,
                     model: str, notes: str) -> tuple[dict, dict]:
@@ -105,6 +134,10 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
     # 而实验目录只是评审者的草稿区，不需要按会话隔离。
     audit_dir = (f"{config.RUNS_DIR}/{doc}/{unit.key}/{round_id}/audit"
                  if role.name == "test-audit" else "")
+    if audit_dir:
+        # 引擎自己把可写副本铺好：评审者拿到的就是一份现成的 os/，
+        # 不需要也不该执行 `cp -r os`（那条会把 42 GB 的 target 一起复制）。
+        _prepare_audit_workspace(gv.root, audit_dir)
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
                                     units=units, notes=notes, out_rel=out_rel,
