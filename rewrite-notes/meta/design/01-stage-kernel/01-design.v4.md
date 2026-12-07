@@ -5,14 +5,14 @@
 
 ## Ch1. 核心抽象
 
-内核接手时只需要三份数据，外加一条接缝：
+内核接手时只需要三份数据，外加一条衔接：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 腿留在表内、UEFI 腿在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按腿不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按腿保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按启动路径不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
-4. **接缝**：01/02 分界与校验时序见 Ch4。
+4. **衔接**：01/02 分界与校验时序见 Ch4。
 
-三份数据与一条接缝的落点注释纪律见 Ch3。
+三份数据与一条衔接的落点注释纪律见 Ch3。
 
 ## Ch2. 四条不变量
 
@@ -22,7 +22,7 @@
 |---|---|---|---|
 | D-I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组，并用布局守卫 + 固定宽度 plain round-trip 守卫测试 | 把 `&'static` 指针写进 wire |
 | D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority` 约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
-| D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核腿 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 腿的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
+| D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核通路 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 通路的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
 | D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面 decode/store 后、`resume_boot_pt_alloc`/消费前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（所有引导形式的共同终点，defense-in-depth），之后才消费 | 非法布局进入建表 |
 
 ## Ch3. 决策清单
@@ -40,9 +40,9 @@
 
 落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号，行号由工具派生；不写机器轮次/调试计数或跨仓文件行号；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史。
 
-## Ch4. 接缝声明
+## Ch4. 衔接声明
 
-- 01 管：取到字节、记账、构造载荷、发送；校验时序见 D-I4。跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付。U-Boot shim 腿无 EBS，按 U-Boot 交接序列交付，且在投影交给 wire/内核前跑 `audit_source_coverage`。
+- 01 管：取到字节、记账、构造载荷、发送；校验时序见 D-I4。跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付。U-Boot shim 通路无 EBS，按 U-Boot 交接序列交付，且在投影交给 wire/内核前跑 `audit_source_coverage`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。
