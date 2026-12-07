@@ -3063,7 +3063,7 @@ mod tests {
     #[test]
     fn test_kinfo_payload_field_mapping() {
         // Pins the GET_KINFO payload mapping: swapping user_sp and
-        // freepde_start turns this test red.
+        // freepde_start fails this test.
         let info = kinfo_payload(Some(0xffff_8000_0000_0000));
         assert_eq!(info.user_sp, minix_types::USER_STACK_TOP as i64);
         assert_eq!(info.freepde_start, 0);
