@@ -24,6 +24,11 @@ from . import artifact, config, gitview, report, table
 
 BLOCKING = report.BLOCKING
 
+# P3 主张里出现这些词时，纯空白变更才算「改到了」。只在 P3 路径上生效：
+# 开这个口子是因为「缺一个空格」这类问题唯一正确的修法就是空白变更；
+# 阻断项不走这里（见 _p3_commit_ok）。
+_WS_CLAIM = re.compile(r"空格|空白|间距|缩进|换行|空行")
+
 
 # ---------------------------------------------------------------------------
 # 规则指纹
@@ -358,14 +363,29 @@ def _resolver(gv: gitview.GitView, doc: str, unit: table.Unit, rev: str,
     return cache[key]
 
 
+def _ws_only(old_text: str, new_text: str) -> bool:
+    """两个位置文本的差别只有空白（去空白后完全相同，但原文不同）。
+
+    P3 主张本身就是空格/缩进问题时，正确的修法只能是纯空白变更。这条判定只在
+    P3 路径上开（见 `_p3_commit_ok`），阻断项仍按「只差空白不算改动」处理：
+    「加空格 + 旧引文」的假修复必须继续被拒。
+    """
+    if old_text == new_text:
+        return False
+    return re.sub(r"\s+", "", old_text) == re.sub(r"\s+", "", new_text)
+
+
 def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
-                      location: str, units: dict[str, table.Unit]) -> bool:
+                      location: str, units: dict[str, table.Unit],
+                      allow_ws: bool = False) -> bool:
     """这个提交有没有实质改动该 finding 所在位置的文本。
 
     「只差空白」不算改动：给长句加一个空格、把段落重排成同一行集合，都不改变内容。
     旧实现是裸文本比较（尾随空格也算「真改」），实测可以让「加空格 + 旧引文」的假修复
     结清 finding（P0），同时让 RESOLVED 永远到不了（引文不是新增行）——同一个 bug 的
     两个方向。位置在修复提交里消失时不在这里判（见 README「已知残余」）。
+
+    `allow_ws=True` 只给 P3 用：主张本身是空白/缩进类问题时，纯空白变更就是修复。
     """
     parent = gv.parent(commit)
     if not parent:
@@ -382,7 +402,9 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
         old_text = artifact.position_text(lb[1], lb[2])
         new_text = artifact.position_text(la[1], la[2])
         added, deleted = _text_changes(old_text, new_text)
-        return bool(added or deleted)
+        if added or deleted:
+            return True
+        return allow_ws and _ws_only(old_text, new_text)
     except Exception:
         return False
 
@@ -479,7 +501,10 @@ def _p3_commit_ok(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
         f = findings.get(x)
         if f is None or f.level != "P3" or x not in open_p3:
             return False
-        if not (_location_changed(gv, doc, unit, commit, f.location, units)
+        # P3 主张本身就是空格/缩进类时，纯空白变更就是正确修法。主张文本来自只读报告，
+        # 主对话伪造不了；阻断项走的 `_fix_commit` 不传 allow_ws，防御原样。
+        if not (_location_changed(gv, doc, unit, commit, f.location, units,
+                                  allow_ws=bool(_WS_CLAIM.search(f.claim)))
                 or (unit.kind == "design" and _design_code_changed(gv, commit))):
             return False
     add, dele, binary = gv.numstat3(commit, None)

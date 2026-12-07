@@ -293,5 +293,55 @@ class TamperTest(Base):
         self.assertEqual(self.st().status, "evidence_broken")
 
 
+class T10P3Whitespace(Base):
+    """P3 主张是空格类时，纯空白变更必须能结清；阻断项的同款提交仍要拒。"""
+
+    def _p3(self, claim: str) -> str:
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P3")
+        self.body_round(1, findings=[("P3", "§1.1", claim, "§1.1")])
+        return fid
+
+    def test_p3_whitespace_claim_accepts_whitespace_only_commit(self):
+        fid = self._p3("`kinfo` 与「不再」之间缺一个空格")
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲 。"))
+        self.repo.commit(f"P3: {fid}")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "closed")
+        self.assertEqual(st.counter, 1)
+
+    def test_p3_whitespace_at_counter_two_stays_two(self):
+        # 死锁复现：counter 到 2 之后，空格类 P3 结不清会让 next 永远停在 fix。
+        fid = self._p3("正文甲后缺一个空格")
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲 。"))
+        self.repo.commit(f"P3: {fid}")
+        st = self.st()
+        self.assertNotEqual(st.next["action"], "fix")
+
+    def test_p3_wording_claim_still_rejects_whitespace_only(self):
+        fid = self._p3("措辞不清，应改得更直白")
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲 。"))
+        self.repo.commit(f"P3: {fid}")
+        self.assertEqual(self.st().findings[fid].state, "open")
+
+    def test_p3_zero_width_space_is_not_whitespace(self):
+        fid = self._p3("缺一个空格")
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲\u200b。"))
+        self.repo.commit(f"P3: {fid}")
+        self.assertEqual(self.st().findings[fid].state, "open")
+
+    def test_blocking_whitespace_claim_still_rejected(self):
+        # 阻断项的「加空格 + Refs」假修复必须继续被拒（不动 _fix_commit 的 allow_ws）。
+        claim = "这里有空格问题但仍是事实错误"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1.1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        self.repo.write("rewrite-notes/t.md", fixture.BODY_TEXT.replace("正文甲。", "正文甲 。"))
+        self.repo.commit(f"Refs: {fid}")
+        st = self.st()
+        self.assertNotEqual(st.findings[fid].state, "fixed")
+        self.assertEqual(st.counter, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
