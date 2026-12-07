@@ -20,7 +20,7 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，这份暂存 `kinfo` 不再作为后续依据（见 §1.2）。文件作用域暂存与 `.usermapped` 最终副本只区分暂存与最终，节名归 02 篇。
+第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，这份暂存 `kinfo` 到此不再被当作依据（见 §1.2）。文件作用域暂存与 `.usermapped` 最终副本只区分暂存与最终，节名归 02 篇。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体。
 
