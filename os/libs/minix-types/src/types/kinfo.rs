@@ -20,8 +20,8 @@
 //! nr_tasks < release < version). `vir_bytes` fields widen to `u64`
 //! (LP64 rewrite precedent, proc_info.rs).
 
-/// The 48-byte `GET_KINFO` payload: six fields with readers plus the
-/// `freepde_start` C-layout placeholder. See the chapter's §3.4.
+/// The 48-byte `GET_KINFO` payload: six reader fields, the `freepde_start`
+/// C-layout placeholder, and 4 B alignment padding. See the chapter's §3.4.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KinfoStruct {
