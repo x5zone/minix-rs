@@ -1172,6 +1172,16 @@ mod tests {
             // Non-ELF payloads keep the full length (the ELF
             // trim must not shorten a non-ELF module).
             assert_eq!(modules[i].len, 100);
+            // The bytes must actually be at `start`: a zero-length copy in
+            // `copy_from_nonoverlapping` would leave every other assertion green.
+            // SAFETY: `mock_alloc` hands out buffers that outlive `slots`.
+            let bytes = unsafe {
+                core::slice::from_raw_parts(modules[i].start.0 as *const u8, 100)
+            };
+            assert!(
+                bytes.iter().all(|&b| b == 0x10 + i as u8),
+                "module {i} bytes must land at its reported start"
+            );
         }
     }
 

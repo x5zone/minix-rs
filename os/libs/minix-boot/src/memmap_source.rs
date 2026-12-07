@@ -1651,10 +1651,9 @@ mod tests {
     }
 
     #[test]
-    fn collect_owned_carries_the_same_projections_without_touching_the_statics() {
-        // A boot face has one `'static` consumer and several short-lived
-        // cross-checks. The owned form must produce the same projection while
-        // leaving the `'static` tables intact for the first consumer.
+    fn collect_owned_is_repeatable_for_the_same_input() {
+        // Two owned collections over the same blob must produce the same
+        // projection: boot faces take one owned snapshot per consumer.
         let blob = build_fdt(&[(0x8000_0000, 0x4000)], false);
         let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned4 = DtbMemoryMap::new(&fdt, 0)
@@ -1672,7 +1671,7 @@ mod tests {
             (owned.free()[0].base.0, owned.free()[0].len),
             (first_free[0].base.0, first_free[0].len)
         );
-        // The static slice still reads the first collection's values.
+        // The first snapshot keeps its own values (no shared buffer).
         assert_eq!((first_free[0].base.0, first_free[0].len), (0x8000_0000, 0x4000));
         // The owned form also carries the unclipped panorama, so the
         // EBS-side cross-check needs no `'static` collection.
@@ -1683,12 +1682,10 @@ mod tests {
         );
     }
 
-    /// A SECOND owned collection on the same boot face must
-    /// succeed. This is the shape UEFI's standard EBS retry forces on the
-    /// EBS-side cross-check (`resv_claims::capture` runs once per attempt):
-    /// the `'static` entry points would trip `DTB_COLLECT_TAKEN` on attempt 2
-    /// (the guard is `cfg(not(test))`). Owned collections never write the
-    /// statics, so re-entry is safe; this test proves it.
+    /// A second owned collection on the same boot face must succeed: UEFI's
+    /// standard EBS retry runs `resv_claims::capture` once per attempt, so the
+    /// collector has to be re-entrant. Owned collections keep all state on the
+    /// caller's stack; this test proves the second pass yields the same shape.
     #[test]
     fn second_owned_collection_on_the_same_face_is_safe() {
         let blob = build_fdt(&[(0x8000_0000, 0x4000)], false);
