@@ -57,7 +57,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
-| x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | [pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init)(`u32_t magic, u32_t ebx`) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 整体抄入 `mbi` | `kmain` 的 `kinfo_t` |
+| x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | [pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init)(`u32_t magic, u32_t ebx`) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 整体抄入 `mbi`（multiboot 信息头） | `kmain` 的 `kinfo_t` |
 | earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句经 `setup_mbi` 把 bootargs 整理为 multiboot 形状，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
