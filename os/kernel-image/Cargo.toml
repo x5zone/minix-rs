@@ -68,6 +68,13 @@ fdt = { workspace = true }
 # 产出物就是取件契约位的文件名：cargo 对 none 目标产无扩展名工件
 # `target/<triple>/<profile>/kernel`，xtask image() 的取件
 # 缺省路径与之对齐（os/xtask/src/image.rs kernel_elf_path）。
+# 宿主可测的纯判据（DTB 边界、memmap 包含）。bin 是 no_std 裸机镜像
+# （panic_handler + global_allocator），`test = false`；这些门必须能变异测试，
+# 所以单独出一个 lib target。
+[lib]
+name = "kernel_image_gates"
+path = "src/gates.rs"
+
 [[bin]]
 name = "kernel"
 path = "src/main.rs"

@@ -91,19 +91,11 @@ pub(crate) fn be_cell(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-/// Is the whole `[pa, pa + len)` inside one memmap range? `checked_add` keeps
-/// the guard total for any input: overflow is rejected as out of range.
-pub(crate) fn in_memmap_range(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
-    let Some(end) = pa.checked_add(len) else {
-        return false;
-    };
-    memmap.iter().any(|r| {
-        r.base
-            .0
-            .checked_add(r.len as u64)
-            .is_some_and(|r_end| pa >= r.base.0 && end <= r_end)
-    })
-}
+/// Is the whole `[pa, pa + len)` inside one memmap range?
+///
+/// Implemented in the `kernel_image_gates` lib target so the host test suite
+/// can mutation-test it (this bin is `test = false`).
+pub(crate) use kernel_image_gates::in_memmap_range;
 
 /// Magic gate: read one aligned `u64` at `pa` and compare it with the
 /// `BootFileTable` signature. Alignment uses `is_multiple_of(8)`, the
@@ -158,25 +150,12 @@ pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
     core::str::from_utf8(value).ok()
 }
 
-/// DTB source bound shared by both self-boot faces.
+/// DTB source bound shared by both self-boot faces (rejects overflow, a
+/// non-identity VA, and a blob overlapping the kernel image).
 ///
-/// Rejects overflow, addresses outside the identity VA window, and blobs that
-/// overlap the kernel image (the collected projections land in this image's
-/// `.bss`, so an overlapping source would be overwritten mid-read).
-pub(crate) fn dtb_bounded(
-    dtb_pa: u64,
-    total: usize,
-    dram_base: u64,
-    kern_phys_base: u64,
-    kern_size: u64,
-) -> bool {
-    let Some(end) = dtb_pa.checked_add(total as u64) else {
-        return false;
-    };
-    dtb_pa >= dram_base
-        && end <= 0x1_0000_0000
-        && (end <= kern_phys_base || dtb_pa >= kern_phys_base + kern_size)
-}
+/// Implemented in the `kernel_image_gates` lib target so the host test suite
+/// can mutation-test it (this bin is `test = false`).
+pub(crate) use kernel_image_gates::dtb_bounded;
 
 /// The three physical addresses `place_modules` needs from the caller.
 ///
