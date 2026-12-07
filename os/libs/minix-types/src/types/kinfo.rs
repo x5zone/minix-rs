@@ -22,7 +22,8 @@
 
 /// The 48-byte `GET_KINFO` payload: five fields with in-repo readers
 /// (`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`), `vir_kern_start`
-/// (produced here, read only by the C-side VM), the `freepde_start` C-layout
+/// (produced here, read only by the C-side VM — not a Rust reader), the
+/// `freepde_start` C-layout
 /// placeholder, and 4 B alignment padding. See the chapter's §3.2.2.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
