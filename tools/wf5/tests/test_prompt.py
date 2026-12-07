@@ -132,6 +132,42 @@ class PromptTest(unittest.TestCase):
         self.assertIn("--target-dir", text)
         self.assertIn("不要用 heredoc", text)
 
+    def test_test_audit_copy_excludes_build_artifacts(self):
+        # 事故：提示教 `cp -r os`，把 42 GB 的 os/target 一起复制进 tmp/，
+        # 一天之内写满 WSL 虚拟盘。排除项与 .gitignore 同口径。
+        unit = self.units["code"]
+        role = next(r for r in unit.roles if r.name == "test-audit")
+        rdir = self.tmp / "test-audit-copy"
+        rdir.mkdir(parents=True, exist_ok=True)
+        text, _ = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                     dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                     st=status.unit_state(DOC, "code", root=config.ROOT,
+                                                          gv=self.gv, units=self.units),
+                                     units=self.units, audit_dir="tmp/x/audit")
+        # 断言「没有把 cp -r 当做法教」：提示里可以有「不要用 cp -r os」这类警告，
+        # 但不能出现把它写成操作步骤的形态。
+        self.assertNotIn("先 `cp -r os", text)
+        self.assertNotIn("cp -r os tmp/audit-", text)
+        for flag in ("--exclude=target", "--exclude=target_smp", "--exclude=tmp",
+                     "--exclude=.dockercargo"):
+            self.assertIn(flag, text, flag)
+        # 共享 target：命令行里必须是 audit 目录下的 target，不是会话目录
+        self.assertIn("--target-dir tmp/x/audit/target", text)
+        self.assertIn("TMPDIR=", text)
+
+    def test_test_audit_copy_not_taught_with_session_dir(self):
+        # 反向断言：不允许再出现按会话命名（audit-xxxxxx）的措辞。
+        unit = self.units["code"]
+        role = next(r for r in unit.roles if r.name == "test-audit")
+        rdir = self.tmp / "test-audit-session"
+        rdir.mkdir(parents=True, exist_ok=True)
+        text, _ = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                     dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                     st=status.unit_state(DOC, "code", root=config.ROOT,
+                                                          gv=self.gv, units=self.units),
+                                     units=self.units, audit_dir="tmp/x/audit")
+        self.assertNotIn("audit-<派发号>", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -484,6 +484,8 @@ class AcceptHardening(Base):
         plan = self._plan(self._full_reads())
         plan["role"] = "test-audit"
         plan["out_rel"] = config.report_path(DOC, "body", 1, "test-audit")
+        # 断言的是「test-audit 可以在 tmp/ 下改代码与复制」这条路径边界；
+        # 具体怎么复制（排除构建产物、共享 target）由任务说明约束，见 test_audit_dir.py。
         ok_calls = [
             session.ToolCall(tool="write", at_ms=1,
                              path="tmp/audit-copy/os/kernel/src/lib.rs"),

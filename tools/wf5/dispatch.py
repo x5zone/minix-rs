@@ -84,8 +84,10 @@ def _argv(model: str, session_id: str, message: str, *, root: Path,
     if role == "test-audit":
         # 与 prompt.build_round 给的 audit_dir 同一处派生：任务说明让评审者写这里，
         # 沙箱就必须把这里绑成可写，否则「按提示做」当场 EROFS（对抗评审的 reproducer）。
+        # 与 cli._make_role_plan 的 audit_dir 同一处派生，按 round 固定而不按会话：
+        # 重派复用同一块目录，不会每次重试都新开一份源码拷贝。
         write_area = (Path(run_dir) if run_dir is not None
-                      else Path(root) / "tmp") / f"audit-{session_id[-6:]}"
+                      else Path(root) / "tmp") / "audit"
         write_area.mkdir(parents=True, exist_ok=True)
         writable.append(write_area)
     return sandbox.command(root=root, out_dir=None,

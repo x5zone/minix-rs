@@ -313,6 +313,9 @@ class ShellWriteBoundary(Base):
         self.assertTrue(self._violation("sed -i s/a/b/ ../outside.txt tmp/f.txt", True))
         self.assertTrue(self._violation("mv tmp/a /etc/passwd", True))
         self.assertFalse(self._violation("sed -i s/a/b/ tmp/f.txt", True))
+        # 这条断言的是「写边界只按目标路径判」：cp 的目标在 tmp/ 下就算合法。
+        # 复制哪些内容、排不排除构建产物由任务说明约束（见 test_audit_dir.py），
+        # 不在写边界这一层管（写边界只管路径，不管体积）。
         self.assertFalse(self._violation("cp -r os tmp/audit-copy", True))
 
 

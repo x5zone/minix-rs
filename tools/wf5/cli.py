@@ -100,7 +100,10 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
     仓库只读时，可写的只有收货目录与（test-audit 的）实验目录。"""
     disp = dispatch.mint(doc, unit.key, n, role.name)
     out_rel = config.intake_path(doc, unit.key, n, role.name)
-    audit_dir = (f"{config.RUNS_DIR}/{doc}/{unit.key}/{round_id}/audit-{disp[-6:]}"
+    # 按 round 固定，不按会话：同一轮的重派/纠错复用同一块实验目录。
+    # 按会话命名会在每次重试时新建一份（实测一次 round 留了两份 1.3 GB 拷贝），
+    # 而实验目录只是评审者的草稿区，不需要按会话隔离。
+    audit_dir = (f"{config.RUNS_DIR}/{doc}/{unit.key}/{round_id}/audit"
                  if role.name == "test-audit" else "")
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
