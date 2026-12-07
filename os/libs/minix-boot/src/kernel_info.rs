@@ -894,7 +894,7 @@ mod tests {
     /// The coverage audit accepts either projection: a boot face where the
     /// kernel span appears only in `reserved_regions` (UEFI legs claim it as
     /// LOADER_DATA) must pass too. Dropping the `|| covered(reserved)` arm
-    /// used to leave the whole suite green.
+    /// turns this test red.
     #[test]
     fn test_validate_requiring_sources_accepts_reserved_only_coverage() {
         // The kernel span sits in a reserved span whose own source record is

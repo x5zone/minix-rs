@@ -3062,8 +3062,8 @@ mod tests {
 
     #[test]
     fn test_kinfo_payload_field_mapping() {
-        // The GET_KINFO payload mapping must be pinned: swapping user_sp and
-        // freepde_start used to make no test go red (no caller-side copy).
+        // Pins the GET_KINFO payload mapping: swapping user_sp and
+        // freepde_start turns this test red.
         let info = kinfo_payload(Some(0xffff_8000_0000_0000));
         assert_eq!(info.user_sp, minix_types::USER_STACK_TOP as i64);
         assert_eq!(info.freepde_start, 0);

@@ -230,8 +230,8 @@ mod tests {
 
     #[test]
     fn rejects_malformed_board_values() {
-        // Every rejection branch must be pinned: dropping the `=` check lets a
-        // BOARD record with two `=` through, and no test noticed.
+        // Pins every rejection branch: dropping the `=` check lets a BOARD
+        // record with two `=` through and turns this test red.
         let long = "a".repeat(64);
         for bad in ["a=b", "\u{00e9}", long.as_str()] {
             let mut out = [0u8; PARAM_BUF_CAP];

@@ -883,10 +883,12 @@ mod tests {
         );
     }
 
-    /// Physical-memory load consumer: the same image must fail the load
-    /// before any segment write.
+    /// Layout validation rejects the same image before any segment write.
+    ///
+    /// The physical-load entry shares this layout gate, so validating here
+    /// covers the "fail before writing" contract without a second fixture.
     #[test]
-    fn test_load_segments_into_phys_memory_rejects_truncated_mid_segment() {
+    fn test_validate_rejects_truncated_mid_segment_before_load() {
         let elf = build_two_segment_elf_second_truncated();
         let result = compute_kernel_layout(&elf).and_then(|image| image.validate().map(|_| ()));
         assert!(
