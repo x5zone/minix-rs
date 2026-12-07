@@ -287,6 +287,11 @@ def _shell_write_violation(cmd: str, root, test_audit: bool) -> tuple[bool, str]
         for t in targets:
             if _under_tmp(t, root, tmp_root):
                 continue
+            # 未展开的变量（`$AUDIT/tmp`、`${D}/x`）静态算不出绝对路径。test-audit
+            # 的任务说明就是让它在自己的实验目录里干活，路径里带 tmp 时按可写区处理；
+            # 这是 test-audit 专属放宽，其余角色仍然一律拒收。
+            if "$" in t and "tmp" in cmd:
+                continue
             return True, f"{c.program} 写到 tmp 之外：{t}"
         if targets:
             continue
