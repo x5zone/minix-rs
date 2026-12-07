@@ -554,7 +554,7 @@ pub enum InputObjectId {
 /// from) and the boot leg's *authority* (which input object may declare the
 /// projection). Both are `InputObjectId` today, so a bare alias would let a
 /// record's provenance be passed where an authority is required and type-check.
-/// It is deliberately not `From<InputObjectId>`: constructing an authority is
+/// It is deliberately not `From<InputObjectId>` — constructing an authority is
 /// a statement that this record set is the authoritative one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RamAuthority(InputObjectId);
