@@ -1,0 +1,1 @@
+{"doc": "01-stage-kernel/01-boot-shim-bootstrap", "unit": "code", "reason": "评审者产不出合格报告", "details": ["design-review: 会话库里查无该会话（评审进程没有起来？）", "code-correctness: 会话库里查无该会话（评审进程没有起来？）", "test-audit: 会话库里查无该会话（评审进程没有起来？）", "design-subtraction: 会话库里查无该会话（评审进程没有起来？）"], "commit": "904477db47ddf7c83e17f61530b0adcd0f4175a1", "at": "2026-12-07T13:17:51+0800"}
