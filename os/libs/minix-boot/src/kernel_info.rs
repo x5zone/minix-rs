@@ -979,6 +979,16 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "kern_virt_base + kern_size overflows u64")]
+    fn kernel_stack_top_rejects_overflow() {
+        // A forged wire envelope can carry a virtual base near u64::MAX.
+        let mut info = make_valid_info();
+        info.kern_virt_base = VirBytes(u64::MAX - 0x10);
+        info.kern_size = 0x100;
+        let _ = info.kern_stack_top();
+    }
+
+    #[test]
     #[should_panic(expected = "memmap[0] has zero length")]
     fn test_validate_rejects_zero_length_memmap() {
         // A forged wire descriptor with len 0 is reachable input; the guard

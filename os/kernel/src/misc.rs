@@ -7,12 +7,13 @@
 //! - `do_update.c` — SYS_UPDATE
 //! - `do_sprofile.c` — SYS_SPROF
 //!
-//! # Design Decisions (25-misc-unported.md §3)
+//! # Design Decisions
 //!
-//! - **D1**: `GetInfoRequest` enum for GETINFO sub-requests
-//! - **D2**: Unrecognized call numbers return BadCall, matching C's
-//!   EBADREQUEST for a NULL vector entry (there is no `do_unused` in C)
-//! - **D5**: TRACE deferred — debugging feature, not core
+//! - GETINFO sub-requests are typed: `GetInfoRequest` replaces the raw numbers.
+//! - Unrecognized call numbers return `BadCall`, matching C's `EBADREQUEST` for
+//!   a NULL vector entry (C has no `do_unused`).
+//! - `SYS_TRACE` is implemented in `dispatch_trace`; `T_GETINS`/`T_SETINS`/
+//!   `T_GETDATA`/`T_SETDATA` copy through `data_copy_vmcheck`.
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use minix_plat::NR_IRQ_VECTORS;
@@ -704,7 +705,7 @@ fn getinfo_kinfo(
     val_ptr: u64,
     val_len: i32,
 ) -> KcallResult {
-    // `free_upper_idx` has no handoff producer: every producer uses the
+    // `freepde_start` has no handoff producer: every producer uses the
     // "none" form, so the report fills the C layout position with 0. The C
     // `freepde_start` consumer served the C VM's borrowed-slot window; the
     // Rust VM does not borrow slots.
@@ -881,8 +882,9 @@ fn getinfo_priv_tab(
             .get(i as crate::kpriv::PrivId)
             .map(priv_info_from_kpriv)
             .unwrap_or_default();
-        // Kernel-local source read directly by VA (copy_struct_to_caller
-        // SELF semantics — same fix as getinfo_proc_tab).
+        // Kernel-local source read directly by VA: the snapshot is a kernel
+        // local, so `copy_struct_to_caller`'s SELF path reads it without a
+        // cross-space walk (the same rule as `getinfo_proc_tab`).
         // SAFETY: `&info` is a live kernel local of `elem_size` bytes.
         let src = unsafe {
             core::slice::from_raw_parts(&info as *const PrivInfoStruct as *const u8, elem_size)

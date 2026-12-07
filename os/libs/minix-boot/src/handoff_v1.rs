@@ -262,10 +262,10 @@ pub const BOOT_HANDOFF_V1_MAGIC: u32 = 0x4D4E_5848;
 /// memory-map pair, boot modules, platform sources and the param buffer,
 /// followed by the source-record partition. The three derived scalars
 /// (`user_sp`, `kern_stack_top`, `syscall_entry`), the startup-object
-/// partition, and the `free_upper_idx` / `bootstrap_start` /
+/// partition, and the `freepde_start` / `bootstrap_start` /
 /// `bootstrap_len` scalars are not on the wire: every producer would write
 /// `USER_STACK_TOP` / `kern_virt_base + kern_size` / `kern_virt_base` for the
-/// first three, the kernel derives `free_upper_idx` itself (the GET_KINFO
+/// first three, the kernel derives `freepde_start` itself (the GET_KINFO
 /// report fills 0), and the Rust port has no bootstrap reclaim.
 pub const BOOT_HANDOFF_V1_VERSION: u32 = 10;
 

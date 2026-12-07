@@ -35,7 +35,7 @@
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
 | P-5 | `BootStorage` 单所有者 + `fill_*` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
 | P-6 | 三条生产链 + 两条直核辅助面按发送语义收敛（直核辅助面标 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]`） | 差异在取件来源，不在载荷形状；文件路径共用 `FileLoader`，直核路径共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
-| P-7 | `[ARCH: GET_KINFO 载荷收窄为六个有读者字段（user_sp/vir_kern_start/nr_procs/nr_tasks/release/version）+ freepde_start 占位 + 4 B `_padding` 对齐填充；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段、一个 C 布局位与对齐填充 | `os/libs/minix-types/src/types/kinfo.rs`、`os/libs/minix-types/src/types/kerninfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
+| P-7 | `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者字段（user_sp/nr_procs/nr_tasks/release/version）+ vir_kern_start（有生产者、仓内无读者）+ freepde_start 占位 + 4 B `_padding` 对齐填充；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段、一个有生产者的字段、一个 C 布局位与对齐填充 | `os/libs/minix-types/src/types/kinfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
 | P-8 | `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]` | C 的 `mb_set_param` 边写边删、重复键语义分裂；Rust 统一分词、拒绝与整条丢弃规则，UEFI 与 DTB 两源共用 | `os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf` |
 
 落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号，行号由工具派生；不写机器轮次/调试计数或跨仓文件行号；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史。
