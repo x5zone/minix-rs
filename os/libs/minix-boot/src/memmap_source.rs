@@ -1272,6 +1272,12 @@ pub fn dtb_covers_conventional(
     dtb_free: &[MemoryRegion],
     conventional: &[MemoryRegion],
 ) -> Result<(), (u64, usize)> {
+    // The firmware is free to describe RAM as several adjacent `/memory`
+    // nodes; a conventional span may be covered by the *union* of them, not
+    // necessarily by one node. `no_std` + no heap here, so walk the spans
+    // from `r_start` to `r_end` greedily: repeatedly take the reachable DTB
+    // span that extends furthest, and fail if none starts at or before the
+    // current point.
     for r in conventional {
         let r_start = r.base.0;
         let r_end = r
@@ -1279,16 +1285,24 @@ pub fn dtb_covers_conventional(
             .0
             .checked_add(r.len as u64)
             .expect("memmap_source: memory region span overflows u64");
-        let covered = dtb_free.iter().any(|d| {
-            let d_start = d.base.0;
-            let d_end = d
-                .base
-                .0
-                .checked_add(d.len as u64)
-                .expect("memmap_source: DTB region span overflows u64");
-            d_start <= r_start && r_end <= d_end
-        });
-        if !covered {
+        let mut cursor = r_start;
+        'cover: while cursor < r_end {
+            let mut best = cursor;
+            for d in dtb_free {
+                let d_start = d.base.0;
+                let d_end = d_start
+                    .checked_add(d.len as u64)
+                    .expect("memmap_source: DTB region span overflows u64");
+                if d_start <= cursor && d_end > best {
+                    best = d_end;
+                }
+            }
+            if best == cursor {
+                break 'cover;
+            }
+            cursor = best;
+        }
+        if cursor < r_end {
             return Err((r.base.0, r.len));
         }
     }
@@ -3207,6 +3221,34 @@ mod tests {
         assert_eq!(
             dtb_covers_conventional(&dtb, &conv),
             Err((0x4040_0000, 0x800_0000))
+        );
+    }
+
+    /// Adjacent `/memory` nodes are legal; a conventional span covered by
+    /// their union must pass. The old single-node containment check panicked
+    /// on this shape (`cross_validate_config_dtb` turns the error into a
+    /// boot refusal).
+    #[test]
+    fn dtb_gate_accepts_adjacent_memory_nodes() {
+        let dtb = [
+            MemoryRegion { base: PhysBytes(0x4000_0000), len: 0x1000_0000 },
+            MemoryRegion { base: PhysBytes(0x5000_0000), len: 0x1000_0000 },
+        ];
+        let conv = [MemoryRegion { base: PhysBytes(0x4000_0000), len: 0x2000_0000 }];
+        assert_eq!(dtb_covers_conventional(&dtb, &conv), Ok(()));
+    }
+
+    /// A hole between nodes still breaks coverage: only the union counts.
+    #[test]
+    fn dtb_gate_rejects_union_with_a_gap() {
+        let dtb = [
+            MemoryRegion { base: PhysBytes(0x4000_0000), len: 0x1000 },
+            MemoryRegion { base: PhysBytes(0x4001_0000), len: 0x1000 },
+        ];
+        let conv = [MemoryRegion { base: PhysBytes(0x4000_0000), len: 0x2000 }];
+        assert_eq!(
+            dtb_covers_conventional(&dtb, &conv),
+            Err((0x4000_0000, 0x2000))
         );
     }
 

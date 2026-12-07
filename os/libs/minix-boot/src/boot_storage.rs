@@ -91,24 +91,22 @@ pub struct MapCounts {
 /// @test `os/libs/minix-boot/src/boot_storage.rs` (module unit tests)
 pub struct BootStorage {
     memmap: [MemoryRegion; WIRE_MEMMAP_CAP],
-    memmap_len: usize,
     reserved: [MemoryRegion; WIRE_RESERVED_CAP],
-    reserved_len: usize,
     modules: [BootModule; WIRE_MODULE_CAP],
-    modules_len: usize,
     platform_sources: [PlatformDescSource; WIRE_PLATFORM_CAP],
-    platform_len: usize,
     param_buf: [u8; PARAM_BUF_CAP],
-    param_len: usize,
     /// Provenance records for the memmap/reserved tables (the DTB collector's
     /// own capacity, 40).
     source_records: [SourceRecord; DTB_SOURCE_CAP],
-    source_records_len: usize,
-    map_committed: bool,
-    modules_committed: bool,
-    platform_committed: bool,
-    param_committed: bool,
-    sources_committed: bool,
+    // Each family's committed prefix is one `Option`: `None` = not filled yet,
+    // `Some(n)` = n slots live. One field per family means "length set but
+    // commit flag clear" (the old bool+len pair's representable illegal state)
+    // cannot be expressed at all.
+    map: Option<MapCounts>,
+    modules_len: Option<usize>,
+    platform_len: Option<usize>,
+    param_len: Option<usize>,
+    source_records_len: Option<usize>,
 }
 
 impl Default for BootStorage {
@@ -123,22 +121,16 @@ impl BootStorage {
     pub const fn new() -> Self {
         Self {
             memmap: [ZERO_REGION; WIRE_MEMMAP_CAP],
-            memmap_len: 0,
             reserved: [ZERO_REGION; WIRE_RESERVED_CAP],
-            reserved_len: 0,
             modules: [ZERO_MODULE; WIRE_MODULE_CAP],
-            modules_len: 0,
             platform_sources: [ZERO_SOURCE; WIRE_PLATFORM_CAP],
-            platform_len: 0,
             param_buf: [0u8; PARAM_BUF_CAP],
-            param_len: 0,
             source_records: [ZERO_RECORD; DTB_SOURCE_CAP],
-            source_records_len: 0,
-            map_committed: false,
-            modules_committed: false,
-            platform_committed: false,
-            param_committed: false,
-            sources_committed: false,
+            map: None,
+            modules_len: None,
+            platform_len: None,
+            param_len: None,
+            source_records_len: None,
         }
     }
 
@@ -154,7 +146,7 @@ impl BootStorage {
     where
         F: FnOnce(&mut [MemoryRegion], &mut [MemoryRegion]) -> MapCounts,
     {
-        assert!(!self.map_committed, "BootStorage: map tables already committed");
+        assert!(self.map.is_none(), "BootStorage: map tables already committed");
         let counts = write(&mut self.memmap, &mut self.reserved);
         assert!(
             counts.memmap <= WIRE_MEMMAP_CAP,
@@ -166,9 +158,7 @@ impl BootStorage {
             "BootStorage: reserved length {} exceeds capacity {WIRE_RESERVED_CAP}",
             counts.reserved
         );
-        self.memmap_len = counts.memmap;
-        self.reserved_len = counts.reserved;
-        self.map_committed = true;
+        self.map = Some(counts);
     }
 
     /// Fill the boot-module slots, then commit the count.
@@ -176,14 +166,13 @@ impl BootStorage {
     where
         F: FnOnce(&mut [BootModule]) -> usize,
     {
-        assert!(!self.modules_committed, "BootStorage: module length already committed");
+        assert!(self.modules_len.is_none(), "BootStorage: module length already committed");
         let written = write(&mut self.modules);
         assert!(
             written <= WIRE_MODULE_CAP,
             "BootStorage: module length {written} exceeds capacity {WIRE_MODULE_CAP}"
         );
-        self.modules_len = written;
-        self.modules_committed = true;
+        self.modules_len = Some(written);
     }
 
     /// Fill the platform-source slots, then commit the count.
@@ -191,14 +180,13 @@ impl BootStorage {
     where
         F: FnOnce(&mut [PlatformDescSource]) -> usize,
     {
-        assert!(!self.platform_committed, "BootStorage: platform length already committed");
+        assert!(self.platform_len.is_none(), "BootStorage: platform length already committed");
         let written = write(&mut self.platform_sources);
         assert!(
             written <= WIRE_PLATFORM_CAP,
             "BootStorage: platform length {written} exceeds capacity {WIRE_PLATFORM_CAP}"
         );
-        self.platform_len = written;
-        self.platform_committed = true;
+        self.platform_len = Some(written);
     }
 
     /// Fill the parameter buffer, then commit the byte count.
@@ -209,14 +197,13 @@ impl BootStorage {
     where
         F: FnOnce(&mut [u8; PARAM_BUF_CAP]) -> usize,
     {
-        assert!(!self.param_committed, "BootStorage: parameter length already committed");
+        assert!(self.param_len.is_none(), "BootStorage: parameter length already committed");
         let written = write(&mut self.param_buf);
         assert!(
             written <= PARAM_BUF_CAP,
             "BootStorage: param length {written} exceeds capacity {PARAM_BUF_CAP}"
         );
-        self.param_len = written;
-        self.param_committed = true;
+        self.param_len = Some(written);
     }
 
     /// Fill the provenance-record slots, then commit the count.
@@ -224,44 +211,43 @@ impl BootStorage {
     where
         F: FnOnce(&mut [SourceRecord]) -> usize,
     {
-        assert!(!self.sources_committed, "BootStorage: source length already committed");
+        assert!(self.source_records_len.is_none(), "BootStorage: source length already committed");
         let written = write(&mut self.source_records);
         assert!(
             written <= DTB_SOURCE_CAP,
             "BootStorage: memmap-source length {written} exceeds capacity {DTB_SOURCE_CAP}"
         );
-        self.source_records_len = written;
-        self.sources_committed = true;
+        self.source_records_len = Some(written);
     }
 
-    /// Live provenance records.
+    /// Live provenance records (empty before `fill_source_records`).
     pub fn source_records(&self) -> &[SourceRecord] {
-        &self.source_records[..self.source_records_len]
+        &self.source_records[..self.source_records_len.unwrap_or(0)]
     }
 
-    /// Live memmap entries.
+    /// Live memmap entries (empty before `fill_map_tables`).
     pub fn memmap(&self) -> &[MemoryRegion] {
-        &self.memmap[..self.memmap_len]
+        &self.memmap[..self.map.map(|m| m.memmap).unwrap_or(0)]
     }
 
-    /// Live reserved entries.
+    /// Live reserved entries (empty before `fill_map_tables`).
     pub fn reserved_regions(&self) -> &[MemoryRegion] {
-        &self.reserved[..self.reserved_len]
+        &self.reserved[..self.map.map(|m| m.reserved).unwrap_or(0)]
     }
 
-    /// Live boot modules.
+    /// Live boot modules (empty before `fill_modules`).
     pub fn boot_modules(&self) -> &[BootModule] {
-        &self.modules[..self.modules_len]
+        &self.modules[..self.modules_len.unwrap_or(0)]
     }
 
-    /// Live platform descriptor sources.
+    /// Live platform descriptor sources (empty before `fill_platform`).
     pub fn platform_sources(&self) -> &[PlatformDescSource] {
-        &self.platform_sources[..self.platform_len]
+        &self.platform_sources[..self.platform_len.unwrap_or(0)]
     }
 
-    /// Live normalized parameter bytes.
+    /// Live normalized parameter bytes (empty before `fill_param`).
     pub fn param_buf(&self) -> &[u8] {
-        &self.param_buf[..self.param_len]
+        &self.param_buf[..self.param_len.unwrap_or(0)]
     }
 
     /// Build the borrowed report for the kernel entry.

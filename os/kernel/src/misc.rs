@@ -1373,7 +1373,7 @@ fn getinfo_image(
 /// `kinfo.param_buf` is a fixed `MULTIBOOT_PARAM_BUF_SIZE` (1024,
 /// param.h) array: C always copies the full 1024 bytes, zero-padded
 /// past the parameter string (`kinfo` is static storage). Rust's
-/// `KernelInfo.param_buf` (minix-boot/src/kernel_info.rs:129) carries
+/// `KernelInfo.param_buf` (minix-boot/src/kernel_info.rs, the `param_buf` field) carries
 /// only the bytes the boot-shim forwarded (empty until UEFI load options
 /// are wired); the zero padding reproduces C's fixed-size copy, so a
 /// consumer that sizes its buffer with `MULTIBOOT_PARAM_BUF_SIZE` (C
@@ -4593,7 +4593,10 @@ mod tests {
     #[test]
     fn test_sprof_stop_returns_ebusy_when_not_running() {
         // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
-        // STOP without START reports EBUSY. ENOSYS is only reachable by
+        // C: do_sprofile.c — PROF_STOP without prior PROF_START -> EBUSY.
+        // This is the single test for that state-machine edge: the former
+        // `test_sprof_stop_without_start_returns_ebusy` duplicated the same
+        // setup and assertion and was removed. ENOSYS is only reachable by
         // pre-setting SPROFILING=true to simulate a running profile.
         let _lock = sprof_test_setup();
         let mut proc_table = crate::test_helpers::test_proc_table();
@@ -4657,19 +4660,6 @@ mod tests {
         msg.m_u.m_lsys_krn_sys_sprof.action = ProfAction::Start as i32;
         msg.m_u.m_lsys_krn_sys_sprof.endpt = 100;
         msg.m_u.m_lsys_krn_sys_sprof.intr_type = ProfIntrType::Rtc as i32;
-        let result = dispatch_profile(ProcNr(0), &mut proc_table, &msg);
-        assert_eq!(result, KcallResult::Ok(EBUSY));
-        sprof_test_teardown();
-    }
-
-    #[test]
-    fn test_sprof_stop_without_start_returns_ebusy() {
-        // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
-        let _lock = sprof_test_setup();
-        let mut proc_table = crate::test_helpers::test_proc_table();
-        let mut msg = Message::default();
-        msg.m_type = Syscall::Sprof as i32;
-        msg.m_u.m_lsys_krn_sys_sprof.action = ProfAction::Stop as i32;
         let result = dispatch_profile(ProcNr(0), &mut proc_table, &msg);
         assert_eq!(result, KcallResult::Ok(EBUSY));
         sprof_test_teardown();
