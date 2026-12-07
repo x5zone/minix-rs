@@ -587,6 +587,15 @@ class AdversarialFakeCompletion(Base):
             self.assertTrue(accept._shell_write_violation(
                 cmd, self.repo.root, False)[0], cmd)
 
+    def test_todowrite_is_not_an_unchecked_channel(self):
+        # 实测：评审者用了 todowrite，被映射成 other 整轮拒收（连挡 3 轮）。
+        # 它只写会话内待办，没有文件/命令通道，应当放行；task/subagent 仍被拒。
+        self.assertIn("note", accept.KNOWN_TOOLS)
+        src = session.__file__
+        text = open(src, encoding="utf-8").read()
+        self.assertIn('"todowrite": "note"', text)
+        self.assertNotIn('"task": ', text)
+
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；
         # 静态算不出绝对路径，但路径里带 tmp 就该按可写区放行（实测卡了 3 轮）。

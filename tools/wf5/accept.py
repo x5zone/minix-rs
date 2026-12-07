@@ -28,7 +28,9 @@ _SHA40 = re.compile(r"[0-9a-f]{40}")
 # `subagent`、`other`）是未经检查的读写通道——`execute` 可以调 `automation.create`
 # 在轮次之后跑命令，`subagent` 起的子会话有完整 shell（实测会话库里有这两种记录）。
 # 认不出的工具一律拒收：宁可整轮失败，也不能留一条看不见的路。
-KNOWN_TOOLS = {"read", "grep", "glob", "write", "edit", "bash"}
+KNOWN_TOOLS = {"read", "grep", "glob", "write", "edit", "bash",
+               # 会话内待办列表：没有文件/命令通道，不改变工作区。
+               "note"}
 def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
           pre_state, units: dict[str, table.Unit]) -> list[str]:
     """完整接受检查：出处 + 内容 + 语义。返回不接受的理由；空表 = 接受。"""

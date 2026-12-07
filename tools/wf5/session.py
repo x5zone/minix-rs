@@ -209,9 +209,11 @@ def _load_legacy(con: sqlite3.Connection, session_id: str) -> Session | None:
             name = str(p.get("tool") or st.get("tool") or "").lower()
             if "content" in inp and (inp.get("path") or inp.get("file_path")):
                 name = "write"
+            # `todowrite` 只写会话内的待办列表，没有文件/命令通道，归为 note；
+            # 认不出的名字（含 `task`/`subagent`/`execute`）仍然落到 `other` 被拒。
             calls.append(ToolCall(
-                tool={"read": "read", "write": "write", "bash": "bash",
-                      "grep": "grep", "glob": "glob"}.get(name, "other"),
+                tool={"read": "read", "write": "write", "edit": "edit", "bash": "bash",
+                      "grep": "grep", "glob": "glob", "todowrite": "note"}.get(name, "other"),
                 at_ms=0, path=inp.get("file_path") or inp.get("path"),
                 offset=inp.get("offset"), limit=inp.get("limit"),
                 command=inp.get("command"), content=inp.get("content"),
