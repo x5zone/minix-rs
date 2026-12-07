@@ -39,7 +39,7 @@ pub struct KernelInfo {
     /// per-consumer split).
     /// C: kinfo.memmap[] — pg_utils.c add_memmap/cut_memmap
     ///
-    /// @c-anchor [ARCH: memmap 按启动路径保留或标记，各消费者各自扣除占用区间]
+    /// @c-anchor [ARCH: memmap keeps kernel/module occupancy per leg; each consumer deducts its own span]
     pub memmap: &'static [MemoryRegion],
 
     /// Memory the classifier marked `ReservedMapped` — non-conventional,

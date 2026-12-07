@@ -111,10 +111,6 @@ impl<'a> FileBytes<'a> {
     }
 
     /// Byte length.
-    pub fn len(&self) -> usize {
-        self.as_slice().len()
-    }
-
     /// Take an owned buffer, copying only when the bytes are borrowed.
     pub fn into_owned(self) -> Vec<u8> {
         match self {
