@@ -993,7 +993,8 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
     apply_waives(head)
     for f in findings.values():
         if f.state == "open" and f.blocking:
-            fc = _fix_commit(gv, doc, unit, f.id, f.location, f.last_open_commit, head, units)
+            fc = _fix_commit(gv, doc, unit, f.id, f.location, f.last_open_commit, head,
+                             units, claim=f.claim)
             if fc:
                 f.state, f.fix_commit = "fixed", fc
         elif f.state == "open" and not f.blocking:
