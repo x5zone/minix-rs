@@ -164,7 +164,7 @@ pub struct KernelInfo {
 /// Validation strictness for the shared `validate_view` body.
 ///
 /// Encodes exactly three valid states; a two-`bool` encoding would admit a
-/// fourth, invalid combination.
+/// fourth, invalid combination; the three variants below are exactly the three.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
