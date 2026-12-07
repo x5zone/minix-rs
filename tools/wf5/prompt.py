@@ -200,6 +200,8 @@ def build(inp: Input) -> str:
         "- Findings 每条以 [P0]…[P3] 开头；P0/P1/P2 必须写「依据: <上游条目>」。",
         "- Verdicts 里 OK 行必须写明你对照了哪些上游条目；OPEN 行对应 Findings 里同一位置的发现。",
         "- OPEN 行必须写「依据: …」或以 `F-` 开头的 finding id；「见 Findings 的 [P2…]」之类不算依据。",
+        "- RESOLVED 行的词序固定：`- <位置> RESOLVED — <finding id> — \"<引文>\"`。"
+        "位置在最前、RESOLVED 紧跟其后、finding id 第三段；写成 `位置 — id — RESOLVED` 会被拒收。",
         "- 一条 finding 一行、主张一句话；同一位置的同类问题合并成一条。",
         "- 级别判据（P0–P3，唯一判据；brief 里的 HARD 按 P1、SHOULD 按 P2 计）：",
         "  P0 事实/契约错误：与 Minix3 C 行为、已冻结设计契约或源码锚点矛盾，或漏掉契约要求的内容"
