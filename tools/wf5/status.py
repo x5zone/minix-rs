@@ -28,6 +28,11 @@ BLOCKING = report.BLOCKING
 # 开这个口子是因为「缺一个空格」这类问题唯一正确的修法就是空白变更；
 # 阻断项不走这里（见 _p3_commit_ok）。
 _WS_CLAIM = re.compile(r"空格|空白|间距|缩进|换行|空行")
+# 主张本身是「命名/文风」类时，修复的正确形态可能就是改标题——位置 id 随标题
+# 变化，`_location_changed` 恒假，finding 会永久卡在 open。只对这类主张启用
+# 「位置消失也算修复」；「删掉这段」一类主张不享受（test_round2 的既有用例
+# 要求删除掩盖问题必须继续被判 open）。
+_RENAME_CLAIM = re.compile(r"禁用词|改名|更名|标题|命名用词|措辞")
 
 
 # ---------------------------------------------------------------------------
@@ -690,9 +695,26 @@ def rewritten_rounds(gv: gitview.GitView, st) -> list[str]:
     return sorted(out)
 
 
+def _location_retired(gv: gitview.GitView, doc: str, unit: table.Unit,
+                      a: str, b: str, location: str,
+                      units: dict[str, table.Unit]) -> bool:
+    """该位置在 a 的**本单元**里存在、在 b 里不存在（标题被改名或小节被删）。
+
+    只看本单元：上游单元的同号位置不算（`test_deleted_local_location_is_not_fixed_by_upstream`
+    就是这条边界）。
+    """
+    def own_has(rev: str) -> bool:
+        art = artifact.at(gv, doc, unit, rev)
+        if art is None:
+            return False
+        return (next((p for p in art.positions if p.id == location), None)
+                is not None) or art.entries.get(location) is not None
+    return own_has(a) and not own_has(b)
+
+
 def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
                 location: str, after: str, up_to: str,
-                units: dict[str, table.Unit]) -> str:
+                units: dict[str, table.Unit], claim: str | None = None) -> str:
     if not after:
         return ""
     for c in gv.commits_between(after, up_to):
@@ -701,7 +723,9 @@ def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
         if fid not in gitview.trailers(gv.message(c)).get("Refs", []):
             continue
         if (_location_changed(gv, doc, unit, c, location, units)
-                or (unit.kind == "design" and _design_code_changed(gv, c))):
+                or (unit.kind == "design" and _design_code_changed(gv, c))
+                or (claim is not None and _RENAME_CLAIM.search(claim)
+                    and _location_retired(gv, doc, unit, after, c, location, units))):
             return c
     return ""
 
@@ -788,7 +812,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 continue
             if f.blocking:
                 fc = _fix_commit(gv, doc, unit, f.id, f.location, f.last_open_commit,
-                                 r.commit, units)
+                                 r.commit, units, claim=f.claim)
                 if fc:
                     f.state, f.fix_commit = "fixed", fc
             else:

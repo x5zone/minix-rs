@@ -40,7 +40,7 @@
 
 落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号，行号由工具派生；不写机器轮次/调试计数或跨仓文件行号；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史。
 
-## Ch4. 衔接声明（01 与 02 的分界）
+## Ch4. 衔接声明
 
 - 01 管：取到字节、记账、构造载荷、发送；校验时序见 D-I4。跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付。U-Boot shim 通路无 EBS，按 U-Boot 交接序列交付，且在投影交给 wire/内核前跑 `audit_source_coverage`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。

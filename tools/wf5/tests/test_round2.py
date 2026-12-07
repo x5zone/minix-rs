@@ -31,6 +31,32 @@ class LocationAndQuote(Base):
         st = self.st()
         self.assertEqual(st.findings[fid].state, "open")
 
+    def test_rename_claim_allows_a_retired_location(self):
+        # 「禁用词」类主张的正确修法可能就是改标题，位置 id 随标题变。
+        # 只对这类主张启用「位置退役也算修」，删除掩盖问题仍被判 open
+        # （见 test_deleted_local_location_is_not_fixed_by_upstream）。
+        from tools.wf5 import status
+        claim = "标题命中禁用词「接缝」，应改名"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        before = self.gv.head()
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("### 1.1 入口\n\n正文甲。\n\n", ""))
+        after = self.repo.commit(f"Refs: {fid}")
+        unit = self.units["body"]
+        # 删除小节：位置退役
+        self.assertTrue(status._location_retired(
+            self.gv, DOC, unit, before, after, "§1.1", self.units))
+        # 用 rename 类主张时，退役位置被认作修复
+        got = status._fix_commit(self.gv, DOC, unit, fid, "§1.1", before, after,
+                                 self.units, claim=claim)
+        self.assertEqual(got, after)
+        # 非 rename 类主张不走这条路
+        got2 = status._fix_commit(self.gv, DOC, unit, fid, "§1.1", before, after,
+                                  self.units, claim="这一段说得不清楚")
+        self.assertEqual(got2, "")
+
     def test_cosmetic_space_fix_with_old_quote_is_rejected(self):
         claim = "问题"
         fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
