@@ -1,0 +1,335 @@
+{
+ "round_id": "r05-8f85e62d",
+ "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+ "unit": "body-ch12",
+ "head": "6d9282601def97126add159feb803a34fe7e1b47",
+ "rules": "5c1fcd6749d0d48e",
+ "model": "opencode-go/hy4-flash#high",
+ "created_ms": 1796606399457,
+ "upstream": {
+  "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+  "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+ },
+ "roles": {
+  "beginner-me": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "beginner-me",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105beginn98b72cb8c137",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/beginner-me.prompt.md": "222aae416fa423cad686e86509111df20907b5684b93c0e898c8666060fbea06",
+    "prompt/briefs/beginner-me.md": "142b3aa080718ffb07467315c6b07d4b81672c6458e382d47488f02e0ec0305b",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/beginner-me.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-beginner-me.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 beginner-me，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105beginn98b72cb8c137。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/beginner-me.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-beginner-me.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- verdict 的引用无法解析（§2）：outline-ch12:§2. C 源码分析\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/beginner-me.prompt.md": 1.0,
+    "prompt/briefs/beginner-me.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  },
+  "g18": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "g18",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105g186febad16f160",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/g18.prompt.md": "aa5bca14d0c6d194a015adb35fe1623999c938675f588fa70c4a494159d1e2e6",
+    "prompt/briefs/g18.md": "3eb2f4eab87c225e2443b21e67660cfa03f27753ecde8790873d39b64441452d",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/g18.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-g18.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 g18，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105g186febad16f160。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/g18.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-g18.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/g18.prompt.md": 1.0,
+    "prompt/briefs/g18.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  },
+  "editor": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "editor",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105editorfb1e62274247",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/editor.prompt.md": "591ddb845862c60c3cf935b77a943161a25bbb4e0a8c8dfe185d4b932acbb69e",
+    "prompt/briefs/editor.md": "3996174489c31140fbb0d257035ac6133d32dc13bb3a498589d8f02b0bbf6f5e",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/editor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-editor.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 editor，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105editorfb1e62274247。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/editor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-editor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/editor.prompt.md": 1.0,
+    "prompt/briefs/editor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  },
+  "navigator": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "navigator",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105navigafdbbfce7dfc1",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/navigator.prompt.md": "896f84cf5e322b93010b8bfb59b2ceec7e81596ab917b3c7c18f657adc147d91",
+    "prompt/briefs/navigator.md": "cc2f1ca9413d559c422a66d03b4a540ac8acbc7282b52dbfa6d74ef21d5737be",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/navigator.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-navigator.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 navigator，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105navigafdbbfce7dfc1。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/navigator.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-navigator.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/navigator.prompt.md": 1.0,
+    "prompt/briefs/navigator.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  },
+  "reference": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "reference",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105referecdc811029dbc",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/reference.prompt.md": "25303d972b694e546b855bc04bfcfdeb92d694d3db7317599e8c42cc7d5129be",
+    "prompt/briefs/reference.md": "4b8731b2014b45cbcaeb419f81732fd1a4e63f03c2180eab9f1db5a356f768b6",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/reference.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-reference.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 reference，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105referecdc811029dbc。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/reference.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-reference.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/reference.prompt.md": 1.0,
+    "prompt/briefs/reference.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  },
+  "instructional": {
+   "doc": "01-stage-kernel/01-boot-shim-bootstrap",
+   "unit": "body-ch12",
+   "role": "instructional",
+   "round_id": "r05-8f85e62d",
+   "dispatch": "ses_wf501bootbodych105instrue06a7acefff9",
+   "head": "6d9282601def97126add159feb803a34fe7e1b47",
+   "rules": "5c1fcd6749d0d48e",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d",
+   "upstream": {
+    "outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/instructional.prompt.md": "1a3fd77df6a7573719afa101d9355eb7838fbe6fdc0aadc74fbb0b6a5c001867",
+    "prompt/briefs/instructional.md": "161489ec1f56b3428199414599e805ff8a64ee79bcc0dbfcfde6862942c90b15",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "e60a75b3cd4c2f539a4fc8e3d88512ae7da9854c02afc740c02c5a58e4f4deea",
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": "08053470a9995adbcbd00ec5c520170dca8f525a0d072071d32ddcd28120c06d",
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/instructional.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-instructional.md",
+   "bootstrap": "你是 01-stage-kernel/01-boot-shim-bootstrap 的评审角色 instructional，审「body-ch12」。本轮 r05-8f85e62d；派发 ses_wf501bootbodych105instrue06a7acefff9。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/instructional.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-instructional.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/instructional.prompt.md": 1.0,
+    "prompt/briefs/instructional.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/body-ch12/r05-8f85e62d/artifact/body-ch12-08053470.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch12.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0
+   },
+   "model": "opencode-go/hy4-flash#high",
+   "positions": [
+    "§1",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§1.3",
+    "§1.4",
+    "§2",
+    "§2.0",
+    "§2.1",
+    "§2.2",
+    "§2.3"
+   ],
+   "last_rc": 0
+  }
+ }
+}
