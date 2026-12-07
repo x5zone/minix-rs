@@ -20,7 +20,7 @@
 
 引导侧交给内核的不是一个地址，而是三个需要分别对待的接收对象。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo` 副本，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，这份暂存 `kinfo`不再作为后续依据（见 §1.2）。文件作用域暂存与 `.usermapped` 最终副本仅区分暂存与最终，链接节名归 02 篇。
+第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局后，这份暂存 `kinfo`不再作为后续依据（见 §1.2）。文件作用域暂存与 `.usermapped` 最终副本只区分暂存与最终，节名归 02 篇。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值 `boot_procs` 字段（`kmain` 随后用 kernel 自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体。
 
@@ -149,7 +149,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 [`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [`kmain`](minix3/minix/kernel/main.c:kmain) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。
 
-`board` 键之所以存在，是构造侧（产生者）`pre_init` 在交接前写入的。i386 的具体分支不展开；ARM 这里只单独记一条不进入正常交接的边界：板名短名缺失或查表为 0 时（短名即 `board_name=` 对应、用于查表的板名），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`），不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
+`board` 键之所以存在，是构造侧（产生者）`pre_init` 在交接前写入的。i386 的具体分支不展开；ARM 这里只单独记一条不进入正常交接的边界：板名短名（`board_name=` 查表用的名字）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（`POORMANS_FAILURE_NOTIFICATION`），不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）：
 
@@ -204,7 +204,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 | `memmap` / `mmap_size` | 构造侧由 `add_memmap`/`cut_memmap` 写入并维护；接收侧随 `kinfo` 整体复制 | I1 | 内存区间为空或错裁，后续分配器无可用页 |
 | `module_list` | 构造侧写入；接收侧随 `kinfo` 整体复制 | I1 | 模块区间错位，启动模块取错或取空 |
 | `bootstrap_start` / `bootstrap_len` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 引导段回收/边界判断失去依据，后续归 [08 篇](08-system-init-boot-finish.md) |
-| `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，后续内存管理的静态占用记账少一项输入 |
+| `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，后续内存管理少一项静态占用记账输入 |
 | `kmessages`（别名 `kmess`）字段 | `pre_init` 暂存并设 `cbi->kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，BSS 缓冲定位失败 |
 | `kmessages` 消息缓冲区 | `pre_init` 文件作用域暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，输出失去来源 |
 | `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 loader 载荷**）；`kmain` 断言同尺寸后用 kernel `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，进程表读到错误条目 |
