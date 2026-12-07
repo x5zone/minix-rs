@@ -538,17 +538,6 @@ fn first_overlapping_pair(segments: &[minix_elf::LoadSegment]) -> Option<(usize,
     None
 }
 
-/// Load the kernel ELF: read bytes via `loader`, compute layout, copy segments.
-///
-/// This is the shared kernel-loading path used by both UEFI and OpenSBI.
-/// All firmware-specific concerns (where the bytes come from) are
-/// encapsulated in the `FileLoader` argument.
-pub fn load_kernel_with_loader<L: FileLoader>(
-    loader: &L,
-) -> Result<KernelLoadResult, minix_elf::ElfError> {
-    load_kernel_with_loader_gated(loader, |_| {})
-}
-
 /// Load the kernel ELF with a pre-copy layout gate.
 ///
 /// The gate runs after the ELF program headers are parsed and **before the
@@ -786,7 +775,7 @@ mod tests {
     /// image with no `PT_LOAD`. Flip the single program header from
     /// `PT_LOAD` to `PT_NULL` so the PT_LOAD iterator yields nothing — the
     /// same `!found_load` path in `compute_kernel_layout` that
-    /// `load_kernel_with_loader` reports. Covers the `NoLoadSegments`
+    /// `load_kernel_with_loader_gated` reports. Covers the `NoLoadSegments`
     /// variant.
     #[test]
     fn test_compute_kernel_layout_rejects_image_without_load_segments() {

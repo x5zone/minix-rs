@@ -38,6 +38,8 @@ pub struct KernelInfo {
     /// not touch (see `vm_handoff::classify` and `vm_boot_exclusions` for the
     /// per-consumer split).
     /// C: kinfo.memmap[] — pg_utils.c add_memmap/cut_memmap
+    ///
+    /// @c-anchor [ARCH: memmap 按启动路径保留或标记，各消费者各自扣除占用区间]
     pub memmap: &'static [MemoryRegion],
 
     /// Memory the classifier marked `ReservedMapped` — non-conventional,
@@ -886,6 +888,55 @@ mod tests {
         // [0x1da00000, +0x1000), and kern_phys_base 0x200000 + 0x200000 lands
         // inside the first one, so the call below passes on the map tables
         // alone.
+        info.validate_requiring_sources();
+    }
+
+    /// The coverage audit accepts either projection: a boot face where the
+    /// kernel span appears only in `reserved_regions` (UEFI legs claim it as
+    /// LOADER_DATA) must pass too. Dropping the `|| covered(reserved)` arm
+    /// used to leave the whole suite green.
+    #[test]
+    fn test_validate_requiring_sources_accepts_reserved_only_coverage() {
+        // The kernel span sits in a reserved span whose own source record is
+        // a *reserved* declaration (the UEFI shape). Only the
+        // `|| covered(reserved_regions)` arm can accept this face.
+        static RESERVED_ONLY: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1da00000),
+            len: 0x1000,
+        }];
+        static RECORDS: [SourceRecord; 2] = [
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                address_domain: crate::memmap_source::AddressDomain::Physical,
+                local_source: 0,
+                snapshot_id: 0,
+                attribute: 0,
+                virtual_start: 0,
+                id: 0,
+                raw_type: 0,
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x100000, 0x1100000),
+            },
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                address_domain: crate::memmap_source::AddressDomain::Physical,
+                local_source: 0,
+                snapshot_id: 0,
+                attribute: 0,
+                virtual_start: 0,
+                id: 1,
+                raw_type: 0,
+                kind: crate::memmap_source::SourceKind::ReservedOrdinary,
+                origin: crate::memmap_source::SourceOrigin::ReservedMemoryChild { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x1da00000, 0x1da01000),
+            },
+        ];
+        let mut info = make_valid_info();
+        info.reserved_regions = &RESERVED_ONLY;
+        info.kern_phys_base = PhysBytes(0x1da00000);
+        info.kern_size = 0x1000;
+        info.source_records = &RECORDS;
         info.validate_requiring_sources();
     }
 

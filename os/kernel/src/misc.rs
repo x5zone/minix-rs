@@ -381,20 +381,16 @@ impl From<CpuIdentity> for CpuInfoEntry {
 
 /// The GET_PROC/GET_PROCTAB snapshot layout
 /// (`ProcInfoStruct`) lives in `minix-types::types::proc_info` — one
-/// authority shared with the IS/MIB consumers; this module keeps only
-/// the `KProcess`-reading builder ([`ProcInfoBuild`]) and the chunked
-/// copy loops.
+/// authority shared with the IS/MIB consumers; this module keeps the
+/// `KProcess`-reading builder and the chunked copy loops.
 ///
 /// Kernel-side builder for the shared wire snapshot: only the
-/// `KProcess`-reading half is kernel-owned, because `KProcess` is.
-pub trait ProcInfoBuild {
-    fn from_kprocess(p: &crate::proc::KProcess) -> Self;
-}
-
-impl ProcInfoBuild for ProcInfoStruct {
-    fn from_kprocess(p: &crate::proc::KProcess) -> Self {
+/// `KProcess`-reading half is kernel-owned, because `KProcess` is, and the
+/// target type lives in another crate (no inherent impl possible).
+pub fn proc_info_from_kprocess(p: &crate::proc::KProcess) -> ProcInfoStruct {
+    {
         use core::sync::atomic::Ordering;
-        Self {
+        ProcInfoStruct {
             p_nr: p.p_nr.0,
             p_endpoint: p.p_endpoint.0,
             p_rts_flags: p.p_rts_flags.load(),
@@ -442,20 +438,16 @@ impl ProcInfoBuild for ProcInfoStruct {
 /// C: `struct priv` — include/minix/priv.h
 //
 // PrivInfoStruct/IrqHookStruct/BootImageStruct live in `minix_types::types`
-// with a single authority; the kernel-side constructor half hangs off
-// the `PrivInfoBuild` extension trait (ProcInfoBuild precedent). The trait
-// stays crate-private: its signature exposes the crate-private `KPriv`.
-trait PrivInfoBuild {
-    fn from_kpriv(p: &crate::kpriv::KPriv) -> Self;
-}
-
-impl PrivInfoBuild for PrivInfoStruct {
-    /// Build a PrivInfoStruct from a KPriv.
-    ///
-    /// This is a **wire boundary**: `PrivInfoStruct` keeps the Minix3 raw
-    /// widths exposed by GET_PRIV/GET_PRIVTAB, so the kernel-side newtypes
-    /// are encoded here (`to_wire` / `bits`).
-    fn from_kpriv(p: &crate::kpriv::KPriv) -> Self {
+// with a single authority; the kernel-side constructor half is a free
+// function here (the target type lives in another crate, so no inherent
+// impl is possible). Crate-private: the signature exposes `KPriv`.
+/// Build a PrivInfoStruct from a KPriv.
+///
+/// This is a **wire boundary**: `PrivInfoStruct` keeps the Minix3 raw
+/// widths exposed by GET_PRIV/GET_PRIVTAB, so the kernel-side newtypes
+/// are encoded here (`to_wire` / `bits`).
+fn priv_info_from_kpriv(p: &crate::kpriv::KPriv) -> PrivInfoStruct {
+    {
         PrivInfoStruct {
             s_proc_nr: p.identity.s_proc_nr.map(|nr| nr.0).unwrap_or(-1),
             s_id: p.identity.s_id as i32,
@@ -718,16 +710,30 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let (user_sp, freepde_start, vir_kern_start) = crate::kernel_info()
-        .map(|ki| {
-            (
-                minix_types::USER_STACK_TOP as i64,
-                0i64,
-                ki.kern_virt_base.0 as i64,
-            )
-        })
-        .unwrap_or((0, 0, 0));
-    let info = KinfoStruct {
+    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.kern_virt_base.0));
+    copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
+}
+
+/// Assemble the GET_KINFO payload from the kernel-info envelope.
+///
+/// Split out from [`getinfo_kinfo`] so the field mapping is testable without
+/// a caller-side copy: swapping `user_sp` and `freepde_start` used to be
+/// invisible to every test in the tree.
+///
+/// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
+/// handoff producer in the Rust design and fills the C layout position with
+/// 0; `vir_kern_start` is the kernel virtual base (0 when the envelope is
+/// absent).
+fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
+    let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
+        Some(base) => (
+            minix_types::USER_STACK_TOP as i64,
+            0i64,
+            base as i64,
+        ),
+        None => (0, 0, 0),
+    };
+    KinfoStruct {
         freepde_start,
         user_sp,
         vir_kern_start,
@@ -735,21 +741,10 @@ fn getinfo_kinfo(
         nr_tasks: NR_TASKS as i32,
         // C: kinfo.release/version — the kernel build identity
         // (config.h OS_RELEASE/OS_VERSION; minix-types kerninfo family).
-        release: str_to_kinfo_field(minix_types::OS_RELEASE),
-        version: str_to_kinfo_field(minix_types::OS_VERSION),
+        release: minix_types::strlcpy_fixed::<6>(minix_types::OS_RELEASE),
+        version: minix_types::strlcpy_fixed::<6>(minix_types::OS_VERSION),
         _padding: [0; 4],
-    };
-    copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
-}
-
-/// Copy a release/version string into the C `char[6]` kinfo field
-/// (NUL-padded, truncated at 5 chars + NUL).
-fn str_to_kinfo_field(s: &str) -> [u8; 6] {
-    let mut out = [0u8; 6];
-    let bytes = s.as_bytes();
-    let n = bytes.len().min(5);
-    out[..n].copy_from_slice(&bytes[..n]);
-    out
+    }
 }
 
 /// GET_PROC — copy a single process table entry to the caller.
@@ -782,7 +777,7 @@ fn getinfo_proc(
     // building the owned snapshot first keeps the borrow flow clean).
     let info = proc_table
         .get(target_nr)
-        .map(ProcInfoStruct::from_kprocess)
+        .map(proc_info_from_kprocess)
         .unwrap_or_default();
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
@@ -829,7 +824,7 @@ fn getinfo_proc_tab(
         // DM-window phys translation).
         let info = proc_table
             .get_by_index(i)
-            .map(ProcInfoStruct::from_kprocess)
+            .map(proc_info_from_kprocess)
             .unwrap_or_default();
         // SAFETY: `&info` is a live kernel local of `elem_size` bytes.
         let src = unsafe {
@@ -886,7 +881,7 @@ fn getinfo_priv_tab(
     for i in 0..total {
         let info = priv_table
             .get(i as crate::kpriv::PrivId)
-            .map(PrivInfoStruct::from_kpriv)
+            .map(priv_info_from_kpriv)
             .unwrap_or_default();
         // Kernel-local source read directly by VA (copy_struct_to_caller
         // SELF semantics — same fix as getinfo_proc_tab).
@@ -920,7 +915,9 @@ fn getinfo_load_info(
     let history = clock_state.load_history();
     let mut loadinfo = LoadInfoStruct {
         proc_load_history: [0u16; 150],
-        proc_last_slot: 0,
+        // C copies kloadinfo verbatim: proc_last_slot is the slot the circular
+        // history is currently accumulating into.
+        proc_last_slot: clock_state.load_last_slot(),
         last_clock: clock_state.uptime(),
     };
     // Copy available history entries (Rust keeps 150; C ABI expects 150).
@@ -962,7 +959,7 @@ fn getinfo_priv(
         .get(target_nr)
         .and_then(|p| p.priv_id)
         .and_then(|pid| priv_table.get(pid))
-        .map(PrivInfoStruct::from_kpriv)
+        .map(priv_info_from_kpriv)
         .unwrap_or_default();
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
@@ -1053,9 +1050,10 @@ fn getinfo_cpu_ticks(
     val_len: i32,
 ) -> KcallResult {
     let cpu = val_len2_e as u32;
-    // C: if (cpu >= CONFIG_MAX_CPUS) return EINVAL
-    // CONFIG_MAX_CPUS is typically 1 or small; use a conservative bound.
-    if cpu >= 256 {
+    // C: `if (cpu >= CONFIG_MAX_CPUS) return EINVAL`. The Rust equivalent is
+    // `minix_types::MAX_CPUS`; a larger bound would answer OK with all-zero
+    // ticks where C answers EINVAL.
+    if cpu as usize >= minix_types::MAX_CPUS {
         return KcallResult::Ok(EINVAL);
     }
     // C: get_cpu_ticks(cpu, ticks) (arch_clock.c) — ticks[i] =
@@ -1860,24 +1858,34 @@ fn trace_get_user(
     // Build a ProcInfoStruct snapshot, then read a u64 at the offset.
     let proc_info = proc_table
         .get(target_nr)
-        .map(ProcInfoStruct::from_kprocess)
+        .map(proc_info_from_kprocess)
         .unwrap_or_default();
     let proc_size = core::mem::size_of::<ProcInfoStruct>() as u64;
-    let word: u64 = if tr_addr + TRACE_WORD_SIZE <= proc_size {
+    // C: `tr_addr <= sizeof(struct proc) - sizeof(long)`. Subtract instead of
+    // `tr_addr + TRACE_WORD_SIZE <= proc_size`: the latter wraps for tr_addr
+    // near u64::MAX in release builds (no overflow check) and the read then
+    // runs past the snapshot.
+    let word: u64 = if proc_size >= TRACE_WORD_SIZE && tr_addr <= proc_size - TRACE_WORD_SIZE {
         read_word_at_offset(&proc_info, tr_addr as usize)
     } else {
         // C: do_trace.c — read from priv struct.
         // Align proc_size up to sizeof(long) boundary, then
         // subtract to get the priv-struct offset.
-        let priv_offset = tr_addr - ((proc_size + TRACE_WORD_MASK) & !TRACE_WORD_MASK);
+        let aligned = (proc_size + TRACE_WORD_MASK) & !TRACE_WORD_MASK;
+        // Same wrap hazard on `tr_addr - aligned`: bound-check before subtracting.
+        if tr_addr < aligned {
+            return KcallResult::Ok(EFAULT);
+        }
+        let priv_offset = tr_addr - aligned;
         let priv_info = proc_table
             .get(target_nr)
             .and_then(|rp| rp.priv_id)
             .and_then(|pid| priv_table.get(pid))
-            .map(PrivInfoStruct::from_kpriv)
+            .map(priv_info_from_kpriv)
             .unwrap_or_default();
         let priv_size = core::mem::size_of::<PrivInfoStruct>() as u64;
-        if priv_offset + TRACE_WORD_SIZE > priv_size {
+        // C: `tr_addr > sizeof(struct priv) - sizeof(long)` (tr_addr is the priv offset here)
+        if priv_size < TRACE_WORD_SIZE || priv_offset > priv_size - TRACE_WORD_SIZE {
             return KcallResult::Ok(EFAULT);
         }
         read_word_at_offset(&priv_info, priv_offset as usize)
@@ -1953,7 +1961,6 @@ fn trace_set_user(
 /// 6. Validate `proc_is_updatable(src) && proc_is_updatable(dst)`.
 /// 7. Extract `flags` (SYS_UPD_ROLLBACK) for abort behavior.
 ///
-/// # Implementation status (2026-08-01)
 ///
 /// All 12 steps implemented:
 /// 1-7: validation (endpoint, SYS_PROC, updatable checks)
@@ -2081,26 +2088,24 @@ pub fn dispatch_update(
         };
         // Now add each to dst's priv (mutable borrow is safe — src borrow ended)
         if let Some(dst_priv) = priv_table.get_mut(dst_pid) {
+            // C: inherit_priv_irq/io/mem return the first non-OK error and
+            // do_update() returns it without swapping. Ignoring the failure
+            // would swap while dst is missing part of the inherited set.
+            // C: priv_add_irq/io/mem return ENOMEM when the table is full.
             for irq in irqs.iter().take(irq_count) {
-                // Privilege inheritance: add_irq/io/mem failures are mostly
-                // "resource exists / already granted" and carry no rollback
-                // semantics (matching C's best-effort per-item behavior)
-                #[allow(clippy::let_underscore_must_use)]
-                let _ = dst_priv.add_irq(*irq);
+                if dst_priv.add_irq(*irq).is_err() {
+                    return KcallResult::Ok(ENOMEM);
+                }
             }
             for ior in io_tab.iter().take(io_count) {
-                // Privilege inheritance: add_irq/io/mem failures are mostly
-                // "resource exists / already granted" and carry no rollback
-                // semantics (matching C's best-effort per-item behavior)
-                #[allow(clippy::let_underscore_must_use)]
-                let _ = dst_priv.add_io(ior);
+                if dst_priv.add_io(ior).is_err() {
+                    return KcallResult::Ok(ENOMEM);
+                }
             }
             for memr in mem_tab.iter().take(mem_count) {
-                // Privilege inheritance: add_irq/io/mem failures are mostly
-                // "resource exists / already granted" and carry no rollback
-                // semantics (matching C's best-effort per-item behavior)
-                #[allow(clippy::let_underscore_must_use)]
-                let _ = dst_priv.add_mem(memr);
+                if dst_priv.add_mem(memr).is_err() {
+                    return KcallResult::Ok(ENOMEM);
+                }
             }
         }
 
@@ -2619,7 +2624,7 @@ pub fn dispatch_profile(
             // data_copy(KERNEL, sprof_sample_buffer, sprof_ep, sprof_data_addr_vir, sprof_info.mem_used);
             //
             // Atomics: BKL held, but atomics document cross-CPU visibility.
-            // SPROF_INFO is read via addr_of! to avoid static_mut_refs (P1-5).
+            // SPROF_INFO is read via addr_of! to avoid static_mut_refs.
             let sprof_ep = Endpoint(SPROF_EP.load(Ordering::Relaxed));
             let info_addr = SPROF_INFO_ADDR.load(Ordering::Relaxed);
             let data_addr = SPROF_DATA_ADDR.load(Ordering::Relaxed);
@@ -2798,7 +2803,7 @@ pub struct SprofProc {
 ///
 /// Caller must hold the BKL (interrupt context under BKL). `SPROF_INFO`
 /// and `SPROF_SAMPLE_BUFFER` are `static mut` accessed only under BKL via
-/// `addr_of_mut!` (Rust 2024 `static_mut_refs` compliance, P1-5).
+/// `addr_of_mut!` (Rust 2024 `static_mut_refs` compliance).
 unsafe fn sprof_save_sample(endpoint: i32, pc: u64) {
     unsafe {
         // SAFETY: BKL held; access via addr_of_mut! avoids static_mut_refs.
@@ -2829,7 +2834,7 @@ unsafe fn sprof_save_sample(endpoint: i32, pc: u64) {
 /// # Safety
 ///
 /// Caller must hold the BKL. `SPROF_INFO` and `SPROF_SAMPLE_BUFFER` are
-/// `static mut` accessed only under BKL via `addr_of_mut!` (P1-5).
+/// `static mut` accessed only under BKL via `addr_of_mut!`.
 unsafe fn sprof_save_proc(proc: &KProcess) {
     unsafe {
         // SAFETY: BKL held; access via addr_of_mut! avoids static_mut_refs.
@@ -2866,7 +2871,7 @@ unsafe fn sprof_save_proc(proc: &KProcess) {
 ///
 /// # Safety
 ///
-/// Caller must hold the BKL. `SPROF_INFO` accessed via `addr_of_mut!` (P1-5).
+/// Caller must hold the BKL. `SPROF_INFO` accessed via `addr_of_mut!`.
 pub unsafe fn profile_sample(proc: &KProcess, pc: u64, priv_table: &PrivTable) {
     unsafe {
         // SAFETY: BKL held; access via addr_of_mut! avoids static_mut_refs.
@@ -3057,6 +3062,30 @@ pub(crate) fn profile_clock_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_kinfo_payload_field_mapping() {
+        // The GET_KINFO payload mapping must be pinned: swapping user_sp and
+        // freepde_start used to make no test go red (no caller-side copy).
+        let info = kinfo_payload(Some(0xffff_8000_0000_0000));
+        assert_eq!(info.user_sp, minix_types::USER_STACK_TOP as i64);
+        assert_eq!(info.freepde_start, 0);
+        assert_eq!(info.vir_kern_start as u64, 0xffff_8000_0000_0000);
+        assert_eq!(info.nr_procs, NR_PROCS as i32);
+        assert_eq!(info.nr_tasks, NR_TASKS as i32);
+        assert_eq!(&info.release[..], &minix_types::strlcpy_fixed::<6>(
+            minix_types::OS_RELEASE)[..]);
+        assert_eq!(&info.version[..], &minix_types::strlcpy_fixed::<6>(
+            minix_types::OS_VERSION)[..]);
+    }
+
+    #[test]
+    fn test_kinfo_payload_without_envelope_is_zeroed() {
+        let info = kinfo_payload(None);
+        assert_eq!(info.user_sp, 0);
+        assert_eq!(info.freepde_start, 0);
+        assert_eq!(info.vir_kern_start, 0);
+    }
 
     #[test]
     fn test_getinfo_request_try_from() {
@@ -3315,7 +3344,7 @@ mod tests {
         // the common tail (do_getinfo.c) E2BIGs when val_len is
         // shorter. A full-size buffer passes the E2BIG gate and reaches the
         // cross-space copy, which in mock mode misses the page-table walk →
-        // VmSuspend. (Earlier revisions returned EINVAL unconditionally.)
+        // VmSuspend; a non-suspended process yields EINVAL.
         use crate::proc::RtsFlagsBits;
         let mut proc_table = crate::test_helpers::test_proc_table();
         if let Some(target) = proc_table.get_mut(ProcNr(0)) {
@@ -3508,7 +3537,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_getins_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_GETINS: COPYFROMPROC(tr_addr, &tr_data, sizeof(long)).
-        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). In mock mode
+        // Wired to `data_copy_vmcheck`. In mock mode
         // the page-table walk always misses (MockPteWalk::walk returns None), so the
         // copy suspends with a Src page fault → KcallResult::VmSuspend, and
         // RTS_VMREQUEST is set on the caller (mirrors C's vm_suspend() path).
@@ -3574,7 +3603,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_getdata_aligned_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_GETDATA: COPYFROMPROC with aligned addr.
-        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock page-table walk
+        // Wired to `data_copy_vmcheck`. Mock page-table walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
@@ -3853,7 +3882,7 @@ mod tests {
         assert_eq!(result, KcallResult::Ok(EFAULT));
     }
 
-    // ── dispatch_update tests (F-38) ────────────────────────────────
+    // ── dispatch_update tests ───────────────────────────────────────
 
     /// Helper: set up a ProcessTable with two active SYS_PROC slots.
     /// Returns (proc_table, priv_table, src_endpoint, dst_endpoint).
@@ -4177,7 +4206,7 @@ mod tests {
             &crate::clock::ClockState::new(),
         );
         // Endpoint is valid (SELF replaced with caller's). data_copy_vmcheck
-        // is now wired (was DEFERRED → ENOSYS). In mock mode the page-table walk
+        // wired to `data_copy_vmcheck`. In mock mode the page-table walk
         // always misses, so the copy suspends → VmSuspend + RTS_VMREQUEST.
         assert_eq!(result, KcallResult::VmSuspend);
         assert!(
@@ -4564,10 +4593,8 @@ mod tests {
     #[test]
     fn test_sprof_stop_returns_ebusy_when_not_running() {
         // C: do_sprofile.c — PROF_STOP without prior PROF_START → EBUSY.
-        // (Renamed from test_sprof_stop_returns_enosys: now that the
-        // SPROFILING state machine is implemented, STOP-without-START
-        // returns EBUSY, not ENOSYS. To reach ENOSYS, the test must
-        // pre-set SPROFILING=true to simulate a running profile.)
+        // STOP without START reports EBUSY. ENOSYS is only reachable by
+        // pre-setting SPROFILING=true to simulate a running profile.
         let _lock = sprof_test_setup();
         let mut proc_table = crate::test_helpers::test_proc_table();
         let mut msg = Message::default();
@@ -4615,7 +4642,7 @@ mod tests {
         sprof_test_teardown();
     }
 
-    // ── F-39 EBUSY state machine tests (2026-06-16) ────────────────
+    // ── EBUSY state machine tests ───────────────────────────────────
 
     #[test]
     fn test_sprof_double_start_returns_ebusy() {
@@ -4667,7 +4694,7 @@ mod tests {
         sprof_test_teardown();
     }
 
-    // ── profile_sample tests (P8-10) ──
+    // ── profile_sample tests ──
 
     /// Helper: set up profiling state for sample collection tests.
     ///

@@ -1242,6 +1242,14 @@ impl ClockState {
         &self.load_info.proc_load_history
     }
 
+    /// C: `kloadinfo.proc_last_slot` — the slot `proc_load_history[]` is
+    /// currently accumulating into. GET_LOADINFO must report this value,
+    /// not a hard-coded 0: after the first `_LOAD_UNIT_SECS` the C
+    /// consumer treats slot 0 as "current" and reads the wrong window.
+    pub fn load_last_slot(&self) -> u16 {
+        self.load_info.proc_last_slot
+    }
+
     // ── Tick handling (D8, D9, D10) ──
     //
     // Timer set/reset/expiry moved to the free functions `set_alarm_timer` /

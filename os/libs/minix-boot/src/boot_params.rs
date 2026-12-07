@@ -130,8 +130,16 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
 
     if let Some(board) = board {
         let value = board.as_bytes();
-        if !value.is_empty() && is_printable_ascii(value) && !value.contains(&b'=') {
-            let mut record = [0u8; 64];
+        // Bound-check *before* writing: the old order indexed `record` with
+        // `total` while filling, so a board name past the capacity panicked
+        // instead of being rejected.
+        const BOARD_RECORD_MAX: usize = 64;
+        if !value.is_empty()
+            && is_printable_ascii(value)
+            && !value.contains(&b'=')
+            && b"BOARD=".len() + value.len() < BOARD_RECORD_MAX
+        {
+            let mut record = [0u8; BOARD_RECORD_MAX];
             let mut total = 0usize;
             for &byte in b"BOARD=" {
                 record[total] = byte;
@@ -141,13 +149,9 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
                 record[total] = byte;
                 total += 1;
             }
-            if total < record.len() {
-                match append_record(out, len, &record[..total]) {
-                    Some(next) => len = next,
-                    None => return stats,
-                }
-            } else {
-                stats.rejected += 1;
+            match append_record(out, len, &record[..total]) {
+                Some(next) => len = next,
+                None => return stats,
             }
         } else {
             stats.rejected += 1;
@@ -222,6 +226,23 @@ mod tests {
         assert!(records[0].starts_with("ARCH="));
         assert_eq!(records[1], "BOARD=qemu");
         assert_eq!(records[2], "FOO=bar");
+    }
+
+    #[test]
+    fn rejects_malformed_board_values() {
+        // Every rejection branch must be pinned: dropping the `=` check lets a
+        // BOARD record with two `=` through, and no test noticed.
+        let long = "a".repeat(64);
+        for bad in ["a=b", "\u{00e9}", long.as_str()] {
+            let mut out = [0u8; PARAM_BUF_CAP];
+            let stats = normalize_param_buf(b"", Some(bad), &mut out);
+            assert_eq!(stats.rejected, 1, "board {bad:?} must be rejected");
+            let records = records(&out, stats);
+            assert!(
+                !records.iter().any(|r| r.starts_with("BOARD=")),
+                "board {bad:?} must not produce a BOARD record"
+            );
+        }
     }
 
     #[test]

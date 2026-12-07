@@ -158,17 +158,6 @@ pub enum DtbMemMapError {
 ///
 /// `collect_owned` projects this onto the caller's stack, so long-lived and
 /// short-lived consumers share one collection shape.
-struct DtbArrays {
-    free: [MemoryRegion; DTB_MEMMAP_MAX],
-    free_n: usize,
-    reserved: [MemoryRegion; DTB_MEMMAP_MAX],
-    reserved_n: usize,
-    sources: [SourceRecord; DTB_SOURCE_MAX],
-    sources_n: usize,
-    panorama: [MemoryRegion; DTB_MEMMAP_MAX],
-    panorama_n: usize,
-}
-
 /// Owned projection tables returned by [`DtbMemoryMap::collect_owned`].
 ///
 /// The source records ride along so a caller that keeps its own semantic
@@ -863,20 +852,10 @@ impl DtbMemoryMap<'_> {
     /// tables on the stack, so "re-entry overwrites a live `'static` slice"
     /// cannot occur.
     pub fn collect_owned(&self) -> Result<DtbMapOwned, DtbMemMapError> {
-        let arrays = self.collect_arrays()?;
-        Ok(DtbMapOwned {
-            free: arrays.free,
-            free_len: arrays.free_n,
-            reserved: arrays.reserved,
-            reserved_len: arrays.reserved_n,
-            sources: arrays.sources,
-            sources_len: arrays.sources_n,
-            panorama: arrays.panorama,
-            panorama_len: arrays.panorama_n,
-        })
+        self.collect_arrays()
     }
 
-    fn collect_arrays(&self) -> Result<DtbArrays, DtbMemMapError> {
+    fn collect_arrays(&self) -> Result<DtbMapOwned, DtbMemMapError> {
         let mut sources = [SourceRecord {
             id: 0,
             raw_type: 0,
@@ -1243,15 +1222,15 @@ impl DtbMemoryMap<'_> {
         let reserved_slice = &mut reserved[..reserved_n];
         reserved_slice.sort_by_key(|r| r.base.0);
 
-        Ok(DtbArrays {
+        Ok(DtbMapOwned {
             free,
-            free_n,
+            free_len: free_n,
             reserved,
-            reserved_n,
+            reserved_len: reserved_n,
             sources,
-            sources_n,
+            sources_len: sources_n,
             panorama: memory,
-            panorama_n: memory_n,
+            panorama_len: memory_n,
         })
     }
 

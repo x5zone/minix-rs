@@ -24,16 +24,6 @@
 use crate::memmap_source::{SourceKind, SourceOrigin, SourceRange, SourceRecord};
 use core::mem::{align_of, offset_of, size_of};
 
-/// Physical-address wire field (semantics declared per field).
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WirePhysAddr(pub u64);
-
-/// Virtual-address wire field (semantics declared per field).
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WireVirtAddr(pub u64);
-
 /// Wire form of one memory-map entry (16 B: base + byte length).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,8 +289,8 @@ pub struct BootHandoffV1 {
     pub ram_authority: u32,
     pub arena_len: u64,
     // ── kernel scalars (fixed-width wire forms) ──
-    pub kern_virt_base: WireVirtAddr,
-    pub kern_phys_base: WirePhysAddr,
+    pub kern_virt_base: u64,
+    pub kern_phys_base: u64,
     pub kern_size: u64,
     // ── runtime handoff fields (patched after the root switch) ──
     pub root_page: u64,
@@ -404,8 +394,6 @@ const _: () = {
     assert!(align_of::<WirePlatformDescSource>() == 8);
     assert!(size_of::<WireSourceRecord>() == WIRE_SOURCE_RECORD_SIZE);
     assert!(align_of::<WireSourceRecord>() == 8);
-    assert!(size_of::<WirePhysAddr>() == 8);
-    assert!(size_of::<WireVirtAddr>() == 8);
 
     // Envelope: fits the budget, 8-byte aligned, key offsets pinned.
     assert!(size_of::<BootHandoffV1>() == 128);
@@ -633,8 +621,8 @@ mod tests {
             size: size_of::<BootHandoffV1>() as u32,
             ram_authority: 1,
             arena_len: ARENA_CAP as u64,
-            kern_virt_base: WireVirtAddr(0xffff_8000_0000_0000),
-            kern_phys_base: WirePhysAddr(0x0010_0000),
+            kern_virt_base: 0xffff_8000_0000_0000,
+            kern_phys_base: 0x0010_0000,
             kern_size: 0x20_0000,
             root_page: 0x4000,
             bump_base: 0x8000,
@@ -653,8 +641,8 @@ mod tests {
         assert_eq!(frame2.size, size_of::<BootHandoffV1>() as u32);
         assert_eq!(frame2.ram_authority, 1);
         assert_eq!(frame2.arena_len, ARENA_CAP as u64);
-        assert_eq!(frame2.kern_virt_base.0, 0xffff_8000_0000_0000);
-        assert_eq!(frame2.kern_phys_base.0, 0x0010_0000);
+        assert_eq!(frame2.kern_virt_base, 0xffff_8000_0000_0000);
+        assert_eq!(frame2.kern_phys_base, 0x0010_0000);
         assert_eq!(frame2.kern_size, 0x20_0000);
         assert_eq!(frame2.root_page, 0x4000);
         assert_eq!(frame2.bump_base, 0x8000);
