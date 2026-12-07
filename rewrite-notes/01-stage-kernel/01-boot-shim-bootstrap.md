@@ -365,7 +365,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 C 的两个专用键在 Rust 侧的处置：`cttyline`/`cttybaud` 不再有专用字段，`normalize_param_buf` 把它们当普通 `key=value` 保留（能进 `param_buf`），但早期串口的选择由 `early_console` 的平台/编译配置固定，运行期不可调。
 
-**外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为六个有读者字段 + 一个 C 布局占位；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 48 字节的 `KinfoStruct`（三个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding），只含七个字段。其中有 Rust userland 读者的语义字段是六个：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。剩下一个是保留的 C 布局位：`freepde_start` 恒填 0（Rust VM 不借槽，见 §3.4.3）。`vir_kern_start` 有生产者但仓内零读者，按字段归属计入有读者一侧。
+**外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为六个有读者字段 + 一个 C 布局占位；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 48 字节的 `KinfoStruct`（三个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding），只含七个字段。其中有 Rust userland 读者的语义字段是六个：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。剩下一个是保留的 C 布局位：`freepde_start` 恒填 0（Rust VM 不借槽，见 §3.4.3）。另有 4 字节 `_padding` 只为把结构补齐到 48 B，不承载语义。`vir_kern_start` 有生产者但仓内零读者，按字段归属计入有读者一侧。
 
 `KernelInfo.user_sp` 与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；v10 删除的是前者。
 

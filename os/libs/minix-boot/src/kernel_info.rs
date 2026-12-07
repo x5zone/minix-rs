@@ -974,6 +974,21 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "platform_sources[0] span overflows u64")]
+    fn test_validate_rejects_overflowing_platform_source_span() {
+        // A blob descriptor whose address+length wraps must be refused, not
+        // silently accepted: the overflow arm is the only guard.
+        static BAD: [PlatformDescSource; 1] = [PlatformDescSource::with_len(
+            crate::platform::RSDP,
+            PhysBytes(u64::MAX - 1),
+            core::num::NonZeroU32::new(4).unwrap(),
+        )];
+        let mut info = make_valid_info();
+        info.platform_sources = &BAD;
+        info.validate();
+    }
+
+    #[test]
     #[should_panic(expected = "span overflows u64")]
     fn test_validate_rejects_overflowing_memmap_span() {
         static BAD: [MemoryRegion; 1] =

@@ -219,7 +219,7 @@ impl TryFrom<i32> for TraceRequest {
 /// **IMPORTANT**: Do NOT use `msg_m1` for SYS_TRACE. The `mess_lsys_krn_sys_trace`
 /// layout (request@0, endpt@4, address@8, data@16) differs from `MessageM1`
 /// (m1i1@0, m1i2@4, m1i3@8, m1p1@16). Using `m1.m1i1` for `endpt` reads
-/// `request` instead — a P0 field-mapping bug. Always use `msg_trace`.
+/// `request` instead. Always use `msg_trace`.
 fn msg_trace(msg: &Message) -> MessLsysKrnSysTrace {
     msg.debug_check_m_type_any(&[Syscall::Trace as i32]);
     // SAFETY: `m_type` verified above (debug) / guaranteed by dispatch (release).
@@ -276,7 +276,7 @@ fn read_word_at_offset<T>(val: &T, offset: usize) -> u64 {
 /// **IMPORTANT**: Do NOT use `msg_m1` for SYS_GETINFO. The `mess_lsys_krn_sys_getinfo`
 /// layout (request@0, endpt@4, val_ptr@8, val_len@16) differs from `MessageM1`
 /// (m1i1@0, m1i2@4, m1i3@8, m1p1@16). Using `m1.m1p1` for `val_ptr` reads
-/// `val_len` instead — a P1 field-mapping bug. Always use `msg_getinfo`.
+/// `val_len` instead. Always use `msg_getinfo`.
 fn msg_getinfo(msg: &Message) -> MessLsysKrnSysGetinfo {
     msg.debug_check_m_type_any(&[Syscall::Getinfo as i32]);
     // SAFETY: `m_type` verified above (debug) / guaranteed by dispatch (release).
@@ -1499,7 +1499,7 @@ pub fn dispatch_trace(
     let tr = msg_trace(msg);
     // C: do_trace.c — extract parameters from mess_lsys_krn_sys_trace
     // IMPORTANT: Do NOT use msg_m1 here. The m1 overlay would swap
-    // request/endpt and misread address/data (P0 field-mapping bug).
+    // request/endpt and misread address/data.
     let tr_proc_nr_e: i32 = tr.endpt;
     let request = tr.request;
     let tr_addr = tr.address;

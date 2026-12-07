@@ -115,11 +115,6 @@ impl<'a> FileBytes<'a> {
         self.as_slice().len()
     }
 
-    /// Whether the file is empty.
-    pub fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
-    }
-
     /// Take an owned buffer, copying only when the bytes are borrowed.
     pub fn into_owned(self) -> Vec<u8> {
         match self {
