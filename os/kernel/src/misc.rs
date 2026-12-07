@@ -1062,7 +1062,7 @@ fn getinfo_cpu_ticks(
     let smp = unsafe { crate::try_smp_state() };
     let mut ticks: [u64; MINIX_CPUSTATES] = [0; MINIX_CPUSTATES];
     if let Some(smp) = smp {
-        // `cpu` is already below MAX_CPUS (checked at the top of this fn).
+        // `cpu` is already below MAX_CPUS; see the guard at the fn top.
         let tsc_per_ms = crate::globals::TSC_PER_MS.load(Ordering::Acquire);
         let tsc_per_tick = u64::from(crate::clock::DEFAULT_HZ)
             .checked_mul(tsc_per_ms)
