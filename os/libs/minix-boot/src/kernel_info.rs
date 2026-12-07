@@ -940,6 +940,49 @@ mod tests {
         info.validate_requiring_sources();
     }
 
+    /// The four alignment/overflow panics in `validate_view` are reachable by
+    /// malformed firmware input; each needs a negative control so a guard that
+    /// silently stops firing is caught.
+    #[test]
+    #[should_panic(expected = "memmap[0] base")]
+    fn test_validate_rejects_unaligned_memmap_base() {
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0x1001), len: 0x1000 }];
+        let mut info = make_valid_info();
+        info.memmap = &BAD;
+        info.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved_regions[0] base")]
+    fn test_validate_rejects_unaligned_reserved_base() {
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0x1da0_0001), len: 0x1000 }];
+        let mut info = make_valid_info();
+        info.reserved_regions = &BAD;
+        info.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved_regions[0] length")]
+    fn test_validate_rejects_unaligned_reserved_length() {
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x1001 }];
+        let mut info = make_valid_info();
+        info.reserved_regions = &BAD;
+        info.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "span overflows u64")]
+    fn test_validate_rejects_overflowing_memmap_span() {
+        static BAD: [MemoryRegion; 1] =
+            [MemoryRegion { base: PhysBytes(0xffff_ffff_ffff_f000), len: 0x2000 }];
+        let mut info = make_valid_info();
+        info.memmap = &BAD;
+        info.validate();
+    }
+
     // The postcondition set has no derived `kern_stack_top` relation; its
     // negative control is `test_boot_postconditions_reject_low_virtual_base`
     // below.
