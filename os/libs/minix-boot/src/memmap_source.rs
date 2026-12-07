@@ -3225,9 +3225,8 @@ mod tests {
     }
 
     /// Adjacent `/memory` nodes are legal; a conventional span covered by
-    /// their union must pass. The old single-node containment check panicked
-    /// on this shape (`cross_validate_config_dtb` turns the error into a
-    /// boot refusal).
+    /// their union must pass (`cross_validate_config_dtb` turns a refusal into
+    /// a boot failure).
     #[test]
     fn dtb_gate_accepts_adjacent_memory_nodes() {
         let dtb = [

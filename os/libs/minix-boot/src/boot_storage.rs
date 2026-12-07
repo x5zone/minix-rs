@@ -99,9 +99,8 @@ pub struct BootStorage {
     /// own capacity, 40).
     source_records: [SourceRecord; DTB_SOURCE_CAP],
     // Each family's committed prefix is one `Option`: `None` = not filled yet,
-    // `Some(n)` = n slots live. One field per family means "length set but
-    // commit flag clear" (the old bool+len pair's representable illegal state)
-    // cannot be expressed at all.
+    // `Some(n)` = n slots live. One field per family means "length set but not
+    // committed" has no representation.
     map: Option<MapCounts>,
     modules_len: Option<usize>,
     platform_len: Option<usize>,

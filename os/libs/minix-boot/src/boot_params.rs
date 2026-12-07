@@ -130,9 +130,9 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
 
     if let Some(board) = board {
         let value = board.as_bytes();
-        // Bound-check *before* writing: the old order indexed `record` with
-        // `total` while filling, so a board name past the capacity panicked
-        // instead of being rejected.
+        // The bound is checked before any byte is written: a board name that
+        // does not fit the record is rejected whole, never truncated or
+        // written past the array.
         const BOARD_RECORD_MAX: usize = 64;
         if !value.is_empty()
             && is_printable_ascii(value)

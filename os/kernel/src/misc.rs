@@ -717,8 +717,7 @@ fn getinfo_kinfo(
 /// Assemble the GET_KINFO payload from the kernel-info envelope.
 ///
 /// Split out from [`getinfo_kinfo`] so the field mapping is testable without
-/// a caller-side copy: swapping `user_sp` and `freepde_start` used to be
-/// invisible to every test in the tree.
+/// a caller-side copy; the tests below pin each field's position.
 ///
 /// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
 /// handoff producer in the Rust design and fills the C layout position with
@@ -1063,17 +1062,16 @@ fn getinfo_cpu_ticks(
     let smp = unsafe { crate::try_smp_state() };
     let mut ticks: [u64; MINIX_CPUSTATES] = [0; MINIX_CPUSTATES];
     if let Some(smp) = smp {
-        if (cpu as usize) < crate::smp::MAX_CPUS {
-            let tsc_per_ms = crate::globals::TSC_PER_MS.load(Ordering::Acquire);
-            let tsc_per_tick = u64::from(crate::clock::DEFAULT_HZ)
-                .checked_mul(tsc_per_ms)
-                .map(|per_sec| per_sec / 1000)
-                .unwrap_or(0);
-            if let Some(local) = smp.cpu_local(crate::proc::CpuId::new_unchecked(cpu)) {
-                for (i, slot) in ticks.iter_mut().enumerate() {
-                    if tsc_per_tick > 0 {
-                        *slot = local.tsc_per_state[i] / tsc_per_tick;
-                    }
+        // `cpu` is already below MAX_CPUS (checked at the top of this fn).
+        let tsc_per_ms = crate::globals::TSC_PER_MS.load(Ordering::Acquire);
+        let tsc_per_tick = u64::from(crate::clock::DEFAULT_HZ)
+            .checked_mul(tsc_per_ms)
+            .map(|per_sec| per_sec / 1000)
+            .unwrap_or(0);
+        if let Some(local) = smp.cpu_local(crate::proc::CpuId::new_unchecked(cpu)) {
+            for (i, slot) in ticks.iter_mut().enumerate() {
+                if tsc_per_tick > 0 {
+                    *slot = local.tsc_per_state[i] / tsc_per_tick;
                 }
             }
         }
@@ -2588,7 +2586,7 @@ pub fn dispatch_profile(
                     // and the NMI handler `nmi_sprofile_handler` (profile.c)
                     // is a separate code path from `profile_clock_handler`.
                     //
-                    // The non-NMI profile path (`ProfIntrType::Clock`) is fully
+                    // The non-NMI profile path (`ProfIntrType::Rtc`) is fully
                     // implemented — see `profile_sample` + `profile_clock_handler`
                     // + `clock::ack_profile_clock`. NMI is only needed for profiling
                     // through interrupt-disabled kernel critical sections.
@@ -3656,7 +3654,7 @@ mod tests {
     #[test]
     fn test_dispatch_trace_setdata_aligned_wired_to_data_copy_vmcheck() {
         // C: do_trace.c — T_SETDATA: COPYTOPROC with aligned addr.
-        // Wired to `data_copy_vmcheck` (was DEFERRED → ENOSYS). Mock page-table walk
+        // Wired to `data_copy_vmcheck`. Mock page-table walk
         // misses → VmSuspend + RTS_VMREQUEST on caller.
         let mut proc_table = make_proc_table_with_user(0, 100);
         let mut msg = Message::default();
