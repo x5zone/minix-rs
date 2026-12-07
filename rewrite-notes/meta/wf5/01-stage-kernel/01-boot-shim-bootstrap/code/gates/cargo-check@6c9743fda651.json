@@ -1,0 +1,21 @@
+{
+ "gate": "cargo-check",
+ "commit": "6c9743fda65148aad44334725f5c66100b7fc6dc",
+ "binding": {
+  "content": "2a7e2c904e5a48f586cfb72c81b0c5c8914e5b58195f1a14752c46b65c84b863",
+  "rules": "e290b256b35f9b3c",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc",
+  "os@HEAD": "a87967912b058ee399ceb6fe1ba8b2846a06ac74",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f"
+ },
+ "rc": 0,
+ "at_ns": 1796684715302294498,
+ "at": "2026-12-08T07:05:15+0800",
+ "log": "ut this error, try `rustc --explain E0133`.\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:113:5\n    |\n113 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n    |\n    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:129:5\n    |\n129 |     unsafe { matches!(*PHASE.get(), Phase::Noted(_)) }\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:215:5\n    |\n215 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/opensbi_helpers.rs:467:5\n    |\n455 | pub unsafe fn install_boot_file_table(addr: u64) { unsafe {\n    |                                                    ------ because it's nested under this `unsafe` block\n...\n467 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/opensbi_helpers.rs:513:5\n    |\n508 | pub unsafe fn install_dtb_ptr(addr: u64) { unsafe {\n    |                                            ------ because it's nested under this `unsafe` block\n...\n513 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: constant `ZERO_MODULE` is never used\n   --> boot-shim/src/loader.rs:562:7\n    |\n562 | const ZERO_MODULE: BootModule = BootModule {\n    |       ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\n"
+}
