@@ -315,6 +315,25 @@ mod tests {
     use super::*;
     use crate::platform::PlatformDescSource;
 
+    /// 未填充的 storage 必须暴露空表：`unwrap_or(0)` 若被改成容量常量，
+    /// `report()` 会把整块清零的占位记录当成已提交数据交出去。
+    #[test]
+    fn empty_storage_exposes_no_tables() {
+        let s = BootStorage::new();
+        assert!(s.memmap().is_empty());
+        assert!(s.reserved_regions().is_empty());
+        assert!(s.boot_modules().is_empty());
+        assert!(s.platform_sources().is_empty());
+        assert!(s.param_buf().is_empty());
+        assert!(s.source_records().is_empty());
+        let rep = s.report(
+            VirBytes(0xffff_8000_0000_0000),
+            PhysBytes(0x100000),
+            0x200000,
+        );
+        assert!(rep.source_records.is_empty());
+    }
+
     fn region(base: u64, len: usize) -> MemoryRegion {
         MemoryRegion {
             base: PhysBytes(base),

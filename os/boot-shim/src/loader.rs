@@ -110,7 +110,6 @@ impl<'a> FileBytes<'a> {
         }
     }
 
-    /// Byte length.
     /// Take an owned buffer, copying only when the bytes are borrowed.
     pub fn into_owned(self) -> Vec<u8> {
         match self {
@@ -722,7 +721,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn test_compute_kernel_layout_from_mock_elf() {
         let mut loader = MockLoader::new();
         loader.insert(KERNEL_PATH, build_minimal_elf());
@@ -1037,7 +1035,6 @@ mod tests {
         // A destination at base+0x1400 spans [0x1400, 0x1c00): it crosses the
         // source range inside the same allocation.
         elf[64 + 24..64 + 32].copy_from_slice(&(base + 0x1400).to_le_bytes());
-        let before = elf.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             compute_kernel_layout(&elf)
                 .expect("the image is structurally valid")
@@ -1047,10 +1044,8 @@ mod tests {
             result.is_err(),
             "a destination overlapping the ELF source must halt validation"
         );
-        assert_eq!(
-            elf, before,
-            "the overlap gate must run before the first segment write"
-        );
+        // 这一层只证明「布局校验拒绝了重叠镜像」；源缓冲区在宿主上不会被写，
+        // 因为 `validate()` 是纯计算（真正的写入在物理加载路径里，宿主测不了）。
     }
 
     #[test]

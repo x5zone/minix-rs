@@ -14,14 +14,14 @@
 //! remaining fields are provided separately by
 //! GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES]` — no program in this repository
 //! consumes C's full-layout `memmap[]`/`module_list[]`/`param_buf`/
-//! `bootstrap_*`; the affected-field list is in doc 01 §3.4's annotation.
+//! `bootstrap_*`; the affected-field list is in doc 01 §3.2.2's annotation.
 //! Field order preserves C's
 //! relative order (freepde_start < user_sp < vir_kern_start < nr_procs <
 //! nr_tasks < release < version). `vir_bytes` fields widen to `u64`
 //! (LP64 rewrite precedent, proc_info.rs).
 
 /// The 48-byte `GET_KINFO` payload: six reader fields, the `freepde_start`
-/// C-layout placeholder, and 4 B alignment padding. See the chapter's §3.4.
+/// C-layout placeholder, and 4 B alignment padding. See the chapter's §3.2.2.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KinfoStruct {

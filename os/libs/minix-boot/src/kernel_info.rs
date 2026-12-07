@@ -291,8 +291,12 @@ impl KernelInfo {
         KernelInfo::validate_view(self, None, &ValidationLevel::Standard);
     }
 
-    /// Production handoff gate: exactly [`Self::validate`], plus the
-    /// requirement that the boot leg actually carried provenance records.
+    /// Production handoff gate: [`Self::validate`] (layout invariants, ordering,
+    /// alignment) **plus** the strict coverage audit — the kernel span must be
+    /// covered by a memmap or reserved span, module names/positions must match,
+    /// and source records are filtered by `RamAuthority`. It is stricter than
+    /// `validate()`, not equal to it. It also requires that the boot leg
+    /// actually carried provenance records.
     ///
     /// Every production leg writes one record per projected input unit, so an
     /// empty partition means a producer regression. Hand-built test kernels

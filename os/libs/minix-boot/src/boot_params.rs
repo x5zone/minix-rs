@@ -7,7 +7,7 @@
 //!
 //! `[ARCH: parameter-table semantics normalized]` — ten observable divergences from C's
 //! `mb_set_param`, each a deliberate rewrite of a defect carrier (doc 01
-//! §3.4 carries the full label): duplicate keys are first-wins/reject
+//! §3.2.2 carries the full label): duplicate keys are first-wins/reject
 //! (C's broken delete leaves two records), the command line may not
 //! override the generated `ARCH`/`BOARD` (C lets it), and `BOARD` is
 //! source-generated instead of unconditionally written.
