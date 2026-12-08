@@ -14,7 +14,8 @@
 //! remaining fields are provided separately by
 //! GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES]` — no program in this repository
 //! consumes C's full-layout `memmap[]`/`module_list[]`/`param_buf`/
-//! `bootstrap_*`; the affected-field list is in doc 01 §3.2.2's annotation.
+//! `bootstrap_*`; the affected-field list is in doc 01 §3.2.2's annotation
+//! (the same list the `KinfoStruct` doc below summarizes).
 //! Field order preserves C's
 //! relative order (freepde_start < user_sp < vir_kern_start < nr_procs <
 //! nr_tasks < release < version). `vir_bytes` fields widen to `u64`
