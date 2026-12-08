@@ -59,10 +59,11 @@ pub struct KernelInfo {
     ///   arena's reserved partition and decoded on the receive side.
     /// - U-Boot shim leg and riscv64 direct-core leg: non-empty — the DTB
     ///   collector is built with `firmware_reserve_end = KERN_PHYS_BASE`, so
-    ///   the firmware prefix up to `KERN_PHYS_BASE` is carved out here (it
-    ///   starts at the first whole page of the `/memory` span: `push_span`
-    ///   rounds inward, matching C's `add_memmap`), plus any DTB
-    ///   `/reserved-memory` entries.
+    ///   the firmware prefix up to `KERN_PHYS_BASE` is carved out here, plus
+    ///   any DTB `/reserved-memory` entries. The prefix starts at the first
+    ///   whole page of the `/memory` span (`push_span` rounds inward, matching
+    ///   C's `add_memmap`), so on an unaligned `reg` the bytes below that page
+    ///   belong to neither table.
     /// - aarch64 direct-core leg: built with `firmware_reserve_end = 0`, so
     ///   the prefix is empty; DTB `/reserved-memory` entries would still
     ///   appear, and the current test DTB has none.
