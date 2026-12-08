@@ -711,7 +711,7 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = kinfo_payload(kernel_virt_base());
+    let info = getinfo_kinfo_payload();
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
 
@@ -733,6 +733,13 @@ fn kernel_virt_base() -> Option<u64> {
 
 fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
     info.map(|ki| ki.kern_virt_base.0)
+}
+
+/// The GET_KINFO payload for the current global. `getinfo_kinfo` is the only
+/// production caller; the payload is built here so a host test can pin the
+/// global read without a caller address space.
+fn getinfo_kinfo_payload() -> KinfoStruct {
+    kinfo_payload(kernel_virt_base())
 }
 
 fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
@@ -3144,6 +3151,35 @@ mod tests {
             "the payload reports the virtual base, not the physical one"
         );
         assert_eq!(kernel_virt_base_from(None), None);
+    }
+
+    /// End to end: the stored `KernelInfo` reaches the payload. Dropping the
+    /// global read (`kinfo_payload(None)`) or reading the wrong field must
+    /// fail here — the pure functions below cannot catch either.
+    #[test]
+    fn test_getinfo_kinfo_reads_the_stored_kernel_image() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        let info = crate::KernelInfo {
+            memmap: &[],
+            reserved_regions: &[],
+            source_records: &[],
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
+            kern_phys_base: minix_types::PhysBytes(0x0020_0000),
+            kern_size: 0x40_0000,
+            authority: minix_boot::RamAuthority::DTB,
+        };
+        crate::store_kernel_info(&info);
+        let virt = kernel_virt_base();
+        let payload = getinfo_kinfo_payload();
+        // Release the one-shot slot for the other boot-global tests.
+        // SAFETY: boot-globals lock held; single writer.
+        unsafe { *crate::globals::KERNEL_INFO.get() = None };
+        assert_eq!(virt, Some(0xffff_8000_0000_0000));
+        assert_eq!(payload.vir_kern_start as u64, 0xffff_8000_0000_0000);
+        assert_ne!(payload.vir_kern_start, 0, "GET_KINFO must not report zero");
     }
 
     #[test]

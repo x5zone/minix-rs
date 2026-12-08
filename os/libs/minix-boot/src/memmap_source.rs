@@ -113,11 +113,11 @@ pub enum DtbMemMapError {
     /// A `/reserved-memory` child declares both `no-map` and `reusable`; the
     /// devicetree specification makes the two mutually exclusive.
     ConflictingReservationAttributes,
-    // Known boundary: a `reg` whose value ends in a truncated tuple keeps only
-    // the complete tuples. The `fdt` crate's `reg()` iterator stops quietly at
-    // the short tail, so a tail without a complete tuple is refused here
-    // (`UnsupportedMemoryReg` / `UnsupportedReservedDeclaration`), but a tail
-    // after at least one complete tuple is invisible to this layer.
+    // A `reg` value that ends in a truncated tuple is refused before the
+    // `fdt` iterator is used: its byte length must be a whole number of
+    // `(address, size)` tuples, else `UnsupportedMemoryReg` (for `/memory`) or
+    // `UnsupportedReservedDeclaration` (for a reservation child). Without that
+    // check the iterator would stop quietly at the short tail.
     /// A marker property (`no-map`, `reusable`) carries a value; both are
     /// defined as empty properties, and a value means the encoding is wrong.
     NonEmptyReservationAttribute,
@@ -1372,11 +1372,7 @@ impl DtbMemoryMap<'_> {
             .fdt
             .all_nodes()
             .any(|n| n.name.split('@').next() == Some("reserved-memory"));
-        let at_fixed_path = self
-            .fdt
-            .find_node("/reserved-memory")
-            .is_some();
-        reserved_memory_presence(at_fixed_path, visible)?;
+        reserved_memory_presence(self.fdt.find_node("/reserved-memory").is_some(), visible)?;
         Ok(self.fdt.find_node("/reserved-memory"))
     }
 }

@@ -172,7 +172,8 @@ pub struct KernelInfo {
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
     BeforeTables,
-    /// Production gate: requires boot modules to be non-empty.
+    /// Layout invariants for a hand-built `KernelInfo` (host tests only;
+    /// no production leg uses this level). Requires boot modules.
     Standard,
     /// Production + provenance records (strict gate). The authority is not
     /// carried here: it is already a field of `KernelInfo`, and keeping a
@@ -309,7 +310,7 @@ impl KernelInfo {
             "KernelInfo: kern_size must be non-zero (boot-shim did not load kernel?)"
         );
 
-        // 4. At least one free memory region.
+        // 2. At least one free memory region.
         assert!(
             !view.memmap.is_empty(),
             "KernelInfo: memmap must not be empty (no free memory?)"
@@ -470,7 +471,7 @@ impl KernelInfo {
             );
         }
 
-        // 5. At least one boot module (PM/VM/VFS/RS). Production-only:
+        // 3. At least one boot module (PM/VM/VFS/RS). Production-only:
         //    bootstrap test kernels hand over no init-server image.
         if level.requires_boot_modules() {
             assert!(
@@ -479,7 +480,7 @@ impl KernelInfo {
             );
         }
 
-        // 6. Boot parameter buffer must fit in MULTIBOOT_PARAM_BUF_SIZE.
+        // 4. Boot parameter buffer must fit in MULTIBOOT_PARAM_BUF_SIZE.
         //    C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` where
         //    MULTIBOOT_PARAM_BUF_SIZE = 1024 (earm/multiboot.h).
         //    The Rust variant uses a borrowed slice (`&'static [u8]`) so
@@ -492,7 +493,7 @@ impl KernelInfo {
             MULTIBOOT_PARAM_BUF_SIZE
         );
 
-        // 6. Source records: a strict (production) gate declares the leg's
+        // 5. Source records: a strict (production) gate declares the leg's
         //    RAM authority and requires records from *that* input; a missing
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
