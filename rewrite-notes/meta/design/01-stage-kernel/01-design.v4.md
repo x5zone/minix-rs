@@ -30,7 +30,7 @@
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
 | P-1 | `KernelInfo` 按值交接，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `kernel_info.rs:struct KernelInfo`、`handoff_v1.rs:struct BootHandoffV1`、`handoff_v1.rs:WIRE_MEMMAP_CAP`、`handoff_v1.rs:WIRE_RESERVED_CAP` |
-| P-2 | `RamAuthority` 区分输入对象与 RAM 权威 | `InputObjectId` 是来源身份，权威是子集 | `memmap_source.rs:struct RamAuthority` |
+| P-2 | `RamAuthority` 把「来源身份」与「RAM 权威」分成两个类型 | 今天的两个变体（DTB、UEFI）值域相同，所以它不缩值域；它封的是**混用**：把 `SourceRecord.input_object`（provenance）传给要求权威的位置。裸别名下这一行会编译通过。`RamAuthority` 没有 `From<InputObjectId>`、也没有 `from_tag`，只能由两个具名常量构造，因此 provenance 冒充 authority 与「将来新增的输入类自动成为权威」都在编译期被挡住 | `os/libs/minix-boot/src/memmap_source.rs` 的 `RamAuthority` |
 | P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `kernel_info.rs:struct KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`struct MemoryRegion` 只是共用元素类型）；双表一次提交见 `boot_storage.rs:fn fill_map_tables` |
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
 | P-5 | `BootStorage` 单所有者 + `fill_*` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
