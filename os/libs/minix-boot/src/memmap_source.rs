@@ -3538,7 +3538,7 @@ mod tests {
     /// This is the type-level property the closed enum exists for.
     #[test]
     fn ram_authority_has_no_arbitrary_constructor() {
-        // The two consts are the whole surface.
+        // The two enum variants are the whole construction surface.
         assert_eq!(RamAuthority::DTB.input_object(), InputObjectId::DtbBootInput);
         assert_eq!(RamAuthority::UEFI.input_object(), InputObjectId::UefiMemoryMap);
         // `InputObjectId::from_tag` exists, but yields an `InputObjectId`, not
