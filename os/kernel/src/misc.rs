@@ -1079,8 +1079,8 @@ fn getinfo_cpu_ticks(
     let mut ticks: [u64; MINIX_CPUSTATES] = [0; MINIX_CPUSTATES];
     if let Some(smp) = smp {
         // `cpu` is already below MAX_CPUS; see the guard at the fn top.
-        // 生产腿上 TSC_PER_MS 恒为 0（校准未移植）；必须走会回退
-        // DEFAULT_TSC_PER_MS 的访问器，否则这里算出的 tick 恒为 0。
+        // Read the calibrated rate through the accessor: it falls back to
+        // DEFAULT_TSC_PER_MS before calibration runs.
         let tsc_per_ms = crate::clock::effective_tsc_per_ms();
         let tsc_per_tick = tsc_per_tick_from(tsc_per_ms, crate::clock::DEFAULT_HZ);
         if let Some(local) = smp.cpu_local(crate::proc::CpuId::new_unchecked(cpu)) {
@@ -3372,8 +3372,8 @@ mod tests {
         // forbids >1024; the cap stays defensive).
         let long = [9u8; MULTIBOOT_PARAM_BUF_SIZE + 16];
         assert_eq!(monparams_snapshot(&long), [9u8; MULTIBOOT_PARAM_BUF_SIZE]);
-        // Empty boot-shim buffer (UEFI load options not wired yet) →
-        // all zeros, still the full 1024 bytes.
+        // An empty boot-shim buffer (no load options on this boot path)
+        // still yields the full 1024 bytes, zero-padded.
         assert_eq!(monparams_snapshot(&[]), [0u8; MULTIBOOT_PARAM_BUF_SIZE]);
     }
 
