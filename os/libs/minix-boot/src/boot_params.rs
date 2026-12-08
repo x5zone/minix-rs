@@ -34,10 +34,8 @@ pub struct ParamStats {
     /// Malformed, non-ASCII, internal-key or duplicate records that were
     /// skipped on their own merits.
     pub rejected: usize,
-    /// Records dropped because the remaining capacity ran out. Once one does
-    /// not fit, its successors are dropped too. When the generated `BOARD`
-    /// record does not fit, the pass ends there: the input tail is never
-    /// examined, so it is dropped without being counted.
+    /// Records dropped for lack of capacity. A `BOARD` record that does not
+    /// fit ends the pass, so the untouched input tail is dropped uncounted.
     pub dropped: usize,
 }
 
