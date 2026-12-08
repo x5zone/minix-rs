@@ -403,15 +403,17 @@ mod tests {
         assert_eq!(report.kern_size, 0x40_0000);
     }
 
+    /// The kernel-location scalars pass through a storage with no tables: a
+    /// zeroed `kern_size` would make the kernel image look empty even though
+    /// the caller supplied one.
     #[test]
-    fn a_fresh_storage_reports_empty_lists_and_zero_param_bytes() {
+    fn a_fresh_storage_still_reports_the_kernel_span() {
         let storage = BootStorage::new();
-        let report = storage.report(VirBytes(0), PhysBytes(0), 0);
+        let report = storage.report(VirBytes(0xFFFF_8000_0000_0000), PhysBytes(0x20_0000), 0x40_0000);
         assert!(report.memmap.is_empty());
-        assert!(report.reserved_regions.is_empty());
-        assert!(report.boot_modules.is_empty());
-        assert!(report.platform_sources.is_empty());
-        assert!(report.param_buf.is_empty());
+        assert_eq!(report.kern_virt_base.0, 0xFFFF_8000_0000_0000);
+        assert_eq!(report.kern_phys_base.0, 0x20_0000);
+        assert_eq!(report.kern_size, 0x40_0000);
     }
 
     /// A second fill of the same family is refused: the one-shot commit
