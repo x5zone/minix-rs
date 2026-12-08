@@ -29,7 +29,7 @@
 
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
-| P-1 | 进程内按值交接，跨镜像走 `BootHandoffV1` wire、接收侧在 `.bss` 重建，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo`、`os/libs/minix-boot/src/handoff_v1.rs` 的 `BootHandoffV1` / `WIRE_MEMMAP_CAP` / `WIRE_RESERVED_CAP` |
+| P-1 | 进程内按值交接；跨镜像不走 ABI，由 `BootHandoffV1` wire 承载、接收侧在 `.bss` 重建 | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo`、`os/libs/minix-boot/src/handoff_v1.rs` 的 `BootHandoffV1` / `WIRE_MEMMAP_CAP` / `WIRE_RESERVED_CAP` |
 | P-2 | `RamAuthority` 把「来源身份」与「RAM 权威」分成两个独立枚举 | `InputObjectId` 从 wire tag 解码，会随新的输入类增长；`RamAuthority` 是自己的 DTB/UEFI 两变体枚举，权威域比输入对象域**窄**：新增一个 `InputObjectId` 变体不会自动成为 RAM 权威，必须在这里显式加变体。`input_object()` 是显式的单向映射（故意丢信息），没有 `From<InputObjectId>` 也没有 `from_tag`，所以 provenance 不能冒充权威 | `os/libs/minix-boot/src/memmap_source.rs` 的 `RamAuthority`（闭合枚举） |
 | P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`MemoryRegion` 只是共用元素类型）；双表一次提交见 `os/libs/minix-boot/src/boot_storage.rs` 的 `fill_map_tables` |
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `os/libs/minix-boot/src/memmap_source.rs` 的 `SourceRecord` |
