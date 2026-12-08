@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn di1_wire_plain_fixed_width_round_trip_guard() {
-        // D-I1: wire types are fixed-width scalar/byte-array containers only.
+        // Wire types are fixed-width scalar/byte-array containers only.
         // The guard is the fixed size of each type plus the byte round-trips
         // below. A `Copy` bound would prove nothing (pointers are `Copy`), so
         // the pointer check here is a size one: every field must add up to the
@@ -688,7 +688,7 @@ mod tests {
 
     #[test]
     fn di1_full_handoff_frame_round_trip() {
-        // D-I1: a complete BootHandoffV1 frame round-trips as fixed-width
+        // A complete BootHandoffV1 frame round-trips as fixed-width
         // integer fields and partition byte lengths.
         let frame = BootHandoffV1 {
             magic: BOOT_HANDOFF_V1_MAGIC,

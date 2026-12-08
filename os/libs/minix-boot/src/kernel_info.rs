@@ -1423,7 +1423,7 @@ mod tests {
 
     #[test]
     fn boot_report_before_tables_accepts_layout_without_sources() {
-        // D-I4: BeforeTables checks layout/overlap, not source coverage — and
+        // BeforeTables checks layout/overlap, not source coverage — and
         // that is also the only level that tolerates a *module-less* report.
         // The QEMU self-boot test kernels boot without boot modules, so the
         // level must not demand them; `requires_boot_modules` returning a
@@ -1436,7 +1436,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "carries no memory-map source records")]
     fn boot_report_strict_rejects_same_layout_without_sources() {
-        // D-I4: strict validation requires source coverage for the same
+        // Strict validation requires source coverage for the same
         // projection; the panic text is part of the contract.
         let info = make_valid_info();
         make_valid_report().validate_requiring_sources(info.authority);

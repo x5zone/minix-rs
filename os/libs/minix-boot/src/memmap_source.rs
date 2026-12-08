@@ -352,11 +352,16 @@ pub fn audit_source_coverage_for(
             | SourceKind::ReservedOrdinary
             | SourceKind::ReservedReusable => true,
         };
-        // The reserved projection rounds outward to whole pages, while the
-        // record keeps the declared bytes: an unaligned declaration would
-        // otherwise look like a gap below its base and above its end. Widen
-        // the admitted records the same way before chaining them.
-        if !records_cover_page_rounded(start as u128, end, sources, |r| {
+        // Each reserved span is projected by one of two rules, and the audit
+        // must use the same one:
+        //   * a declared reservation rounds **outward** to whole pages
+        //     (`declared_page_range`), so its record is widened the same way —
+        //     otherwise a legal unaligned declaration looks like a gap;
+        //   * the firmware prefix is derived from `/memory` through
+        //     `push_span`, which rounds **inward** (C's `add_memmap` does the
+        //     same roundup/rounddown), so the record's raw extent already
+        //     contains the projected span and must not be widened.
+        if !records_cover_mixed(start as u128, end, sources, |r| {
             admitted(r, is_reservation_record(r))
         }) {
             return Err(SourceAuditError::ReservedSpanWithoutSource {
@@ -398,20 +403,29 @@ fn records_cover<F: Fn(&SourceRecord) -> bool>(
     true
 }
 
-/// Greedy union coverage where every admitted record's range is first widened
-/// outward to whole pages.
+/// Greedy union coverage with **per-kind** rounding: a declared reservation is
+/// widened outward to whole pages (it is projected that way), a firmware
+/// prefix keeps its raw extent (it is projected inward, so the raw range
+/// already contains the projection).
 ///
-/// Reserved projections round outward (`declared_page_range`), but the record
-/// stores the declared extent byte for byte. Covering the projected span with
-/// the raw records would report a gap for any declaration that does not start
-/// and end on page boundaries.
-fn records_cover_page_rounded<F: Fn(&SourceRecord) -> bool>(
+/// One blanket rule is wrong in one direction either way: widening the prefix
+/// would hide a real gap, and not widening a declaration reports one that does
+/// not exist.
+fn records_cover_mixed<F: Fn(&SourceRecord) -> bool>(
     start: u128,
     end: u128,
     sources: &[SourceRecord],
     keep: F,
 ) -> bool {
     let page = PAGE_BYTES as u128;
+    let outward = |r: &SourceRecord| -> (u128, u128) {
+        let rs = (r.range.start as u128) & !(page - 1);
+        let re = (r.range.end_exclusive + page - 1) & !(page - 1);
+        (rs, re)
+    };
+    let raw = |r: &SourceRecord| -> (u128, u128) {
+        (r.range.start as u128, r.range.end_exclusive)
+    };
     let mut cursor = start;
     while cursor < end {
         let mut next = cursor;
@@ -419,8 +433,11 @@ fn records_cover_page_rounded<F: Fn(&SourceRecord) -> bool>(
             if !keep(r) {
                 continue;
             }
-            let rs = (r.range.start as u128) & !(page - 1);
-            let re = (r.range.end_exclusive + page - 1) & !(page - 1);
+            let (rs, re) = if r.kind == SourceKind::FirmwarePrefix {
+                raw(r)
+            } else {
+                outward(r)
+            };
             if rs <= cursor && cursor < re && re > next {
                 next = re;
             }
@@ -1848,9 +1865,10 @@ mod tests {
 
     #[test]
     fn dtb_source_records_cover_every_projected_span() {
-        // Consistency between the record layer and the projections: every
-        // reserved span comes from a record page range, and every RAM byte in
-        // the conventional table is inside some `/memory` record.
+        // Consistency between the record layer and the projections: the base
+        // of every reserved span and of every conventional span lies inside a
+        // record of the kind that explains it. Whole-span coverage is the
+        // audit's job (`source_audit_*`), not this check's.
         let blob = build_fdt_ex(
             &[(0x8000_0000, 0x1_0000)],
             false,
@@ -2659,6 +2677,85 @@ mod tests {
             ..EMPTY_SOURCE_RECORD
         }];
         assert_eq!(audit_source_coverage(&[], &reserved, &sources), Ok(()));
+    }
+
+    /// Reserved partial coverage is refused too: the projection covers both
+    /// pages, the declaration only the first.
+    #[test]
+    fn source_audit_rejects_a_partially_covered_reserved_span() {
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x2000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::ReservedOrdinary,
+            range: SourceRange::new(0x8000_0000, 0x8000_1000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&[], &reserved, &sources),
+            Err(SourceAuditError::ReservedSpanWithoutSource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_2000,
+            })
+        );
+    }
+
+    /// The firmware prefix is projected *inward* (`push_span`), so its record
+    /// keeps the raw extent. Widening it like a declared reservation would
+    /// hide a gap that the projection really leaves.
+    #[test]
+    fn source_audit_does_not_widen_a_firmware_prefix_record() {
+        // One page projected, the prefix record covers only its first half.
+        // Widening the record would make this look covered.
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x1000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::FirmwarePrefix,
+            range: SourceRange::new(0x8000_0000, 0x8000_0800),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&[], &reserved, &sources),
+            Err(SourceAuditError::ReservedSpanWithoutSource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_1000,
+            })
+        );
+    }
+
+    /// A declared reservation whose `reg` is unaligned projects outward: the
+    /// projection keeps the whole first page, so the DTB must not lose it.
+    #[test]
+    fn dtb_unaligned_reserved_range_projects_outward() {
+        let blob = build_fdt_ex(
+            &[(0x8000_0000, 0x1_0000)],
+            false,
+            &[ReservedRow {
+                base: 0x8000_4800,
+                size: 0x800,
+                no_map: false,
+                reusable: false,
+            }],
+            &[],
+            2,
+        );
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        let map = DtbMemoryMap::new(&fdt, 0).collect_owned().expect("map fits");
+        assert_eq!(map.reserved().len(), 1);
+        assert_eq!(
+            (map.reserved()[0].base.0, map.reserved()[0].len),
+            (0x8000_4000, 0x1000),
+            "the reservation projects outward onto whole pages"
+        );
+        // The conventional table loses exactly those pages.
+        let free = map.free();
+        assert_eq!((free[0].base.0, free[0].len), (0x8000_0000, 0x4000));
+        assert_eq!((free[1].base.0, free[1].len), (0x8000_5000, 0xb000));
     }
 
     /// Partial coverage is not coverage: the free span runs past the record.

@@ -156,8 +156,10 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
                 None => {
                     // `ARCH` is already in the buffer. Reporting zero bytes
                     // would make the caller drop a record that was written, so
-                    // the stats describe the prefix that survived.
+                    // the stats describe the prefix that survived — and the
+                    // board record itself is a capacity drop, not a rejection.
                     stats.bytes = len;
+                    stats.dropped += 1;
                     return stats;
                 }
             }
@@ -308,6 +310,7 @@ mod tests {
         let mut out = [0u8; 16];
         let stats = normalize_param_buf(b"", Some("qemu"), &mut out);
         assert_eq!(stats.rejected, 0, "the board value itself is well formed");
+        assert_eq!(stats.dropped, 1, "the board record is a capacity drop");
         assert_eq!(stats.bytes, out.len().min(stats.bytes));
         assert!(stats.bytes > 0, "the ARCH record was written");
         assert!(records(&out, stats)[0].starts_with("ARCH="));

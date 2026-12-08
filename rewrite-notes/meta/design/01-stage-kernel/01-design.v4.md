@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条衔接：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot` 的 riscv64 与 aarch64 面）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按通路不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是 conventional（可用 RAM）的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot` 的 riscv64 与 aarch64 面）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按通路不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **衔接**：01/02 分界见 Ch4；校验时序（D-I4）见 Ch2。
@@ -21,7 +21,7 @@
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
 | D-I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组，并用布局守卫 + 固定宽度 plain round-trip 守卫测试 | 把 `&'static` 指针写进 wire |
-| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority`（权威域独立：只从信封 `ram_authority` 的 0/1 取，未知值拒绝；来源记录的 `input_object` tag 不能充当权威）约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖（reserved 投影按页向外取整，审计对保留类记录做同样的取整再逐段链接） | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
+| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority`（权威域独立：跨镜像面只从信封 `ram_authority` 的 0/1 取、未知值拒绝，两条直核面按构造直接传 `RamAuthority`；来源记录的 `input_object` tag 在任何面上都不能充当权威）约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖（审计与投影同一取整：声明保留向外取整到整页，固件前缀经 `/memory` 内向取整，审计按类分别处理后再逐段链接） | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
 | D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核通路 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 通路的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
 | D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面 decode/store 后、`resume_boot_pt_alloc`/消费前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（所有引导形式的共同终点，defense-in-depth），之后才消费 | 非法布局进入建表 |
 
@@ -29,12 +29,12 @@
 
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
-| P-1 | `KernelInfo` 按值交接，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `kernel_info.rs:struct KernelInfo`、`handoff_v1.rs:struct BootHandoffV1`、`handoff_v1.rs:WIRE_MEMMAP_CAP`、`handoff_v1.rs:WIRE_RESERVED_CAP` |
+| P-1 | 进程内按值交接，跨镜像走 `BootHandoffV1` wire、接收侧在 `.bss` 重建，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo`、`os/libs/minix-boot/src/handoff_v1.rs` 的 `BootHandoffV1` / `WIRE_MEMMAP_CAP` / `WIRE_RESERVED_CAP` |
 | P-2 | `RamAuthority` 把「来源身份」与「RAM 权威」分成两个独立枚举 | `InputObjectId` 从 wire tag 解码，会随新的输入类增长；`RamAuthority` 是自己的 DTB/UEFI 两变体枚举，权威域比输入对象域**窄**：新增一个 `InputObjectId` 变体不会自动成为 RAM 权威，必须在这里显式加变体。`input_object()` 是显式的单向映射（故意丢信息），没有 `From<InputObjectId>` 也没有 `from_tag`，所以 provenance 不能冒充权威 | `os/libs/minix-boot/src/memmap_source.rs` 的 `RamAuthority`（闭合枚举） |
-| P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `kernel_info.rs:struct KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`struct MemoryRegion` 只是共用元素类型）；双表一次提交见 `boot_storage.rs:fn fill_map_tables` |
-| P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
-| P-5 | `BootStorage` 单所有者 + `fill_*` `[ARCH: C 侧没有这个所有者类型；C 的暂存放在 `pre_init` 的分散全局与 `kinfo_t` 里，Rust 把它收成一份带提交位的前缀存储]` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
-| P-6 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: 取件面按启动路径分叉（UEFI×2 / U-Boot shim / 直核 riscv64 / 直核 aarch64），载荷形状同一；Minix3 只有 i386 与 earm 两条]`（直核辅助面另标 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]`） | 差异在取件来源，不在载荷形状；文件路径共用 `FileLoader`，直核路径共用 `run_self_boot` | `loader.rs:trait FileLoader`（UEFI×2 + U-Boot shim）、`bootface_common.rs:fn run_self_boot`（riscv64/aarch64 直核面）、`boot_storage.rs:struct BootReport`（共同载荷形状） |
+| P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`MemoryRegion` 只是共用元素类型）；双表一次提交见 `os/libs/minix-boot/src/boot_storage.rs` 的 `fill_map_tables` |
+| P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `os/libs/minix-boot/src/memmap_source.rs` 的 `SourceRecord` |
+| P-5 | `BootStorage` 单所有者 + `fill_*` `[ARCH: C 侧没有这个所有者类型；C 的暂存放在 `pre_init` 的分散全局与 `kinfo_t` 里，Rust 把它收成一份带提交位的前缀存储]` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `os/libs/minix-boot/src/boot_storage.rs` 的 `BootStorage` |
+| P-6 | 三条生产链 + 两条直核辅助面按发送语义收敛 `[ARCH: 取件面按启动路径分叉（UEFI×2 / U-Boot shim / 直核 riscv64 / 直核 aarch64），载荷形状同一；Minix3 只有 i386 与 earm 两条]`（直核辅助面另标 `[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]`） | 差异在取件来源，不在载荷形状；文件路径共用 `FileLoader`，直核路径共用 `run_self_boot` | `os/boot-shim/src/loader.rs` 的 `FileLoader`（UEFI×2 + U-Boot shim）、`os/kernel-image/src/bootface_common.rs` 的 `run_self_boot`（riscv64/aarch64 直核面）、`os/libs/minix-boot/src/boot_storage.rs` 的 `BootReport`（共同载荷形状） |
 | P-7 | `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者字段（user_sp/nr_procs/nr_tasks/release/version）+ vir_kern_start（有生产者，Rust 侧无读者、C 侧 VM 的 pagetable.c 读它）+ freepde_start 占位 + 4 B `_padding` 对齐填充；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段、一个有生产者的字段、一个 C 布局位与对齐填充 | `os/libs/minix-types/src/types/kinfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
 | P-8 | `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]` | C 的 `mb_set_param` 边写边删、重复键语义分裂；Rust 统一分词、拒绝与整条丢弃规则，UEFI 与 DTB 两源共用 | `os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf` |
 
