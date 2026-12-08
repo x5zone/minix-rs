@@ -67,7 +67,7 @@ pub enum DtbMemMapError {
     /// 2^64 (or the outward page rounding lands there). The record layer keeps
     /// a 128-bit exclusive end and can represent this range; the projection
     /// layer cannot — `MemoryRegion` is a 64-bit base plus a `usize` length, so
-    /// `PhysicalRange::projectable_end` rejects the highest page. The refusal
+    /// `SourceRange::projectable_end` rejects the highest page. The refusal
     /// is an input-policy choice at the projection boundary and is named
     /// separately so it can never be a side effect of arithmetic.
     UnsupportedPhysicalAddressEnd,
@@ -394,39 +394,6 @@ fn records_cover<F: Fn(&SourceRecord) -> bool>(
     true
 }
 
-/// Normalized physical range: 64-bit start, 128-bit exclusive end, so the last
-/// page of the address space (`[0xffff_ffff_ffff_f000, 2^64)`) is representable
-/// even though today's `MemoryRegion` projections still carry a `u64` extent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PhysicalRange {
-    pub start: u64,
-    pub end_exclusive: u128,
-}
-
-impl PhysicalRange {
-    pub const fn new(start: u64, end_exclusive: u128) -> Self {
-        Self {
-            start,
-            end_exclusive,
-        }
-    }
-
-    pub const fn len(self) -> u128 {
-        self.end_exclusive - self.start as u128
-    }
-
-    /// `Some(end)` when the end fits in 64 bits; `None` when it is exactly
-    /// `2^64` — the highest page, which the u64 projection arithmetic cannot
-    /// carry yet.
-    pub const fn projectable_end(self) -> Option<u64> {
-        if self.end_exclusive < PHYS_END {
-            Some(self.end_exclusive as u64)
-        } else {
-            None
-        }
-    }
-}
-
 /// A numeric range carried by a source record.
 ///
 /// This is not a physical range until the record's [`AddressDomain`] says so:
@@ -450,6 +417,17 @@ impl SourceRange {
     pub const fn len(self) -> u128 {
         self.end_exclusive - self.start as u128
     }
+
+    /// `Some(end)` when the end fits in 64 bits; `None` when it is exactly
+    /// `2^64` — the highest page, which the u64 projection arithmetic cannot
+    /// carry yet.
+    pub const fn projectable_end(self) -> Option<u64> {
+        if self.end_exclusive < PHYS_END {
+            Some(self.end_exclusive as u64)
+        } else {
+            None
+        }
+    }
 }
 
 /// One physical range carried by the source layer. For input declarations
@@ -458,7 +436,7 @@ impl SourceRange {
 /// extent `M_i ∩ [0, F)`. No page range is stored here — `/memory` projects
 /// inward (`FullPages`) while reservations project outward, so a single
 /// precomputed page extent would bake one consumer's rule into every consumer.
-/// The field is a [`SourceRange`] (numeric start/end), not a `PhysicalRange`:
+/// The field is a [`SourceRange`] (numeric start/end), not a page range:
 /// the record keeps the numeric range and its [`AddressDomain`], and each
 /// projection checks the domain before it builds a physical page set. An end
 /// of `2^64` is representable at the record layer; whether a projection can
@@ -651,7 +629,7 @@ const PHYS_END: u128 = 1u128 << 64;
 
 /// `address + size` in `u128`. Only a genuine overflow (`> 2^64`) is an error:
 /// an end of exactly `2^64` is the well-formed top boundary and is representable
-/// in a `PhysicalRange`. Whether a *projection* can deliver that end is checked
+/// in a `SourceRange`. Whether a *projection* can deliver that end is checked
 /// where the projection is built, not here.
 fn physical_end(start: u64, len: u64) -> Result<u128, DtbMemMapError> {
     let end = (start as u128) + (len as u128);
@@ -712,7 +690,7 @@ fn push_source(
     n: &mut usize,
     kind: SourceKind,
     origin: SourceOrigin,
-    range: PhysicalRange,
+    range: SourceRange,
 ) -> Result<(), DtbMemMapError> {
     if *n >= DTB_SOURCE_MAX {
         return Err(DtbMemMapError::TooManySourceRecords);
@@ -722,7 +700,7 @@ fn push_source(
         raw_type: 0,
         kind,
         origin,
-        range: SourceRange::new(range.start, range.end_exclusive),
+        range,
         input_object: InputObjectId::DtbBootInput,
         address_domain: crate::memmap_source::AddressDomain::Physical,
         local_source: *n as u16,
@@ -967,7 +945,7 @@ impl DtbMemoryMap<'_> {
                     _ => return Err(DtbMemMapError::UnsupportedMemoryReg),
                 };
                 let end = physical_end(start, len)?;
-                let record_range = PhysicalRange::new(start, end);
+                let record_range = SourceRange::new(start, end);
                 let Some(end) = record_range.projectable_end() else {
                     // Well-formed input, but the page-projection arithmetic is
                     // still u64: the top page is refused here, not at input.
@@ -1039,7 +1017,7 @@ impl DtbMemoryMap<'_> {
                             memory_id,
                             cut: self.firmware_reserve_end,
                         },
-                        PhysicalRange::new(start, start as u128 + prefix_len as u128),
+                        SourceRange::new(start, start as u128 + prefix_len as u128),
                     )?;
                 }
             }
@@ -1064,7 +1042,7 @@ impl DtbMemoryMap<'_> {
                 &mut sources_n,
                 SourceKind::MrbEntry,
                 SourceOrigin::MrbEntry(entry_index as u16),
-                PhysicalRange::new(
+                SourceRange::new(
                     entry.address() as u64,
                     physical_end(entry.address() as u64, entry.size() as u64)?,
                 ),
@@ -1193,7 +1171,7 @@ impl DtbMemoryMap<'_> {
                             node: child_index as u16,
                             reg: reg_index as u16,
                         },
-                        PhysicalRange::new(
+                        SourceRange::new(
                             region.starting_address as u64,
                             physical_end(region.starting_address as u64, len)?,
                         ),
@@ -2668,11 +2646,11 @@ mod tests {
         // The record layer can carry the highest page; only the projection is
         // limited to a u64 end. This is the type-level contract the boundary
         // tests below depend on.
-        let top = PhysicalRange::new(0xffff_ffff_ffff_f000, 1u128 << 64);
+        let top = SourceRange::new(0xffff_ffff_ffff_f000, 1u128 << 64);
         assert_eq!(top.end_exclusive, 1u128 << 64);
         assert_eq!(top.len(), 0x1000);
         assert_eq!(top.projectable_end(), None);
-        let ordinary = PhysicalRange::new(0x8000_0000, 0x8000_1000);
+        let ordinary = SourceRange::new(0x8000_0000, 0x8000_1000);
         assert_eq!(ordinary.projectable_end(), Some(0x8000_1000));
     }
 

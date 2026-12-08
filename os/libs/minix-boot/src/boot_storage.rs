@@ -488,14 +488,19 @@ mod tests {
         assert_eq!(storage.report(VirBytes(0), PhysBytes(0), 0).source_records.len(), 1);
     }
 
+    /// The two map families are committed with **different** lengths: a real
+    /// boot has one entry per descriptor, so equal counts would hide a swap of
+    /// the two `MapCounts` fields (it would still pass every equal-length
+    /// fixture).
     #[test]
-    fn fill_map_tables_commits_both_prefixes_together() {
+    fn fill_map_tables_commits_each_family_with_its_own_count() {
         let mut storage = BootStorage::new();
         storage.fill_map_tables(|memmap, reserved| {
             memmap[0] = region(0x1000, 0x2000);
+            memmap[1] = region(0x5000, 0x1000);
             reserved[0] = region(0x9000, 0x1000);
             MapCounts {
-                memmap: 1,
+                memmap: 2,
                 reserved: 1,
             }
         });
@@ -504,8 +509,10 @@ mod tests {
             PhysBytes(0x20_0000),
             0x40_0000,
         );
-        assert_eq!(report.memmap.len(), 1);
+        assert_eq!(report.memmap.len(), 2);
         assert_eq!(report.reserved_regions.len(), 1);
+        assert_eq!(report.memmap[1].base.0, 0x5000);
+        assert_eq!(report.reserved_regions[0].base.0, 0x9000);
         // Map tables commit independently of the other four families.
         assert!(report.boot_modules.is_empty());
         assert!(report.platform_sources.is_empty());

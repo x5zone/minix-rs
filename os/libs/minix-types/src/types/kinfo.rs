@@ -18,8 +18,9 @@
 //! (the same list the `KinfoStruct` doc below summarizes).
 //! Field order preserves C's
 //! relative order (freepde_start < user_sp < vir_kern_start < nr_procs <
-//! nr_tasks < release < version). `vir_bytes` fields widen to `u64`
-//! (LP64 rewrite precedent, proc_info.rs).
+//! nr_tasks < release < version). `vir_bytes` fields are signed 64-bit
+//! (`i64`, matching the LP64 widen in `proc_info.rs`), so a value with the
+//! high bit set keeps its sign instead of becoming a huge unsigned address.
 
 /// The 48-byte `GET_KINFO` payload: five fields with in-repo readers
 /// (`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`), `vir_kern_start`

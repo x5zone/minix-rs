@@ -112,7 +112,7 @@ impl WireSourceRecord {
     pub const ORIGIN_UEFI_DESCRIPTOR: u8 = 4;
     // Origin 5 (startup object) is reserved; it is not part of the wire.
 
-    /// Encode one record. Total: every `PhysicalRange` is representable
+    /// Encode one record. Total: every range the source layer carries is representable
     /// (`start` is 64-bit, `end_exclusive` splits into two halves).
     pub fn encode(record: &SourceRecord) -> Self {
         let kind = match record.kind {
