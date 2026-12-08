@@ -649,9 +649,9 @@ mod tests {
     fn di1_wire_plain_fixed_width_round_trip_guard() {
         // D-I1: wire types are fixed-width scalar/byte-array containers only.
         // The guard is the fixed size of each type plus the byte round-trips
-        // below: a pointer or handle field would change the size or fail the
-        // identity round-trip. (`Copy` alone proves nothing — pointers are
-        // `Copy` — so it is not asserted here as if it were the guard.)
+        // below. A `Copy` bound would prove nothing (pointers are `Copy`), so
+        // the pointer check here is a size one: every field must add up to the
+        // pinned width below, and no width leaves room for a fat pointer.
 
         assert_eq!(size_of::<WireMemoryRegion>(), 16);
         assert_eq!(size_of::<WireBootModule>(), 32);
