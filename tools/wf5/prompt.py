@@ -245,11 +245,11 @@ def build(inp: Input) -> str:
            "`cp -r os` 会把 42 GB 的 `os/target` 一起搬过来，一天能写满磁盘。",
            f"跑 cargo 时用 **`--target-dir {inp.audit_dir or 'tmp/audit-<轮次>'}/target`**，"
            "全轮共用这一份：第一遍编译慢，之后所有变异实验复用同一批产物。"
-           "命令行里要能看到那个 tmp/ 路径——引擎按写目标逐个核，"
-           "无法确认目标在 tmp/ 下就按越界拒收。",
+           "命令行里要能看到那个 tmp/ 路径（绝对路径或相对 `../target` 都行，"
+           "引擎按调用时的 cwd 展开后核对；展开结果不在 tmp/ 下就按越界拒收）。",
            f"**TMPDIR 也指到 {inp.audit_dir or 'tmp/audit-<轮次>'}/tmp**"
-           "（`TMPDIR=$PWD/../tmp cargo test ...`）：cargo 与测试运行时的临时文件"
-           "默认落 /tmp，不钉死就可能写到别处。",
+           "（`TMPDIR=$PWD/../tmp cargo test ...` 正是合法写法）：cargo 与测试运行时"
+           "的临时文件默认落 /tmp，不钉死就可能写到别处。",
            "**不要用 heredoc 写脚本**（`python3 - <<EOF`、`bash - <<EOF` 里的正文被引擎"
            "当作可能的写动作，直接拒收）。要跑多行实验就写成 `tmp/.../x.sh` 再用 bash 执行，"
            "或者用单行命令加 `;` 串起来。报告仍只写报告路径。"]

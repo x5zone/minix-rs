@@ -241,7 +241,8 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
             if real != out_abs and not (test_audit and real.startswith(tmp_root)):
                 reasons.append("写了报告以外的文件：" + str(c.path)[-100:])
         elif c.tool == "bash" and c.command:
-            bad, why = _shell_write_violation(c.command, gv.root, test_audit)
+            bad, why = _shell_write_violation(c.command, gv.root, test_audit,
+                                              c.workdir)
             if bad:
                 reasons.append("shell 里出现写文件动作：" + (why or c.command)[:140])
         elif c.tool not in KNOWN_TOOLS:
@@ -252,12 +253,37 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     return reasons, reads
 
 
+def _relative_lands_in_tmp(cmd: str, root, workdir: str | None) -> bool:
+    """`../x`、`$PWD/../x` 这类相对写法是否全部落在 tmp/ 下。
+
+    基准是 opencode 给的 `workdir`（没有就取仓库根，两个都认）。判据是词法展开：
+    每个含 `../` 的词换成绝对路径后必须在 tmp/ 之下；只要有一个不在（或一个都
+    没有）就返回 False，落回 fail-closed 的「可能写到 tmp 之外」。
+    """
+    tmp_root = os.path.realpath(os.path.join(str(root), "tmp")) + os.sep
+    base = os.path.realpath(str(workdir or root))
+    saw = False
+    for tok in cmd.replace('"', " ").replace("'", " ").split():
+        if "../" not in tok:
+            continue
+        saw = True
+        word = tok.replace("${PWD}", base).replace("$PWD", base)
+        if os.path.isabs(word):
+            real = os.path.normpath(word)
+        else:
+            real = os.path.normpath(os.path.join(base, word))
+        if not (real == tmp_root.rstrip("/") or real.startswith(tmp_root)):
+            return False
+    return saw
+
+
 def _under_tmp(target: str, root, tmp_root: str) -> bool:
     real = shellparse.resolve_target(str(target), str(root))
     return real == tmp_root.rstrip("/") or real.startswith(tmp_root)
 
 
-def _shell_write_violation(cmd: str, root, test_audit: bool) -> tuple[bool, str]:
+def _shell_write_violation(cmd: str, root, test_audit: bool,
+                           workdir: str | None = None) -> tuple[bool, str]:
     """这条 shell 是不是「写了报告以外的东西」。返回 (违规, 理由)。
 
     非 test-audit 角色：任何写动作都算违规（它们只需要只读 grep/ls 一类）。
@@ -303,9 +329,13 @@ def _shell_write_violation(cmd: str, root, test_audit: bool) -> tuple[bool, str]
             return True, f"{c.program} 写到 tmp 之外：{t}"
         if targets:
             continue
-        # 目标算不出来（cargo test/build、cp -r 之类）：允许，但必须显式写 tmp
-        if "tmp/" not in cmd:
-            return True, f"{c.program} 可能写到 tmp 之外"
+        # 目标算不出来（cargo test/build、cp -r 之类）：允许，但命令里必须能看出
+        # 它落在 tmp/ 下。旧的判定要求字面量 `tmp/`，而引擎自己的任务说明教的就是
+        # `TMPDIR=$PWD/../tmp ... --target-dir ../target`（cwd 在实验副本的 os/ 里）
+        # ——D01 code r17 的 test-audit 因此 11 条命令全被误杀。
+        if "tmp/" in cmd or _relative_lands_in_tmp(cmd, root, workdir):
+            continue
+        return True, f"{c.program} 可能写到 tmp 之外"
     return False, ""
 
 

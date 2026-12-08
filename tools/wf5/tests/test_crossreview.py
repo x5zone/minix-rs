@@ -249,6 +249,34 @@ class ToolWhitelist(Base):
                                    GitView(self.repo.root), self.units, True)
         self.assertTrue(any("无法核对动作的工具" in r for r in reasons), reasons)
 
+    def test_relative_target_is_resolved_against_the_call_workdir(self):
+        # D01 code r17（2026-12-08）实测：引擎的任务说明教 test-audit 在实验副本
+        # 的 os/ 里跑 `TMPDIR=$PWD/../tmp cargo test --target-dir ../target`，
+        # 旧判定只找字面量 `tmp/`，11 条命令全被判越界、整轮作废。
+        plan = self._plan()
+        plan["role"] = "test-audit"
+        audit_os = self.repo.root / "tmp/workflow-v5/runs/x/audit/os"
+        calls = [session.ToolCall(
+            tool="bash", at_ms=1, status="completed",
+            workdir=str(audit_os),
+            command='TMPDIR="$PWD/../tmp" cargo test -p minix-boot '
+                    "--target-dir ../target -q")]
+        reasons, _ = accept._basic(plan, self._sess(plan, calls),
+                                   GitView(self.repo.root), self.units, True)
+        self.assertFalse(any("写文件动作" in r for r in reasons), reasons)
+
+    def test_relative_target_outside_tmp_is_still_rejected(self):
+        # 负对照：同一个 `../target` 在仓库根下跑就是真的写到 tmp 之外。
+        plan = self._plan()
+        plan["role"] = "test-audit"
+        calls = [session.ToolCall(
+            tool="bash", at_ms=1, status="completed",
+            workdir=str(self.repo.root),
+            command="cargo test -p minix-boot --target-dir ../target")]
+        reasons, _ = accept._basic(plan, self._sess(plan, calls),
+                                   GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("写文件动作" in r for r in reasons), reasons)
+
 
 class SparseReads(Base):
     """review §2 的 beam P1：只读首尾两行被算成 100% 覆盖。"""

@@ -49,6 +49,8 @@ class ToolCall:
     old: str | None = None
     replace_all: bool = False
     status: str | None = None
+    # opencode 的 shell 工具可以带 `workdir`；相对路径的写目标要按它解析。
+    workdir: str | None = None
 
 
 @dataclass
@@ -165,7 +167,8 @@ def load(session_id: str) -> Session | None:
                 output=out, truncated=bool(md.get("truncated")),
                 old=inp.get("oldString") or inp.get("old_string"),
                 replace_all=bool(inp.get("replaceAll") or inp.get("replace_all")),
-                status=st.get("status")))
+                status=st.get("status"),
+                workdir=inp.get("workdir") or inp.get("cwd")))
         s = Session(id=sid, parent_id=parent or "", started_ms=int(created or 0),
                     first_prompt=prompts[0] if prompts else "",
                     later_user_messages=prompts[1:], injected_prefix=injected,
@@ -217,7 +220,8 @@ def _load_legacy(con: sqlite3.Connection, session_id: str) -> Session | None:
                 at_ms=0, path=inp.get("file_path") or inp.get("path"),
                 offset=inp.get("offset"), limit=inp.get("limit"),
                 command=inp.get("command"), content=inp.get("content"),
-                output=st.get("output") if isinstance(st.get("output"), str) else ""))
+                output=st.get("output") if isinstance(st.get("output"), str) else "",
+                workdir=inp.get("workdir") or inp.get("cwd")))
     return Session(id=session_id, parent_id=parent or "", started_ms=int(created or 0),
                    first_prompt=prompts[0] if prompts else "",
                    later_user_messages=prompts[1:], calls=calls, source="opencode-legacy")
