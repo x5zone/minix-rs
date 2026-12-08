@@ -36,7 +36,8 @@ pub struct KinfoStruct {
     /// C: `user_sp` — where the kernel wants the user stack set
     /// (pre_init.c USR_STACKTOP).
     pub user_sp: i64,
-    /// C: `vir_kern_start` — kernel address space start (pre_init.c).
+    /// C: `vir_kern_start` — kernel address space start (pre_init.c). Signed
+    /// like every `vir_bytes` field here: a high-bit address keeps its sign.
     pub vir_kern_start: i64,
     /// C: `nr_procs` — number of user processes.
     pub nr_procs: i32,
