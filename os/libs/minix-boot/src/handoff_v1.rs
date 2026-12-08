@@ -450,7 +450,7 @@ mod tests {
         }
     }
 
-    /// The wire tag values are a protocol: pin every constant so a swap is
+    /// The wire tag values are a protocol: each constant is pinned so a swap is
     /// caught even if both directions of a round-trip stay consistent.
     #[test]
     fn wire_tag_constants_are_pinned() {
