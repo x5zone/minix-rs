@@ -450,6 +450,23 @@ mod tests {
         }
     }
 
+    /// The wire tag values are a protocol: pin every constant so a swap is
+    /// caught even if both directions of a round-trip stay consistent.
+    #[test]
+    fn wire_tag_constants_are_pinned() {
+        assert_eq!(WireSourceRecord::KIND_MEMORY, 0);
+        assert_eq!(WireSourceRecord::KIND_FIRMWARE_PREFIX, 1);
+        assert_eq!(WireSourceRecord::KIND_MRB_ENTRY, 2);
+        assert_eq!(WireSourceRecord::KIND_RESERVED_NO_MAP, 3);
+        assert_eq!(WireSourceRecord::KIND_RESERVED_ORDINARY, 4);
+        assert_eq!(WireSourceRecord::KIND_RESERVED_REUSABLE, 5);
+        assert_eq!(WireSourceRecord::ORIGIN_MEMORY_NODE, 0);
+        assert_eq!(WireSourceRecord::ORIGIN_FIRMWARE_PREFIX, 1);
+        assert_eq!(WireSourceRecord::ORIGIN_MRB_ENTRY, 2);
+        assert_eq!(WireSourceRecord::ORIGIN_RESERVED_MEMORY_CHILD, 3);
+        assert_eq!(WireSourceRecord::ORIGIN_UEFI_DESCRIPTOR, 4);
+    }
+
     /// Every `SourceKind` and every `SourceOrigin` must survive encode→decode.
     /// The old suite only built `Memory`/`MemoryNode`, so a swapped tag
     /// constant (`MrbEntry => KIND_RESERVED_NO_MAP`) went unnoticed.

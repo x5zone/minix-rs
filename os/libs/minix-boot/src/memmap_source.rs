@@ -1882,14 +1882,24 @@ mod tests {
         let (conv_a, res_a) = (owned5.free(), owned5.reserved());
         let conv_a: Vec<(u64, usize)> = conv_a.iter().map(|r| (r.base.0, r.len)).collect();
         let res_a: Vec<(u64, usize)> = res_a.iter().map(|r| (r.base.0, r.len)).collect();
-        let owned18 = DtbMemoryMap::new(&fdt, 0)
-            .collect_owned()
-            .expect("map fits");
-        let (conv_b, res_b, _) = (owned18.free(), owned18.reserved(), owned18.sources());
-        let conv_b: Vec<(u64, usize)> = conv_b.iter().map(|r| (r.base.0, r.len)).collect();
-        let res_b: Vec<(u64, usize)> = res_b.iter().map(|r| (r.base.0, r.len)).collect();
-        assert_eq!(conv_a, conv_b);
-        assert_eq!(res_a, res_b);
+        // The record view must explain every projected byte: each free and
+        // reserved span has at least one source record covering it. (Two
+        // `collect_owned` calls on one blob are identical by construction, so
+        // comparing them proves nothing — check the cross-view invariant.)
+        let records: Vec<(u64, u128)> = owned5
+            .sources()
+            .iter()
+            .map(|r| (r.range.start, r.range.end_exclusive))
+            .collect();
+        for (base, len) in conv_a.iter().chain(res_a.iter()) {
+            let end = *base as u128 + *len as u128;
+            assert!(
+                records
+                    .iter()
+                    .any(|&(s, e)| (s as u128) <= (*base as u128) && end <= e),
+                "span [{base:#x}, {end:#x}) has no source record"
+            );
+        }
     }
 
     #[test]

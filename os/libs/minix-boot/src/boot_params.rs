@@ -236,6 +236,15 @@ mod tests {
         let stats = normalize_param_buf(b"", None, &mut small);
         assert!(stats.bytes <= 24, "never writes past the caller's buffer");
 
+        // A buffer LARGER than PARAM_BUF_CAP must still be capped there: only
+        // a caller that passes more than 1024 bytes can reach the `.min` arm.
+        let mut oversized = [0u8; PARAM_BUF_CAP + 64];
+        let stats = normalize_param_buf(&[b'A'; PARAM_BUF_CAP + 64], None, &mut oversized);
+        assert!(
+            stats.bytes <= PARAM_BUF_CAP,
+            "writes must stop at PARAM_BUF_CAP, not at the caller's length"
+        );
+
         // A buffer too small even for the ARCH record yields zero bytes: the
         // writer returns `None` and the caller stops instead of truncating.
         let mut tiny = [0u8; 8];
