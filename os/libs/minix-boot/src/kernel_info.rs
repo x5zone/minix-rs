@@ -493,7 +493,7 @@ impl KernelInfo {
             MULTIBOOT_PARAM_BUF_SIZE
         );
 
-        // 5. Source records: a strict (production) gate declares the leg's
+        // 5. Source records: the strict (production) gate declares the leg's
         //    RAM authority and requires records from *that* input; a missing
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
