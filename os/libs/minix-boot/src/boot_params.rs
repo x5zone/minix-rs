@@ -311,7 +311,8 @@ mod tests {
         let stats = normalize_param_buf(b"", Some("qemu"), &mut out);
         assert_eq!(stats.rejected, 0, "the board value itself is well formed");
         assert_eq!(stats.dropped, 1, "the board record is a capacity drop");
-        assert_eq!(stats.bytes, out.len().min(stats.bytes));
+        // "ARCH=x86_64" plus its NUL terminator.
+        assert_eq!(stats.bytes, 12, "ARCH=x86_64 is the surviving prefix");
         assert!(stats.bytes > 0, "the ARCH record was written");
         assert!(records(&out, stats)[0].starts_with("ARCH="));
         assert!(!records(&out, stats).iter().any(|r| r.starts_with("BOARD=")));

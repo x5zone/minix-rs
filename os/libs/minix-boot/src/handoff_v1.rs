@@ -209,6 +209,10 @@ impl WireSourceRecord {
         // must stay zero, so one record has exactly one encoding.
         match input_object {
             crate::memmap_source::InputObjectId::DtbBootInput => {
+                // `raw_type` is deliberately *not* rejected: it carries the
+                // firmware's own type word verbatim for any input object
+                // (see `round_trips_the_raw_firmware_type_and_accepts_any_value`),
+                // so a non-zero value is not a second encoding.
                 if self.snapshot != 0 || self.attribute != 0 || self.virtual_start != 0 {
                     return None;
                 }

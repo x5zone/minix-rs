@@ -113,6 +113,11 @@ pub enum DtbMemMapError {
     /// A `/reserved-memory` child declares both `no-map` and `reusable`; the
     /// devicetree specification makes the two mutually exclusive.
     ConflictingReservationAttributes,
+    // Known boundary: a `reg` whose value ends in a truncated tuple keeps only
+    // the complete tuples. The `fdt` crate's `reg()` iterator stops quietly at
+    // the short tail, so a tail without a complete tuple is refused here
+    // (`UnsupportedMemoryReg` / `UnsupportedReservedDeclaration`), but a tail
+    // after at least one complete tuple is invisible to this layer.
     /// A marker property (`no-map`, `reusable`) carries a value; both are
     /// defined as empty properties, and a value means the encoding is wrong.
     NonEmptyReservationAttribute,
@@ -718,7 +723,9 @@ fn push_span(
     // receiver asserts 4 KiB alignment on both base and length, and a legal
     // unaligned `reg` (the firmware may hand out any byte range) would
     // otherwise panic the receiver at its pre-table check and be blamed on
-    // the shim. C's `add_memmap` rounds the same way and keeps going.
+    // the shim. C's `add_memmap` also shrinks inward, but rounds the base up
+    // and the length down independently, so the two can differ by one page on
+    // an unaligned range.
     const PAGE: u64 = 4096;
     let Some(end) = start.checked_add(len) else {
         return Ok(());
@@ -1907,9 +1914,9 @@ mod tests {
     }
 
     #[test]
-    fn dtb_collect_and_collect_with_sources_agree() {
-        // Both entry points run the same collection; the two-table view must
-        // not drift from the record view.
+    fn dtb_projection_and_source_records_agree() {
+        // The projection tables must not drift from the record view that
+        // describes them.
         let blob = build_fdt_ex(
             &[(0x8000_0000, 0x1_0000)],
             false,

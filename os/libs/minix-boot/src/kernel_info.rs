@@ -40,6 +40,8 @@ pub struct KernelInfo {
     /// C: kinfo.memmap[] — pg_utils.c add_memmap/cut_memmap
     ///
     /// @c-anchor [ARCH: memmap keeps kernel/module occupancy per leg; each consumer deducts its own span]
+    /// @c-anchor [ARCH: C's add_memmap truncates usable RAM at 4 GiB (pg_utils.c LIMIT
+    /// 0xFFFFF000, an i386 address-space limit); the 64-bit legs keep RAM above 4 GiB]
     pub memmap: &'static [MemoryRegion],
 
     /// Memory the classifier marked `ReservedMapped` — non-conventional,
@@ -249,6 +251,11 @@ impl KernelInfo {
     /// Panics with a descriptive message if any invariant is violated.
     /// This is a fail-fast contract: boot-shim bugs that produce invalid
     /// `KernelInfo` are unrecoverable.
+    ///
+    /// Production legs do not call this: the direct-core receiver uses
+    /// [`Self::validate_before_tables`] and the production gate is
+    /// [`Self::validate_requiring_sources`]. It exists for host tests that
+    /// build a `KernelInfo` by hand without source records.
     pub fn validate(&self) {
         KernelInfo::validate_view(&self.as_report(), None, &ValidationLevel::Standard);
     }
@@ -931,7 +938,7 @@ mod tests {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS;
         // The strict gate requires the kernel span to lie in a memmap or
-        // reserved span; a startup record is not part of the criterion.
+        // reserved span; the kernel span itself is not part of the criterion.
         // `make_valid_info`'s map already covers [0x100000, 0x1100000) +
         // [0x1da00000, +0x1000), and kern_phys_base 0x200000 + 0x200000 lands
         // inside the first one, so the call below passes on the map tables
