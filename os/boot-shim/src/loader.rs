@@ -736,6 +736,56 @@ mod tests {
         assert_eq!(layout.entry_point, 0xFFFFFFFF80001000);
     }
 
+    /// Build an ELF whose single PT_LOAD lands at a real allocated address.
+    /// `build_minimal_elf` uses LMA 0x200000, which no host test may write;
+    /// this variant retargets `p_paddr` to `dst` so `validate` and the copy
+    /// operate on a real buffer. VMA and `e_entry` stay equal so the gated
+    /// path's entry/VMA assertion passes.
+    fn build_elf_at_phys(dst: &mut [u8]) -> Vec<u8> {
+        let mut image = build_minimal_elf();
+        // 4 KiB page-aligned destination; the fixture writes only 0x800 bytes.
+        let pa = dst.as_ptr() as u64;
+        assert_eq!(pa % 4096, 0, "fixture destination must be page aligned");
+        image[24..32].copy_from_slice(&pa.to_le_bytes()); // e_entry == lowest VMA
+        image[64 + 16..64 + 24].copy_from_slice(&pa.to_le_bytes()); // p_vaddr
+        image[64 + 24..64 + 32].copy_from_slice(&pa.to_le_bytes()); // p_paddr
+        image
+    }
+
+    /// A destination whose alignment is guaranteed by the type, not by the
+    /// allocator: the ELF fixture targets a physical page boundary.
+    #[repr(align(4096))]
+    struct AlignedPage([u8; 4096]);
+
+    /// The layout gate must see the destination bytes **before** the copy:
+    /// the U-Boot shim uses it to protect its bump pool from a kernel LMA
+    /// overlap, and a post-copy check would only report the damage. This
+    /// test senses the destination from inside the gate; moving
+    /// `layout_gate` after `load_segments_into_phys_memory` turns the
+    /// sentinel assertion red instead of silently passing 146 tests.
+    #[test]
+    fn gated_loader_runs_gate_before_any_segment_write() {
+        let mut backing = AlignedPage([0xA5; 4096]);
+        let elf = build_elf_at_phys(&mut backing.0);
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, elf);
+
+        let mut gate_ran = false;
+        let result = load_kernel_with_loader_gated(&loader, |_| {
+            gate_ran = true;
+            assert_eq!(
+                backing.0[0],
+                0xA5,
+                "the gate ran after the destination was already written"
+            );
+        });
+        assert!(result.is_ok(), "the retargeted ELF must load: {:?}", result.err());
+        assert!(gate_ran, "the layout gate must have been called");
+        // The first segment's bytes come from ELF offset 0x1000, which the
+        // fixture leaves as zero — not from byte 0 of the ELF header.
+        assert_eq!(backing.0[0], 0x00, "segment bytes were copied");
+    }
+
     /// `load_kernel_with_loader_gated` cross-checks `e_entry == kern_virt_base`
     /// **before** any segment write. The minimal fixture has entry 0x…1000 and
     /// base 0x…0000, so entering the gated path must halt on that assertion.
