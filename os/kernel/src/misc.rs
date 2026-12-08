@@ -1383,7 +1383,7 @@ fn getinfo_image(
 /// `kinfo.param_buf` is a fixed `MULTIBOOT_PARAM_BUF_SIZE` (1024,
 /// param.h) array: C always copies the full 1024 bytes, zero-padded
 /// past the parameter string (`kinfo` is static storage). Rust's
-/// `KernelInfo.param_buf` (the `param_buf` field in `minix-boot/src/kernel_info.rs`) carries
+/// `KernelInfo.param_buf` (the `param_buf` field of `minix-boot/src/kernel_info.rs`) carries
 /// only the bytes the boot-shim forwarded (the UEFI leg fills them from
 /// `LoadOptions` via `collect_param_buf_into`); the zero padding reproduces
 /// C's fixed-size copy, so a
