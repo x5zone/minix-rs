@@ -680,15 +680,28 @@ fn push_span(
     len: u64,
     full: DtbMemMapError,
 ) -> Result<(), DtbMemMapError> {
-    if len == 0 {
+    // `/memory` projects **inward** onto whole pages (`FullPages`): the
+    // receiver asserts 4 KiB alignment on both base and length, and a legal
+    // unaligned `reg` (the firmware may hand out any byte range) would
+    // otherwise panic the receiver at its pre-table check and be blamed on
+    // the shim. C's `add_memmap` rounds the same way and keeps going.
+    const PAGE: u64 = 4096;
+    let Some(end) = start.checked_add(len) else {
+        return Ok(());
+    };
+    let aligned_start = start.checked_add(PAGE - 1).map(|v| v & !(PAGE - 1)).unwrap_or(start);
+    let aligned_end = end & !(PAGE - 1);
+    if aligned_end <= aligned_start {
+        // Less than one whole page of RAM: nothing allocatable.
         return Ok(());
     }
+    let aligned_len = aligned_end - aligned_start;
     if *n >= DTB_MEMMAP_MAX {
         return Err(full);
     }
     table[*n] = MemoryRegion {
-        base: PhysBytes(start),
-        len: len as usize,
+        base: PhysBytes(aligned_start),
+        len: aligned_len as usize,
     };
     *n += 1;
     Ok(())
@@ -3287,6 +3300,24 @@ mod tests {
             InputObjectId::from_tag(0),
             Some(InputObjectId::DtbBootInput)
         );
+    }
+
+    /// An unaligned `/memory` reg must project inward onto whole pages, not
+    /// be passed through: the receiver asserts 4 KiB alignment and would
+    /// panic on a legal firmware range.
+    #[test]
+    fn unaligned_memory_reg_projects_inward() {
+        let blob = build_fdt(&[(0x8000_0001, 0x2_0001)], false);
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        let map = DtbMemoryMap::new(&fdt, 0).collect_owned().expect("map fits");
+        let free = map.free();
+        assert_eq!(free.len(), 1, "one span survives");
+        let (base, len) = (free[0].base.0, free[0].len);
+        assert_eq!(base % 4096, 0, "base must be page aligned");
+        assert_eq!(len % 4096, 0, "length must be page aligned");
+        // [0x8000_0001, 0x8002_0002) → inward → [0x8000_1000, 0x8002_0000).
+        assert_eq!(base, 0x8000_1000);
+        assert_eq!(len, 0x1_f000);
     }
 
     #[test]
