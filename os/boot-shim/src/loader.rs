@@ -1176,6 +1176,33 @@ mod tests {
     use std::sync::Mutex;
     static LEAKED_BUFFERS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
+    /// The slot array must be at least `MODULE_NAMES.len()` wide; a shorter
+    /// one is a contract violation, not a silent partial load.
+    #[test]
+    #[should_panic(expected = "module slot array")]
+    fn load_boot_modules_rejects_a_short_slot_array() {
+        let loader = MockLoader::new();
+        let mut slots = [ZERO_MODULE; 1];
+        load_boot_modules_into(&loader, mock_alloc, &mut slots);
+    }
+
+    /// An allocator that cannot serve the request must panic, not hand back a
+    /// null destination (which would corrupt address 0 on the next copy).
+    ///
+    /// Limit: replacing the panic with `unwrap_or(0)` aborts the host process
+    /// at the copy rather than failing this assertion, so a mutant shows up as
+    /// a crash. The panic contract itself is pinned.
+    #[test]
+    #[should_panic(expected = "out of memory loading boot module")]
+    fn load_boot_modules_panics_when_allocation_fails() {
+        let mut loader = MockLoader::new();
+        for name in MODULE_NAMES.iter() {
+            loader.insert(&build_module_path(name), vec![0xAA; 16]);
+        }
+        let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
+        load_boot_modules_into(&loader, |_| None, &mut slots);
+    }
+
     fn mock_alloc(num_pages: usize) -> Option<u64> {
         let mut storage = LEAKED_BUFFERS.lock().unwrap();
         let mut buf = vec![0u8; num_pages * 4096];
