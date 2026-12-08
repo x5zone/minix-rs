@@ -2086,25 +2086,27 @@ mod tests {
     /// declared reservations is one past the cap.
     #[test]
     fn dtb_reserved_table_capacity_is_fail_closed() {
-        // Each `/memory` span starts below `fw_end`, so every one produces a
-        // prefix; the declared reservations then fill the rest.
+        // Every `/memory` span starts below `fw_end`, so each one contributes a
+        // firmware prefix: eight prefixes fill the reserved table. One declared
+        // reservation inside the last span then has to go through the clipping
+        // branch (`clip_start = clip_start.max(fw_end)`), and its `push_span`
+        // is the ninth reservation.
+        let last_base = 0x8000_0000 + (DTB_MEMMAP_MAX as u64 - 1) * 0x10_0000;
         let memory: Vec<(u64, u64)> = (0..DTB_MEMMAP_MAX)
             .map(|i| (0x8000_0000 + i as u64 * 0x10_0000, 0x1_0000))
             .collect();
-        let rows: Vec<ReservedRow> = (0..DTB_MEMMAP_MAX + 1)
-            .map(|i| ReservedRow {
-                base: 0x9000_0000 + i as u64 * 0x1_0000,
-                size: 0x1000,
-                no_map: false,
-                reusable: false,
-            })
-            .collect();
+        let fw_end = last_base + 0x8000;
+        let rows = [ReservedRow {
+            base: fw_end,
+            size: 0x1000,
+            no_map: false,
+            reusable: false,
+        }];
         let blob = build_fdt_ex(&memory, false, &rows, &[], 2);
         let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         assert!(
             matches!(
-                DtbMemoryMap::new(&fdt, 0x8000_0000 + DTB_MEMMAP_MAX as u64 * 0x10_0000)
-                    .collect_owned(),
+                DtbMemoryMap::new(&fdt, fw_end).collect_owned(),
                 Err(DtbMemMapError::TooManyReservedRegions)
             ),
             "the ninth reserved span must be refused, not dropped"
@@ -3533,7 +3535,7 @@ mod tests {
     /// `RamAuthority` can only be obtained by naming a const: there is no
     /// `From<InputObjectId>` and no `from_tag`, so a wire-decoded tag (or a
     /// future input-object variant) cannot become an authority by accident.
-    /// This is the type-level property the newtype exists for.
+    /// This is the type-level property the closed enum exists for.
     #[test]
     fn ram_authority_has_no_arbitrary_constructor() {
         // The two consts are the whole surface.
