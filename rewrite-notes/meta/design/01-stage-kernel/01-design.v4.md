@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条衔接：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot`）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按启动路径不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot`）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按通路不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **衔接**：01/02 分界见 Ch4；校验时序（D-I4）见 Ch2。
