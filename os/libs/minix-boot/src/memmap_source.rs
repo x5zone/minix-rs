@@ -2044,6 +2044,42 @@ mod tests {
         assert_eq!(count(SourceKind::ReservedOrdinary), DTB_MEMMAP_MAX);
     }
 
+    /// The source buffer refuses its 41st record instead of dropping it: a
+    /// silently shortened provenance list would leave projected bytes with no
+    /// explanation. `push_source` is the single gate, so it is exercised
+    /// directly — no legal DTB can exceed the capacity (every producer is
+    /// itself capped, and those caps sum to exactly `DTB_SOURCE_MAX`).
+    #[test]
+    fn push_source_refuses_the_record_past_capacity() {
+        let mut sources = [EMPTY_SOURCE_RECORD; DTB_SOURCE_MAX];
+        let mut n = 0usize;
+        let range = SourceRange::new(0x8000_0000, 0x8000_1000);
+        for _ in 0..DTB_SOURCE_MAX {
+            assert_eq!(
+                push_source(
+                    &mut sources,
+                    &mut n,
+                    SourceKind::Memory,
+                    SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                    range,
+                ),
+                Ok(())
+            );
+        }
+        assert_eq!(n, DTB_SOURCE_MAX);
+        assert_eq!(
+            push_source(
+                &mut sources,
+                &mut n,
+                SourceKind::Memory,
+                SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                range,
+            ),
+            Err(DtbMemMapError::TooManySourceRecords)
+        );
+        assert_eq!(n, DTB_SOURCE_MAX, "the count does not move on refusal");
+    }
+
     #[test]
     fn dtb_firmware_prefix_links_to_its_memory_record() {
         // The prefix is derived, not declared: its origin must name the
