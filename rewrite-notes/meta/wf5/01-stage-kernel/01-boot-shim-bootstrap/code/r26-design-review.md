@@ -1,0 +1,23 @@
+<!-- wf5 {"body_sha": "c2bd5d6f1d50a2747976306805d27391341ba7cbebb633233b34349bcd91eab2", "commit": "06584dd7bbf57066144a5b57a2918f38b9cb92bd", "dispatch": "ses_wf501bootcode26designb96da6c1ff40", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r26-01f7904b/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r26-01f7904b/inputs/body-ch12-0839851b.md": 1.0}, "role": "design-review", "round": "r26", "rules": "f96673e6b57d2938", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P2] §Ch3. 决策清单 — loader.rs 的 FileBytes 注释用台账编号 D-016 交代「为何不用 Cow」，读者没有这份账本，编号是零信息（P-6 的落点） — 把「D-016 chose the explicit enum」改成结论本身，例如「the explicit enum states ownership: the U-Boot leg borrows, the UEFI leg owns」 依据: §Ch3. 决策清单, fact:fact#F5
+- [P3] §Ch3. 决策清单 — P-7 的 GET_KINFO 说明有两处与实现不符：描述 getinfo_kinfo_payload 的整段 doc 挂在 kernel_virt_base 上，且信封缺席时 user_sp 也被置 0，说明只说 vir_kern_start 为 0 — 把该段 doc 移回 getinfo_kinfo_payload 并写明信封缺席时 user_sp/vir_kern_start 同为 0
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 依据: §01-design.v4, fact:fact#F1
+- §Ch1. 核心抽象 OK — 依据: §Ch1. 核心抽象, body-ch12:§1.1
+- §Ch2. 四条不变量 OK — 依据: §Ch2. 四条不变量, fact:fact#F2
+- §Ch3. 决策清单 OPEN — 依据: §Ch3. 决策清单, fact:fact#F5
+- §Ch4. 衔接声明 OK — 依据: §Ch4. 衔接声明, body-ch12:§2.0
+
+## Probes
+- CE-01: PASS — evidence: 表：机械层 CE-01 无 warning（failures 空）；9 个 os/**/*.rs 生产代码只用 core/alloc，std 仅出现在 #[cfg(test)]（[MockLoader](os/boot-shim/src/loader.rs) 的测试模块）
+- CE-02: PASS — evidence: 表：Error | errno | C anchor：EINVAL/EFAULT/E2BIG/EBUSY/ENOSYS/ENOMEM/EPERM 均取自 crate::errno（[dispatch_getinfo](os/kernel/src/misc.rs)）；[DtbMemMapError](os/libs/minix-boot/src/memmap_source.rs) 是启动输入校验的内部错误枚举，不冒充 errno
+- CE-03: PASS — evidence: 表：机械层 CE-03 无 warning；代码集不含 os/arch/** 通用接口，硬件名只出现在启动契约文档（[SelfBootParams](os/kernel-image/src/bootface_common.rs) 的 dtb_pa/dram_base）与 UEFI 描述符注释（[WireSourceRecord](os/libs/minix-boot/src/handoff_v1.rs)）
+- CE-04: PASS — evidence: 表：内核侧 [SPROFILING](os/kernel/src/misc.rs) 与 [PROFILE_TRAP_PC](os/kernel/src/misc.rs) 为 AtomicBool/AtomicU64，无 Rc/RefCell；BKL 临界区只做快照、拷贝与记账，无 sleep/schedule/IPC
+- CE-05: PASS — evidence: 表：[BootStorage](os/libs/minix-boot/src/boot_storage.rs) | C anchor pre_init.c 分散全局 + kinfo_t | 档 重设计（[ARCH] P-5） | reason 单所有者与提交位 | alternative 保留分散全局（否决：无法表达未提交前缀） | verdict PASS；[RamAuthority](os/libs/minix-boot/src/memmap_source.rs) | C anchor 无权威域概念 | 档 重设计 | reason 权威域独立于输入对象 | alternative newtype（作者已豁免） | verdict PASS；delta：P-2 的薄 newtype 指控由作者豁免
+- CE-06: PASS — evidence: 表：新增项 | 实现/调用点 | 封住的非法态/消除的重复 | 教学概念账 | verdict：[BootStorage](os/libs/minix-boot/src/boot_storage.rs) | fill_map_tables + report | 「槽已写、长度未提交」 | 单所有者前缀视图 | PASS；[MapCounts](os/libs/minix-boot/src/boot_storage.rs) | fill_map_tables | memmap/reserved 计数互换 | 具名字段 | PASS；[ValidatedKernelImage](os/boot-shim/src/loader.rs) | KernelImage::validate | 未校验即物理装载 | 类型即证据 | PASS；无过渡实现/注释掉的代码/无主 TODO；SUBTRACTION-TABLE: 3 行数据 = 3 个新增抽象
+- CE-07: PASS — evidence: 表：五标签覆盖 [BootStorage](os/libs/minix-boot/src/boot_storage.rs)、[BootReport](os/libs/minix-boot/src/boot_storage.rs)、[FileLoader](os/boot-shim/src/loader.rs)、[KernelInfo](os/libs/minix-boot/src/kernel_info.rs)、[run_self_boot](os/kernel-image/src/bootface_common.rs)；SAFETY 写明不变量由谁建立（如 [place_modules](os/kernel-image/src/bootface_common.rs) 的 memmap/bump 门）；模块 //! 首句说明职责与边界
+- CE-08: PASS — evidence: 表：test | mechanism | assertion | mutation：[test_kinfo_layout_frozen](os/libs/minix-types/src/types/kinfo.rs) | 48 B 偏移 | 逐字段 offset | 换字段即红；[wire_source_decode_rejects_noncanonical_images](os/libs/minix-boot/src/handoff_v1.rs) | 非规范 wire | decode 必拒 | 去掉 canonical 检查即红；[fill_map_tables_commits_each_family_with_its_own_count](os/libs/minix-boot/src/boot_storage.rs) | 两族不同长度 | 各取各 count | 字段互换即红
+
+SUBAGENT WORK END
