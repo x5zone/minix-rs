@@ -37,7 +37,13 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 0 open finding 的状态下被判 rounds_exhausted，把下游 8 个单元一起堵死。
 # 20 = 12 + 8 余量：够覆盖「格式摩擦后再攒两轮洁净」，不改变任何证据规则
 # （每轮仍要真实提交、报告仍只读）。
-ROUNDS_MAX = 20
+#
+# 24 = 20 + 4（2026-12-09）：D01 code 在第 20 轮用满时**内容已收敛**（0 open，
+# 只剩两条已修待确认），但收敛本身要两轮洁净才计数。被吞掉的轮次里，一部分是
+# 引擎判定缺口（路径展开、`!glob` 排除、未执行的失败调用），一部分是供应商
+# 不可用（`Model unavailable` / WebSocket 1006）——两者都不产生证据轮，却把
+# 预算耗尽。作者已两次授权提高预算；这次同样只动数字，不改任何证据规则。
+ROUNDS_MAX = 24
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
