@@ -1,0 +1,34 @@
+<!-- wf5 {"body_sha": "7ddf7dcbe4438ecfd4e71769aa747fccba644199b90d94aaeecd3abea8109d03", "commit": "6e473c0b66728957a2594e7fe2288cd63f941948", "dispatch": "ses_wf501bootcode16testa3e6d751af5ea", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r16-a316c589/inputs/body-ch12-0839851b.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r16-a316c589/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r16", "rules": "e290b256b35f9b3c", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P1] §Ch2. 四条不变量 — 严格门的权威过滤没有被测试钉住：把 [validate_view](os/libs/minix-boot/src/kernel_info.rs) 的 `Some(authority.input_object())` 改成 `None` 后 `cargo test -p minix-boot` 仍是 228 passed；权威记录存在但覆盖不足时，严格门里 [audit_source_coverage_for](os/libs/minix-boot/src/memmap_source.rs) 返回 Err 后的 panic 分支（`does not cover the projected map`）也没有测试抵达。 — 增加一个 UEFI 权威记录只覆盖部分投影、DTB 记录覆盖其余投影的测试，期望 `does not cover the projected map`。 — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+- [P1] §Ch3. 决策清单 — P-1 的显式上限没有被测试钉住：把 [WIRE_MEMMAP_CAP](os/libs/minix-boot/src/handoff_v1.rs) 与 [WIRE_RESERVED_CAP](os/libs/minix-boot/src/handoff_v1.rs) 互换（128 与 256）后 `cargo test -p minix-boot` 仍是 228 passed，`arena_partition_arithmetic_matches_the_design` 只钉总量 7616/29184，两个 16 B 元素的分栏互换后总量不变。 — 在 handoff_v1 测试里直接断言 `WIRE_MEMMAP_CAP == 128`、`WIRE_RESERVED_CAP == 256`（或断言 `WIRE_RESERVED_OFFSET == WIRE_MEMMAP_OFFSET + 128 * 16`）。 — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+- [P1] §Ch3. 决策清单 — P-8 的容量守卫测试是空转：`caps_the_output_at_the_smaller_of_out_len_and_param_cap` 用 `[b'A'; PARAM_BUF_CAP + 64]` 作为 oversized 输入，这条记录没有 `=` 被整条拒绝；删除 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) 的 `.min(PARAM_BUF_CAP)` 后该测试仍 exit 0（1 passed），没有覆盖它声称的 `.min` 分支。 — 改用一条长度在 1024 与调用方缓冲之间的合法 `K=...` 记录，断言 `stats.dropped == 1` 且 `stats.bytes <= PARAM_BUF_CAP`。 — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+- [P1] §Ch2. 四条不变量 — [wire_tag_constants_are_pinned](os/libs/minix-boot/src/handoff_v1.rs) 声称每个常量都被钉住，但只钉了 `SourceKind`/`SourceOrigin` 两组；把 `InputObjectId::UefiMemoryMap` 的 tag 改成 2（`from_tag` 同步）后 `cargo test -p minix-boot` 仍绿，`AddressDomain` 的三个 tag 也没有断言。 — 在同一测试里补 `InputObjectId`/`AddressDomain` 的 tag 与 `from_tag` 断言。 — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+- [P2] §Ch2. 四条不变量 — `ValidationLevel::BeforeTables` 的“无 boot modules”形态没有测试：`boot_report_before_tables_accepts_layout_without_sources` 的 report 仍带一个 `ds` 模块；把 [requires_boot_modules](os/libs/minix-boot/src/kernel_info.rs) 改成恒 `true` 后 228 个测试全绿，QEMU 自举测试内核的 no-modules 形态只能靠真机门兜底。 — 增加 `boot_modules: &[]` 的 `validate_before_tables()` 正例。 — 依据: §Ch2. 四条不变量, §Ch4. 衔接声明
+- [P3] §Ch2. 四条不变量 — [di1_wire_plain_fixed_width_round_trip_guard](os/libs/minix-boot/src/handoff_v1.rs) 里的 `assert_plain::<T: Copy>()` 是空函数（`Copy` 连 `&'static u64` 都满足），测试名与 D-I1 判据里的“plain”守卫名不副实；真正起作用的是尺寸/偏移与字节 round-trip 断言。 — 删除空 helper 并把测试名/注释改为“fixed-width round-trip”，或改成只对整数/数组实现的密封 `WireScalar` 白名单。 — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+- [P3] §Ch3. 决策清单 — [empty_storage_exposes_no_tables](os/libs/minix-boot/src/boot_storage.rs) 与 [a_fresh_storage_reports_empty_lists_and_zero_param_bytes](os/libs/minix-boot/src/boot_storage.rs) 覆盖同一空存储不变量，后者是前者的子集；[fill_map_tables_commits_both_prefixes_together](os/libs/minix-boot/src/boot_storage.rs) 也是 [report_exposes_only_the_committed_prefixes](os/libs/minix-boot/src/boot_storage.rs) 的子集。 — 合并为一条（保留带 source_records 与标量断言的那条）。 — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+- [P3] §Ch3. 决策清单 — P-8 的两个边界分支没有断言：[arch_name](os/libs/minix-boot/src/boot_params.rs) 只被 `starts_with("ARCH=")` 检查，改成 `"unknown"` 仍绿；`Some("")` 的 BOARD 拒绝分支也没有测试（坏值表只列了 `a=b`、非 ASCII 和超长）。 — 补 `records[0] == "ARCH=x86_64"`（按 cfg）与空 BOARD 的拒绝断言。 — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+- [P3] §Ch3. 决策清单 — [every_source_kind_and_origin_round_trips](os/libs/minix-boot/src/handoff_v1.rs) 的文档注释保留“The old suite only built ... went unnoticed”的失败史，违反 Ch3 末段“不保留 old/former/... 过程叙事与失败史”的注释纪律。 — 把该句改成只陈述当前契约（每个 SourceKind/SourceOrigin 都必须 round-trip）。 — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明
+- §Ch1. 核心抽象 OK — 依据: §Ch1. 核心抽象, fact:fact#F1, body-ch12:§1.1
+- §Ch2. 四条不变量 OPEN — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+- §Ch3. 决策清单 OPEN — 依据: §Ch3. 决策清单, §Ch2. 四条不变量
+- §Ch4. 衔接声明 OK — 依据: §Ch4. 衔接声明, §Ch3. 决策清单, body-ch12:§1.3
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[], warnings=[CE-02,CE-05,CE-06,CE-08], freeze_failures=[]
+- 变异演练: [fill_modules](os/libs/minix-boot/src/boot_storage.rs) 删除二次 fill 断言 → cargo test -p minix-boot fill_modules_twice_is_refused → exit 101（红，test did not panic）
+- 变异存活: [WIRE_MEMMAP_CAP](os/libs/minix-boot/src/handoff_v1.rs) 与 WIRE_RESERVED_CAP 互换 128/256 → cargo test -p minix-boot → exit 0（228 passed）
+- 变异存活: [validate_view](os/libs/minix-boot/src/kernel_info.rs) 权威过滤 Some(authority.input_object()) 改 None → cargo test -p minix-boot → exit 0（228 passed）
+- 变异存活: [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) 删除 .min(PARAM_BUF_CAP) → cargo test -p minix-boot caps_the_output_at_the_smaller_of_out_len_and_param_cap → exit 0（1 passed）
+- 变异存活: [requires_boot_modules](os/libs/minix-boot/src/kernel_info.rs) 去掉 BeforeTables 豁免 → cargo test -p minix-boot → exit 0（228 passed）
+- 变异存活: [InputObjectId::UefiMemoryMap](os/libs/minix-boot/src/memmap_source.rs) 的 wire tag 1 改 2（from_tag 同步）→ cargo test -p minix-boot → exit 0（228 passed）
+- 基线: cargo test -p minix-boot 228 passed; -p boot-shim 138+6 passed; -p minix-kernel --features mock 873 passed; -p kernel-image 15 passed
+- QEMU 字面量: test-shim-bootmarks-aarch64.sh、test-shim-bootmarks-x86.sh、test-kernel-image-riscv64.sh、test-kernel-image-riscv64-bootface.sh、test-riscv64-uboot-shim.sh 的串口字面量均在 os/ 源码命中
+- 未覆盖: minix-types 的 test_c_bridge_fs_stat_offsets_match_rust_layout 在 audit 副本下因 ../tools/atf-c-compat/posix-stubs.c 不在副本根而红，与代码集无关
+- 回读: D-I1–D-I4 与 P-1–P-8 逐条对照代码集测试，见 Findings 与 Verdicts
+- 变异: os/libs/minix-boot/src/handoff_v1.rs:WIRE_MEMMAP_CAP/WIRE_RESERVED_CAP — 互换两个设计上限后 228 个测试全绿，布局守卫只钉总量不钉分栏。
+
+SUBAGENT WORK END
