@@ -1111,6 +1111,26 @@ mod tests {
         info.validate();
     }
 
+    /// The merge-walk advances whichever list ends first. The `r_end <=
+    /// memmap[mi].base` arm (reserved entirely below the current memmap entry)
+    /// had no positive case, so making that condition constant-false left the
+    /// suite green while a legal layout panicked.
+    #[test]
+    fn test_validate_accepts_reserved_below_memmap() {
+        static CONV: [MemoryRegion; 1] = [
+            MemoryRegion { base: PhysBytes(0x8020_0000), len: 0x2000 },
+        ];
+        static RES: [MemoryRegion; 1] = [
+            MemoryRegion { base: PhysBytes(0x8000_0000), len: 0x20_0000 },
+        ];
+        let mut info = make_valid_info();
+        info.memmap = &CONV;
+        info.reserved_regions = &RES;
+        info.kern_phys_base = PhysBytes(0x8020_0000);
+        info.kern_size = 0x1000;
+        info.validate();
+    }
+
     /// The receive side re-checks kernel-vs-module spans so
     /// a forged payload cannot hand the kernel a module over its own image.
     #[test]
