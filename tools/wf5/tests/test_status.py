@@ -343,5 +343,32 @@ class T10P3Whitespace(Base):
         self.assertEqual(st.counter, 0)
 
 
+class T13AuthorTargetsOnlyForOpen(Base):
+    """`targets_three_rounds` 只看仍成立的 finding。
+
+    实测：一条 P2 修好后（state=fixed，open_rounds=3）仍被算进
+    `_author_targets`，整个单元被判 needs_author，而 round 本来就能推进
+    （confirm_fixed）。这会把「已修待确认」误报成「要作者裁决」。
+    """
+
+    def test_fixed_finding_with_many_open_rounds_is_not_author_work(self):
+        from tools.wf5 import status
+        st = status.FindingState(
+            id="F-0123456789ab", level="P2", location="§1.1", claim="c",
+            fix="", basis=[], by="editor", first_round=1, state="fixed",
+            closed_by="", closed_round=0, last_open_round=3,
+            last_open_commit="", open_rounds=3, fix_commit="abc")
+        self.assertEqual(status._author_targets({st.id: st}), [])
+
+    def test_open_finding_with_many_open_rounds_is_author_work(self):
+        from tools.wf5 import status
+        st = status.FindingState(
+            id="F-0123456789ab", level="P2", location="§1.1", claim="c",
+            fix="", basis=[], by="editor", first_round=1, state="open",
+            closed_by="", closed_round=0, last_open_round=3,
+            last_open_commit="", open_rounds=3, fix_commit="")
+        self.assertEqual(status._author_targets({st.id: st}), [st.id])
+
+
 if __name__ == "__main__":
     unittest.main()

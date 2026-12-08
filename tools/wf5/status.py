@@ -757,10 +757,13 @@ def _new_finding(st: FindingState, r: RoundInfo) -> None:
 def _author_targets(findings: dict[str, FindingState]) -> list[str]:
     """需要作者出手的目标（具体的 finding 编号，作者豁免命令才能作用在上面）：
     同一 finding 三次仍成立，或同一位置三个不同轮次都报阻断（列出该位置所有未结的阻断项）。"""
+    # 只看仍成立的（`open`）。`fixed` 是「已修、等提出者确认」，由
+    # `confirm_fixed` 轮处理；把它算进这里会让一条修好的 finding 把单元
+    # 判成 needs_author，而 round 本来就能推进（D01 的 F-cbb008bef456 实测）。
     targets: set[str] = set()
     groups: dict[tuple[str, str], list[FindingState]] = {}
     for f in findings.values():
-        if f.state not in ("open", "fixed") or not f.blocking:
+        if f.state != "open" or not f.blocking:
             continue
         if f.open_rounds >= config.OPEN_MAX:
             targets.add(f.id)
