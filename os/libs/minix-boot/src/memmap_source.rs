@@ -113,11 +113,11 @@ pub enum DtbMemMapError {
     /// A `/reserved-memory` child declares both `no-map` and `reusable`; the
     /// devicetree specification makes the two mutually exclusive.
     ConflictingReservationAttributes,
-    // A `reg` value that ends in a truncated tuple is refused before the
-    // `fdt` iterator is used: its byte length must be a whole number of
-    // `(address, size)` tuples, else `UnsupportedMemoryReg` (for `/memory`) or
-    // `UnsupportedReservedDeclaration` (for a reservation child). Without that
-    // check the iterator would stop quietly at the short tail.
+    // A `reg` value ending in a truncated tuple is refused before the `fdt`
+    // iterator is used: its byte length must be a whole number of
+    // `(address, size)` tuples, else `UnsupportedMemoryReg` (`/memory`) or
+    // `UnsupportedReservedDeclaration` (a reservation child). Otherwise the
+    // iterator stops quietly at the short tail.
     /// A marker property (`no-map`, `reusable`) carries a value; both are
     /// defined as empty properties, and a value means the encoding is wrong.
     NonEmptyReservationAttribute,
