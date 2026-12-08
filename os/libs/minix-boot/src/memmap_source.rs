@@ -436,9 +436,9 @@ fn records_cover_page_rounded<F: Fn(&SourceRecord) -> bool>(
 /// A numeric range carried by a source record.
 ///
 /// The record's [`AddressDomain`] says how to read it: only `Physical` ranges
-/// enter a physical page set, and a projection checks the domain before it
-/// uses one (an I/O-port-space descriptor never does). The wire format stores
-/// the same `start`/`end` pair plus the domain tag.
+/// enter a physical page set, and every projection checks the domain before it
+/// uses one, so an I/O-port-space descriptor never lands in the PMM sets. The
+/// wire format stores the same `start`/`end` pair plus the domain tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceRange {
     pub start: u64,
