@@ -352,7 +352,11 @@ pub fn audit_source_coverage_for(
             | SourceKind::ReservedOrdinary
             | SourceKind::ReservedReusable => true,
         };
-        if !records_cover(start as u128, end, sources, |r| {
+        // The reserved projection rounds outward to whole pages, while the
+        // record keeps the declared bytes: an unaligned declaration would
+        // otherwise look like a gap below its base and above its end. Widen
+        // the admitted records the same way before chaining them.
+        if !records_cover_page_rounded(start as u128, end, sources, |r| {
             admitted(r, is_reservation_record(r))
         }) {
             return Err(SourceAuditError::ReservedSpanWithoutSource {
@@ -394,12 +398,47 @@ fn records_cover<F: Fn(&SourceRecord) -> bool>(
     true
 }
 
+/// Greedy union coverage where every admitted record's range is first widened
+/// outward to whole pages.
+///
+/// Reserved projections round outward (`declared_page_range`), but the record
+/// stores the declared extent byte for byte. Covering the projected span with
+/// the raw records would report a gap for any declaration that does not start
+/// and end on page boundaries.
+fn records_cover_page_rounded<F: Fn(&SourceRecord) -> bool>(
+    start: u128,
+    end: u128,
+    sources: &[SourceRecord],
+    keep: F,
+) -> bool {
+    let page = PAGE_BYTES as u128;
+    let mut cursor = start;
+    while cursor < end {
+        let mut next = cursor;
+        for r in sources {
+            if !keep(r) {
+                continue;
+            }
+            let rs = (r.range.start as u128) & !(page - 1);
+            let re = (r.range.end_exclusive + page - 1) & !(page - 1);
+            if rs <= cursor && cursor < re && re > next {
+                next = re;
+            }
+        }
+        if next == cursor {
+            return false;
+        }
+        cursor = next;
+    }
+    true
+}
+
 /// A numeric range carried by a source record.
 ///
-/// This is not a physical range until the record's [`AddressDomain`] says so:
-/// [`SourceRange::physical`] is the only conversion, and it yields `None` for
-/// the I/O-port domain. The wire format stores the same `start`/`end` pair and
-/// the domain tag, so no wire change follows from this split.
+/// The record's [`AddressDomain`] says how to read it: only `Physical` ranges
+/// enter a physical page set, and a projection checks the domain before it
+/// uses one (an I/O-port-space descriptor never does). The wire format stores
+/// the same `start`/`end` pair plus the domain tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceRange {
     pub start: u64,
@@ -2592,6 +2631,71 @@ mod tests {
             kind: SourceKind::Memory,
             origin: SourceOrigin::MemoryNode { node: 0, reg: 0 },
             range: SourceRange::new(0x8000_0000, 0x8000_1000),
+        }];
+        assert_eq!(
+            audit_source_coverage(&[], &reserved, &sources),
+            Err(SourceAuditError::ReservedSpanWithoutSource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_1000,
+            })
+        );
+    }
+
+    /// A declared reservation that does not start or end on a page boundary
+    /// still projects outward to whole pages. The audit must widen the record
+    /// the same way, or a legal DTB trips the receiver's coverage panic.
+    #[test]
+    fn source_audit_accepts_an_unaligned_declared_reservation() {
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_4000),
+            len: 0x1000,
+        }];
+        let sources = [SourceRecord {
+            input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+            address_domain: crate::memmap_source::AddressDomain::Physical,
+            kind: SourceKind::ReservedOrdinary,
+            origin: SourceOrigin::ReservedMemoryChild { node: 0, reg: 0 },
+            range: SourceRange::new(0x8000_4800, 0x8000_5000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(audit_source_coverage(&[], &reserved, &sources), Ok(()));
+    }
+
+    /// Partial coverage is not coverage: the free span runs past the record.
+    #[test]
+    fn source_audit_rejects_a_partially_covered_free_span() {
+        let free = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x2000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::Memory,
+            range: SourceRange::new(0x8000_0000, 0x8000_1000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&free, &[], &sources),
+            Err(SourceAuditError::FreeSpanWithoutMemorySource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_2000,
+            })
+        );
+    }
+
+    /// A `no-map` record explains bytes that left both tables; it must not
+    /// stand in for a reserved span that stays reachable.
+    #[test]
+    fn source_audit_rejects_a_no_map_record_as_reserved_source() {
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x1000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::ReservedNoMap,
+            range: SourceRange::new(0x8000_0000, 0x8000_1000),
+            ..EMPTY_SOURCE_RECORD
         }];
         assert_eq!(
             audit_source_coverage(&[], &reserved, &sources),

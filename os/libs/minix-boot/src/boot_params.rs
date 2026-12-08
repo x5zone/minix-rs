@@ -153,7 +153,13 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
             }
             match append_record(out, len, &record[..total]) {
                 Some(next) => len = next,
-                None => return stats,
+                None => {
+                    // `ARCH` is already in the buffer. Reporting zero bytes
+                    // would make the caller drop a record that was written, so
+                    // the stats describe the prefix that survived.
+                    stats.bytes = len;
+                    return stats;
+                }
             }
         } else {
             stats.rejected += 1;
@@ -278,7 +284,7 @@ mod tests {
     fn rejects_malformed_board_values() {
         // Pins every rejection branch, including the empty value: a board
         // name that is present but blank must not produce a fake `BOARD=`
-        // record (P-8 generates the key only for a real value).
+        // record — the key is generated only for a real value.
         let long = "a".repeat(64);
         for bad in ["a=b", "\u{00e9}", long.as_str(), ""] {
             let mut out = [0u8; PARAM_BUF_CAP];
@@ -290,6 +296,22 @@ mod tests {
                 "board {bad:?} must not produce a BOARD record"
             );
         }
+    }
+
+    /// A board name that does not fit leaves the already-written `ARCH`
+    /// record accounted for: reporting zero bytes would make the caller drop
+    /// a record that is in the buffer.
+    #[test]
+    fn a_board_record_that_does_not_fit_keeps_the_arch_prefix() {
+        // `ARCH=x86_64` is 11 bytes; `BOARD=qemu` is 10, so 16 bytes holds
+        // the first record but not the second.
+        let mut out = [0u8; 16];
+        let stats = normalize_param_buf(b"", Some("qemu"), &mut out);
+        assert_eq!(stats.rejected, 0, "the board value itself is well formed");
+        assert_eq!(stats.bytes, out.len().min(stats.bytes));
+        assert!(stats.bytes > 0, "the ARCH record was written");
+        assert!(records(&out, stats)[0].starts_with("ARCH="));
+        assert!(!records(&out, stats).iter().any(|r| r.starts_with("BOARD=")));
     }
 
     /// The generated `ARCH` value is the compile target's name, not a

@@ -7,7 +7,7 @@
 
 内核接手时只需要三份数据，外加一条衔接：
 
-1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在直核/自举与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按启动路径不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
+1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是仅保留 conventional（可用 RAM）条目的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot`）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按启动路径不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
 3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。
 4. **衔接**：01/02 分界见 Ch4；校验时序（D-I4）见 Ch2。
@@ -21,7 +21,7 @@
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
 | D-I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组，并用布局守卫 + 固定宽度 plain round-trip 守卫测试 | 把 `&'static` 指针写进 wire |
-| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority`（独立权威域，不从 wire tag 解码）约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
+| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority`（权威域独立：只从信封 `ram_authority` 的 0/1 取，未知值拒绝；来源记录的 `input_object` tag 不能充当权威）约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
 | D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核通路 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 通路的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
 | D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面 decode/store 后、`resume_boot_pt_alloc`/消费前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（所有引导形式的共同终点，defense-in-depth），之后才消费 | 非法布局进入建表 |
 
