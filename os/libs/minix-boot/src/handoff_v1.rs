@@ -486,8 +486,9 @@ mod tests {
     }
 
     /// Every `SourceKind` and every `SourceOrigin` must survive encode→decode.
-    /// Two kinds sharing a tag constant would lose their identity on the wire,
-    /// so each one is round-tripped individually.
+    /// Two kinds sharing a tag constant would lose their identity on the wire
+    /// (a swapped `MrbEntry` tag mis-attributes provenance), so each one is
+    /// round-tripped individually.
     #[test]
     fn every_source_kind_and_origin_round_trips() {
         let kinds = [
