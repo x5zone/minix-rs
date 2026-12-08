@@ -1302,14 +1302,21 @@ fn getinfo_randomness_bin(
             if kr.bin[bin_idx].r_size < crate::krandom::RANDOM_ELEMENTS as i32 {
                 return KcallResult::Ok(ENOENT);
             }
-            let snapshot = kr.bin[bin_idx];
-            // C: wipe_rnd_bin = bin (wiped after successful copy)
-            kr.wipe_bin(bin_idx);
-            snapshot
+            kr.bin[bin_idx]
         }
         None => return KcallResult::Ok(EINVAL),
     };
-    copy_struct_to_caller(caller_nr, proc_table, &bin_snapshot, val_ptr, val_len)
+    let result = copy_struct_to_caller(caller_nr, proc_table, &bin_snapshot, val_ptr, val_len);
+    // C: do_getinfo.c wipes the bin **after** the copy succeeds
+    // (`if (r != OK) return r;` precedes `krandom.bin[wipe_rnd_bin].r_size = 0`).
+    // Wiping first would destroy the source on E2BIG or a packing fault, and
+    // the caller's retry would then see ENOENT.
+    if result == KcallResult::Ok(0) {
+        if let Some(kr) = unsafe { crate::krandom::try_krandom() } {
+            kr.wipe_bin(bin as usize);
+        }
+    }
+    result
 }
 
 /// GET_IRQHOOKS — snapshot the IRQ hook table.
@@ -4455,6 +4462,34 @@ mod tests {
             &crate::clock::ClockState::new(),
         );
         assert_eq!(result, KcallResult::Ok(EINVAL));
+    }
+
+    /// C wipes a randomness bin only after the copy succeeds
+    /// (`do_getinfo.c`: `if (r != OK) return r;` precedes
+    /// `krandom.bin[wipe_rnd_bin].r_size = 0`). Wiping first would destroy
+    /// the source on E2BIG, so the caller's retry would see ENOENT.
+    #[test]
+    fn test_getinfo_randomness_bin_keeps_the_bin_when_the_copy_fails() {
+        // SAFETY: single-threaded test; reset then initialise the global.
+        unsafe { *crate::globals::KRANDOM.get() = crate::krandom::KRandomness::new() };
+        crate::krandom::init();
+        let bin = 3usize;
+        // SAFETY: single-threaded test, init() ran above.
+        let kr = unsafe { crate::krandom::krandom() };
+        kr.bin[bin].r_size = crate::krandom::RANDOM_ELEMENTS as i32;
+
+        let mut proc_table = crate::test_helpers::test_proc_table();
+        // val_len below the bin size takes the E2BIG branch before any copy.
+        let result = getinfo_randomness_bin(ProcNr(0), &mut proc_table, bin as i32, 0x4000, 8);
+        assert_eq!(result, KcallResult::Ok(E2BIG));
+
+        // SAFETY: single-threaded test.
+        let kr = unsafe { crate::krandom::krandom() };
+        assert_eq!(
+            kr.bin[bin].r_size,
+            crate::krandom::RANDOM_ELEMENTS as i32,
+            "a failed copy must not wipe the bin (C wipes after success)"
+        );
     }
 
     #[test]
