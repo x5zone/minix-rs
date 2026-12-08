@@ -1,0 +1,16 @@
+<!-- wf5 {"body_sha": "d9e087dbb27e59cf2b041385224e24de0ce7142a2cafe5b2db2d5882d515825e", "commit": "ce08681fca522656ebaf83bc27f1d92053b635c9", "dispatch": "ses_wf501bootcode13codec07d4ae594262", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/code-correctness.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r13-1123fb29/code-correctness.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r13-1123fb29/inputs/body-ch12-0839851b.md": 1.0}, "role": "code-correctness", "round": "r13", "rules": "e290b256b35f9b3c", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P2] §Ch3. 决策清单 — F-5d3511f7af84 未清完：`os/libs/minix-types/src/types/kinfo.rs` 的 `six reader fields` 已改为五个读者字段并注明 `vir_kern_start` 仅生产者，但 `os/kernel/src/misc.rs` 仍保留三处与当前实现不符的旧状态（1376 行 `KernelInfo.param_buf`「empty until UEFI load options are wired」、1447 行 TRACE 第 5 步「partially implemented」、2493 行 SPROF「The actual profiling body (timer setup, data_copy) is deferred」），而 UEFI LoadOptions 已在 `uefi_helpers` 接线、13 个 TRACE 请求已全部实现、SPROF 的 timer 与 data_copy 已进入 `dispatch_profile`。 — 最小修法：把 misc.rs 三处旧状态句（含测试里的同类句）改为当前行为描述或删除，行为不变。 — 依据: §Ch3. 决策清单
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 对照 §Ch1. 核心抽象、§Ch2. 四条不变量、§Ch3. 决策清单、§Ch4. 衔接声明、fact:fact#F1、fact:fact#F5、body-ch12:§1.2；逐条核对代码集 9 个文件未发现设计-代码偏离。
+- §Ch1. 核心抽象 OK — 对照 §01-design.v4、fact:fact#F1、body-ch12:§1.1、body-ch12:§1.3；三份接收对象与三件交接结构在 kernel_info.rs / boot_storage.rs / handoff_v1.rs / loader.rs 均有对应，entry_point 只做 ELF 校验（BootReport 不含该字段）。
+- §Ch2. 四条不变量 OK — 对照 body-ch12:§1.2、fact:fact#F2；D-I1 布局守卫在 handoff_v1.rs，D-I2 覆盖审计在 memmap_source.rs，D-I3 单所有者在 boot_storage.rs，D-I4 三处校验顺序在 os/kernel/src/lib.rs（arch_boot_finish 228-229、v1 resume 756-758、kmain 1876-1878）。
+- §Ch3. 决策清单 OPEN — F-5d3511f7af84
+- §Ch4. 衔接声明 OK — 对照 §01-design.v4、fact:fact#F4、body-ch12:§2.0、body-ch12:§2.1、body-ch12:§2.3；pre_init/head.S 分工与 uefi_helpers 的 pair_and_classify→cross_validate_config_dtb→assert_bootstrap_outside_memmap→enter_kernel_image_v1 顺序、opensbi_helpers 的 audit_source_coverage 均在代码中成立。
+
+## Probes
+- CE-01: PASS — evidence: 表：failures: []（无 FAIL 行；warnings: CE-02/CE-05/CE-06/CE-08）
+- 反例: §Ch2.D-I4 / os/kernel/src/lib.rs:arch_boot_finish、resume_v1_decode、kmain 三处校验顺序逐点核对，未找到「校验晚于建表或消费」的反例；resume_boot_pt_alloc 确在 validate_requiring_sources + check_boot_postconditions 之后。
+
+SUBAGENT WORK END
