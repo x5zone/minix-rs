@@ -314,6 +314,9 @@ mod tests {
             .find(|r| r.starts_with(expect_prefix))
             .expect("the ARCH record is always generated");
         assert_eq!(&found[expect_prefix.len()..], expected);
+        // `ARCH` is the first record: consumers that scan the buffer in order
+        // see the generated key before any input-derived one.
+        assert!(records(&out, stats)[0].starts_with(expect_prefix));
     }
 
     #[test]
