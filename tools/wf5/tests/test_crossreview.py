@@ -325,6 +325,29 @@ class OwnReportForbidden(Base):
                             calls=self._calls(f"cat {other}"))
         self.assertTrue(accept._forbidden(s, plan, GitView(self.repo.root)))
 
+    def test_excluding_a_forbidden_dir_is_not_reading_it(self):
+        # D01 code r19（2026-12-08）实测：评审者用 `--glob '!…meta/wf5/**'`
+        # **排除**禁读目录做只读扫描，旧版只摘掉第一个 `!` 参数，剩下的仍被判
+        # 「访问了禁读路径」，整轮作废。
+        own = config.report_path(DOC, "body", 1, "editor")
+        plan = {"out_rel": own}
+        cmd = ("rg -n \"SUBTRACTION-TABLE\" "
+               "--glob '!rewrite-notes/meta/wf5/**' "
+               "--glob '!rewrite-notes/meta/wf/**' .")
+        s = session.Session(id="s", parent_id="", started_ms=0, first_prompt="",
+                            calls=self._calls(cmd))
+        self.assertEqual(accept._forbidden(s, plan, GitView(self.repo.root)), [])
+
+    def test_exclusion_does_not_hide_a_real_read(self):
+        # 负对照：排除写法不能替真正读禁读目录的路径打掩护。
+        own = config.report_path(DOC, "body", 1, "editor")
+        plan = {"out_rel": own}
+        cmd = ("rg -n x --glob '!rewrite-notes/meta/wf/**' "
+               "rewrite-notes/meta/wf5/")
+        s = session.Session(id="s", parent_id="", started_ms=0, first_prompt="",
+                            calls=self._calls(cmd))
+        self.assertTrue(accept._forbidden(s, plan, GitView(self.repo.root)))
+
 
 class ShellWriteBoundary(Base):
     """review §4-4（P1）：shell 写边界漏放与误杀。"""

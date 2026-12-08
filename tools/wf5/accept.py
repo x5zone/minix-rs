@@ -340,9 +340,20 @@ def _shell_write_violation(cmd: str, root, test_audit: bool,
 
 
 def _strip_exclusions(cmd: str) -> str:
-    """去掉属于「排除写法」的参数（`grep -v X`、`rg -g '!X'`），其余照常扫描。"""
+    """去掉属于「排除写法」的参数（`grep -v X`、`rg -g '!X'`、`--glob '!X'`）。
+
+    同一条命令可以带多个排除参数，而且 `--glob` 也可能写成 `!` 前缀的单独一项；
+    旧的单次替换只摘掉第一个，剩下的 `!rewrite-notes/meta/wf5/**` 仍留着，于是
+    「明确排除禁读目录」的只读扫描被判成「访问禁读路径」（D01 code r19 实测）。
+    这里把所有 `-g`/`--glob` 的 `!` 参数整条摘干净，其余照常扫描。
+    """
     cmd = re.sub(r"\bgrep\b[^|;&]*?\s-[a-zA-Z]*v[a-zA-Z]*\s+(\"[^\"]*\"|'[^']*'|\S+)", " ", cmd)
-    cmd = re.sub(r"\brg\b[^|;&]*?-g\s+(\"[^\"]*\"|'[^']*'|\S+)", " ", cmd)
+    # `-g` / `--glob` 后面跟一个以 `!` 开头的模式（引号可有可无）。
+    pat = re.compile(r"\s(?:-g|--glob)(?:=|\s+)(\"!\S*\"|'!\S*'|!\S*)")
+    prev = None
+    while prev != cmd:
+        prev = cmd
+        cmd = pat.sub(" ", cmd)
     return cmd
 
 
