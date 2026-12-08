@@ -882,6 +882,70 @@ mod tests {
         make_valid_info().validate_requiring_sources();
     }
 
+    /// A record set that explains the projected map but belongs to the *other*
+    /// input is not coverage for the declared authority. Without this, the
+    /// strict gate's authority filter could be dropped and every existing test
+    /// would still pass.
+    #[test]
+    #[should_panic(expected = "has no source records")]
+    fn test_validate_requiring_sources_rejects_records_from_the_other_input() {
+        static UEFI_RECORDS: [SourceRecord; 2] = [
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::UefiMemoryMap,
+                ..COVERING_RECORDS[0]
+            },
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::UefiMemoryMap,
+                ..COVERING_RECORDS[1]
+            },
+        ];
+        let mut info = make_valid_info();
+        info.source_records = &UEFI_RECORDS;
+        info.validate_requiring_sources();
+    }
+
+    /// Records from the declared authority that do not cover the projected
+    /// map hit the strict branch's own `Err` arm — the one the lenient
+    /// negative test above does not reach.
+    #[test]
+    #[should_panic(expected = "does not cover the projected map")]
+    fn test_validate_requiring_sources_rejects_undercovering_authority_records() {
+        let mut info = make_valid_info();
+        info.source_records = &COVERING_RECORDS[..1];
+        info.validate_requiring_sources();
+    }
+
+    /// The authority filter is what makes "declared authority" mean something:
+    /// when another input's records would cover the projection but the
+    /// authority's own records do not, the strict gate must still refuse.
+    /// Dropping the filter (passing `None`) would accept this payload.
+    #[test]
+    #[should_panic(expected = "does not cover the projected map")]
+    fn test_validate_requiring_sources_does_not_borrow_another_inputs_coverage() {
+        static MIXED_RECORDS: [SourceRecord; 3] = [
+            // The authority's own record explains only the kernel span.
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                kind: crate::memmap_source::SourceKind::Memory,
+                range: crate::memmap_source::SourceRange::new(0x200000, 0x400000),
+                ..COVERING_RECORDS[0]
+            },
+            // Another input's records would cover both projections, but that
+            // input is not this boot's RAM authority.
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::UefiMemoryMap,
+                ..COVERING_RECORDS[0]
+            },
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::UefiMemoryMap,
+                ..COVERING_RECORDS[1]
+            },
+        ];
+        let mut info = make_valid_info();
+        info.source_records = &MIXED_RECORDS[..3];
+        info.validate_requiring_sources();
+    }
+
     #[test]
     fn test_validate_requiring_sources_accepts_covering_records() {
         let mut info = make_valid_info();
@@ -1359,8 +1423,14 @@ mod tests {
 
     #[test]
     fn boot_report_before_tables_accepts_layout_without_sources() {
-        // D-I4: BeforeTables checks layout/overlap, not source coverage.
-        make_valid_report().validate_before_tables();
+        // D-I4: BeforeTables checks layout/overlap, not source coverage — and
+        // that is also the only level that tolerates a *module-less* report.
+        // The QEMU self-boot test kernels boot without boot modules, so the
+        // level must not demand them; `requires_boot_modules` returning a
+        // constant `true` would refuse that image at the pre-table gate.
+        let mut report = make_valid_report();
+        report.boot_modules = &[];
+        report.validate_before_tables();
     }
 
     #[test]

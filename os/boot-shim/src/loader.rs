@@ -760,9 +760,9 @@ mod tests {
     /// The layout gate must see the destination bytes **before** the copy:
     /// the U-Boot shim uses it to protect its bump pool from a kernel LMA
     /// overlap, and a post-copy check would only report the damage. This
-    /// test senses the destination from inside the gate; moving
+    /// test senses the destination from inside the gate, so moving
     /// `layout_gate` after `load_segments_into_phys_memory` turns the
-    /// sentinel assertion red instead of silently passing 146 tests.
+    /// sentinel assertion red.
     #[test]
     fn gated_loader_runs_gate_before_any_segment_write() {
         let mut backing = AlignedPage([0xA5; 4096]);

@@ -2374,10 +2374,10 @@ pub fn dispatch_update(
 /// || (RTS_RECEIVING && !RTS_SENDING)
 /// ```
 ///
-/// In other words: the process must NOT be currently running kernel
-/// code (NO_PRIV unset means it's in kernel mode), NOT have pending
-/// signals, and either NOT be receiving OR be both receiving AND
-/// sending (transient state during IPC).
+/// The macro is true when any of three conditions holds: the process has no
+/// privilege structure (so it is not running inside the kernel), or it has a
+/// pending signal, or it is blocked receiving and not sending. Any of these
+/// makes the slot safe to swap.
 ///
 /// # Rust translation
 ///
@@ -4011,8 +4011,8 @@ mod tests {
     #[test]
     fn test_dispatch_update_quiescent_swaps_slots() {
         // Both processes are quiescent — proc_is_updatable is true for both.
-        // The swap body is now implemented: swaps runtime state while
-        // preserving identity fields (endpoint, nr, priv_id, caller_q, etc.).
+        // The swap exchanges runtime state while preserving the identity
+        // fields (endpoint, nr, priv_id, caller_q, etc.).
         let (mut proc_table, mut priv_table) = make_two_sys_procs(0, 100, 1, 200);
         let mut msg = Message::default();
         msg.m_u.m_m1.m1i1 = 100;
