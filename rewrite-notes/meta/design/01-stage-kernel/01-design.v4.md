@@ -21,7 +21,7 @@
 | ID | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|
 | D-I1 | 值可跨镜像，指针/句柄不可 | wire 只写固定宽度标量与字节分区；接收侧重建切片；字段类型限定为标量/数组，并用布局守卫 + 固定宽度 plain round-trip 守卫测试 | 把 `&'static` 指针写进 wire |
-| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority` 约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
+| D-I2 | 来源可追溯 | 每个投影字节有来源约束：reserved 逐段带 `SourceRecord`，memmap 常规可用区由经审计收集器产出并受 `RamAuthority`（独立权威域，不从 wire tag 解码）约束；`audit_source_coverage` / `audit_source_coverage_for` 校验覆盖 | 覆盖审计报 `FreeSpanWithoutMemorySource` 或 `ReservedSpanWithoutSource` |
 | D-I3 | 所有权明确 | `BootStorage` 是 memmap/reserved/modules/platform/param 五类表与 U-Boot shim、直核通路 source records 的单所有者，每族 `fill_*` 只接受一次调用，`report()` 只暴露已提交前缀；UEFI 通路的来源记录由发送侧分类器直接写入 wire arena 的 source 分区，接收侧解码后落 `.bss`，不经 `BootStorage` | 第二次 fill panic；slice 活过 backing |
 | D-I4 | 校验先于消费 | 直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前跑 `validate_before_tables` + `check_boot_postconditions`；跨镜像面 decode/store 后、`resume_boot_pt_alloc`/消费前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 在入口对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（所有引导形式的共同终点，defense-in-depth），之后才消费 | 非法布局进入建表 |
 
@@ -30,7 +30,7 @@
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
 | P-1 | `KernelInfo` 按值交接，不做跨镜像 ABI | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `kernel_info.rs:struct KernelInfo`、`handoff_v1.rs:struct BootHandoffV1`、`handoff_v1.rs:WIRE_MEMMAP_CAP`、`handoff_v1.rs:WIRE_RESERVED_CAP` |
-| P-2 | `RamAuthority` 把「来源身份」与「RAM 权威」分成两个类型 | 今天的两个变体（DTB、UEFI）值域相同，所以它不缩值域；它封的是**混用**：把 `SourceRecord.input_object`（provenance）传给要求权威的位置。裸别名下这一行会编译通过。`RamAuthority` 没有 `From<InputObjectId>`、也没有 `from_tag`，只能由两个具名常量构造，因此 provenance 冒充 authority 与「将来新增的输入类自动成为权威」都在编译期被挡住 | `os/libs/minix-boot/src/memmap_source.rs` 的 `RamAuthority` |
+| P-2 | `RamAuthority` 把「来源身份」与「RAM 权威」分成两个独立枚举 | `InputObjectId` 从 wire tag 解码，会随新的输入类增长；`RamAuthority` 是自己的 DTB/UEFI 两变体枚举，权威域比输入对象域**窄**：新增一个 `InputObjectId` 变体不会自动成为 RAM 权威，必须在这里显式加变体。`input_object()` 是显式的单向映射（故意丢信息），没有 `From<InputObjectId>` 也没有 `from_tag`，所以 provenance 不能冒充权威 | `os/libs/minix-boot/src/memmap_source.rs` 的 `RamAuthority`（闭合枚举） |
 | P-3 | 两张内存表分离 | free 与 reserved 的消费语义不同 | `kernel_info.rs:struct KernelInfo` 的 `memmap`/`reserved_regions` 两字段（`struct MemoryRegion` 只是共用元素类型）；双表一次提交见 `boot_storage.rs:fn fill_map_tables` |
 | P-4 | `SourceRecord` 带 provenance | 投影必须可解释 | `memmap_source.rs:struct SourceRecord` |
 | P-5 | `BootStorage` 单所有者 + `fill_*` `[ARCH: C 侧没有这个所有者类型；C 的暂存放在 `pre_init` 的分散全局与 `kinfo_t` 里，Rust 把它收成一份带提交位的前缀存储]` | 每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀 | `boot_storage.rs:struct BootStorage` |
