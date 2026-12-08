@@ -30,6 +30,9 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
   给不出替代方案的疑虑一律写 [P3]（记录级，当轮顺手清），不写成 [P0]/[P1]/[P2]。
 - 「感觉可以更优雅」给不出替代方案的，写 [P3]。
 - 不判 unsafe 前提（code-correctness 轴）、不判测试有效性（test-audit 轴）。
+- **`minix3/` 只用来判「Rust 是否偏离 C 的外部行为」。** 「这个字段/类型有没有用」
+  以 `os/` 的读者为准；C 侧有读者**不构成**保留理由（C 布局对位是另一条独立理由，
+  要单独给出）。反过来，Rust 侧有读者也不能拿 C 侧没有读者去否掉它。
 角色探针（MUST：缺失或不足 8 个非空白字符，整份报告作废）：在 `## Findings` 下写一行
 `删法: <坐标（ChN.M / §N.M / path:symbol）+ 一句实质内容>`；它按 note 收下，
 不产生 finding，也不参与位置覆盖。需要修改的问题必须另写成带 [P0]–[P3] 的 finding 行。

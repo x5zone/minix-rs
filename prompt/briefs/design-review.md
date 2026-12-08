@@ -22,3 +22,6 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
 - 8 条全 PASS 才不产生这条阻断；不要写 `DESIGN-VERDICT` / `HARD-REJECTIONS` / `SOUND`
   ——tools/wf 没有这些字段，写在 Verdicts 下会被整份拒收，写在 Findings 下只会变成 note。
 - 不判文档可读性、不判 Ch5 测试主张；那由 step 10/Ch5 brief 负责。
+- **`minix3/` 是外部行为的对照基线，不是 Rust 的需求来源。** 判 Rust 侧
+  「有无读者 / 是否多余」以 `os/` 为准；C 侧有读者不能证明 Rust 侧该保留它，
+  C 布局对位要作为独立理由单独说明。
