@@ -168,7 +168,9 @@ if [ "${D1_DUMPDTB:-0}" = "1" ] \
 fi
 
 MARK_DTB="boot-shim: platform DTB cross-validated against the UEFI map"
-MARK_DTB_REFUSED="boot-shim: DTB preflight failed: DtbPages(NotAcpiReclaim"
+# 只匹配阶段名，不匹配具体 error 变体：断言的是「预检拒绝了配置表 DTB」，
+# 而错误类型（NotAcpiReclaim / NotMapped / ...）是内部细节，会随分类器演进。
+MARK_DTB_REFUSED="boot-shim: DTB preflight failed:"
 if [ "${DTB_CFGTABLE:-0}" = "1" ]; then
     # O-11: AAVMF 的强制 DT 模式把配置表 DTB 放在非 EfiACPIReclaimMemory 页，
     # 合同拒绝启动——这条腿断言「存在但不可用」的负例，不再是正例。

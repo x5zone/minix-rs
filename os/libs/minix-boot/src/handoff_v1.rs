@@ -265,8 +265,9 @@ pub const BOOT_HANDOFF_V1_MAGIC: u32 = 0x4D4E_5848;
 /// partition, and the `freepde_start` / `bootstrap_start` /
 /// `bootstrap_len` scalars are not on the wire: every producer would write
 /// `USER_STACK_TOP` / `kern_virt_base + kern_size` / `kern_virt_base` for the
-/// first three, the kernel derives `freepde_start` itself (the GET_KINFO
-/// report fills 0), and the Rust port has no bootstrap reclaim.
+/// first three, `freepde_start` has no producer at all (the GET_KINFO report
+/// fills the C layout position with a literal 0, because the Rust VM never
+/// borrows page-directory slots), and the Rust port has no bootstrap reclaim.
 pub const BOOT_HANDOFF_V1_VERSION: u32 = 10;
 
 /// The handoff envelope. Lives at the start of the handoff arena; the

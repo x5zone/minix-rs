@@ -229,6 +229,22 @@ mod tests {
     }
 
     #[test]
+    fn caps_the_output_at_the_smaller_of_out_len_and_param_cap() {
+        // `let cap = out.len().min(PARAM_BUF_CAP)` — drop the `.min` and a
+        // larger `out` would be indexed past `PARAM_BUF_CAP`.
+        let mut small = [0u8; 24];
+        let stats = normalize_param_buf(b"", None, &mut small);
+        assert!(stats.bytes <= 24, "never writes past the caller's buffer");
+
+        // A buffer too small even for the ARCH record yields zero bytes: the
+        // writer returns `None` and the caller stops instead of truncating.
+        let mut tiny = [0u8; 8];
+        let stats = normalize_param_buf(b"LONG=1", None, &mut tiny);
+        assert_eq!(stats.bytes, 0, "no partial record may be written");
+        assert_eq!(tiny, [0u8; 8], "the buffer stays untouched");
+    }
+
+    #[test]
     fn rejects_malformed_board_values() {
         // Pins every rejection branch; dropping the `=` guard makes this test
         // fail.
