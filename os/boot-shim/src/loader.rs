@@ -95,8 +95,8 @@ pub struct KernelLoadResult {
 /// never borrows; the U-Boot table is written before the shim runs and is not
 /// modified afterwards).
 ///
-/// Not `Cow<'a, [u8]>`: D-016 chose the explicit enum, and its reopen
-/// condition (the borrowing leg failing the coverage check) has not occurred.
+/// Not `Cow<'a, [u8]>`: the two variants are the two legs' contracts — a
+/// borrowing leg must not be handed an owned copy silently.
 pub enum FileBytes<'a> {
     /// Bytes owned by the loader / firmware staging area.
     Borrowed(&'a [u8]),

@@ -715,18 +715,9 @@ fn getinfo_kinfo(
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
 
-/// Assemble the GET_KINFO payload from the kernel-info envelope.
-///
-/// Split out from [`getinfo_kinfo`] so the field mapping is testable without
-/// a caller-side copy; the tests below pin each field's position.
-///
-/// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
-/// handoff producer in the Rust design and fills the C layout position with
-/// 0; `vir_kern_start` is the kernel virtual base (0 when the envelope is
-/// absent).
 /// The kernel virtual base the GET_KINFO payload reports, read from the
-/// stored `KernelInfo`. Separate from [`kinfo_payload`] so a test can pin
-/// *which* field feeds the payload (virt vs phys) without a global.
+/// stored `KernelInfo`. Split out so a test can pin *which* field feeds the
+/// payload (virt vs phys) without a global.
 fn kernel_virt_base() -> Option<u64> {
     kernel_virt_base_from(crate::kernel_info())
 }
@@ -735,9 +726,17 @@ fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
     info.map(|ki| ki.kern_virt_base.0)
 }
 
-/// The GET_KINFO payload for the current global. `getinfo_kinfo` is the only
-/// production caller; the payload is built here so a host test can pin the
-/// global read without a caller address space.
+/// Assemble the GET_KINFO payload from the kernel-info envelope.
+///
+/// Split out from [`getinfo_kinfo`] so the field mapping is testable without
+/// a caller-side copy; the tests below pin each field's position.
+///
+/// With no envelope every field is zero, `user_sp` included: the compile-time
+/// `USER_STACK_TOP` is only reported once a kernel image exists.
+///
+/// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
+/// handoff producer in the Rust design and fills the C layout position with
+/// 0; `vir_kern_start` is the kernel virtual base.
 fn getinfo_kinfo_payload() -> KinfoStruct {
     kinfo_payload(kernel_virt_base())
 }
