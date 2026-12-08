@@ -31,7 +31,13 @@ INTAKE_DIR = "tmp/workflow-v5/intake"
 REPLAY_DIR = "tmp/workflow-v5/replay"
 PROBE_DIR = "tmp/workflow-v5/probe"
 
-ROUNDS_MAX = 12
+# 轮数预算。D01 试跑（2026-12-08）暴露的真实分布：12 轮里只有 5 轮真正做了
+# 评审，其余 7 轮是格式/工具/环境摩擦（报告不被解析器接受、沙箱缺挂载、
+# 工具白名单误判）。那些缺口已逐个修掉，但预算已被吃掉，code 单元在
+# 0 open finding 的状态下被判 rounds_exhausted，把下游 8 个单元一起堵死。
+# 20 = 12 + 8 余量：够覆盖「格式摩擦后再攒两轮洁净」，不改变任何证据规则
+# （每轮仍要真实提交、报告仍只读）。
+ROUNDS_MAX = 20
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
