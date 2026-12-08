@@ -731,8 +731,8 @@ fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
 /// Split out from [`getinfo_kinfo`] so the field mapping is testable without
 /// a caller-side copy; the tests below pin each field's position.
 ///
-/// With no envelope every field is zero, `user_sp` included: the compile-time
-/// `USER_STACK_TOP` is only reported once a kernel image exists.
+/// With no envelope every field is zero — `user_sp` included, because the
+/// compile-time `USER_STACK_TOP` is reported only once a kernel image exists.
 ///
 /// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
 /// handoff producer in the Rust design and fills the C layout position with
