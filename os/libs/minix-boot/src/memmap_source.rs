@@ -92,9 +92,6 @@ pub enum DtbMemMapError {
     /// or `#size-cells = 0`) or the size is zero. Treating such a tuple as
     /// absent would silently drop RAM from the panorama, so it is refused.
     UnsupportedMemoryReg,
-    /// A `/reserved-memory` node is visible in the tree but upstream path
-    /// lookup cannot reach it. Treating it as absent would free its pages.
-    ReservedMemoryUnreachable,
     /// The `/reserved-memory` parent does not declare `ranges` at all. DTSpec
     /// requires the property; a missing one is a malformed input, not an
     /// unsupported feature.
@@ -698,20 +695,6 @@ fn physical_end(start: u64, len: u64) -> Result<u128, DtbMemMapError> {
     Ok(end)
 }
 
-/// Decide whether a `/reserved-memory` node exists, from the two facts the
-/// tree can offer: whether the fixed path resolves, and whether any node
-/// carries the name (with or without a unit address).
-///
-/// A node at a unit address is legal DT but unreachable through the fixed
-/// path; honouring "no node" would free the pages it protects. Split out so
-/// the three cases are testable without building such a tree.
-fn reserved_memory_presence(at_fixed_path: bool, visible: bool) -> Result<(), DtbMemMapError> {
-    match (at_fixed_path, visible) {
-        (true, _) | (false, false) => Ok(()),
-        (false, true) => Err(DtbMemMapError::ReservedMemoryUnreachable),
-    }
-}
-
 /// Is the raw `reg` value a whole number of `(address, size)` tuples?
 ///
 /// The `fdt` crate's `reg()` iterator stops quietly when the value ends in a
@@ -1171,7 +1154,7 @@ impl DtbMemoryMap<'_> {
         // 3. `/reserved-memory`: declared reservations are not allocatable.
         //    Without `no-map` they stay reachable through the Direct Map and
         //    join the reserved table; with `no-map` they leave both tables.
-        if let Some(node) = self.lookup_reserved_memory()? {
+        if let Some(node) = self.lookup_reserved_memory() {
             // `reg()` silently assumes default cell counts when the node does
             // not state them; a reservation whose shape we did not read is not
             // a reservation we can honour. The specification also recommends
@@ -1356,22 +1339,17 @@ impl DtbMemoryMap<'_> {
         })
     }
 
-    /// `/reserved-memory`, distinguishing "absent" from "present but
-    /// unreachable": upstream path lookup is known to miss nodes in some
-    /// firmware-rebuilt blobs, and reading an unreachable reservation node as
-    /// absent would hand its pages to the allocator.
-    fn lookup_reserved_memory(&self) -> Result<Option<fdt::node::FdtNode<'_, '_>>, DtbMemMapError> {
-        // A `reserved-memory` node with a unit address (`reserved-memory@...`)
-        // is legal DT, but the fixed path lookup only finds the bare name. If
-        // such a node exists, its reservations are reachable through neither
-        // the path nor the lookup, so honouring "no node" would silently free
-        // the pages it protects.
-        let visible = self
-            .fdt
+    /// `/reserved-memory`, found by name rather than by the fixed path.
+    ///
+    /// The path lookup is known to miss nodes in some firmware-rebuilt blobs,
+    /// and a unit-address node (`reserved-memory@…`) is legal DT. Reading a
+    /// present reservation node as absent would hand its pages to the
+    /// allocator, so the scan is by base name over the whole tree: the first
+    /// match wins, and "no node at all" is the only absent case.
+    fn lookup_reserved_memory(&self) -> Option<fdt::node::FdtNode<'_, '_>> {
+        self.fdt
             .all_nodes()
-            .any(|n| n.name.split('@').next() == Some("reserved-memory"));
-        reserved_memory_presence(self.fdt.find_node("/reserved-memory").is_some(), visible)?;
-        Ok(self.fdt.find_node("/reserved-memory"))
+            .find(|n| n.name.split('@').next() == Some("reserved-memory"))
     }
 }
 
@@ -1455,6 +1433,32 @@ mod tests {
     /// The same blob, plus a `/reserved-memory` node (one child per row, all
     /// under `reserved_cells` address/size cells) and the given memory
     /// reservation block entries.
+    /// A DTB whose `/reserved-memory` node carries an arbitrary name, for the
+    /// "visible but unreachable through the fixed path" case.
+    fn build_fdt_reserved_node(reserved_node: &[u8]) -> Vec<u8> {
+        build_fdt_named(
+            &[(0x8000_0000, 0x1_0000)],
+            false,
+            &[ReservedRow {
+                base: 0x8000_4000,
+                size: 0x1000,
+                no_map: false,
+                reusable: false,
+            }],
+            &[],
+            Some(2),
+            Some(&[]),
+            &[],
+            0,
+            false,
+            true,
+            4,
+            None,
+            &[],
+            reserved_node,
+        )
+    }
+
     fn build_fdt_ex(
         memory_regs: &[(u64, u64)],
         unit_address: bool,
@@ -1522,6 +1526,30 @@ mod tests {
         memory_reg_words: usize,
         reserved_reg_words: Option<usize>,
         extra: &[(&str, &[u8])],
+    ) -> Vec<u8> {
+        build_fdt_named(
+            memory_regs, unit_address, reserved, memrsv, reserved_cells, ranges,
+            marker_value, memory_status, hotplug, emit_reg, memory_reg_words,
+            reserved_reg_words, extra, b"reserved-memory\0",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_fdt_named(
+        memory_regs: &[(u64, u64)],
+        unit_address: bool,
+        reserved: &[ReservedRow],
+        memrsv: &[(u64, u64)],
+        reserved_cells: Option<u32>,
+        ranges: Option<&[u8]>,
+        marker_value: &[u8],
+        memory_status: u8,
+        hotplug: bool,
+        emit_reg: bool,
+        memory_reg_words: usize,
+        reserved_reg_words: Option<usize>,
+        extra: &[(&str, &[u8])],
+        reserved_node: &[u8],
     ) -> Vec<u8> {
         let mut strings: Vec<u8> = Vec::new();
         strings.extend_from_slice(b"#address-cells\0");
@@ -1609,7 +1637,7 @@ mod tests {
         }
         if !reserved.is_empty() {
             push_u32(&mut struct_blk, 1); // FDT_BEGIN_NODE
-            struct_blk.extend_from_slice(b"reserved-memory\0");
+            struct_blk.extend_from_slice(reserved_node);
             while struct_blk.len() % 4 != 0 {
                 struct_blk.push(0);
             }
@@ -3730,19 +3758,21 @@ mod tests {
         ));
     }
 
-    /// The three presence cases: a node at the fixed path, a node only at a
-    /// unit address (legal DT, unreachable through the fixed path), and no
-    /// node at all. The middle one must fail closed — treating it as absent
-    /// would free the pages it protects.
+    /// A `/reserved-memory` node at a unit address is legal DT. The lookup is
+    /// by base name over the whole tree, so such a node is honoured instead of
+    /// being read as "no reservations" — which would free the pages it
+    /// protects.
     #[test]
-    fn reserved_memory_presence_distinguishes_unit_address_nodes() {
-        assert_eq!(reserved_memory_presence(true, true), Ok(()));
-        assert_eq!(reserved_memory_presence(true, false), Ok(()));
-        assert_eq!(reserved_memory_presence(false, false), Ok(()));
+    fn dtb_reserved_memory_at_a_unit_address_is_honoured() {
+        let blob = build_fdt_reserved_node(b"reserved-memory@0\0");
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        let map = DtbMemoryMap::new(&fdt, 0).collect_owned().expect("map fits");
+        assert_eq!(map.reserved().len(), 1, "the reservation was applied");
         assert_eq!(
-            reserved_memory_presence(false, true),
-            Err(DtbMemMapError::ReservedMemoryUnreachable)
+            (map.reserved()[0].base.0, map.reserved()[0].len),
+            (0x8000_4000, 0x1000)
         );
+        assert_eq!(map.sources().len(), 2, "one /memory + one reservation");
     }
 
     #[test]
