@@ -312,7 +312,8 @@ mod tests {
         assert_eq!(stats.rejected, 0, "the board value itself is well formed");
         assert_eq!(stats.dropped, 1, "the board record is a capacity drop");
         // "ARCH=" + the target name + its NUL terminator.
-        assert_eq!(stats.bytes, "ARCH=".len() + arch_name().len() + 1);
+        let expected = "ARCH=".len() + arch_name().len() + 1;
+        assert_eq!(stats.bytes, expected, "record + NUL for the target's name");
         assert!(stats.bytes > 0, "the ARCH record was written");
         let first = records(&out, stats)[0];
         assert_eq!(&first["ARCH=".len()..], arch_name(), "the first record is ARCH");

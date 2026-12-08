@@ -2155,9 +2155,9 @@ mod tests {
 
     /// The reserved table refuses its ninth span instead of silently
     /// truncating: a missing reservation would hand the PMM pages the
-    /// firmware said are not allocatable. Eight firmware prefixes fill the
-    /// table; one declared reservation inside the last span then has to go
-    /// through the clipping branch and is the ninth.
+    /// firmware said are not allocatable. The fixture builds eight firmware
+    /// prefixes and one declared reservation that lands inside the last
+    /// `/memory` span, so its ninth push goes through the clipping branch.
     #[test]
     fn dtb_reserved_table_capacity_is_fail_closed() {
         // Every `/memory` span starts below `fw_end`, so each one contributes a
@@ -3608,7 +3608,8 @@ mod tests {
 
     /// `RamAuthority` maps to `InputObjectId` one way only: `input_object()`
     /// is a method, and no `From<InputObjectId>` / `from_tag` turns an id back
-    /// into an authority. This test pins that mapping for both variants.
+    /// into an authority. Both variants are pinned; the absence of a reverse
+    /// conversion is a type property this test cannot assert at runtime.
     #[test]
     fn ram_authority_has_no_arbitrary_constructor() {
         // The two enum variants are the whole construction surface.
