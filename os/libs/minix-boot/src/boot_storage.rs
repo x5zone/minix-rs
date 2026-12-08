@@ -506,6 +506,10 @@ mod tests {
         );
         assert_eq!(report.memmap.len(), 1);
         assert_eq!(report.reserved_regions.len(), 1);
+        // Map tables commit independently of the other four families.
+        assert!(report.boot_modules.is_empty());
+        assert!(report.platform_sources.is_empty());
+        assert!(report.param_buf.is_empty());
     }
 
     #[test]
