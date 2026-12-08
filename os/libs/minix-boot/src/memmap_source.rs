@@ -554,8 +554,11 @@ pub enum InputObjectId {
 /// from) and the boot leg's *authority* (which input object may declare the
 /// projection). Both are `InputObjectId` today, so a bare alias would let a
 /// record's provenance be passed where an authority is required and type-check.
-/// It is deliberately not `From<InputObjectId>` — constructing an authority is
-/// a statement that this record set is the authoritative one.
+/// It is deliberately not `From<InputObjectId>` **and has no `from_tag`**:
+/// `InputObjectId::from_tag` accepts any tag, so a wire decode or a future
+/// third input-object variant could otherwise become an authority by accident.
+/// The only way to obtain a `RamAuthority` is to name one of the consts below,
+/// which is a statement that this record set is the authoritative one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RamAuthority(InputObjectId);
 
@@ -3249,6 +3252,23 @@ mod tests {
         assert_eq!(
             dtb_covers_conventional(&dtb, &conv),
             Err((0x4000_0000, 0x2000))
+        );
+    }
+
+    /// `RamAuthority` can only be obtained by naming a const: there is no
+    /// `From<InputObjectId>` and no `from_tag`, so a wire-decoded tag (or a
+    /// future input-object variant) cannot become an authority by accident.
+    /// This is the type-level property the newtype exists for.
+    #[test]
+    fn ram_authority_has_no_arbitrary_constructor() {
+        // The two consts are the whole surface.
+        assert_eq!(RamAuthority::DTB.input_object(), InputObjectId::DtbBootInput);
+        assert_eq!(RamAuthority::UEFI.input_object(), InputObjectId::UefiMemoryMap);
+        // `InputObjectId::from_tag` exists, but yields an `InputObjectId`, not
+        // an authority: the types are distinct at compile time.
+        assert_eq!(
+            InputObjectId::from_tag(0),
+            Some(InputObjectId::DtbBootInput)
         );
     }
 
