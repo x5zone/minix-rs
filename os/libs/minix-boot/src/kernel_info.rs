@@ -141,8 +141,8 @@ pub struct KernelInfo {
     /// `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`, the OpenSBI/direct legs read
     /// DTB `/chosen/bootargs`. A leg with no source passes `&[]`, which the
     /// kernel's `do_getinfo` MonParams handler treats as "no boot parameters"
-    /// and still copies the fixed 1024-byte buffer, zero-filled (C copies
-    /// `sizeof(kinfo.param_buf)` regardless of the string inside).
+    /// and still copies the fixed 1024-byte buffer, zero-filled: C copies
+    /// `sizeof(kinfo.param_buf)` whatever the string holds.
     ///
     /// # Validation
     ///
