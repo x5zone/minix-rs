@@ -2080,6 +2080,37 @@ mod tests {
         assert_eq!(n, DTB_SOURCE_MAX, "the count does not move on refusal");
     }
 
+    /// The reserved table refuses its ninth span instead of silently
+    /// truncating: a missing reservation would hand the PMM pages the
+    /// firmware said are not allocatable. Eight firmware prefixes plus eight
+    /// declared reservations is one past the cap.
+    #[test]
+    fn dtb_reserved_table_capacity_is_fail_closed() {
+        // Each `/memory` span starts below `fw_end`, so every one produces a
+        // prefix; the declared reservations then fill the rest.
+        let memory: Vec<(u64, u64)> = (0..DTB_MEMMAP_MAX)
+            .map(|i| (0x8000_0000 + i as u64 * 0x10_0000, 0x1_0000))
+            .collect();
+        let rows: Vec<ReservedRow> = (0..DTB_MEMMAP_MAX + 1)
+            .map(|i| ReservedRow {
+                base: 0x9000_0000 + i as u64 * 0x1_0000,
+                size: 0x1000,
+                no_map: false,
+                reusable: false,
+            })
+            .collect();
+        let blob = build_fdt_ex(&memory, false, &rows, &[], 2);
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        assert!(
+            matches!(
+                DtbMemoryMap::new(&fdt, 0x8000_0000 + DTB_MEMMAP_MAX as u64 * 0x10_0000)
+                    .collect_owned(),
+                Err(DtbMemMapError::TooManyReservedRegions)
+            ),
+            "the ninth reserved span must be refused, not dropped"
+        );
+    }
+
     #[test]
     fn dtb_firmware_prefix_links_to_its_memory_record() {
         // The prefix is derived, not declared: its origin must name the
