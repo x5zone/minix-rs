@@ -132,8 +132,10 @@ def build(inp: Input) -> str:
         "引擎把它们一律按「读历史元数据」拒收，整轮白跑。要复核修复，读下面的 finding 一节；"
         "修复的 diff 已随本节给出，不必也不该去提交里取。",
         "**只能用 read / grep / glob / write / edit / bash 这几件工具**：不要起子代理"
-        "（task / subagent），不要用任何别的工具——引擎认不出的一律拒收，整轮作废。"
-        "待办列表（todowrite）可以，但它不影响判定。",
+        "（task / subagent），也不要用 `execute` / `skill` / `webfetch` 一类工具"
+        "（`execute` 会跑任意 JS、`skill` 会加载别的角色说明）；引擎认不出的工具一律"
+        "拒收，整轮作废。待办列表（todowrite）可以，但它不影响判定。"
+        "要批量查多组符号就用 bash 里的 `grep -n` 串起来，不要换成 execute 跑脚本。",
         "**shell 里不要写任何文件**：重定向（`> x.rs`、`>> /tmp/y`）、`sed -i`、"
         "`cp`/`mv`/`mkdir` 到仓库根或别处，都会被判越界写而整轮拒收。"
         "要验证一段代码能不能编译，读源码判断；确实需要落到临时文件，只能写 "

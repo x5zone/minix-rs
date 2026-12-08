@@ -25,6 +25,7 @@ QUALITY = [
     "禁读",
     "这一轮是全量轮",
     "报告只用 Write/Edit 工具修改",
+    "不要用 `execute` / `skill` / `webfetch` 一类工具",
 ]
 
 
