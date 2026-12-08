@@ -60,10 +60,8 @@ pub struct KernelInfo {
     /// - U-Boot shim leg and riscv64 direct-core leg: non-empty — the DTB
     ///   collector is built with `firmware_reserve_end = KERN_PHYS_BASE`, so
     ///   the firmware prefix up to `KERN_PHYS_BASE` is carved out here, plus
-    ///   any DTB `/reserved-memory` entries. The prefix starts at the first
-    ///   whole page of the `/memory` span (`push_span` rounds inward, matching
-    ///   C's `add_memmap`), so on an unaligned `reg` the bytes below that page
-    ///   belong to neither table.
+    ///   any DTB `/reserved-memory` entries. An unaligned `/memory` base leaves
+    ///   its low partial page in neither table (`push_span` rounds inward).
     /// - aarch64 direct-core leg: built with `firmware_reserve_end = 0`, so
     ///   the prefix is empty; DTB `/reserved-memory` entries would still
     ///   appear, and the current test DTB has none.
