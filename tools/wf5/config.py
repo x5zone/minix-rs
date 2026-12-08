@@ -43,7 +43,11 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 引擎判定缺口（路径展开、`!glob` 排除、未执行的失败调用），一部分是供应商
 # 不可用（`Model unavailable` / WebSocket 1006）——两者都不产生证据轮，却把
 # 预算耗尽。作者已两次授权提高预算；这次同样只动数字，不改任何证据规则。
-ROUNDS_MAX = 24
+#
+# 34 = 24 + 10（2026-12-09 04:xx，作者临睡前授权）：code 单元在 24 轮用满时仍有
+# 7 条真 finding（1 P2 是 fdt crate 的截断尾元组语义，刚补上拒绝与测试）。
+# 每一轮都在产出真问题而非重复，说明内容仍在收敛而非打转；作者明确要求继续跑完。
+ROUNDS_MAX = 34
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
