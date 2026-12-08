@@ -1042,6 +1042,20 @@ fn getinfo_regs(
 ///
 /// C: do_getinfo.c — per-state CPU ticks.
 /// val_len2_e is the CPU index, not an endpoint.
+/// Cycles per tick: C's `tsc_per_tick[cpu] = cpu_get_freq(cpu) / system_hz`.
+///
+/// `tsc_per_ms` is cycles per millisecond, so the cycles-per-second value is
+/// `tsc_per_ms * 1000`; dividing by the tick rate (`hz` ticks per second)
+/// gives cycles per tick. Getting the operand order wrong (multiplying by
+/// `hz`, dividing by 1000) yields a value off by `hz^2 / 1000` — it still
+/// compiles and every consumer just reports wrong tick counts.
+fn tsc_per_tick_from(tsc_per_ms: u64, hz: u32) -> u64 {
+    match tsc_per_ms.checked_mul(1000) {
+        Some(per_sec) if hz != 0 => per_sec / u64::from(hz),
+        _ => 0,
+    }
+}
+
 fn getinfo_cpu_ticks(
     caller_nr: ProcNr,
     proc_table: &mut crate::proc_table::ProcessTable,
@@ -1066,10 +1080,7 @@ fn getinfo_cpu_ticks(
     if let Some(smp) = smp {
         // `cpu` is already below MAX_CPUS; see the guard at the fn top.
         let tsc_per_ms = crate::globals::TSC_PER_MS.load(Ordering::Acquire);
-        let tsc_per_tick = u64::from(crate::clock::DEFAULT_HZ)
-            .checked_mul(tsc_per_ms)
-            .map(|per_sec| per_sec / 1000)
-            .unwrap_or(0);
+        let tsc_per_tick = tsc_per_tick_from(tsc_per_ms, crate::clock::DEFAULT_HZ);
         if let Some(local) = smp.cpu_local(crate::proc::CpuId::new_unchecked(cpu)) {
             for (i, slot) in ticks.iter_mut().enumerate() {
                 if tsc_per_tick > 0 {
@@ -3061,6 +3072,21 @@ pub(crate) fn profile_clock_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tsc_per_tick_matches_c_operand_order() {
+        // 1 GHz TSC at 100 Hz: 1e9 cycles/s / 100 ticks/s = 1e7 cycles/tick.
+        assert_eq!(tsc_per_tick_from(1_000_000, 100), 10_000_000);
+        // A 2 GHz TSC at 1000 Hz: 2e9 / 1000 = 2e6.
+        assert_eq!(tsc_per_tick_from(2_000_000, 1000), 2_000_000);
+        // The wrong operand order (hz * per_sec / 1000) would give 100_000_000
+        // and 2_000_000_000 here; pin the values so a swap is caught.
+        assert_ne!(tsc_per_tick_from(1_000_000, 100), 100_000_000);
+        // Degenerate inputs stay at 0 instead of panicking.
+        assert_eq!(tsc_per_tick_from(0, 100), 0);
+        assert_eq!(tsc_per_tick_from(1_000_000, 0), 0);
+        assert_eq!(tsc_per_tick_from(u64::MAX / 2, 100), 0);
+    }
 
     #[test]
     fn test_kinfo_payload_field_mapping() {
