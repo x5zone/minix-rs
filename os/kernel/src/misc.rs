@@ -1384,8 +1384,9 @@ fn getinfo_image(
 /// param.h) array: C always copies the full 1024 bytes, zero-padded
 /// past the parameter string (`kinfo` is static storage). Rust's
 /// `KernelInfo.param_buf` (the `param_buf` field in `minix-boot/src/kernel_info.rs`) carries
-/// only the bytes the boot-shim forwarded (empty until UEFI load options
-/// are wired); the zero padding reproduces C's fixed-size copy, so a
+/// only the bytes the boot-shim forwarded (the UEFI leg fills them from
+/// `LoadOptions` via `collect_param_buf_into`); the zero padding reproduces
+/// C's fixed-size copy, so a
 /// consumer that sizes its buffer with `MULTIBOOT_PARAM_BUF_SIZE` (C
 /// syslib.h `sys_getmonparams(v,vl)` macro) never sees E2BIG no
 /// matter how many parameters booted.
@@ -1455,7 +1456,8 @@ fn copy_monparams(
 /// Steps 1-4 (validate request type, target endpoint, iskerneln, isemptyp)
 /// match C do_trace.c.
 ///
-/// Steps 5 (request-specific handler) is **partially implemented**:
+/// Step 5 (request-specific handler) covers `T_GETINS`/`T_GETDATA`/`T_GETUSER`/
+/// `T_SETINS`/`T_SETDATA`/`T_SETUSER` through `data_copy_vmcheck`.
 ///
 /// ## Implemented (pure flag/RTS operations + reply data writeback)
 ///
@@ -2501,7 +2503,7 @@ use crate::globals::{
 /// - PROF_START while already running → EBUSY
 /// - PROF_STOP while not running → EBUSY
 ///
-/// The actual profiling body (timer setup, data_copy) is deferred.
+/// The profiling body runs through `profile_sample` and the clock handler;
 /// C: `clean_seen_flag()` — do_sprofile.c. Clears `MF_SPROF_SEEN`
 /// on every proc slot (matching C's `NR_TASKS + NR_PROCS` loop), so the
 /// "first sample" gating in `profile_sample` saves proc records again for
