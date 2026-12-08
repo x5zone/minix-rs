@@ -94,6 +94,12 @@ pub struct KernelLoadResult {
 /// alive the loader's backing storage must not be overwritten (the UEFI flow
 /// never borrows; the U-Boot table is written before the shim runs and is not
 /// modified afterwards).
+///
+/// Not `Cow<'a, [u8]>`: decision D-016 picked the explicit two-variant enum
+/// over `Cow`, because the two variants are the two legs' contracts (a
+/// borrowing leg must not be given an owned copy silently). Its reopen
+/// condition — the borrowing leg failing the coverage check — has not
+/// occurred.
 pub enum FileBytes<'a> {
     /// Bytes owned by the loader / firmware staging area.
     Borrowed(&'a [u8]),
