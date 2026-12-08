@@ -172,8 +172,8 @@ pub struct KernelInfo {
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
     BeforeTables,
-    /// Layout invariants for a hand-built `KernelInfo` (host tests only;
-    /// no production leg uses this level). Requires boot modules.
+    /// Layout invariants for a hand-built `KernelInfo`; host tests only.
+    /// No production leg uses this level. Requires boot modules.
     Standard,
     /// Production + provenance records (strict gate). The authority is not
     /// carried here: it is already a field of `KernelInfo`, and keeping a
