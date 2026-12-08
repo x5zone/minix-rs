@@ -465,11 +465,29 @@ mod tests {
         assert_eq!(WireSourceRecord::ORIGIN_MRB_ENTRY, 2);
         assert_eq!(WireSourceRecord::ORIGIN_RESERVED_MEMORY_CHILD, 3);
         assert_eq!(WireSourceRecord::ORIGIN_UEFI_DESCRIPTOR, 4);
+        // The other two tag families travel in the same records: a shifted
+        // tag is a silent mis-attribution of provenance, so both directions
+        // are pinned here.
+        assert_eq!(InputObjectId::DtbBootInput.tag(), 0);
+        assert_eq!(InputObjectId::UefiMemoryMap.tag(), 1);
+        assert_eq!(InputObjectId::from_tag(0), Some(InputObjectId::DtbBootInput));
+        assert_eq!(InputObjectId::from_tag(1), Some(InputObjectId::UefiMemoryMap));
+        assert_eq!(InputObjectId::from_tag(2), None);
+        assert_eq!(AddressDomain::Physical.tag(), 0);
+        assert_eq!(AddressDomain::Virtual.tag(), 1);
+        assert_eq!(AddressDomain::UefiMmioPortSpace.tag(), 2);
+        assert_eq!(AddressDomain::from_tag(0), Some(AddressDomain::Physical));
+        assert_eq!(AddressDomain::from_tag(1), Some(AddressDomain::Virtual));
+        assert_eq!(
+            AddressDomain::from_tag(2),
+            Some(AddressDomain::UefiMmioPortSpace)
+        );
+        assert_eq!(AddressDomain::from_tag(3), None);
     }
 
     /// Every `SourceKind` and every `SourceOrigin` must survive encode→decode.
-    /// Two kinds sharing a tag constant would lose their identity on the
-    /// wire, so each one is round-tripped individually.
+    /// Two kinds sharing a tag constant would lose their identity on the wire,
+    /// so each one is round-tripped individually.
     #[test]
     fn every_source_kind_and_origin_round_trips() {
         let kinds = [
@@ -512,6 +530,14 @@ mod tests {
 
     #[test]
     fn arena_partition_arithmetic_matches_the_design() {
+        // Each cap is pinned on its own: the two memory tables have different
+        // element counts, and a swap keeps the 7616-byte total unchanged, so
+        // the total alone would not notice it.
+        assert_eq!(WIRE_MEMMAP_CAP, 128);
+        assert_eq!(WIRE_RESERVED_CAP, 256);
+        assert_eq!(WIRE_MEMMAP_OFFSET, 256);
+        assert_eq!(WIRE_RESERVED_OFFSET, 256 + 128 * 16);
+        assert_eq!(WIRE_MODULES_OFFSET, WIRE_RESERVED_OFFSET + 256 * 16);
         // 128×16 + 256×16 + 12×32 + 4×16 + 1024 = 7616 wire bytes.
         assert_eq!(WIRE_END - WIRE_OFFSET, 7616);
         // The wires are the only map representation in the arena; the
@@ -622,8 +648,10 @@ mod tests {
     #[test]
     fn di1_wire_plain_fixed_width_round_trip_guard() {
         // D-I1: wire types are fixed-width scalar/byte-array containers only.
-        // The fixed sizes below plus the byte round-trips are the guard; a
-        // `Copy` bound would prove nothing (pointers are `Copy` too).
+        // The guard is the fixed size of each type plus the byte round-trips
+        // below: a pointer or handle field would change the size or fail the
+        // identity round-trip. (`Copy` alone proves nothing — pointers are
+        // `Copy` — so it is not asserted here as if it were the guard.)
 
         assert_eq!(size_of::<WireMemoryRegion>(), 16);
         assert_eq!(size_of::<WireBootModule>(), 32);

@@ -31,9 +31,11 @@ pub const PARAM_BUF_CAP: usize = 1024;
 pub struct ParamStats {
     /// Bytes written to the output buffer (always <= [`PARAM_BUF_CAP`]).
     pub bytes: usize,
-    /// Malformed, non-ASCII or internal-key records that were skipped.
+    /// Malformed, non-ASCII, internal-key or duplicate records that were
+    /// skipped on their own merits.
     pub rejected: usize,
-    /// Whole records dropped because the remaining capacity was too small.
+    /// Records dropped because the remaining capacity ran out: the first
+    /// record that did not fit, plus every record after it.
     pub dropped: usize,
 }
 
@@ -178,7 +180,13 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
             stats.rejected += 1;
             continue;
         }
-        if dropped || output_has_key(out, len, key) {
+        if dropped {
+            // The capacity gate closed on an earlier record: this one is
+            // dropped for the same reason, not rejected on its own merits.
+            stats.dropped += 1;
+            continue;
+        }
+        if output_has_key(out, len, key) {
             stats.rejected += 1;
             continue;
         }
@@ -238,12 +246,25 @@ mod tests {
 
         // A buffer LARGER than PARAM_BUF_CAP must still be capped there: only
         // a caller that passes more than 1024 bytes can reach the `.min` arm.
-        let mut oversized = [0u8; PARAM_BUF_CAP + 64];
-        let stats = normalize_param_buf(&[b'A'; PARAM_BUF_CAP + 64], None, &mut oversized);
+        // The input has to be a run of *valid, distinct-key* records long
+        // enough to fill the cap — malformed records are rejected before the
+        // capacity gate, and duplicate keys never reach it either.
+        let mut many = [0u8; PARAM_BUF_CAP + 64];
+        let mut input = [0u8; 1500];
+        let mut at = 0usize;
+        for i in 0..300u16 {
+            // Two-letter keys, all distinct: `aa=1\0`, `ab=1\0`, …
+            input[at] = b'a' + (i / 26) as u8;
+            input[at + 1] = b'a' + (i % 26) as u8;
+            input[at + 2..at + 5].copy_from_slice(b"=1\0");
+            at += 5;
+        }
+        let stats = normalize_param_buf(&input[..at], None, &mut many);
         assert!(
             stats.bytes <= PARAM_BUF_CAP,
             "writes must stop at PARAM_BUF_CAP, not at the caller's length"
         );
+        assert!(stats.dropped > 0, "the capacity gate must have closed");
 
         // A buffer too small even for the ARCH record yields zero bytes: the
         // writer returns `None` and the caller stops instead of truncating.
@@ -255,10 +276,11 @@ mod tests {
 
     #[test]
     fn rejects_malformed_board_values() {
-        // Pins every rejection branch; dropping the `=` guard makes this test
-        // fail.
+        // Pins every rejection branch, including the empty value: a board
+        // name that is present but blank must not produce a fake `BOARD=`
+        // record (P-8 generates the key only for a real value).
         let long = "a".repeat(64);
-        for bad in ["a=b", "\u{00e9}", long.as_str()] {
+        for bad in ["a=b", "\u{00e9}", long.as_str(), ""] {
             let mut out = [0u8; PARAM_BUF_CAP];
             let stats = normalize_param_buf(b"", Some(bad), &mut out);
             assert_eq!(stats.rejected, 1, "board {bad:?} must be rejected");
@@ -268,6 +290,30 @@ mod tests {
                 "board {bad:?} must not produce a BOARD record"
             );
         }
+    }
+
+    /// The generated `ARCH` value is the compile target's name, not a
+    /// placeholder: a wrong value silently mislabels the boot.
+    #[test]
+    fn arch_name_is_the_compile_target() {
+        let expected = if cfg!(target_arch = "x86_64") {
+            "x86_64"
+        } else if cfg!(target_arch = "aarch64") {
+            "aarch64"
+        } else if cfg!(target_arch = "riscv64") {
+            "riscv64"
+        } else {
+            "unknown"
+        };
+        assert_eq!(arch_name(), expected);
+        let mut out = [0u8; PARAM_BUF_CAP];
+        let stats = normalize_param_buf(b"", None, &mut out);
+        let expect_prefix = "ARCH=";
+        let found = records(&out, stats)
+            .into_iter()
+            .find(|r| r.starts_with(expect_prefix))
+            .expect("the ARCH record is always generated");
+        assert_eq!(&found[expect_prefix.len()..], expected);
     }
 
     #[test]
