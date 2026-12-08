@@ -380,8 +380,8 @@ pub const WIRE_SOURCES_END: usize =
 /// Whole-arena capacity: 8 pages (32 KiB) — envelope + wire payload up to
 /// `WIRE_END` and the 296-slot memory-source partition; 3584 bytes of design
 /// spare remain after `WIRE_SOURCES_END` (32768 − 29184). The spare is
-/// design headroom; the current layout fills seven pages and the first 512
-/// bytes of the eighth.
+/// design headroom; the current layout fills seven pages plus the first
+/// 512 bytes of the eighth.
 pub const ARENA_CAP: usize = 8 * 4096;
 
 // ── layout gate ──────────────────────────────────────────────────────────
