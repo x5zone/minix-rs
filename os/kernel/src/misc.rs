@@ -2374,10 +2374,11 @@ pub fn dispatch_update(
 /// || (RTS_RECEIVING && !RTS_SENDING)
 /// ```
 ///
-/// The macro is true when any of three conditions holds: the process has no
-/// privilege structure (so it is not running inside the kernel), or it has a
-/// pending signal, or it is blocked receiving and not sending. Any of these
-/// makes the slot safe to swap.
+/// The macro is true when **any** of three conditions holds: the process has
+/// no privilege structure (so it is not running inside the kernel), or it has
+/// a pending signal, or it is blocked receiving and not sending. Each one is
+/// sufficient on its own — the test below pins the disjunction, not a
+/// conjunction.
 ///
 /// # Rust translation
 ///
