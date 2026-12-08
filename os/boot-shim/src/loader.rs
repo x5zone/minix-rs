@@ -736,6 +736,39 @@ mod tests {
         assert_eq!(layout.entry_point, 0xFFFFFFFF80001000);
     }
 
+    /// `load_kernel_with_loader_gated` cross-checks `e_entry == kern_virt_base`
+    /// **before** any segment write. The minimal fixture has entry 0x…1000 and
+    /// base 0x…0000, so entering the gated path must halt on that assertion.
+    ///
+    /// Note the limit of this test: if the check were *removed*, execution
+    /// would fall through to the unsafe physical copy, which aborts the host
+    /// process rather than failing the test — so a mutant is observable as a
+    /// crash, not as a red assertion. The check itself is still pinned.
+    #[test]
+    fn gated_loader_rejects_entry_not_equal_to_first_load_vma() {
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, build_minimal_elf());
+        let gate_ran = std::cell::Cell::new(false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            load_kernel_with_loader_gated(&loader, |_| gate_ran.set(true))
+        }));
+        // The panic payload must be this specific assertion: a later failure
+        // (e.g. the physical copy) would mean the entry check is gone.
+        let msg = result
+            .err()
+            .and_then(|p| {
+                p.downcast_ref::<String>()
+                    .map(|s| s.clone())
+                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+            })
+            .unwrap_or_default();
+        assert!(
+            msg.contains("ELF entry does not equal the first PT_LOAD VMA"),
+            "expected the entry/VMA assertion, got: {msg:?}"
+        );
+        assert!(!gate_ran.get(), "the check must run before the layout gate");
+    }
+
     #[test]
     fn test_read_required_panics_on_missing_kernel() {
         let loader = MockLoader::new();
