@@ -680,7 +680,7 @@ fn push_span(
     len: u64,
     full: DtbMemMapError,
 ) -> Result<(), DtbMemMapError> {
-    // `/memory` projects **inward** onto whole pages (`FullPages`): the
+    // `/memory` projects **inward** onto whole pages (the `FullPages` rule): the
     // receiver asserts 4 KiB alignment on both base and length, and a legal
     // unaligned `reg` (the firmware may hand out any byte range) would
     // otherwise panic the receiver at its pre-table check and be blamed on
