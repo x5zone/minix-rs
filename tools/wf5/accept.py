@@ -226,6 +226,12 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     test_audit = plan.get("role") == "test-audit"
     tmp_root = os.path.realpath(gv.root / "tmp") + os.sep
     for c in sess.calls:
+        # 未执行的调用（opencode status=error）没有产生任何读写：D01 code r16
+        # 的 deepseek 把 write 的 path 写成 password，工具直接报错，旧实现却
+        # 按 tool=other 把整轮判成「未核对的读写通道」。真正执行的调用仍逐条
+        # 按 tool 名检查，安全边界不变。
+        if c.status == "error":
+            continue
         if c.tool in ("write", "edit"):
             if not c.path:
                 reasons.append("写工具调用没有路径")

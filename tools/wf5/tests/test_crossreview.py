@@ -228,6 +228,27 @@ class ToolWhitelist(Base):
                                        GitView(self.repo.root), self.units, True)
             self.assertTrue(any("无法核对动作的工具" in r for r in reasons), (tool, reasons))
 
+    def test_failed_tool_call_is_not_a_write_violation(self):
+        # D01 code r16（2026-12-08）实测：deepseek-v4.1-flash 把 write 的 path
+        # 参数写成 password，opencode 报 status=error/executed=false，调用从未
+        # 发生；旧实现仍把它算作「用了无法核对动作的工具」，整轮白跑。
+        # 未执行的调用没有读写边界问题；真正执行的调用仍按 tool 名检查。
+        plan = self._plan()
+        for status in ("error",):
+            calls = [session.ToolCall(tool="other", at_ms=1,
+                                      command="rm -rf os", status=status)]
+            reasons, _ = accept._basic(plan, self._sess(plan, calls),
+                                       GitView(self.repo.root), self.units, True)
+            self.assertFalse(any("无法核对动作的工具" in r for r in reasons), reasons)
+
+    def test_failed_unknown_tool_without_status_is_still_rejected(self):
+        # 负对照：status 缺失的 other 仍是未检查的读写通道，必须继续拒。
+        plan = self._plan()
+        calls = [session.ToolCall(tool="other", at_ms=1, command="rm -rf os")]
+        reasons, _ = accept._basic(plan, self._sess(plan, calls),
+                                   GitView(self.repo.root), self.units, True)
+        self.assertTrue(any("无法核对动作的工具" in r for r in reasons), reasons)
+
 
 class SparseReads(Base):
     """review §2 的 beam P1：只读首尾两行被算成 100% 覆盖。"""
