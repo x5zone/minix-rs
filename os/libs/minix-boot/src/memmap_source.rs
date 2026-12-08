@@ -547,30 +547,37 @@ pub enum InputObjectId {
     // silently.
 }
 
-/// The subset of input objects allowed to declare this boot's RAM authority.
+/// Which input object may declare this boot's RAM authority.
 ///
-/// The newtype's job is to separate two roles that share one enum's shape:
-/// a `SourceRecord`'s provenance field (which input object a *record* came
-/// from) and the boot leg's *authority* (which input object may declare the
-/// projection). Both are `InputObjectId` today, so a bare alias would let a
-/// record's provenance be passed where an authority is required and type-check.
-/// It is deliberately not `From<InputObjectId>` **and has no `from_tag`**:
-/// `InputObjectId::from_tag` accepts any tag, so a wire decode or a future
-/// third input-object variant could otherwise become an authority by accident.
-/// The only way to obtain a `RamAuthority` is to name one of the consts below,
-/// which is a statement that this record set is the authoritative one.
+/// A closed two-variant enum, **not** a newtype over [`InputObjectId`]: the
+/// authority domain is deliberately narrower. `InputObjectId` grows when a new
+/// wire producer appears (it is decoded from a tag), while an authority is a
+/// statement only the boot leg itself can make. Keeping them as separate
+/// enums means:
+///
+/// - a decoded `InputObjectId` (or a future third variant) cannot be passed
+///   where an authority is required — the types differ, so it does not compile;
+/// - adding an `InputObjectId` variant does **not** silently widen the
+///   authority domain; someone has to add the variant here too.
+///
+/// The mapping to the wire identity is explicit in [`Self::input_object`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RamAuthority(InputObjectId);
+pub enum RamAuthority {
+    /// A device-tree boot input.
+    DTB,
+    /// A UEFI `GetMemoryMap` snapshot.
+    UEFI,
+}
 
 impl RamAuthority {
-    /// A device-tree boot input.
-    pub const DTB: Self = Self(InputObjectId::DtbBootInput);
-    /// A UEFI `GetMemoryMap` snapshot.
-    pub const UEFI: Self = Self(InputObjectId::UefiMemoryMap);
-
-    /// The underlying input-object id (for `SourceRecord` comparisons).
+    /// The input-object id this authority corresponds to (for `SourceRecord`
+    /// comparisons). Deliberately a method, not a conversion: it loses
+    /// information on purpose.
     pub const fn input_object(self) -> InputObjectId {
-        self.0
+        match self {
+            Self::DTB => InputObjectId::DtbBootInput,
+            Self::UEFI => InputObjectId::UefiMemoryMap,
+        }
     }
 }
 
