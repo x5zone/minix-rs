@@ -314,7 +314,8 @@ mod tests {
         // "ARCH=x86_64" plus its NUL terminator.
         assert_eq!(stats.bytes, 12, "ARCH=x86_64 is the surviving prefix");
         assert!(stats.bytes > 0, "the ARCH record was written");
-        assert!(records(&out, stats)[0].starts_with("ARCH="));
+        let first = records(&out, stats)[0];
+        assert_eq!(&first["ARCH=".len()..], arch_name(), "the first record is ARCH");
         assert!(!records(&out, stats).iter().any(|r| r.starts_with("BOARD=")));
     }
 
