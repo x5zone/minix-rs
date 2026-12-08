@@ -468,8 +468,8 @@ mod tests {
     }
 
     /// Every `SourceKind` and every `SourceOrigin` must survive encode→decode.
-    /// The old suite only built `Memory`/`MemoryNode`, so a swapped tag
-    /// constant (`MrbEntry => KIND_RESERVED_NO_MAP`) went unnoticed.
+    /// Two kinds sharing a tag constant would lose their identity on the
+    /// wire, so each one is round-tripped individually.
     #[test]
     fn every_source_kind_and_origin_round_trips() {
         let kinds = [
@@ -622,14 +622,8 @@ mod tests {
     #[test]
     fn di1_wire_plain_fixed_width_round_trip_guard() {
         // D-I1: wire types are fixed-width scalar/byte-array containers only.
-        // This guard checks Copy/layout and byte round-trip of plain integer
-        // fields (not a general pointer-value byte scan).
-        fn assert_plain<T: Copy>() {}
-        assert_plain::<WireMemoryRegion>();
-        assert_plain::<WireBootModule>();
-        assert_plain::<WirePlatformDescSource>();
-        assert_plain::<WireSourceRecord>();
-        assert_plain::<BootHandoffV1>();
+        // The fixed sizes below plus the byte round-trips are the guard; a
+        // `Copy` bound would prove nothing (pointers are `Copy` too).
 
         assert_eq!(size_of::<WireMemoryRegion>(), 16);
         assert_eq!(size_of::<WireBootModule>(), 32);
