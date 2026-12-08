@@ -192,45 +192,6 @@ impl ValidationLevel {
 
 /// Read-only view of the fields every `KernelInfo` validation step needs.
 ///
-/// `KernelInfo` is the receiver-owned `'static` form; `BootReport<'_>` is the
-/// sender-side borrowed form. Both feed the same validation code so the two
-/// forms cannot drift.
-pub trait KernelInfoView {
-    fn memmap(&self) -> &[MemoryRegion];
-    fn reserved_regions(&self) -> &[MemoryRegion];
-    fn boot_modules(&self) -> &[BootModule];
-    fn platform_sources(&self) -> &[PlatformDescSource];
-    fn param_buf(&self) -> &[u8];
-    fn source_records(&self) -> &[SourceRecord];
-    fn kern_virt_base(&self) -> VirBytes;
-    fn kern_phys_base(&self) -> PhysBytes;
-    fn kern_size(&self) -> u64;
-}
-
-impl KernelInfoView for KernelInfo {
-    fn memmap(&self) -> &[MemoryRegion] { self.memmap }
-    fn reserved_regions(&self) -> &[MemoryRegion] { self.reserved_regions }
-    fn boot_modules(&self) -> &[BootModule] { self.boot_modules }
-    fn platform_sources(&self) -> &[PlatformDescSource] { self.platform_sources }
-    fn param_buf(&self) -> &[u8] { self.param_buf }
-    fn source_records(&self) -> &[SourceRecord] { self.source_records }
-    fn kern_virt_base(&self) -> VirBytes { self.kern_virt_base }
-    fn kern_phys_base(&self) -> PhysBytes { self.kern_phys_base }
-    fn kern_size(&self) -> u64 { self.kern_size }
-}
-
-impl KernelInfoView for BootReport<'_> {
-    fn memmap(&self) -> &[MemoryRegion] { self.memmap }
-    fn reserved_regions(&self) -> &[MemoryRegion] { self.reserved_regions }
-    fn boot_modules(&self) -> &[BootModule] { self.boot_modules }
-    fn platform_sources(&self) -> &[PlatformDescSource] { self.platform_sources }
-    fn param_buf(&self) -> &[u8] { self.param_buf }
-    fn source_records(&self) -> &[SourceRecord] { self.source_records }
-    fn kern_virt_base(&self) -> VirBytes { self.kern_virt_base }
-    fn kern_phys_base(&self) -> PhysBytes { self.kern_phys_base }
-    fn kern_size(&self) -> u64 { self.kern_size }
-}
-
 /// Whether `records` contains at least one record from `authority`'s input
 /// object.
 ///
@@ -289,7 +250,7 @@ impl KernelInfo {
     /// This is a fail-fast contract: boot-shim bugs that produce invalid
     /// `KernelInfo` are unrecoverable.
     pub fn validate(&self) {
-        KernelInfo::validate_view(self, None, &ValidationLevel::Standard);
+        KernelInfo::validate_view(&self.as_report(), None, &ValidationLevel::Standard);
     }
 
     /// Production handoff gate: [`Self::validate`] (layout invariants, ordering,
@@ -309,23 +270,41 @@ impl KernelInfo {
     /// records, and those records must explain the projection. A missing
     /// authority is a fail-stop — never a fallback to the other input.
     pub fn validate_requiring_sources(&self) {
-        KernelInfo::validate_view(self, Some(self.authority), &ValidationLevel::Strict);
+        KernelInfo::validate_view(&self.as_report(), Some(self.authority), &ValidationLevel::Strict);
     }
 
-    fn validate_view<V: KernelInfoView>(
-        view: &V,
+    /// The borrowed view of this info. `BootReport` and `KernelInfo` carry the
+    /// same nine fields (`KernelInfo` adds `authority`, which the validation
+    /// entry points take as a separate argument), so the shared validation
+    /// body works on the borrowed form and a `KernelInfo` projects into it.
+    pub fn as_report(&self) -> BootReport<'_> {
+        BootReport {
+            memmap: self.memmap,
+            reserved_regions: self.reserved_regions,
+            boot_modules: self.boot_modules,
+            platform_sources: self.platform_sources,
+            param_buf: self.param_buf,
+            source_records: self.source_records,
+            kern_virt_base: self.kern_virt_base,
+            kern_phys_base: self.kern_phys_base,
+            kern_size: self.kern_size,
+        }
+    }
+
+    fn validate_view(
+        view: &BootReport<'_>,
         authority: Option<RamAuthority>,
         level: &ValidationLevel,
     ) {
         // 1. Kernel size must be non-zero.
         assert!(
-            view.kern_size() > 0,
+            view.kern_size > 0,
             "KernelInfo: kern_size must be non-zero (boot-shim did not load kernel?)"
         );
 
         // 4. At least one free memory region.
         assert!(
-            !view.memmap().is_empty(),
+            !view.memmap.is_empty(),
             "KernelInfo: memmap must not be empty (no free memory?)"
         );
 
@@ -333,7 +312,7 @@ impl KernelInfo {
         // before the Direct Map exists: reject null addresses, a zero kind
         // tag, and a blob span that overflows instead of letting the parser
         // fault on forged boot input.
-        for (i, source) in view.platform_sources().iter().enumerate() {
+        for (i, source) in view.platform_sources.iter().enumerate() {
             assert!(
                 source.phys_addr().0 != 0,
                 "KernelInfo: platform_sources[{i}] has a null physical address"
@@ -357,7 +336,7 @@ impl KernelInfo {
         // so this repository accepts only the sorted subset — an unordered
         // (legal but pathological) DTB fails closed here rather than being
         // silently absorbed by one consumer and not another.
-        for (list_name, list) in [("memmap", view.memmap()), ("reserved_regions", view.reserved_regions())] {
+        for (list_name, list) in [("memmap", view.memmap), ("reserved_regions", view.reserved_regions)] {
             for w in list.windows(2) {
                 assert!(
                     w[0].base.0 < w[1].base.0,
@@ -386,26 +365,26 @@ impl KernelInfo {
         // Both lists are sorted (checked above), so a merge-walk suffices.
         {
             let (mut mi, mut ri) = (0usize, 0usize);
-            while mi < view.memmap().len() && ri < view.reserved_regions().len() {
-                let m_end = view.memmap()[mi]
+            while mi < view.memmap.len() && ri < view.reserved_regions.len() {
+                let m_end = view.memmap[mi]
                     .base
                     .0
-                    .checked_add(view.memmap()[mi].len as u64)
+                    .checked_add(view.memmap[mi].len as u64)
                     .expect("KernelInfo: memmap span overflows u64");
-                let r_end = view.reserved_regions()[ri]
+                let r_end = view.reserved_regions[ri]
                     .base
                     .0
-                    .checked_add(view.reserved_regions()[ri].len as u64)
+                    .checked_add(view.reserved_regions[ri].len as u64)
                     .expect("KernelInfo: reserved span overflows u64");
-                if m_end <= view.reserved_regions()[ri].base.0 {
+                if m_end <= view.reserved_regions[ri].base.0 {
                     mi += 1;
-                } else if r_end <= view.memmap()[mi].base.0 {
+                } else if r_end <= view.memmap[mi].base.0 {
                     ri += 1;
                 } else {
                     panic!(
                         "KernelInfo: memmap[{}] ([0x{:x},+0x{:x})) overlaps reserved_regions[{}] ([0x{:x},+0x{:x})) — producer bug",
-                        mi, view.memmap()[mi].base.0, view.memmap()[mi].len,
-                        ri, view.reserved_regions()[ri].base.0, view.reserved_regions()[ri].len,
+                        mi, view.memmap[mi].base.0, view.memmap[mi].len,
+                        ri, view.reserved_regions[ri].base.0, view.reserved_regions[ri].len,
                     );
                 }
             }
@@ -417,14 +396,14 @@ impl KernelInfo {
         // wire payload must not be able to place a module over the kernel it is
         // about to run. Touching is legal (`[a,b)` and `[b,c)`).
         {
-            let kbase = view.kern_phys_base().0;
+            let kbase = view.kern_phys_base.0;
             // Release builds do not enable overflow checks; a forged
             // `kern_size` must fail here rather than wrap the end below the
             // base and turn the predicate into a tautology.
             let kend = kbase
-                .checked_add(view.kern_size())
+                .checked_add(view.kern_size)
                 .expect("KernelInfo: kernel span overflows u64");
-            for (i, m) in view.boot_modules().iter().enumerate() {
+            for (i, m) in view.boot_modules.iter().enumerate() {
                 let mb = m.start.0;
                 let me = mb
                     .checked_add(m.len as u64)
@@ -434,7 +413,7 @@ impl KernelInfo {
                     "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) overlaps the kernel image [0x{:x},0x{:x})",
                     i, m.name, mb, me, kbase, kend
                 );
-                for (j, prev) in view.boot_modules()[..i].iter().enumerate() {
+                for (j, prev) in view.boot_modules[..i].iter().enumerate() {
                     let pb = prev.start.0;
                     let pe = pb
                         .checked_add(prev.len as u64)
@@ -451,7 +430,7 @@ impl KernelInfo {
         // 4a. All memory regions must be non-empty and page-aligned.
         //     zero-length or unaligned entries would be
         //     silently skipped by consumers, hiding boot-shim bugs.
-        for (i, r) in view.memmap().iter().enumerate() {
+        for (i, r) in view.memmap.iter().enumerate() {
             r.base.0
                 .checked_add(r.len as u64)
                 .unwrap_or_else(|| panic!("KernelInfo: memmap[{}] span overflows u64", i));
@@ -467,7 +446,7 @@ impl KernelInfo {
                 i, r.len
             );
         }
-        for (i, r) in view.reserved_regions().iter().enumerate() {
+        for (i, r) in view.reserved_regions.iter().enumerate() {
             r.base.0
                 .checked_add(r.len as u64)
                 .unwrap_or_else(|| panic!("KernelInfo: reserved_regions[{}] span overflows u64", i));
@@ -488,7 +467,7 @@ impl KernelInfo {
         //    bootstrap test kernels hand over no init-server image.
         if level.requires_boot_modules() {
             assert!(
-                !view.boot_modules().is_empty(),
+                !view.boot_modules.is_empty(),
                 "KernelInfo: boot_modules must not be empty (no init servers?)"
             );
         }
@@ -500,9 +479,9 @@ impl KernelInfo {
         //    we enforce the same upper bound at validation time.
         const MULTIBOOT_PARAM_BUF_SIZE: usize = 1024;
         assert!(
-            view.param_buf().len() <= MULTIBOOT_PARAM_BUF_SIZE,
+            view.param_buf.len() <= MULTIBOOT_PARAM_BUF_SIZE,
             "KernelInfo: param_buf length {} exceeds MULTIBOOT_PARAM_BUF_SIZE ({})",
-            view.param_buf().len(),
+            view.param_buf.len(),
             MULTIBOOT_PARAM_BUF_SIZE
         );
 
@@ -521,7 +500,7 @@ impl KernelInfo {
             // The module name is positional identity, not a display label:
             // a forged wire must not pair position 6's image with position 7's
             // name.
-            for (i, module) in view.boot_modules().iter().enumerate() {
+            for (i, module) in view.boot_modules.iter().enumerate() {
                 assert!(
                     i < MODULE_NAMES.len() && module.name == MODULE_NAMES[i],
                     "KernelInfo: boot_modules[{i}] name {:?} does not match the canonical position {:?}",
@@ -530,19 +509,19 @@ impl KernelInfo {
                 );
             }
             assert!(
-                !view.source_records().is_empty(),
+                !view.source_records.is_empty(),
                 "KernelInfo: production handoff carries no memory-map source records"
             );
             assert!(
-                view.source_records()
+                view.source_records
                     .iter()
                     .any(|r| r.input_object == authority.input_object()),
                 "KernelInfo: declared RAM authority {authority:?} has no source records — refusing to fall back to another input"
             );
             match crate::memmap_source::audit_source_coverage_for(
-                view.memmap(),
-                view.reserved_regions(),
-                view.source_records(),
+                view.memmap,
+                view.reserved_regions,
+                view.source_records,
                 Some(authority.input_object()),
             ) {
                 Ok(()) => {}
@@ -550,11 +529,11 @@ impl KernelInfo {
                     "KernelInfo: declared RAM authority {authority:?} does not cover the projected map: {error:?}"
                 ),
             }
-        } else if !view.source_records().is_empty() {
+        } else if !view.source_records.is_empty() {
             match crate::memmap_source::audit_source_coverage(
-                view.memmap(),
-                view.reserved_regions(),
-                view.source_records(),
+                view.memmap,
+                view.reserved_regions,
+                view.source_records,
             ) {
                 Ok(()) => {}
                 Err(error) => {
@@ -572,9 +551,9 @@ impl KernelInfo {
             // `reserved_regions` span. All five legs satisfy this (UEFI legs
             // claim the span as `ReservedMapped`; the U-Boot shim and the two
             // direct-core legs get it from the DTB `/memory` projection).
-            let kern_lo = view.kern_phys_base().0;
+            let kern_lo = view.kern_phys_base.0;
             let kern_hi = kern_lo
-                .checked_add(view.kern_size())
+                .checked_add(view.kern_size)
                 .expect("KernelInfo: kernel span overflows u64");
             let covered = |spans: &[MemoryRegion]| {
                 spans.iter().any(|r| {
@@ -583,7 +562,7 @@ impl KernelInfo {
                 })
             };
             assert!(
-                covered(view.memmap()) || covered(view.reserved_regions()),
+                covered(view.memmap) || covered(view.reserved_regions),
                 "KernelInfo: the kernel image span [{kern_lo:#x}, {kern_hi:#x}) must lie in a memmap or reserved_regions span"
             );
         }
@@ -626,11 +605,11 @@ impl KernelInfo {
     /// Any failing postcondition fails fast (there is no recovery surface
     /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
-        check_boot_postconditions_view(self);
+        check_boot_postconditions_view(&self.as_report());
     }
 }
 
-fn check_boot_postconditions_view<V: KernelInfoView>(view: &V) {
+fn check_boot_postconditions_view(view: &BootReport<'_>) {
     // Only the lower bound is checked here. A check on
     // `kern_virt_base + kern_size` would recompute the same expression as
     // a tautology, and a `USER_STACK_TOP` check would compare a
@@ -642,9 +621,9 @@ fn check_boot_postconditions_view<V: KernelInfoView>(view: &V) {
     // The syscall-entry placement check has one authority:
     // `syscall_entry_va()`.
     assert!(
-        view.kern_virt_base().0 > u64::from(u32::MAX),
+        view.kern_virt_base.0 > u64::from(u32::MAX),
         "KernelInfo postcond: kern_virt_base (0x{:x}) is not above u32::MAX (the 4 GiB floor)",
-        view.kern_virt_base().0
+        view.kern_virt_base.0
     );
 }
 

@@ -1607,7 +1607,7 @@ fn land_slice<T: Copy>(src: &[T], dst: &mut [T], what: &str) {
 /// input. The slot is written exactly once per leg: a second
 /// store panics instead of updating the slot in place.
 pub fn store_kernel_info(kernel_info: &KernelInfo) -> &'static KernelInfo {
-    land_and_store(kernel_info, kernel_info.authority)
+    land_and_store(&kernel_info.as_report(), kernel_info.authority)
 }
 
 /// Stores a sender-side `BootReport<'_>` and produces the unique
@@ -1619,8 +1619,8 @@ pub(crate) fn store_boot_report(
     land_and_store(report, authority)
 }
 
-fn land_and_store<V: minix_boot::KernelInfoView>(
-    view: &V,
+fn land_and_store(
+    view: &minix_boot::BootReport<'_>,
     authority: minix_boot::RamAuthority,
 ) -> &'static KernelInfo {
     // The slot is written exactly once per leg, before kmain. A second
@@ -1644,7 +1644,7 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         // same-address case (resume_additive re-stores the decoded slices) is
         // skipped by the equality guard below.
         let store = &mut *crate::globals::RESERVED_REGION_STORE.get();
-        let src = view.reserved_regions();
+        let src = view.reserved_regions;
         land_slice(src, store, "reserved_regions");
         // The `memmap` and `boot_modules` payloads have the same lifetime
         // requirement: their sender storage does not survive the rest of
@@ -1652,11 +1652,11 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         // copy; module names go into a fixed byte pool, copied strlcpy-style
         // (15-byte bound, same as `vm_handoff::copy_name`).
         let mstore = &mut *crate::globals::MEMMAP_REGION_STORE.get();
-        let msrc = view.memmap();
+        let msrc = view.memmap;
         land_slice(msrc, mstore, "memmap");
         let bstore = &mut *crate::globals::BOOT_MODULE_STORE.get();
         let bnames = crate::globals::BOOT_MODULE_NAME_STORE.get();
-        let bsrc = view.boot_modules();
+        let bsrc = view.boot_modules;
         assert!(
             bsrc.len() <= bstore.len(),
             "store_kernel_info: boot_modules exceeds the .bss landing pad"
@@ -1698,10 +1698,10 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         // `BootStorage` on the direct leg, or this image's `.bss` landing
         // store on the v1 leg. They get the same landing treatment.
         let pstore = &mut *crate::globals::PLATFORM_SOURCE_STORE.get();
-        let psrc = view.platform_sources();
+        let psrc = view.platform_sources;
         land_slice(psrc, pstore, "platform_sources");
         let param = &mut *crate::globals::PARAM_BUF_STORE.get();
-        let csrc = view.param_buf();
+        let csrc = view.param_buf;
         assert!(
             csrc.len() <= param.len(),
             "store_kernel_info: param_buf exceeds the .bss landing pad"
@@ -1717,7 +1717,7 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
         // can hand over a caller-owned `BootStorage` pointer. Land them here
         // so `store_kernel_info` really makes the snapshot self-contained.
         let sstore = &mut *crate::globals::SOURCE_RECORD_STORE.get();
-        let ssrc = view.source_records();
+        let ssrc = view.source_records;
         land_slice(ssrc, sstore, "source_records");
         let mut k = KernelInfo {
             memmap: &[],
@@ -1726,9 +1726,9 @@ fn land_and_store<V: minix_boot::KernelInfoView>(
             platform_sources: &[],
             param_buf: &[],
             source_records: &[],
-            kern_virt_base: view.kern_virt_base(),
-            kern_phys_base: view.kern_phys_base(),
-            kern_size: view.kern_size(),
+            kern_virt_base: view.kern_virt_base,
+            kern_phys_base: view.kern_phys_base,
+            kern_size: view.kern_size,
             authority,
         };
         k.reserved_regions = core::slice::from_raw_parts(store.as_ptr(), src.len());

@@ -926,7 +926,7 @@ arch_boot_impl::<A>(kinfo, root_page);
 unsafe { H::jump_to_kmain(kinfo) }
 ```
 
-发送视图与接收视图共用同一个只读视图 [os/libs/minix-boot/src/kernel_info.rs:trait KernelInfoView](os/libs/minix-boot/src/kernel_info.rs)：九个访问器覆盖 `memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records` 与三个镜像跨度字段；`KernelInfo` 与 `BootReport<'_>` 都实现它，两份形式因此不能漂移。
+发送视图与接收视图共用同一份校验体：它收 `&BootReport<'_>`，覆盖 `memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records` 与三个镜像跨度字段。接收侧的 [os/libs/minix-boot/src/kernel_info.rs:fn as_report](os/libs/minix-boot/src/kernel_info.rs) 把 `KernelInfo` 逐字段借成同一视图，两份形式因此不能漂移。
 
 分配器与布局门在 `boot_validate_and_prepare`（[os/kernel/src/lib.rs:fn boot_validate_and_prepare](os/kernel/src/lib.rs)）；它在各路径上的执行位置见 §3.7 的门链，这里只列它检查什么：
 
