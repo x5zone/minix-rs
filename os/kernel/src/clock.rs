@@ -290,6 +290,20 @@ pub fn set_tsc_per_ms(cycles_per_ms: u64) {
     TSC_PER_MS.store(cycles_per_ms, Ordering::Release);
 }
 
+/// The TSC rate to compute with: the calibrated value, or `DEFAULT_TSC_PER_MS`
+/// when calibration has not run (`TSC_PER_MS` is 0 on every production leg
+/// today). Consumers that divide cycles by this must use this accessor, not
+/// the raw static — a bare `TSC_PER_MS` read yields 0 and every derived tick
+/// count collapses to zero.
+pub(crate) fn effective_tsc_per_ms() -> u64 {
+    let calibrated = TSC_PER_MS.load(Ordering::Acquire);
+    if calibrated == 0 {
+        DEFAULT_TSC_PER_MS
+    } else {
+        calibrated
+    }
+}
+
 /// Read the Time Stamp Counter.
 ///
 /// C: `read_tsc_64()` — arch/i386/arch_clock.c (x86) / arch/earm/arch_clock.c (ARM)

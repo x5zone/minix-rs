@@ -1079,7 +1079,9 @@ fn getinfo_cpu_ticks(
     let mut ticks: [u64; MINIX_CPUSTATES] = [0; MINIX_CPUSTATES];
     if let Some(smp) = smp {
         // `cpu` is already below MAX_CPUS; see the guard at the fn top.
-        let tsc_per_ms = crate::globals::TSC_PER_MS.load(Ordering::Acquire);
+        // 生产腿上 TSC_PER_MS 恒为 0（校准未移植）；必须走会回退
+        // DEFAULT_TSC_PER_MS 的访问器，否则这里算出的 tick 恒为 0。
+        let tsc_per_ms = crate::clock::effective_tsc_per_ms();
         let tsc_per_tick = tsc_per_tick_from(tsc_per_ms, crate::clock::DEFAULT_HZ);
         if let Some(local) = smp.cpu_local(crate::proc::CpuId::new_unchecked(cpu)) {
             for (i, slot) in ticks.iter_mut().enumerate() {
@@ -3074,6 +3076,17 @@ pub(crate) fn profile_clock_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tsc_per_tick_uses_the_fallback_rate_when_uncalibrated() {
+        // TSC_PER_MS is 0 on every production leg (calibration is not ported).
+        // Reading the raw static would make cycles/tick, and therefore every
+        // reported tick count, exactly zero.
+        let rate = crate::clock::effective_tsc_per_ms();
+        assert!(rate > 0, "the fallback must never be zero");
+        let per_tick = tsc_per_tick_from(rate, crate::clock::DEFAULT_HZ);
+        assert!(per_tick > 0, "uncalibrated must still yield a usable divisor");
+    }
 
     #[test]
     fn tsc_per_tick_matches_c_operand_order() {
