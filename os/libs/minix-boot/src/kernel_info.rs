@@ -40,8 +40,8 @@ pub struct KernelInfo {
     /// C: kinfo.memmap[] — pg_utils.c add_memmap/cut_memmap
     ///
     /// @c-anchor [ARCH: memmap keeps kernel/module occupancy per leg; each consumer deducts its own span]
-    /// @c-anchor [ARCH: C's add_memmap truncates usable RAM at 4 GiB (pg_utils.c LIMIT
-    /// 0xFFFFF000, an i386 address-space limit); the 64-bit legs keep RAM above 4 GiB]
+    /// @c-anchor [ARCH: C's add_memmap truncates usable RAM at 4 GiB on both 32-bit
+    /// ports (i386/earm, pg_utils.c LIMIT 0xFFFFF000); the 64-bit legs keep RAM above 4 GiB]
     pub memmap: &'static [MemoryRegion],
 
     /// Memory the classifier marked `ReservedMapped` — non-conventional,

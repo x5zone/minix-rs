@@ -700,6 +700,32 @@ fn physical_end(start: u64, len: u64) -> Result<u128, DtbMemMapError> {
     Ok(end)
 }
 
+/// Decide whether a `/reserved-memory` node exists, from the two facts the
+/// tree can offer: whether the fixed path resolves, and whether any node
+/// carries the name (with or without a unit address).
+///
+/// A node at a unit address is legal DT but unreachable through the fixed
+/// path; honouring "no node" would free the pages it protects. Split out so
+/// the three cases are testable without building such a tree.
+fn reserved_memory_presence(at_fixed_path: bool, visible: bool) -> Result<(), DtbMemMapError> {
+    match (at_fixed_path, visible) {
+        (true, _) | (false, false) => Ok(()),
+        (false, true) => Err(DtbMemMapError::ReservedMemoryUnreachable),
+    }
+}
+
+/// Is the raw `reg` value a whole number of `(address, size)` tuples?
+///
+/// The `fdt` crate's `reg()` iterator stops quietly when the value ends in a
+/// truncated tuple, so a tail after at least one complete tuple would be
+/// invisible: no source record, no refusal, and a reservation that silently
+/// protects fewer pages. Checking the byte length against the declared cell
+/// width turns that shape into an explicit refusal.
+fn reg_value_has_whole_tuples(value: &[u8], address_cells: usize, size_cells: usize) -> bool {
+    let width = (address_cells + size_cells) * 4;
+    width != 0 && value.len() % width == 0
+}
+
 fn declared_page_range(start: u64, len: u64) -> Result<(u64, u64), DtbMemMapError> {
     let range_end = physical_end(start, len)?;
     let start = start & !(PAGE_BYTES - 1);
@@ -923,6 +949,18 @@ impl DtbMemoryMap<'_> {
         self.collect_arrays()
     }
 
+    /// `(#address-cells, #size-cells)` of the root node, with the DTSpec
+    /// defaults when the property is absent.
+    fn reg_cell_width(&self) -> Result<(usize, usize), DtbMemMapError> {
+        let Some(root) = self.fdt.all_nodes().next() else {
+            return Err(DtbMemMapError::UnsupportedMemoryReg);
+        };
+        Ok((
+            root.property("#address-cells").and_then(|p| p.as_usize()).unwrap_or(2),
+            root.property("#size-cells").and_then(|p| p.as_usize()).unwrap_or(1),
+        ))
+    }
+
     fn collect_arrays(&self) -> Result<DtbMapOwned, DtbMemMapError> {
         let mut sources = [SourceRecord {
             id: 0,
@@ -986,6 +1024,15 @@ impl DtbMemoryMap<'_> {
             // become ordinary allocations that later vanish.
             if node.property("hotpluggable").is_some() {
                 return Err(DtbMemMapError::HotpluggableMemoryUnsupported);
+            }
+            // The `fdt` crate's `reg()` stops quietly at a truncated trailing
+            // tuple, so a tail after a complete tuple would contribute no
+            // source record and no refusal. Check the raw length first.
+            if let Some(prop) = node.property("reg") {
+                let cells = self.reg_cell_width()?;
+                if !reg_value_has_whole_tuples(prop.value, cells.0, cells.1) {
+                    return Err(DtbMemMapError::UnsupportedMemoryReg);
+                }
             }
             let regs = match node.reg() {
                 Some(regs) => regs,
@@ -1173,6 +1220,15 @@ impl DtbMemoryMap<'_> {
                     }
                     return Err(DtbMemMapError::UnsupportedReservedDeclaration);
                 }
+                // The same truncated-tail check as `/memory`: a child `reg`
+                // that ends mid-tuple would otherwise protect fewer pages
+                // than it declares, with no record and no refusal.
+                if let Some(prop) = child.property("reg") {
+                    let (ac, sc) = (root_cells.0.unwrap_or(2), root_cells.1.unwrap_or(1));
+                    if !reg_value_has_whole_tuples(prop.value, ac, sc) {
+                        return Err(DtbMemMapError::UnsupportedReservedDeclaration);
+                    }
+                }
                 // `reg` wins when both are present: the region is statically
                 // specified, so `size` (and `alignment` / `alloc-ranges`) are
                 // dynamic-only hints this collector ignores on purpose.
@@ -1307,17 +1363,21 @@ impl DtbMemoryMap<'_> {
     /// firmware-rebuilt blobs, and reading an unreachable reservation node as
     /// absent would hand its pages to the allocator.
     fn lookup_reserved_memory(&self) -> Result<Option<fdt::node::FdtNode<'_, '_>>, DtbMemMapError> {
-        if let Some(node) = self.fdt.find_node("/reserved-memory") {
-            return Ok(Some(node));
-        }
+        // A `reserved-memory` node with a unit address (`reserved-memory@...`)
+        // is legal DT, but the fixed path lookup only finds the bare name. If
+        // such a node exists, its reservations are reachable through neither
+        // the path nor the lookup, so honouring "no node" would silently free
+        // the pages it protects.
         let visible = self
             .fdt
             .all_nodes()
             .any(|n| n.name.split('@').next() == Some("reserved-memory"));
-        if visible {
-            return Err(DtbMemMapError::ReservedMemoryUnreachable);
-        }
-        Ok(None)
+        let at_fixed_path = self
+            .fdt
+            .find_node("/reserved-memory")
+            .is_some();
+        reserved_memory_presence(at_fixed_path, visible)?;
+        Ok(self.fdt.find_node("/reserved-memory"))
     }
 }
 
@@ -1529,13 +1589,16 @@ mod tests {
             // encoding would be truncated under 2/2 semantics (size=None) and
             // the region silently skipped.
             let mut reg: Vec<u8> = Vec::new();
-            reg.extend_from_slice(&((*base >> 32) as u32).to_be_bytes());
-            reg.extend_from_slice(&(*base as u32).to_be_bytes());
-            reg.extend_from_slice(&((*size >> 32) as u32).to_be_bytes());
-            reg.extend_from_slice(&(*size as u32).to_be_bytes());
+            for extra in 0..memory_reg_words.div_ceil(4) {
+                let b = base + (extra as u64) * 0x10_0000;
+                reg.extend_from_slice(&((b >> 32) as u32).to_be_bytes());
+                reg.extend_from_slice(&(b as u32).to_be_bytes());
+                reg.extend_from_slice(&((*size >> 32) as u32).to_be_bytes());
+                reg.extend_from_slice(&(*size as u32).to_be_bytes());
+            }
             // Truncated shapes are a test-only input: the collector must
             // refuse them instead of skipping the tuple.
-            reg.truncate(memory_reg_words.min(4) * 4);
+            reg.truncate(memory_reg_words * 4);
             push_prop(&mut struct_blk, nameoff_reg as u32, &reg);
             let status: &[u8] = match memory_status {
                 0 => b"",
@@ -1582,9 +1645,12 @@ mod tests {
                 }
                 if emit_reg {
                     let mut reg: Vec<u8> = Vec::new();
-                    encode_cells(&mut reg, row.base, cells_for_reg);
-                    encode_cells(&mut reg, row.size, cells_for_reg);
                     let words = reserved_reg_words.unwrap_or(cells_for_reg as usize * 2);
+                    let tuple = cells_for_reg as usize * 2;
+                    for extra in 0..words.div_ceil(tuple) {
+                        encode_cells(&mut reg, row.base + (extra as u64) * 0x10_0000, cells_for_reg);
+                        encode_cells(&mut reg, row.size, cells_for_reg);
+                    }
                     reg.truncate(words * 4);
                     push_prop(&mut struct_blk, nameoff_reg as u32, &reg);
                 }
@@ -2089,8 +2155,9 @@ mod tests {
 
     /// The reserved table refuses its ninth span instead of silently
     /// truncating: a missing reservation would hand the PMM pages the
-    /// firmware said are not allocatable. Eight firmware prefixes plus eight
-    /// declared reservations is one past the cap.
+    /// firmware said are not allocatable. Eight firmware prefixes fill the
+    /// table; one declared reservation inside the last span then has to go
+    /// through the clipping branch and is the ninth.
     #[test]
     fn dtb_reserved_table_capacity_is_fail_closed() {
         // Every `/memory` span starts below `fw_end`, so each one contributes a
@@ -3539,10 +3606,9 @@ mod tests {
         );
     }
 
-    /// `RamAuthority` can only be obtained by naming a const: there is no
-    /// `From<InputObjectId>` and no `from_tag`, so a wire-decoded tag (or a
-    /// future input-object variant) cannot become an authority by accident.
-    /// This is the type-level property the closed enum exists for.
+    /// `RamAuthority` maps to `InputObjectId` one way only: `input_object()`
+    /// is a method, and no `From<InputObjectId>` / `from_tag` turns an id back
+    /// into an authority. This test pins that mapping for both variants.
     #[test]
     fn ram_authority_has_no_arbitrary_constructor() {
         // The two enum variants are the whole construction surface.
@@ -3608,6 +3674,80 @@ mod tests {
             DtbMemoryMap::new(&fdt, 0).collect_owned(),
             Err(DtbMemMapError::UnsupportedMemoryReg)
         ));
+    }
+
+    /// A `reg` with one complete tuple **plus** a truncated tail: the `fdt`
+    /// crate's iterator stops quietly at the short tail, so without a length
+    /// check the complete tuple would be projected and the tail would vanish
+    /// with no record and no refusal.
+    #[test]
+    fn dtb_truncated_reg_tail_after_a_complete_tuple_is_rejected() {
+        let blob = build_fdt_full_opts(
+            &[(0x8000_0000, 0x1_0000)],
+            false,
+            &[],
+            &[],
+            Some(2),
+            Some(&[]),
+            &[],
+            0,
+            false,
+            true,
+            // 2/2 cells = 4 words per tuple: one whole tuple plus two words.
+            6,
+            None,
+            &[],
+        );
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        assert!(matches!(
+            DtbMemoryMap::new(&fdt, 0).collect_owned(),
+            Err(DtbMemMapError::UnsupportedMemoryReg)
+        ));
+    }
+
+    /// The same shape on the reservation side.
+    #[test]
+    fn dtb_truncated_reserved_reg_tail_after_a_complete_tuple_is_rejected() {
+        let blob = build_fdt_full_opts(
+            &[(0x8000_0000, 0x1_0000)],
+            false,
+            &[ReservedRow {
+                base: 0x8000_4000,
+                size: 0x1000,
+                no_map: false,
+                reusable: false,
+            }],
+            &[],
+            Some(2),
+            Some(&[]),
+            &[],
+            0,
+            false,
+            true,
+            4,
+            Some(6),
+            &[],
+        );
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        assert!(matches!(
+            DtbMemoryMap::new(&fdt, 0).collect_owned(),
+            Err(DtbMemMapError::UnsupportedReservedDeclaration)
+        ));
+    }
+
+    /// The three presence cases: a node at the fixed path, a node only at a
+    /// unit address (legal DT, unreachable through the fixed path), and no
+    /// node at all. The middle one must fail closed — treating it as absent
+    /// would free the pages it protects.
+    #[test]
+    fn reserved_memory_presence_distinguishes_unit_address_nodes() {
+        assert_eq!(reserved_memory_presence(true, true), Ok(()));
+        assert_eq!(reserved_memory_presence(true, false), Ok(()));
+        assert_eq!(reserved_memory_presence(false, false), Ok(()));
+        assert_eq!(
+            reserved_memory_presence(false, true),
+            Err(DtbMemMapError::ReservedMemoryUnreachable)
+        );
     }
 
     #[test]

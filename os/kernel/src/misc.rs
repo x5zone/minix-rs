@@ -711,7 +711,7 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.kern_virt_base.0));
+    let info = kinfo_payload(kernel_virt_base());
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
 
@@ -724,6 +724,17 @@ fn getinfo_kinfo(
 /// handoff producer in the Rust design and fills the C layout position with
 /// 0; `vir_kern_start` is the kernel virtual base (0 when the envelope is
 /// absent).
+/// The kernel virtual base the GET_KINFO payload reports, read from the
+/// stored `KernelInfo`. Separate from [`kinfo_payload`] so a test can pin
+/// *which* field feeds the payload (virt vs phys) without a global.
+fn kernel_virt_base() -> Option<u64> {
+    kernel_virt_base_from(crate::kernel_info())
+}
+
+fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
+    info.map(|ki| ki.kern_virt_base.0)
+}
+
 fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
     let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
         Some(base) => (
@@ -3109,6 +3120,30 @@ mod tests {
         assert_eq!(tsc_per_tick_from(0, 100), 0);
         assert_eq!(tsc_per_tick_from(1_000_000, 0), 0);
         assert_eq!(tsc_per_tick_from(u64::MAX / 2, 100), 0);
+    }
+
+    /// The payload takes the **virtual** base from the stored `KernelInfo`:
+    /// swapping `kern_virt_base` for `kern_phys_base` must fail here.
+    #[test]
+    fn test_kernel_virt_base_reads_the_virtual_field() {
+        let info = minix_boot::KernelInfo {
+            memmap: &[],
+            reserved_regions: &[],
+            source_records: &[],
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
+            kern_phys_base: minix_types::PhysBytes(0x0020_0000),
+            kern_size: 0x40_0000,
+            authority: minix_boot::RamAuthority::DTB,
+        };
+        assert_eq!(
+            kernel_virt_base_from(Some(&info)),
+            Some(0xffff_8000_0000_0000),
+            "the payload reports the virtual base, not the physical one"
+        );
+        assert_eq!(kernel_virt_base_from(None), None);
     }
 
     #[test]

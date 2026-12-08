@@ -311,8 +311,8 @@ mod tests {
         let stats = normalize_param_buf(b"", Some("qemu"), &mut out);
         assert_eq!(stats.rejected, 0, "the board value itself is well formed");
         assert_eq!(stats.dropped, 1, "the board record is a capacity drop");
-        // "ARCH=x86_64" plus its NUL terminator.
-        assert_eq!(stats.bytes, 12, "ARCH=x86_64 is the surviving prefix");
+        // "ARCH=" + the target name + its NUL terminator.
+        assert_eq!(stats.bytes, "ARCH=".len() + arch_name().len() + 1);
         assert!(stats.bytes > 0, "the ARCH record was written");
         let first = records(&out, stats)[0];
         assert_eq!(&first["ARCH=".len()..], arch_name(), "the first record is ARCH");
