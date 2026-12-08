@@ -1067,6 +1067,32 @@ mod tests {
         info.validate();
     }
 
+    /// The same ordering/overlap rules apply to `reserved_regions`. The loop
+    /// covers both tables; narrowing it to memmap-only left the suite green.
+    #[test]
+    #[should_panic(expected = "not ascending by base")]
+    fn test_validate_rejects_unordered_reserved() {
+        static UNORDERED: [MemoryRegion; 2] = [
+            MemoryRegion { base: PhysBytes(0x1da0_1000), len: 0x1000 },
+            MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x1000 },
+        ];
+        let mut info = make_valid_info();
+        info.reserved_regions = &UNORDERED;
+        info.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "overlapping ranges")]
+    fn test_validate_rejects_overlapping_reserved() {
+        static OVERLAP: [MemoryRegion; 2] = [
+            MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x2000 },
+            MemoryRegion { base: PhysBytes(0x1da0_1000), len: 0x1000 },
+        ];
+        let mut info = make_valid_info();
+        info.reserved_regions = &OVERLAP;
+        info.validate();
+    }
+
     /// A page that appears in both memmap and reserved_regions
     /// would let the PMM hand out a reserved frame. The cross-table check
     /// must catch it.

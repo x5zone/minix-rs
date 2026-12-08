@@ -449,6 +449,40 @@ mod tests {
         }
     }
 
+    /// Every `SourceKind` and every `SourceOrigin` must survive encode→decode.
+    /// The old suite only built `Memory`/`MemoryNode`, so a swapped tag
+    /// constant (`MrbEntry => KIND_RESERVED_NO_MAP`) went unnoticed.
+    #[test]
+    fn every_source_kind_and_origin_round_trips() {
+        let kinds = [
+            SourceKind::Memory,
+            SourceKind::FirmwarePrefix,
+            SourceKind::MrbEntry,
+            SourceKind::ReservedNoMap,
+            SourceKind::ReservedOrdinary,
+            SourceKind::ReservedReusable,
+            SourceKind::UefiExcluded,
+        ];
+        let origins = [
+            SourceOrigin::MemoryNode { node: 3, reg: 1 },
+            SourceOrigin::FirmwarePrefix { memory_id: 2, cut: 0x1000 },
+            SourceOrigin::MrbEntry(7),
+            SourceOrigin::ReservedMemoryChild { node: 5, reg: 2 },
+            SourceOrigin::UefiDescriptor { index: 9 },
+        ];
+        for kind in kinds {
+            for origin in origins {
+                let record = SourceRecord { kind, origin, ..valid_record() };
+                let wire = WireSourceRecord::encode(&record);
+                let decoded = wire
+                    .decode()
+                    .unwrap_or_else(|| panic!("{kind:?}/{origin:?} must decode"));
+                assert_eq!(decoded.kind, kind, "kind tag round-trip: {kind:?}");
+                assert_eq!(decoded.origin, origin, "origin tag round-trip: {origin:?}");
+            }
+        }
+    }
+
     #[test]
     fn wire_element_sizes_are_the_protocol_values() {
         assert_eq!(size_of::<WireMemoryRegion>(), 16);
