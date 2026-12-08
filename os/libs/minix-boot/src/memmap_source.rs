@@ -1865,10 +1865,10 @@ mod tests {
 
     #[test]
     fn dtb_source_records_cover_every_projected_span() {
-        // Consistency between the record layer and the projections: the base
-        // of every reserved span and of every conventional span lies inside a
-        // record of the kind that explains it. Whole-span coverage is the
-        // audit's job (`source_audit_*`), not this check's.
+        // Consistency between the record layer and the projections: each
+        // reserved span starts inside a record of the kind that explains it,
+        // and each conventional span starts inside some `/memory` record.
+        // Whole-span coverage belongs to the audit (`source_audit_*`).
         let blob = build_fdt_ex(
             &[(0x8000_0000, 0x1_0000)],
             false,
