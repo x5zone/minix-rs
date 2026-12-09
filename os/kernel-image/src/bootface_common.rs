@@ -352,14 +352,25 @@ where
     // KEEP is the second safeguard).
     core::hint::black_box(crate::KERNEL_ENTRY_ANCHOR as usize);
 
-    // 1. DTB → memmap. Read the fixed 40-byte header first, prove the whole
-    //    blob is inside DRAM, and only then build the real-width slice.
+    // 1. DTB → memmap. Prove the fixed 40-byte header lies inside DRAM before
+    //    reading it; the header's `totalsize` then widens the proof to the
+    //    whole blob before any wider slice is built.
     if !minix_boot::dtb_blob_aligned(params.dtb_pa) {
         say("### minix-rs kernel image: DTB pointer not 8-byte aligned — halting\n");
         crate::halt();
     }
-    // SAFETY: the header read takes only the magic/length fields; the full
-    // extent is pinned by `dtb_bounded` before any wider dereference.
+    if !dtb_bounded(
+        params.dtb_pa,
+        40,
+        params.dram_base,
+        params.kern_phys_base,
+        params.kern_size,
+    ) {
+        say("### minix-rs kernel image: DTB header escapes DRAM bound — halting\n");
+        crate::halt();
+    }
+    // SAFETY: `dtb_bounded` proved the 40-byte header lies inside DRAM; only
+    // the magic/length fields are read from it.
     let head = unsafe { core::slice::from_raw_parts(params.dtb_pa as *const u8, 40) };
     if u32::from_be_bytes(head[0..4].try_into().unwrap_or([0; 4])) != 0xd00d_feed {
         say("### minix-rs kernel image: DTB magic bad — halting\n");
