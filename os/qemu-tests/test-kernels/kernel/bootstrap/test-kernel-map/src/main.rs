@@ -97,13 +97,13 @@ fn main() -> Status {
             memmap,
             kern_virt_base: VirBytes(kern_virt_base),
             kern_phys_base: PhysBytes(kern_phys_base),
+            kern_size,
             boot_modules: &[],
             platform_sources: &[],
             param_buf: &[],
             reserved_regions: &[],
             source_records: &[],
         },
-        kern_size,
         authority: minix_boot::RamAuthority::UEFI,
     };
     let probe_post_ebs = probe_checksum(probe_pa);
