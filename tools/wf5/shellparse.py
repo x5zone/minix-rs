@@ -24,6 +24,46 @@ _PREFIX_PROGRAMS = {
 }
 
 
+def _braced_expansion(text: str, i: int) -> tuple[str, int]:
+    """读 `${VAR#pat}` / `${VAR:-x}` 这类展开的整体，返回 (原文, 结束下标)。
+
+    花括号是语法而不是命令分隔符：`${v#DtbMemMapError::}` 旧实现在 `{`、`}` 上
+    切开命令，把 `v#DtbMemMapError::` 当程序名判成「不在只读白名单里」，整轮拒收。
+    """
+    n = len(text)
+    j, depth = i + 2, 1
+    quote = ""
+    while j < n and depth:
+        c = text[j]
+        if quote:
+            if c == "\\" and quote != "'" and j + 1 < n:
+                j += 2
+                continue
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                j += 1
+                break
+        elif c == "(":
+            p = 1
+            j += 1
+            while j < n and p:
+                if text[j] == "(":
+                    p += 1
+                elif text[j] == ")":
+                    p -= 1
+                j += 1
+            continue
+        j += 1
+    return text[i:j], j
+
+
 def _is_assignment(tok: str) -> bool:
     import re
     return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok))
@@ -148,6 +188,12 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             _split(inner_out, inner, depth + 1)
             out.extend(inner_out)
             i = j
+            continue
+        if ch == "$" and i + 1 < n and text[i + 1] == "{":
+            word, i = _braced_expansion(text, i)
+            cur.append(word)
+            cur_open = True
+            cmd.dynamic = True
             continue
         if ch == "$" and i + 1 < n and (text[i + 1].isalpha() or text[i + 1] in "_{"):
             cmd.dynamic = True
@@ -297,6 +343,10 @@ def _read_word(text: str, j: int) -> tuple[str, int]:
             break
         if c == "\\" and j + 1 < n:
             buf.append(text[j + 1]); j += 2; continue
+        if c == "$" and j + 1 < n and text[j + 1] == "{":
+            word, j = _braced_expansion(text, j)
+            buf.append(word)
+            continue
         buf.append(c)
         j += 1
     return "".join(buf), j

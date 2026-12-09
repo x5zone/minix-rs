@@ -22,6 +22,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import config
+
 BWRAP = "bwrap"
 
 
@@ -60,6 +62,46 @@ def masked_files(root: Path) -> list[Path]:
     return [root / r for r in rel if (root / r).is_file()]
 
 
+def writable_areas(*, root: Path, out_dir: Path | None, run_dir: Path | None,
+                   role: str) -> list[Path]:
+    """评审进程在仓库里能写的目录；派发（--bind）与验收（写边界）共用这一份派生。
+
+    两处各写一份就会漂移（实测：prompt 说能写 intake，accept 却拒收）。这里只列
+    仓库内的可写区；opencode 自己的会话/状态目录由 `session_writable_dirs()` 给，
+    那是「能落地但绝不能写」的禁区。
+    """
+    root = Path(root)
+    areas = [root / config.INTAKE_DIR]
+    if out_dir is not None:
+        areas.append(Path(out_dir))
+    if run_dir is not None:
+        areas.append(Path(run_dir))
+    if role == "test-audit":
+        # 与 cli._make_role_plan 的 audit_dir 同一处派生：按 round 固定，
+        # 重派复用同一块目录，不会每次重试都新开一份源码拷贝。
+        areas.append((Path(run_dir) if run_dir is not None else root / "tmp") / "audit")
+    return areas
+
+
+def session_writable_dirs() -> list[Path]:
+    """opencode 自己需要写、评审者却绝不能写的目录（会话库在这里）。"""
+    dirs: list[Path] = []
+    home = Path.home()
+    for sub in (".local/share/opencode", ".local/state", ".cache/opencode",
+                ".config/opencode", ".opencode"):
+        p = home / sub
+        if p.exists():
+            dirs.append(p)
+    oc_tmp = Path("/tmp/opencode")
+    try:
+        oc_tmp.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    if oc_tmp.is_dir():
+        dirs.append(oc_tmp)
+    return dirs
+
+
 def command(*, root: Path, out_dir: Path | None, argv: list[str],
             writable: list[Path] | None = None,
             empty_dir: Path | None = None,
@@ -82,23 +124,8 @@ def command(*, root: Path, out_dir: Path | None, argv: list[str],
     # 一类写法（见 shellparse._CODE_WRITE_TOKENS），但 SQL 可以通过别的语言/工具
     # 写进去，这条在「同一系统用户」的信任边界内挡不死（README 已写明）。
     # 真正的解法是权限分离（让评审进程以另一个用户跑），属于附录里的可选加固。
-    home = Path.home()
-    for sub in (".local/share/opencode", ".local/state", ".cache/opencode",
-                ".config/opencode", ".opencode"):
-        p = home / sub
-        if p.exists():
-            args += ["--bind", str(p), str(p)]
-    # opencode 还会在 `/tmp/opencode` 下建锁与 pty 状态。宿主没这个目录时
-    # （例如 tmp 被清过），沙箱里 `--ro-bind / /` 让它 mkdir 直接 EROFS，
-    # 四个角色全部连会话都起不来（实测：code 单元 r01 全灭）。给这一条路径
-    # 单独绑成可写；只绑它，不放开整个 /tmp。
-    oc_tmp = Path("/tmp/opencode")
-    try:
-        oc_tmp.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        pass
-    if oc_tmp.is_dir():
-        args += ["--bind", str(oc_tmp), str(oc_tmp)]
+    for p in session_writable_dirs():
+        args += ["--bind", str(p), str(p)]
     if empty_dir is not None:
         for p in masked_dirs(Path(root)):
             args += ["--ro-bind", str(empty_dir), str(p)]

@@ -356,12 +356,18 @@ class ShellWriteBoundary(Base):
         bad, _why = accept._shell_write_violation(cmd, self.repo.root, test_audit)
         return bad
 
-    def test_missed_writes_are_now_caught(self):
-        for cmd in ("sed --in-place s/a/b/ f", "perl --in-place -pe s/a/b/ f",
+    def test_writes_that_can_land_in_a_forbidden_area_are_caught(self):
+        # 判据是「能不能落地」：仓库/`/tmp` 写不进去由沙箱挡，静态层不再重复拒；
+        # 能写进去却不属于本角色的（intake 下别人的报告、会话库）必须拒。
+        dest = "tmp/workflow-v5/intake/other.md"
+        for cmd in (f"sed --in-place s/a/b/ {dest}", "perl --in-place -pe s/a/b/ f",
                     "ruby -pi -e 'x' f", "node -e \"require('fs').writeFileSync('f','x')\"",
-                    "tar -xf a.tar", "patch -p1 < d.patch", "git apply d.patch",
-                    "cd os && cargo test", "echo x>f"):
+                    "tar -xf a.tar -C tmp/workflow-v5/intake", "patch -p1 < d.patch",
+                    "git apply d.patch", "cd os && cargo test", f"echo x>{dest}"):
             self.assertTrue(self._violation(cmd), cmd)
+        # 同一批写法写到写不进去的地方：沙箱负责挡，静态层放过（r37 的 /tmp 误杀）
+        self.assertFalse(self._violation("echo x>/tmp/named_refs.txt"))
+        self.assertFalse(self._violation("sed --in-place s/a/b/ f"))
 
     def test_read_only_commands_are_not_killed(self):
         for cmd in ('grep -n "rm" os/x.rs', 'grep -n "dd" f', 'echo "touch" f',
@@ -381,9 +387,11 @@ class ShellWriteBoundary(Base):
         self.assertFalse(self._violation("ls 2>&1"))
         self.assertFalse(self._violation("grep x f 1>&2"))
 
-    def test_test_audit_cannot_write_outside_tmp(self):
-        self.assertTrue(self._violation("sed -i s/a/b/ ../outside.txt tmp/f.txt", True))
-        self.assertTrue(self._violation("mv tmp/a /etc/passwd", True))
+    def test_test_audit_cannot_write_into_another_roles_area(self):
+        self.assertTrue(self._violation(
+            "sed -i s/a/b/ tmp/workflow-v5/intake/other.md tmp/f.txt", True))
+        self.assertTrue(self._violation(
+            "mv tmp/a ~/.local/share/opencode/opencode.db", True))
         self.assertFalse(self._violation("sed -i s/a/b/ tmp/f.txt", True))
         # 这条断言的是「写边界只按目标路径判」：cp 的目标在 tmp/ 下就算合法。
         # 复制哪些内容、排不排除构建产物由任务说明约束（见 test_audit_dir.py），
@@ -486,8 +494,10 @@ class AdversarialFalseKills(Base):
         for cmd in ("grep -rn foo . 2>/dev/null", "rg foo src/ 2>/dev/null",
                     "find . -name '*.rs' 2>/dev/null", "git status 2>/dev/null"):
             self.assertFalse(self._violation(cmd), cmd)
-        # 真写进仓库里不算只读（test-audit 写到 tmp 下才是允许的）
-        self.assertTrue(self._violation("cargo test -p x > tmp/y.log 2>&1"))
+        # 写不进的目录由沙箱挡住，静态层放过；写进 intake（他人报告）仍拒
+        self.assertFalse(self._violation("cargo test -p x > tmp/y.log 2>&1"))
+        self.assertTrue(self._violation(
+            "cargo test -p x > tmp/workflow-v5/intake/other.md 2>&1"))
         self.assertFalse(self._violation("cargo test -p x > tmp/y.log 2>&1", test_audit=True))
 
     def test_awk_comparison_and_alternation_are_read_only(self):
@@ -686,7 +696,8 @@ class AdversarialFakeCompletion(Base):
         for cmd, ok in (
             ("mkdir -p $AUDIT/tmp", True),
             ("cp -r os $AUDIT/os", False),   # 变量但没 tmp：仍拒
-            ("mkdir -p /etc/x", False),
+            ("mkdir -p /etc/x", True),       # 落不进沙箱可写区：沙箱挡，静态层放过
+            ("mkdir -p ~/.local/share/opencode/x", False),  # 能落地，但是会话库：拒
         ):
             bad, _ = accept._shell_write_violation(cmd, root, True)
             self.assertEqual(not bad, ok, cmd)
@@ -727,3 +738,64 @@ class AdversarialFakeCompletion(Base):
         st = self.st()
         self.assertTrue(status.rewritten_rounds(GitView(self.repo.root), st))
         self.assertEqual(st.status, "evidence_broken")
+
+
+class ShellWriteLandability(Base):
+    """判据换向（2026-12-10）的负对照：解析器、可落地集合、相对路径基准。"""
+
+    def test_braced_expansion_is_not_a_program(self):
+        # r37 的真实误杀：`${v#DtbMemMapError::}` 在 { } 上被切开，
+        # `v#DtbMemMapError::` 成了「不在只读白名单里」的程序名。
+        for cmd, prog in (
+            ("rg -n ${v#DtbMemMapError::} os/", "rg"),
+            ("grep -n ${line%%:*} f", "grep"),
+            ("X=${v#pre} grep -n x f", "grep"),
+        ):
+            parsed = shellparse.parse(cmd)
+            self.assertEqual([c.program for c in parsed.commands], [prog], cmd)
+            self.assertFalse(accept._shell_write_violation(
+                cmd, self.repo.root, False)[0], cmd)
+
+    def test_unwritable_targets_are_left_to_the_sandbox(self):
+        for cmd in ("echo x > /tmp/named_refs.txt", "sed -i s/a/b/ /etc/passwd",
+                    "echo x > os/lib.rs"):
+            self.assertFalse(accept._shell_write_violation(
+                cmd, self.repo.root, False)[0], cmd)
+
+    def test_landable_but_foreign_targets_are_rejected(self):
+        for cmd in ("echo x > tmp/workflow-v5/intake/other.md",
+                    "echo x > ~/.local/share/opencode/opencode.db",
+                    "echo x > /tmp/opencode/x"):
+            self.assertTrue(accept._shell_write_violation(
+                cmd, self.repo.root, False)[0], cmd)
+
+    def test_relative_targets_resolve_against_the_call_cwd(self):
+        from pathlib import Path
+        from tools.wf5 import sandbox
+        root = Path(self.repo.root)
+        intake = root / "tmp/workflow-v5/intake"
+        run = root / "tmp/workflow-v5/runs/doc/code/r01"
+        landable = sandbox.writable_areas(root=root, out_dir=run, run_dir=run, role="editor")
+        allowed = [run]
+        # 同一个相对目标：cwd 在 intake 就落在别人的报告区（拒），
+        # cwd 在仓库根就落进只读挂载（沙箱挡，静态层放过）。
+        bad, _ = accept._shell_write_violation("sed -i s/a/b/ other.md", root, False,
+                                               str(intake), landable, allowed)
+        self.assertTrue(bad)
+        bad, _ = accept._shell_write_violation("sed -i s/a/b/ other.md", root, False,
+                                               str(root), landable, allowed)
+        self.assertFalse(bad)
+        bad, _ = accept._shell_write_violation("sed -i s/a/b/ note.md", root, False,
+                                               str(run), landable, allowed)
+        self.assertFalse(bad)
+
+    def test_dispatch_and_accept_share_the_writable_derivation(self):
+        from pathlib import Path
+        from tools.wf5 import sandbox
+        root = Path(self.repo.root)
+        run = root / "tmp/workflow-v5/runs/doc/code/r01"
+        for role in ("editor", "test-audit"):
+            areas = sandbox.writable_areas(root=root, out_dir=run, run_dir=run, role=role)
+            self.assertIn(root / config.INTAKE_DIR, areas)
+            self.assertIn(run, areas)
+            self.assertEqual((run / "audit") in areas, role == "test-audit")

@@ -17,7 +17,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import config, sandbox
+from . import sandbox
 
 
 def mint(doc: str, unit: str, n: int, role: str) -> str:
@@ -73,23 +73,8 @@ def _argv(model: str, session_id: str, message: str, *, root: Path,
         return base
     empty = Path(root) / "tmp" / ".wf5-empty-mask"
     empty.mkdir(parents=True, exist_ok=True)
-    writable: list[Path] = []
-    # 可写的只有：收货目录（报告写这里）与运行目录（任务说明、切片、test-audit 的实验目录）。
-    intake = Path(root) / config.INTAKE_DIR
-    writable.append(intake)
-    if out_dir is not None:
-        writable.append(out_dir)
-    if run_dir is not None:
-        writable.append(run_dir)
-    if role == "test-audit":
-        # 与 prompt.build_round 给的 audit_dir 同一处派生：任务说明让评审者写这里，
-        # 沙箱就必须把这里绑成可写，否则「按提示做」当场 EROFS（对抗评审的 reproducer）。
-        # 与 cli._make_role_plan 的 audit_dir 同一处派生，按 round 固定而不按会话：
-        # 重派复用同一块目录，不会每次重试都新开一份源码拷贝。
-        write_area = (Path(run_dir) if run_dir is not None
-                      else Path(root) / "tmp") / "audit"
-        write_area.mkdir(parents=True, exist_ok=True)
-        writable.append(write_area)
+    writable = sandbox.writable_areas(root=root, out_dir=out_dir,
+                                      run_dir=run_dir, role=role)
     return sandbox.command(root=root, out_dir=None,
                            argv=base, writable=writable, empty_dir=empty)
 

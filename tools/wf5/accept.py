@@ -227,6 +227,18 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
     out_abs = os.path.realpath(gv.root / plan.get("out_rel", ""))
     test_audit = plan.get("role") == "test-audit"
     tmp_root = os.path.realpath(gv.root / "tmp") + os.sep
+    # 「能落地」与沙箱共用一份派生：派发给它绑 --bind，这里按同一份清单判越界。
+    # 判据：写目标落在允许区（本报告 + 本轮运行目录）→ 放过；落在可写但不属于
+    # 本角色的区（他人报告、opencode 会话库）→ 拒；别处根本写不进去（EROFS）→
+    # 静态层不重复拒，沙箱已经挡住了。
+    run_dir = plan.get("run_dir") or ""
+    landable = sandbox.writable_areas(
+        root=gv.root,
+        out_dir=Path(run_dir) if run_dir else None,
+        run_dir=Path(run_dir) if run_dir else None,
+        role=plan.get("role", ""),
+    ) + sandbox.session_writable_dirs()
+    allowed = [Path(out_abs)] + ([Path(run_dir)] if run_dir else [])
     for c in sess.calls:
         # 未执行的调用（opencode status=error）没有产生任何读写：D01 code r16
         # 的 deepseek 把 write 的 path 写成 password，工具直接报错，旧实现却
@@ -240,11 +252,13 @@ def _basic(plan: dict, sess: session.Session, gv: gitview.GitView,
                 continue
             real = os.path.realpath(c.path if os.path.isabs(c.path)
                                     else str(gv.root / c.path))
-            if real != out_abs and not (test_audit and real.startswith(tmp_root)):
+            if (not any(real == str(a) or real.startswith(str(a) + os.sep)
+                        for a in allowed)
+                    and not (test_audit and real.startswith(tmp_root))):
                 reasons.append("写了报告以外的文件：" + str(c.path)[-100:])
         elif c.tool == "bash" and c.command:
             bad, why = _shell_write_violation(c.command, gv.root, test_audit,
-                                              c.workdir)
+                                              c.workdir, landable, allowed)
             if bad:
                 reasons.append("shell 里出现写文件动作：" + (why or c.command)[:140])
         elif c.tool not in KNOWN_TOOLS:
@@ -279,19 +293,34 @@ def _relative_lands_in_tmp(cmd: str, root, workdir: str | None) -> bool:
     return saw
 
 
-def _under_tmp(target: str, root, tmp_root: str) -> bool:
-    real = shellparse.resolve_target(str(target), str(root))
-    return real == tmp_root.rstrip("/") or real.startswith(tmp_root)
+def _under_dirs(target: str, base: str, dirs: list[Path]) -> bool:
+    """写目标是否落在给定目录里。相对路径按调用时的 cwd 展开；含变量算不出，返回 False。"""
+    if "$" in target:
+        return False
+    real = os.path.realpath(shellparse.resolve_target(str(target), base))
+    for d in dirs:
+        dr = os.path.realpath(str(d))
+        if real == dr or real.startswith(dr + os.sep):
+            return True
+    return False
 
 
 def _shell_write_violation(cmd: str, root, test_audit: bool,
-                           workdir: str | None = None) -> tuple[bool, str]:
-    """这条 shell 是不是「写了报告以外的东西」。返回 (违规, 理由)。
+                           workdir: str | None = None,
+                           landable: list[Path] | None = None,
+                           allowed: list[Path] | None = None) -> tuple[bool, str]:
+    """这条 shell 是不是写了「能落地且不该写」的地方。返回 (违规, 理由)。
 
-    非 test-audit 角色：任何写动作都算违规（它们只需要只读 grep/ls 一类）。
-    test-audit：允许写，但**每个写目标**都要落在 `tmp/` 下（逐个 realpath，
-    不做「命令行里出现过 tmp/」这种子串判定——那种判定可以 `sed -i ... ../outside tmp/x`
-    两边都过）。"""
+    沙箱才是真边界：`--ro-bind / /` 下只有 `landable` 里的目录可写。因此静态层的
+    判据是「能不能落地」而不是「像不像写」——
+      · 落在 `allowed`（本报告 + 本轮运行目录）→ 放过；
+      · 落在可写区但不是本角色的（他人报告、opencode 会话库）→ 拒；
+      · 落在别处（例如 `/tmp/x`、仓库源码）→ 写本来就 EROFS，放过，沙箱已经挡住；
+      · 含未展开变量、目标算不出 → fail-closed（test-audit 的变量 tmp 路径例外）。
+
+    `landable` 由 `sandbox.writable_areas()` + `session_writable_dirs()` 给出，
+    与派发时的 `--bind` 同源；`workdir` 是 opencode 记录的调用时 cwd，相对目标按它展开。
+    """
     parsed = shellparse.parse(cmd)
     if not parsed.ok:
         return True, "shell 解析失败（按可能写处理）：" + (parsed.reason or cmd)
@@ -303,41 +332,51 @@ def _shell_write_violation(cmd: str, root, test_audit: bool,
             if (any(tok in body for tok in shellparse._CODE_WRITE_TOKENS)
                     or shellparse._OPEN_WRITE_RE.search(body)):
                 return True, "heredoc 里的代码有写动作"
+    base = os.path.realpath(str(workdir or root))
+    if landable is None:
+        landable = sandbox.writable_areas(root=Path(root), out_dir=None,
+                                          run_dir=None, role="") + sandbox.session_writable_dirs()
+    allowed = list(allowed or [])
+
+    def judge(target: str, why: str) -> tuple[bool, str]:
+        if "$" in target:
+            # test-audit 的任务说明让它在 `$AUDIT/tmp` 一类变量路径里干活；
+            # 其他角色或没带 tmp 的变量算不出落点，fail-closed。
+            if test_audit and "tmp" in cmd:
+                return False, ""
+            return True, why + "（写目标含未展开变量）"
+        if _under_dirs(target, base, allowed):
+            return False, ""
+        if _under_dirs(target, base, landable):
+            return True, why
+        return False, ""                    # 沙箱挡得住，静态层不重复拒
+
     for target in parsed.redirects:
         if target in ("/dev/null", "/dev/stderr", "/dev/stdout", "&1", "&2"):
             continue
-        tmp_sep = os.path.realpath(os.path.join(str(root), "tmp")) + os.sep
-        if test_audit and _under_tmp(target, root, tmp_sep):
-            continue
-        return True, f"重定向写入 {target}"
+        bad, why = judge(target, f"重定向写入 {target}")
+        if bad:
+            return True, why
     for c in parsed.commands:
         writes, targets, why = shellparse.command_writes(c)
         if not writes:
             continue
-        if not test_audit:
-            return True, why or c.raw
-        tmp_root = os.path.realpath(os.path.join(str(root), "tmp")) + os.sep
-        # test-audit：写目标必须全部在 tmp/ 下；算不出目标时按「可能越界」处理
-        if c.program == "git":
+        if test_audit and c.program == "git":
             return True, "test-audit 不能跑 git"
+        if not targets:
+            if not test_audit:
+                return True, why or c.raw
+            # 目标算不出来（cargo test/build、cp -r 之类）：允许，但命令里必须能看出
+            # 它落在 tmp/ 下。旧的判定要求字面量 `tmp/`，而引擎自己的任务说明教的就是
+            # `TMPDIR=$PWD/../tmp ... --target-dir ../target`（cwd 在实验副本的 os/ 里）
+            # ——D01 code r17 的 test-audit 因此 11 条命令全被误杀。
+            if "tmp/" in cmd or _relative_lands_in_tmp(cmd, root, workdir):
+                continue
+            return True, f"{c.program} 可能写到 tmp 之外"
         for t in targets:
-            if _under_tmp(t, root, tmp_root):
-                continue
-            # 未展开的变量（`$AUDIT/tmp`、`${D}/x`）静态算不出绝对路径。test-audit
-            # 的任务说明就是让它在自己的实验目录里干活，路径里带 tmp 时按可写区处理；
-            # 这是 test-audit 专属放宽，其余角色仍然一律拒收。
-            if "$" in t and "tmp" in cmd:
-                continue
-            return True, f"{c.program} 写到 tmp 之外：{t}"
-        if targets:
-            continue
-        # 目标算不出来（cargo test/build、cp -r 之类）：允许，但命令里必须能看出
-        # 它落在 tmp/ 下。旧的判定要求字面量 `tmp/`，而引擎自己的任务说明教的就是
-        # `TMPDIR=$PWD/../tmp ... --target-dir ../target`（cwd 在实验副本的 os/ 里）
-        # ——D01 code r17 的 test-audit 因此 11 条命令全被误杀。
-        if "tmp/" in cmd or _relative_lands_in_tmp(cmd, root, workdir):
-            continue
-        return True, f"{c.program} 可能写到 tmp 之外"
+            bad, reason = judge(t, why or f"{c.program} 写到 {t}")
+            if bad:
+                return True, reason
     return False, ""
 
 
