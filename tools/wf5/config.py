@@ -52,7 +52,11 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # simulate 误判（引擎 bug，已修 `40c5be94d2`），叠加 r34 之后 qemu 测试内核的
 # 构建修复，计数被清零；作者明确要求继续并指定「前面轮次 subq 免费模型、
 # 最后一轮 ds」。两轮是收敛所需的最小值，不改任何证据规则。
-ROUNDS_MAX = 36
+# 37 = 36 + 1（2026-12-09 23:xx，同一作者消息 `继续 code`）：r35 在预算 36 下
+# 入库时新增 1 条 P2（DTB 头先解引用后有界证明），修复后 counter 归零；
+# 收敛要 r36、r37 两轮洁净，36 只够一轮。作者已把后续轮次排到「最后一轮」，
+# 这里只补足收敛所需的最小数字，不改任何证据规则。
+ROUNDS_MAX = 37
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
