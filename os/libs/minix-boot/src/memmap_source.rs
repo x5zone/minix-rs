@@ -3114,13 +3114,24 @@ mod tests {
         // DTSpec does not promise ascending `/memory` order, but validation
         // requires it. Sorting by a constant key would hand the kernel an
         // unsorted table and fail boot on a legal device tree.
-        let blob = build_fdt(&[(0x9000_0000, 0x1000), (0x8000_0000, 0x1000)], false);
+        let blob = build_fdt_ex(
+            &[(0x9000_0000, 0x2000), (0x8000_0000, 0x2000)],
+            false,
+            &[
+                ReservedRow { base: 0x9000_1000, size: 0x1000, no_map: false, reusable: false },
+                ReservedRow { base: 0x8000_1000, size: 0x1000, no_map: false, reusable: false },
+            ],
+            &[],
+            2,
+        );
         let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
         let owned = DtbMemoryMap::new(&fdt, 0)
             .collect_owned()
             .expect("well-formed input projects to a map");
-        let bases: Vec<u64> = owned.free().iter().map(|r| r.base.0).collect();
-        assert_eq!(bases, [0x8000_0000, 0x9000_0000]);
+        let free: Vec<u64> = owned.free().iter().map(|r| r.base.0).collect();
+        let reserved: Vec<u64> = owned.reserved().iter().map(|r| r.base.0).collect();
+        assert_eq!(free, [0x8000_0000, 0x9000_0000]);
+        assert_eq!(reserved, [0x8000_1000, 0x9000_1000]);
     }
 
     #[test]
