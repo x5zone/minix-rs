@@ -3454,8 +3454,8 @@ mod tests {
         // Exact-size input fills the buffer verbatim.
         let exact = [7u8; MULTIBOOT_PARAM_BUF_SIZE];
         assert_eq!(monparams_snapshot(&exact), exact);
-        // Over-long input truncates at the buffer end (KernelInfo::validate
-        // forbids >1024; the cap stays defensive).
+        // Over-long input truncates at the buffer end (the boot-side
+        // validation caps param_buf at 1024; this cap stays defensive).
         let long = [9u8; MULTIBOOT_PARAM_BUF_SIZE + 16];
         assert_eq!(monparams_snapshot(&long), [9u8; MULTIBOOT_PARAM_BUF_SIZE]);
         // An empty boot-shim buffer (no load options on this boot path)
