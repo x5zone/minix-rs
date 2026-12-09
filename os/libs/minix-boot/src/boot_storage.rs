@@ -87,7 +87,7 @@ pub struct MapCounts {
 /// @semantic Single-owner staging for handoff tables/params; exposes only committed prefixes.
 /// @c-anchor [ARCH: no single C struct; C staging is scattered globals/buffers in `minix3/minix/kernel/arch/i386/pre_init.c:get_parameters` and `minix3/minix/kernel/main.c:kmain`]
 /// @owner Boot producer (UEFI/shim/direct-boot) owns storage; `BootReport` borrows it.
-/// @failure Double fill/commit-order violation panics; over-capacity or bad commit returns `Err`.
+/// @failure Double fill/commit-order violation and over-capacity both panic; `fill_*` returns `()`.
 /// @test `os/libs/minix-boot/src/boot_storage.rs` (module unit tests)
 pub struct BootStorage {
     memmap: [MemoryRegion; WIRE_MEMMAP_CAP],
