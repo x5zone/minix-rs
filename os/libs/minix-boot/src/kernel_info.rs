@@ -529,12 +529,7 @@ impl KernelInfo {
             let kern_hi = kern_lo
                 .checked_add(view.kern_size)
                 .expect("KernelInfo: kernel span overflows u64");
-            let covered = |spans: &[MemoryRegion]| {
-                spans.iter().any(|r| {
-                    let end = r.base.0.saturating_add(r.len as u64);
-                    r.base.0 <= kern_lo && kern_hi <= end
-                })
-            };
+            let covered = |spans: &[MemoryRegion]| union_covers(spans, kern_lo, kern_hi);
             assert!(
                 covered(view.memmap) || covered(view.reserved_regions),
                 "KernelInfo: the kernel image span [{kern_lo:#x}, {kern_hi:#x}) must lie in a memmap or reserved_regions span"
@@ -581,6 +576,31 @@ impl KernelInfo {
     pub fn check_boot_postconditions(&self) {
         check_boot_postconditions_view(&self.as_report());
     }
+}
+
+/// Whether the union of `spans` covers `[lo, hi)`.
+///
+/// Firmware may describe RAM as several adjacent `/memory` nodes, so a kernel
+/// span that straddles a node boundary is still covered — by the union, not by
+/// one node. `no_std` + no heap here: walk greedily from `lo`, repeatedly
+/// taking the span that starts at or before the cursor and extends furthest.
+/// An unsorted input is fine; the walk simply re-scans until it cannot advance.
+fn union_covers(spans: &[MemoryRegion], lo: u64, hi: u64) -> bool {
+    let mut cursor = lo;
+    while cursor < hi {
+        let mut best = cursor;
+        for r in spans {
+            let end = r.base.0.saturating_add(r.len as u64);
+            if r.base.0 <= cursor && end > best {
+                best = end;
+            }
+        }
+        if best == cursor {
+            return false;
+        }
+        cursor = best;
+    }
+    true
 }
 
 fn check_boot_postconditions_view(view: &BootReport<'_>) {
@@ -998,9 +1018,61 @@ mod tests {
         info.validate_requiring_sources();
     }
 
-    /// The four alignment/overflow panics in `validate_view` are reachable by
-    /// malformed firmware input; each needs a negative control so a guard that
-    /// silently stops firing is caught.
+    /// Adjacent `/memory` nodes are a legal description of one RAM range, so
+    /// a kernel span that straddles the node boundary is covered by the
+    /// *union*, not by any single node. Judging per-span rejects this face.
+    #[test]
+    fn test_validate_requiring_sources_accepts_adjacent_memmap_union() {
+        static ADJACENT: [MemoryRegion; 2] = [
+            MemoryRegion {
+                base: PhysBytes(0x100000),
+                len: 0x700000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x800000),
+                len: 0x800000,
+            },
+        ];
+        static RECORDS: [SourceRecord; 2] = [
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                address_domain: crate::memmap_source::AddressDomain::Physical,
+                local_source: 0,
+                snapshot_id: 0,
+                attribute: 0,
+                virtual_start: 0,
+                id: 0,
+                raw_type: 0,
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x100000, 0x800000),
+            },
+            SourceRecord {
+                input_object: crate::memmap_source::InputObjectId::DtbBootInput,
+                address_domain: crate::memmap_source::AddressDomain::Physical,
+                local_source: 0,
+                snapshot_id: 0,
+                attribute: 0,
+                virtual_start: 0,
+                id: 1,
+                raw_type: 0,
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 1, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x800000, 0x1000000),
+            },
+        ];
+        let mut info = make_valid_info();
+        info.memmap = &ADJACENT;
+        // The reserved span is not part of this face: drop it so the audit
+        // only has to explain the two memmap nodes.
+        info.reserved_regions = &[];
+        // Kernel span [0x700000, 0x900000): neither node alone covers it.
+        info.kern_phys_base = PhysBytes(0x700000);
+        info.kern_size = 0x200000;
+        info.source_records = &RECORDS;
+        info.validate_requiring_sources();
+    }
+
     #[test]
     #[should_panic(expected = "memmap[0] base")]
     fn test_validate_rejects_unaligned_memmap_base() {
