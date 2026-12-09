@@ -1,2 +1,3 @@
 {"act": "waive", "finding": "F-cbb008bef456", "mid": "msg_mxedfqfr_9541d578-abd0-468d-8bad-88edbb3401c5", "digest": "豁免 F-cbb008bef456", "commit": "ca4cf9c16934143dd1da00f907a199570fccee4c", "at": "2026-12-08T15:28:38+0800"}
 {"act": "waive", "finding": "F-a7e8dcc1f1a1", "mid": "msg_mxg0mst7_edb9c1d9-b875-4268-8460-e19982b98f7f", "digest": "FileBytes 与 Virtual 的裁决已确认，保留原设计", "commit": "ff67298cf130b14312429ad7bbf4ec2b9a63e09e", "at": "2026-12-09T19:00:49+0800"}
+{"act": "waive", "finding": "F-c94f91ec00f1", "mid": "msg_mxg0mst7_edb9c1d9-b875-4268-8460-e19982b98f7f", "digest": "FileBytes 与 Virtual 的裁决已确认，保留原设计", "commit": "3fe3f90fe4b1bcb73151fc2d2777ae811a657e92", "at": "2026-12-09T19:01:18+0800"}
