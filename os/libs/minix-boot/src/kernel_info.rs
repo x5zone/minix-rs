@@ -1114,6 +1114,25 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_before_tables_accepts_touching_free_and_reserved() {
+        // Half-open spans that merely touch share no page: [0x1000,0x2000)
+        // followed by [0x2000,0x3000) is legal. Changing the merge-walk's
+        // `<=` to `<` must fail here instead of panicking on a valid layout.
+        static FREE: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1000),
+            len: 0x1000,
+        }];
+        static TAKEN: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x2000),
+            len: 0x1000,
+        }];
+        let mut info = make_valid_info();
+        info.report.memmap = &FREE;
+        info.report.reserved_regions = &TAKEN;
+        info.as_report().validate_before_tables();
+    }
+
+    #[test]
     #[should_panic(expected = "reserved_regions[0] has zero length")]
     fn test_validate_rejects_zero_length_reserved() {
         static BAD: [MemoryRegion; 1] = [MemoryRegion {
