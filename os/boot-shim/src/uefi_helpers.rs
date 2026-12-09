@@ -311,7 +311,7 @@ fn collect_param_buf_into(out: &mut [u8; minix_boot::PARAM_BUF_CAP]) -> minix_bo
     .ok()
     .and_then(|image| image.load_options_as_bytes().map(|bytes| bytes.to_vec()))
     .unwrap_or_default();
-    minix_boot::normalize_param_buf(&input, None, out)
+    minix_boot::normalize_param_buf(&input, out)
 }
 
 /// UEFI helper surface (the production entry, not a shared boot trait).

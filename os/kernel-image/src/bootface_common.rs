@@ -511,7 +511,7 @@ where
     // The DTB `/chosen/bootargs` is the direct-boot parameter source.
     storage.fill_param(|out| {
         let input = fdt_bootargs(&fdt).unwrap_or("");
-        let stats = minix_boot::normalize_param_buf(input.as_bytes(), None, out);
+        let stats = minix_boot::normalize_param_buf(input.as_bytes(), out);
         say("  param_buf bytes=");
         say_hex(stats.bytes as u64);
         say(" rejected=");

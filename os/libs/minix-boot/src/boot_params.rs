@@ -9,16 +9,15 @@
 //! `mb_set_param`, each a deliberate rewrite of a defect carrier (doc 01
 //! §3.2.2 carries the full label): duplicate keys are first-wins/reject
 //! (C's broken delete leaves two records), the command line may not
-//! override the generated `ARCH`/`BOARD` (C lets it), and `BOARD` is
-//! source-generated instead of unconditionally written.
+//! override the generated `ARCH` or the reserved `BOARD` key (C lets it).
 //!
 //! Rules (frozen by the design):
 //! - input records are separated by NUL **or** ASCII whitespace (UEFI passes
 //!   NUL-terminated records; DTB bootargs is a space-separated string);
 //! - every record must be printable ASCII with a non-empty key and a `=`;
-//! - `ARCH` is generated from the compile target, `BOARD` only when the leg
-//!   has a real value — otherwise the key is omitted, never faked;
-//! - external input may not override the generated `ARCH`/`BOARD` keys;
+//! - `ARCH` is generated from the compile target; `BOARD` is a reserved key
+//!   with no producing leg, so no record is generated for it;
+//! - external input may not override the generated `ARCH` or reserved `BOARD` keys;
 //! - duplicate ordinary keys: the first record wins, later ones are rejected;
 //! - capacity is enforced per whole record: a record that does not fit is
 //!   dropped together with every later record (no half `key=value`).
@@ -34,7 +33,7 @@ pub struct ParamStats {
     /// Malformed, non-ASCII, internal-key or duplicate records that were
     /// skipped on their own merits.
     pub rejected: usize,
-    /// Records dropped for lack of capacity. A `BOARD` record that does not
+    /// Records dropped for lack of capacity: the first record that does not
     /// fit ends the pass, so the untouched input tail is dropped uncounted.
     pub dropped: usize,
 }
@@ -101,9 +100,8 @@ fn output_has_key(out: &[u8], len: usize, key: &[u8]) -> bool {
     false
 }
 
-/// Normalize `input` into `out`, generating `ARCH` (always) and `BOARD` (only
-/// when `board` is `Some`) ahead of the external records.
-pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) -> ParamStats {
+/// Normalize `input` into `out`, generating `ARCH` ahead of the external records.
+pub fn normalize_param_buf(input: &[u8], out: &mut [u8]) -> ParamStats {
     let cap = out.len().min(PARAM_BUF_CAP);
     let out = &mut out[..cap];
     // Manual zeroing: the bare-metal boot faces link without libc, and a
@@ -128,44 +126,6 @@ pub fn normalize_param_buf(input: &[u8], board: Option<&str>, out: &mut [u8]) ->
     match append_record(out, len, &arch[..arch_len]) {
         Some(next) => len = next,
         None => return stats,
-    }
-
-    if let Some(board) = board {
-        let value = board.as_bytes();
-        // The bound is checked before any byte is written: a board name that
-        // does not fit the record is rejected whole, never truncated or
-        // written past the array.
-        const BOARD_RECORD_MAX: usize = 64;
-        if !value.is_empty()
-            && is_printable_ascii(value)
-            && !value.contains(&b'=')
-            && b"BOARD=".len() + value.len() < BOARD_RECORD_MAX
-        {
-            let mut record = [0u8; BOARD_RECORD_MAX];
-            let mut total = 0usize;
-            for &byte in b"BOARD=" {
-                record[total] = byte;
-                total += 1;
-            }
-            for &byte in value {
-                record[total] = byte;
-                total += 1;
-            }
-            match append_record(out, len, &record[..total]) {
-                Some(next) => len = next,
-                None => {
-                    // `ARCH` is already in the buffer. Reporting zero bytes
-                    // would make the caller drop a record that was written, so
-                    // the stats describe the prefix that survived — and the
-                    // board record itself is a capacity drop, not a rejection.
-                    stats.bytes = len;
-                    stats.dropped += 1;
-                    return stats;
-                }
-            }
-        } else {
-            stats.rejected += 1;
-        }
     }
 
     let mut dropped = false;
@@ -232,16 +192,15 @@ mod tests {
     }
 
     #[test]
-    fn generates_arch_and_board_first() {
+    fn generates_arch_first() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"FOO=bar", Some("qemu"), &mut out);
+        let stats = normalize_param_buf(b"FOO=bar", &mut out);
         assert!(stats.bytes > 0);
         assert_eq!(stats.rejected, 0);
         assert_eq!(stats.dropped, 0);
         let records = records(&out, stats);
         assert!(records[0].starts_with("ARCH="));
-        assert_eq!(records[1], "BOARD=qemu");
-        assert_eq!(records[2], "FOO=bar");
+        assert_eq!(records[1], "FOO=bar");
     }
 
     #[test]
@@ -249,7 +208,7 @@ mod tests {
         // `let cap = out.len().min(PARAM_BUF_CAP)` — drop the `.min` and a
         // larger `out` would be indexed past `PARAM_BUF_CAP`.
         let mut small = [0u8; 24];
-        let stats = normalize_param_buf(b"", None, &mut small);
+        let stats = normalize_param_buf(b"", &mut small);
         assert!(stats.bytes <= 24, "never writes past the caller's buffer");
 
         // A buffer LARGER than PARAM_BUF_CAP must still be capped there: only
@@ -267,7 +226,7 @@ mod tests {
             input[at + 2..at + 5].copy_from_slice(b"=1\0");
             at += 5;
         }
-        let stats = normalize_param_buf(&input[..at], None, &mut many);
+        let stats = normalize_param_buf(&input[..at], &mut many);
         assert!(
             stats.bytes <= PARAM_BUF_CAP,
             "writes must stop at PARAM_BUF_CAP, not at the caller's length"
@@ -277,47 +236,9 @@ mod tests {
         // A buffer too small even for the ARCH record yields zero bytes: the
         // writer returns `None` and the caller stops instead of truncating.
         let mut tiny = [0u8; 8];
-        let stats = normalize_param_buf(b"LONG=1", None, &mut tiny);
+        let stats = normalize_param_buf(b"LONG=1", &mut tiny);
         assert_eq!(stats.bytes, 0, "no partial record may be written");
         assert_eq!(tiny, [0u8; 8], "the buffer stays untouched");
-    }
-
-    #[test]
-    fn rejects_malformed_board_values() {
-        // Pins every rejection branch, including the empty value: a board
-        // name that is present but blank must not produce a fake `BOARD=`
-        // record — the key is generated only for a real value.
-        let long = "a".repeat(64);
-        for bad in ["a=b", "\u{00e9}", long.as_str(), ""] {
-            let mut out = [0u8; PARAM_BUF_CAP];
-            let stats = normalize_param_buf(b"", Some(bad), &mut out);
-            assert_eq!(stats.rejected, 1, "board {bad:?} must be rejected");
-            let records = records(&out, stats);
-            assert!(
-                !records.iter().any(|r| r.starts_with("BOARD=")),
-                "board {bad:?} must not produce a BOARD record"
-            );
-        }
-    }
-
-    /// A board name that does not fit leaves the already-written `ARCH`
-    /// record accounted for: reporting zero bytes would make the caller drop
-    /// a record that is in the buffer.
-    #[test]
-    fn a_board_record_that_does_not_fit_keeps_the_arch_prefix() {
-        // `ARCH=x86_64` is 11 bytes; `BOARD=qemu` is 10, so 16 bytes holds
-        // the first record but not the second.
-        let mut out = [0u8; 16];
-        let stats = normalize_param_buf(b"", Some("qemu"), &mut out);
-        assert_eq!(stats.rejected, 0, "the board value itself is well formed");
-        assert_eq!(stats.dropped, 1, "the board record is a capacity drop");
-        // "ARCH=" + the target name + its NUL terminator.
-        let expected = "ARCH=".len() + arch_name().len() + 1;
-        assert_eq!(stats.bytes, expected, "record + NUL for the target's name");
-        assert!(stats.bytes > 0, "the ARCH record was written");
-        let first = records(&out, stats)[0];
-        assert_eq!(&first["ARCH=".len()..], arch_name(), "the first record is ARCH");
-        assert!(!records(&out, stats).iter().any(|r| r.starts_with("BOARD=")));
     }
 
     /// The generated `ARCH` value is the compile target's name, not a
@@ -335,7 +256,7 @@ mod tests {
         };
         assert_eq!(arch_name(), expected);
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"", None, &mut out);
+        let stats = normalize_param_buf(b"", &mut out);
         let expect_prefix = "ARCH=";
         let found = records(&out, stats)
             .into_iter()
@@ -350,7 +271,7 @@ mod tests {
     #[test]
     fn splits_nul_and_whitespace_records() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"A=1\0B=2 C=3\tD=4\r\nE=5", None, &mut out);
+        let stats = normalize_param_buf(b"A=1\0B=2 C=3\tD=4\r\nE=5", &mut out);
         let records = records(&out, stats);
         assert_eq!(&records[1..], &["A=1", "B=2", "C=3", "D=4", "E=5"]);
     }
@@ -358,7 +279,7 @@ mod tests {
     #[test]
     fn rejects_internal_key_override() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"ARCH=evil\0board=fake\0GOOD=1", Some("real"), &mut out);
+        let stats = normalize_param_buf(b"ARCH=evil\0board=fake\0GOOD=1", &mut out);
         let records = records(&out, stats);
         assert_eq!(stats.rejected, 2);
         assert!(records.contains(&"GOOD=1"));
@@ -369,7 +290,7 @@ mod tests {
     #[test]
     fn space_separated_generated_keys_are_rejected() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"ARCH=probe BOARD=qemu FOO=bar", None, &mut out);
+        let stats = normalize_param_buf(b"ARCH=probe BOARD=qemu FOO=bar", &mut out);
         let records = records(&out, stats);
         assert_eq!(stats.rejected, 2);
         assert!(records.contains(&"FOO=bar"));
@@ -378,7 +299,7 @@ mod tests {
     #[test]
     fn rejects_malformed_and_non_ascii() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"NOEQUALS\0=empty\0K=\xff\0OK=1", None, &mut out);
+        let stats = normalize_param_buf(b"NOEQUALS\0=empty\0K=\xff\0OK=1", &mut out);
         let records = records(&out, stats);
         assert_eq!(stats.rejected, 3);
         assert_eq!(&records[1..], &["OK=1"]);
@@ -387,7 +308,7 @@ mod tests {
     #[test]
     fn first_duplicate_key_wins() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"K=first\0K=second", None, &mut out);
+        let stats = normalize_param_buf(b"K=first\0K=second", &mut out);
         let records = records(&out, stats);
         assert!(records.contains(&"K=first"));
         assert!(!records.contains(&"K=second"));
@@ -401,7 +322,7 @@ mod tests {
         // contract is that everything after the first non-fitting record is
         // dropped.
         let mut out = [0u8; 24];
-        let stats = normalize_param_buf(b"A=1 BBBBBBBBBBBBBBBBBBBB=2 C=1", None, &mut out);
+        let stats = normalize_param_buf(b"A=1 BBBBBBBBBBBBBBBBBBBB=2 C=1", &mut out);
         assert!(stats.dropped >= 1);
         assert!(stats.bytes <= out.len());
         // No half record: the buffer either ends at a NUL or at a whole record.
@@ -414,7 +335,7 @@ mod tests {
     #[test]
     fn empty_input_yields_arch_only() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"", None, &mut out);
+        let stats = normalize_param_buf(b"", &mut out);
         let records = records(&out, stats);
         assert_eq!(records.len(), 1);
         assert!(records[0].starts_with("ARCH="));

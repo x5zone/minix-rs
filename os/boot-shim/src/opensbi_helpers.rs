@@ -323,7 +323,7 @@ pub fn prepare_boot<'a>(
         let input = fdt.chosen().bootargs().unwrap_or("");
         let mut stats = minix_boot::ParamStats { bytes: 0, rejected: 0, dropped: 0 };
         storage.fill_param(|buf| {
-            stats = minix_boot::normalize_param_buf(input.as_bytes(), None, buf);
+            stats = minix_boot::normalize_param_buf(input.as_bytes(), buf);
             stats.bytes
         });
         crate::raw_serial_line(&alloc::format!(
