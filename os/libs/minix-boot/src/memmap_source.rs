@@ -3085,6 +3085,24 @@ mod tests {
         ));
     }
 
+    /// An unaligned `/memory` range that holds no whole page projects to
+    /// nothing: `aligned_end <= aligned_start` must drop the span entirely
+    /// (not emit a zero-length entry the receiver would refuse), while the
+    /// declaration's provenance record stays. C's `add_memmap` keeps one page
+    /// past the declared end here; Rust never hands an undeclared page to the
+    /// allocator.
+    #[test]
+    fn dtb_unaligned_memory_range_without_a_whole_page_projects_to_nothing() {
+        let blob = build_fdt(&[(0x1001, 0x1000)], false);
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        let owned = DtbMemoryMap::new(&fdt, 0)
+            .collect_owned()
+            .expect("well-formed input projects to an empty map");
+        assert!(owned.free().is_empty(), "no whole page is allocatable");
+        assert!(owned.reserved().is_empty(), "no firmware prefix is retained");
+        assert_eq!(owned.sources().len(), 1, "the /memory declaration keeps its record");
+    }
+
     #[test]
     fn dtb_memory_range_past_2_64_is_range_overflow() {
         // address + size > 2^64 is a malformed range, and must keep the
