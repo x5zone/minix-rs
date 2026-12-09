@@ -225,15 +225,7 @@ impl KernelInfo {
     /// records, and those records must explain the projection. A missing
     /// authority is a fail-stop — never a fallback to the other input.
     pub fn validate_requiring_sources(&self) {
-        KernelInfo::validate_view(&self.as_report(), Some(self.authority));
-    }
-
-    /// The handoff fields as the borrowed validation input. `KernelInfo`
-    /// stores a `BootReport<'static>` directly, so this is one struct copy;
-    /// the authority stays on the receiver side and is passed separately
-    /// to the validation entry points.
-    pub fn as_report(&self) -> BootReport<'_> {
-        self.report
+        Self::validate_view(self, Some(self.authority));
     }
 
     /// The validation entry points differ only in whether the leg has
@@ -554,7 +546,7 @@ impl KernelInfo {
     /// Any failing postcondition fails fast (there is no recovery surface
     /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
-        check_boot_postconditions_view(&self.as_report());
+        check_boot_postconditions_view(self);
     }
 }
 
@@ -802,7 +794,7 @@ mod tests {
     fn platform_source_null_address_rejected() {
         let mut info = make_valid_info();
         info.platform_sources = &NULL_PLATFORM_SOURCE;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -810,7 +802,7 @@ mod tests {
     fn platform_source_zero_kind_rejected() {
         let mut info = make_valid_info();
         info.platform_sources = &ZERO_KIND_PLATFORM_SOURCE;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// Records that explain both projections: one `/memory` record for the
@@ -849,7 +841,7 @@ mod tests {
     fn test_validate_accepts_covering_source_records() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
         assert!(info.source_audit().is_none());
     }
 
@@ -861,7 +853,7 @@ mod tests {
     fn test_validate_rejects_span_without_source_record() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS[..1];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// The strict gate turns "no records" into a boot refusal: an empty
@@ -1062,7 +1054,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1074,7 +1066,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1086,7 +1078,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1110,7 +1102,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1129,7 +1121,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.memmap = &FREE;
         info.report.reserved_regions = &TAKEN;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1141,7 +1133,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1156,7 +1148,7 @@ mod tests {
         )];
         let mut info = make_valid_info();
         info.platform_sources = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1168,7 +1160,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     // The postcondition set has no derived `kern_stack_top` relation; its
@@ -1192,7 +1184,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.memmap = &UNORDERED;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// Overlapping memmap entries are equally impossible.
@@ -1211,7 +1203,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.memmap = &OVERLAP;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// The same ordering/overlap rules apply to `reserved_regions`. The loop
@@ -1231,7 +1223,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &UNORDERED;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1249,7 +1241,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &OVERLAP;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// A page that appears in both memmap and reserved_regions
@@ -1269,7 +1261,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &CONV;
         info.reserved_regions = &RES;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// The merge-walk advances whichever list ends first. The `r_end <=
@@ -1291,7 +1283,7 @@ mod tests {
         info.reserved_regions = &RES;
         info.kern_phys_base = PhysBytes(0x8020_0000);
         info.kern_size = 0x1000;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// The receive side re-checks kernel-vs-module spans so
@@ -1306,7 +1298,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.boot_modules = &OVER_KERNEL;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1326,7 +1318,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.boot_modules = &OVERLAP;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1339,7 +1331,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &UNALIGNED;
         info.reserved_regions = &[];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1351,7 +1343,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.reserved_regions = &OVERFLOW;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1364,7 +1356,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &OVERFLOW;
         info.reserved_regions = &[];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1372,7 +1364,7 @@ mod tests {
     fn test_validate_rejects_kernel_span_overflow() {
         let mut info = make_valid_info();
         info.kern_size = u64::MAX;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1385,7 +1377,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.boot_modules = &OVERFLOW;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     /// The kernel span must lie in a memmap or reserved span, so a map
@@ -1427,7 +1419,7 @@ mod tests {
     #[test]
     fn test_validate_accepts_valid_info() {
         // A valid layout passes the pre-table gate without panic.
-        make_valid_info().as_report().validate_before_tables();
+        make_valid_info().validate_before_tables();
     }
 
     #[test]
@@ -1435,7 +1427,7 @@ mod tests {
     fn test_validate_rejects_zero_kern_size() {
         let mut info = make_valid_info();
         info.kern_size = 0;
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1443,7 +1435,7 @@ mod tests {
     fn test_validate_rejects_empty_memmap() {
         let mut info = make_valid_info();
         info.memmap = &[];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1467,7 +1459,7 @@ mod tests {
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
         let mut info = make_valid_info();
         info.param_buf = &OVERFLOW_BUF[..];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]
@@ -1476,7 +1468,7 @@ mod tests {
         static MAX_BUF: [u8; 1024] = [0; 1024];
         let mut info = make_valid_info();
         info.param_buf = &MAX_BUF[..];
-        info.as_report().validate_before_tables();
+        info.validate_before_tables();
     }
 
     #[test]

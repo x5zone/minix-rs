@@ -1593,7 +1593,7 @@ fn land_slice<T: Copy>(src: &[T], dst: &mut [T], what: &str) {
 /// input. The slot is written exactly once per leg: a second
 /// store panics instead of updating the slot in place.
 pub fn store_kernel_info(kernel_info: &KernelInfo) -> &'static KernelInfo {
-    land_and_store(&kernel_info.as_report(), kernel_info.authority)
+    land_and_store(&kernel_info, kernel_info.authority)
 }
 
 /// Stores a sender-side `BootReport<'_>` and produces the unique
