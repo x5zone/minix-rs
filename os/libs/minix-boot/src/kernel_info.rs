@@ -173,34 +173,6 @@ impl core::ops::DerefMut for KernelInfo {
     }
 }
 
-/// Validation strictness for the shared `validate_view` body.
-///
-/// Two levels only: the pre-table gate used by module-less bootstrap test
-/// kernels and the production gate that audits provenance. A third
-/// "layout-only" level had no production consumer and only duplicated the
-/// pre-table path; the shared validation body reads `is_strict()` for the
-/// provenance and kernel-span audits rather than a second predicate.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum ValidationLevel {
-    /// QEMU bootstrap test kernels: no boot modules, no source records.
-    BeforeTables,
-    /// Production + provenance records (strict gate). The authority is not
-    /// carried here: it is already a field of `KernelInfo`, and keeping a
-    /// second copy in the level would recreate a second copy of the authority.
-    Strict,
-}
-
-impl ValidationLevel {
-    fn requires_boot_modules(self) -> bool {
-        !matches!(self, Self::BeforeTables)
-    }
-    fn is_strict(self) -> bool {
-        matches!(self, Self::Strict)
-    }
-}
-
-/// Read-only view of the fields every `KernelInfo` validation step needs.
-///
 /// Whether `records` contains at least one record from `authority`'s input
 /// object.
 ///
@@ -253,11 +225,7 @@ impl KernelInfo {
     /// records, and those records must explain the projection. A missing
     /// authority is a fail-stop — never a fallback to the other input.
     pub fn validate_requiring_sources(&self) {
-        KernelInfo::validate_view(
-            &self.as_report(),
-            Some(self.authority),
-            &ValidationLevel::Strict,
-        );
+        KernelInfo::validate_view(&self.as_report(), Some(self.authority));
     }
 
     /// The handoff fields as the borrowed validation input. `KernelInfo`
@@ -268,11 +236,14 @@ impl KernelInfo {
         self.report
     }
 
-    fn validate_view(
-        view: &BootReport<'_>,
-        authority: Option<RamAuthority>,
-        level: &ValidationLevel,
-    ) {
+    /// The validation entry points differ only in whether the leg has
+    /// declared its RAM authority: `Some(authority)` is the production gate
+    /// that audits provenance; `None` is the pre-table gate used by
+    /// module-less bootstrap test kernels. The authority parameter is the
+    /// whole distinction — boot-module and kernel-span coverage checks are
+    /// strict exactly when an authority is declared.
+    fn validate_view(view: &BootReport<'_>, authority: Option<RamAuthority>) {
+        let strict = authority.is_some();
         // 1. Kernel size must be non-zero.
         assert!(
             view.kern_size > 0,
@@ -468,7 +439,7 @@ impl KernelInfo {
 
         // 3. At least one boot module (PM/VM/VFS/RS). Production-only:
         //    bootstrap test kernels hand over no init-server image.
-        if level.requires_boot_modules() {
+        if strict {
             assert!(
                 !view.boot_modules.is_empty(),
                 "KernelInfo: boot_modules must not be empty (no init servers?)"
@@ -492,7 +463,7 @@ impl KernelInfo {
         //    RAM authority and requires records from *that* input; a missing
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
-        if level.is_strict() {
+        if strict {
             let authority =
                 authority.expect("KernelInfo: strict validation requires a declared RAM authority");
             // The wire carries no derived-value equalities to check: the
@@ -549,7 +520,7 @@ impl KernelInfo {
         // image's physical span. Every production leg writes
         // it; a missing record means a producer regression, not an empty-list
         // corner case.
-        if level.is_strict() {
+        if strict {
             // The kernel span must be covered by a `memmap` or
             // `reserved_regions` span. All five legs satisfy this (UEFI legs
             // claim the span as `ReservedMapped`; the U-Boot shim and the two
@@ -631,15 +602,15 @@ fn check_boot_postconditions_view(view: &BootReport<'_>) {
 }
 
 impl BootReport<'_> {
-    /// Pre-table gate for the sender's borrowed view. `BeforeTables` does not
-    /// consult the RAM authority; the strict entry below takes it explicitly
+    /// Pre-table gate for the sender's borrowed view: no RAM authority is
+    /// consulted. The strict entry below takes the authority explicitly
     /// because the report carries no authority field.
     pub fn validate_before_tables(&self) {
-        KernelInfo::validate_view(self, None, &ValidationLevel::BeforeTables);
+        KernelInfo::validate_view(self, None);
     }
 
     pub fn validate_requiring_sources(&self, authority: RamAuthority) {
-        KernelInfo::validate_view(self, Some(authority), &ValidationLevel::Strict);
+        KernelInfo::validate_view(self, Some(authority));
     }
 
     pub fn check_boot_postconditions(&self) {
