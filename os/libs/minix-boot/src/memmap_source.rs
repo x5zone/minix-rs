@@ -730,9 +730,12 @@ fn push_span(
     // receiver asserts 4 KiB alignment on both base and length, and a legal
     // unaligned `reg` (the firmware may hand out any byte range) would
     // otherwise panic the receiver at its pre-table check and be blamed on
-    // the shim. C's `add_memmap` also shrinks inward, but rounds the base up
-    // and the length down independently, so the two can differ by one page on
-    // an unaligned range.
+    // the shim. C's `add_memmap` rounds the base up and the length down
+    // *independently*, so on an unaligned range it can keep a page past the
+    // declared end (`addr=0x1001,len=0x1000` → `[0x2000,0x3000)`); this
+    // function uses `rounddown(addr+len)` as the end and drops the whole span
+    // when nothing whole remains. [ARCH: Rust never hands an undeclared page
+    // to the allocator]
     const PAGE: u64 = 4096;
     let Some(end) = start.checked_add(len) else {
         return Ok(());
