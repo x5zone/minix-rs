@@ -9,8 +9,8 @@
 
 use core::arch::asm;
 use core::panic::PanicInfo;
-use minix_plat::riscv64::early_console;
 use minix_boot::MemoryRegion;
+use minix_plat::riscv64::early_console;
 use minix_types::PhysBytes;
 
 // Minimal global allocator for riscv64 bare-metal (no UEFI).
@@ -83,7 +83,11 @@ pub extern "C" fn rust_main() -> ! {
     // Assertion 1: memmap is non-empty
     if MEMMAP.is_empty() {
         early_console::write_str("### FAIL: memmap is empty\n");
-        loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
+        loop {
+            unsafe {
+                asm!("wfi", options(nomem, nostack));
+            }
+        }
     }
     early_console::write_str("  memmap entries: ");
     early_console::write_hex(MEMMAP.len() as u64);
@@ -93,7 +97,11 @@ pub extern "C" fn rust_main() -> ! {
     let total: u64 = MEMMAP.iter().map(|r| r.len as u64).sum();
     if total == 0 {
         early_console::write_str("### FAIL: total memmap size is 0\n");
-        loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
+        loop {
+            unsafe {
+                asm!("wfi", options(nomem, nostack));
+            }
+        }
     }
     early_console::write_str("  total CONVENTIONAL memory: ");
     early_console::write_hex(total);
@@ -115,16 +123,28 @@ pub extern "C" fn rust_main() -> ! {
     }
     if !has_valid_base {
         early_console::write_str("### FAIL: no region at DRAM_BASE\n");
-        loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
+        loop {
+            unsafe {
+                asm!("wfi", options(nomem, nostack));
+            }
+        }
     }
 
     early_console::write_str("  memmap is valid: non-empty, has DRAM region\n");
     early_console::write_str("### TEST_RESULT: PASS test-memmap-riscv64 ###\n");
-    loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfi", options(nomem, nostack));
+        }
+    }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC ###\n");
-    loop { unsafe { asm!("wfi", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfi", options(nomem, nostack));
+        }
+    }
 }

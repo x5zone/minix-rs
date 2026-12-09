@@ -32,9 +32,9 @@
 //! FPU policy is a `CpuContext` field that the kernel layer never reads.
 //! See `06-proc-init-boot-proc.md` §3.6.
 
-use minix_boot::{BootModule, KernelInfo};
-use minix_types::{PhysBytes, PhysFrame, VirBytes};
 use crate::paging::PteChannel;
+use minix_boot::{BootModule, BootReport, KernelInfo};
+use minix_types::{PhysBytes, PhysFrame, VirBytes};
 
 /// Shared single source for the process number (kernel and arch trait
 /// signatures use the same newtype). Re-exported so the historical
@@ -89,14 +89,26 @@ pub struct EntrySpec {
 
 impl EntrySpec {
     /// Kernel task: no entry point.
-    pub const KERNEL_TASK: Self = Self { pc: None, sp: None, ps_strings: None };
+    pub const KERNEL_TASK: Self = Self {
+        pc: None,
+        sp: None,
+        ps_strings: None,
+    };
 
     /// Deferred user process: PC/SP not yet known, will be set by RS.
-    pub const DEFERRED: Self = Self { pc: None, sp: None, ps_strings: None };
+    pub const DEFERRED: Self = Self {
+        pc: None,
+        sp: None,
+        ps_strings: None,
+    };
 
     /// ELF already loaded — entry + stack + ps_strings all known.
     pub const fn loaded(pc: VirBytes, sp: VirBytes, ps_strings: VirBytes) -> Self {
-        Self { pc: Some(pc), sp: Some(sp), ps_strings: Some(ps_strings) }
+        Self {
+            pc: Some(pc),
+            sp: Some(sp),
+            ps_strings: Some(ps_strings),
+        }
     }
 }
 
@@ -452,14 +464,11 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
     // that overlap the image PA range when they are OUTSIDE the
     // segment VA pages (overlap → `ImageInsideSegments` refusal), so
     // the blob's own bytes are never unmapped mid-copy.
-    let image = unsafe {
-        core::slice::from_raw_parts(module.start.0 as *const u8, module.len)
-    };
+    let image = unsafe { core::slice::from_raw_parts(module.start.0 as *const u8, module.len) };
     let img_lo = module.start.0;
     let img_hi = img_lo + module.len as u64;
 
-    let iter = minix_elf::segment_iter(image)
-        .map_err(|_| VmLoadError::InvalidElf)?;
+    let iter = minix_elf::segment_iter(image).map_err(|_| VmLoadError::InvalidElf)?;
 
     let entry = minix_elf::entry_point(image).unwrap_or(0);
     let page_size = P::PAGE_SIZE as u64;
@@ -522,41 +531,40 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
             //    on the adopted bootstrap root (see eviction below).
             let v = VirBytes(vaddr);
             if let Some((_pa, f)) = paging.query(v)
-                && !f.contains(crate::paging::PageFlags::USER_ACCESSIBLE) {
-                    // Supervisor-only page under a user segment VA =
-                    // arch_boot_impl Step 1's identity huge leaf. Reusing
-                    // it would bind an arbitrary boot frame as the VM's
-                    // segment page AND leave user instruction fetches
-                    // hitting a supervisor mapping (x86-64 first-light
-                    // #PF err=0x15 forensics, 2026-09-21). Evict this
-                    // page: split the huge leaf to 4 KiB granularity,
-                    // unmap, then fall through to the fresh-map path.
-                    // The identity-covered PA is still tracked by the
-                    // memmap/exclusion ledgers, so dropping its mapping
-                    // leaks nothing.
-                    if vaddr < img_hi && img_lo < vaddr + page_size {
-                        // Image blob physically INSIDE a page we would
-                        // unmap → its remaining bytes would fault
-                        // mid-copy (or silently rebind through the DM
-                        // under a different identity). Never produced by
-                        // a real UEFI layout; refuse explicitly.
-                        return Err(VmLoadError::ImageInsideSegments);
-                    }
-                    paging
-                        .split_huge(v)
-                        .map_err(|_| VmLoadError::MappingFailed)?;
-                    // The identity walk's intermediates were built
-                    // supervisor-only too, and `walk_alloc` never amends
-                    // existing tables — a user leaf behind them still
-                    // faults CPL3 fetches (#PF err=0x15). Open the path
-                    // before installing the user leaf.
-                    paging
-                        .grant_user_walk(v)
-                        .map_err(|_| VmLoadError::MappingFailed)?;
-                    paging
-                        .unmap(v)
-                        .map_err(|_| VmLoadError::MappingFailed)?;
+                && !f.contains(crate::paging::PageFlags::USER_ACCESSIBLE)
+            {
+                // Supervisor-only page under a user segment VA =
+                // arch_boot_impl Step 1's identity huge leaf. Reusing
+                // it would bind an arbitrary boot frame as the VM's
+                // segment page AND leave user instruction fetches
+                // hitting a supervisor mapping (x86-64 first-light
+                // #PF err=0x15 forensics, 2026-09-21). Evict this
+                // page: split the huge leaf to 4 KiB granularity,
+                // unmap, then fall through to the fresh-map path.
+                // The identity-covered PA is still tracked by the
+                // memmap/exclusion ledgers, so dropping its mapping
+                // leaks nothing.
+                if vaddr < img_hi && img_lo < vaddr + page_size {
+                    // Image blob physically INSIDE a page we would
+                    // unmap → its remaining bytes would fault
+                    // mid-copy (or silently rebind through the DM
+                    // under a different identity). Never produced by
+                    // a real UEFI layout; refuse explicitly.
+                    return Err(VmLoadError::ImageInsideSegments);
                 }
+                paging
+                    .split_huge(v)
+                    .map_err(|_| VmLoadError::MappingFailed)?;
+                // The identity walk's intermediates were built
+                // supervisor-only too, and `walk_alloc` never amends
+                // existing tables — a user leaf behind them still
+                // faults CPL3 fetches (#PF err=0x15). Open the path
+                // before installing the user leaf.
+                paging
+                    .grant_user_walk(v)
+                    .map_err(|_| VmLoadError::MappingFailed)?;
+                paging.unmap(v).map_err(|_| VmLoadError::MappingFailed)?;
+            }
             let (dst, shared_page) = match paging.query(v) {
                 Some((pa, _flags)) => (access.frame_virt(PhysFrame::new(pa)).0, true),
                 None => {
@@ -718,19 +726,20 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
     // that the loop above mapped. The stores below write into the
     // frame-backing memory, not the (possibly unmapped) VM VA.
     let top_page_va = VirBytes(stack_high - page_size);
-    let top_page_pa = paging.query(top_page_va)
+    let top_page_pa = paging
+        .query(top_page_va)
         .ok_or(VmLoadError::MappingFailed)?
         .0;
     let top_frame_kva = access.frame_virt(PhysFrame::new(top_page_pa));
     unsafe {
         let frame_offset = ps_strings.0 - (stack_high - page_size);
         let psp = (top_frame_kva.0 + frame_offset) as *mut u8;
-        let argvstr = sp.0 + core::mem::size_of::<usize>() as u64;  // after the argc word
+        let argvstr = sp.0 + core::mem::size_of::<usize>() as u64; // after the argc word
         let envstr = argvstr + core::mem::size_of::<usize>() as u64;
-        (psp as *mut u64).write(argvstr);        // ps_argvstr
-        (psp.add(8) as *mut i32).write(0);       // ps_nargvstr
+        (psp as *mut u64).write(argvstr); // ps_argvstr
+        (psp.add(8) as *mut i32).write(0); // ps_nargvstr
         (psp.add(16) as *mut u64).write(envstr); // ps_envstr
-        (psp.add(24) as *mut i32).write(0);      // ps_nenvstr
+        (psp.add(24) as *mut i32).write(0); // ps_nenvstr
     }
 
     Ok(VmLoadResult {
@@ -879,11 +888,7 @@ mod tests {
 
     #[test]
     fn entry_spec_loaded_sets_all_some() {
-        let e = EntrySpec::loaded(
-            VirBytes(0x1000),
-            VirBytes(0x2000),
-            VirBytes(0x1FE0),
-        );
+        let e = EntrySpec::loaded(VirBytes(0x1000), VirBytes(0x2000), VirBytes(0x1FE0));
         assert_eq!(e.pc, Some(VirBytes(0x1000)));
         assert_eq!(e.sp, Some(VirBytes(0x2000)));
         assert_eq!(e.ps_strings, Some(VirBytes(0x1FE0)));
@@ -921,15 +926,17 @@ mod tests {
         static EMPTY_MEMMAP: [minix_boot::MemoryRegion; 0] = [];
         static EMPTY_MODULES: [BootModule; 0] = [];
         let kinfo = KernelInfo {
-            memmap: &EMPTY_MEMMAP,
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &EMPTY_MODULES,
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &EMPTY_MEMMAP,
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &EMPTY_MODULES,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -937,11 +944,8 @@ mod tests {
         // Frame source and access mock — the ELF is invalid, so the
         // allocator/access are never actually used; they just satisfy
         // the signature.
-        let region = crate::arch::frame::VmBootRegion::new(
-            PhysBytes(0x1000),
-            PhysBytes(0x1_0000),
-        )
-        .unwrap();
+        let region =
+            crate::arch::frame::VmBootRegion::new(PhysBytes(0x1000), PhysBytes(0x1_0000)).unwrap();
         let regions = crate::arch::frame::VmBootRegions::from_sorted(&[region])
             .expect("test: single region is descending & disjoint");
         let mut vm_alloc = crate::arch::frame::VmBootAllocator::new(regions);
@@ -967,18 +971,18 @@ mod tests {
         image[4] = 2; // ELFCLASS64
         image[5] = 1; // ELFDATA2LSB
         image[6] = 1; // EI_VERSION
-        image[16..18].copy_from_slice(&2u16.to_le_bytes());   // ET_EXEC
-        image[18..20].copy_from_slice(&62u16.to_le_bytes());  // EM_X86_64
-        image[20..24].copy_from_slice(&1u32.to_le_bytes());   // e_version
-        image[32..40].copy_from_slice(&64u64.to_le_bytes());  // e_phoff
-        image[52..54].copy_from_slice(&64u16.to_le_bytes());  // e_ehsize
-        image[54..56].copy_from_slice(&56u16.to_le_bytes());  // e_phentsize
-        image[56..58].copy_from_slice(&1u16.to_le_bytes());   // e_phnum
+        image[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        image[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+        image[20..24].copy_from_slice(&1u32.to_le_bytes()); // e_version
+        image[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        image[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+        image[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        image[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
 
         // One PT_LOAD program header (56 bytes at offset 64).
         let ph = &mut image[64..120];
-        ph[0..4].copy_from_slice(&1u32.to_le_bytes());        // PT_LOAD
-        ph[4..8].copy_from_slice(&5u32.to_le_bytes());        // PF_R|PF_X
+        ph[0..4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
+        ph[4..8].copy_from_slice(&5u32.to_le_bytes()); // PF_R|PF_X
         ph[48..56].copy_from_slice(&0x1000u64.to_le_bytes()); // p_align
         // p_offset / p_vaddr / p_paddr / p_filesz / p_memsz stay 0.
 
@@ -987,10 +991,8 @@ mod tests {
 
     #[test]
     fn load_vm_elf_places_stack_and_ps_strings_like_c() {
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions};
         use minix_types::{PhysBytes, PhysFrame, VirBytes};
-        use crate::arch::frame::{
-            PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions,
-        };
 
         let image = build_minimal_elf();
         let module = BootModule {
@@ -1029,18 +1031,20 @@ mod tests {
         let user_sp = VirBytes(minix_types::USER_STACK_TOP);
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x200000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x200000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -1066,9 +1070,7 @@ mod tests {
         // fields. This proves the production path actually stores the
         // expected values at the right offsets.
         let top_va = VirBytes(user_sp.0 - 0x1000);
-        let (top_pa, _flags) = paging
-            .query(top_va)
-            .expect("top stack page must be mapped");
+        let (top_pa, _flags) = paging.query(top_va).expect("top stack page must be mapped");
         let top_frame_kva = access.frame_virt(PhysFrame::new(top_pa));
         let frame_offset = result.ps_strings.0 - (user_sp.0 - 0x1000);
         let psp = (top_frame_kva.0 + frame_offset) as *const u8;
@@ -1103,9 +1105,7 @@ mod tests {
     /// per-image roots the collision is impossible by construction.
     #[test]
     fn load_process_elf_two_images_same_va_no_collision() {
-        use crate::arch::frame::{
-            PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions,
-        };
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions};
 
         // Two distinct images with OVERLAPPING segment VAs (0x1000).
         let image_a = build_bss_elf(0x200, 0x400, 0x1000);
@@ -1145,34 +1145,42 @@ mod tests {
         // `KernelInfo.user_sp` tripwire value (0x5_0000) is gone with the field.
         let user_sp = VirBytes(minix_types::USER_STACK_TOP);
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x200000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x200000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         // The "live" bootstrap root — mock inherit is a no-op, only the
         // parameter plumbing is exercised here.
         let bootstrap_root = PhysBytes(0xf_0000);
 
-        let a =
-            load_process_elf::<crate::paging::mock::MockPaging, _>(
-                &module_a, &kinfo, bootstrap_root, &mut vm_alloc, &access,
-            )
-            .expect("first image must load into its own root");
-        let b =
-            load_process_elf::<crate::paging::mock::MockPaging, _>(
-                &module_b, &kinfo, bootstrap_root, &mut vm_alloc, &access,
-            )
-            .expect("second image must load into its own root (no shared-root collision)");
+        let a = load_process_elf::<crate::paging::mock::MockPaging, _>(
+            &module_a,
+            &kinfo,
+            bootstrap_root,
+            &mut vm_alloc,
+            &access,
+        )
+        .expect("first image must load into its own root");
+        let b = load_process_elf::<crate::paging::mock::MockPaging, _>(
+            &module_b,
+            &kinfo,
+            bootstrap_root,
+            &mut vm_alloc,
+            &access,
+        )
+        .expect("second image must load into its own root (no shared-root collision)");
 
         // Distinct roots — each image owns an address space.
         assert_ne!(a.root, b.root, "per-image roots must differ");
@@ -1196,9 +1204,7 @@ mod tests {
     /// must fail with `OutOfMemory` (fail-fast, no partial state).
     #[test]
     fn load_process_elf_oom_when_region_exhausted() {
-        use crate::arch::frame::{
-            PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions,
-        };
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions};
 
         let image = build_minimal_elf();
         let module = BootModule {
@@ -1222,18 +1228,20 @@ mod tests {
         let mut vm_alloc = VmBootAllocator::new(regions);
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x1000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x1000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let result = load_process_elf::<crate::paging::mock::MockPaging, _>(
@@ -1271,21 +1279,21 @@ mod tests {
         image[4] = 2;
         image[5] = 1;
         image[6] = 1;
-        image[16..18].copy_from_slice(&2u16.to_le_bytes());   // ET_EXEC
-        image[18..20].copy_from_slice(&62u16.to_le_bytes());  // EM_X86_64
+        image[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        image[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
         image[20..24].copy_from_slice(&1u32.to_le_bytes());
-        image[32..40].copy_from_slice(&64u64.to_le_bytes());  // e_phoff
-        image[52..54].copy_from_slice(&64u16.to_le_bytes());  // e_ehsize
-        image[54..56].copy_from_slice(&56u16.to_le_bytes());  // e_phentsize
-        image[56..58].copy_from_slice(&1u16.to_le_bytes());   // e_phnum
+        image[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        image[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+        image[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        image[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
         let ph = &mut image[64..120];
-        ph[0..4].copy_from_slice(&1u32.to_le_bytes());        // PT_LOAD
+        ph[0..4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
         ph[4..8].copy_from_slice(&phflags.to_le_bytes()); // p_flags
-        ph[8..16].copy_from_slice(&0x200u64.to_le_bytes());   // p_offset
-        ph[16..24].copy_from_slice(&vaddr.to_le_bytes());     // p_vaddr
-        ph[24..32].copy_from_slice(&vaddr.to_le_bytes());     // p_paddr
-        ph[32..40].copy_from_slice(&filesz.to_le_bytes());    // p_filesz
-        ph[40..48].copy_from_slice(&memsz.to_le_bytes());     // p_memsz
+        ph[8..16].copy_from_slice(&0x200u64.to_le_bytes()); // p_offset
+        ph[16..24].copy_from_slice(&vaddr.to_le_bytes()); // p_vaddr
+        ph[24..32].copy_from_slice(&vaddr.to_le_bytes()); // p_paddr
+        ph[32..40].copy_from_slice(&filesz.to_le_bytes()); // p_filesz
+        ph[40..48].copy_from_slice(&memsz.to_le_bytes()); // p_memsz
         ph[48..56].copy_from_slice(&0x1000u64.to_le_bytes()); // p_align
         // Marker bytes at the file offset so the copy is observable.
         for i in 0..filesz as usize {
@@ -1296,8 +1304,8 @@ mod tests {
 
     #[test]
     fn load_vm_elf_zeroes_bss_and_copies_filesz() {
-        use minix_types::{PhysBytes, VirBytes};
         use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
+        use minix_types::{PhysBytes, VirBytes};
 
         // filesz = 0x1800 (> PAGE_SIZE), memsz = 0x3000 (> filesz).
         // Layout:
@@ -1334,18 +1342,20 @@ mod tests {
         let mut vm_alloc = VmBootAllocator::new(regions);
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x200000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x200000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -1384,9 +1394,13 @@ mod tests {
         // 0x1FE000, etc.
         let (pa0, _) = paging.query(VirBytes(vaddr)).expect("vaddr mapped");
         assert_eq!(pa0, PhysBytes(0x1FF000));
-        let (pa1, _) = paging.query(VirBytes(vaddr + 0x1000)).expect("vaddr+1 mapped");
+        let (pa1, _) = paging
+            .query(VirBytes(vaddr + 0x1000))
+            .expect("vaddr+1 mapped");
         assert_eq!(pa1, PhysBytes(0x1FE000));
-        let (pa2, _) = paging.query(VirBytes(vaddr + 0x2000)).expect("vaddr+2 mapped");
+        let (pa2, _) = paging
+            .query(VirBytes(vaddr + 0x2000))
+            .expect("vaddr+2 mapped");
         assert_eq!(pa2, PhysBytes(0x1FD000));
 
         // Mapping was only installed for 3 segment pages — the stack is
@@ -1411,10 +1425,8 @@ mod tests {
     /// covers the cross-region jump.
     #[test]
     fn load_vm_elf_allocates_strictly_descending_across_regions() {
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions};
         use minix_types::{PhysBytes, VirBytes};
-        use crate::arch::frame::{
-            PhysAccess, VmBootAllocator, VmBootRegion, VmBootRegions,
-        };
 
         // Same ELF as the bss test: 3 PT_LOAD pages at VA 0x400000.
         let filesz = 0x1800u64;
@@ -1433,8 +1445,8 @@ mod tests {
             .expect("region must be valid");
         let low = VmBootRegion::new(PhysBytes(0x10000), PhysBytes(0x11000))
             .expect("region must be valid");
-        let regions = VmBootRegions::from_sorted(&[high, low])
-            .expect("test setup: descending disjoint");
+        let regions =
+            VmBootRegions::from_sorted(&[high, low]).expect("test setup: descending disjoint");
         assert_eq!(regions.len(), 2);
         assert_eq!(regions[0].start, PhysBytes(0x100000));
         assert_eq!(regions[1].start, PhysBytes(0x010000));
@@ -1454,18 +1466,20 @@ mod tests {
         let access = MockAccess { dm_base };
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x10000),
-                len: 0x1F0000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x10000),
+                    len: 0x1F0000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -1476,10 +1490,14 @@ mod tests {
         // Helper: read VA → PA map and assert strictly descending
         // across the 3 ELF pages.
         let pa0 = paging.query(VirBytes(vaddr)).expect("page0 mapped").0;
-        let pa1 = paging.query(VirBytes(vaddr + 0x1000))
-            .expect("page1 mapped").0;
-        let pa2 = paging.query(VirBytes(vaddr + 0x2000))
-            .expect("page2 mapped").0;
+        let pa1 = paging
+            .query(VirBytes(vaddr + 0x1000))
+            .expect("page1 mapped")
+            .0;
+        let pa2 = paging
+            .query(VirBytes(vaddr + 0x2000))
+            .expect("page2 mapped")
+            .0;
         // All three came from the high region (it has 0x100 frames,
         // way more than 3 + 64 stack), so they are at PA
         // 0x1FF000, 0x1FE000, 0x1FD000 in that order.
@@ -1501,8 +1519,8 @@ mod tests {
 
     #[test]
     fn load_vm_elf_out_of_memory_returns_err() {
-        use minix_types::{PhysBytes, VirBytes};
         use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
+        use minix_types::{PhysBytes, VirBytes};
 
         // Minimal ELF: one PT_LOAD with filesz = memsz = 0 → the segment
         // loop allocates nothing, so only the stack loop allocates. With
@@ -1536,15 +1554,17 @@ mod tests {
         let mut vm_alloc = VmBootAllocator::new(regions);
 
         let kinfo = KernelInfo {
-            memmap: &[],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -1558,9 +1578,9 @@ mod tests {
     #[cfg(feature = "runtime-window")]
     #[test]
     fn load_vm_elf_syncs_icache_over_exec_segment_frames() {
-        use minix_types::{PhysBytes, VirBytes};
-        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
         use crate::arch::cache_sync::{mock_last_range, mock_reset_cache_sync, mock_sync_calls};
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
+        use minix_types::{PhysBytes, VirBytes};
 
         mock_reset_cache_sync();
 
@@ -1591,18 +1611,20 @@ mod tests {
         let mut vm_alloc = VmBootAllocator::new(regions);
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x200000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x200000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();
@@ -1634,9 +1656,9 @@ mod tests {
     #[cfg(feature = "runtime-window")]
     #[test]
     fn load_vm_elf_skips_icache_sync_for_non_exec_image() {
-        use minix_types::{PhysBytes, VirBytes};
-        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
         use crate::arch::cache_sync::{mock_reset_cache_sync, mock_sync_calls};
+        use crate::arch::frame::{PhysAccess, VmBootAllocator, VmBootRegion};
+        use minix_types::{PhysBytes, VirBytes};
 
         mock_reset_cache_sync();
 
@@ -1665,18 +1687,20 @@ mod tests {
         let mut vm_alloc = VmBootAllocator::new(regions);
 
         let kinfo = KernelInfo {
-            memmap: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x1000),
-                len: 0x200000,
-            }],
-            kern_virt_base: VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: PhysBytes(0),
-            kern_size: 0,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x1000),
+                    len: 0x200000,
+                }],
+                kern_virt_base: VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: PhysBytes(0),
+                kern_size: 0,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut paging = crate::paging::mock::MockPaging::new().unwrap();

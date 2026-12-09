@@ -38,9 +38,10 @@ struct PairStorageCell(core::cell::UnsafeCell<MapStorage>);
 // SAFETY: boot is single-threaded and every access below is exclusive; the
 // cell exists to replace `static mut`, not to add sharing.
 unsafe impl Sync for PairStorageCell {}
-static PAIR_STORAGE: PairStorageCell = PairStorageCell(core::cell::UnsafeCell::new(MapStorage::new()));
+static PAIR_STORAGE: PairStorageCell =
+    PairStorageCell(core::cell::UnsafeCell::new(MapStorage::new()));
 use core::ffi::c_void;
-use minix_boot::{MemoryRegion, Serializer};
+use minix_boot::{BootReport, MemoryRegion, Serializer};
 
 /// UEFI `EFI_ERROR_BIT` (the high bit of `EFI_STATUS`; same value as
 /// `uefi_raw::Status::ERROR_BIT`).
@@ -415,15 +416,17 @@ mod tests {
         use minix_types::{PhysBytes, VirBytes};
 
         let carrier = KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x20_0000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         s.write_envelope(&carrier).unwrap();
@@ -836,15 +839,17 @@ mod tests {
             [PlatformDescSource::new(DTB, PhysBytes(0x4000_0000))];
 
         let carrier = KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x20_0000,
-            boot_modules: &MODULES,
-            platform_sources: &SOURCES,
-            param_buf: b"ARCH=test\0",
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &MODULES,
+                platform_sources: &SOURCES,
+                param_buf: b"ARCH=test\0",
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let mut arena = [0u8; ARENA_CAP];

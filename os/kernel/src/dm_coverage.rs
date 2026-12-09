@@ -112,7 +112,10 @@ where
     for r in memmap_candidates(kernel_info) {
         f(r, kernel_window)?;
     }
-    for r in bootstrap_tree_candidates(kernel_info, root).into_iter().flatten() {
+    for r in bootstrap_tree_candidates(kernel_info, root)
+        .into_iter()
+        .flatten()
+    {
         f(r, kernel_window)?;
     }
     // 3–4: VM window
@@ -121,7 +124,10 @@ where
             f(clipped, vm_window)?;
         }
     }
-    for r in bootstrap_tree_candidates(kernel_info, root).into_iter().flatten() {
+    for r in bootstrap_tree_candidates(kernel_info, root)
+        .into_iter()
+        .flatten()
+    {
         if let Some(clipped) = r.clipped_to(vm_capacity) {
             f(clipped, vm_window)?;
         }
@@ -324,7 +330,11 @@ fn higher_priority_subs<'a>(
     root: PhysBytes,
 ) -> impl Iterator<Item = DmRange> + 'a {
     memmap_candidates(kernel_info)
-        .chain(bootstrap_tree_candidates(kernel_info, root).into_iter().flatten())
+        .chain(
+            bootstrap_tree_candidates(kernel_info, root)
+                .into_iter()
+                .flatten(),
+        )
         .chain(boot_module_candidates(kernel_info, root))
 }
 
@@ -606,12 +616,8 @@ mod tests {
         let mut out = [DmRange::new(0, 0); MAX_DM_PIECES];
         let mut v = Vec::new();
         for r in info.reserved_regions.iter() {
-            let n = reserved_piece_count(
-                info,
-                root,
-                DmRange::new(r.base.0, r.len as u64),
-                &mut out,
-            );
+            let n =
+                reserved_piece_count(info, root, DmRange::new(r.base.0, r.len as u64), &mut out);
             v.extend_from_slice(&out[..n]);
         }
         v
@@ -628,7 +634,7 @@ mod tests {
         plan_dm_policy::<MockBootArch>(&support, &DirectMapLayout::from_arch()).unwrap()
     }
 
-    use minix_boot::{KernelInfo, MemoryRegion};
+    use minix_boot::{BootReport, KernelInfo, MemoryRegion};
     use minix_types::{USER_STACK_TOP, VirBytes};
 
     /// Mock-mode regression: establishment over a synthetic memmap runs
@@ -644,18 +650,20 @@ mod tests {
         use minix_boot::MemoryRegion;
 
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0x10_0000),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0x10_0000),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         // Bump inside the memmap range → dropped by union semantics.
@@ -686,18 +694,20 @@ mod tests {
         use minix_boot::MemoryRegion;
 
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x800_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x800_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         // Real test-user-trap numbers: bump [0x0dfaf000, 0x0dfef000) (64
@@ -727,18 +737,20 @@ mod tests {
         use minix_boot::{BootModule, MemoryRegion};
 
         let mk = |modules: &'static [BootModule]| KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: modules,
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: modules,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         // Real-world shape (blob at PA 0x1de0e000, above the 16 MiB
@@ -781,18 +793,20 @@ mod tests {
             len: 0x42_000,
         }];
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: MODS,
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: MODS,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         boot_alloc::init_boot_pt_alloc(0x2000, 0x100_0000); // inside memmap → dropped
@@ -824,18 +838,20 @@ mod tests {
             len: 0x42_000,
         }];
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x800_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x0da0_0000),
-            kern_size: 0x00c0_0000,
-            boot_modules: MODS,
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x800_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x0da0_0000),
+                kern_size: 0x00c0_0000,
+                boot_modules: MODS,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         boot_alloc::init_boot_pt_alloc(0x2000, 0x100_0000); // inside memmap → dropped
@@ -864,11 +880,14 @@ mod tests {
         // A reserved descriptor containing the image (the production UEFI
         // loader-data shape) must not re-install the image leaves.
         let its = KernelInfo {
-            reserved_regions: &[minix_boot::MemoryRegion {
-                base: PhysBytes(0x0d80_0000),
-                len: 0x1000_0000,
-            }],
-            ..info
+            report: BootReport {
+                reserved_regions: &[minix_boot::MemoryRegion {
+                    base: PhysBytes(0x0d80_0000),
+                    len: 0x1000_0000,
+                }],
+                ..info.report
+            },
+            authority: info.authority,
         };
         let reserved = reserved_pieces_vec(&its, PhysBytes(0x1000));
         assert_eq!(
@@ -917,18 +936,20 @@ mod tests {
             },
         ];
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: MODS,
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: RESERVED,
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: MODS,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: RESERVED,
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         boot_alloc::init_boot_pt_alloc(0x2000, 0x100_0000); // inside memmap → source 2 drops
@@ -973,18 +994,20 @@ mod tests {
             },
         ];
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: RESERVED,
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: RESERVED,
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         boot_alloc::init_boot_pt_alloc(0x2000, 0x100_0000);
@@ -1040,18 +1063,20 @@ mod tests {
             },
         ];
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0),
-                len: 0x100_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: RESERVED,
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0),
+                    len: 0x100_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: RESERVED,
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         // Bump entirely above the memmap → a live source-2 candidate, so the
@@ -1103,18 +1128,20 @@ mod tests {
     fn test_boot_dm_x86_64_style_params() {
         let _boot = crate::test_sync::lock_boot_globals();
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0x100000),
-                len: 0x1000000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0x100000),
+                    len: 0x1000000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let info_ref = crate::arch_boot_impl::<minix_arch::arch::boot_arch::MockBootArch>(
@@ -1133,18 +1160,20 @@ mod tests {
         let _boot = crate::test_sync::lock_boot_globals();
         boot_dm_test_preconditions();
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0x4000_0000),
-                len: 0x800_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x4020_0000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0x4000_0000),
+                    len: 0x800_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x4020_0000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let info_ref = crate::arch_boot_impl::<minix_arch::arch::boot_arch::MockBootArch>(
@@ -1160,18 +1189,20 @@ mod tests {
         let _boot = crate::test_sync::lock_boot_globals();
         boot_dm_test_preconditions();
         let info = KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0x8000_0000),
-                len: 0x800_0000,
-            }],
-            kern_virt_base: VirBytes(0xFFFF_8000_0800_0000),
-            kern_phys_base: PhysBytes(0x8000_0000),
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0x8000_0000),
+                    len: 0x800_0000,
+                }],
+                kern_virt_base: VirBytes(0xFFFF_8000_0800_0000),
+                kern_phys_base: PhysBytes(0x8000_0000),
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::UEFI,
         };
         let info_ref = crate::arch_boot_impl::<minix_arch::arch::boot_arch::MockBootArch>(

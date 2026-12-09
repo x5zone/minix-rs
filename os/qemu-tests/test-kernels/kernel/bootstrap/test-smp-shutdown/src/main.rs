@@ -23,7 +23,7 @@ use minix_plat::x86_64::early_console;
 use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo};
+use minix_boot::{BootReport, KernelInfo};
 use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
@@ -56,15 +56,17 @@ fn main() -> Status {
     // 分类所依据的图 = 退出所用的图（设计文档 §2.7）。
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
+            report: BootReport {
+    kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+    kern_phys_base: PhysBytes(image_base),
+    kern_size: image_end - image_base,
+    boot_modules: &[],
+    platform_sources: &[],
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 

@@ -45,12 +45,11 @@ use crate::proc::{BOOT_MODULE_PROC_NRS, KERNEL_TASKS};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use minix_arch::DirectMapArch;
 use minix_arch::arch::frame::VmBootAllocator;
-use minix_boot::{KernelInfo, MemoryRegion};
+use minix_boot::{BootReport, KernelInfo, MemoryRegion};
 use minix_types::{
-    BootImage, Endpoint, HandoffMemRegion, HandoffModule, NR_BOOT_PROCS, PhysBytes,
-    VM_BOOT_HANDOFF_MAGIC, VM_BOOT_HANDOFF_MAX_DEDUCTED,
-    VM_BOOT_HANDOFF_MAX_MODULES, VM_BOOT_HANDOFF_MAX_REGIONS, VM_BOOT_HANDOFF_VERSION, PhysRange,
-    VmBootHandoff,
+    BootImage, Endpoint, HandoffMemRegion, HandoffModule, NR_BOOT_PROCS, PhysBytes, PhysRange,
+    VM_BOOT_HANDOFF_MAGIC, VM_BOOT_HANDOFF_MAX_DEDUCTED, VM_BOOT_HANDOFF_MAX_MODULES,
+    VM_BOOT_HANDOFF_MAX_REGIONS, VM_BOOT_HANDOFF_VERSION, VmBootHandoff,
 };
 
 /// The kernel image's text-segment end (link VMA), provided by
@@ -196,7 +195,10 @@ pub fn cut_consumed_span(start: u64, end: u64) {
                 count < VM_BOOT_HANDOFF_MAX_REGIONS,
                 "cut_consumed_span: region table full while splitting"
             );
-            slot[count] = HandoffMemRegion { base: tail_base, size: tail_len };
+            slot[count] = HandoffMemRegion {
+                base: tail_base,
+                size: tail_len,
+            };
             count += 1;
         } else if head_len > 0 {
             slot[i].size = head_len;
@@ -504,11 +506,8 @@ pub fn classify(
     for range in &record.ranges[..record.count] {
         // Every recorded range is page-aligned by construction.
         free.cut(
-            PhysRange::new(
-                PhysBytes(range.base),
-                PhysBytes(range.base + range.size),
-            )
-            .expect("vm_handoff: boot range end precedes its base"),
+            PhysRange::new(PhysBytes(range.base), PhysBytes(range.base + range.size))
+                .expect("vm_handoff: boot range end precedes its base"),
         );
     }
 
@@ -770,7 +769,6 @@ pub(crate) fn for_each_live_bootstrap<F>(
 /// boot path snapshots `KernelInfo.memmap` first).
 #[cfg(test)]
 
-
 pub(crate) fn classify_regions(
     memmap: &[MemoryRegion],
     root_paddr: PhysBytes,
@@ -799,11 +797,8 @@ pub(crate) fn classify_regions(
 
     for range in &record.ranges[..record.count] {
         free.cut(
-            PhysRange::new(
-                PhysBytes(range.base),
-                PhysBytes(range.base + range.size),
-            )
-            .expect("vm_handoff: boot range end precedes its base"),
+            PhysRange::new(PhysBytes(range.base), PhysBytes(range.base + range.size))
+                .expect("vm_handoff: boot range end precedes its base"),
         );
     }
 
@@ -989,15 +984,17 @@ mod tests {
             },
         ];
         let info = KernelInfo {
-            memmap: MEMMAP,
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x10_0000,
-            boot_modules: MODS,
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: MEMMAP,
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x10_0000,
+                boot_modules: MODS,
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         let root = PhysBytes(0x80_0000);
@@ -1100,15 +1097,17 @@ mod tests {
         let mut arena = [0u8; ARENA_CAP];
         let mut s = Serializer::new(&mut arena, InputObjectId::UefiMemoryMap).unwrap();
         let carrier = KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(KERNEL_PA),
-            kern_size: KERNEL_LEN,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(KERNEL_PA),
+                kern_size: KERNEL_LEN,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         s.write_envelope(&carrier).unwrap();
@@ -1137,15 +1136,17 @@ mod tests {
         let reserved_regions: &'static [MemoryRegion] =
             alloc::boxed::Box::leak(reserved[..n_reserved].to_vec().into_boxed_slice());
         let info = KernelInfo {
-            memmap,
-            reserved_regions,
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(KERNEL_PA),
-            kern_size: KERNEL_LEN,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(KERNEL_PA),
+                kern_size: KERNEL_LEN,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                memmap,
+                reserved_regions,
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
 

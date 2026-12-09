@@ -23,7 +23,7 @@ use minix_arch::pt_alloc;
 use minix_plat::riscv64::early_console;
 use minix_kernel::boot_alloc;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo, MemoryRegion};
+use minix_boot::{BootReport, KernelInfo, MemoryRegion};
 
 #[unsafe(link_section = ".bss")]
 static mut HEAP: [u8; 0x10000] = [0u8; 0x10000];
@@ -111,15 +111,17 @@ extern "C" fn rust_main(_boot_hart: u64, _dtb_phys: u64) -> ! {
     let bump_end = bump_base + 8 * 4096;
 
     let kernel_info = KernelInfo {
-        memmap: &MEMMAP,
-        kern_virt_base: VirBytes(DRAM_BASE),
-        kern_phys_base: PhysBytes(DRAM_BASE),
-        kern_size: 0x200_000,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
+            report: BootReport {
+    memmap: &MEMMAP,
+    kern_virt_base: VirBytes(DRAM_BASE),
+    kern_phys_base: PhysBytes(DRAM_BASE),
+    kern_size: 0x200_000,
+    boot_modules: &[],
+    platform_sources: &[],
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         authority: minix_boot::RamAuthority::DTB,
     };
 

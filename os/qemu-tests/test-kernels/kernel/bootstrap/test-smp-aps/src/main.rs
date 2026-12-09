@@ -26,7 +26,7 @@ use core::arch::asm;
 use core::panic::PanicInfo;
 use minix_arch::pt_alloc;
 use minix_arch::x86_64::paging::X86_64Paging;
-use minix_boot::{BootModule, KernelInfo, MemoryRegion, PlatformDescSource};
+use minix_boot::{BootReport, BootModule, KernelInfo, MemoryRegion, PlatformDescSource};
 use minix_kernel::boot_alloc;
 use minix_plat::x86_64::early_console;
 use minix_platform;
@@ -233,15 +233,17 @@ fn main() -> Status {
     };
 
     let kernel_info = KernelInfo {
-        memmap: &MEMMAP,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
+            report: BootReport {
+    memmap: &MEMMAP,
+    kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+    kern_phys_base: PhysBytes(image_base),
+    kern_size: image_end - image_base,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 

@@ -42,7 +42,7 @@ use minix_types::{PhysBytes, VirBytes};
 use minix_plat::x86_64::early_console;
 use minix_kernel::boot_alloc;
 use minix_platform;
-use minix_boot::{KernelInfo, BootModule, MemoryRegion};
+use minix_boot::{BootReport, KernelInfo, BootModule, MemoryRegion};
 use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
@@ -175,15 +175,17 @@ fn main() -> Status {
     };
 
     let kernel_info = KernelInfo {
-        memmap: &MEMMAP,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
+            report: BootReport {
+    memmap: &MEMMAP,
+    kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+    kern_phys_base: PhysBytes(image_base),
+    kern_size: image_end - image_base,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 

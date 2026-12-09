@@ -16,15 +16,15 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use minix_arch::x86_64::paging::X86_64Paging;
-use minix_plat::x86_64::early_console;
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
+use minix_arch::x86_64::paging::X86_64Paging;
+use minix_boot::{BootReport, KernelInfo};
+use minix_kernel::boot_alloc;
+use minix_plat::x86_64::early_console;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo};
-use boot_shim::uefi_helpers;
 use uefi::boot::AllocateType;
 use uefi::mem::memory_map::MemoryType;
 use uefi::prelude::*;
@@ -68,8 +68,6 @@ fn main() -> Status {
     let kern_phys_base: u64 = 0x200_000; // 2MB-aligned for 2MB huge pages
     let kern_size: u64 = 0x200_000;
 
-
-
     // N-5 probe: a LOADER_DATA page allocated *before* the final EBS memory map,
     // below 4 GiB — the historical shape of the shim's pool payload pages
     // (allocated after GetMemoryMap, holding KernelInfo slice bytes). The
@@ -95,15 +93,17 @@ fn main() -> Status {
     // 分类所依据的图 = 退出所用的图（设计文档 §2.7）。
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
+        report: BootReport {
+            kern_virt_base: VirBytes(kern_virt_base),
+            kern_phys_base: PhysBytes(kern_phys_base),
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            reserved_regions: &[],
+            source_records: &[],
+        },
         memmap,
-        kern_virt_base: VirBytes(kern_virt_base),
-        kern_phys_base: PhysBytes(kern_phys_base),
         kern_size,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
     let probe_post_ebs = probe_checksum(probe_pa);
@@ -113,7 +113,10 @@ fn main() -> Status {
     pt_alloc::register(boot_alloc::boot_pt_alloc);
 
     // 3. Run arch_boot_impl — identity map + high-half map + enable paging
-    let _info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::X86_64BootArch>(&kernel_info, root_page);
+    let _info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::X86_64BootArch>(
+        &kernel_info,
+        root_page,
+    );
     let probe_post_enable = probe_checksum(probe_pa);
 
     early_console::write_str("  n5: pa=0x");
@@ -136,9 +139,10 @@ fn main() -> Status {
     // listed its physical range as conventional, the page holds live payload
     // while being advertised as free — the exact precondition for a later
     // allocator (VM PMM) to hand it out and zero it.
-    let in_free = kernel_info.memmap.iter().any(|r| {
-        probe_pa >= r.base.0 && probe_pa < r.base.0 + r.len as u64
-    });
+    let in_free = kernel_info
+        .memmap
+        .iter()
+        .any(|r| probe_pa >= r.base.0 && probe_pa < r.base.0 + r.len as u64);
     early_console::write_str(" in_snapshot_free=");
     early_console::write_hex(in_free as u64);
     early_console::write_str("\n");
@@ -172,11 +176,19 @@ fn main() -> Status {
         early_console::write_str("### TEST_RESULT: FAIL test-kernel-map ###\n");
     }
 
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC ###\n");
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }

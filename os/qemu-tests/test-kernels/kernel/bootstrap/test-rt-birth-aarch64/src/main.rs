@@ -55,7 +55,7 @@ use minix_types::{PhysBytes, VirBytes};
 use minix_plat::arm64::early_console;
 use minix_kernel::boot_alloc;
 use minix_platform;
-use minix_boot::{KernelInfo, BootModule, MemoryRegion};
+use minix_boot::{BootReport, KernelInfo, BootModule, MemoryRegion};
 use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
@@ -644,21 +644,25 @@ fn main() -> Status {
     let image_end = (image_hi + 0x001F_FFFF) & !0x001F_FFFF;
 
     let kernel_info = KernelInfo {
+            report: BootReport {
+    kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+    kern_phys_base: PhysBytes(image_base),
+    kern_size: image_end - image_base,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
         // Kernel-stack TOP for SP_EL1. The carrier does not install SP_EL1
         // (AAVMF rejects the write — see the protection-phase note); its
-        // vector loads `rt_birth_kstack_top` itself, so `KernelInfo` no longer
+        // vector loads `rt_birth_kstack_top` itself,
+        so `KernelInfo` no longer
         // carries that value (wire v10 / D-062): the derived image-tail top
-        // only feeds the 16-byte-alignment gate, and the trap leg's real
+        // only feeds the 16-byte-alignment gate,
+        and the trap leg's real
         // stack top lives in `rt_birth_kstack_top`.
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 

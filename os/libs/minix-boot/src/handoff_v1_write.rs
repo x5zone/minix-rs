@@ -19,6 +19,7 @@
 //! the EBS pairing loop; the runtime fields (`root_page`, bump triple) are
 //! patched in place after the root switch.
 
+use crate::boot_storage::BootReport;
 use crate::handoff_v1::{
     ARENA_CAP, BOOT_HANDOFF_V1_MAGIC, BOOT_HANDOFF_V1_VERSION, BootHandoffV1, WIRE_MEMMAP_CAP,
     WIRE_MEMMAP_OFFSET, WIRE_MODULE_CAP, WIRE_MODULES_OFFSET, WIRE_PARAM_CAP, WIRE_PARAM_OFFSET,
@@ -133,7 +134,11 @@ impl<'a> Serializer<'a> {
         &mut self,
         report: &crate::boot_storage::BootReport<'_>,
     ) -> Result<(), HandoffV1WriteError> {
-        self.write_envelope_scalars(report.kern_virt_base.0, report.kern_phys_base.0, report.kern_size)
+        self.write_envelope_scalars(
+            report.kern_virt_base.0,
+            report.kern_phys_base.0,
+            report.kern_size,
+        )
     }
 
     /// Test/carrier `KernelInfo` form of [`Self::write_envelope_report`].
@@ -421,15 +426,17 @@ mod tests {
 
     fn base_info() -> KernelInfo {
         KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x20_0000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: crate::memmap_source::RamAuthority::DTB,
         }
     }
@@ -554,8 +561,11 @@ mod tests {
         }
         let ptr = PARAM.as_ptr() as usize;
         for off in (0..WIRE_SOURCES_END.saturating_sub(7)).step_by(8) {
-            assert_ne!(get_u64(&arena, off) as usize, ptr,
-                       "wire offset {off} carries a static slice pointer");
+            assert_ne!(
+                get_u64(&arena, off) as usize,
+                ptr,
+                "wire offset {off} carries a static slice pointer"
+            );
         }
     }
 
@@ -577,7 +587,10 @@ mod tests {
             core::mem::size_of::<BootHandoffV1>() as u32
         );
         assert_eq!(get_u64(&arena, 16), ARENA_CAP as u64);
-        assert_eq!(get_u64(&arena, offsets::KERN_VIRT_BASE), 0xFFFF_8000_0000_0000);
+        assert_eq!(
+            get_u64(&arena, offsets::KERN_VIRT_BASE),
+            0xFFFF_8000_0000_0000
+        );
         assert_eq!(get_u64(&arena, 32), 0x20_0000);
         assert_eq!(get_u64(&arena, 40), 0x20_0000);
         // Descriptors start empty.
@@ -633,13 +646,15 @@ mod tests {
             },
         );
         assert_eq!(get_u32(&arena, 0), BOOT_HANDOFF_V1_MAGIC);
-        assert_eq!(get_u64(&arena, offsets::KERN_VIRT_BASE), 0xFFFF_8000_0000_0000);
+        assert_eq!(
+            get_u64(&arena, offsets::KERN_VIRT_BASE),
+            0xFFFF_8000_0000_0000
+        );
         assert_eq!(get_u64(&arena, offsets::PARAM_BYTE_LEN), 10);
         // The runtime fields (root_page + bump triple) occupy a contiguous
         // 32-byte run; skip exactly that window when proving nothing else
         // changed.
-        let runtime_window =
-            offsets::ROOT_PAGE..offsets::BUMP_END + core::mem::size_of::<u64>();
+        let runtime_window = offsets::ROOT_PAGE..offsets::BUMP_END + core::mem::size_of::<u64>();
         for (i, (old, new)) in before.iter().zip(arena.iter()).enumerate() {
             if runtime_window.contains(&i) {
                 continue;
@@ -779,7 +794,10 @@ mod tests {
             &s.as_bytes()[WIRE_PARAM_OFFSET..WIRE_PARAM_OFFSET + payload.len()],
             payload
         );
-        assert_eq!(get_u64(s.as_bytes(), offsets::PARAM_BYTE_LEN), payload.len() as u64);
+        assert_eq!(
+            get_u64(s.as_bytes(), offsets::PARAM_BYTE_LEN),
+            payload.len() as u64
+        );
     }
 
     #[test]

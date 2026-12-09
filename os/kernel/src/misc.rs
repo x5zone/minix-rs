@@ -20,8 +20,8 @@ use minix_plat::NR_IRQ_VECTORS;
 use minix_platform::PlatformDesc;
 use minix_types::{BootImageStruct, IrqHookStruct, KinfoStruct, PrivInfoStruct, ProcInfoStruct};
 use minix_types::{
-    strlcpy_fixed, Endpoint, MessKrnLsysSysGetwhoami, MessLsysKrnSysGetinfo, MessLsysKrnSysTrace,
-    Message, VirBytes,
+    Endpoint, MessKrnLsysSysGetwhoami, MessLsysKrnSysGetinfo, MessLsysKrnSysTrace, Message,
+    VirBytes, strlcpy_fixed,
 };
 
 use crate::clock::ClockState;
@@ -743,11 +743,7 @@ fn getinfo_kinfo_payload() -> KinfoStruct {
 
 fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
     let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
-        Some(base) => (
-            minix_types::USER_STACK_TOP as i64,
-            0i64,
-            base as i64,
-        ),
+        Some(base) => (minix_types::USER_STACK_TOP as i64, 0i64, base as i64),
         None => (0, 0, 0),
     };
     KinfoStruct {
@@ -2518,6 +2514,7 @@ pub const SAMPLE_BUFFER_SIZE: usize = 256 * 1024;
 use crate::globals::{
     SPROF_DATA_ADDR, SPROF_EP, SPROF_INFO, SPROF_INFO_ADDR, SPROF_MEM_SIZE, SPROF_SAMPLE_BUFFER,
 };
+use minix_boot::BootReport;
 
 /// Dispatch SYS_SPROF (statistical profiling).
 ///
@@ -3110,7 +3107,10 @@ mod tests {
         let rate = crate::clock::effective_tsc_per_ms();
         assert!(rate > 0, "the fallback must never be zero");
         let per_tick = tsc_per_tick_from(rate, crate::clock::DEFAULT_HZ);
-        assert!(per_tick > 0, "uncalibrated must still yield a usable divisor");
+        assert!(
+            per_tick > 0,
+            "uncalibrated must still yield a usable divisor"
+        );
     }
 
     #[test]
@@ -3133,15 +3133,17 @@ mod tests {
     #[test]
     fn test_kernel_virt_base_reads_the_virtual_field() {
         let info = minix_boot::KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: minix_types::PhysBytes(0x0020_0000),
-            kern_size: 0x40_0000,
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: minix_types::PhysBytes(0x0020_0000),
+                kern_size: 0x40_0000,
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         assert_eq!(
@@ -3159,15 +3161,17 @@ mod tests {
     fn test_getinfo_kinfo_reads_the_stored_kernel_image() {
         let _boot = crate::test_sync::lock_boot_globals();
         let info = crate::KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
-            kern_phys_base: minix_types::PhysBytes(0x0020_0000),
-            kern_size: 0x40_0000,
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
+                kern_phys_base: minix_types::PhysBytes(0x0020_0000),
+                kern_size: 0x40_0000,
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         crate::store_kernel_info(&info);
@@ -3191,10 +3195,14 @@ mod tests {
         assert_eq!(info.vir_kern_start as u64, 0xffff_8000_0000_0000);
         assert_eq!(info.nr_procs, NR_PROCS as i32);
         assert_eq!(info.nr_tasks, NR_TASKS as i32);
-        assert_eq!(&info.release[..], &strlcpy_fixed::<6>(
-            minix_types::OS_RELEASE)[..]);
-        assert_eq!(&info.version[..], &strlcpy_fixed::<6>(
-            minix_types::OS_VERSION)[..]);
+        assert_eq!(
+            &info.release[..],
+            &strlcpy_fixed::<6>(minix_types::OS_RELEASE)[..]
+        );
+        assert_eq!(
+            &info.version[..],
+            &strlcpy_fixed::<6>(minix_types::OS_VERSION)[..]
+        );
     }
 
     #[test]

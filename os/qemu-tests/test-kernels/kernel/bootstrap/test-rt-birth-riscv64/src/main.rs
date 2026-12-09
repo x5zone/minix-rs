@@ -56,7 +56,7 @@ use minix_arch::pt_alloc;
 use minix_types::{PhysBytes, VirBytes};
 use minix_plat::riscv64::early_console;
 use minix_kernel::boot_alloc;
-use minix_boot::{KernelInfo, BootModule, MemoryRegion, PlatformDescSource, DTB};
+use minix_boot::{BootReport, KernelInfo, BootModule, MemoryRegion, PlatformDescSource, DTB};
 
 // ── Bump allocator on a static heap (hello-boot-riscv64 shape) ──
 #[unsafe(link_section = ".bss")]
@@ -542,19 +542,22 @@ extern "C" fn rust_main(_boot_hart: u64, dtb_phys: u64) -> ! {
     };
 
     let kernel_info = KernelInfo {
-        memmap: &MEMMAP,
-        kern_virt_base: VirBytes(KERNEL_LOAD_PA),
-        kern_phys_base: PhysBytes(KERNEL_LOAD_PA),
-        kern_size: 0x200_000,
+            report: BootReport {
+    memmap: &MEMMAP,
+    kern_virt_base: VirBytes(KERNEL_LOAD_PA),
+    kern_phys_base: PhysBytes(KERNEL_LOAD_PA),
+    kern_size: 0x200_000,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         // Kernel-stack TOP for the sscratch swap on U→S entry: the image
-        // end (+2 MiB), NOT the image base — the first value put the
+        // end (+2 MiB),
+        NOT the image base — the first value put the
         // handler's frame stores right on top of .text at 0x80200000
         // (live: store faults walking the handler's own instructions).
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::DTB,
     };
 

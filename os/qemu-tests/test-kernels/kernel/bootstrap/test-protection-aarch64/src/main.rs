@@ -16,15 +16,15 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
 use minix_arch::arm64::paging::AArch64Paging;
-use minix_plat::arm64::early_console;
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
+use minix_boot::{BootReport, KernelInfo};
+use minix_kernel::boot_alloc;
+use minix_plat::arm64::early_console;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo};
-use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
 // Minimal exception vector table for aarch64.
@@ -51,7 +51,6 @@ core::arch::global_asm!(
     "  .quad 0",
     "  .quad 0",
     "  .quad 0",
-
     // Exception vector table with recoverable sync exception handler.
     // Entry 4 (offset 0x200): Current EL with SPx, synchronous
     //   — this is where HCR_EL2 / SP_EL1 traps land when SPSel=1
@@ -65,7 +64,6 @@ core::arch::global_asm!(
     ".balign 2048",
     ".global exc_vector_table_probe",
     "exc_vector_table_probe:",
-
     // Entries 0-3: Current EL SP0 — recoverable, same handler as Entry 4.
     // The SP_EL1 probe runs with SPSel=0 (SP0 active), so a sync trap in
     // that window lands HERE (vbar+0x000), not in Entry 4 — a `b .` here
@@ -94,23 +92,21 @@ core::arch::global_asm!(
     // Entry 3: Current EL SP0, SError
     ".balign 128",
     "  b .",
-
     // Entry 4: Current EL SPx, synchronous — RECOVERABLE handler
     ".balign 128",
-    "  adr x17, exc_scratch",   // x17: scratch base (caller-saved class)
-    "  stp x20, x21, [x17]",    // save callee-saved regs we use
+    "  adr x17, exc_scratch", // x17: scratch base (caller-saved class)
+    "  stp x20, x21, [x17]",  // save callee-saved regs we use
     "  stp x22, x23, [x17, #16]",
-    "  mrs x20, ESR_EL1",       // read exception syndrome
-    "  mrs x21, ELR_EL1",       // read faulting instruction address
-    "  add x21, x21, #4",       // skip the faulting instruction
-    "  msr ELR_EL1, x21",       // update return address
+    "  mrs x20, ESR_EL1", // read exception syndrome
+    "  mrs x21, ELR_EL1", // read faulting instruction address
+    "  add x21, x21, #4", // skip the faulting instruction
+    "  msr ELR_EL1, x21", // update return address
     "  mov x22, #1",
     "  adr x23, exc_trap_flag",
-    "  str x22, [x23]",         // set trap flag = 1
+    "  str x22, [x23]",           // set trap flag = 1
     "  ldp x22, x23, [x17, #16]", // restore callee-saved regs
     "  ldp x20, x21, [x17]",
-    "  eret",                    // return to EL1
-
+    "  eret", // return to EL1
     // Entry 5: Current EL SPx, IRQ
     ".balign 128",
     "  b .",
@@ -120,7 +116,6 @@ core::arch::global_asm!(
     // Entry 7: Current EL SPx, SError
     ".balign 128",
     "  b .",
-
     // Entries 8-15: Lower EL — infinite loops
     ".rept 8",
     "  .balign 128",
@@ -207,7 +202,10 @@ fn main() -> Status {
         // enabled, and a timer IRQ landing while OUR table is installed
         // would enter the spinning IRQ entry and hang the test
         // non-deterministically. Sync traps stay recoverable (entries 0/4).
-        asm!("msr DAIFSet, #0xF", options(nomem, nostack, preserves_flags));
+        asm!(
+            "msr DAIFSet, #0xF",
+            options(nomem, nostack, preserves_flags)
+        );
         asm!("msr VBAR_EL1, {}", in(reg) &exc_vector_table_probe as *const u8 as u64, options(nomem, nostack, preserves_flags));
         asm!("isb");
     }
@@ -331,29 +329,32 @@ fn main() -> Status {
     let root_page = uefi_helpers::alloc_root_page();
     let (bump_base, bump_end) = uefi_helpers::alloc_bump_region(64);
 
-
-
     // Gate 4 (path A): keep the final map returned by the exit function and
     // classify it immediately — the map used for classification is the map
     // used for exit (design doc §2.7).
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
+        report: BootReport {
+            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+            kern_phys_base: PhysBytes(image_base),
+            kern_size: image_end - image_base,
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            reserved_regions: &[],
+            source_records: &[],
+        },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 
     // 2. Enable MMU (arch_boot_impl)
     boot_alloc::init_boot_pt_alloc(bump_base, bump_end);
     pt_alloc::register(boot_alloc::boot_pt_alloc);
-    let info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::AArch64BootArch>(&kernel_info, root_page);
+    let info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::AArch64BootArch>(
+        &kernel_info,
+        root_page,
+    );
 
     early_console::write_str("  MMU enabled\n");
 
@@ -447,21 +448,35 @@ fn main() -> Status {
         fail();
     }
     if stack_top > info.kern_virt_base.0 + info.kern_size {
-        early_console::write_str("  NOTE: kern_stack_top above kern_size (expected — stack is at end)\n");
+        early_console::write_str(
+            "  NOTE: kern_stack_top above kern_size (expected — stack is at end)\n",
+        );
     }
     early_console::write_str("  kern_stack_top in kernel VA range\n");
 
     early_console::write_str("### TEST_RESULT: PASS test-protection-aarch64 ###\n");
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }
 
 fn fail() -> ! {
     early_console::write_str("### TEST_RESULT: FAIL test-protection-aarch64 ###\n");
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC in test-protection-aarch64 ###\n");
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }

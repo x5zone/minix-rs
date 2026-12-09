@@ -10,14 +10,14 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use minix_plat::arm64::early_console;
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
-use minix_types::{PhysBytes, VirBytes};
 use minix_boot::{BootReport, RamAuthority};
-use boot_shim::uefi_helpers;
+use minix_kernel::boot_alloc;
+use minix_plat::arm64::early_console;
+use minix_types::{PhysBytes, VirBytes};
 use uefi::prelude::*;
 
 // UEFI test kernels allocate only while boot services are alive (build_memmap
@@ -36,12 +36,12 @@ fn main() -> Status {
     let image_base = image_lo & !0x001F_FFFF;
     let image_end = (image_hi + 0x001F_FFFF) & !0x001F_FFFF;
 
-    early_console::write_str("### test_higher_half (aarch64): verifying higher-half transition...\n");
+    early_console::write_str(
+        "### test_higher_half (aarch64): verifying higher-half transition...\n",
+    );
 
     let root_page = uefi_helpers::alloc_root_page();
     let (bump_base, bump_end) = uefi_helpers::alloc_bump_region(64);
-
-
 
     // 路径 A：保留退出函数返回的最终内存图并立即分类——
     // 分类所依据的图 = 退出所用的图（设计文档 §2.7）。
@@ -67,5 +67,9 @@ fn main() -> Status {
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC in test-higher-half-aarch64 ###\n");
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }

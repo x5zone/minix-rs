@@ -204,6 +204,7 @@ mod kerninfo_tests {
     // list (where `clippy --workspace`, which builds without `--tests`,
     // would flag it unused).
     use core::mem::{offset_of, size_of};
+    use minix_boot::BootReport;
     use minix_types::PhysBytes;
     use minix_types::USER_STACK_TOP;
 
@@ -212,15 +213,17 @@ mod kerninfo_tests {
     /// load-bearing for the fill contract.
     fn test_kernel_info() -> KernelInfo {
         KernelInfo {
-            memmap: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         }
     }

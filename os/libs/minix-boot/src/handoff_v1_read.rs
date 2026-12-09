@@ -13,6 +13,7 @@
 //! allowed to back the final `KernelInfo` slices. The byte order is
 //! little-endian, mirroring [`crate::handoff_v1_write`].
 
+use crate::boot_storage::BootReport;
 use crate::handoff_v1::{
     ARENA_CAP, BOOT_HANDOFF_V1_MAGIC, BOOT_HANDOFF_V1_VERSION, BootHandoffV1, WIRE_MEMMAP_CAP,
     WIRE_MEMMAP_OFFSET, WIRE_MODULE_CAP, WIRE_MODULES_OFFSET, WIRE_PARAM_CAP, WIRE_PARAM_OFFSET,
@@ -357,7 +358,6 @@ pub fn decode_sources(
     Ok(count)
 }
 
-
 /// Decode the `param_buf` bytes into `out`, returning the byte count.
 pub fn decode_param_buf(
     arena: &[u8],
@@ -400,9 +400,7 @@ mod tests {
     use crate::handoff_v1::ARENA_CAP;
     use crate::handoff_v1_write::{RuntimeFields, Serializer};
     use crate::kernel_info::KernelInfo;
-    use crate::memmap_source::{
-        SourceKind, SourceOrigin, SourceRange, SourceRecord,
-    };
+    use crate::memmap_source::{SourceKind, SourceOrigin, SourceRange, SourceRecord};
     use crate::platform::{DTB, RSDP};
     use minix_types::VirBytes;
 
@@ -479,8 +477,6 @@ mod tests {
         },
     ];
 
-
-
     const ROOT: u64 = 0x1000;
     const BUMP_BASE: u64 = 0x20_0000;
     const BUMP_NEXT: u64 = 0x21_0000;
@@ -488,15 +484,17 @@ mod tests {
 
     fn info() -> KernelInfo {
         KernelInfo {
-            memmap: &MEMMAP,
-            reserved_regions: &RESERVED,
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x20_0000,
-            boot_modules: &MODULES,
-            platform_sources: &SOURCES,
-            param_buf: PARAM,
+            report: BootReport {
+                memmap: &MEMMAP,
+                reserved_regions: &RESERVED,
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &MODULES,
+                platform_sources: &SOURCES,
+                param_buf: PARAM,
+            },
             authority: crate::memmap_source::RamAuthority::DTB,
         }
     }
@@ -865,7 +863,11 @@ mod tests {
     #[test]
     fn rejects_descriptor_over_capacity() {
         let mut arena = build_arena();
-        put_u64(&mut arena, offsets::MEMMAP_BYTE_LEN, (WIRE_MEMMAP_CAP as u64 + 1) * 16);
+        put_u64(
+            &mut arena,
+            offsets::MEMMAP_BYTE_LEN,
+            (WIRE_MEMMAP_CAP as u64 + 1) * 16,
+        );
         let s = decode_envelope(&arena).unwrap();
         let mut out = [MemoryRegion {
             base: PhysBytes(0),
@@ -1010,7 +1012,11 @@ mod tests {
     #[test]
     fn rejects_param_over_capacity() {
         let mut arena = build_arena();
-        put_u64(&mut arena, offsets::PARAM_BYTE_LEN, WIRE_PARAM_CAP as u64 + 1);
+        put_u64(
+            &mut arena,
+            offsets::PARAM_BYTE_LEN,
+            WIRE_PARAM_CAP as u64 + 1,
+        );
         let s = decode_envelope(&arena).unwrap();
         let mut param = [0u8; WIRE_PARAM_CAP + 1];
         assert_eq!(

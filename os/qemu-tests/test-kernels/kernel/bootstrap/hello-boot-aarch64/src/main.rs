@@ -9,15 +9,15 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
 use minix_arch::arm64::paging::AArch64Paging;
-use minix_plat::arm64::early_console;
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
+use minix_boot::{BootReport, KernelInfo};
+use minix_kernel::boot_alloc;
+use minix_plat::arm64::early_console;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo};
-use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
 // UEFI test kernels allocate only while boot services are alive (build_memmap
@@ -42,22 +42,23 @@ fn main() -> Status {
     let root_page = uefi_helpers::alloc_root_page();
     let (bump_base, bump_end) = uefi_helpers::alloc_bump_region(64);
 
-
-
     // --- Below this point, UEFI boot services are gone ---
     // I-29-impl 门④（路径 A）：保留退出函数返回的最终内存图并立即分类——
     // 分类所依据的图 = 退出所用的图（设计文档 §2.7）。
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
+        report: BootReport {
+            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+            kern_phys_base: PhysBytes(image_base),
+            // QEMU virt RAM starts at 0x4000_0000
+            kern_size: image_end - image_base,
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            reserved_regions: &[],
+            source_records: &[],
+        },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base), // QEMU virt RAM starts at 0x4000_0000
-        kern_size: image_end - image_base,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 
@@ -66,7 +67,10 @@ fn main() -> Status {
     pt_alloc::register(boot_alloc::boot_pt_alloc);
 
     // 3. Run arch_boot_impl — identity map + enable MMU
-    let _info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::AArch64BootArch>(&kernel_info, root_page);
+    let _info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::AArch64BootArch>(
+        &kernel_info,
+        root_page,
+    );
 
     // If we reach here, paging is enabled and the CPU can still execute.
     early_console::write_str("Hello, World!\n");
@@ -75,11 +79,19 @@ fn main() -> Status {
     early_console::write_str("  identity_map:   via arch_boot_impl\n");
     early_console::write_str("### TEST_RESULT: PASS hello-boot-aarch64 ###\n");
 
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC ###\n");
-    loop { unsafe { asm!("wfe", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("wfe", options(nomem, nostack));
+        }
+    }
 }

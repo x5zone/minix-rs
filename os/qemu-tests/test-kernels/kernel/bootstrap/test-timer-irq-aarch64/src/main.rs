@@ -49,7 +49,7 @@ use core::panic::PanicInfo;
 use boot_shim::uefi_helpers;
 use minix_arch::arm64::paging::AArch64Paging;
 use minix_arch::pt_alloc;
-use minix_boot::{BootModule, KernelInfo, MemoryRegion};
+use minix_boot::{BootReport, BootModule, KernelInfo, MemoryRegion};
 use minix_kernel::boot_alloc;
 use minix_plat::arm64::early_console;
 use minix_platform;
@@ -260,17 +260,19 @@ fn main() -> Status {
     let image_end = (image_hi + 0x001F_FFFF) & !0x001F_FFFF;
 
     let kernel_info = KernelInfo {
+            report: BootReport {
+    kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+    kern_phys_base: PhysBytes(image_base),
+    kern_size: image_end - image_base,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
         // Kernel-stack TOP record (the lower-EL legs would switch to it;
         // this kernel-only carrier never enters EL0).
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 

@@ -44,6 +44,7 @@ use minix_arch::arch::boot_arch::BootArch;
 use minix_arch::arch::boot_dm::plan_dm_policy;
 use minix_arch::arch::direct_map::DirectMapLayout;
 use minix_arch::paging_ext::{BootPageSupport, HugePages, PageSize, detect_boot_page_support};
+use minix_boot::BootReport;
 use minix_types::{PhysBytes, PhysRange, VirBytes};
 // Handoff types are exercised only by the non-mock VM-loading path
 // (same reason as the `PhysAccess` import below).
@@ -75,9 +76,7 @@ use minix_boot::{KernelInfo, MemoryRegion};
 // import would be an unused-import error in mock builds.
 #[cfg(not(feature = "mock"))]
 use minix_arch::arch::frame::PhysAccess;
-use minix_arch::{
-    BOOT_IDENTITY_MAP_END as IDENTITY_MAP_END, ReturnSequence, TrapStyle, pt_alloc,
-};
+use minix_arch::{BOOT_IDENTITY_MAP_END as IDENTITY_MAP_END, ReturnSequence, TrapStyle, pt_alloc};
 // QEMU test kernels build a user context directly and must
 // record the full-context return style (`test-user-trap`).
 pub use kerninfo::init_kerninfo;
@@ -265,9 +264,7 @@ pub fn arch_boot(
         Console::write_str("kernel: arch_boot entered\n");
     }
     arch_boot_finish::<minix_arch::arch::boot_arch::X86_64BootArch, X86_64HigherHalf>(
-        report,
-        authority,
-        root_page,
+        report, authority, root_page,
     )
 }
 
@@ -279,9 +276,7 @@ pub fn arch_boot(
 ) -> ! {
     use crate::aarch64::higher_half::AArch64HigherHalf;
     arch_boot_finish::<minix_arch::arch::boot_arch::AArch64BootArch, AArch64HigherHalf>(
-        report,
-        authority,
-        root_page,
+        report, authority, root_page,
     )
 }
 
@@ -503,8 +498,8 @@ fn prepare_kernel_image_v1(
     #[cfg(target_arch = "x86_64")]
     windows.push(0, DEV_PIECE);
     let windows = windows.check(support.phys_addr_limit());
-    let _built = build_bootstrap_root_and_enable::<BootArchImpl>(
-        root_page, &policy.kernel(), windows);
+    let _built =
+        build_bootstrap_root_and_enable::<BootArchImpl>(root_page, &policy.kernel(), windows);
     let bump_next = boot_alloc::boot_alloc_next();
     // SAFETY: `arena_pa` is the `ARENA_CAP` arena the boot-shim allocated
     // below `boot_dm_admissible_end` (LOADER_DATA on UEFI legs, bump pages on
@@ -607,11 +602,7 @@ fn jump_kernel_image_v1(jump: PreparedJump) -> ! {
             options(noreturn)
         );
     }
-
 }
-
-
-
 
 // x86-64 machine entry into the standalone image.
 //
@@ -740,17 +731,19 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
     let source_ptr = source_store.as_ptr();
 
     let kinfo = KernelInfo {
-        // SAFETY: all four pointers reference the `.bss` stores filled above;
-        // their lengths are the decoder's validated element counts.
-        memmap: unsafe { core::slice::from_raw_parts(memmap_ptr, memmap_len) },
-        reserved_regions: unsafe { core::slice::from_raw_parts(reserved_ptr, reserved_len) },
-        source_records: unsafe { core::slice::from_raw_parts(source_ptr, source_len) },
-        kern_virt_base: VirBytes(scalars.kern_virt_base),
-        kern_phys_base: PhysBytes(scalars.kern_phys_base),
-        kern_size: scalars.kern_size,
-        boot_modules: unsafe { core::slice::from_raw_parts(module_ptr, module_len) },
-        platform_sources: unsafe { core::slice::from_raw_parts(platform_ptr, platform_len) },
-        param_buf: unsafe { core::slice::from_raw_parts(param_ptr, param_len) },
+        report: BootReport {
+            // SAFETY: all four pointers reference the `.bss` stores filled above;
+            // their lengths are the decoder's validated element counts.
+            memmap: unsafe { core::slice::from_raw_parts(memmap_ptr, memmap_len) },
+            reserved_regions: unsafe { core::slice::from_raw_parts(reserved_ptr, reserved_len) },
+            source_records: unsafe { core::slice::from_raw_parts(source_ptr, source_len) },
+            kern_virt_base: VirBytes(scalars.kern_virt_base),
+            kern_phys_base: PhysBytes(scalars.kern_phys_base),
+            kern_size: scalars.kern_size,
+            boot_modules: unsafe { core::slice::from_raw_parts(module_ptr, module_len) },
+            platform_sources: unsafe { core::slice::from_raw_parts(platform_ptr, platform_len) },
+            param_buf: unsafe { core::slice::from_raw_parts(param_ptr, param_len) },
+        },
         authority: scalars.ram_authority,
     };
     kinfo.validate_requiring_sources();
@@ -808,9 +801,7 @@ pub fn arch_boot(
 ) -> ! {
     use crate::riscv64::higher_half::Riscv64HigherHalf;
     arch_boot_finish::<minix_arch::arch::boot_arch::Riscv64BootArch, Riscv64HigherHalf>(
-        report,
-        authority,
-        root_page,
+        report, authority, root_page,
     )
 }
 
@@ -888,8 +879,10 @@ fn boot_validate_and_prepare<A: BootArch>(
     // wrapping `kern_virt_base + kern_size` means the image span itself is
     // corrupt, and the alignment check below would then be applied to a
     // bogus stack pointer.
-    let kern_stack_top =
-        VirBytes(kv.checked_add(ks).expect("arch_boot: kern_virt_base + kern_size overflows u64"));
+    let kern_stack_top = VirBytes(
+        kv.checked_add(ks)
+            .expect("arch_boot: kern_virt_base + kern_size overflows u64"),
+    );
 
     // kern_size must be positive
     assert!(ks > 0, "arch_boot: kern_size must be > 0");
@@ -1030,10 +1023,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
             core::arch::asm!("mv {}, sp", out(reg) sp, options(nomem, nostack));
         }
         let top = sp.saturating_add(0xFFF) & !0xFFF;
-        windows.push(
-            top.saturating_sub(4 * 1024 * 1024) & !((1 << 21) - 1),
-            top,
-        );
+        windows.push(top.saturating_sub(4 * 1024 * 1024) & !((1 << 21) - 1), top);
     }
     let windows = windows.check(support.phys_addr_limit());
 
@@ -1208,10 +1198,7 @@ fn push_module_windows(windows: &mut BootWindows, modules: &[minix_boot::BootMod
     }
 }
 
-fn push_platform_windows(
-    windows: &mut BootWindows,
-    sources: &[minix_boot::PlatformDescSource],
-) {
+fn push_platform_windows(windows: &mut BootWindows, sources: &[minix_boot::PlatformDescSource]) {
     for source in sources {
         let start = source.phys_addr().0;
         if let Some(len) = source.len() {
@@ -1234,9 +1221,8 @@ fn push_platform_windows(
             let mut chain = [(0u64, 0u64); minix_platform::acpi::TABLE_CHAIN_MAX];
             // SAFETY: the producer recorded this as an ACPI RSDP; boot is
             // pre-paging, so firmware memory is identity-accessible.
-            let n = unsafe {
-                minix_platform::acpi::table_chain_windows(start as usize, &mut chain)
-            };
+            let n =
+                unsafe { minix_platform::acpi::table_chain_windows(start as usize, &mut chain) };
             for &(span_start, span_end) in &chain[..n] {
                 windows.push(span_start, span_end);
             }
@@ -1323,7 +1309,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     // The bootstrap root is constructed BEFORE the Direct Map exists
     // (Step 4 comes after Steps 1–3), so its zeroing must go through the
     // identity view — the root frame sits inside the declared UEFI windows.
-        let mut paging = A::Paging::new_from_page(root_page, minix_arch::paging::PteChannel::Identity);
+    let mut paging = A::Paging::new_from_page(root_page, minix_arch::paging::PteChannel::Identity);
 
     // Step 1: Minimal boot identity windows — VA = PA only for the pieces
     // the pre-Direct-Map boot path actually touches (DESIGN: BOOT-SCOPE 2a).
@@ -1547,8 +1533,8 @@ pub fn build_bootstrap_root_mock(
     root_page: PhysBytes,
 ) -> minix_arch::paging::mock::MockPaging {
     use minix_arch::arch::boot_arch::MockBootArch;
-    let support = detect_boot_page_support::<MockBootArch>()
-        .unwrap_or_else(|e| panic!("boot support: {e}"));
+    let support =
+        detect_boot_page_support::<MockBootArch>().unwrap_or_else(|e| panic!("boot support: {e}"));
     let kernel_layout = KernelLayout {
         virtual_base: kern_virt_base.0,
         physical_base: kern_phys_base.0,
@@ -1720,23 +1706,25 @@ fn land_and_store(
         let ssrc = view.source_records;
         land_slice(ssrc, sstore, "source_records");
         let mut k = KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            source_records: &[],
-            kern_virt_base: view.kern_virt_base,
-            kern_phys_base: view.kern_phys_base,
-            kern_size: view.kern_size,
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                source_records: &[],
+                kern_virt_base: view.kern_virt_base,
+                kern_phys_base: view.kern_phys_base,
+                kern_size: view.kern_size,
+            },
             authority,
         };
-        k.reserved_regions = core::slice::from_raw_parts(store.as_ptr(), src.len());
-        k.memmap = core::slice::from_raw_parts(mstore.as_ptr(), msrc.len());
-        k.boot_modules = core::slice::from_raw_parts(bstore.as_ptr(), bsrc.len());
-        k.platform_sources = core::slice::from_raw_parts(pstore.as_ptr(), psrc.len());
-        k.param_buf = core::slice::from_raw_parts(param.as_ptr(), csrc.len());
-        k.source_records = core::slice::from_raw_parts(sstore.as_ptr(), ssrc.len());
+        k.report.reserved_regions = core::slice::from_raw_parts(store.as_ptr(), src.len());
+        k.report.memmap = core::slice::from_raw_parts(mstore.as_ptr(), msrc.len());
+        k.report.boot_modules = core::slice::from_raw_parts(bstore.as_ptr(), bsrc.len());
+        k.report.platform_sources = core::slice::from_raw_parts(pstore.as_ptr(), psrc.len());
+        k.report.param_buf = core::slice::from_raw_parts(param.as_ptr(), csrc.len());
+        k.report.source_records = core::slice::from_raw_parts(sstore.as_ptr(), ssrc.len());
         *KERNEL_INFO.get() = Some(k);
     }
     crate::kernel_info().expect("store_kernel_info: KERNEL_INFO just written")
@@ -1847,7 +1835,6 @@ fn harden_kernel_text() {
 /// C: `kmain` in minix3/minix/kernel/main.c
 #[cfg(all(not(feature = "mock"), not(feature = "qemu_test")))]
 pub fn kmain(kernel_info: &KernelInfo) -> ! {
-
     // The handoff contract passes the stored `.bss` copy as the first
     // argument; the global accessor names the same slot. The direct-core legs
     // call this function from the physical view, so the argument can be the
@@ -1858,8 +1845,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
         crate::kernel_info().expect("kmain: KERNEL_INFO must be stored by arch_boot before jump");
     let stored_addr = stored as *const KernelInfo as usize;
     let arg_addr = kernel_info as *const KernelInfo as usize;
-    let delta = (stored.kern_virt_base.0 as usize)
-        .wrapping_sub(stored.kern_phys_base.0 as usize);
+    let delta = (stored.kern_virt_base.0 as usize).wrapping_sub(stored.kern_phys_base.0 as usize);
     assert!(
         arg_addr == stored_addr
             || arg_addr.wrapping_add(delta) == stored_addr
@@ -2807,12 +2793,8 @@ fn push_exclusion(exclusions: &mut [MemoryRegion], n: &mut usize, base: PhysByte
 #[cfg(not(feature = "mock"))]
 pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
     use crate::proc::NR_BOOT_MODULES;
-    use crate::proc::{
-        BOOT_MODULE_PROC_NRS, KERNEL_TASKS, ProcNr, RtsFlagsBits, proc_nr,
-    };
-    use minix_arch::{
-        CpuContextArch, CurrentCpuContextArch, EntrySpec, ProcKind, load_vm_elf,
-    };
+    use crate::proc::{BOOT_MODULE_PROC_NRS, KERNEL_TASKS, ProcNr, RtsFlagsBits, proc_nr};
+    use minix_arch::{CpuContextArch, CurrentCpuContextArch, EntrySpec, ProcKind, load_vm_elf};
 
     // Step 1+2: Acquire global process + privilege tables (SyncUnsafeCell, BSS).
     // C: `EXTERN struct proc proc[]` / `EXTERN struct priv priv[]` — glo.h.
@@ -2982,7 +2964,10 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                         )
                     });
                 let mut vm_alloc = VmBootAllocator::new(regions);
-                let mut paging = MockPaging::new_from_page(PhysBytes(0), minix_arch::paging::PteChannel::Identity);
+                let mut paging = MockPaging::new_from_page(
+                    PhysBytes(0),
+                    minix_arch::paging::PteChannel::Identity,
+                );
                 let access = MockDirectMap;
                 let vm_result =
                     load_vm_elf(module, kernel_info, &mut paging, &mut vm_alloc, &access)
@@ -3046,8 +3031,10 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                     "init_proc_and_boot: bootstrap root not set \
                              — arch_boot_impl must run first",
                 );
-                let mut paging =
-                    CurrentPaging::from_active_root(root_phys, minix_arch::paging::PteChannel::KernelDm);
+                let mut paging = CurrentPaging::from_active_root(
+                    root_phys,
+                    minix_arch::paging::PteChannel::KernelDm,
+                );
                 // B-X (2026-09-09): the per-arch ZST selection moved to the
                 // sanctioned `CurrentDirectMap` alias in minix-arch
                 // (mirrors each `Arch` bundle's `type Dm`) — kernel code
@@ -5863,10 +5850,7 @@ mod tests {
             while addr < end {
                 let is_device = identity_piece_is_device(addr, DEV_PIECE, device);
                 let overlaps = addr < 0x0A00_0000 && addr + DEV_PIECE > 0x0800_0000;
-                assert_eq!(
-                    is_device, overlaps,
-                    "device flag mismatch at {addr:#x}"
-                );
+                assert_eq!(is_device, overlaps, "device flag mismatch at {addr:#x}");
                 addr += DEV_PIECE;
                 mapped_pieces += 1;
             }
@@ -5886,11 +5870,7 @@ mod tests {
         windows.push_2m(0x0800_1234);
         assert_eq!(
             windows.as_slice(),
-            &[PhysRange::new(
-                PhysBytes(0x0800_0000),
-                PhysBytes(0x0800_0000 + DEV_PIECE)
-            )
-            .unwrap()]
+            &[PhysRange::new(PhysBytes(0x0800_0000), PhysBytes(0x0800_0000 + DEV_PIECE)).unwrap()]
         );
     }
 
@@ -5976,15 +5956,17 @@ mod tests {
         ];
         static PARAM: &[u8] = b"ARCH=x86_64\0BOARD=qemu\0";
         let info = KernelInfo {
-            memmap: MEMMAP,
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200000,
-            boot_modules: MODULES,
-            platform_sources: PLATFORM,
-            param_buf: PARAM,
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: MEMMAP,
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200000,
+                boot_modules: MODULES,
+                platform_sources: PLATFORM,
+                param_buf: PARAM,
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         store_kernel_info(&info);
@@ -6047,15 +6029,17 @@ mod tests {
     /// three sliced payloads matter; everything else is inert filler.
     fn minimal_store_info() -> KernelInfo {
         KernelInfo {
-            memmap: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x20_0000),
-            kern_size: 0x20_0000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         }
     }
@@ -6156,18 +6140,21 @@ mod tests {
     #[test]
     fn test_boot_empty_memmap() {
         let info = KernelInfo {
-            memmap: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0x200000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                memmap: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
-        let mut paging = MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
+        let mut paging =
+            MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
 
         // Identity pass should be a no-op with zero regions
         for _region in info.memmap { /* empty */ }
@@ -6229,7 +6216,8 @@ mod tests {
     /// Verify MockPaging queries work correctly after mapping.
     #[test]
     fn test_mock_paging_query_after_map() {
-        let mut paging = MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
+        let mut paging =
+            MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
         paging
             .map_huge(
                 VirBytes(0x200000),
@@ -6426,15 +6414,18 @@ mod tests {
     fn test_arch_boot_rejects_misaligned_phys() {
         let memmap: &'static [minix_boot::MemoryRegion] = &[];
         let info = KernelInfo {
-            memmap,
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x1001), // not page-aligned
-            kern_size: 0x200_000,
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x1001),
+                // not page-aligned
+                kern_size: 0x200_000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                memmap,
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         let root_page = PhysBytes(0x1000);
@@ -6447,15 +6438,18 @@ mod tests {
     fn test_arch_boot_rejects_zero_kern_size() {
         let memmap: &'static [minix_boot::MemoryRegion] = &[];
         let info = KernelInfo {
-            memmap,
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200_000),
-            kern_size: 0, // zero size
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
+            report: BootReport {
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0,
+                // zero size
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                memmap,
+            },
             authority: minix_boot::RamAuthority::DTB,
         };
         let root_page = PhysBytes(0x1000);
@@ -6589,7 +6583,10 @@ mod tests {
             2_000,
             "state bucket lands in CP_USER for a user process"
         );
-        assert_eq!(local.tsc_ctr_switch, 3000, "baseline advances to this reading");
+        assert_eq!(
+            local.tsc_ctr_switch, 3000,
+            "baseline advances to this reading"
+        );
         crate::smp::bkl_unlock();
     }
 
@@ -6936,7 +6933,8 @@ mod tests {
         use minix_arch::paging::mock::MockPaging;
 
         let root_phys = minix_types::PhysBytes(0x10_0000);
-        let paging = MockPaging::from_active_root(root_phys, minix_arch::paging::PteChannel::KernelDm);
+        let paging =
+            MockPaging::from_active_root(root_phys, minix_arch::paging::PteChannel::KernelDm);
         assert_eq!(
             paging.root_paddr(),
             root_phys,
@@ -7446,7 +7444,10 @@ mod tests {
         assert!(!p.needs_tlb_refresh(None), "no ptproc record -> no refresh");
 
         p.p_misc_flags.clear(crate::proc::MiscFlagsBits::FLUSH_TLB);
-        assert!(!p.needs_tlb_refresh(Some(ProcNr(3))), "no flag -> no refresh");
+        assert!(
+            !p.needs_tlb_refresh(Some(ProcNr(3))),
+            "no flag -> no refresh"
+        );
     }
 
     #[test]

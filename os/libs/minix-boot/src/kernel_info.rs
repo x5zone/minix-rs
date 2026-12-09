@@ -6,10 +6,10 @@
 
 use minix_types::{PhysBytes, ProcNr, VirBytes};
 
-use crate::memmap_source::{RamAuthority, SourceRecord};
+use crate::boot_storage::BootReport;
 #[cfg(test)]
 use crate::memmap_source::SourceAuditError;
-use crate::boot_storage::BootReport;
+use crate::memmap_source::{RamAuthority, SourceRecord};
 use crate::platform::PlatformDescSource;
 
 // ── Data structures ──
@@ -28,6 +28,10 @@ use crate::platform::PlatformDescSource;
 /// @test `os/libs/minix-boot/src/kernel_info.rs` and handoff decode/store tests under `os/libs/minix-boot/src/`
 #[derive(Clone, Copy)]
 pub struct KernelInfo {
+    /// The nine handoff fields, defined once in `BootReport`. Access via
+    /// `Deref` keeps existing read sites unchanged; only constructors need
+    /// to build the nested report.
+    pub report: crate::boot_storage::BootReport<'static>,
     /// Free physical memory regions — **not** pre-filtered.
     /// What lands here per leg: the kernel image is in this list on the
     /// self-boot and U-Boot shim legs (its LMAs are carved from conventional
@@ -42,7 +46,6 @@ pub struct KernelInfo {
     /// @c-anchor [ARCH: memmap keeps kernel/module occupancy per leg; each consumer deducts its own span]
     /// @c-anchor [ARCH: C's add_memmap truncates usable RAM at 4 GiB on both 32-bit
     /// ports (i386/earm, pg_utils.c LIMIT 0xFFFFF000); the 64-bit legs keep RAM above 4 GiB]
-    pub memmap: &'static [MemoryRegion],
 
     /// Memory the classifier marked `ReservedMapped` — non-conventional,
     /// firmware-retained, usable through the Direct Map but not allocatable.
@@ -68,7 +71,6 @@ pub struct KernelInfo {
     ///   the prefix is empty; DTB `/reserved-memory` entries would still
     ///   appear, and the current test DTB has none.
     /// - Host tests: `&[]`.
-    pub reserved_regions: &'static [MemoryRegion],
 
     /// Provenance records behind [`Self::memmap`] / [`Self::reserved_regions`]:
     /// one record per input declaration (or derived firmware prefix), naming
@@ -82,24 +84,19 @@ pub struct KernelInfo {
     /// contract was in force call [`Self::validate_requiring_sources`], which
     /// also refuses an empty partition. Hand-built test kernels construct
     /// this field as `&[]` and use the lenient gate.
-    pub source_records: &'static [SourceRecord],
 
     /// Kernel virtual base address.
     /// C: kinfo.vir_kern_start = &_kern_vir_base — pre_init.c
-    pub kern_virt_base: VirBytes,
 
     /// Kernel physical base address.
     /// C: kern_phys_start = &_kern_phys_base — pg_utils.c linker symbol
-    pub kern_phys_base: PhysBytes,
 
     /// Kernel total size in bytes.
     /// C: kern_kernlen = &_kern_size — pg_utils.c linker symbol
     /// Uses u64 instead of usize to avoid truncation on 32-bit targets.
-    pub kern_size: u64,
 
     /// Boot process images (PM, VM, VFS, RS etc.).
     /// C: kinfo.module_list[] — pre_init.c memcpy from GRUB
-    pub boot_modules: &'static [BootModule],
 
     /// Platform descriptor sources — opaque handles carrying firmware table
     /// pointers (DTB, RSDP, or both). Ordered by boot-shim's preference;
@@ -123,7 +120,6 @@ pub struct KernelInfo {
     /// `[rsdp_source, dtb_source]` if ACPI preferred). The kernel tries
     /// each in order, using the first that parses successfully — matching
     /// Linux's `acpi=on/off/force` model.
-    pub platform_sources: &'static [PlatformDescSource],
 
     /// Boot monitor parameter buffer — `key=value\0` pairs passed by the
     /// boot loader (multiboot command line, UEFI load options, or SBI
@@ -151,7 +147,6 @@ pub struct KernelInfo {
     /// The validation entry points assert `param_buf.len() <= 1024` to
     /// match C's `MULTIBOOT_PARAM_BUF_SIZE`. Boot-shims that pass larger
     /// buffers violate the contract and trigger a fail-fast panic.
-    pub param_buf: &'static [u8],
 
     /// The input object declared as this boot's RAM authority.
     ///
@@ -162,6 +157,19 @@ pub struct KernelInfo {
     /// so the projection and its authority cannot be paired by a
     /// separate argument at the consumer boundary.
     pub authority: RamAuthority,
+}
+
+impl core::ops::Deref for KernelInfo {
+    type Target = crate::boot_storage::BootReport<'static>;
+    fn deref(&self) -> &Self::Target {
+        &self.report
+    }
+}
+
+impl core::ops::DerefMut for KernelInfo {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.report
+    }
 }
 
 /// Validation strictness for the shared `validate_view` body.
@@ -197,10 +205,7 @@ impl ValidationLevel {
 /// The direct-core legs pass the report and the RAM authority as two separate
 /// arguments; `arch_boot_finish` uses this predicate to bind them before the
 /// authority is published into the stored `KernelInfo`.
-pub fn authority_has_source_record(
-    records: &[SourceRecord],
-    authority: RamAuthority,
-) -> bool {
+pub fn authority_has_source_record(records: &[SourceRecord], authority: RamAuthority) -> bool {
     records
         .iter()
         .any(|record| record.input_object == authority.input_object())
@@ -246,25 +251,19 @@ impl KernelInfo {
     /// records, and those records must explain the projection. A missing
     /// authority is a fail-stop — never a fallback to the other input.
     pub fn validate_requiring_sources(&self) {
-        KernelInfo::validate_view(&self.as_report(), Some(self.authority), &ValidationLevel::Strict);
+        KernelInfo::validate_view(
+            &self.as_report(),
+            Some(self.authority),
+            &ValidationLevel::Strict,
+        );
     }
 
-    /// The borrowed view of this info. `BootReport` and `KernelInfo` carry the
-    /// same nine fields (`KernelInfo` adds `authority`, which the validation
-    /// entry points take as a separate argument), so the shared validation
-    /// body works on the borrowed form and a `KernelInfo` projects into it.
+    /// The handoff fields as the borrowed validation input. `KernelInfo`
+    /// stores a `BootReport<'static>` directly, so this is one struct copy;
+    /// the authority stays on the receiver side and is passed separately
+    /// to the validation entry points.
     pub fn as_report(&self) -> BootReport<'_> {
-        BootReport {
-            memmap: self.memmap,
-            reserved_regions: self.reserved_regions,
-            boot_modules: self.boot_modules,
-            platform_sources: self.platform_sources,
-            param_buf: self.param_buf,
-            source_records: self.source_records,
-            kern_virt_base: self.kern_virt_base,
-            kern_phys_base: self.kern_phys_base,
-            kern_size: self.kern_size,
-        }
+        self.report
     }
 
     fn validate_view(
@@ -301,9 +300,7 @@ impl KernelInfo {
                 .phys_addr()
                 .0
                 .checked_add(source.len().map_or(0, |n| n.get()) as u64)
-                .unwrap_or_else(|| {
-                    panic!("KernelInfo: platform_sources[{i}] span overflows u64")
-                });
+                .unwrap_or_else(|| panic!("KernelInfo: platform_sources[{i}] span overflows u64"));
         }
 
         // Ordered & pairwise disjoint. The input assumption
@@ -312,7 +309,10 @@ impl KernelInfo {
         // so this repository accepts only the sorted subset — an unordered
         // (legal but pathological) DTB fails closed here rather than being
         // silently absorbed by one consumer and not another.
-        for (list_name, list) in [("memmap", view.memmap), ("reserved_regions", view.reserved_regions)] {
+        for (list_name, list) in [
+            ("memmap", view.memmap),
+            ("reserved_regions", view.reserved_regions),
+        ] {
             for w in list.windows(2) {
                 assert!(
                     w[0].base.0 < w[1].base.0,
@@ -359,8 +359,12 @@ impl KernelInfo {
                 } else {
                     panic!(
                         "KernelInfo: memmap[{}] ([0x{:x},+0x{:x})) overlaps reserved_regions[{}] ([0x{:x},+0x{:x})) — producer bug",
-                        mi, view.memmap[mi].base.0, view.memmap[mi].len,
-                        ri, view.reserved_regions[ri].base.0, view.reserved_regions[ri].len,
+                        mi,
+                        view.memmap[mi].base.0,
+                        view.memmap[mi].len,
+                        ri,
+                        view.reserved_regions[ri].base.0,
+                        view.reserved_regions[ri].len,
                     );
                 }
             }
@@ -387,7 +391,12 @@ impl KernelInfo {
                 assert!(
                     me <= kbase || mb >= kend,
                     "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) overlaps the kernel image [0x{:x},0x{:x})",
-                    i, m.name, mb, me, kbase, kend
+                    i,
+                    m.name,
+                    mb,
+                    me,
+                    kbase,
+                    kend
                 );
                 for (j, prev) in view.boot_modules[..i].iter().enumerate() {
                     let pb = prev.start.0;
@@ -397,7 +406,14 @@ impl KernelInfo {
                     assert!(
                         me <= pb || mb >= pe,
                         "KernelInfo: boot_modules[{}] ({}) [0x{:x},0x{:x}) overlaps boot_modules[{}] ({}) [0x{:x},0x{:x})",
-                        i, m.name, mb, me, j, prev.name, pb, pe
+                        i,
+                        m.name,
+                        mb,
+                        me,
+                        j,
+                        prev.name,
+                        pb,
+                        pe
                     );
                 }
             }
@@ -407,35 +423,44 @@ impl KernelInfo {
         //     zero-length or unaligned entries would be
         //     silently skipped by consumers, hiding boot-shim bugs.
         for (i, r) in view.memmap.iter().enumerate() {
-            r.base.0
+            r.base
+                .0
                 .checked_add(r.len as u64)
                 .unwrap_or_else(|| panic!("KernelInfo: memmap[{}] span overflows u64", i));
             assert!(r.len > 0, "KernelInfo: memmap[{}] has zero length", i);
             assert!(
                 r.base.0 % 0x1000 == 0,
                 "KernelInfo: memmap[{}] base {:#x} is not page-aligned",
-                i, r.base.0
+                i,
+                r.base.0
             );
             assert!(
                 r.len % 0x1000 == 0,
                 "KernelInfo: memmap[{}] length {:#x} is not page-aligned",
-                i, r.len
+                i,
+                r.len
             );
         }
         for (i, r) in view.reserved_regions.iter().enumerate() {
-            r.base.0
-                .checked_add(r.len as u64)
-                .unwrap_or_else(|| panic!("KernelInfo: reserved_regions[{}] span overflows u64", i));
-            assert!(r.len > 0, "KernelInfo: reserved_regions[{}] has zero length", i);
+            r.base.0.checked_add(r.len as u64).unwrap_or_else(|| {
+                panic!("KernelInfo: reserved_regions[{}] span overflows u64", i)
+            });
+            assert!(
+                r.len > 0,
+                "KernelInfo: reserved_regions[{}] has zero length",
+                i
+            );
             assert!(
                 r.base.0 % 0x1000 == 0,
                 "KernelInfo: reserved_regions[{}] base {:#x} is not page-aligned",
-                i, r.base.0
+                i,
+                r.base.0
             );
             assert!(
                 r.len % 0x1000 == 0,
                 "KernelInfo: reserved_regions[{}] length {:#x} is not page-aligned",
-                i, r.len
+                i,
+                r.len
             );
         }
 
@@ -466,8 +491,8 @@ impl KernelInfo {
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
         if level.is_strict() {
-            let authority = authority
-                .expect("KernelInfo: strict validation requires a declared RAM authority");
+            let authority =
+                authority.expect("KernelInfo: strict validation requires a declared RAM authority");
             // The wire carries no derived-value equalities to check: the
             // receiver derives `user_sp`, `syscall_entry` and
             // `kern_stack_top` from `USER_STACK_TOP` / `kern_virt_base` /
@@ -669,18 +694,54 @@ pub struct BootModuleIdentity {
 /// `minix3/minix/kernel/table.c` `image[]` user-space section; proc
 /// numbers from `minix3/minix/include/minix/com.h`.
 pub const BOOT_MODULE_IDENTITIES: [BootModuleIdentity; NR_BOOT_MODULES] = [
-    BootModuleIdentity { name: "ds", proc_nr: ProcNr(6) },
-    BootModuleIdentity { name: "rs", proc_nr: ProcNr(2) },
-    BootModuleIdentity { name: "pm", proc_nr: ProcNr(0) },
-    BootModuleIdentity { name: "sched", proc_nr: ProcNr(4) },
-    BootModuleIdentity { name: "vfs", proc_nr: ProcNr(1) },
-    BootModuleIdentity { name: "memory", proc_nr: ProcNr(3) },
-    BootModuleIdentity { name: "tty", proc_nr: ProcNr(5) },
-    BootModuleIdentity { name: "mib", proc_nr: ProcNr(7) },
-    BootModuleIdentity { name: "vm", proc_nr: ProcNr(8) },
-    BootModuleIdentity { name: "pfs", proc_nr: ProcNr(9) },
-    BootModuleIdentity { name: "mfs", proc_nr: ProcNr(10) },
-    BootModuleIdentity { name: "init", proc_nr: ProcNr(11) },
+    BootModuleIdentity {
+        name: "ds",
+        proc_nr: ProcNr(6),
+    },
+    BootModuleIdentity {
+        name: "rs",
+        proc_nr: ProcNr(2),
+    },
+    BootModuleIdentity {
+        name: "pm",
+        proc_nr: ProcNr(0),
+    },
+    BootModuleIdentity {
+        name: "sched",
+        proc_nr: ProcNr(4),
+    },
+    BootModuleIdentity {
+        name: "vfs",
+        proc_nr: ProcNr(1),
+    },
+    BootModuleIdentity {
+        name: "memory",
+        proc_nr: ProcNr(3),
+    },
+    BootModuleIdentity {
+        name: "tty",
+        proc_nr: ProcNr(5),
+    },
+    BootModuleIdentity {
+        name: "mib",
+        proc_nr: ProcNr(7),
+    },
+    BootModuleIdentity {
+        name: "vm",
+        proc_nr: ProcNr(8),
+    },
+    BootModuleIdentity {
+        name: "pfs",
+        proc_nr: ProcNr(9),
+    },
+    BootModuleIdentity {
+        name: "mfs",
+        proc_nr: ProcNr(10),
+    },
+    BootModuleIdentity {
+        name: "init",
+        proc_nr: ProcNr(11),
+    },
 ];
 
 /// Derived name view of [`BOOT_MODULE_IDENTITIES`]. Kept as a separate const
@@ -731,33 +792,33 @@ mod tests {
     /// Helper to build a valid KernelInfo for testing.
     fn make_valid_info() -> KernelInfo {
         KernelInfo {
-            memmap: &[MemoryRegion {
-                base: PhysBytes(0x100000),
-                len: 0x1000000,
-            }],
-            reserved_regions: &[MemoryRegion {
-                base: PhysBytes(0x1da00000),
-                len: 0x1000,
-            }],
-            source_records: &[],
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            kern_phys_base: PhysBytes(0x200000),
-            kern_size: 0x200000,
-            boot_modules: &[BootModule {
-                name: "ds",
-                start: PhysBytes(0x400000),
-                len: 0x100000,
-            }],
-            platform_sources: &[],
-            param_buf: &[],
+            report: BootReport {
+                memmap: &[MemoryRegion {
+                    base: PhysBytes(0x100000),
+                    len: 0x1000000,
+                }],
+                reserved_regions: &[MemoryRegion {
+                    base: PhysBytes(0x1da00000),
+                    len: 0x1000,
+                }],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200000),
+                kern_size: 0x200000,
+                boot_modules: &[BootModule {
+                    name: "ds",
+                    start: PhysBytes(0x400000),
+                    len: 0x100000,
+                }],
+                platform_sources: &[],
+                param_buf: &[],
+            },
             authority: RamAuthority::DTB,
         }
     }
 
-    static NULL_PLATFORM_SOURCE: [PlatformDescSource; 1] = [PlatformDescSource::new(
-        crate::platform::RSDP,
-        PhysBytes(0),
-    )];
+    static NULL_PLATFORM_SOURCE: [PlatformDescSource; 1] =
+        [PlatformDescSource::new(crate::platform::RSDP, PhysBytes(0))];
     static ZERO_KIND_PLATFORM_SOURCE: [PlatformDescSource; 1] = [PlatformDescSource::new(
         crate::platform::PlatformDescKind::new(0),
         PhysBytes(0x1000),
@@ -970,8 +1031,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "memmap[0] base")]
     fn test_validate_rejects_unaligned_memmap_base() {
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0x1001), len: 0x1000 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1001),
+            len: 0x1000,
+        }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
         info.as_report().validate_before_tables();
@@ -980,8 +1043,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "reserved_regions[0] base")]
     fn test_validate_rejects_unaligned_reserved_base() {
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0x1da0_0001), len: 0x1000 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1da0_0001),
+            len: 0x1000,
+        }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
         info.as_report().validate_before_tables();
@@ -990,8 +1055,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "reserved_regions[0] length")]
     fn test_validate_rejects_unaligned_reserved_length() {
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x1001 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1da0_0000),
+            len: 0x1001,
+        }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
         info.as_report().validate_before_tables();
@@ -1012,8 +1079,10 @@ mod tests {
     fn test_validate_rejects_zero_length_memmap() {
         // A forged wire descriptor with len 0 is reachable input; the guard
         // must stay and be pinned.
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0x100000), len: 0 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x100000),
+            len: 0,
+        }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
         info.as_report().validate_before_tables();
@@ -1022,8 +1091,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "reserved_regions[0] has zero length")]
     fn test_validate_rejects_zero_length_reserved() {
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0x1da00000), len: 0 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x1da00000),
+            len: 0,
+        }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
         info.as_report().validate_before_tables();
@@ -1047,8 +1118,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "span overflows u64")]
     fn test_validate_rejects_overflowing_memmap_span() {
-        static BAD: [MemoryRegion; 1] =
-            [MemoryRegion { base: PhysBytes(0xffff_ffff_ffff_f000), len: 0x2000 }];
+        static BAD: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0xffff_ffff_ffff_f000),
+            len: 0x2000,
+        }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
         info.as_report().validate_before_tables();
@@ -1058,16 +1131,20 @@ mod tests {
     // negative control is `test_boot_postconditions_reject_low_virtual_base`
     // below.
 
-
-
     /// An out-of-order memmap violates the firmware delivery
     /// contract and must fail fast at validate.
     #[test]
     #[should_panic(expected = "not ascending by base")]
     fn test_validate_rejects_unordered_memmap() {
         static UNORDERED: [MemoryRegion; 2] = [
-            MemoryRegion { base: PhysBytes(0x200_000), len: 0x10_000 },
-            MemoryRegion { base: PhysBytes(0x100_000), len: 0x10_000 },
+            MemoryRegion {
+                base: PhysBytes(0x200_000),
+                len: 0x10_000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x100_000),
+                len: 0x10_000,
+            },
         ];
         let mut info = make_valid_info();
         info.memmap = &UNORDERED;
@@ -1079,8 +1156,14 @@ mod tests {
     #[should_panic(expected = "overlapping ranges")]
     fn test_validate_rejects_overlapping_memmap() {
         static OVERLAP: [MemoryRegion; 2] = [
-            MemoryRegion { base: PhysBytes(0x100_000), len: 0x20_000 },
-            MemoryRegion { base: PhysBytes(0x110_000), len: 0x10_000 },
+            MemoryRegion {
+                base: PhysBytes(0x100_000),
+                len: 0x20_000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x110_000),
+                len: 0x10_000,
+            },
         ];
         let mut info = make_valid_info();
         info.memmap = &OVERLAP;
@@ -1093,8 +1176,14 @@ mod tests {
     #[should_panic(expected = "not ascending by base")]
     fn test_validate_rejects_unordered_reserved() {
         static UNORDERED: [MemoryRegion; 2] = [
-            MemoryRegion { base: PhysBytes(0x1da0_1000), len: 0x1000 },
-            MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x1000 },
+            MemoryRegion {
+                base: PhysBytes(0x1da0_1000),
+                len: 0x1000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x1da0_0000),
+                len: 0x1000,
+            },
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &UNORDERED;
@@ -1105,8 +1194,14 @@ mod tests {
     #[should_panic(expected = "overlapping ranges")]
     fn test_validate_rejects_overlapping_reserved() {
         static OVERLAP: [MemoryRegion; 2] = [
-            MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x2000 },
-            MemoryRegion { base: PhysBytes(0x1da0_1000), len: 0x1000 },
+            MemoryRegion {
+                base: PhysBytes(0x1da0_0000),
+                len: 0x2000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x1da0_1000),
+                len: 0x1000,
+            },
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &OVERLAP;
@@ -1119,12 +1214,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "overlaps reserved_regions")]
     fn test_validate_rejects_memmap_reserved_overlap() {
-        static CONV: [MemoryRegion; 1] = [
-            MemoryRegion { base: PhysBytes(0x100_000), len: 0x20_000 },
-        ];
-        static RES: [MemoryRegion; 1] = [
-            MemoryRegion { base: PhysBytes(0x110_000), len: 0x4_000 },
-        ];
+        static CONV: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x100_000),
+            len: 0x20_000,
+        }];
+        static RES: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x110_000),
+            len: 0x4_000,
+        }];
         let mut info = make_valid_info();
         info.memmap = &CONV;
         info.reserved_regions = &RES;
@@ -1137,12 +1234,14 @@ mod tests {
     /// suite green while a legal layout panicked.
     #[test]
     fn test_validate_accepts_reserved_below_memmap() {
-        static CONV: [MemoryRegion; 1] = [
-            MemoryRegion { base: PhysBytes(0x8020_0000), len: 0x2000 },
-        ];
-        static RES: [MemoryRegion; 1] = [
-            MemoryRegion { base: PhysBytes(0x8000_0000), len: 0x20_0000 },
-        ];
+        static CONV: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x8020_0000),
+            len: 0x2000,
+        }];
+        static RES: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(0x8000_0000),
+            len: 0x20_0000,
+        }];
         let mut info = make_valid_info();
         info.memmap = &CONV;
         info.reserved_regions = &RES;
@@ -1170,8 +1269,16 @@ mod tests {
     #[should_panic(expected = "overlaps boot_modules")]
     fn test_validate_rejects_modules_overlapping_each_other() {
         static OVERLAP: [BootModule; 2] = [
-            BootModule { name: "vm", start: PhysBytes(0x400_000), len: 0x20_000 },
-            BootModule { name: "pm", start: PhysBytes(0x410_000), len: 0x20_000 },
+            BootModule {
+                name: "vm",
+                start: PhysBytes(0x400_000),
+                len: 0x20_000,
+            },
+            BootModule {
+                name: "pm",
+                start: PhysBytes(0x410_000),
+                len: 0x20_000,
+            },
         ];
         let mut info = make_valid_info();
         info.boot_modules = &OVERLAP;
@@ -1260,9 +1367,6 @@ mod tests {
         info.validate_requiring_sources();
     }
 
-
-
-
     #[test]
     #[should_panic(expected = "does not match the canonical position")]
     fn test_validate_requiring_sources_rejects_misnamed_module_position() {
@@ -1289,7 +1393,6 @@ mod tests {
         info.kern_size = 0;
         info.as_report().validate_before_tables();
     }
-
 
     #[test]
     #[should_panic(expected = "memmap must not be empty")]
@@ -1381,8 +1484,14 @@ mod tests {
             raw_type: 0,
         };
 
-        assert!(authority_has_source_record(&[dtb_record], RamAuthority::DTB));
-        assert!(!authority_has_source_record(&[dtb_record], RamAuthority::UEFI));
+        assert!(authority_has_source_record(
+            &[dtb_record],
+            RamAuthority::DTB
+        ));
+        assert!(!authority_has_source_record(
+            &[dtb_record],
+            RamAuthority::UEFI
+        ));
         assert!(!authority_has_source_record(&[], RamAuthority::DTB));
     }
 

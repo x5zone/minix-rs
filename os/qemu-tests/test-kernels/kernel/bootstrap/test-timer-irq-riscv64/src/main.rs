@@ -38,7 +38,7 @@ use core::panic::PanicInfo;
 
 use minix_arch::pt_alloc;
 use minix_arch::riscv64::paging::Riscv64Paging;
-use minix_boot::{BootModule, KernelInfo, MemoryRegion};
+use minix_boot::{BootReport, BootModule, KernelInfo, MemoryRegion};
 use minix_kernel::boot_alloc;
 use minix_plat::riscv64::early_console;
 use minix_types::{PhysBytes, VirBytes};
@@ -269,19 +269,22 @@ extern "C" fn rust_main(_boot_hart: u64, dtb_phys: u64) -> ! {
     };
 
     let kernel_info = KernelInfo {
-        memmap: &MEMMAP,
+            report: BootReport {
+    memmap: &MEMMAP,
+    kern_phys_base: PhysBytes(DRAM_BASE),
+    kern_size: 0x400_000,
+    param_buf: &[],
+    reserved_regions: &[],
+    source_records: &[],
+            },
         // Sv39 canonical high half; the image is linked at 0x8020_0000 but
-        // mapped from DRAM_BASE for 4 MiB, covering image + boot stack.
+        // mapped from DRAM_BASE for 4 MiB,
+        covering image + boot stack.
         kern_virt_base: VirBytes(0xFFFF_FFC0_0000_0000),
-        kern_phys_base: PhysBytes(DRAM_BASE),
-        kern_size: 0x400_000,
         // Kernel-stack TOP for the sscratch swap on U→S entry (the user
         // leg is wired but unreachable in this kernel-only carrier).
         boot_modules,
         platform_sources,
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::DTB,
     };
 

@@ -11,16 +11,18 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use minix_arch::x86_64::paging::X86_64Paging;
-use minix_plat::x86_64::early_console;
-use minix_arch::{ProtectionArch, TrapEntryArch, CurrentProtection, CurrentTrapEntry, install_trap_stubs};
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
+use minix_arch::x86_64::paging::X86_64Paging;
+use minix_arch::{
+    CurrentProtection, CurrentTrapEntry, ProtectionArch, TrapEntryArch, install_trap_stubs,
+};
+use minix_boot::{BootReport, KernelInfo};
+use minix_kernel::boot_alloc;
+use minix_plat::x86_64::early_console;
 use minix_types::{PhysBytes, VirBytes};
-use minix_boot::{KernelInfo};
-use boot_shim::uefi_helpers;
 use uefi::prelude::*;
 
 // UEFI test kernels allocate only while boot services are alive (build_memmap
@@ -40,35 +42,40 @@ fn main() -> Status {
     let image_base = image_lo & !0x001F_FFFF;
     let image_end = (image_hi + 0x001F_FFFF) & !0x001F_FFFF;
 
-    early_console::write_str("### test_protection (x86_64): init_protection → verify GDT/IDT/TSS\n");
+    early_console::write_str(
+        "### test_protection (x86_64): init_protection → verify GDT/IDT/TSS\n",
+    );
 
     // 1. UEFI boot preparation
     let root_page = uefi_helpers::alloc_root_page();
     let (bump_base, bump_end) = uefi_helpers::alloc_bump_region(64);
-
-
 
     // Gate 4 (path A): keep the final map returned by the exit function and
     // classify it immediately — the map used for classification is the map
     // used for exit (design doc §2.7).
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
+        report: BootReport {
+            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+            kern_phys_base: PhysBytes(image_base),
+            kern_size: image_end - image_base,
+            boot_modules: &[],
+            platform_sources: &[],
+            param_buf: &[],
+            reserved_regions: &[],
+            source_records: &[],
+        },
         memmap,
-        kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-        kern_phys_base: PhysBytes(image_base),
-        kern_size: image_end - image_base,
-        boot_modules: &[],
-        platform_sources: &[],
-        param_buf: &[],
-        reserved_regions: &[],
-        source_records: &[],
         authority: minix_boot::RamAuthority::UEFI,
     };
 
     // 2. Enable paging (arch_boot_impl)
     boot_alloc::init_boot_pt_alloc(bump_base, bump_end);
     pt_alloc::register(boot_alloc::boot_pt_alloc);
-    let info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::X86_64BootArch>(&kernel_info, root_page);
+    let info = minix_kernel::arch_boot_impl::<minix_arch::arch::boot_arch::X86_64BootArch>(
+        &kernel_info,
+        root_page,
+    );
 
     early_console::write_str("  paging enabled\n");
 
@@ -196,12 +203,20 @@ fn main() -> Status {
     early_console::write_str("  DS=RPL0 (kernel privilege)\n");
 
     early_console::write_str("### TEST_RESULT: PASS test-protection ###\n");
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }
 
 fn fail() -> ! {
     early_console::write_str("### TEST_RESULT: FAIL test-protection ###\n");
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }
 
 /// Read a 64-bit MSR. `msr` must be valid for this CPU (the SYSCALL MSRs
@@ -224,5 +239,9 @@ unsafe fn rdmsr(msr: u32) -> u64 {
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC in test-protection ###\n");
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }

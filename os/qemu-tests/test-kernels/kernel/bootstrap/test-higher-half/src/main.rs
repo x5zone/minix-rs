@@ -10,14 +10,14 @@
 #![no_std]
 #![no_main]
 
+use boot_shim::uefi_helpers;
 use core::arch::asm;
 use core::panic::PanicInfo;
-use minix_plat::x86_64::early_console;
-use minix_kernel::boot_alloc;
 use minix_arch::pt_alloc;
-use minix_types::{PhysBytes, VirBytes};
 use minix_boot::{BootReport, RamAuthority};
-use boot_shim::uefi_helpers;
+use minix_kernel::boot_alloc;
+use minix_plat::x86_64::early_console;
+use minix_types::{PhysBytes, VirBytes};
 use uefi::prelude::*;
 
 // UEFI test kernels allocate only while boot services are alive (build_memmap
@@ -37,13 +37,13 @@ fn main() -> Status {
     let image_base = image_lo & !0x001F_FFFF;
     let image_end = (image_hi + 0x001F_FFFF) & !0x001F_FFFF;
 
-    early_console::write_str("### test_higher_half (x86_64): verifying higher-half transition...\n");
+    early_console::write_str(
+        "### test_higher_half (x86_64): verifying higher-half transition...\n",
+    );
 
     // 1. UEFI boot preparation — use individual helpers (no kernel.elf needed)
     let root_page = uefi_helpers::alloc_root_page();
     let (bump_base, bump_end) = uefi_helpers::alloc_bump_region(64);
-
-
 
     // --- Below this point, UEFI boot services are gone ---
     // Gate 4 (path A): keep the final map returned by the exit function and
@@ -77,5 +77,9 @@ fn main() -> Status {
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
     early_console::write_str("### PANIC in test-higher-half ###\n");
-    loop { unsafe { asm!("hlt", options(nomem, nostack)); } }
+    loop {
+        unsafe {
+            asm!("hlt", options(nomem, nostack));
+        }
+    }
 }
