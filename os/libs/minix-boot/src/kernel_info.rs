@@ -1372,6 +1372,26 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "not above u32::MAX")]
+    fn test_boot_postconditions_reject_virtual_base_exactly_u32_max() {
+        // The floor is strict: exactly u32::MAX (4 GiB - 1) is still below
+        // it. A `>=` typo would accept this value while the distant
+        // 0x1000_0000 negative control stays green.
+        let mut info = make_valid_info();
+        info.kern_virt_base = VirBytes(u64::from(u32::MAX));
+        info.check_boot_postconditions();
+    }
+
+    #[test]
+    fn test_boot_postconditions_accept_virtual_base_just_above_u32_max() {
+        // Positive control at the exact boundary: u32::MAX + 1 is the
+        // smallest admitted virtual base.
+        let mut info = make_valid_info();
+        info.kern_virt_base = VirBytes(u64::from(u32::MAX) + 1);
+        info.check_boot_postconditions();
+    }
+
+    #[test]
     fn authority_binding_requires_a_record_from_the_declared_input() {
         use crate::memmap_source::{AddressDomain, SourceKind, SourceOrigin, SourceRange};
 

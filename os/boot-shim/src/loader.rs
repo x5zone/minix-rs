@@ -407,22 +407,16 @@ struct SegmentSpans {
 }
 
 fn segment_spans(seg: &minix_elf::LoadSegment) -> Result<SegmentSpans, minix_elf::ElfError> {
-    let file_end = seg
-        .paddr
-        .checked_add(seg.filesz)
-        .ok_or(minix_elf::ElfError::InvalidSegment)?;
-    // A wrapping `mem_end` lands strictly below the (non-wrapped) `file_end`,
-    // so the ordering check below refuses it too: for that input the two
-    // guards are equivalent, which is why swapping this `checked_add` for
-    // `wrapping_add` cannot change behaviour. The branch is still reachable —
-    // `segment_spans_rejects_a_wrapping_span` drives it.
+    // `segment_iter` already rejects `filesz > memsz`, so `paddr + filesz`
+    // can only overflow when `paddr + memsz` overflows too. The single
+    // checked endpoint below covers both; a separate `file_end` check and
+    // a `mem_end < file_end` ordering check would be unreachable duplicates
+    // (mutating either leaves behaviour unchanged).
+    let file_end = seg.paddr.wrapping_add(seg.filesz);
     let mem_end = seg
         .paddr
         .checked_add(seg.memsz)
         .ok_or(minix_elf::ElfError::InvalidSegment)?;
-    if mem_end < file_end {
-        return Err(minix_elf::ElfError::InvalidSegment);
-    }
     let src_start = usize::try_from(seg.offset).map_err(|_| minix_elf::ElfError::InvalidSegment)?;
     let src_len = usize::try_from(seg.filesz).map_err(|_| minix_elf::ElfError::InvalidSegment)?;
     let src_end = src_start
@@ -724,11 +718,14 @@ mod tests {
 
     /// A segment whose `paddr + memsz` wraps the address space cannot be
     /// loaded: `segment_spans` must refuse it rather than hand the copy a
-    /// wrapped destination.
+    /// wrapped destination. Because `filesz <= memsz` is enforced by the
+    /// ELF iterator, this one endpoint is the only one that can overflow.
     #[test]
     fn segment_spans_rejects_a_wrapping_span() {
-        // `paddr + filesz` fits, `paddr + memsz` does not: the second
-        // `checked_add` is the guard that fires.
+        // `paddr + filesz` fits, `paddr + memsz` does not: the sole
+        // `checked_add` is the guard that fires. The zero-file case is
+        // covered by `load_segments_reject_both_wrapping_arms`, which
+        // reaches `segment_spans` through the buffer loader.
         let seg = minix_elf::LoadSegment {
             paddr: u64::MAX - 0x30,
             vaddr: 0,
@@ -741,6 +738,29 @@ mod tests {
             segment_spans(&seg),
             Err(minix_elf::ElfError::InvalidSegment)
         ));
+    }
+
+    /// A wrapping `paddr + memsz` must return `Err(InvalidSegment)`, both
+    /// with a nonzero file extent and with a zero file extent (pure BSS).
+    /// The ELF iterator enforces `filesz <= memsz`, so a wrapping file
+    /// endpoint is impossible without a wrapping memory endpoint; the
+    /// buffer loader makes the rejected endpoint observable in both shapes.
+    #[test]
+    fn load_segments_reject_both_wrapping_arms() {
+        for (filesz, memsz) in [(0x20u64, 0x20u64), (0u64, 0x100u64)] {
+            let mut elf = build_minimal_elf();
+            elf[64 + 24..64 + 32].copy_from_slice(&(u64::MAX - 0x10).to_le_bytes()); // p_paddr
+            elf[64 + 32..64 + 40].copy_from_slice(&filesz.to_le_bytes()); // p_filesz
+            elf[64 + 40..64 + 48].copy_from_slice(&memsz.to_le_bytes()); // p_memsz
+            let mut buf = [0u8; 0x1000];
+            assert!(
+                matches!(
+                    load_segments_into_buffer(&elf, &mut buf, 0),
+                    Err(minix_elf::ElfError::InvalidSegment)
+                ),
+                "wrapping (filesz={filesz:#x}, memsz={memsz:#x}) must return Err"
+            );
+        }
     }
 
     #[test]
