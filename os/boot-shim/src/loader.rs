@@ -411,6 +411,11 @@ fn segment_spans(seg: &minix_elf::LoadSegment) -> Result<SegmentSpans, minix_elf
         .paddr
         .checked_add(seg.filesz)
         .ok_or(minix_elf::ElfError::InvalidSegment)?;
+    // A wrapping `mem_end` lands strictly below the (non-wrapped) `file_end`,
+    // so the ordering check below refuses it too: for that input the two
+    // guards are equivalent, which is why swapping this `checked_add` for
+    // `wrapping_add` cannot change behaviour. The branch is still reachable —
+    // `segment_spans_rejects_a_wrapping_span` drives it.
     let mem_end = seg
         .paddr
         .checked_add(seg.memsz)
@@ -715,6 +720,27 @@ mod tests {
         ph[48..56].copy_from_slice(&0x1000u64.to_le_bytes());
 
         image
+    }
+
+    /// A segment whose `paddr + memsz` wraps the address space cannot be
+    /// loaded: `segment_spans` must refuse it rather than hand the copy a
+    /// wrapped destination.
+    #[test]
+    fn segment_spans_rejects_a_wrapping_span() {
+        // `paddr + filesz` fits, `paddr + memsz` does not: the second
+        // `checked_add` is the guard that fires.
+        let seg = minix_elf::LoadSegment {
+            paddr: u64::MAX - 0x30,
+            vaddr: 0,
+            offset: 0x1000,
+            filesz: 0x20,
+            memsz: 0x40,
+            flags: 5,
+        };
+        assert!(matches!(
+            segment_spans(&seg),
+            Err(minix_elf::ElfError::InvalidSegment)
+        ));
     }
 
     #[test]
