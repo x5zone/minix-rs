@@ -1384,3 +1384,39 @@
 - 卷 4 C-3：恢复「内容要求」必须同时把 `CR-01/TA-01/DS-01/MA-01` 从 MUST 降 SHOULD（不能各留一半）。
 - 卷 4 D-3：恢复三行 MUST 与标记，代价是 wf 的 `code` 单元没有 step6 独立轮，三条永远没有派发对应。
 - 卷 2 H / 卷 5 Q4：恢复 `os/` 原状。代价：aarch64 boot-shim 与 minix-arch/minix-vm 宿主测试继续编不过。
+
+---
+
+## CASE D01-CODE-R33 — 决策：两条减法建议与一条禁词（2026-12-09，代裁 provisional，**补记**）
+
+- 裁决者：me-agent（冷启动，只读业务文件；按 `prompt/me.md` 章程；两次独立会话）
+- **补记说明**：这两次代裁当时未写本日志（me-agent 误把「只读」当成「不写判决记录」）。
+  按 `prompt/me.md:57`「判决双通道」，判决记录是必写输出，不是业务文件；现由主对话按
+  原始答复补记，内容未改动。
+- 授权：作者 2026-12-09「如需裁决，由 me-agent 扮演我，代我裁决即可」。
+
+| 条目 | finding | 裁决 | 一句话 |
+|---|---|---|---|
+| A | `F-a7e8dcc1f1a1` | BLOCK | `FileBytes` 保留枚举，不换 `Cow`：`Cow` 的 `to_mut`/`make_mut`/`From` 让调用点把 U-Boot 借用通路静默变成堆拷贝；枚举无变异 API，归属合同在构造点可见。 |
+| B | `F-c94f91ec00f1` | BLOCK | `AddressDomain::Virtual` 保留：tag 1 是冻结 v1 wire 的保留值，`from_tag(1)` 从「已知域、来源门拒绝」改成「未知 tag」会改变接受集；`decode` 已在来源门 fail-closed。 |
+
+- 收敛方式（两条相同）：代码注释写实 + 设计文档 P-6-A/P-6-B 记录保留理由。
+- 追认状态：**provisional（待作者追认）**。
+- 回退动作：删除 `os/boot-shim/src/loader.rs` 的 `FileBytes` 注释段与设计文档 P-6-A 行；
+  删除 `os/libs/minix-boot/src/memmap_source.rs` 的 `AddressDomain::Virtual` 注释段与 P-6-B 行。
+  代码本身未改（两条都是 BLOCK），回退只涉及注释与文档。
+
+## CASE D01-SCOPE-2D — 决策：代码范围收窄到 2 度（2026-12-09，作者亲裁 + 主对话落地）
+
+- 裁决者：**作者本人**（2026-12-09 会话消息：「范围需要缩小……范围暂定为 2 度」）。
+  me-agent 此前就此 BLOCK 过（理由是「wf5 未注册 03–10 的设计」），但该理由经核实是
+  「进度表不是范围合同」的倒果为因：`DOC_IDS` 只是 `table.py` 的常量元组，
+  `13-syscall-dispatch.md` / `14-exception-interrupt.md` 已在磁盘上但未登记。
+- 落地：`<NN>-code-scope.txt`（与 `test-scope.txt` 同款，首行 `# ruled:`，
+  缺文件或不合规一律回落全量）。D01 取 2 度，`misc.rs` 只认领 `getinfo_kinfo` 一族，
+  `trace`/`update`/`sprof`/`cpu_ticks` 各族写进 `!` 行显式归后续篇目。
+- **不缩小的面**：必读集、CE 机械门（整文件 sha 冻结）、验收口径全部不动。
+  收窄只作用于「评审者判什么」，机械门仍扫全文件。
+- 追认状态：作者已亲裁，无需追认。
+- 回退动作：删除 `rewrite-notes/meta/design/01-stage-kernel/01-code-scope.txt`，
+  引擎自动回落全量派生（`codeset.scope_symbols` 返回 None）。
