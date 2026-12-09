@@ -395,46 +395,26 @@ impl KernelInfo {
         // 4a. All memory regions must be non-empty and page-aligned.
         //     zero-length or unaligned entries would be
         //     silently skipped by consumers, hiding boot-shim bugs.
-        for (i, r) in view.memmap.iter().enumerate() {
-            r.base
-                .0
-                .checked_add(r.len as u64)
-                .unwrap_or_else(|| panic!("KernelInfo: memmap[{}] span overflows u64", i));
-            assert!(r.len > 0, "KernelInfo: memmap[{}] has zero length", i);
-            assert!(
-                r.base.0 % 0x1000 == 0,
-                "KernelInfo: memmap[{}] base {:#x} is not page-aligned",
-                i,
-                r.base.0
-            );
-            assert!(
-                r.len % 0x1000 == 0,
-                "KernelInfo: memmap[{}] length {:#x} is not page-aligned",
-                i,
-                r.len
-            );
-        }
-        for (i, r) in view.reserved_regions.iter().enumerate() {
-            r.base.0.checked_add(r.len as u64).unwrap_or_else(|| {
-                panic!("KernelInfo: reserved_regions[{}] span overflows u64", i)
-            });
-            assert!(
-                r.len > 0,
-                "KernelInfo: reserved_regions[{}] has zero length",
-                i
-            );
-            assert!(
-                r.base.0 % 0x1000 == 0,
-                "KernelInfo: reserved_regions[{}] base {:#x} is not page-aligned",
-                i,
-                r.base.0
-            );
-            assert!(
-                r.len % 0x1000 == 0,
-                "KernelInfo: reserved_regions[{}] length {:#x} is not page-aligned",
-                i,
-                r.len
-            );
+        for (list_name, list) in [
+            ("memmap", view.memmap),
+            ("reserved_regions", view.reserved_regions),
+        ] {
+            for (i, r) in list.iter().enumerate() {
+                r.base.0.checked_add(r.len as u64).unwrap_or_else(|| {
+                    panic!("KernelInfo: {list_name}[{i}] span overflows u64")
+                });
+                assert!(r.len > 0, "KernelInfo: {list_name}[{i}] has zero length");
+                assert!(
+                    r.base.0 % 0x1000 == 0,
+                    "KernelInfo: {list_name}[{i}] base {:#x} is not page-aligned",
+                    r.base.0
+                );
+                assert!(
+                    r.len % 0x1000 == 0,
+                    "KernelInfo: {list_name}[{i}] length {:#x} is not page-aligned",
+                    r.len
+                );
+            }
         }
 
         // 3. At least one boot module (PM/VM/VFS/RS). Production-only:
