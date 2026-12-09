@@ -505,10 +505,34 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         good = {f"§{x}" for x in found if f"§{x}" in art_ids}
         return len(good) >= 2
 
+    scope_syms = codeset.scope_symbols(gv.root, unit.path) if unit.kind == "design" else None
+    scope_foreign = codeset.scope_foreign(gv.root, unit.path) if unit.kind == "design" else {}
+    _ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+
+    def scope_violation(text: str) -> str | None:
+        """finding 是否点了范围文件里**显式归他篇**（`!` 行）的符号。
+
+        只认 `!` 行：范围内外不作硬判（`A::b`、测试名这类写法会误伤），
+        其余越界只靠任务说明与 brief 提示。
+        """
+        if not scope_foreign:
+            return None
+        for symbol, path in _ANCHOR_LINK.findall(text):
+            q = path[2:] if path.startswith("./") else path
+            if q not in scope_foreign:
+                continue
+            if symbol and symbol in scope_foreign[q]:
+                return f"{q} 的 {symbol} 已裁决归他篇"
+        return None
+
     for f in rep.findings:
         loc = res.resolve(f.location)
         if loc is None:
             errs.append(f"发现的位置 {f.location} 不是本单元或上游的真实位置")
+            continue
+        sv = scope_violation(" ".join([f.claim, f.fix] + f.basis))
+        if sv:
+            errs.append(f"发现越界（{f.location}）：{sv}；范围外问题写成 note")
             continue
         bad = [c for c in f.basis if not artifact.resolve_cite(res, c)]
         if bad:

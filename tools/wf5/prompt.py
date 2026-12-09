@@ -42,6 +42,7 @@ class Input:
     pending: list[Pending]
     waived: list[tuple[str, str, str]]      # (id, level, claim)
     ce_lines: list[str] = field(default_factory=list)   # code 单元的 CE 机械层结果表
+    scope_lines: list[str] = field(default_factory=list)  # code 单元的判定范围（code-scope.txt）
     audit_dir: str = ""                                 # test-audit 的实验目录（可写）
     notes: str = ""
     root: Path = field(default_factory=lambda: config.ROOT)
@@ -177,6 +178,12 @@ def build(inp: Input) -> str:
                         lines.append("    " + dl)
     else:
         lines += ["", "你此前在本单元没有未结 finding。"]
+    if inp.scope_lines:
+        lines += ["", "本篇的判定范围（`<NN>-code-scope.txt`，随设计冻结的裁决）："
+                      "**只判下面列出的符号**。文件里其他符号属于后面的篇目，"
+                      "对它们写 finding 会被拒收（判例：D01 的 `misc.rs` 里 `trace`/`update`/`sprof` 各族归 13/05 等篇）。"
+                      "必读集与 CE 机械门仍按整文件，不受此范围影响："]
+        lines += [f"- {x}" for x in inp.scope_lines]
     if inp.ce_lines:
         lines += ["", "CE 机械层（引擎开轮前已经跑过，结果如下；你**不要再执行** code-excellence "
                       "工具，直接引用这张表：报告 `## Probes` 下的 `CE-01:` 行这样写："
@@ -297,6 +304,22 @@ def ce_result_lines(doc: str, unit: table.Unit, gv: GitView) -> list[str]:
     return out
 
 
+def scope_result_lines(unit: table.Unit, gv: GitView) -> list[str]:
+    """code 单元的判定范围（`<NN>-code-scope.txt`）。没有裁决文件时返回空表。
+
+    文件缺失或首行不是 `# ruled:` 时**不报错**：保持全量行为，其他篇照旧。
+    """
+    from . import codeset
+    syms = codeset.scope_symbols(gv.root, unit.path)
+    if not syms:
+        return []
+    gaps = codeset.missing_symbols(gv.root, syms)
+    if gaps:
+        # 符号对不上时把问题直接交给评审者：范围裁决本身已失效，别静默放行。
+        return [f"范围裁决文件有问题（按全量审）：{g}" for g in gaps[:6]]
+    return [f"{rel} — {', '.join(syms_list)}" for rel, syms_list in sorted(syms.items())]
+
+
 def diff_of(gv: GitView, commit: str, paths: list[str]) -> str:
     """一个提交在给定路径上的 diff（给提出者看修复了什么）。"""
     out = gv.git("show", "--format=", "--unified=3", commit, "--", *paths,
@@ -358,10 +381,12 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                                f.fix_commit, diff))
     pending.sort(key=lambda x: (x.state != "open", x.id))
     ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
+    scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
     inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
                 head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
-                pending=pending, waived=waived, ce_lines=ce_lines, notes=notes,
+                pending=pending, waived=waived, ce_lines=ce_lines,
+                scope_lines=scope_lines, notes=notes,
                 audit_dir=audit_dir, root=gv.root)
     return build(inp), read

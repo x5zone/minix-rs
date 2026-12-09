@@ -1,0 +1,16 @@
+# ruled: xzhao 2026-12-09
+# D01 的判定范围：2 度。左列是文件，右列是本篇认领的符号（逗号分隔）。
+# 1 度 = 设计文档正文自己点到；2 度 = 被 1 度符号的契约直接牵涉（载荷类型、校验入口），不再外扩。
+# 文件里其余符号归后续篇目（例如 misc.rs 的 trace/update/sprof/cpu_ticks 各族归 13-syscall-dispatch 等）。
+# 必读集、CE 机械门（按整文件 sha 冻结）与验收口径都不因本文件缩小。
+os/libs/minix-boot/src/kernel_info.rs — KernelInfo, BootReport, ValidationLevel, MemoryRegion, validate_view, validate_before_tables, validate_requiring_sources, check_boot_postconditions_view, authority_has_source_record, as_report
+os/libs/minix-boot/src/boot_storage.rs — BootStorage, BootReport, fill_map_tables, fill_modules, fill_platform, fill_param, fill_source_records
+os/libs/minix-boot/src/handoff_v1.rs — BootHandoffV1, WireSourceRecord, WIRE_MEMMAP_CAP, WIRE_RESERVED_CAP, encode, decode
+os/libs/minix-boot/src/memmap_source.rs — SourceRecord, SourceRange, SourceKind, SourceOrigin, AddressDomain, InputObjectId, RamAuthority, audit_source_coverage, audit_source_coverage_for
+os/libs/minix-boot/src/boot_params.rs — normalize_param_buf, PARAM_BUF_CAP, ParamStats
+os/libs/minix-types/src/types/kinfo.rs — KinfoStruct, vir_kern_start, freepde_start, user_sp, nr_procs, nr_tasks, release, version, _padding
+os/kernel/src/misc.rs — getinfo_kinfo, getinfo_kinfo_payload, kinfo_payload, kernel_virt_base, kernel_virt_base_from
+os/kernel-image/src/bootface_common.rs — run_self_boot
+os/boot-shim/src/loader.rs — FileLoader, FileBytes, load_kernel_with_loader_gated, load_segments_into_phys_memory, load_segments_into_buffer, load_boot_modules_into
+!
+! os/kernel/src/misc.rs — dispatch_trace, trace_get_user, dispatch_update, getinfo_cpu_ticks, getinfo_load_info, getinfo_cpu_info, getinfo_image, getinfo_irq_actids, getinfo_irq_hooks, getinfo_hz, getinfo_idle_tsc, ProcInfoStruct, PrivInfoStruct, ProcInfoBuild, PrivInfoBuild
