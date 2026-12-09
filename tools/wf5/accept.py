@@ -23,6 +23,8 @@ from . import (artifact, codeset, config, gitview, must, prompt, report, sandbox
                session, shellparse, table)
 
 _SHA40 = re.compile(r"[0-9a-f]{40}")
+# 事实锚点的可见形式 `[symbol](path)`：范围校验只看链接目标与可见符号名。
+_ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
 # 工具面白名单：只有这几种工具的动作能被机械核对。其余工具（`execute`/Code Mode、
 # `subagent`、`other`）是未经检查的读写通道——`execute` 可以调 `automation.create`
@@ -505,9 +507,7 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         good = {f"§{x}" for x in found if f"§{x}" in art_ids}
         return len(good) >= 2
 
-    scope_syms = codeset.scope_symbols(gv.root, unit.path) if unit.kind == "design" else None
     scope_foreign = codeset.scope_foreign(gv.root, unit.path) if unit.kind == "design" else {}
-    _ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
     def scope_violation(text: str) -> str | None:
         """finding 是否点了范围文件里**显式归他篇**（`!` 行）的符号。
@@ -642,12 +642,11 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
                if f.by == role and f.state == "fixed" and f.id not in mentioned]
     if skipped:
         errs.append("已修复的 finding 缺处置行（RESOLVED 或 OPEN）：" + ", ".join(skipped))
-    codeset = None
+    code_files = None
     if unit.kind == "design":
-        from . import codeset as csm
-        codeset = csm.code_set(gv, doc, unit)
+        code_files = codeset.code_set(gv, doc, unit)
     errs += must.contract_gaps(key, role, rep.notes, findings_out, units=units,
-                               codeset=codeset, root=gv.root)
+                               codeset=code_files, root=gv.root)
     return errs
 
 
