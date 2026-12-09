@@ -459,6 +459,10 @@ mod tests {
     /// caught even if both directions of a round-trip stay consistent.
     #[test]
     fn wire_tag_constants_are_pinned() {
+        // The envelope header itself is protocol: a bumped version or a
+        // mistyped magic must fail here, not only on a cross-image boot.
+        assert_eq!(BOOT_HANDOFF_V1_MAGIC, 0x4D4E_5848);
+        assert_eq!(BOOT_HANDOFF_V1_VERSION, 10);
         assert_eq!(WireSourceRecord::KIND_MEMORY, 0);
         assert_eq!(WireSourceRecord::KIND_FIRMWARE_PREFIX, 1);
         assert_eq!(WireSourceRecord::KIND_MRB_ENTRY, 2);
