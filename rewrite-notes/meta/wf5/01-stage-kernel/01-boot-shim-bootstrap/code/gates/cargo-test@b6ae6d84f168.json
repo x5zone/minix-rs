@@ -1,0 +1,21 @@
+{
+ "gate": "cargo-test",
+ "commit": "b6ae6d84f168025ca9f79924bce88ec4e9ea8408",
+ "binding": {
+  "content": "60fe4c8f76736ec78cbd13a9fd780f14073b79e89f306827b3bf371c411dd890",
+  "rules": "b384e408983c9ffe",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc",
+  "os@HEAD": "e8f72face0dbb043eb3e31b899054ae521ad5850",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f"
+ },
+ "rc": 1,
+ "at_ns": 1796818000557276829,
+ "at": "2026-12-09T20:06:40+0800",
+ "log": "failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-boot.log\ncargo-test minix-types: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-types.log\ncargo-test minix-kernel: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-kernel.log\ncargo-test minix-arch: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-arch.log\ncargo-test minix-vm: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-vm.log\ncargo-test minix-plat: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-minix-plat.log\ncargo-test boot-shim: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-boot-shim.log\ncargo-test kernel-image: FAIL rc=101 (0 passed, 0 failed, 0s) error: failed to open: /home/xzhao/github/minix-rs/os/target/debug/.cargo-lock  日志 tmp/workflow-wf/regress/cargo-test-kernel-image.log\n"
+}
