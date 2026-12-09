@@ -154,10 +154,10 @@ pub struct KernelInfo {
     ///
     /// Bound at construction, not at validation: the wire decoder copies
     /// `BootHandoffV1::ram_authority`, the direct-core legs pass
-    /// [`RamAuthority::DTB`], and the UEFI legs pass [`RamAuthority::UEFI`]. [`Self::validate_requiring_sources`]
-    /// reads this field instead of taking a caller-supplied parameter,
-    /// so the projection and its authority cannot be paired by a
-    /// separate argument at the consumer boundary.
+    /// [`RamAuthority::DTB`], and the UEFI legs pass [`RamAuthority::UEFI`].
+    /// The strict gate [`Self::validate_requiring_sources`] reads this field
+    /// instead of taking a caller-supplied parameter, so the projection and
+    /// its authority cannot be paired by a separate argument at the boundary.
     pub authority: RamAuthority,
 }
 
