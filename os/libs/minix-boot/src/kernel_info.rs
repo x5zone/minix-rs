@@ -1537,6 +1537,12 @@ mod tests {
             RamAuthority::UEFI
         ));
         assert!(!authority_has_source_record(&[], RamAuthority::DTB));
+        let mut uefi_record = dtb_record;
+        uefi_record.input_object = crate::memmap_source::InputObjectId::UefiMemoryMap;
+        assert!(authority_has_source_record(
+            &[dtb_record, uefi_record],
+            RamAuthority::UEFI
+        ));
     }
 
     fn make_valid_report() -> crate::boot_storage::BootReport<'static> {
