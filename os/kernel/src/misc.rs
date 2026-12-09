@@ -711,36 +711,21 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = getinfo_kinfo_payload();
+    let info = kinfo_payload(kernel_virt_base_from(crate::kernel_info()));
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
-}
-
-/// The kernel virtual base the GET_KINFO payload reports, read from the
-/// stored `KernelInfo`. Split out so a test can pin *which* field feeds the
-/// payload (virt vs phys) without a global.
-fn kernel_virt_base() -> Option<u64> {
-    kernel_virt_base_from(crate::kernel_info())
 }
 
 fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
     info.map(|ki| ki.kern_virt_base.0)
 }
 
-/// Assemble the GET_KINFO payload from the kernel-info envelope.
-///
-/// Split out from [`getinfo_kinfo`] so the field mapping is testable without
-/// a caller-side copy; the tests below pin each field's position.
-///
-/// With no envelope every field is zero — `user_sp` included, because the
-/// compile-time `USER_STACK_TOP` is reported only once a kernel image exists.
-///
 /// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
 /// handoff producer in the Rust design and fills the C layout position with
 /// 0; `vir_kern_start` is the kernel virtual base.
-fn getinfo_kinfo_payload() -> KinfoStruct {
-    kinfo_payload(kernel_virt_base())
-}
-
+///
+/// With no envelope the three address-derived fields (`user_sp`,
+/// `freepde_start`, `vir_kern_start`) are zero; `nr_procs`/`nr_tasks`/
+/// `release`/`version` are compile-time constants and keep their values.
 fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
     let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
         Some(base) => (minix_types::USER_STACK_TOP as i64, 0i64, base as i64),
@@ -3175,8 +3160,8 @@ mod tests {
             authority: minix_boot::RamAuthority::DTB,
         };
         crate::store_kernel_info(&info);
-        let virt = kernel_virt_base();
-        let payload = getinfo_kinfo_payload();
+        let virt = kernel_virt_base_from(crate::kernel_info());
+        let payload = kinfo_payload(virt);
         // Release the one-shot slot for the other boot-global tests.
         // SAFETY: boot-globals lock held; single writer.
         unsafe { *crate::globals::KERNEL_INFO.get() = None };
@@ -3206,11 +3191,22 @@ mod tests {
     }
 
     #[test]
-    fn test_kinfo_payload_without_envelope_is_zeroed() {
+    fn test_kinfo_payload_without_envelope_zeroes_the_address_fields() {
         let info = kinfo_payload(None);
         assert_eq!(info.user_sp, 0);
         assert_eq!(info.freepde_start, 0);
         assert_eq!(info.vir_kern_start, 0);
+        // Constants, not envelope-derived: they keep their values.
+        assert_eq!(info.nr_procs, NR_PROCS as i32);
+        assert_eq!(info.nr_tasks, NR_TASKS as i32);
+        assert_eq!(
+            &info.release[..],
+            &strlcpy_fixed::<6>(minix_types::OS_RELEASE)[..]
+        );
+        assert_eq!(
+            &info.version[..],
+            &strlcpy_fixed::<6>(minix_types::OS_VERSION)[..]
+        );
     }
 
     #[test]
@@ -4335,6 +4331,55 @@ mod tests {
         // wired to `data_copy_vmcheck`. In mock mode the page-table walk
         // always misses, so the copy suspends → VmSuspend + RTS_VMREQUEST.
         assert_eq!(result, KcallResult::VmSuspend);
+        assert!(
+            proc_table
+                .get(ProcNr(0))
+                .unwrap()
+                .p_rts_flags
+                .is_set(RtsFlagsBits::VMREQUEST)
+        );
+    }
+
+    /// `dispatch_getinfo` must reach `getinfo_kinfo` and its cross-space copy:
+    /// replacing the `&info` argument with a different payload (or bypassing
+    /// `copy_struct_to_caller`) must fail here. Short `val_len` takes the
+    /// E2BIG branch before any copy; a full-length buffer reaches the wired
+    /// copy, which in mock mode misses the page-table walk → VmSuspend.
+    #[test]
+    fn test_dispatch_getinfo_kinfo_wired_to_data_copy_vmcheck() {
+        use crate::proc::RtsFlagsBits;
+        let mut proc_table = crate::test_helpers::test_proc_table();
+        let priv_table = crate::test_helpers::test_priv_table();
+        let mut msg = Message::default();
+        msg.m_type = Syscall::Getinfo as i32;
+        // Use the getinfo payload layout: `m1` maps val_ptr to offset 16
+        // (val_len), so the union view is the only correct one.
+        // SAFETY: `m_type` is set to Getinfo; single-writer test local.
+        let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
+        gi.request = GetInfoRequest::KInfo as i32;
+        gi.val_ptr = 0x4000;
+        // Short val_len: the fixed-size payload exceeds it → E2BIG, no copy.
+        gi.val_len = core::mem::size_of::<KinfoStruct>() as i32 - 1;
+        let short = dispatch_getinfo(
+            ProcNr(0),
+            &mut proc_table,
+            &mut msg,
+            &priv_table,
+            &crate::clock::ClockState::new(),
+        );
+        assert_eq!(short, KcallResult::Ok(E2BIG));
+        // Full val_len: the copy is wired, so mock VM suspends.
+        // SAFETY: as above; same test-local union view.
+        let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
+        gi.val_len = core::mem::size_of::<KinfoStruct>() as i32;
+        let full = dispatch_getinfo(
+            ProcNr(0),
+            &mut proc_table,
+            &mut msg,
+            &priv_table,
+            &crate::clock::ClockState::new(),
+        );
+        assert_eq!(full, KcallResult::VmSuspend);
         assert!(
             proc_table
                 .get(ProcNr(0))
