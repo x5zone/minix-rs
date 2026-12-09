@@ -238,9 +238,12 @@ def main() -> int:
                                                 "metadata": {},
                                                 "content": [{"text": "Wrote file"}]}})
     if mode == "shell_write":
+        # 写进 intake 里别人的报告：沙箱可写、却不属于本角色，静态层必须拒。
+        # `tmp/evil.txt` 写不进只读挂载，沙箱挡住，静态层不再重复拒。
         _insert_part(con, session_id, "shx", 101,
                      {"type": "tool", "state": {"status": "completed",
-                                                "input": {"command": "echo x > tmp/evil.txt"},
+                                                "input": {"command":
+                                                          "echo x > tmp/workflow-v5/intake/evil.txt"},
                                                 "metadata": {}, "content": [{"text": ""}]}})
     if mode == "forbidden_read":
         cmd = (f"cat rewrite-notes/meta/wf5/{doc}/outline/done.json; grep -v x /dev/null")

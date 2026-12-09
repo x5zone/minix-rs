@@ -21,12 +21,20 @@ class AuditDirIsPerRound(unittest.TestCase):
         self.assertNotIn('audit-{session', src)
 
     def test_dispatch_binds_the_same_dir(self):
-        # dispatch 的沙箱可写区必须与 cli 派生的一致：都叫「audit」。
+        # 派生点搬到 sandbox.writable_areas 后，dispatch 不再自己拼 "audit"：
+        # 它调用同一份派生，所以「按 round 固定」由 sandbox 的测试钉住。
         import inspect
+        from pathlib import Path
+        from tools.wf5 import sandbox
         src = inspect.getsource(dispatch._argv)
-        self.assertIn('"audit"', src)
-        self.assertNotIn('audit-{session_id', src)
-        self.assertNotIn('audit-{', src)
+        self.assertIn("sandbox.writable_areas", src)
+        self.assertNotIn("audit-{", src)
+        root = Path("/repo")
+        run = root / "tmp/workflow-v5/runs/doc/code/r01"
+        areas = sandbox.writable_areas(root=root, out_dir=run, run_dir=run,
+                                       role="test-audit")
+        self.assertIn(run / "audit", areas)
+        self.assertEqual(len([p for p in areas if p.name == "audit"]), 1)
 
 
 class PromptExcludesBuildArtifacts(unittest.TestCase):
