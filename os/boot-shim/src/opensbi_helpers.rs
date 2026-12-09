@@ -356,7 +356,9 @@ pub fn prepare_boot<'a>(
         "boot-shim: page-table subrange runs past the bump pool — halting"
     );
 
-    let kern = loader::load_kernel_with_loader_gated(&file_loader, |layout| {
+    // SAFETY: identity-mapped RAM and linker-script LMAs hold in the
+    // boot path; the gate below refuses an LMA that overlaps the bump pool.
+    let kern = unsafe { loader::load_kernel_with_loader_gated(&file_loader, |layout| {
         // Pre-copy gate: the ELF program headers give the
         // kernel's LMA span before any segment byte is written. Refusing
         // an overlap here is the only point where the pool can still be
@@ -372,7 +374,7 @@ pub fn prepare_boot<'a>(
             k1 <= MODULE_REGION_BASE || k0 >= BUMP_END,
             "boot-shim: kernel LMA span [0x{k0:x}, 0x{k1:x}) overlaps the bump pool [0x{MODULE_REGION_BASE:x}, 0x{BUMP_END:x}) — refusing before any segment write"
         );
-    })
+    }) }
     .expect("boot-shim: failed to parse kernel ELF");
     // The U-Boot leg has no `AllocateAddress` reservation (the firmware
     // placed the image), so the kernel span is only known after the

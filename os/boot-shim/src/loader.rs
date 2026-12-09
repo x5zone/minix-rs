@@ -95,8 +95,10 @@ pub struct KernelLoadResult {
 /// never borrows; the U-Boot table is written before the shim runs and is not
 /// modified afterwards).
 ///
-/// Not `Cow<'a, [u8]>`: the two variants are the two legs' contracts — a
-/// borrowing leg must not be handed an owned copy silently.
+/// Not `Cow<'a, [u8]>`: the shapes are isomorphic, but `Cow`'s
+/// `to_mut`/`make_mut`/`From` let a call site silently turn the U-Boot
+/// borrowed leg into a heap copy. This enum has no mutation API, so the
+/// two legs' ownership contracts stay visible at every construction site.
 pub enum FileBytes<'a> {
     /// Bytes owned by the loader / firmware staging area.
     Borrowed(&'a [u8]),
@@ -537,7 +539,14 @@ fn first_overlapping_pair(segments: &[minix_elf::LoadSegment]) -> Option<(usize,
 /// partitions (the U-Boot shim's bump pool) uses it to refuse a kernel LMA
 /// span that overlaps those partitions: a post-copy check would be too late,
 /// because the copy has already overwritten the pool.
-pub fn load_kernel_with_loader_gated<L: FileLoader, G: FnOnce(&KernelLoadResult)>(
+///
+/// # Safety
+///
+/// The caller must guarantee that the destination physical addresses
+/// described by the ELF are mapped, writable, and do not overlap the
+/// boot-shim itself or firmware structures still in use. Both firmware
+/// legs meet this during boot (identity-mapped RAM, linker-script LMAs).
+pub unsafe fn load_kernel_with_loader_gated<L: FileLoader, G: FnOnce(&KernelLoadResult)>(
     loader: &L,
     layout_gate: G,
 ) -> Result<KernelLoadResult, minix_elf::ElfError> {
@@ -554,9 +563,8 @@ pub fn load_kernel_with_loader_gated<L: FileLoader, G: FnOnce(&KernelLoadResult)
     );
     let image = image.validate()?;
     layout_gate(&image);
-    // SAFETY: see `load_segments_into_phys_memory`. Both firmware paths
-    // satisfy the contract: physical RAM is identity-mapped at this stage,
-    // and the kernel linker script reserves non-overlapping LMA range.
+    // SAFETY: identity-mapped RAM and linker-script LMAs hold on both
+    // firmware legs; the host tests load into a buffer instead.
     unsafe { load_segments_into_phys_memory(&image)? };
     Ok(image.layout())
 }
@@ -820,14 +828,15 @@ mod tests {
         loader.insert(KERNEL_PATH, elf);
 
         let mut gate_ran = false;
-        let result = load_kernel_with_loader_gated(&loader, |_| {
+        // SAFETY: the fixture pins p_paddr to an aligned host page.
+        let result = unsafe { load_kernel_with_loader_gated(&loader, |_| {
             gate_ran = true;
             assert_eq!(
                 backing.0[0],
                 0xA5,
                 "the gate ran after the destination was already written"
             );
-        });
+        }) };
         assert!(result.is_ok(), "the retargeted ELF must load: {:?}", result.err());
         assert!(gate_ran, "the layout gate must have been called");
         // The first segment's bytes come from ELF offset 0x1000, which the
@@ -849,7 +858,8 @@ mod tests {
         loader.insert(KERNEL_PATH, build_minimal_elf());
         let gate_ran = std::cell::Cell::new(false);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            load_kernel_with_loader_gated(&loader, |_| gate_ran.set(true))
+            // SAFETY: this fixture halts at the entry check before any write.
+            unsafe { load_kernel_with_loader_gated(&loader, |_| gate_ran.set(true)) }
         }));
         // The panic payload must be this specific assertion: a later failure
         // (e.g. the physical copy) would mean the entry check is gone.
