@@ -116,7 +116,20 @@ class PromptTest(unittest.TestCase):
         self.assertIn("task / subagent", text)
         self.assertIn("只能用 read / grep / glob / write / edit / bash", text)
 
+    def test_forbidden_words_are_p1_only_for_reader_facing_units(self):
+        # style.md 只管正式文档与大纲，SL-12 也跳过 meta/；引擎过去对所有单元
+        # 注入「出现即 P1」，让零读者的 meta 设计文档用 P0 同级的权重阻断。
+        _, body, _ = self._build("body-ch12", "editor")
+        self.assertIn("禁用词（出现即 P1）", body)
+        _, outline, _ = self._build("outline-ch12", "editor-outline")
+        self.assertIn("禁用词（出现即 P1）", outline)
+        _, design, _ = self._build("code", "design-subtraction")
+        self.assertNotIn("禁用词（出现即 P1）", design)
+        self.assertIn("措辞建议", design)
+        self.assertIn("不要把位置写成 OPEN", design)
+
     def test_git_plumbing_is_named_in_the_prompt(self):
+
         # accept 把 `git show/log/diff <sha>` 一律当读历史并拒收（防绕过路径隔离）。
         # 任务说明必须说出来：修复 diff 已经随说明给出，评审者不必也不该去取提交内容。
         # 实测 r02 的评审者正是用 `git show <sha> --stat` 复核修复，白跑一整轮。

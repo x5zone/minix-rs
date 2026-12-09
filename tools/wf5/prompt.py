@@ -113,6 +113,32 @@ def hashlib8(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
+_FORBIDDEN_WORDS = ("腿（通路/出口/通道）、接缝（衔接）、射程（适用范围）、关在低地址（限制在低地址）")
+
+
+def _terminology_line(kind: str) -> str:
+    """术语约束按产物类型分层：只有面向读者的产物把禁用词当阻断项。
+
+    `prompt/review-rules/style.md:5,17` 只承诺管「面向读者的正式文档与大纲」，
+    `doc-style-lint.sh` 也跳过 `meta/`，`config.UNIT_RULES["design"]` 不含 style.md。
+    但引擎过去对所有单元都注入「出现即 P1」，于是零读者的 meta 设计文档也在
+    用和 P0 同级的权重阻断、拖长收敛（D01 的 5 条禁用词 P1 全部落在 meta/design）。
+    这里按单元类型对齐规则文本：
+
+    - doc / seam：正式文档，禁用词 P1（有 doc-style 机械门兜底）
+    - outline：大纲，禁用词 P1（style.md 明确含大纲）
+    - scope / fact / design：meta 中间产物，只作措辞建议（不判级、不阻断）
+    """
+    if kind in ("doc", "seam", "outline"):
+        return ("术语：中文惯用表达，不直译、不生造。禁用词（出现即 P1）："
+                + _FORBIDDEN_WORDS + "。")
+    return ("术语：中文惯用表达，不直译、不生造。禁用词（"
+            + _FORBIDDEN_WORDS + "）是**面向读者的产物**才用的判据"
+            "（style.md 只管正式文档与大纲，机械门也只扫 NN-*.md）；"
+            "本草是 meta 中间产物，出现这些词只作措辞建议，不要写成 finding，"
+            "也不要把位置写成 OPEN。")
+
+
 def build(inp: Input) -> str:
     unit, role = inp.unit, inp.role
     lines = [
@@ -158,8 +184,7 @@ def build(inp: Input) -> str:
     if inp.upstream_positions:
         lines += ["  上游单元的位置也可引用（写成 `<单元>:§N.M`）："]
         lines += [f"  - {x}" for x in inp.upstream_positions]
-    lines += ["", "术语：中文惯用表达，不直译、不生造。禁用词（出现即 P1）：腿（通路/出口/通道）、"
-              "接缝（衔接）、射程（适用范围）、关在低地址（限制在低地址）。"]
+    lines += ["", _terminology_line(unit.kind)]
     if inp.pending:
         lines += ["", "你此前在本单元的 finding（本轮必须逐条处置：已修好写 RESOLVED 并引用修复后的原文；"
                       "仍成立写 OPEN，并说明哪一点不成立）："]
