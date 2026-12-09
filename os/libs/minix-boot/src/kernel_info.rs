@@ -28,7 +28,8 @@ use crate::platform::PlatformDescSource;
 /// @test `os/libs/minix-boot/src/kernel_info.rs` and handoff decode/store tests under `os/libs/minix-boot/src/`
 #[derive(Clone, Copy)]
 pub struct KernelInfo {
-    /// Free physical memory regions — **not** pre-filtered.
+    /// Free physical memory regions — raw, unfiltered by the consumer;
+    /// the plugin's own exclusion list decides what is allocatable.
     /// What lands here per leg: the kernel image is in this list on the
     /// self-boot and U-Boot shim legs (its LMAs are carved from conventional
     /// RAM) and absent on UEFI legs, where `reserve_kernel_span` claims its
