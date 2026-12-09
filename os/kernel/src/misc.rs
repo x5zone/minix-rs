@@ -712,8 +712,18 @@ fn getinfo_kinfo(
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
     let info = kinfo_payload(kernel_virt_base_from(crate::kernel_info()));
+    #[cfg(test)]
+    LAST_KINFO_PAYLOAD.store(info.vir_kern_start, core::sync::atomic::Ordering::Relaxed);
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
+
+/// Test seam: the `vir_kern_start` field of the last payload
+/// [`getinfo_kinfo`] assembled. A test that only re-derives the payload
+/// cannot see a broken argument at the call site; recording it here makes the
+/// real GET_KINFO arm observable.
+#[cfg(test)]
+static LAST_KINFO_PAYLOAD: core::sync::atomic::AtomicI64 =
+    core::sync::atomic::AtomicI64::new(0);
 
 fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
     info.map(|ki| ki.kern_virt_base.0)
@@ -3160,14 +3170,33 @@ mod tests {
             authority: minix_boot::RamAuthority::DTB,
         };
         crate::store_kernel_info(&info);
-        let virt = kernel_virt_base_from(crate::kernel_info());
-        let payload = kinfo_payload(virt);
+        // Drive the real GET_KINFO arm: the seam records the payload the
+        // dispatcher assembled, so a broken argument at the call site
+        // (`kinfo_payload(None)`) is visible here.
+        LAST_KINFO_PAYLOAD.store(0, core::sync::atomic::Ordering::Relaxed);
+        let mut proc_table = crate::test_helpers::test_proc_table();
+        let priv_table = crate::test_helpers::test_priv_table();
+        let mut msg = Message::default();
+        msg.m_type = Syscall::Getinfo as i32;
+        // SAFETY: `m_type` is set to Getinfo; single-writer test local.
+        let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
+        gi.request = GetInfoRequest::KInfo as i32;
+        gi.val_ptr = 0x4000;
+        gi.val_len = core::mem::size_of::<KinfoStruct>() as i32;
+        let result = dispatch_getinfo(
+            ProcNr(0),
+            &mut proc_table,
+            &mut msg,
+            &priv_table,
+            &crate::clock::ClockState::new(),
+        );
         // Release the one-shot slot for the other boot-global tests.
         // SAFETY: boot-globals lock held; single writer.
         unsafe { *crate::globals::KERNEL_INFO.get() = None };
-        assert_eq!(virt, Some(0xffff_8000_0000_0000));
-        assert_eq!(payload.vir_kern_start as u64, 0xffff_8000_0000_0000);
-        assert_ne!(payload.vir_kern_start, 0, "GET_KINFO must not report zero");
+        assert_eq!(result, KcallResult::VmSuspend);
+        let seen = LAST_KINFO_PAYLOAD.load(core::sync::atomic::Ordering::Relaxed);
+        assert_eq!(seen as u64, 0xffff_8000_0000_0000);
+        assert_ne!(seen, 0, "GET_KINFO must not report zero");
     }
 
     #[test]
