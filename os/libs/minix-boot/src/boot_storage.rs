@@ -450,6 +450,45 @@ mod tests {
         storage.fill_source_records(|_| 0);
     }
 
+    /// Exactly-at-capacity fills are the normal production shape (every UEFI
+    /// leg carries `WIRE_MODULE_CAP` modules), so the boundary must be
+    /// inclusive. A `<=` typo'd to `<` panics on a healthy boot; these
+    /// positive cases catch it.
+    #[test]
+    fn fill_at_exact_capacity_is_accepted() {
+        let mut storage = BootStorage::new();
+        storage.fill_modules(|slots| {
+            for slot in slots.iter_mut().take(WIRE_MODULE_CAP) {
+                *slot = BootModule {
+                    name: "",
+                    start: PhysBytes(0),
+                    len: 0,
+                };
+            }
+            WIRE_MODULE_CAP
+        });
+        storage.fill_map_tables(|memmap, reserved| {
+            for slot in memmap.iter_mut().take(WIRE_MEMMAP_CAP) {
+                *slot = region(0x1000, 0x1000);
+            }
+            for slot in reserved.iter_mut().take(WIRE_RESERVED_CAP) {
+                *slot = region(0x9000, 0x1000);
+            }
+            MapCounts {
+                memmap: WIRE_MEMMAP_CAP,
+                reserved: WIRE_RESERVED_CAP,
+            }
+        });
+        let report = storage.report(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x20_0000),
+            0x40_0000,
+        );
+        assert_eq!(report.boot_modules.len(), WIRE_MODULE_CAP);
+        assert_eq!(report.memmap.len(), WIRE_MEMMAP_CAP);
+        assert_eq!(report.reserved_regions.len(), WIRE_RESERVED_CAP);
+    }
+
     #[test]
     #[should_panic(expected = "exceeds capacity")]
     fn fill_modules_past_capacity_panics() {
