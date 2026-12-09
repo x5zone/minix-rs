@@ -372,3 +372,39 @@ class T13AuthorTargetsOnlyForOpen(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class T7RetiredLocationResolved(Base):
+    """标题改名让 finding 的原位置退役：在新标题上写 RESOLVED 必须能结清。
+
+    accept._semantics 自 ca8da7788b 起就允许（`_location_retired`），但
+    status.simulate 仍按「位置必须与 finding 一致」硬拒——报告的引文、改
+    动、Refs 提交全成立，状态机却把 finding 留在 open、counter 归零，
+    最终把已收敛的单元推到 rounds_exhausted（D01 code r32–r34 实测）。
+    """
+
+    def test_resolved_at_renamed_heading_closes_the_finding(self):
+        claim = "标题命中禁用词「入口」，应改名"
+        fid = report.finding_id(DOC, "body", 1, "editor", "§1.1", claim, "P1")
+        self.body_round(1, findings=[("P1", "§1.1", claim, "§1")],
+                        verdicts=ok_verdicts("§1.1", fid))
+        before = GitView(self.repo.root).head()
+        # 编号标题改成非编号标题：位置 id 从 §1.1 变成 §起点，原位置退役。
+        renamed = fixture.BODY_TEXT.replace("### 1.1 入口", "### 起点")
+        renamed = renamed.replace("正文甲。", "正文甲（修）。这是改名后的当前正文")
+        self.edit_body(renamed, f"Refs: {fid}")
+        head = GitView(self.repo.root).head()
+        self.assertTrue(status._location_retired(
+            self.gv, DOC, self.u, before, head, "§1.1", self.units))
+        # 新位置写 RESOLVED，引文取新位置的当前文本。
+        verdicts = [
+            '- §起点 RESOLVED — ' + fid +  ' — "正文甲（修）。这是改名后的当前正文"',
+            "- §1 OK — §1.1",
+            "- §2 OK — §1.1",
+            "- §2.1 OK — §1.1",
+        ]
+        self.repo.write_report(DOC, self.u, 2, "editor", head, verdicts=verdicts)
+        self.repo.commit("r02 report RESOLVED at renamed heading")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "closed", st.rounds[1].line_invalid)
+        self.assertEqual(st.rounds[1].line_invalid, [])

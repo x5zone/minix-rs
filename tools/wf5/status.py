@@ -897,9 +897,15 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 if f.by != role:
                     r.line_invalid.append(f"{role}: {v.verdict} 只能由提出者（{f.by}）做出")
                     continue
-                if canon != f.location:
+                retired = _location_retired(
+                    gv, doc, unit, f.last_open_commit, r.commit, f.location, units)
+                if canon != f.location and not retired:
                     r.line_invalid.append(
                         f"{role}: {v.verdict} 的位置 {canon} 与 finding 的位置 {f.location} 不一致")
+                    continue
+                if retired and loc[0] != unit.key:
+                    r.line_invalid.append(
+                        f"{role}: {v.verdict} 的位置 {canon} 不在本单元（{unit.key}）内")
                     continue
                 if v.verdict == "RESOLVED":
                     if not f.blocking:
@@ -910,7 +916,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                             f"{role}: {fid} 不能在同一轮里结清自己刚报的 finding")
                         continue
                     fc = _fix_commit(gv, doc, unit, fid, f.location, f.last_open_commit,
-                                     r.commit, units)
+                                     r.commit, units, claim=f.claim)
                     if not fc:
                         r.line_invalid.append(
                             f"{role}: {fid} 还没有真正改动该位置的 `Refs: {fid}` 提交，"
@@ -921,8 +927,11 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                             f"{role}: {fid} 的 RESOLVED 引文不在 {canon} 的当前文本里，"
                             "或不唯一（至少 8 个非空白字符）")
                         continue
-                    qn, why_q = quote_new(gv, doc, unit, f.location,
-                                          f.last_open_commit, r.commit, v.quote, units)
+                    # 位置退役后没有「同位置前后文本」可比：fix_commit 已确认
+                    # 真实改过；引文只需出现在当前（新）位置里。
+                    qn, why_q = (True, "") if retired else quote_new(
+                        gv, doc, unit, f.location,
+                        f.last_open_commit, r.commit, v.quote, units)
                     if not qn:
                         r.line_invalid.append(f"{role}: {fid} 的 RESOLVED 不算数：{why_q}")
                         continue
