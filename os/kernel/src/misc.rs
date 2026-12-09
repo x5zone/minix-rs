@@ -5051,9 +5051,8 @@ mod tests {
         assert_eq!(info.total_samples, 1);
         // The sample record carries the stashed PC verbatim (buffer layout:
         // SprofProc record first, SprofSample behind it).
-        // `read_unaligned`: the buffer is a byte array (alignment 1), and the
-        // sample sits at `size_of::<SprofProc>()` — not a multiple of its
-        // alignment. The producer uses `write_unaligned` for the same reason.
+        // `read_unaligned`: the buffer is a byte array, and the sample sits at
+        // an offset that is not a multiple of its alignment.
         let sample = unsafe {
             core::ptr::read_unaligned(
                 SPROF_SAMPLE_BUFFER
