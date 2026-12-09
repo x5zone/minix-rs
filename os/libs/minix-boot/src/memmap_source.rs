@@ -541,8 +541,13 @@ pub struct SourceRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddressDomain {
     Physical,
-    /// Reserved wire value; no producer emits it today. `virtual_start` is a
-    /// separate UEFI descriptor field, not the domain of a `SourceRange`.
+    /// Wire tag 1 is a reserved domain, pinned by
+    /// `handoff_v1::tests::wire_tag_constants_are_pinned`. Keeping it
+    /// decodable stops a future virtual-space record from being mistaken for
+    /// a physical one or from silently reusing the tag; `decode` already
+    /// refuses non-physical provenance records at the source gate. No
+    /// producer emits it today, and `virtual_start` is a separate UEFI
+    /// descriptor field, not the domain of a `SourceRange`.
     Virtual,
     /// `EFI_MEMORY_DESCRIPTOR.Type == 12` (`EfiMemoryMappedIOPortSpace`):
     /// the descriptor's start/count are an I/O-port space address, not a
