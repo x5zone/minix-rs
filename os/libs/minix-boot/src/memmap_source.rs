@@ -2829,6 +2829,12 @@ mod tests {
                 end_exclusive: 0x8000_1000,
             })
         );
+        for kind in [SourceKind::MrbEntry, SourceKind::UefiExcluded] {
+            let mut wrong = sources[0];
+            wrong.kind = kind;
+            assert_eq!(audit_source_coverage(&[], &reserved, &[wrong]), Err(
+                SourceAuditError::ReservedSpanWithoutSource { start: 0x8000_0000, end_exclusive: 0x8000_1000 }));
+        }
     }
 
     /// A declared reservation that does not start or end on a page boundary
