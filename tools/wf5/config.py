@@ -47,7 +47,12 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 34 = 24 + 10（2026-12-09 04:xx，作者临睡前授权）：code 单元在 24 轮用满时仍有
 # 7 条真 finding（1 P2 是 fdt crate 的截断尾元组语义，刚补上拒绝与测试）。
 # 每一轮都在产出真问题而非重复，说明内容仍在收敛而非打转；作者明确要求继续跑完。
-ROUNDS_MAX = 34
+# 36 = 34 + 2（2026-12-09 22:xx，作者消息 `恢复 code` / `继续 code`）：code 单元
+# 34 轮用满时所有 finding 已关闭、门全绿，但 r33 的退役位置 RESOLVED 被
+# simulate 误判（引擎 bug，已修 `40c5be94d2`），叠加 r34 之后 qemu 测试内核的
+# 构建修复，计数被清零；作者明确要求继续并指定「前面轮次 subq 免费模型、
+# 最后一轮 ds」。两轮是收敛所需的最小值，不改任何证据规则。
+ROUNDS_MAX = 36
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
