@@ -723,9 +723,9 @@ fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
 /// handoff producer in the Rust design and fills the C layout position with
 /// 0; `vir_kern_start` is the kernel virtual base.
 ///
-/// With no envelope the three address-derived fields (`user_sp`,
-/// `freepde_start`, `vir_kern_start`) are zero; `nr_procs`/`nr_tasks`/
-/// `release`/`version` are compile-time constants and keep their values.
+/// With no envelope all three address fields are zero: `vir_kern_start`
+/// from the envelope, `user_sp` (constant, still zeroed), `freepde_start`
+/// (always placeholder 0); the other fields keep their compiled values.
 fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
     let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
         Some(base) => (minix_types::USER_STACK_TOP as i64, 0i64, base as i64),
