@@ -1356,11 +1356,32 @@ mod tests {
 
     // ── The ELF trim lives in the module-loading layer ──
 
-    /// `elf_file_end` returns one past the last PT_LOAD's file bytes.
-    /// `build_minimal_elf`: single PT_LOAD at p_offset=0x1000, filesz=0x800.
+    /// `elf_file_end` returns one past the highest PT_LOAD file byte, not
+    /// the last entry in phdr order. `build_minimal_elf`: one PT_LOAD at
+    /// p_offset=0x1000, filesz=0x800.
     #[test]
     fn test_elf_file_end_returns_last_load_file_end() {
         let elf = build_minimal_elf();
+        assert_eq!(elf_file_end(&elf), Some(0x1800));
+    }
+
+    /// Two PT_LOADs whose phdr order runs against their file extents: the
+    /// second entry ends lower than the first. Taking the last entry instead
+    /// of the maximum would trim 0x1800 down to 0xc00 and silently drop
+    /// bytes the first segment still claims.
+    #[test]
+    fn test_elf_file_end_uses_the_highest_segment_end() {
+        let mut elf = build_minimal_elf();
+        elf[56..58].copy_from_slice(&2u16.to_le_bytes()); // e_phnum
+        let ph = &mut elf[120..176];
+        ph[0..4].copy_from_slice(&PT_LOAD.to_le_bytes());
+        ph[4..8].copy_from_slice(&5u32.to_le_bytes());
+        ph[8..16].copy_from_slice(&0x800u64.to_le_bytes()); // p_offset
+        ph[16..24].copy_from_slice(&0xFFFF_8000_0000_0000u64.to_le_bytes());
+        ph[24..32].copy_from_slice(&0x300000u64.to_le_bytes());
+        ph[32..40].copy_from_slice(&0x400u64.to_le_bytes()); // p_filesz
+        ph[40..48].copy_from_slice(&0x400u64.to_le_bytes()); // p_memsz
+        ph[48..56].copy_from_slice(&0x1000u64.to_le_bytes());
         assert_eq!(elf_file_end(&elf), Some(0x1800));
     }
 
