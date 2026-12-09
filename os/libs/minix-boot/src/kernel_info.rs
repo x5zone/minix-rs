@@ -148,9 +148,9 @@ pub struct KernelInfo {
     ///
     /// # Validation
     ///
-    /// `KernelInfo::validate` asserts `param_buf.len() <= 1024` to match
-    /// C's `MULTIBOOT_PARAM_BUF_SIZE`. Boot-shims that pass larger buffers
-    /// violate the contract and trigger a fail-fast panic.
+    /// The validation entry points assert `param_buf.len() <= 1024` to
+    /// match C's `MULTIBOOT_PARAM_BUF_SIZE`. Boot-shims that pass larger
+    /// buffers violate the contract and trigger a fail-fast panic.
     pub param_buf: &'static [u8],
 
     /// The input object declared as this boot's RAM authority.
@@ -166,15 +166,14 @@ pub struct KernelInfo {
 
 /// Validation strictness for the shared `validate_view` body.
 ///
-/// Encodes exactly three valid states; a two-`bool` encoding would admit a
-/// fourth, invalid combination. The three variants below are exactly those.
+/// Two levels only: the pre-table gate used by module-less bootstrap test
+/// kernels and the production gate that audits provenance. A third
+/// "layout-only" level had no production consumer and only duplicated the
+/// pre-table path.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
     BeforeTables,
-    /// Layout invariants for a hand-built `KernelInfo`; host tests only.
-    /// No production leg uses this level. Requires boot modules.
-    Standard,
     /// Production + provenance records (strict gate). The authority is not
     /// carried here: it is already a field of `KernelInfo`, and keeping a
     /// second copy in the level would recreate a second copy of the authority.
@@ -184,9 +183,6 @@ pub(crate) enum ValidationLevel {
 impl ValidationLevel {
     fn requires_boot_modules(self) -> bool {
         !matches!(self, Self::BeforeTables)
-    }
-    fn requires_kernel_span_coverage(self) -> bool {
-        matches!(self, Self::Strict)
     }
     fn is_strict(self) -> bool {
         matches!(self, Self::Strict)
@@ -233,40 +229,12 @@ impl KernelInfo {
         )
     }
 
-    /// Validate kernel-info invariants (lenient/test gate).
-    ///
-    /// Production entry points call [`Self::validate_requiring_sources`]
-    /// instead: it adds the authority-bound source-coverage audit and the
-    /// module-name/position checks.
-    ///
-    /// `KernelInfo` fields remain `pub` for cross-crate
-    /// access (boot-shim constructs, kernel reads, tests assert), but this
-    /// method enforces runtime invariants that the type system cannot:
-    ///
-    /// 1. `kern_size > 0` — boot-shim must have loaded a non-empty kernel.
-    /// 2. `!memmap.is_empty()` — at least one free memory region required.
-    /// 3. `!boot_modules.is_empty()` — at least PM/VM/VFS/RS required.
-    ///
-    /// # Panics
-    ///
-    /// Panics with a descriptive message if any invariant is violated.
-    /// This is a fail-fast contract: boot-shim bugs that produce invalid
-    /// `KernelInfo` are unrecoverable.
-    ///
-    /// Production legs do not call this: the direct-core receiver uses
-    /// [`Self::validate_before_tables`] and the production gate is
-    /// [`Self::validate_requiring_sources`]. It exists for host tests that
-    /// build a `KernelInfo` by hand without source records.
-    pub fn validate(&self) {
-        KernelInfo::validate_view(&self.as_report(), None, &ValidationLevel::Standard);
-    }
-
-    /// Production handoff gate: [`Self::validate`] (layout invariants, ordering,
-    /// alignment) **plus** the strict coverage audit — the kernel span must be
-    /// covered by a memmap or reserved span, module names/positions must match,
-    /// and source records are filtered by `RamAuthority`. It is stricter than
-    /// `validate()`, not equal to it. It also requires that the boot leg
-    /// actually carried provenance records.
+    /// Production handoff gate: layout invariants (ordering, alignment,
+    /// non-empty tables) **plus** the strict coverage audit — the kernel
+    /// span must be covered by a memmap or reserved span, module
+    /// names/positions must match, and source records are filtered by
+    /// `RamAuthority`. It also requires that the boot leg actually carried
+    /// provenance records.
     ///
     /// Every production leg writes one record per projected input unit, so an
     /// empty partition means a producer regression. Hand-built test kernels
@@ -554,7 +522,7 @@ impl KernelInfo {
         // image's physical span. Every production leg writes
         // it; a missing record means a producer regression, not an empty-list
         // corner case.
-        if level.requires_kernel_span_coverage() {
+        if level.is_strict() {
             // The kernel span must be covered by a `memmap` or
             // `reserved_regions` span. All five legs satisfy this (UEFI legs
             // claim the span as `ReservedMapped`; the U-Boot shim and the two
@@ -800,7 +768,7 @@ mod tests {
     fn platform_source_null_address_rejected() {
         let mut info = make_valid_info();
         info.platform_sources = &NULL_PLATFORM_SOURCE;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -808,7 +776,7 @@ mod tests {
     fn platform_source_zero_kind_rejected() {
         let mut info = make_valid_info();
         info.platform_sources = &ZERO_KIND_PLATFORM_SOURCE;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// Records that explain both projections: one `/memory` record for the
@@ -847,7 +815,7 @@ mod tests {
     fn test_validate_accepts_covering_source_records() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS;
-        info.validate();
+        info.as_report().validate_before_tables();
         assert!(info.source_audit().is_none());
     }
 
@@ -859,7 +827,7 @@ mod tests {
     fn test_validate_rejects_span_without_source_record() {
         let mut info = make_valid_info();
         info.source_records = &COVERING_RECORDS[..1];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// The strict gate turns "no records" into a boot refusal: an empty
@@ -1006,7 +974,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0x1001), len: 0x1000 }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1016,7 +984,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0x1da0_0001), len: 0x1000 }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1026,7 +994,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0x1da0_0000), len: 0x1001 }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1048,7 +1016,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0x100000), len: 0 }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1058,7 +1026,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0x1da00000), len: 0 }];
         let mut info = make_valid_info();
         info.reserved_regions = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1073,7 +1041,7 @@ mod tests {
         )];
         let mut info = make_valid_info();
         info.platform_sources = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1083,7 +1051,7 @@ mod tests {
             [MemoryRegion { base: PhysBytes(0xffff_ffff_ffff_f000), len: 0x2000 }];
         let mut info = make_valid_info();
         info.memmap = &BAD;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     // The postcondition set has no derived `kern_stack_top` relation; its
@@ -1103,7 +1071,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.memmap = &UNORDERED;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// Overlapping memmap entries are equally impossible.
@@ -1116,7 +1084,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.memmap = &OVERLAP;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// The same ordering/overlap rules apply to `reserved_regions`. The loop
@@ -1130,7 +1098,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &UNORDERED;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1142,7 +1110,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.reserved_regions = &OVERLAP;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// A page that appears in both memmap and reserved_regions
@@ -1160,7 +1128,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &CONV;
         info.reserved_regions = &RES;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// The merge-walk advances whichever list ends first. The `r_end <=
@@ -1180,7 +1148,7 @@ mod tests {
         info.reserved_regions = &RES;
         info.kern_phys_base = PhysBytes(0x8020_0000);
         info.kern_size = 0x1000;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// The receive side re-checks kernel-vs-module spans so
@@ -1195,7 +1163,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.boot_modules = &OVER_KERNEL;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1207,7 +1175,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.boot_modules = &OVERLAP;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1220,7 +1188,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &UNALIGNED;
         info.reserved_regions = &[];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1232,7 +1200,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.reserved_regions = &OVERFLOW;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1245,7 +1213,7 @@ mod tests {
         let mut info = make_valid_info();
         info.memmap = &OVERFLOW;
         info.reserved_regions = &[];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1253,7 +1221,7 @@ mod tests {
     fn test_validate_rejects_kernel_span_overflow() {
         let mut info = make_valid_info();
         info.kern_size = u64::MAX;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1266,7 +1234,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.boot_modules = &OVERFLOW;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     /// The kernel span must lie in a memmap or reserved span, so a map
@@ -1310,8 +1278,8 @@ mod tests {
 
     #[test]
     fn test_validate_accepts_valid_info() {
-        // A valid KernelInfo should pass validate() without panic.
-        make_valid_info().validate();
+        // A valid layout passes the pre-table gate without panic.
+        make_valid_info().as_report().validate_before_tables();
     }
 
     #[test]
@@ -1319,7 +1287,7 @@ mod tests {
     fn test_validate_rejects_zero_kern_size() {
         let mut info = make_valid_info();
         info.kern_size = 0;
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
 
@@ -1328,7 +1296,7 @@ mod tests {
     fn test_validate_rejects_empty_memmap() {
         let mut info = make_valid_info();
         info.memmap = &[];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1336,7 +1304,11 @@ mod tests {
     fn test_validate_rejects_empty_boot_modules() {
         let mut info = make_valid_info();
         info.boot_modules = &[];
-        info.validate();
+        // The strict gate keeps the non-empty module requirement; the
+        // pre-table gate intentionally drops it for module-less test
+        // kernels, so it cannot pin this invariant.
+        info.source_records = &COVERING_RECORDS;
+        info.validate_requiring_sources();
     }
 
     #[test]
@@ -1348,7 +1320,7 @@ mod tests {
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
         let mut info = make_valid_info();
         info.param_buf = &OVERFLOW_BUF[..];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]
@@ -1357,7 +1329,7 @@ mod tests {
         static MAX_BUF: [u8; 1024] = [0; 1024];
         let mut info = make_valid_info();
         info.param_buf = &MAX_BUF[..];
-        info.validate();
+        info.as_report().validate_before_tables();
     }
 
     #[test]

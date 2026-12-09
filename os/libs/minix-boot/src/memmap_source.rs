@@ -1321,7 +1321,7 @@ impl DtbMemoryMap<'_> {
         }
 
         // The DT spec does not guarantee `/memory` entries appear in
-        // ascending base order, but `KernelInfo::validate` requires the
+        // ascending base order, but the validation entry points require the
         // free/reserved tables to be sorted. Sort both before returning so
         // a legal but unordered device tree doesn't fail at kmain with a
         // message indistinguishable from firmware corruption.
