@@ -1,0 +1,17 @@
+<!-- wf5 {"body_sha": "7309c76d3164032eb250ebfc37c9a9415c6570955319b46a6f7a0a942f88b605", "commit": "2f8c3d27a03830e80fe34936e0fab4e10a10d188", "dispatch": "ses_wf501bootcode35codec04f331eda2a3", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/code-correctness.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r35-eebf0f2f/code-correctness.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r35-eebf0f2f/inputs/body-ch12-0839851b.md": 1.0}, "role": "code-correctness", "round": "r35", "rules": "b384e408983c9ffe", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+（无）
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 对照 §Ch1. 核心抽象、§Ch2. 四条不变量、§Ch3. 决策清单、§Ch4. 衔接声明、fact:fact#F1、fact:fact#F5、body-ch12:§1.1：三件交接对象（KernelInfo / BootReport / BootHandoffV1）与 C 的 `kinfo_t*` 接收形状对位一致，paging 前后字段与运行时 patch 字段的划分和 handoff_v1.rs / handoff_v1_read.rs 一致。
+- §Ch1. 核心抽象 OK — 对照 §01-design.v4、§Ch2. 四条不变量、fact:fact#F5、body-ch12:§1.1、body-ch12:§2.2：两张内存表 + 内核位置三标量 + 三件交接结构的落点逐项存在（boot_storage.rs:BootStorage/BootReport、handoff_v1.rs:BootHandoffV1、kernel_info.rs:KernelInfo），`entry_point` 只参与 loader 的 ELF 校验而不进 wire，与代码相符。
+- §Ch2. 四条不变量 OK — 对照 §01-design.v4、§Ch1. 核心抽象、fact:fact#F1、fact:fact#F2、body-ch12:§1.2：D-I1 有 handoff_v1.rs 的布局守卫与 fixed-width round-trip 测试；D-I2 的审计/投影取整规则在 memmap_source.rs:audit_source_coverage_for / records_cover_mixed 中一致；D-I3 的 BootStorage 单所有者与二次 fill panic 有测试；D-I4 的校验时序在 arch_boot_finish（validate_before_tables）、arch_boot_resume_v1（validate_requiring_sources 先于 resume_boot_pt_alloc）、kmain（入口再校验）三处逐项命中。
+- §Ch3. 决策清单 OK — 对照 §01-design.v4、§Ch2. 四条不变量、fact:fact#F5、body-ch12:§2.2：P-1–P-8 的「当前落点」符号全部在代码集中可解析（WIRE_MEMMAP_CAP=128 / WIRE_RESERVED_CAP=256、FileBytes、AddressDomain tag 1、48 B KinfoStruct 等），P-3 的无信封清零语义与 misc.rs:kinfo_payload 一致。
+- §Ch4. 衔接声明 OK — 对照 §01-design.v4、§Ch2. 四条不变量、fact:pre、body-ch12:§1.0：`build_memmaps` 仅测试路径、`pair_and_classify` 内含 ExitBootServices、EBS 后先 cross_validate_config_dtb 与 assert_bootstrap_outside_memmap 再 enter_kernel_image_v1 的顺序均与 uefi_helpers.rs 实际调用链一致；`pre_init` 的 01/02 分工与 fact:pre 相符。
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[]（warnings: CE-02、CE-05、CE-06、CE-08，均为报告级，无 FAIL）
+- 反例: os/libs/minix-boot/src/kernel_info.rs:KernelInfo::validate_view 的内核区间覆盖用 saturating_add 求末端；我核对到若某段 base+len 溢出 u64，同函数前面的逐段 checked_add 已先 panic，饱和分支不可达，覆盖判据无法被绕过。
+- 回读: os/libs/minix-boot/src/handoff_v1.rs:WireSourceRecord::decode 接受 end_exclusive < start 的非规范记录（如 start=0x2000、end_lo=0x1000）；沿接收链核对，arch_boot_resume_v1 的覆盖审计必然拒绝它且不会 UB，当前无消费者使用倒置区间，故只记录。
+
+SUBAGENT WORK END
