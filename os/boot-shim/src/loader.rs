@@ -95,10 +95,10 @@ pub struct KernelLoadResult {
 /// never borrows; the U-Boot table is written before the shim runs and is not
 /// modified afterwards).
 ///
-/// Not `Cow<'a, [u8]>`: the shapes are isomorphic, but `Cow`'s
-/// `to_mut`/`make_mut`/`From` let a call site silently turn the U-Boot
-/// borrowed leg into a heap copy. This enum has no mutation API, so the
-/// two legs' ownership contracts stay visible at every construction site.
+/// Not `Cow<'a, [u8]>`: the shapes are isomorphic, but `Cow` exposes
+/// `to_mut`/`make_mut`/`From`, which let a call site silently turn the
+/// U-Boot borrowed leg into a heap copy. This enum has no mutation API, so
+/// each leg's ownership contract stays visible where the bytes are read.
 pub enum FileBytes<'a> {
     /// Bytes owned by the loader / firmware staging area.
     Borrowed(&'a [u8]),
