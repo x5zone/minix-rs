@@ -267,8 +267,8 @@ fn main() -> Status {
     param_buf: &[],
     reserved_regions: &[],
     source_records: &[],
+            memmap,
             },
-        memmap,
         // Kernel-stack TOP record (the lower-EL legs would switch to it;
         // this kernel-only carrier never enters EL0).
         boot_modules,

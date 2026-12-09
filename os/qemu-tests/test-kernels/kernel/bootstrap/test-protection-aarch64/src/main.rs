@@ -335,6 +335,7 @@ fn main() -> Status {
     let (memmap, _reserved_regions) = uefi_helpers::exit_boot_services_and_classify();
     let kernel_info = KernelInfo {
         report: BootReport {
+            memmap,
             kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
             kern_phys_base: PhysBytes(image_base),
             kern_size: image_end - image_base,
@@ -344,7 +345,6 @@ fn main() -> Status {
             reserved_regions: &[],
             source_records: &[],
         },
-        memmap,
         authority: minix_boot::RamAuthority::UEFI,
     };
 

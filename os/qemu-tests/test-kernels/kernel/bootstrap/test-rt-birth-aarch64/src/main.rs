@@ -651,8 +651,8 @@ fn main() -> Status {
     param_buf: &[],
     reserved_regions: &[],
     source_records: &[],
+            memmap,
             },
-        memmap,
         // Kernel-stack TOP for SP_EL1. The carrier does not install SP_EL1
         // (AAVMF rejects the write — see the protection-phase note); its
         // vector loads `rt_birth_kstack_top` itself,

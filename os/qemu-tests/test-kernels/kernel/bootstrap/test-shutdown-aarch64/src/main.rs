@@ -57,8 +57,8 @@ fn main() -> Status {
     param_buf: &[],
     reserved_regions: &[],
     source_records: &[],
+            memmap,
             },
-        memmap,
         authority: minix_boot::RamAuthority::UEFI,
     };
 

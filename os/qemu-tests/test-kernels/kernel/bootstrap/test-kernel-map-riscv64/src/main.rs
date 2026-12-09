@@ -109,6 +109,7 @@ pub extern "C" fn rust_main() -> ! {
     // On riscv64, kern_virt_base == kern_phys_base (identity mapping in Sv39)
     let kernel_info = KernelInfo {
         report: BootReport {
+            memmap,
             kern_virt_base: VirBytes(DRAM_BASE),
             kern_phys_base: PhysBytes(DRAM_BASE),
             kern_size: 0x200_000,
@@ -118,7 +119,6 @@ pub extern "C" fn rust_main() -> ! {
             reserved_regions: &[],
             source_records: &[],
         },
-        memmap,
         authority: minix_boot::RamAuthority::DTB,
     };
 
