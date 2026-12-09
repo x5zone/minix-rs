@@ -1,0 +1,21 @@
+{
+ "gate": "code-excellence",
+ "commit": "baeb0500616bf02cd260d7d9fb5c9f8d10674962",
+ "binding": {
+  "content": "60fe4c8f76736ec78cbd13a9fd780f14073b79e89f306827b3bf371c411dd890",
+  "rules": "b384e408983c9ffe",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc",
+  "os@HEAD": "e8f72face0dbb043eb3e31b899054ae521ad5850",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f"
+ },
+ "rc": 0,
+ "at_ns": 1796814268381815032,
+ "at": "2026-12-09T19:04:28+0800",
+ "log": "ORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-boot/src/handoff_v1.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EFI_MEMORY_DESCRIPTOR,ENVELOPE_CAP\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT 无设计决策标记（报告层判）\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-boot/src/kernel_info.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EFI_LOADED_IMAGE_PROTOCOL,ELF\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-boot/src/memmap_source.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EBS,EFI_MEMORY_DESCRIPTOR,EMPTY_SOURCE_RECORD\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-types/src/types/kinfo.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 无 errno 锚点\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    }\n  ],\n  \"failures\": [],\n  \"warnings\": [\n    \"CE-02\",\n    \"CE-05\",\n    \"CE-06\",\n    \"CE-08\"\n  ],\n  \"freeze_failures\": []\n}\n"
+}
