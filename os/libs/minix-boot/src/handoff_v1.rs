@@ -555,6 +555,32 @@ mod tests {
         assert_eq!(ARENA_CAP - WIRE_SOURCES_END, 3584);
     }
 
+    /// A range whose end crosses 2^64 must survive encode→decode: `end_hi`
+    /// carries the top bit, and dropping it would silently turn a top-page
+    /// record into a 64-bit end. Other fields are nonzero so a field swap
+    /// in either direction is visible too.
+    #[test]
+    fn wire_source_record_round_trips_a_128_bit_end() {
+        let record = SourceRecord {
+            range: SourceRange::new(0xffff_ffff_ffff_f000, 1u128 << 64),
+            input_object: InputObjectId::UefiMemoryMap,
+            attribute: 0x11,
+            virtual_start: 0x22,
+            snapshot_id: 0x33,
+            raw_type: 0x44,
+            ..valid_record()
+        };
+        let wire = WireSourceRecord::encode(&record);
+        assert_eq!((wire.end_hi, wire.end_lo), (1, 0));
+        let decoded = wire.decode().expect("canonical 128-bit end must decode");
+        assert_eq!(decoded.range.start, record.range.start);
+        assert_eq!(decoded.range.end_exclusive, record.range.end_exclusive);
+        assert_eq!(decoded.attribute, record.attribute);
+        assert_eq!(decoded.virtual_start, record.virtual_start);
+        assert_eq!(decoded.snapshot_id, record.snapshot_id);
+        assert_eq!(decoded.raw_type, record.raw_type);
+    }
+
     #[test]
     fn wire_source_decode_rejects_noncanonical_images() {
         let base = WireSourceRecord::encode(&valid_record());

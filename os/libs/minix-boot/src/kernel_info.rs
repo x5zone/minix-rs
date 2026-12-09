@@ -28,10 +28,6 @@ use crate::platform::PlatformDescSource;
 /// @test `os/libs/minix-boot/src/kernel_info.rs` and handoff decode/store tests under `os/libs/minix-boot/src/`
 #[derive(Clone, Copy)]
 pub struct KernelInfo {
-    /// The nine handoff fields, defined once in `BootReport`. Access via
-    /// `Deref` keeps existing read sites unchanged; only constructors need
-    /// to build the nested report.
-    pub report: crate::boot_storage::BootReport<'static>,
     /// Free physical memory regions — **not** pre-filtered.
     /// What lands here per leg: the kernel image is in this list on the
     /// self-boot and U-Boot shim legs (its LMAs are carved from conventional
@@ -79,11 +75,12 @@ pub struct KernelInfo {
     /// UEFI legs share the pairing loop's per-descriptor records, the U-Boot
     /// shim has one site, and the two direct-core faces share
     /// `run_self_boot`'s single site). A non-empty list is re-audited by
-    /// [`Self::validate`], so the consumer boundary refuses to boot on a
-    /// projected span that no record explains; surfaces that know the wire
-    /// contract was in force call [`Self::validate_requiring_sources`], which
-    /// also refuses an empty partition. Hand-built test kernels construct
-    /// this field as `&[]` and use the lenient gate.
+    /// [`BootReport::validate_before_tables`], so the consumer boundary
+    /// refuses to boot on a projected span that no record explains; surfaces
+    /// that know the wire contract was in force call
+    /// [`Self::validate_requiring_sources`], which also refuses an empty
+    /// partition. Hand-built test kernels construct this field as `&[]` and
+    /// use the lenient gate.
 
     /// Kernel virtual base address.
     /// C: kinfo.vir_kern_start = &_kern_vir_base — pre_init.c
@@ -148,6 +145,10 @@ pub struct KernelInfo {
     /// match C's `MULTIBOOT_PARAM_BUF_SIZE`. Boot-shims that pass larger
     /// buffers violate the contract and trigger a fail-fast panic.
 
+    /// The nine handoff fields, defined once in `BootReport`. Access via
+    /// `Deref` keeps existing read sites unchanged; only constructors need
+    /// to build the nested report.
+    pub report: crate::boot_storage::BootReport<'static>,
     /// The input object declared as this boot's RAM authority.
     ///
     /// Bound at construction, not at validation: the wire decoder copies
@@ -597,10 +598,10 @@ impl KernelInfo {
     /// equality to check; the per-architecture user/kernel split is carried
     /// by the layout constants, not by this gate.
     ///
-    /// Complementary to [`Self::validate`]: `validate` checks non-address
-    /// invariants (kern_size/alignment/non-empty/param_buf bound), while
-    /// this method checks the image's address lower bound, so every form's
-    /// construction site calls both in order.
+    /// Complementary to [`BootReport::validate_before_tables`]: that gate
+    /// checks non-address invariants (kern_size/alignment/non-empty/param_buf
+    /// bound), while this method checks the image's address lower bound, so
+    /// every form's construction site calls both in order.
     ///
     /// # Panics
     ///
