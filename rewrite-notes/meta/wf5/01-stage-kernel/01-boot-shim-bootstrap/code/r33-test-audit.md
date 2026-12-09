@@ -1,0 +1,20 @@
+<!-- wf5 {"body_sha": "232ae7733cccb18c6d7aae544aa92e44e6b934cd6457bf926edf28bc4fbfb4ca", "commit": "635955aa75d838890c067744f5d0193e11c46473", "dispatch": "ses_wf501bootcode33testa68cd8c410446", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/inputs/body-ch12-0839851b.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r33", "rules": "b384e408983c9ffe", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P2] §Ch1. 核心抽象 — 完备性：[load_kernel_with_loader_gated](os/boot-shim/src/loader.rs:549) 返回的 `kern_size` 是否含 BSS 没有测试钉住：现有 PT_LOAD 夹具的 `filesz` 都等于 `memsz`（或只断言 `kern_size == 0`），把布局里 `kern_end_phys` 的取最大值从 `paddr + memsz` 改成 `paddr + filesz` 后 `cargo test -p boot-shim --lib` 仍 141 passed（变异存活）；`kern_size` 少了 BSS 会让 D-I4 的内核区间覆盖校验和 `kern_stack_top` 停在镜像尾之前。 — 最小修法：加一个 `filesz < memsz` 的 PT_LOAD 夹具，经 `load_kernel_with_loader_gated` 断言返回布局的 `kern_size` 等于 `memsz`（含 BSS）。 — 依据: §Ch1. 核心抽象
+- [P2] §Ch3. 决策清单 — 完备性：[getinfo_kinfo](os/kernel/src/misc.rs:702) 没有任何测试调用点（getinfo 测试只经 `getinfo_kinfo_payload` / `kinfo_payload` / `kernel_virt_base`）；把 `copy_struct_to_caller(..., &info, ...)` 的 `&info` 换成 `&0u64` 后 `cargo test -p minix-kernel --features mock --lib` 仍 876 passed（变异存活），GET_KINFO 的交付接线被改坏而全套测试全绿。 — 最小修法：照其他 getinfo 臂加一条 `dispatch_getinfo` 的 KInfo 测试：短 `val_len` 断言 `E2BIG`，满 `val_len` 断言 `VmSuspend`。 — 依据: §Ch3. 决策清单
+- [P3] §Ch3. 决策清单 — 完备性：[load_segments_into_buffer](os/boot-shim/src/loader.rs:348) 的「段低于 `buf_base_paddr` 时跳过」分支没有夹具走到（所有调用点的 `buf_base` 都不大于段 `paddr`）；把 `continue` 改成把 `dst_off` 夹到 0 的变异不会被发现，夹具错误会被静默挪到缓冲区头部。 — 最小修法：加一条 `paddr < buf_base` 的段，断言它被跳过且后续段仍正确落位。 — 依据: §Ch3. 决策清单
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 对照了 §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） 与 §Ch1. 核心抽象：Ch1 三份数据的类型/字段、Ch2 的 D-I1–D-I4、Ch3 的 P-1–P-8 落点都在代码里逐一找到对应
+- §Ch1. 核心抽象 OPEN — 依据: §Ch1. 核心抽象（`kern_size` 含 BSS 的测试缺口，见 Findings 的 [P2]）
+- §Ch2. 四条不变量 OK — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量（D-I1–D-I4 每条判据都有对应测试：wire round-trip 守卫、覆盖审计、五族 fill 二次拒绝、两级 ValidationLevel）
+- §Ch3. 决策清单 OPEN — 依据: §Ch3. 决策清单（`getinfo_kinfo` 无调用点测试见 [P2]；loader 跳过分支见 [P3]）
+- §Ch4. 衔接声明 OK — 依据: §Ch4. 衔接声明, §Ch1. 核心抽象（01/02 分工与 `pre_init`、`head.S` 的 C 边界一致）
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[]，warnings 为 CE-02/CE-05/CE-06/CE-08（不含 CE-01）
+- 变异: §Ch1 核心抽象 / [load_kernel_with_loader_gated](os/boot-shim/src/loader.rs:549)：返回布局的 kern_size 去掉 BSS 成分后 boot-shim 全套仍绿，该输出无测试钉住。
+- 变异演练: [is_reservation_record](os/libs/minix-boot/src/memmap_source.rs) 把 `SourceKind::ReservedNoMap` 从 false 改成 true → cargo test -p minix-boot --lib --target-dir tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/audit/target source_audit_rejects_a_no_map_record_as_reserved_source → FAILED（exit 101，红）
+- 变异演练: [load_kernel_with_loader_gated](os/boot-shim/src/loader.rs) 改坏其返回布局的 `kern_end_phys` 取最大值为 `max(paddr + filesz)` → cargo test -p boot-shim --lib --target-dir tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/audit/target → 141 passed（绿，变异存活，已在 Findings 记 [P2]）
+
+SUBAGENT WORK END

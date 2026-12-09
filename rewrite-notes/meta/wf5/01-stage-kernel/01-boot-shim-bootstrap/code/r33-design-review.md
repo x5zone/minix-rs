@@ -1,0 +1,24 @@
+<!-- wf5 {"body_sha": "0814d3b80494a3b7a6efb6dc188a123fe75eef0647ef0e156d71585749e28e2a", "commit": "635955aa75d838890c067744f5d0193e11c46473", "dispatch": "ses_wf501bootcode33designe4559d82a171", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r33-ebb45f25/inputs/body-ch12-0839851b.md": 1.0}, "role": "design-review", "round": "r33", "rules": "b384e408983c9ffe", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+（无）
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — §Ch1, §Ch2, fact:pre
+- §Ch1. 核心抽象 OK — §01-design.v4, body-ch12:§1.1, body-ch12:§1.2, fact:fact#F1
+- §Ch2. 四条不变量 OK — §01-design.v4, body-ch12:§1.2, fact:fact#F2
+- §Ch3. 决策清单 OK — §01-design.v4, body-ch12:§1.3, fact:fact#F3
+- §Ch4. 衔接声明 OK — §01-design.v4, body-ch12:§1.0, fact:pre
+
+## Probes
+- CE-01: PASS — evidence: 表：机械层 failures 为空且 CE-01 不在 warnings；代码集 9 个文件非 test 代码无 std::/println!，String/Vec 均走 alloc（[FileBytes](os/boot-shim/src/loader.rs)），#[cfg(test)] 例外显式
+- CE-02: PASS — evidence: 表：Error | errno | C anchor：GET_KINFO 拷贝尾 E2BIG/EFAULT/EINVAL 对应 Minix do_getinfo 公共尾（minix3/minix/kernel/system/do_getinfo.c），VmSuspend 是内核挂起不是 errno；启动侧 DtbMemMapError/ElfError 只做启动期 fail-closed，不冒充对外 errno（[getinfo_kinfo](os/kernel/src/misc.rs)）
+- CE-03: PASS — evidence: 表：机械层 failures 为空且 CE-03 不在 warnings；硬件名只出现在 arch/平台实现与启动契约文件，通用接口不出现 CR3/PTE/MSR 级机制（[run_self_boot](os/kernel-image/src/bootface_common.rs) 中的 satp 说明属启动契约）
+- CE-04: PASS — evidence: 表：机械层 failures 为空且 CE-04 不在 warnings；os/kernel 无 Rc/RefCell，[SPROFILING](os/kernel/src/misc.rs) 用 AtomicBool、PROFILE_TRAP_PC 用 AtomicU64，BKL 区间无 sleep/schedule/IPC
+- CE-05: PASS — evidence: 表：P-1 Rewrite（wire 固定宽度替代 KernelInfo 内存布局）| P-2 Rewrite（RamAuthority 闭合枚举，InputObjectId 不能充当权威）| P-3 Rewrite（free/reserved 双表分离）| P-4 Rewrite（SourceRecord provenance）| P-5 [ARCH]（BootStorage 单所有者，C 无对应）| P-6 [ARCH]（三链两直核面按发送语义收敛，C 仅 i386/earm）| P-6-A Rewrite（FileBytes 替代 Cow）| P-6-B Rewrite（AddressDomain::Virtual 保留 tag 1）| P-7 [ARCH]（GET_KINFO 收窄 + C 布局位）| P-8 [ARCH]（参数表规约化）；C anchor 见 §Ch3 各条落点；delta：本轮复审未发现需要改变决策的证据
+- CE-06: PASS — evidence: 表：SUBTRACTION-TABLE 8 行 = P-1..P-8（wire 协议、RamAuthority、双表、SourceRecord、BootStorage、取件收敛、KinfoStruct 收窄、参数规约），每行都有实现与调用点：[FileLoader](os/boot-shim/src/loader.rs) 两实现加测试替身，[ValidatedKernelImage](os/boot-shim/src/loader.rs) 私有内层只由 validate 构造，[BootStorage](os/libs/minix-boot/src/boot_storage.rs) 五族 fill_* 单所有者，[BootReport](os/libs/minix-boot/src/boot_storage.rs) 九字段借用视图，[RamAuthority](os/libs/minix-boot/src/memmap_source.rs) 闭合两变体，[KernelInfo](os/libs/minix-boot/src/kernel_info.rs) 单份 report 加 authority，[BootHandoffV1](os/libs/minix-boot/src/handoff_v1.rs) 固定宽度 wire；无 TODO、注释掉的代码或过渡实现；教学概念账记在正文 §1.1–§1.3
+- CE-07: PASS — evidence: 表：9/9 文件有模块级 //!，pub 项均有 ///；五标签 @semantic/@c-anchor/@owner/@failure/@test 见 [FileLoader](os/boot-shim/src/loader.rs)、[BootStorage](os/libs/minix-boot/src/boot_storage.rs)、[BootReport](os/libs/minix-boot/src/boot_storage.rs)、[KernelInfo](os/libs/minix-boot/src/kernel_info.rs)、[run_self_boot](os/kernel-image/src/bootface_common.rs)；SAFETY 注释写明不变量由固件恒等映射与独占 bump 区建立
+- CE-08: PASS — evidence: 表：TEST-DELTA: +0 本轮（代码集 9 文件累计 286 个 #[test]）| [gated_loader_runs_gate_before_any_segment_write](os/boot-shim/src/loader.rs) 用目标哨兵证明 gate 先于任何段写 | [fill_map_tables_commits_each_family_with_its_own_count](os/libs/minix-boot/src/boot_storage.rs) 用 2/1 非对称计数防字段互换 | [test_validate_requiring_sources_rejects_records_from_the_other_input](os/libs/minix-boot/src/kernel_info.rs) 证明 authority 过滤 | [wire_source_decode_rejects_noncanonical_images](os/libs/minix-boot/src/handoff_v1.rs) 逐字段反例 | [source_audit_does_not_widen_a_firmware_prefix_record](os/libs/minix-boot/src/memmap_source.rs) 区分两类取整
+- 未读懂处: 无；必读 20 个文件均从头读完（长文件分段读全）。
+- 结构判定: 5 个位置全部 OK；CE-01..CE-08 全部 PASS；无阻断项。
+
+SUBAGENT WORK END
