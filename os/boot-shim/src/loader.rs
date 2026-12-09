@@ -322,9 +322,10 @@ fn elf_file_end(data: &[u8]) -> Option<usize> {
 
 /// Load PT_LOAD segments from an ELF image into a destination buffer.
 ///
-/// Pure function — used by tests; production code uses
-/// [`load_segments_into_phys_memory`] to write directly to physical
-/// addresses.
+/// Test-only: production code uses [`load_segments_into_phys_memory`] to
+/// write directly to physical addresses. Kept compiled only for tests so a
+/// production API cannot silently grow a buffer-copy path that the real
+/// loader never uses.
 ///
 /// Follows C's `libexec_load_elf`
 /// (`minix3/minix/lib/libexec/exec_elf.c`) two-loop shape —
@@ -345,6 +346,7 @@ fn elf_file_end(data: &[u8]) -> Option<usize> {
 /// pointer-width copy (this loader writes a caller-owned buffer at a
 /// caller-chosen base; segments below `buf_base_paddr` are skipped as a
 /// fixture error).
+#[cfg(test)]
 pub fn load_segments_into_buffer(
     elf_data: &[u8],
     buf: &mut [u8],
@@ -724,6 +726,52 @@ mod tests {
         image
     }
 
+    /// Build an ELF with two PT_LOAD segments. Each tuple is
+    /// `(paddr, filesz, memsz)`; `filesz == memsz` where no BSS is wanted.
+    /// The program header table starts at 0x40 and holds two 56-byte entries;
+    /// the file bytes for segment *n* live at offset `0x1000 + n * 0x800`
+    /// (zero by default — callers that need distinguishable bytes overwrite
+    /// those ranges). `e_entry` equals the first segment's VMA.
+    fn build_two_segment_elf(
+        (paddr0, filesz0, memsz0): (u64, u64, u64),
+        (paddr1, filesz1, memsz1): (u64, u64, u64),
+    ) -> Vec<u8> {
+        let mut image = vec![0u8; 0x2000];
+        image[0] = 0x7f;
+        image[1] = b'E';
+        image[2] = b'L';
+        image[3] = b'F';
+        image[4] = ELFCLASS64;
+        image[5] = ELFDATA2LSB;
+        image[6] = 1;
+        image[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
+        image[18..20].copy_from_slice(&62u16.to_le_bytes());
+        image[20..24].copy_from_slice(&1u32.to_le_bytes());
+        image[24..32].copy_from_slice(&paddr0.to_le_bytes()); // e_entry
+        image[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        image[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+        image[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        image[56..58].copy_from_slice(&2u16.to_le_bytes()); // e_phnum
+
+        for (i, (paddr, filesz, memsz)) in [(paddr0, filesz0, memsz0),
+                                            (paddr1, filesz1, memsz1)]
+            .into_iter()
+            .enumerate()
+        {
+            let base = 64 + i * 56;
+            let ph = &mut image[base..base + 56];
+            ph[0..4].copy_from_slice(&PT_LOAD.to_le_bytes());
+            ph[4..8].copy_from_slice(&5u32.to_le_bytes());
+            ph[8..16].copy_from_slice(&(0x1000u64 + 0x800 * i as u64).to_le_bytes());
+            ph[16..24].copy_from_slice(&paddr.to_le_bytes()); // p_vaddr
+            ph[24..32].copy_from_slice(&paddr.to_le_bytes()); // p_paddr
+            ph[32..40].copy_from_slice(&filesz.to_le_bytes());
+            ph[40..48].copy_from_slice(&memsz.to_le_bytes());
+            ph[48..56].copy_from_slice(&0x1000u64.to_le_bytes());
+        }
+        image
+    }
+
     /// A segment whose `paddr + memsz` wraps the address space cannot be
     /// loaded: `segment_spans` must refuse it rather than hand the copy a
     /// wrapped destination. Because `filesz <= memsz` is enforced by the
@@ -1029,18 +1077,23 @@ mod tests {
 
     // ── Sanity check: the load loop must not write any byte ──
 
-    /// Two-segment ELF where the FIRST segment fits but the SECOND's BSS
-    /// extent runs past the buffer. A load loop that writes segment 1 and
-    /// silently skips segment 2 leaves a half-loaded image; the ruling
-    /// requires the C shape: the whole load fails BEFORE any byte is
-    /// written. Proven byte-for-byte: the buffer must be untouched.
+    /// Two-segment ELF where the **first** segment fits and the **second**'s
+    /// BSS extent runs past the buffer. A load loop that copies segment 1
+    /// and only then discovers segment 2 does not fit leaves a half-loaded
+    /// image; the C shape fails the whole load BEFORE any byte is written.
+    /// The two segments make "nothing was written" observable: with a single
+    /// already-overflowing segment, the sanity check rejects it before the
+    /// copy even without a second segment, so a write-as-you-validate loop
+    /// stays green. Proven byte-for-byte on a prefilled buffer.
     #[test]
     fn test_load_segments_into_buffer_too_small_writes_nothing() {
-        let mut elf = build_minimal_elf(); // paddr=0x200000, filesz=0x800, memsz=0x800
-        // Widen segment 1's memsz so its BSS extent runs past the buffer.
-        // buf will be 0x1000 bytes at base 0x200000; memsz 0x1800 →
-        // mem_end = 0x1800 > 0x1000.
-        elf[64 + 40..64 + 48].copy_from_slice(&0x1800u64.to_le_bytes()); // p_memsz
+        let mut elf = build_two_segment_elf(
+            // Segment 1: fits inside the 0x1000-byte buffer at base 0x200000.
+            (0x200000, 0x800, 0x800),
+            // Segment 2: file bytes fit, BSS runs past the buffer end
+            // (mem_end 0x200800 + 0x1800 - 0x200000 = 0x2000 > 0x1000).
+            (0x200800, 0x800, 0x1800),
+        );
         let mut buf = vec![0xC3u8; 0x1000];
         let before = buf.clone();
 
@@ -1048,13 +1101,71 @@ mod tests {
         assert_eq!(
             result,
             Err(minix_elf::ElfError::TargetBufferTooSmall {
-                needed_end: 0x1800,
+                needed_end: 0x2000,
                 buf_len: 0x1000,
             }),
-            "the over-BSS segment must fail the whole load with the precise variant"
+            "segment 2's over-BSS extent must fail the whole load"
         );
-        assert_eq!(buf, before, "sanity-check failure must write zero bytes");
+        assert_eq!(
+            buf, before,
+            "sanity-check failure must write zero bytes (segment 1 included)"
+        );
+        // A write-as-you-validate loop would have copied segment 1 first;
+        // its bytes would then be 0xAB instead of the 0xC3 sentinel.
     }
+
+    /// `paddr < buf_base_paddr` is a fixture error: the segment is skipped,
+    /// not relocated to offset 0, and later segments still land correctly.
+    /// Relocating would silently put foreign bytes at the buffer head.
+    #[test]
+    fn test_load_segments_into_buffer_skips_segments_below_the_base() {
+        let mut elf = build_two_segment_elf(
+            // Segment 1 sits below the buffer base: must be skipped.
+            (0x1FF000, 0x100, 0x100),
+            // Segment 2 sits at the buffer base: must land at offset 0.
+            (0x200000, 0x800, 0x800),
+        );
+        // Mark segment 1's file bytes distinctly so relocation would show.
+        for byte in elf[0x1000..0x1100].iter_mut() {
+            *byte = 0xEE;
+        }
+        for byte in elf[0x1800..0x2000].iter_mut() {
+            *byte = 0xAB;
+        }
+        let mut buf = vec![0xC3u8; 0x1000];
+        let count = load_segments_into_buffer(&elf, &mut buf, 0x200000)
+            .expect("segment below the base is skipped, not an error");
+        assert_eq!(count, 1, "only the in-range segment is loaded");
+        assert_ne!(buf[0], 0xEE, "the below-base segment must not be relocated to offset 0");
+        assert_eq!(buf[0], 0xAB, "the in-range segment's file bytes land at offset 0");
+        assert_eq!(buf[0x7FF], 0xAB, "the in-range segment fills [0, filesz)");
+        assert_eq!(buf[0x800], 0xC3, "sentinel past the segment untouched");
+    }
+
+    /// `file_end` is `paddr + filesz`, and the *layout* must take the
+    /// segment end from `memsz` (BSS included). A `paddr + filesz`
+    /// maximisation would under-report `kern_size` and put
+    /// `kern_stack_top` before the image tail; the tiny `filesz`/`memsz`
+    /// split makes the two endpoints differ.
+    #[test]
+    fn test_load_kernel_with_loader_gated_kern_size_includes_bss() {
+        let mut backing = AlignedPage([0xA5; 4096]);
+        let mut elf = build_elf_at_phys(&mut backing.0); // filesz == memsz == 0x800
+        // Shrink `filesz` to 0x400: `memsz` stays 0x800, so the file end
+        // (0x400) and the memory end (0x800) differ by one page-half.
+        elf[64 + 32..64 + 40].copy_from_slice(&0x400u64.to_le_bytes()); // p_filesz
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, elf);
+
+        // SAFETY: the fixture pins p_paddr to an aligned host page.
+        let layout = unsafe { load_kernel_with_loader_gated(&loader, |_| {}) }
+            .expect("filesz < memsz is a valid layout");
+        assert_eq!(
+            layout.kern_size, 0x800,
+            "kern_size takes the segment end from memsz (BSS included), not filesz"
+        );
+    }
+
 
     /// The pass-through case still loads and counts: a buffer that fits
     /// both file bytes and BSS produces count == segment count with correct
