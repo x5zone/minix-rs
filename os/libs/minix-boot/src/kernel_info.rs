@@ -177,7 +177,8 @@ impl core::ops::DerefMut for KernelInfo {
 /// Two levels only: the pre-table gate used by module-less bootstrap test
 /// kernels and the production gate that audits provenance. A third
 /// "layout-only" level had no production consumer and only duplicated the
-/// pre-table path.
+/// pre-table path; the shared validation body reads `is_strict()` for the
+/// provenance and kernel-span audits rather than a second predicate.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ValidationLevel {
     /// QEMU bootstrap test kernels: no boot modules, no source records.
