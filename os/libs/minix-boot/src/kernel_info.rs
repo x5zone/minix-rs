@@ -1256,12 +1256,18 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "reserved span overflows")]
+    #[should_panic(expected = "reserved_regions[1] span overflows u64")]
     fn test_validate_rejects_reserved_span_overflow() {
-        static OVERFLOW: [MemoryRegion; 1] = [MemoryRegion {
-            base: PhysBytes(u64::MAX - 1),
-            len: 4,
-        }];
+        static OVERFLOW: [MemoryRegion; 2] = [
+            MemoryRegion {
+                base: PhysBytes(0x1da0_0000),
+                len: 0x1000,
+            },
+            MemoryRegion {
+                base: PhysBytes(u64::MAX - 1),
+                len: 4,
+            },
+        ];
         let mut info = make_valid_info();
         info.report.reserved_regions = &OVERFLOW;
         info.report.validate_before_tables();
