@@ -405,6 +405,19 @@ const _: () = {
     assert!(offset_of!(WireSourceRecord, start) == 0);
     assert!(offset_of!(WireSourceRecord, end_lo) == 8);
     assert!(offset_of!(WireSourceRecord, end_hi) == 16);
+    assert!(offset_of!(WireSourceRecord, attribute) == 24);
+    assert!(offset_of!(WireSourceRecord, virtual_start) == 32);
+    assert!(offset_of!(WireSourceRecord, snapshot) == 40);
+    assert!(offset_of!(WireSourceRecord, cut) == 48);
+    assert!(offset_of!(WireSourceRecord, id) == 56);
+    assert!(offset_of!(WireSourceRecord, local) == 58);
+    assert!(offset_of!(WireSourceRecord, a) == 60);
+    assert!(offset_of!(WireSourceRecord, b) == 62);
+    assert!(offset_of!(WireSourceRecord, kind) == 64);
+    assert!(offset_of!(WireSourceRecord, origin_tag) == 65);
+    assert!(offset_of!(WireSourceRecord, input_object) == 66);
+    assert!(offset_of!(WireSourceRecord, address_domain) == 67);
+    assert!(offset_of!(WireSourceRecord, raw_type) == 68);
 
     // Envelope: fits the budget, 8-byte aligned, key offsets pinned.
     assert!(size_of::<BootHandoffV1>() == 128);
@@ -480,6 +493,7 @@ mod tests {
         assert_eq!(WireSourceRecord::KIND_RESERVED_NO_MAP, 3);
         assert_eq!(WireSourceRecord::KIND_RESERVED_ORDINARY, 4);
         assert_eq!(WireSourceRecord::KIND_RESERVED_REUSABLE, 5);
+        assert_eq!(WireSourceRecord::KIND_UEFI_EXCLUDED, 7);
         assert_eq!(WireSourceRecord::ORIGIN_MEMORY_NODE, 0);
         assert_eq!(WireSourceRecord::ORIGIN_FIRMWARE_PREFIX, 1);
         assert_eq!(WireSourceRecord::ORIGIN_MRB_ENTRY, 2);
