@@ -711,7 +711,7 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = kinfo_payload(kernel_virt_base_from(crate::kernel_info()));
+    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.kern_virt_base.0));
     #[cfg(test)]
     LAST_KINFO_PAYLOAD.store(info.vir_kern_start, core::sync::atomic::Ordering::Relaxed);
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
@@ -724,10 +724,6 @@ fn getinfo_kinfo(
 #[cfg(test)]
 static LAST_KINFO_PAYLOAD: core::sync::atomic::AtomicI64 =
     core::sync::atomic::AtomicI64::new(0);
-
-fn kernel_virt_base_from(info: Option<&crate::KernelInfo>) -> Option<u64> {
-    info.map(|ki| ki.kern_virt_base.0)
-}
 
 /// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
 /// handoff producer in the Rust design and fills the C layout position with
