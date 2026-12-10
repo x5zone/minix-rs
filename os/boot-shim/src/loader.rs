@@ -1418,7 +1418,7 @@ mod tests {
 
     fn mock_alloc(num_pages: usize) -> Option<u64> {
         let mut storage = LEAKED_BUFFERS.lock().unwrap();
-        let mut buf = vec![0u8; num_pages * 4096];
+        let mut buf = vec![0xCCu8; num_pages * 4096];
         let addr = buf.as_mut_ptr() as u64;
         storage.push(buf);
         Some(addr)
@@ -1455,6 +1455,10 @@ mod tests {
                 bytes.iter().all(|&b| b == 0x10 + i as u8),
                 "module {i} bytes must land at its reported start"
             );
+            let tail = unsafe {
+                core::slice::from_raw_parts((modules[i].start.0 as *const u8).add(100), 4096 - 100)
+            };
+            assert!(tail.iter().all(|&b| b == 0), "module {i} page tail must be zeroed");
         }
     }
 
