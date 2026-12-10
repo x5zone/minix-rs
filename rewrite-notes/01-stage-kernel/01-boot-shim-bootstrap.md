@@ -360,12 +360,12 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `kernel_allocated_bytes` | 同上（记录里的 `kernel_allocated_static`） | 同上 |
 | `kernel_allocated_bytes_dynamic` | 同上（记录里的 `kernel_allocated_dynamic`，值来自 bump 分配器用量） | [os/kernel/src/boot_alloc.rs:fn boot_alloc_used_bytes](os/kernel/src/boot_alloc.rs) |
 | `mmap_size` | 未映射为 Rust 字段：C 的遍历边界与中间空洞是定长数组布局的产物；Rust 的 `memmap` 是紧凑条目列表，`.len()` 只是条目数 | [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs) |
-| `freepde_start` | 曾改型 `Option` 跨 handoff 携带，字段删除时整体退场（删除论证见 §3.4.3） | [misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` |
+| `freepde_start` | 字段已从 handoff 与 `GET_KINFO` 载荷退场（删除论证见 §3.4.3） | [misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
 C 的两个专用键在 Rust 侧的处置：`cttyline`/`cttybaud` 不再有专用字段，`normalize_param_buf` 把它们当普通 `key=value` 保留（能进 `param_buf`），但早期串口的选择由 `early_console` 的平台/编译配置固定，运行期不可调。
 
-**外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ vir_kern_start（有生产者、仓内无读者）+ freepde_start 占位 + 4 B `_padding` 对齐填充；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 48 字节的 `KinfoStruct`（三个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding），只含七个字段。其中有 Rust userland 读者的语义字段是五个：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。剩下一个是保留的 C 布局位：`freepde_start` 恒填 0（Rust VM 不借槽，见 §3.4.3）。另有 4 字节 `_padding` 只做 48 B 对齐填充，不承载语义。`vir_kern_start` 有生产者、仓内零读者（读者只在 C 侧 VM），因此下表把它单列为「有生产者、无 Rust 读者」一行，不计入有读者字段。
+**外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 4 B `_padding` 对齐填充，共 32 B；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 `KinfoStruct`（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
 `KernelInfo.user_sp` 与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；v10 删除的是前者。
 
@@ -377,7 +377,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 
 - `reserved_regions`：被分类器标成 `ReservedMapped` 的内存区间（`LOADER_CODE`/`LOADER_DATA`/`BOOT_SERVICES_CODE`/`BOOT_SERVICES_DATA`/`ACPI_RECLAIM`）；`Excluded`/`DevicePath`/`Side` 不进这份表。它的现行用途是 Direct Map 覆盖的候选（[dm_coverage.rs](os/kernel/src/dm_coverage.rs) 的 source 4）；建立 DM 覆盖时必须列入。各条路径怎么产出这份列表见 §3.3。
 - `platform_sources`：固件描述符来源列表（DTB / RSDP），按 boot-shim 的偏好排序，内核取第一个解析成功的源。每个 `PlatformDescSource` 是 16 B 句柄 `{ kind: PlatformDescKind, len: Option<NonZeroU32>, phys_addr: PhysBytes }`；`len = None` 表示生产者未记录 blob 长度。wire 侧仍写 `u32`：`None` 编码为 0，解码时 0 还原为 `None`，窗口构建回退到该地址所在的 2 MiB 片。解析归 `04-platform-discovery.md`，本篇只讲它怎么被放进结构体。
-- `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成，`BOARD` 只有真实来源才生成（当前生产调用没有可靠来源，显式传 `None` 省略，不伪造）。
+- `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成；`BOARD` 是保留键，没有生成者，任何来源都不伪造。
 
 与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`：
 
@@ -385,16 +385,16 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 |---|---|---|---|---|
 | 1 | 重复键 | “已存在先删”只对首条记录生效：首个副本是第一条时旧条被删、新值追加，后写胜出；否则旧条留原位、新值追加到末尾，读取返回第一条 | 首条生效、后者逐条拒绝 | Rust 返回首条的值；C 返回首条或后写值，取决于首个副本是否第一条 |
 | 2 | 外部 `ARCH=`/`BOARD=` 词 | 不拒 | 拒绝外部输入覆盖内部键，检查大小写不敏感 | Rust 输出里没有外部覆盖值；C 外部值可覆盖或遮蔽生成键 |
-| 3 | `BOARD` | 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽 | 按来源生成、无来源则省略 | Rust 无真实来源时不出现该键；C 无条件出现一条 |
+| 3 | `BOARD` | 无条件写一条记录，但读取返回首条匹配、可被外部同名键遮蔽 | 不生成，任何来源都不出现 | Rust 不出现该键；C 无条件出现一条 |
 | 4 | 容量耗尽 | 只丢当前条，后面的词逐条再试 | 丢弃该条及其后全部记录 | Rust 中该条及其后的键都不出现；C 只缺当前条 |
-| 5 | 内部键拼写 | 写小写 `arch=`/`board=` | 生成大写 `ARCH=`/`BOARD=` | Rust 键名为大写；C 为小写 |
+| 5 | 内部键拼写 | 写小写 `arch=`/`board=` | 只生成大写 `ARCH=`；`BOARD` 不生成 | Rust 键名为大写；C 为小写 |
 | 6 | 分隔符集合 | 只按空格分词 | 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 并入前一条的值 |
 | 7 | 字符集 | 原样存 | 拒绝非 ASCII/不可打印记录 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
 | 8 | 空键 | 存成一条 `=value`，并可能截断后续记录的值 | 拒绝 `=value` | `=value` 在 Rust 不出现；C 存成一条空键记录 |
 | 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=x86_64`（编译目标） | Rust 为 `ARCH=x86_64`；C 为 `arch=i386`/`arch=earm` 一类 |
 | 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
-这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的 `fn normalize_param_buf` 两处以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
+这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
 #### 3.2.3 进程内结构不做 ABI；arena wire 协议另述
 
@@ -561,7 +561,7 @@ C 的 `freepde_start` 是 C 侧借槽链的起点：`memory_init` 把它自增�
 
 `freepde_start` 先是被保留成 `Option<usize>` 跨 handoff 携带（`None` = boot-shim 未计算），报告面用 `unwrap_or(0)` 抹平。那一步的教训值得留一句：`Option` 能区分“没有值”与“某个值”（`Some(0)`——“0 号槽位空闲”，会被下游当成有效索引），却区分不出“算对的槽号”与“算错一位的槽号”。
 
-字段删除把权衡推到底：既然所有生产者都写 `None`、唯一消费者把 `Option` 归零，“跨 handoff 携带”就没有携带任何信息——字段从 `KernelInfo` 删除（wire 版本 7→8 的字节数变化见 §3.4.1；信封字段的完整偏移表见 §3.2.3.1）。报告面保留 C 的布局位：[misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` 固定填 `0`（`KinfoStruct` 的 `freepde_start` 位不动、48 字节载荷不变）。64 位侧报告 0 是诚实的——没有借槽机制，“第一个空闲槽位”这个概念本身不存在。
+字段删除把权衡推到底：既然所有生产者都写 `None`、唯一消费者把 `Option` 归零，“跨 handoff 携带”就没有携带任何信息——字段先是从 `KernelInfo` 删除（wire 版本 7→8 的字节数变化见 §3.4.1；信封字段的完整偏移表见 §3.2.3.1），随后又从 `KinfoStruct` 删除（`GET_KINFO` 载荷缩到 32 B）。64 位侧不报告它不是省略，而是没有借槽机制，“第一个空闲槽位”这个概念本身不存在。
 
 **在 64 位侧照搬“借用空闲 PML4 槽位”会怎样**：每进程页表的高半槽位是从 bootstrap 根继承的。被借用的槽位在 `switch_address_space` 之后属于另一个地址空间：借出去的映射在下一次切换时静默失效，不会报错。症状是跨空间拷贝偶发读到“上一张页表留下的地址”——一个只在特定调度顺序下出现的错误，而不是一次可复现的崩溃。
 
@@ -1403,7 +1403,7 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §2.5.3 / §4.7 |
 | `overlaps` | 防线 A/B/C/D：A `first_source_destination_overlap`（源 × 目标）、B `first_overlapping_pair`（段间目标 × 目标）、C `alloc_module_pages`/`assert_modules_clear_of_kernel`（模块 × 内核跨度，装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §2.6 / §4.7 / §4.3 |
 | `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.5.2 / §3.4.3 / §4.7 / 02 篇的 4.3 节 |
-| `freepde_start` | 字段已退场（字段删除）；`GET_KINFO` 报告位固定填 0 | 02 篇的 2.4 节 / §3.4 |
+| `freepde_start` | 字段已退场（handoff 与 `GET_KINFO` 载荷均不含该位） | 02 篇的 2.4 节 / §3.4 |
 | `alloc_pagetable` | `os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page`（注册式分配器） | [alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable) / §3.4 / §4.6 |
 | `pg_alloc_page` | 无同名对应物（运行期 VM 物理分配器；引导期页表页见 `alloc_pt_page`） | §2.5.3 / §3.4 |
 | `bootstrap_start` / `bootstrap_len` | 字段已退场（字段删除；C 侧回收机制照旧） | §2.3 / §3.4 |

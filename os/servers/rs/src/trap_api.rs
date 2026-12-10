@@ -220,13 +220,13 @@ impl Default for TrapKernelApi {
 impl TrapKernelApi {
     /// User stack top (C: `minix_get_user_sp`, kernel_utils.c:40-52 reads
     /// kuserinfo.kui_user_sp from the kerninfo page) — Rust substitutes a
-    /// GET_KINFO struct copy (KinfoStruct.user_sp@8, the same pattern as
+    /// GET_KINFO struct copy (KinfoStruct.user_sp@0, the same pattern as
     /// clock_time's SYS_TIMES substitution).
     fn user_sp(&self) -> Result<u64, Errno> {
         let mut buf = [0u8; core::mem::size_of::<minix_types::KinfoStruct>()];
         syscall::sys_getinfo_into(&self.kernel, minix_types::GET_KINFO, &mut buf, 0)
             .map_err(Errno::from_i32)?;
-        Ok(i64::from_le_bytes(buf[8..16].try_into().unwrap()) as u64)
+        Ok(i64::from_le_bytes(buf[0..8].try_into().unwrap()) as u64)
     }
 }
 

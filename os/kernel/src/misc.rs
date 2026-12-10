@@ -705,42 +705,17 @@ fn getinfo_kinfo(
     val_ptr: u64,
     val_len: i32,
 ) -> KcallResult {
-    // `freepde_start` has no handoff producer: every producer uses the
-    // "none" form, so the report fills the C layout position with 0. The C
-    // `freepde_start` consumer served the C VM's borrowed-slot window; the
-    // Rust VM does not borrow slots.
-    // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
-    // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.report.kern_virt_base.0));
-    #[cfg(test)]
-    LAST_KINFO_PAYLOAD.store(info.vir_kern_start, core::sync::atomic::Ordering::Relaxed);
+    // `user_sp` is the compile-time USER_STACK_TOP constant; the remaining
+    // fields are compile-time kernel identity.
+    let info = kinfo_payload();
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
 }
 
-/// Test seam: the `vir_kern_start` field of the last payload
-/// [`getinfo_kinfo`] assembled. A test that only re-derives the payload
-/// cannot see a broken argument at the call site; recording it here makes the
-/// real GET_KINFO arm observable.
-#[cfg(test)]
-static LAST_KINFO_PAYLOAD: core::sync::atomic::AtomicI64 =
-    core::sync::atomic::AtomicI64::new(0);
-
-/// `user_sp` is the compile-time `USER_STACK_TOP`; `freepde_start` has no
-/// handoff producer in the Rust design and fills the C layout position with
-/// 0; `vir_kern_start` is the kernel virtual base.
-///
-/// With no envelope all three address fields are zero: `vir_kern_start`
-/// from the envelope, `user_sp` (constant, still zeroed), `freepde_start`
-/// (always placeholder 0); the other fields keep their compiled values.
-fn kinfo_payload(kern_virt_base: Option<u64>) -> KinfoStruct {
-    let (user_sp, freepde_start, vir_kern_start) = match kern_virt_base {
-        Some(base) => (minix_types::USER_STACK_TOP as i64, 0i64, base as i64),
-        None => (0, 0, 0),
-    };
+/// `user_sp` is the compile-time `USER_STACK_TOP`; the other fields are
+/// compile-time kernel identity.
+fn kinfo_payload() -> KinfoStruct {
     KinfoStruct {
-        freepde_start,
-        user_sp,
-        vir_kern_start,
+        user_sp: minix_types::USER_STACK_TOP as i64,
         nr_procs: NR_PROCS as i32,
         nr_tasks: NR_TASKS as i32,
         // C: kinfo.release/version — kernel build identity (OS_RELEASE/OS_VERSION).
@@ -3120,63 +3095,13 @@ mod tests {
     }
 
 
-    /// End to end: the stored `KernelInfo` reaches the payload. Dropping the
-    /// global read (`kinfo_payload(None)`) or reading the wrong field must
-    /// fail here — the pure functions below cannot catch either.
-    #[test]
-    fn test_getinfo_kinfo_reads_the_stored_kernel_image() {
-        let _boot = crate::test_sync::lock_boot_globals();
-        let info = crate::KernelInfo {
-            report: BootReport {
-                memmap: &[],
-                reserved_regions: &[],
-                source_records: &[],
-                boot_modules: &[],
-                platform_sources: &[],
-                param_buf: &[],
-                kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
-                kern_phys_base: minix_types::PhysBytes(0x0020_0000),
-                kern_size: 0x40_0000,
-            },
-            authority: minix_boot::RamAuthority::DTB,
-        };
-        crate::store_kernel_info(&info);
-        // Drive the real GET_KINFO arm: the seam records the payload the
-        // dispatcher assembled, so a broken argument at the call site
-        // (`kinfo_payload(None)`) is visible here.
-        LAST_KINFO_PAYLOAD.store(0, core::sync::atomic::Ordering::Relaxed);
-        let mut proc_table = crate::test_helpers::test_proc_table();
-        let priv_table = crate::test_helpers::test_priv_table();
-        let mut msg = Message::default();
-        msg.m_type = Syscall::Getinfo as i32;
-        // SAFETY: `m_type` is set to Getinfo; single-writer test local.
-        let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
-        gi.request = GetInfoRequest::KInfo as i32;
-        gi.val_ptr = 0x4000;
-        gi.val_len = core::mem::size_of::<KinfoStruct>() as i32;
-        let result = dispatch_getinfo(
-            ProcNr(0),
-            &mut proc_table,
-            &mut msg,
-            &priv_table,
-            &crate::clock::ClockState::new(),
-        );
-        // Release the one-shot slot for the other boot-global tests.
-        // SAFETY: boot-globals lock held; single writer.
-        unsafe { *crate::globals::KERNEL_INFO.get() = None };
-        assert_eq!(result, KcallResult::VmSuspend);
-        let seen = LAST_KINFO_PAYLOAD.load(core::sync::atomic::Ordering::Relaxed);
-        assert_eq!(seen as u64, 0xffff_8000_0000_0000);
-    }
 
     #[test]
     fn test_kinfo_payload_field_mapping() {
-        // Pins the GET_KINFO payload mapping: swapping user_sp and
-        // freepde_start fails this test.
-        let info = kinfo_payload(Some(0xffff_8000_0000_0000));
+        // Pins the GET_KINFO payload mapping: a swapped field or constant
+        // fails this test.
+        let info = kinfo_payload();
         assert_eq!(info.user_sp, minix_types::USER_STACK_TOP as i64);
-        assert_eq!(info.freepde_start, 0);
-        assert_eq!(info.vir_kern_start as u64, 0xffff_8000_0000_0000);
         assert_eq!(info.nr_procs, NR_PROCS as i32);
         assert_eq!(info.nr_tasks, NR_TASKS as i32);
         assert_eq!(
@@ -3189,24 +3114,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_kinfo_payload_without_envelope_zeroes_the_address_fields() {
-        let info = kinfo_payload(None);
-        assert_eq!(info.user_sp, 0);
-        assert_eq!(info.freepde_start, 0);
-        assert_eq!(info.vir_kern_start, 0);
-        // Constants, not envelope-derived: they keep their values.
-        assert_eq!(info.nr_procs, NR_PROCS as i32);
-        assert_eq!(info.nr_tasks, NR_TASKS as i32);
-        assert_eq!(
-            &info.release[..],
-            &strlcpy_fixed::<6>(minix_types::OS_RELEASE)[..]
-        );
-        assert_eq!(
-            &info.version[..],
-            &strlcpy_fixed::<6>(minix_types::OS_VERSION)[..]
-        );
-    }
 
     #[test]
     fn test_getinfo_request_try_from() {
