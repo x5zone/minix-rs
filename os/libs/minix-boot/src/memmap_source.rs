@@ -2885,7 +2885,7 @@ mod tests {
             address_domain: crate::memmap_source::AddressDomain::Physical,
             kind: SourceKind::ReservedOrdinary,
             origin: SourceOrigin::ReservedMemoryChild { node: 0, reg: 0 },
-            range: SourceRange::new(0x8000_4800, 0x8000_5000),
+            range: SourceRange::new(0x8000_4800, 0x8000_4801),
             ..EMPTY_SOURCE_RECORD
         }];
         assert_eq!(audit_source_coverage(&[], &reserved, &sources), Ok(()));
