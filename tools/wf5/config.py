@@ -62,7 +62,10 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 58 = 55 + 3（2026-12-10 20:xx）：r51/r53 又各收 2–3 条真 finding（含 1 P1、
 # 1 P2 GET_KINFO 死字段），每次修完都要两轮洁净；留 3 轮余量覆盖 r54/r55 与
 # 一次可能的格式摩擦。仍只动数字。
-ROUNDS_MAX = 61
+# 71 = 61 + 10（2026-12-10 23:xx，作者 A1-B 裁决“workflow 改完后再加 10 轮”）：
+# E1 纠错、E10/E11 枚举 brief、E14 scope 退役、E17-min 注释门已落地；用 10 轮
+# 观察新 brief 下的收敛，不改任何证据规则与收敛判据。r65 时 counter<1 即停轮复核。
+ROUNDS_MAX = 71
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
