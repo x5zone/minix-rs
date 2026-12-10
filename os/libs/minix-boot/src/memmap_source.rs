@@ -2804,6 +2804,26 @@ mod tests {
     }
 
     #[test]
+    fn source_audit_rejects_uefi_excluded_as_a_free_source() {
+        let free = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x1000,
+        }];
+        let sources = [SourceRecord {
+            kind: SourceKind::UefiExcluded,
+            range: SourceRange::new(0x8000_0000, 0x8000_1000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&free, &[], &sources),
+            Err(SourceAuditError::FreeSpanWithoutMemorySource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_1000,
+            })
+        );
+    }
+
+    #[test]
     fn source_audit_rejects_a_reserved_span_without_a_reservation_record() {
         let reserved = [MemoryRegion {
             base: minix_types::PhysBytes(0x8000_0000),

@@ -989,6 +989,66 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "must lie in a memmap or reserved_regions span")]
+    fn test_validate_rejects_kernel_span_across_a_memmap_hole() {
+        static RECORDS: [SourceRecord; 3] = [
+            SourceRecord {
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x1000, 0x2000),
+                ..crate::memmap_source::EMPTY_SOURCE_RECORD
+            },
+            SourceRecord {
+                kind: crate::memmap_source::SourceKind::Memory,
+                origin: crate::memmap_source::SourceOrigin::MemoryNode { node: 0, reg: 1 },
+                range: crate::memmap_source::SourceRange::new(0x3000, 0x4000),
+                ..crate::memmap_source::EMPTY_SOURCE_RECORD
+            },
+            SourceRecord {
+                kind: crate::memmap_source::SourceKind::ReservedOrdinary,
+                origin: crate::memmap_source::SourceOrigin::ReservedMemoryChild { node: 0, reg: 0 },
+                range: crate::memmap_source::SourceRange::new(0x1da00000, 0x1da01000),
+                ..crate::memmap_source::EMPTY_SOURCE_RECORD
+            },
+        ];
+        static SPLIT: [MemoryRegion; 2] = [
+            MemoryRegion {
+                base: PhysBytes(0x1000),
+                len: 0x1000,
+            },
+            MemoryRegion {
+                base: PhysBytes(0x3000),
+                len: 0x1000,
+            },
+        ];
+        let mut info = make_valid_info();
+        info.report.memmap = &SPLIT;
+        info.report.kern_phys_base = PhysBytes(0x2000);
+        info.report.kern_size = 0x1000;
+        info.report.source_records = &RECORDS;
+        info.validate_requiring_sources();
+    }
+
+    #[test]
+    fn test_validate_accepts_touching_boot_modules() {
+        static TOUCHING: [BootModule; 2] = [
+            BootModule {
+                name: "ds",
+                start: PhysBytes(0x400000),
+                len: 0x1000,
+            },
+            BootModule {
+                name: "vm",
+                start: PhysBytes(0x401000),
+                len: 0x1000,
+            },
+        ];
+        let mut info = make_valid_info();
+        info.report.boot_modules = &TOUCHING;
+        info.report.validate_before_tables();
+    }
+
+    #[test]
     #[should_panic(expected = "reserved_regions[0] has zero length")]
     fn test_validate_rejects_zero_length_reserved() {
         static BAD: [MemoryRegion; 1] = [MemoryRegion {
