@@ -56,7 +56,10 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 挂机期间继续循环迭代」）：每一轮都在产出真 finding（r35–r38 共 7 条，含 3 条
 # P0-test-missing），说明内容仍在收敛而非打转；10 轮余量用于挂机期间自动迭代，
 # 仍不改任何证据规则与收敛判据。
-ROUNDS_MAX = 50
+# 55 = 50 + 5（2026-12-10 19:xx）：50 轮用满时 r49 刚把最后 3 条 finding 修完
+# （1 P2 测试缺口 + 2 P3 冗余/措辞），要两轮洁净才能 done，纯计数差 2 轮；
+# 作者对挂机迭代的授权仍有效，继续只加数字，不加/不改任何证据规则。
+ROUNDS_MAX = 55
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
