@@ -580,6 +580,7 @@ mod tests {
         assert_eq!(report.platform_sources.len(), WIRE_PLATFORM_CAP);
         assert_eq!(report.param_buf.len(), PARAM_BUF_CAP);
         assert_eq!(report.source_records.len(), DTB_SOURCE_CAP);
+        assert_eq!(DTB_SOURCE_CAP, 40);
     }
 
     #[test]
