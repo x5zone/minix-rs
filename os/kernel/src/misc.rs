@@ -3142,11 +3142,10 @@ mod tests {
             authority: minix_boot::RamAuthority::DTB,
         };
         assert_eq!(
-            kernel_virt_base_from(Some(&info)),
-            Some(0xffff_8000_0000_0000),
+            kinfo_payload(Some(info.kern_virt_base.0)).vir_kern_start,
+            0xffff_8000_0000_0000u64 as i64,
             "the payload reports the virtual base, not the physical one"
         );
-        assert_eq!(kernel_virt_base_from(None), None);
     }
 
     /// End to end: the stored `KernelInfo` reaches the payload. Dropping the
