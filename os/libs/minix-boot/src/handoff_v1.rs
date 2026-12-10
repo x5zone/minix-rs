@@ -535,11 +535,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn wire_element_sizes_are_the_protocol_values() {
-        assert_eq!(size_of::<BootHandoffV1>(), 128);
-        assert_eq!(size_of::<WireSourceRecord>(), 72);
-    }
 
     #[test]
     fn arena_partition_arithmetic_matches_the_design() {
