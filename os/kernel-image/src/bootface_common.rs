@@ -363,7 +363,7 @@ where
     // SAFETY: `dtb_bounded` proved the 40-byte header lies inside DRAM; only
     // the magic/length fields are read from it.
     let head = unsafe { core::slice::from_raw_parts(params.dtb_pa as *const u8, 40) };
-    if u32::from_be_bytes(head[0..4].try_into().unwrap_or([0; 4])) != 0xd00d_feed {
+    if !kernel_image_gates::dtb_magic_ok(u32::from_be_bytes(head[0..4].try_into().unwrap_or([0; 4]))) {
         say("### minix-rs kernel image: DTB magic bad — halting\n");
         crate::halt();
     }

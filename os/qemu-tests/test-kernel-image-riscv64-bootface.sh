@@ -86,6 +86,9 @@ blob = struct.pack("<QII", magic, 0, 0) + bytes(16 * entry)
 assert len(blob) == 16 + 16 * entry, len(blob)
 open(sys.argv[1], "wb").write(blob)
 PYEOF
+BAD_TABLE_BIN="$WORK/bootface_bad_table.bin"
+cp "$TABLE_BIN" "$BAD_TABLE_BIN"
+printf '\0\0\0\0\0\0\0\0' | dd of="$BAD_TABLE_BIN" bs=1 count=8 conv=notrunc 2>/dev/null
 
 # ── Stage 4: 点火 ──
 SERIAL_LOG="$WORK/kimage-bootface-serial.$RUN.log"
@@ -168,12 +171,31 @@ neg_case() {  # $1=label $2=pa
 echo "--- B4 坏表址 halt 负例："
 neg_case unaligned 0x8c000004
 neg_case outside 0x0
-magic_case() {
-    local d="$WORK/bootface-bad-magic.dtb" l="$WORK/kimage-bad-magic.log"
-    cp "$BASE_DTB" "$d"; printf '\0\0\0\0' | dd of="$d" bs=1 count=4 conv=notrunc 2>/dev/null
-    timeout 20 qemu-system-riscv64 -machine virt -smp 1 -m 256M -bios default -kernel "$KERNEL" -dtb "$d" -serial "file:$l" -display none -no-reboot >/dev/null 2>&1 || true
-    grep -qaF "DTB magic bad" "$l" || fail "bad DTB magic did not halt"
-}; magic_case
+bad_sig_case() {
+    local dtb="$WORK/bootface-bad-sig.dtb" log="$WORK/kimage-bad-sig.log"
+    cp "$BASE_DTB" "$dtb"
+    fdtput -p -t x "$dtb" /chosen opensbi,boot-file-table 0x8c001000 >/dev/null 2>&1 \
+        || fail "fdtput bad-sig failed"
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -device "loader,addr=0x8c001000,file=$BAD_TABLE_BIN" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "no BootFileTable (chosen)" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "no BootFileTable (chosen)" "$log"; then
+        echo "    PASS bad-sig"
+    else
+        fail "bad-sig did not halt at the table magic gate"
+    fi
+}
+bad_sig_case
 
 if [ "$B1$B2$B3" = "111" ]; then
     echo "### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###"

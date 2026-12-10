@@ -39,6 +39,11 @@ pub fn select_boot_table(memmap: &[MemoryRegion], pa: u64, len: u64) -> Option<u
     boot_table_addr_ok(memmap, pa, len).then_some(pa)
 }
 
+/// DTB header magic predicate, shared by the self-boot face and host tests.
+pub fn dtb_magic_ok(magic: u32) -> bool {
+    magic == 0xd00d_feed
+}
+
 /// DTB source bound shared by both self-boot faces.
 ///
 /// Rejects overflow, addresses outside the identity VA window, and blobs that
@@ -258,6 +263,12 @@ mod tests {
         assert!(!module_dest_ok(0x1800, 1, 0x2000, 0x3000));
         assert!(module_dest_ok(0x3000, 1, 0x2000, 0x3000));
         assert!(!module_dest_ok(u64::MAX - 100, 1, 0x2000, 0x3000));
+    }
+
+    #[test]
+    fn dtb_magic_is_pinned() {
+        assert!(dtb_magic_ok(0xd00d_feed));
+        assert!(!dtb_magic_ok(0));
     }
 
     #[test]
