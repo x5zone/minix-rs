@@ -6,11 +6,12 @@
 """
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools.wf5 import codeset
+from tools.wf5 import codeset, gates, gitview
 
 RULED = "# ruled: xzhao 2026-12-09\n"
 
@@ -76,3 +77,46 @@ class ScopeFile(unittest.TestCase):
     def test_foreign_is_empty_when_unruled(self):
         self._write("!\nos/lib.rs — b\n")
         self.assertEqual(codeset.scope_foreign(self.tmp, self.design), {})
+
+
+class CommentAscii(unittest.TestCase):
+    def test_cjk_comment_line_is_detected(self):
+        self.assertTrue(gates._is_cjk_comment("// 中文注释"))
+        self.assertTrue(gates._is_cjk_comment("  /// 文档注释"))
+
+    def test_string_literal_and_ascii_comment_are_clean(self):
+        self.assertFalse(gates._is_cjk_comment('let s = "中文数据";'))
+        self.assertFalse(gates._is_cjk_comment("// ASCII only"))
+
+
+class CommentAsciiDiff(unittest.TestCase):
+    """E17-min 只看上一轮之后的新增行：预存违规不挡未开工单元。"""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="wf5-comment-diff-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self._git("init", "-q")
+        self._git("config", "user.email", "test@example.com")
+        self._git("config", "user.name", "test")
+        (self.tmp / "os").mkdir()
+        (self.tmp / "os/lib.rs").write_text("// 预存中文注释\n", encoding="utf-8")
+        self._git("add", ".")
+        self._git("commit", "-qm", "base")
+        self.base = self._git("rev-parse", "HEAD").strip()
+
+    def _git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.tmp, check=True, text=True,
+                              capture_output=True).stdout
+
+    def test_preexisting_comment_is_not_reported(self):
+        gv = gitview.GitView(self.tmp)
+        self.assertEqual(gates._added_cjk_comment_hits(gv, self.base, ["os/lib.rs"]), [])
+
+    def test_new_comment_is_reported(self):
+        with (self.tmp / "os/lib.rs").open("a", encoding="utf-8") as f:
+            f.write("// 新增中文注释\n")
+        self._git("add", ".")
+        self._git("commit", "-qm", "add comment")
+        gv = gitview.GitView(self.tmp)
+        self.assertEqual(gates._added_cjk_comment_hits(gv, self.base, ["os/lib.rs"]),
+                         ["os/lib.rs"])

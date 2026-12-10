@@ -204,7 +204,11 @@ def units_for(doc: str) -> dict[str, Unit]:
                       # code-freeze.json，而是引擎按本篇代码集派生的 {codeset}（Engine.gates 写出）。
                       _gate("code-excellence",
                             ("python3", "tools/code-excellence-check.py", "--freeze", "{codeset}",
-                             "--only", "CE-01,CE-03,CE-04"), form_only=True)),
+                             "--only", "CE-01,CE-03,CE-04"), form_only=True),
+                      # E17-min：上一轮之后新增的代码注释里的 CJK（r55 的中文 [ARCH] 标签）。
+                      # 只看 diff 新增行；预存违规交给评审者，不挡未开工单元。
+                      _gate("code-comment-ascii", (), "n/a", form_only=True,
+                            internal="code_comment_ascii")),
                      note="设计-代码一致性；必读集含 doc_code_ref 的 C 源与 CE 判据原文。代码冻结后本单元重开要先解冻。"
                           "回归门范围见同目录 test-scope/qemu-scope 裁决文件。",
                      extra_reads=code_reads + ("prompt/review-rules/code-excellence.md",)),

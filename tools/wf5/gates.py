@@ -145,6 +145,43 @@ def _run_internal(name: str, doc: str, unit: table.Unit, gv: gitview.GitView) ->
     return INTERNAL[name](art, ups)
 
 
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _is_cjk_comment(line: str) -> bool:
+    s = line.lstrip()
+    return s.startswith("//") and bool(_CJK.search(s))
+
+
+def _added_cjk_comment_hits(gv: gitview.GitView, base: str, files: list[str]) -> list[str]:
+    """`base..HEAD` 新增行里的 CJK 注释（只看新增/修改行，不查预存违规）。"""
+    hits: list[str] = []
+    for rel in files:
+        added, _deleted = gv.diff_lines(base, "HEAD", rel)
+        if any(_is_cjk_comment(line) for line in added):
+            hits.append(rel)
+    return hits
+
+
+def _code_comment_ascii(gv: gitview.GitView, doc: str, unit: table.Unit) -> int:
+    """E17-min：上一轮之后新增的代码注释必须是英文。
+
+    只看新增行：预存注释由评审者按 finding 处理，不能让未开工的单元在门口就被挡住
+    （D02 的 code_set 里已有一条预存中文 `[ARCH]`）。r55 的中文标签就是修法新增的。
+    """
+    from . import codeset
+    st = status.unit_state(doc, unit.key, gv.root, gv, table.units_for(doc))
+    if not st.rounds:
+        return 0
+    hits = _added_cjk_comment_hits(gv, st.rounds[-1].commit,
+                                   codeset.ce_files(gv, doc, unit))
+    if hits:
+        print("code-comment-ascii: 上一轮之后新增的代码注释里出现 CJK，改成英文："
+              + ", ".join(hits[:8]), file=sys.stderr)
+        return 1
+    return 0
+
+
 def _slice_for_gate(unit: table.Unit, art: artifact.Artifact) -> str:
     if unit.kind in ("doc", "seam") and unit.chapters:
         return artifact.chapter_slice(unit, art.text)
@@ -190,7 +227,9 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
         if only_fast and not g.fast:
             continue
         tail = ""
-        if g.internal:
+        if g.internal == "code_comment_ascii":
+            rc = _code_comment_ascii(gv, doc, unit)
+        elif g.internal:
             rc = _run_internal(g.internal, doc, unit, gv)
         else:
             argv = []

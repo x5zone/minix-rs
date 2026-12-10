@@ -22,6 +22,12 @@ HARD-REJECTIONS / MUST-ITEMS / VERDICT / DESIGN-VERDICT / STRUCTURE-VERDICT / PR
   表达却引入新词的，给替代写法。
 - 减法棘轮对账：`## SUBTRACTION-TABLE` 行数 = 新增 trait/newtype/间接层数量；
   占位行与漏记判 FAIL。
+族级终态（本角色独有纪律）：同一机制在一族里可能有多层残留
+（`Deref`/`DerefMut`/`as_report`/单行转发 常连在一起）。报一条时必须在同一 finding 里
+列出你已核到的全部层次与终态，最小修法覆盖整族；只报最外层的视为报告不完整。
+核对范围用工具列，不凭记忆：`rg -n 'impl.*Deref|fn [a-z_]+\(&self\)' <本单元代码集>`。
+删除判据：全仓调用点统计（`rg`/`codeset` 对全部 `os/`），不是「本篇 2 度内没人读」；
+`FileBytes::into_owned` 曾被判「无调用点」，实际 aarch64 `uefi_helpers.rs` 在用。
 发现数不设下限：零发现时在 `## Findings` 下写「（无）」；角色探针（删法）仍必须写，并写清你核对过的范围。
 发现行格式（每条一处坐标；坐标用派发提示列出的位置 id，或契约/事实台账条目号，配锚点）：
 - [P?] <位置> — <现有形态 → 具体替代（删 X 后的写法，语义覆盖为何不减）> — <最小修法> — 依据: <上游条目>
