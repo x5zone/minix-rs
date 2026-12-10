@@ -89,9 +89,6 @@ pub struct KernelInfo {
     /// Kernel physical base address.
     /// C: kern_phys_start = &_kern_phys_base — pg_utils.c linker symbol
 
-    /// Kernel total size in bytes.
-    /// C: kern_kernlen = &_kern_size — pg_utils.c linker symbol
-    /// Uses u64 instead of usize to avoid truncation on 32-bit targets.
 
     /// Boot process images (PM, VM, VFS, RS etc.).
     /// C: kinfo.module_list[] — pre_init.c memcpy from GRUB

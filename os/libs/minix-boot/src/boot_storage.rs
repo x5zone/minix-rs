@@ -302,6 +302,9 @@ pub struct BootReport<'a> {
 
     pub kern_virt_base: VirBytes,
     pub kern_phys_base: PhysBytes,
+    /// Kernel total size in bytes.
+    /// C: kern_kernlen = &_kern_size — pg_utils.c linker symbol
+    /// Uses u64 instead of usize to avoid truncation on 32-bit targets.
     pub kern_size: u64,
     // No `user_sp` / `kern_stack_top` / `syscall_entry` here: these are pure
     // restatements the wire does not carry. Nothing in production reads
