@@ -219,34 +219,9 @@ impl BootStorage {
         self.source_records_len = Some(written);
     }
 
-    /// Live provenance records (empty before `fill_source_records`).
-    pub fn source_records(&self) -> &[SourceRecord] {
-        &self.source_records[..self.source_records_len.unwrap_or(0)]
-    }
-
-    /// Live memmap entries (empty before `fill_map_tables`).
-    pub fn memmap(&self) -> &[MemoryRegion] {
-        &self.memmap[..self.map.map(|m| m.memmap).unwrap_or(0)]
-    }
-
-    /// Live reserved entries (empty before `fill_map_tables`).
-    pub fn reserved_regions(&self) -> &[MemoryRegion] {
-        &self.reserved[..self.map.map(|m| m.reserved).unwrap_or(0)]
-    }
-
     /// Live boot modules (empty before `fill_modules`).
     pub fn boot_modules(&self) -> &[BootModule] {
         &self.modules[..self.modules_len.unwrap_or(0)]
-    }
-
-    /// Live platform descriptor sources (empty before `fill_platform`).
-    pub fn platform_sources(&self) -> &[PlatformDescSource] {
-        &self.platform_sources[..self.platform_len.unwrap_or(0)]
-    }
-
-    /// Live normalized parameter bytes (empty before `fill_param`).
-    pub fn param_buf(&self) -> &[u8] {
-        &self.param_buf[..self.param_len.unwrap_or(0)]
     }
 
     /// Build the borrowed report for the kernel entry.
@@ -260,12 +235,12 @@ impl BootStorage {
         // is filled and committed in one `fill_*` call, so "slots written,
         // length not committed" is not a representable state.
         BootReport {
-            memmap: self.memmap(),
-            reserved_regions: self.reserved_regions(),
+            memmap: &self.memmap[..self.map.map(|m| m.memmap).unwrap_or(0)],
+            reserved_regions: &self.reserved[..self.map.map(|m| m.reserved).unwrap_or(0)],
             boot_modules: self.boot_modules(),
-            platform_sources: self.platform_sources(),
-            param_buf: self.param_buf(),
-            source_records: self.source_records(),
+            platform_sources: &self.platform_sources[..self.platform_len.unwrap_or(0)],
+            param_buf: &self.param_buf[..self.param_len.unwrap_or(0)],
+            source_records: &self.source_records[..self.source_records_len.unwrap_or(0)],
 
             kern_virt_base,
             kern_phys_base,
@@ -431,17 +406,16 @@ mod tests {
     #[test]
     fn empty_storage_exposes_no_tables() {
         let s = BootStorage::new();
-        assert!(s.memmap().is_empty());
-        assert!(s.reserved_regions().is_empty());
-        assert!(s.boot_modules().is_empty());
-        assert!(s.platform_sources().is_empty());
-        assert!(s.param_buf().is_empty());
-        assert!(s.source_records().is_empty());
         let rep = s.report(
             VirBytes(0xffff_8000_0000_0000),
             PhysBytes(0x100000),
             0x200000,
         );
+        assert!(rep.memmap.is_empty());
+        assert!(rep.reserved_regions.is_empty());
+        assert!(rep.boot_modules.is_empty());
+        assert!(rep.platform_sources.is_empty());
+        assert!(rep.param_buf.is_empty());
         assert!(rep.source_records.is_empty());
     }
 
