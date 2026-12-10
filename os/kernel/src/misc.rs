@@ -3191,7 +3191,6 @@ mod tests {
         assert_eq!(result, KcallResult::VmSuspend);
         let seen = LAST_KINFO_PAYLOAD.load(core::sync::atomic::Ordering::Relaxed);
         assert_eq!(seen as u64, 0xffff_8000_0000_0000);
-        assert_ne!(seen, 0, "GET_KINFO must not report zero");
     }
 
     #[test]
