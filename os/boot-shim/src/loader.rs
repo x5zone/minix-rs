@@ -1488,6 +1488,14 @@ mod tests {
         assert_eq!(elf_file_end(&[0x42u8; 100]), None);
     }
 
+    #[test]
+    fn test_elf_file_end_zero_length_segment_is_none() {
+        let mut elf = build_minimal_elf();
+        elf[64 + 8..64 + 16].copy_from_slice(&0u64.to_le_bytes());   // p_offset
+        elf[64 + 32..64 + 40].copy_from_slice(&0u64.to_le_bytes());  // p_filesz
+        assert_eq!(elf_file_end(&elf), None);
+    }
+
     /// A malformed program header (`Err` item) makes the trim
     /// untrustworthy → `None` → full length; the runtime parser rejects it.
     #[test]
