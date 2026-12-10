@@ -370,10 +370,7 @@ pub struct BootReport<'a> {
     /// [`Self::validate_requiring_sources`], which also refuses an empty
     /// partition. Hand-built test kernels construct this field as `&[]` and
     /// use the lenient gate.
-    /// Provenance records for the two map tables. On the DTB/U-Boot/direct
-    /// legs these are the complete slice owned by `BootStorage`; on the UEFI
-    /// leg the classifier writes the records straight into the wire, so this
-    /// slice is empty and the wire is the only authority.
+    /// On the UEFI leg the records go straight into the wire; this slice is empty.
     pub source_records: &'a [SourceRecord],
     // No startup-object slice: every startup-object value is a pure
     // restatement the kernel derives from the compile-time constants.
