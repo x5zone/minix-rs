@@ -455,6 +455,8 @@ READ_ONLY_PROGRAMS = {
     "sed", "find", "git", "awk", "gawk", "mawk", "xxd", "od", "hexdump", "strings",
     "tac", "rev", "expand", "unexpand", "look", "pr", "split", "csplit",
     "cd", "pushd", "popd", "sh", "bash",
+    # Device-tree inspectors: read a blob and print; no output-file flag.
+    "fdtdump", "fdtget",
 }
 # 解释器：只在「没有就地改写标志、内联代码里也没有写 API」时按只读处理。
 # 内联代码的写 API 是每种语言里有限的一组名字；认不出按会写处理。

@@ -373,7 +373,8 @@ class ShellWriteBoundary(Base):
         for cmd in ('grep -n "rm" os/x.rs', 'grep -n "dd" f', 'echo "touch" f',
                     "rg -n 'rm -rf' os/", 'grep -n "x > y" os/', "sed -n 1,5p f",
                     "git status --short", "ls; cat f | wc -l", 'echo "a; rm -rf /"',
-                    "perl -Mstrict -e 'print 1'", "python3 -c 'print(1)'"):
+                    "perl -Mstrict -e 'print 1'", "python3 -c 'print(1)'",
+                    "fdtdump os/x.dtb", "fdtget os/x.dtb /memory"):
             self.assertFalse(self._violation(cmd), cmd)
 
     def test_read_only_heredoc_script_is_not_a_write(self):
