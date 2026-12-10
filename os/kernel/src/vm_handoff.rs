@@ -82,7 +82,7 @@ unsafe extern "C" {
 pub(crate) fn kern_text_pages(kernel_info: &KernelInfo) -> u64 {
     let text_end_vma = core::ptr::addr_of!(__text_end) as usize as u64;
     let text_bytes = text_end_vma
-        .checked_sub(kernel_info.kern_virt_base.0)
+        .checked_sub(kernel_info.report.kern_virt_base.0)
         .expect("__text_end below kern_virt_base — link layout drift");
     text_bytes.div_ceil(4096)
 }

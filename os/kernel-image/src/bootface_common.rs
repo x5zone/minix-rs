@@ -91,26 +91,17 @@ pub(crate) fn be_cell(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-/// Is the whole `[pa, pa + len)` inside one memmap range?
-///
-/// Implemented in the `kernel_image_gates` lib target so the host test suite
-/// can mutation-test it (this bin is `test = false`).
-pub(crate) use kernel_image_gates::in_memmap_range;
+/// The DTB `/chosen` table address is accepted only after the host-tested
+/// alignment/range gate; the bin itself is `test = false`.
+pub(crate) use kernel_image_gates::select_boot_table;
 
-/// Magic gate: read one aligned `u64` at `pa` and compare it with the
-/// `BootFileTable` signature. Alignment uses `is_multiple_of(8)`, the
-/// clippy-clean equivalent of `pa % 8 == 0`; the no-trap precondition on
-/// RISC-V is preserved.
+/// Magic gate: read one `u64` at `pa` and compare it with the
+/// `BootFileTable` signature. `select_boot_table` already rejected a
+/// misaligned or out-of-DRAM address, so this read cannot trap.
 pub(crate) fn table_magic_ok(pa: u64) -> bool {
-    // A `read_volatile::<u64>` needs an aligned address; the DTB property is
-    // only bounds-checked by the callers, not alignment-checked. A
-    // misaligned read may trap on RISC-V, so reject it before dereferencing.
-    if !pa.is_multiple_of(8) {
-        return false;
-    }
-    // SAFETY: the caller guarantees the whole `BootFileTable` (including
-    // this u64) lies inside DTB-reported DRAM via the full-width
-    // `in_memmap_range` gate; boot is single-hart.
+    // SAFETY: `select_boot_table` guarantees the whole `BootFileTable`
+    // (including this u64) is 8-byte aligned and inside DTB-reported DRAM;
+    // boot is single-hart.
     unsafe {
         (pa as *const u64).read_volatile() == boot_shim::opensbi_helpers::boot_file_table_magic()
     }
@@ -429,10 +420,9 @@ where
 
     // 2. BootFileTable: the DTB /chosen channel must pass the DRAM bound and
     //    magic gates before it is dereferenced.
-    let table_pa = fdt_table_pa(&fdt).filter(|pa| {
-        in_memmap_range(memmap, *pa, core::mem::size_of::<BootFileTable>() as u64)
-            && table_magic_ok(*pa)
-    });
+    let table_pa = fdt_table_pa(&fdt)
+        .and_then(|pa| select_boot_table(memmap, pa, core::mem::size_of::<BootFileTable>() as u64))
+        .filter(|pa| table_magic_ok(*pa));
     let Some(table_pa) = table_pa else {
         say("### minix-rs kernel image: no BootFileTable (chosen) — module channel not wired, halting\n");
         crate::halt();

@@ -276,7 +276,7 @@ fn main() -> Status {
         let root_phys = minix_kernel::current_root_phys()
             .expect("test-sysboot: bootstrap root not set — arch_boot_impl must run first");
         let access = minix_arch::CurrentDirectMap::default();
-        let tx_module = &kernel_info.boot_modules[1]; // "rs"
+        let tx_module = &kernel_info.report.boot_modules[1]; // "rs"
         let tx = load_process_elf::<CurrentPaging, _>(
             tx_module,
             &kernel_info,

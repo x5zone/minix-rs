@@ -141,6 +141,34 @@ echo "--- B2 表消费 + MISSING 点名 + halt 臂："
 echo "--- B3 顺序 memmap(${ln_mem:-无}) < table(${ln_tab:-无}) < MISSING(${ln_miss:-无})："
 [ "$B3" = 1 ] && echo "    PASS" || echo "    FAIL"
 
+# ── Stage 6: 坏表址负例（对齐 / DRAM 内）必须在解引用前 halt ──
+neg_case() {  # $1=label $2=pa
+    local dtb="$WORK/bootface-bad-$1.dtb" log="$WORK/kimage-bad-$1.log"
+    cp "$BASE_DTB" "$dtb"
+    fdtput -p -t x "$dtb" /chosen opensbi,boot-file-table "$2" >/dev/null 2>&1 \
+        || fail "fdtput bad-$1 failed"
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "no BootFileTable (chosen)" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "no BootFileTable (chosen)" "$log"; then
+        echo "    PASS bad-$1 ($2)"
+    else
+        fail "bad-$1 ($2) did not halt before dereference"
+    fi
+}
+echo "--- B4 坏表址 halt 负例："
+neg_case unaligned 0x8c000004
+neg_case outside 0x0
+
 if [ "$B1$B2$B3" = "111" ]; then
     echo "### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###"
     exit 0

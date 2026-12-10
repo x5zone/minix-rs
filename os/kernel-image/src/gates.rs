@@ -24,6 +24,21 @@ pub fn in_memmap_range(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
     })
 }
 
+/// Gate a `/chosen` boot-file-table address before it is dereferenced.
+///
+/// The alignment half is load-bearing: `read_volatile::<u64>` may trap on
+/// RISC-V when misaligned, so it must reject before any read. This lives in
+/// the host-tested lib so deleting either half turns a test red.
+pub fn boot_table_addr_ok(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
+    pa.is_multiple_of(8) && in_memmap_range(memmap, pa, len)
+}
+
+/// The wiring step: accept a DTB-provided table address only when it passes
+/// the alignment/range gate; the caller then reads the magic word.
+pub fn select_boot_table(memmap: &[MemoryRegion], pa: u64, len: u64) -> Option<u64> {
+    boot_table_addr_ok(memmap, pa, len).then_some(pa)
+}
+
 /// DTB source bound shared by both self-boot faces.
 ///
 /// Rejects overflow, addresses outside the identity VA window, and blobs that
@@ -250,5 +265,14 @@ mod tests {
         assert!(!dtb_bounded(0x3fff_ffff, 0x10, 0x4000_0000, 0x5000_0000, 0x1000));
         assert!(!dtb_bounded(0xffff_ffff_ffff_f000, 0x2000, 0x4000_0000, 0x5000_0000, 0x1000));
         assert!(!dtb_bounded(0x4000_0000, 0x1_0000_0000, 0x4000_0000, 0x5000_0000, 0x1000));
+    }
+
+    #[test]
+    fn boot_table_addr_requires_alignment_and_containment() {
+        let map = [region(0x8000_0000, 0x1000)];
+        assert_eq!(select_boot_table(&map, 0x8000_0000, 16), Some(0x8000_0000));
+        assert_eq!(select_boot_table(&map, 0x8000_0004, 16), None);
+        assert_eq!(select_boot_table(&map, 0x8000_0ff8, 16), None);
+        assert_eq!(select_boot_table(&map, 0x9000_0000, 16), None);
     }
 }
