@@ -3102,6 +3102,7 @@ mod tests {
         // fails this test.
         let info = kinfo_payload();
         assert_eq!(info.user_sp, minix_types::USER_STACK_TOP as i64);
+        assert_eq!(info._padding, [0; 4]);
         assert_eq!(info.nr_procs, NR_PROCS as i32);
         assert_eq!(info.nr_tasks, NR_TASKS as i32);
         assert_eq!(
