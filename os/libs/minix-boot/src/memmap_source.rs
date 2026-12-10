@@ -3596,6 +3596,28 @@ mod tests {
     }
 
     #[test]
+    fn dtb_unknown_memory_node_status_is_rejected() {
+        // Only `okay` (or no status property) is usable RAM; a future/unknown
+        // status must not fall through as allocatable.
+        let blob = build_fdt_full(
+            &[(0x8000_0000, 0x1_0000)],
+            false,
+            &[],
+            &[],
+            2,
+            &[],
+            &[],
+            2,
+            false,
+        );
+        let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
+        assert!(matches!(
+            DtbMemoryMap::new(&fdt, 0).collect_owned(),
+            Err(DtbMemMapError::UnsupportedMemoryNodeStatus)
+        ));
+    }
+
+    #[test]
     fn dtb_hotpluggable_memory_is_rejected() {
         // The kernel cannot remove memory; removable ranges must not become
         // ordinary allocations.
