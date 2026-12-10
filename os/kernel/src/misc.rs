@@ -45,11 +45,15 @@ use minix_plat::IrqAction;
 // match Minix3's errno table (EBUSY=16, ENOSYS=78).
 
 #[cfg(test)]
-std::thread_local! {
-    /// Exact kernel-local bytes handed to `copy_struct_to_caller` on this
-    /// test thread. It pins which payload a syscall wires into the copy.
-    static LAST_STRUCT_COPY: std::cell::RefCell<Option<std::vec::Vec<u8>>> =
-        std::cell::RefCell::new(None);
+mod test_hooks {
+    use std::cell::RefCell;
+    use std::vec::Vec;
+
+    std::thread_local! {
+        /// Exact kernel-local bytes handed to `copy_struct_to_caller` on this
+        /// test thread. It pins which payload a syscall wires into the copy.
+        pub(crate) static LAST_STRUCT_COPY: RefCell<Option<Vec<u8>>> = RefCell::new(None);
+    }
 }
 use crate::errno::*;
 
@@ -529,7 +533,7 @@ fn copy_struct_to_caller<T>(
     // bytes (a `&T` reference), valid for `length` byte reads.
     let src = unsafe { core::slice::from_raw_parts(data as *const T as *const u8, length) };
     #[cfg(test)]
-    LAST_STRUCT_COPY.with(|slot| {
+    test_hooks::LAST_STRUCT_COPY.with(|slot| {
         *slot.borrow_mut() = Some(alloc::vec::Vec::from(src));
     });
     let dst = AddressRef::Process {
@@ -4290,7 +4294,7 @@ mod tests {
         assert_eq!(short, KcallResult::Ok(E2BIG));
         // Full val_len: the copy is wired, so mock VM suspends.
         // SAFETY: as above; same test-local union view.
-        super::LAST_STRUCT_COPY.with(|slot| *slot.borrow_mut() = None);
+        super::test_hooks::LAST_STRUCT_COPY.with(|slot| *slot.borrow_mut() = None);
         let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
         gi.val_len = core::mem::size_of::<KinfoStruct>() as i32;
         let full = dispatch_getinfo(
@@ -4311,7 +4315,7 @@ mod tests {
             )
         };
         assert_eq!(
-            super::LAST_STRUCT_COPY.with(|slot| slot.borrow().clone()),
+            super::test_hooks::LAST_STRUCT_COPY.with(|slot| slot.borrow().clone()),
             Some(alloc::vec::Vec::from(expected_bytes))
         );
         assert!(
