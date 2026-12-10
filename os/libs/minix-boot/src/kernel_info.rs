@@ -155,11 +155,7 @@ impl KernelInfo {
                     w[0].base.0,
                     w[1].base.0
                 );
-                let w_end = w[0]
-                    .base
-                    .0
-                    .checked_add(w[0].len as u64)
-                    .expect("KernelInfo: memory region span overflows u64");
+                let w_end = w[0].base.0.saturating_add(w[0].len as u64);
                 assert!(
                     w_end <= w[1].base.0,
                     "KernelInfo: {list_name} has overlapping ranges ([0x{:x}, 0x{:x}) vs starting at 0x{:x})",
