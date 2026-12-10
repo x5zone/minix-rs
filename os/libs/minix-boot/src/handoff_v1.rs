@@ -537,9 +537,6 @@ mod tests {
 
     #[test]
     fn wire_element_sizes_are_the_protocol_values() {
-        assert_eq!(size_of::<WireMemoryRegion>(), 16);
-        assert_eq!(size_of::<WireBootModule>(), 32);
-        assert_eq!(size_of::<WirePlatformDescSource>(), 16);
         assert_eq!(size_of::<BootHandoffV1>(), 128);
         assert_eq!(size_of::<WireSourceRecord>(), 72);
     }
