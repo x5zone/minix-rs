@@ -1,0 +1,22 @@
+{
+ "gate": "cargo-check",
+ "commit": "77fcef8b1cf192abcde2d771c044e85de224dd34",
+ "binding": {
+  "content": "2d19d6e07c31da75bf49b5f11d7bd41c4585033d5f630fa2fca2549c87d0a60e",
+  "rules": "cb5d24b8090a580e",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc",
+  "os@HEAD": "4e530a9977d63cfd2f1dc999a248f9bec70d952c",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1796920244976732906,
+ "at": "2026-12-11T00:30:44+0800",
+ "log": "tionally ignored during dead code analysis\n\nwarning: function `get_securitylevel` is never used\n  --> commands/sbin/init/src/sysctl.rs:18:8\n   |\n18 | pub fn get_securitylevel(host: &dyn InitHost) -> Option<i32> {\n   |        ^^^^^^^^^^^^^^^^^\n\nwarning: function `set_securitylevel` is never used\n  --> commands/sbin/init/src/sysctl.rs:28:8\n   |\n28 | pub fn set_securitylevel(host: &mut dyn InitHost, level: i32) -> bool {\n   |        ^^^^^^^^^^^^^^^^^\n\nwarning: variant `Login` is never constructed\n  --> commands/sbin/init/src/utmp.rs:34:5\n   |\n30 | pub enum RecordType {\n   |          ---------- variant in this enum\n...\n34 |     Login,\n   |     ^^^^^\n   |\n   = note: `RecordType` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis\n\nwarning: method `as_number` is never used\n  --> commands/sbin/init/src/utmp.rs:43:12\n   |\n41 | impl RecordType {\n   | --------------- method in this implementation\n42 |     /// The C numeric value (`utmpx.h:57-64`).\n43 |     pub fn as_number(self) -> i32 {\n   |            ^^^^^^^^^\n\nwarning: function `session_utmpx` is never used\n   --> commands/sbin/init/src/utmp.rs:109:8\n    |\n109 | pub fn session_utmpx(\n    |        ^^^^^^^^^^^^^\n\nwarning: function `clear_session_logs` is never used\n   --> commands/sbin/init/src/utmp.rs:189:8\n    |\n189 | pub fn clear_session_logs(host: &mut dyn InitHost, device: &str, pid: i32, status: &WaitStatus, tv_secs: i64) -> bool {\n    |        ^^^^^^^^^^^^^^^^^^\n\n"
+}
