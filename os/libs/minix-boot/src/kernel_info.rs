@@ -453,7 +453,7 @@ impl BootReport<'_> {
     /// Any failing postcondition fails fast (there is no recovery surface
     /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
-    // Only the lower bound is checked here. A check on
+    // Only the lower bound is checked here (the method doc has the rationale). A check on
     // `kern_virt_base + kern_size` would recompute the same expression as
     // a tautology, and a `USER_STACK_TOP` check would compare a
     // compile-time constant with itself. The kernel image must sit above
