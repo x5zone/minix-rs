@@ -3119,8 +3119,8 @@ mod tests {
         assert_eq!(tsc_per_tick_from(u64::MAX / 2, 100), 0);
     }
 
-    /// The payload takes the **virtual** base from the stored `KernelInfo`:
-    /// swapping `kern_virt_base` for `kern_phys_base` must fail here.
+    /// The pure payload builder copies its argument into `vir_kern_start`;
+    /// the end-to-end test below covers the stored-KernelInfo wiring.
     #[test]
     fn test_kernel_virt_base_reads_the_virtual_field() {
         let info = minix_boot::KernelInfo {
