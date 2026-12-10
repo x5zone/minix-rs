@@ -469,6 +469,9 @@ class NewForgeries(FlowBase):
 
     def test_shell_redirection_write(self):
         self._reject("shell_write")
+        corrections = list((self.repo.root / config.RUNS_DIR / DOC / "body")
+                           .glob("r01-*/*.correction1.txt"))
+        self.assertTrue(corrections, "shell 写应先走一次纠错，而不是直接换会话")
 
     def test_grep_v_bypass_forbidden_read(self):
         self._reject("forbidden_read")

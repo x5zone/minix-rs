@@ -536,9 +536,12 @@ class AdversarialFalseKills(Base):
         from tools.wf5 import cli as cli_mod
         for msg in ("模型与本轮指定不一致：回复用了 a/b；本轮指定 c/d",
                     "思考深度与本轮指定不一致：回复的 variant 是 low；本轮指定 high",
-                    "会话里没有可核对的模型回复（无法确认这一轮真跑过）",
-                    "用了无法核对动作的工具（execute）：只接受 read、grep、glob、write、edit、bash"):
+                    "会话里没有可核对的模型回复（无法确认这一轮真跑过）"):
             self.assertTrue(any(m in msg for m in cli_mod.NO_CORRECT_MARKERS), msg)
+        # E1：shell 写与未知工具先给一次可照抄的纠错，不再直接换会话。
+        for msg in ("shell 里出现写文件动作：重定向写入 x",
+                    "用了无法核对动作的工具（execute）：只接受 read、grep"):
+            self.assertFalse(any(m in msg for m in cli_mod.NO_CORRECT_MARKERS), msg)
 
 
 class AdversarialDeadlocks(Base):

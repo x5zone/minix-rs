@@ -43,6 +43,11 @@ def correction(errors: list[str]) -> str:
     lines = ["你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；"
              "改完直接结束）："]
     lines += [f"- {e}" for e in errors[:20]]
+    if any("shell 里出现写文件动作" in e for e in errors):
+        lines.append("- 不要在 shell 里写文件：报告只用 Write 工具写；临时产物只放在本轮运行目录。")
+    if any("用了无法核对动作的工具" in e for e in errors):
+        lines.append("- 只用 read/grep/glob/write/edit/bash（以及会话内 note）；"
+                     "不要用 execute/subagent/task。")
     return "\n".join(lines) + "\n"
 
 

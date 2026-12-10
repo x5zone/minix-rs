@@ -203,15 +203,15 @@ def _check_role(plan: dict, gv: gitview.GitView, pre_state, units: dict) -> list
     return accept.check(plan, text, sess, gv, pre_state, units)
 
 
-# 这些错误纠错消息改不了（模型/身份/越界/超时）：直接换新会话，不要浪费一次纠错。
-# 每条都必须是 accept.py 里实际用到的措辞；对不上就会变成「发两次纠错再判失败」。
+# 这些错误纠错消息改不了（模型/身份/真实越界/超时）：直接换新会话，不要浪费一次纠错。
+# shell 写与未知工具不在这里：沙箱把仓库挂成只读，误用一次工具不等于报告无效，
+# 先给一次可照抄的纠错；两次仍不改才换会话。每条都必须是 accept.py 里实际用到的
+# 措辞；对不上就会变成「发两次纠错再判失败」。
 NO_CORRECT_MARKERS = (
     "模型与本轮指定不一致",          # accept._basic
     "思考深度与本轮指定不一致",      # accept._basic
     "会话里没有可核对的模型回复",    # accept._basic
-    "写了报告以外的文件",            # accept._basic
-    "shell 里出现写文件动作",        # accept._basic
-    "用了无法核对动作的工具",        # accept._basic（execute/subagent）
+    "写了报告以外的文件",            # accept._basic（真实落地）
     "首条 user 消息",                # accept._basic
     "会话早于本轮派发",              # accept._basic
     "会话号与引擎派发的号不一致",    # accept._basic
