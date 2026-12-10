@@ -323,8 +323,8 @@ mod tests {
         // contract is that everything after the first non-fitting record is
         // dropped.
         let mut out = [0u8; 24];
-        let stats = normalize_param_buf(b"A=1 BBBBBBBBBBBBBBBBBBBB=2 C=1", &mut out);
-        assert!(stats.dropped >= 1);
+        let stats = normalize_param_buf(b"A=1 BBBBBBBBBBBBBBBBBBBB=2 C=1 =bad", &mut out);
+        assert_eq!((stats.dropped, stats.rejected), (2, 1));
         assert!(stats.bytes <= out.len());
         // No half record: the buffer either ends at a NUL or at a whole record.
         if stats.bytes > 0 {
