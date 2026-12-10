@@ -35,7 +35,7 @@ pub struct ParamStats {
     pub rejected: usize,
     /// Records dropped for lack of capacity: the first record that does not
     /// fit closes the gate, and every later well-formed record counts as
-    /// dropped (malformed or duplicate records are still rejected instead).
+    /// dropped (malformed or internal-key records are still rejected instead).
     pub dropped: usize,
 }
 
