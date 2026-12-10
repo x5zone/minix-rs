@@ -316,6 +316,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_internal_keys_before_a_second_equals() {
+        let mut out = [0u8; PARAM_BUF_CAP];
+        let stats = normalize_param_buf(b"ARCH=evil=1\0BOARD=a=b\0=a=b\0X=a=b", &mut out);
+        let records = records(&out, stats);
+        assert_eq!(stats.rejected, 3);
+        assert!(records.contains(&"X=a=b"));
+        assert!(!records.iter().any(|r| r.starts_with("ARCH=evil")));
+    }
+
+    #[test]
     fn first_duplicate_key_wins() {
         let mut out = [0u8; PARAM_BUF_CAP];
         let stats = normalize_param_buf(b"K=first\0K=second", &mut out);
