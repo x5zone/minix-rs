@@ -9,7 +9,7 @@
 
 1. **内存表**：`memmap` 与 `reserved_regions` 两张表，加来源记录。`memmap` 是 conventional（可用 RAM）的投影，未按消费者预裁剪（Rust 以切片长度表示活条目数；C 侧记账细节见 fact#F5）；内核镜像在两条直核面（`run_self_boot` 的 riscv64 与 aarch64 面）与 U-Boot shim 通路留在表内、UEFI 通路在分类时已标为 `LOADER_DATA`，模块 blob 的归属同样按通路不同 `[ARCH: C 的 get_parameters/cut_memmap 会从 memmap 裁掉 kernel 与模块占用（pre_init.c/pg_utils.c）；Rust 按通路保留或标记，消费者各自扣除。另：C 的两个 32 位端口（i386/earm）的 add_memmap 都把可用内存截在 4 GiB（pg_utils.c LIMIT 0xFFFFF000），Rust 三架构保留 4 GiB 以上的 RAM]`。消费者各自扣除自己不能碰的区间。
 2. **内核位置记录**：`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量；镜像如何摆放归 02。发送侧的 `entry_point` 只用于 ELF 校验，不属于交接载荷。
-3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）`[ARCH: C 无对应类型，直接传 `kinfo_t*` 与一组全局]`、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。`BootReport` 的九个字段在 `KernelInfo` 里只存一份（`report` 字段），但两个类型仍分开：发送侧此刻**尚未宣称** RAM 权威（`report()` 只收三个标量），权威由直核实参给出（`arch_boot` 在 `arch_boot_finish` 里消费）或由信封 `ram_authority` 解码进 `KernelInfo.authority`（跨镜像面在 `resume_boot_pt_alloc` 前由 `validate_requiring_sources` 绑定，不经过 `arch_boot_finish`）；合并会让发送边界出现第二份权威，`authority_has_source_record` 退化为自洽检查。两者共用的校验体收 `&BootReport<'_>`；`KernelInfo` 通过 `Deref<Target = BootReport<'static>>` 直接充当借用视图，校验体因此只有一份。
+3. **交接结构**：`KernelInfo`（进程内、按值）、`BootReport`（发送侧借用视图）`[ARCH: C 无对应类型，直接传 `kinfo_t*` 与一组全局]`、`BootHandoffV1`（跨镜像 wire，固定宽度）三件。`BootReport` 的九个字段在 `KernelInfo` 里只存一份（`report` 字段），但两个类型仍分开：发送侧此刻**尚未宣称** RAM 权威（`report()` 只收三个标量），权威由直核实参给出（`arch_boot` 在 `arch_boot_finish` 里消费）或由信封 `ram_authority` 解码进 `KernelInfo.authority`（跨镜像面在 `resume_boot_pt_alloc` 前由 `validate_requiring_sources` 绑定，不经过 `arch_boot_finish`）；合并会让发送边界出现第二份权威，`authority_has_source_record` 退化为自洽检查。两者共用的校验体收 `&BootReport<'_>`；`KernelInfo` 显式以 `&self.report` 传入，校验体因此只有一份。
 4. **衔接**：01/02 分界见 Ch4；校验时序（D-I4）见 Ch2。
 
 三份数据与一条衔接的落点注释纪律见 Ch3。

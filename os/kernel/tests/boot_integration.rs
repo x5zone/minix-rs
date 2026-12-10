@@ -47,7 +47,7 @@ fn boot_simulation_full_flow() {
     println!("╚══════════════════════════════════════════════════════╝");
     println!();
     println!("── Simulated Hardware ──");
-    for (i, region) in kernel_info.memmap.iter().enumerate() {
+    for (i, region) in kernel_info.report.memmap.iter().enumerate() {
         println!(
             "  memmap[{}]: base=0x{:016x} len=0x{:x} ({} MB)",
             i,
@@ -58,9 +58,9 @@ fn boot_simulation_full_flow() {
     }
     println!(
         "  kernel: phys=0x{:016x} virt=0x{:016x} size={} KB",
-        kernel_info.kern_phys_base.0,
-        kernel_info.kern_virt_base.0,
-        kernel_info.kern_size / 1024
+        kernel_info.report.kern_phys_base.0,
+        kernel_info.report.kern_virt_base.0,
+        kernel_info.report.kern_size / 1024
     );
     println!("  root_page: phys=0x{:x}", root_page.0);
     println!("  user_sp: 0x{:016x}", minix_types::USER_STACK_TOP);
@@ -85,7 +85,7 @@ fn boot_simulation_full_flow() {
     println!();
     println!("── Step 2: Identity mapping (C: pg_identity) ──");
     let mut identity_pages = 0u64;
-    for region in kernel_info.memmap {
+    for region in kernel_info.report.memmap {
         let mut addr = region.base.0;
         let end = addr + region.len as u64;
         while addr < end {
@@ -104,7 +104,7 @@ fn boot_simulation_full_flow() {
     println!("  identity_pages: {}", identity_pages);
 
     // Verify mapping
-    let verify_addr = kernel_info.memmap[0].base.0;
+    let verify_addr = kernel_info.report.memmap[0].base.0;
     match paging.query(VirBytes(verify_addr)) {
         Some((phys, flags)) => {
             println!(
@@ -119,11 +119,11 @@ fn boot_simulation_full_flow() {
     println!("── Step 3: Kernel high-address mapping (C: pg_mapkernel) ──");
     let mut kernel_pages = 0u64;
     let mut offset = 0u64;
-    while offset < kernel_info.kern_size {
+    while offset < kernel_info.report.kern_size {
         paging
             .map_huge(
-                VirBytes(kernel_info.kern_virt_base.0 + offset),
-                PhysBytes(kernel_info.kern_phys_base.0 + offset),
+                VirBytes(kernel_info.report.kern_virt_base.0 + offset),
+                PhysBytes(kernel_info.report.kern_phys_base.0 + offset),
                 huge_size,
                 PageFlags::kernel_read_write(),
             )
@@ -134,11 +134,11 @@ fn boot_simulation_full_flow() {
     println!("  kernel_pages: {}", kernel_pages);
 
     // Verify kernel mapping
-    match paging.query(VirBytes(kernel_info.kern_virt_base.0)) {
+    match paging.query(VirBytes(kernel_info.report.kern_virt_base.0)) {
         Some((phys, flags)) => {
             println!(
                 "  verify: vaddr=0x{:x} → padddr=0x{:x} flags={:?}",
-                kernel_info.kern_virt_base.0, phys.0, flags
+                kernel_info.report.kern_virt_base.0, phys.0, flags
             );
         }
         None => panic!("kernel mapping verification failed"),

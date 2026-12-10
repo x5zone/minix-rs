@@ -92,7 +92,7 @@ pub(crate) fn kern_text_pages(kernel_info: &KernelInfo) -> u64 {
 /// `__text_end` symbol.
 #[cfg(not(feature = "kernel-text-rx"))]
 pub(crate) fn kern_text_pages(kernel_info: &KernelInfo) -> u64 {
-    kernel_info.kern_size / 4096
+    kernel_info.report.kern_size / 4096
 }
 
 /// Frame size of every `VmBootAllocator` page (C: I386_PAGE_SIZE).
@@ -458,7 +458,7 @@ pub fn classify(
 ) -> Classification {
     // The free set starts as the boot report's conventional list (D01-F08:
     // sorted disjoint page-aligned ranges; zero-length entries skipped).
-    let mut free = FreeRangeSet::from_memmap(kernel_info.memmap);
+    let mut free = FreeRangeSet::from_memmap(kernel_info.report.memmap);
 
     // ── Build the LiveBootstrap(t_classify) record ──
     let mut record = DeductionCollector::new();
@@ -492,9 +492,9 @@ pub fn classify(
     // VM's own module: the deduction record keeps it, and `build_vm_handoff`
     // filters the VM blob out of the module list afterwards (DESIGN-08).
     for_each_live_bootstrap(
-        kernel_info.kern_phys_base,
-        kernel_info.kern_size,
-        kernel_info.boot_modules,
+        kernel_info.report.kern_phys_base,
+        kernel_info.report.kern_size,
+        kernel_info.report.boot_modules,
         Some(root_paddr),
         boot_alloc_region(),
         &suffixes[..suffix_n],
@@ -596,7 +596,7 @@ pub fn build_vm_handoff(
     // global page total (main.c:485-489).
     let mut modules = [HandoffModule::ZERO; VM_BOOT_HANDOFF_MAX_MODULES];
     let mut module_count = 0usize;
-    for (i, module) in kernel_info.boot_modules.iter().enumerate() {
+    for (i, module) in kernel_info.report.boot_modules.iter().enumerate() {
         if i == vm_module_idx {
             continue;
         }
@@ -627,7 +627,7 @@ pub fn build_vm_handoff(
         };
         n += 1;
     }
-    for (i, module) in kernel_info.boot_modules.iter().enumerate() {
+    for (i, module) in kernel_info.report.boot_modules.iter().enumerate() {
         boot_procs[n] = BootImage {
             proc_nr: BOOT_MODULE_PROC_NRS[i].0,
             proc_name: copy_name(module.name),
@@ -663,7 +663,7 @@ pub fn build_vm_handoff(
         // `KERNINFO_USER_VA` and owns only the intermediate page-table pages.
         kerninfo_pa,
         vm_allocated_bytes: vm_alloc.used_frames() * PAGE_SIZE,
-        kernel_allocated_static: kernel_info.kern_size,
+        kernel_allocated_static: kernel_info.report.kern_size,
         kernel_allocated_dynamic: boot_alloc_used_bytes(),
         // Kernel layout for VM's per-process kernel mappings —
         // C kinfo carries the same role (kernel text/data base + pages).
@@ -681,12 +681,12 @@ pub fn build_vm_handoff(
         // text (data_pages = 0), leaving per-process roots fully RWX; the
         // real values let the VM's `map_kernel` map the text segment RX
         // and the data segment RW (W^X within the per-process-root scope).
-        kern_virt_base: kernel_info.kern_virt_base.0,
-        kern_phys_base: kernel_info.kern_phys_base.0,
+        kern_virt_base: kernel_info.report.kern_virt_base.0,
+        kern_phys_base: kernel_info.report.kern_phys_base.0,
         kern_text_pages: u32::try_from(kern_text_pages(kernel_info))
             .expect("vm_handoff: kern_text_pages exceeds u32"),
         kern_data_pages: {
-            let total = kernel_info.kern_size / 4096;
+            let total = kernel_info.report.kern_size / 4096;
             let text = kern_text_pages(kernel_info) as u64;
             let data = total
                 .checked_sub(text)
@@ -1001,13 +1001,13 @@ mod tests {
 
         let run = |frames: usize| -> (Vec<(u64, u64)>, Classification) {
             let (excl, n) = vm_boot_exclusions(
-                info.kern_phys_base,
-                info.kern_size as usize,
-                info.boot_modules,
+                info.report.kern_phys_base,
+                info.report.kern_size as usize,
+                info.report.boot_modules,
                 Some(root),
                 boot_alloc_region(),
             );
-            let regions = VmBootRegion::select_multi::<MAX_BOOT_REGIONS>(info.memmap, &excl[..n])
+            let regions = VmBootRegion::select_multi::<MAX_BOOT_REGIONS>(info.report.memmap, &excl[..n])
                 .expect("select_multi")
                 .expect("a bootstrap region survives the exclusions");
             let mut alloc = VmBootAllocator::<MAX_BOOT_REGIONS>::new(regions);
@@ -1157,7 +1157,7 @@ mod tests {
         // outside the memmap. The arena frames are *not* deducted — that is
         // exactly the D-5 lifecycle claim (decode was the last read).
         let c = classify_raw(
-            info.memmap,
+            info.report.memmap,
             PhysBytes(ROOT_PA),
             Some((0x90_0000, 0x92_0000)),
             &[(KERNEL_PA, KERNEL_PA + KERNEL_LEN)],
@@ -1184,14 +1184,14 @@ mod tests {
             "the kernel image must stay deducted"
         );
         assert_eq!(
-            (info.memmap[0].base.0, info.memmap[0].len),
+            (info.report.memmap[0].base.0, info.report.memmap[0].len),
             (0x10_0000, 0x80_0000),
             "the decoded map must not alias the poisoned arena"
         );
         assert_eq!(
             (
-                info.reserved_regions[0].base.0,
-                info.reserved_regions[0].len
+                info.report.reserved_regions[0].base.0,
+                info.report.reserved_regions[0].len
             ),
             (0x100_0000, 0x1000)
         );

@@ -149,7 +149,7 @@ impl<'a> Serializer<'a> {
     /// sender API.
     #[doc(hidden)]
     pub fn write_envelope(&mut self, info: &KernelInfo) -> Result<(), HandoffV1WriteError> {
-        self.write_envelope_scalars(info.kern_virt_base.0, info.kern_phys_base.0, info.kern_size)
+        self.write_envelope_scalars(info.report.kern_virt_base.0, info.report.kern_phys_base.0, info.report.kern_size)
     }
 
     /// Write the protocol header and the three kernel scalars.

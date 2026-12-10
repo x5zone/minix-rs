@@ -509,12 +509,12 @@ mod tests {
             .unwrap();
             let info = info();
             s.write_envelope(&info).unwrap();
-            s.write_reserved_regions(info.reserved_regions).unwrap();
-            s.write_boot_modules(info.boot_modules).unwrap();
-            s.write_platform_sources(info.platform_sources).unwrap();
-            s.write_param_buf(info.param_buf).unwrap();
+            s.write_reserved_regions(info.report.reserved_regions).unwrap();
+            s.write_boot_modules(info.report.boot_modules).unwrap();
+            s.write_platform_sources(info.report.platform_sources).unwrap();
+            s.write_param_buf(info.report.param_buf).unwrap();
             s.write_sources(&RECORDS).unwrap();
-            for region in info.memmap {
+            for region in info.report.memmap {
                 s.push_memmap(*region).unwrap();
             }
             s.finish_memmap();

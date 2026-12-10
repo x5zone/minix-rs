@@ -151,7 +151,7 @@ where
     // 7: reserved regions, kernel window
     {
         let mut out = [DmRange::new(0, 0); MAX_DM_PIECES];
-        for r in kernel_info.reserved_regions.iter() {
+        for r in kernel_info.report.reserved_regions.iter() {
             let n = reserved_piece_count(
                 kernel_info,
                 root,
@@ -246,7 +246,7 @@ pub fn kernel_dm_pa_end(kernel_info: &KernelInfo, root: PhysBytes) -> u64 {
     }
     {
         let mut out = [DmRange::new(0, 0); MAX_DM_PIECES];
-        for r in kernel_info.reserved_regions.iter() {
+        for r in kernel_info.report.reserved_regions.iter() {
             let n = reserved_piece_count(
                 kernel_info,
                 root,
@@ -293,7 +293,7 @@ fn boot_module_candidates<'a>(
 ) -> impl Iterator<Item = DmRange> + 'a {
     let source2 = bootstrap_tree_candidates(kernel_info, root);
     kernel_info
-        .boot_modules
+        .report.boot_modules
         .iter()
         .map(|m| {
             // The shim allocates whole pages for each module but records the
@@ -340,7 +340,7 @@ fn higher_priority_subs<'a>(
 
 /// The raw kernel image span (`kern_phys_base`/`kern_size`).
 fn kernel_image_range(kernel_info: &KernelInfo) -> DmRange {
-    DmRange::new(kernel_info.kern_phys_base.0, kernel_info.kern_size)
+    DmRange::new(kernel_info.report.kern_phys_base.0, kernel_info.report.kern_size)
 }
 
 /// Compute `range − subs` into `out`, returning the piece count.
@@ -511,7 +511,7 @@ fn reserved_piece_count(
 /// Source 1: conventional RAM ranges (the boot shim already type-filtered).
 fn memmap_candidates(kernel_info: &KernelInfo) -> impl Iterator<Item = DmRange> + '_ {
     kernel_info
-        .memmap
+        .report.memmap
         .iter()
         .map(|r| DmRange::new(r.base.0, r.len as u64))
 }
@@ -615,7 +615,7 @@ mod tests {
     fn reserved_pieces_vec(info: &KernelInfo, root: PhysBytes) -> Vec<DmRange> {
         let mut out = [DmRange::new(0, 0); MAX_DM_PIECES];
         let mut v = Vec::new();
-        for r in info.reserved_regions.iter() {
+        for r in info.report.reserved_regions.iter() {
             let n =
                 reserved_piece_count(info, root, DmRange::new(r.base.0, r.len as u64), &mut out);
             v.extend_from_slice(&out[..n]);
@@ -1149,7 +1149,7 @@ mod tests {
             PhysBytes(0x1000),
         );
         assert_eq!(
-            info_ref.kern_virt_base.0, info.kern_virt_base.0,
+            info_ref.report.kern_virt_base.0, info.report.kern_virt_base.0,
             "returned KernelInfo should match input"
         );
     }
@@ -1180,7 +1180,7 @@ mod tests {
             &info,
             PhysBytes(0x1000),
         );
-        assert_eq!(info_ref.kern_phys_base.0, 0x4020_0000);
+        assert_eq!(info_ref.report.kern_phys_base.0, 0x4020_0000);
     }
 
     #[test]
@@ -1209,6 +1209,6 @@ mod tests {
             &info,
             PhysBytes(0x1000),
         );
-        assert_eq!(info_ref.kern_phys_base.0, 0x8000_0000);
+        assert_eq!(info_ref.report.kern_phys_base.0, 0x8000_0000);
     }
 }

@@ -230,7 +230,7 @@ pub unsafe fn init_from_kinfo(kinfo: &KernelInfo) {
     // Try each source in boot-shim's preference order. The first that
     // parses successfully wins.
     let mut parsed: Option<PlatformDescEnum> = None;
-    for source in kinfo.platform_sources {
+    for source in kinfo.report.platform_sources {
         // SAFETY: caller guarantees each source's phys_addr points to a
         // valid firmware table.
         match unsafe { parse_by_kind(*source) } {

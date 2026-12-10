@@ -861,7 +861,7 @@ mod tests {
         s.write_envelope(&carrier).unwrap();
         s.write_boot_modules(&MODULES).unwrap();
         s.write_platform_sources(&SOURCES).unwrap();
-        s.write_param_buf(carrier.param_buf).unwrap();
+        s.write_param_buf(carrier.report.param_buf).unwrap();
 
         let mut fw = MockFw::new(&[(CONV, 0x10_0000, 0x10), (LOADER, 0x20_0000, 4)], &[]);
         let mut map_buf = [0u8; 256];

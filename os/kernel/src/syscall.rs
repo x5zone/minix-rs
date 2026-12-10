@@ -2597,9 +2597,9 @@ fn phys_ram_view() -> Option<(
 )> {
     let kinfo = crate::kernel_info()?;
     Some((
-        kinfo.memmap,
-        kinfo.reserved_regions,
-        (kinfo.kern_phys_base.0, kinfo.kern_size),
+        kinfo.report.memmap,
+        kinfo.report.reserved_regions,
+        (kinfo.report.kern_phys_base.0, kinfo.report.kern_size),
     ))
 }
 
@@ -3355,9 +3355,9 @@ fn dispatch_diagctl(
             // reaches it through the Direct Map.
             let kinfo = crate::kernel_info().expect("dispatch_diagctl: KERNEL_INFO must be stored");
             let diagbuf_pa = kinfo
-                .kern_phys_base
+                .report.kern_phys_base
                 .0
-                .checked_add(stack_va - kinfo.kern_virt_base.0)
+                .checked_add(stack_va - kinfo.report.kern_virt_base.0)
                 .expect("dispatch_diagctl: stack VA outside the linear image mapping");
             let dst = AddressRef::Physical(minix_types::PhysBytes(diagbuf_pa));
 

@@ -711,7 +711,7 @@ fn getinfo_kinfo(
     // Rust VM does not borrow slots.
     // `user_sp` is the compile-time USER_STACK_TOP constant; `freepde_start`
     // is the zero slot and `vir_kern_start` is the kernel virtual base.
-    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.kern_virt_base.0));
+    let info = kinfo_payload(crate::kernel_info().map(|ki| ki.report.kern_virt_base.0));
     #[cfg(test)]
     LAST_KINFO_PAYLOAD.store(info.vir_kern_start, core::sync::atomic::Ordering::Relaxed);
     copy_struct_to_caller(caller_nr, proc_table, &info, val_ptr, val_len)
@@ -1380,7 +1380,7 @@ fn getinfo_image(
     val_len: i32,
 ) -> KcallResult {
     let boot_modules = crate::kernel_info()
-        .map(|ki| ki.boot_modules)
+        .map(|ki| ki.report.boot_modules)
         .unwrap_or(&[]);
     let image = build_boot_image(proc_table, boot_modules);
     copy_struct_to_caller(caller_nr, proc_table, &image, val_ptr, val_len)
@@ -1413,7 +1413,7 @@ fn getinfo_mon_params(
     val_len: i32,
 ) -> KcallResult {
     match crate::kernel_info() {
-        Some(ki) => copy_monparams(caller_nr, proc_table, ki.param_buf, val_ptr, val_len),
+        Some(ki) => copy_monparams(caller_nr, proc_table, ki.report.param_buf, val_ptr, val_len),
         None => KcallResult::Ok(EINVAL),
     }
 }
@@ -3138,7 +3138,7 @@ mod tests {
             authority: minix_boot::RamAuthority::DTB,
         };
         assert_eq!(
-            kinfo_payload(Some(info.kern_virt_base.0)).vir_kern_start,
+            kinfo_payload(Some(info.report.kern_virt_base.0)).vir_kern_start,
             0xffff_8000_0000_0000u64 as i64,
             "the payload reports the virtual base, not the physical one"
         );

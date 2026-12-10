@@ -28,9 +28,9 @@ use crate::platform::PlatformDescSource;
 /// @test `os/libs/minix-boot/src/kernel_info.rs` and handoff decode/store tests under `os/libs/minix-boot/src/`
 #[derive(Clone, Copy)]
 pub struct KernelInfo {
-    /// The nine handoff fields, defined once in `BootReport`. Access via
-    /// `Deref` keeps existing read sites unchanged; only constructors need
-    /// to build the nested report.
+    /// The nine handoff fields, defined once in `BootReport`; field
+    /// documentation lives there. Validation callers pass `&report`, and only
+    /// constructors build the nested report.
     pub report: crate::boot_storage::BootReport<'static>,
     /// The input object declared as this boot's RAM authority.
     ///
@@ -40,13 +40,6 @@ pub struct KernelInfo {
     /// The strict gate reads this field instead of taking a caller-supplied
     /// parameter, so projection and authority cannot be paired by a second argument.
     pub authority: RamAuthority,
-}
-
-impl core::ops::Deref for KernelInfo {
-    type Target = crate::boot_storage::BootReport<'static>;
-    fn deref(&self) -> &Self::Target {
-        &self.report
-    }
 }
 
 /// Whether `records` contains at least one record from `authority`'s input
@@ -77,9 +70,10 @@ impl KernelInfo {
     /// would otherwise work with a bogus stack pointer.
     pub fn kern_stack_top(&self) -> VirBytes {
         VirBytes(
-            self.kern_virt_base
+            self.report
+                .kern_virt_base
                 .0
-                .checked_add(self.kern_size)
+                .checked_add(self.report.kern_size)
                 .expect("KernelInfo: kern_virt_base + kern_size overflows u64"),
         )
     }
@@ -101,7 +95,7 @@ impl KernelInfo {
     /// records, and those records must explain the projection. A missing
     /// authority is a fail-stop — never a fallback to the other input.
     pub fn validate_requiring_sources(&self) {
-        Self::validate_view(self, Some(self.authority));
+        Self::validate_view(&self.report, Some(self.authority));
     }
 
     /// The validation entry points differ only in whether the leg has
@@ -388,13 +382,13 @@ impl KernelInfo {
     /// `validate_view`'s strict or conditional audit.
     #[cfg(test)]
     pub fn source_audit(&self) -> Option<SourceAuditError> {
-        if self.source_records.is_empty() {
+        if self.report.source_records.is_empty() {
             return None;
         }
         crate::memmap_source::audit_source_coverage(
-            self.memmap,
-            self.reserved_regions,
-            self.source_records,
+            self.report.memmap,
+            self.report.reserved_regions,
+            self.report.source_records,
         )
         .err()
     }
@@ -664,7 +658,7 @@ mod tests {
     fn platform_source_null_address_rejected() {
         let mut info = make_valid_info();
         info.report.platform_sources = &NULL_PLATFORM_SOURCE;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -672,7 +666,7 @@ mod tests {
     fn platform_source_zero_kind_rejected() {
         let mut info = make_valid_info();
         info.report.platform_sources = &ZERO_KIND_PLATFORM_SOURCE;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// Records that explain both projections: one `/memory` record for the
@@ -711,7 +705,7 @@ mod tests {
     fn test_validate_accepts_covering_source_records() {
         let mut info = make_valid_info();
         info.report.source_records = &COVERING_RECORDS;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
         assert!(info.source_audit().is_none());
     }
 
@@ -723,7 +717,7 @@ mod tests {
     fn test_validate_rejects_span_without_source_record() {
         let mut info = make_valid_info();
         info.report.source_records = &COVERING_RECORDS[..1];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// The strict gate turns "no records" into a boot refusal: an empty
@@ -924,7 +918,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.memmap = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -936,7 +930,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.reserved_regions = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -948,7 +942,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.reserved_regions = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -972,7 +966,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.memmap = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -991,7 +985,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.memmap = &FREE;
         info.report.reserved_regions = &TAKEN;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1003,7 +997,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.reserved_regions = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1018,7 +1012,7 @@ mod tests {
         )];
         let mut info = make_valid_info();
         info.report.platform_sources = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1030,7 +1024,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.memmap = &BAD;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     // The postcondition set has no derived `kern_stack_top` relation; its
@@ -1054,7 +1048,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.report.memmap = &UNORDERED;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// Overlapping memmap entries are equally impossible.
@@ -1073,7 +1067,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.report.memmap = &OVERLAP;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// The same ordering/overlap rules apply to `reserved_regions`. The loop
@@ -1093,7 +1087,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.report.reserved_regions = &UNORDERED;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1111,7 +1105,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.report.reserved_regions = &OVERLAP;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// A page that appears in both memmap and reserved_regions
@@ -1131,7 +1125,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.memmap = &CONV;
         info.report.reserved_regions = &RES;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// The merge-walk advances whichever list ends first. The `r_end <=
@@ -1153,7 +1147,7 @@ mod tests {
         info.report.reserved_regions = &RES;
         info.report.kern_phys_base = PhysBytes(0x8020_0000);
         info.report.kern_size = 0x1000;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// The receive side re-checks kernel-vs-module spans so
@@ -1168,7 +1162,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.boot_modules = &OVER_KERNEL;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1188,7 +1182,7 @@ mod tests {
         ];
         let mut info = make_valid_info();
         info.report.boot_modules = &OVERLAP;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1201,7 +1195,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.memmap = &UNALIGNED;
         info.report.reserved_regions = &[];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1213,7 +1207,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.reserved_regions = &OVERFLOW;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1226,7 +1220,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.memmap = &OVERFLOW;
         info.report.reserved_regions = &[];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1234,7 +1228,7 @@ mod tests {
     fn test_validate_rejects_kernel_span_overflow() {
         let mut info = make_valid_info();
         info.report.kern_size = u64::MAX;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1247,7 +1241,7 @@ mod tests {
         }];
         let mut info = make_valid_info();
         info.report.boot_modules = &OVERFLOW;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     /// The kernel span must lie in a memmap or reserved span, so a map
@@ -1289,7 +1283,7 @@ mod tests {
     #[test]
     fn test_validate_accepts_valid_info() {
         // A valid layout passes the pre-table gate without panic.
-        make_valid_info().validate_before_tables();
+        make_valid_info().report.validate_before_tables();
     }
 
     #[test]
@@ -1297,7 +1291,7 @@ mod tests {
     fn test_validate_rejects_zero_kern_size() {
         let mut info = make_valid_info();
         info.report.kern_size = 0;
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1305,7 +1299,7 @@ mod tests {
     fn test_validate_rejects_empty_memmap() {
         let mut info = make_valid_info();
         info.report.memmap = &[];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1329,7 +1323,7 @@ mod tests {
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
         let mut info = make_valid_info();
         info.report.param_buf = &OVERFLOW_BUF[..];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1338,7 +1332,7 @@ mod tests {
         static MAX_BUF: [u8; 1024] = [0; 1024];
         let mut info = make_valid_info();
         info.report.param_buf = &MAX_BUF[..];
-        info.validate_before_tables();
+        info.report.validate_before_tables();
     }
 
     #[test]
@@ -1349,7 +1343,7 @@ mod tests {
         // every boot path and by `make_valid_info`).
         let mut info = make_valid_info();
         info.report.kern_virt_base = VirBytes(0x1000_0000);
-        info.check_boot_postconditions();
+        info.report.check_boot_postconditions();
     }
 
     #[test]
@@ -1360,7 +1354,7 @@ mod tests {
         // 0x1000_0000 negative control stays green.
         let mut info = make_valid_info();
         info.report.kern_virt_base = VirBytes(u64::from(u32::MAX));
-        info.check_boot_postconditions();
+        info.report.check_boot_postconditions();
     }
 
     #[test]
@@ -1369,7 +1363,7 @@ mod tests {
         // smallest admitted virtual base.
         let mut info = make_valid_info();
         info.report.kern_virt_base = VirBytes(u64::from(u32::MAX) + 1);
-        info.check_boot_postconditions();
+        info.report.check_boot_postconditions();
     }
 
     #[test]
@@ -1410,15 +1404,15 @@ mod tests {
     fn make_valid_report() -> crate::boot_storage::BootReport<'static> {
         let info = make_valid_info();
         crate::boot_storage::BootReport {
-            memmap: info.memmap,
-            reserved_regions: info.reserved_regions,
-            boot_modules: info.boot_modules,
-            platform_sources: info.platform_sources,
-            param_buf: info.param_buf,
+            memmap: info.report.memmap,
+            reserved_regions: info.report.reserved_regions,
+            boot_modules: info.report.boot_modules,
+            platform_sources: info.report.platform_sources,
+            param_buf: info.report.param_buf,
             source_records: &[],
-            kern_virt_base: info.kern_virt_base,
-            kern_phys_base: info.kern_phys_base,
-            kern_size: info.kern_size,
+            kern_virt_base: info.report.kern_virt_base,
+            kern_phys_base: info.report.kern_phys_base,
+            kern_size: info.report.kern_size,
         }
     }
 

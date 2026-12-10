@@ -310,9 +310,9 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     // Validate KernelInfo + (idempotently) register the resumed bump allocator
     // and pt_alloc. This helper touches no page table — safe on a live root.
     let support = boot_validate_and_prepare::<A>(
-        kernel_info.kern_virt_base,
-        kernel_info.kern_phys_base,
-        kernel_info.kern_size,
+        kernel_info.report.kern_virt_base,
+        kernel_info.report.kern_phys_base,
+        kernel_info.report.kern_size,
     );
     let layout = DirectMapLayout::<A>::from_arch();
     let dm = plan_dm_policy::<A>(&support, &layout)
@@ -747,7 +747,7 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
         authority: scalars.ram_authority,
     };
     kinfo.validate_requiring_sources();
-    kinfo.check_boot_postconditions();
+    kinfo.report.check_boot_postconditions();
     boot_alloc::resume_boot_pt_alloc(scalars.bump_base, scalars.bump_next, scalars.bump_end);
     resume_after_v1_decode(&kinfo, scalars.root_page)
 }
@@ -949,9 +949,9 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // platform's page-size facts (no choice yet).
     boot_stage!("kernel: entering validate\n");
     let support = boot_validate_and_prepare::<A>(
-        kernel_info.kern_virt_base,
-        kernel_info.kern_phys_base,
-        kernel_info.kern_size,
+        kernel_info.report.kern_virt_base,
+        kernel_info.report.kern_phys_base,
+        kernel_info.report.kern_size,
     );
     boot_stage!("kernel: step0 validate ok\n");
 
@@ -960,9 +960,9 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // cannot re-assemble a different one.
     let layout = DirectMapLayout::<A>::from_arch();
     let kernel_layout = KernelLayout {
-        virtual_base: kernel_info.kern_virt_base.0,
-        physical_base: kernel_info.kern_phys_base.0,
-        size: kernel_info.kern_size,
+        virtual_base: kernel_info.report.kern_virt_base.0,
+        physical_base: kernel_info.report.kern_phys_base.0,
+        size: kernel_info.report.kern_size,
     };
     let policy = plan_boot_pages::<A>(&support, kernel_layout, &layout)
         .unwrap_or_else(|e| panic!("arch_boot: page-size policy: {e}"));
@@ -973,12 +973,12 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     let mut windows = BootWindows::new();
     push_common_boot_windows(
         &mut windows,
-        kernel_info.kern_phys_base.0,
-        kernel_info.kern_size,
+        kernel_info.report.kern_phys_base.0,
+        kernel_info.report.kern_size,
         root_page.0,
         boot_alloc::boot_alloc_region(),
-        kernel_info.boot_modules,
-        kernel_info.platform_sources,
+        kernel_info.report.boot_modules,
+        kernel_info.report.platform_sources,
     );
     // Same low 2 MiB requirement as the handoff path: x86 AP startup writes
     // its real-mode trampoline from the lowest free page after kmain starts.
@@ -1593,7 +1593,7 @@ fn land_slice<T: Copy>(src: &[T], dst: &mut [T], what: &str) {
 /// input. The slot is written exactly once per leg: a second
 /// store panics instead of updating the slot in place.
 pub fn store_kernel_info(kernel_info: &KernelInfo) -> &'static KernelInfo {
-    land_and_store(&kernel_info, kernel_info.authority)
+    land_and_store(&kernel_info.report, kernel_info.authority)
 }
 
 /// Stores a sender-side `BootReport<'_>` and produces the unique
@@ -1770,12 +1770,12 @@ fn harden_kernel_text() {
     Console::write_str("kernel: text harden enter\n");
 
     let kinfo = crate::kernel_info().expect("harden_kernel_text: KERNEL_INFO store missing");
-    let kern_virt = kinfo.kern_virt_base.0;
+    let kern_virt = kinfo.report.kern_virt_base.0;
     // The medany direct-boot form has a virt == phys image view (step 1
     // only builds the high-half alias when virt != phys) — there is no
     // high-half alias to split; the identity view stays as-is per the
     // promise scope above.
-    if kern_virt == kinfo.kern_phys_base.0 {
+    if kern_virt == kinfo.report.kern_phys_base.0 {
         return;
     }
     // Placeholder handoff (non-kernel-text-rx builds report data_pages ==
@@ -1784,7 +1784,7 @@ fn harden_kernel_text() {
     // Production images (kernel-text-rx) carry the real boundary; the
     // placeholder always takes the legacy path.
     let text_pages = crate::vm_handoff::kern_text_pages(kinfo);
-    if kinfo.kern_size / 4096 == text_pages {
+    if kinfo.report.kern_size / 4096 == text_pages {
         return;
     }
     let root = crate::current_root_phys()
@@ -1845,7 +1845,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
         crate::kernel_info().expect("kmain: KERNEL_INFO must be stored by arch_boot before jump");
     let stored_addr = stored as *const KernelInfo as usize;
     let arg_addr = kernel_info as *const KernelInfo as usize;
-    let delta = (stored.kern_virt_base.0 as usize).wrapping_sub(stored.kern_phys_base.0 as usize);
+    let delta = (stored.report.kern_virt_base.0 as usize).wrapping_sub(stored.report.kern_phys_base.0 as usize);
     assert!(
         arg_addr == stored_addr
             || arg_addr.wrapping_add(delta) == stored_addr
@@ -1861,7 +1861,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     // common end point of all five boot forms.
     kernel_info.validate_requiring_sources();
     // Cross-boot-form postcondition check: `kern_virt_base > u32::MAX`.
-    kernel_info.check_boot_postconditions();
+    kernel_info.report.check_boot_postconditions();
     boot_stage!("kernel: kmain A.1 validate ok\n");
 
     // Initialize the early console first so any boot diagnostic output
@@ -2281,7 +2281,7 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     // `#[cfg(target_arch)]` for output selection.
     Console::write_str(minix_platform::test_support::REACHED_BANNER);
 
-    let kern_high = kernel_info.kern_virt_base.0;
+    let kern_high = kernel_info.report.kern_virt_base.0;
 
     // B-X: banner labels are arch-dispatched from
     // minix_platform::test_support (ARCH_NAME/SP_LABEL/PC_LABEL/FP_LABEL).
@@ -2325,7 +2325,7 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     //   captured PC still lies inside the loaded kernel image — a jump to a
     //   wild address outside the image must fail this check.
     let pc_at_high = pc >= kern_high;
-    let pc_in_image = pc_in_kmain_image(pc, kernel_info.kern_phys_base.0, kernel_info.kern_size);
+    let pc_in_image = pc_in_kmain_image(pc, kernel_info.report.kern_phys_base.0, kernel_info.report.kern_size);
 
     #[cfg(target_arch = "riscv64")]
     let pc_ok = pc_at_high;
@@ -2807,11 +2807,11 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
     // C: NR_BOOT_MODULES check — main.c
     // Use getter method (preferred API).
     assert_eq!(
-        kernel_info.boot_modules.len(),
+        kernel_info.report.boot_modules.len(),
         NR_BOOT_MODULES,
         "expected {} boot modules, found {}",
         NR_BOOT_MODULES,
-        kernel_info.boot_modules.len()
+        kernel_info.report.boot_modules.len()
     );
 
     // Step 3a: Initialize kernel tasks (hardcoded, not from multiboot modules).
@@ -2863,7 +2863,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
     // Step 3b: Initialize user-space boot modules (from multiboot module list).
     // C: image[NR_TASKS..NR_BOOT_PROCS] in table.c
     // C: kinfo.module_list[i] corresponds to image[NR_TASKS + i]
-    for (i, module) in kernel_info.boot_modules.iter().enumerate() {
+    for (i, module) in kernel_info.report.boot_modules.iter().enumerate() {
         // Map boot module index to process number using the C boot image order.
         // C: image[NR_TASKS + i].proc_nr — table.c
         let nr: ProcNr = BOOT_MODULE_PROC_NRS[i];
@@ -3011,13 +3011,13 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 // unfiltered, so occupied ranges (kernel + modules) must be
                 // excluded (invariant 1: `VmBootRegion ∩ ReservedRegions = ∅`).
                 let (exclusions, n_excl) = vm_boot_exclusions(
-                    kernel_info.kern_phys_base,
-                    kernel_info.kern_size as usize,
-                    kernel_info.boot_modules,
+                    kernel_info.report.kern_phys_base,
+                    kernel_info.report.kern_size as usize,
+                    kernel_info.report.boot_modules,
                     current_root_phys(),
                     crate::boot_alloc::boot_alloc_region(),
                 );
-                let regions = VmBootRegion::select_multi(kernel_info.memmap, &exclusions[..n_excl])
+                let regions = VmBootRegion::select_multi(kernel_info.report.memmap, &exclusions[..n_excl])
                     .expect("init_proc_and_boot: VM bootstrap region selection failed")
                     .unwrap_or_else(|| {
                         panic!(
@@ -5972,44 +5972,44 @@ mod tests {
         store_kernel_info(&info);
         let stored = crate::kernel_info().expect("store_kernel_info published the global copy");
         assert_ne!(
-            stored.memmap.as_ptr(),
+            stored.report.memmap.as_ptr(),
             MEMMAP.as_ptr(),
             "memmap must be repointed to the .bss landing pad"
         );
-        assert_eq!(stored.memmap.len(), 2);
-        assert_eq!(stored.memmap[0].base, PhysBytes(0x10_0000));
-        assert_eq!(stored.memmap[1].len, 0x20_0000);
+        assert_eq!(stored.report.memmap.len(), 2);
+        assert_eq!(stored.report.memmap[0].base, PhysBytes(0x10_0000));
+        assert_eq!(stored.report.memmap[1].len, 0x20_0000);
         assert_ne!(
-            stored.boot_modules.as_ptr(),
+            stored.report.boot_modules.as_ptr(),
             MODULES.as_ptr(),
             "boot_modules must be repointed to the .bss landing pad"
         );
-        assert_eq!(stored.boot_modules.len(), 2);
-        assert_eq!(stored.boot_modules[0].name, "rs");
-        assert_eq!(stored.boot_modules[1].start, PhysBytes(0x21_0000));
-        assert_eq!(stored.boot_modules[1].len, 0x2000);
+        assert_eq!(stored.report.boot_modules.len(), 2);
+        assert_eq!(stored.report.boot_modules[0].name, "rs");
+        assert_eq!(stored.report.boot_modules[1].start, PhysBytes(0x21_0000));
+        assert_eq!(stored.report.boot_modules[1].len, 0x2000);
         // The platform-source list and the parameter bytes are landed
         // by the same store.
         assert_ne!(
-            stored.platform_sources.as_ptr(),
+            stored.report.platform_sources.as_ptr(),
             PLATFORM.as_ptr(),
             "platform_sources must be repointed to the .bss landing pad"
         );
-        assert_eq!(stored.platform_sources.len(), 2);
+        assert_eq!(stored.report.platform_sources.len(), 2);
         assert_eq!(
-            stored.platform_sources[0].kind().raw(),
+            stored.report.platform_sources[0].kind().raw(),
             minix_boot::DTB.raw()
         );
         assert_eq!(
-            stored.platform_sources[0].phys_addr(),
+            stored.report.platform_sources[0].phys_addr(),
             PhysBytes(0x4000_0000)
         );
         assert_ne!(
-            stored.param_buf.as_ptr(),
+            stored.report.param_buf.as_ptr(),
             PARAM.as_ptr(),
             "param_buf must be repointed to the .bss landing pad"
         );
-        assert_eq!(stored.param_buf, PARAM);
+        assert_eq!(stored.report.param_buf, PARAM);
         // The re-store is a guard failure, not an idempotent no-op — this
         // negative control gives the one-shot contract its bite (deleting
         // the guard turns this test red).
@@ -6157,16 +6157,16 @@ mod tests {
             MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
 
         // Identity pass should be a no-op with zero regions
-        for _region in info.memmap { /* empty */ }
+        for _region in info.report.memmap { /* empty */ }
 
         // Kernel map should still work
         let huge_size = MockPaging::FALLBACK_HUGE_PAGE_SIZE;
         let mut offset = 0u64;
-        while offset < info.kern_size {
+        while offset < info.report.kern_size {
             paging
                 .map_huge(
-                    VirBytes(info.kern_virt_base.0 + offset),
-                    PhysBytes(info.kern_phys_base.0 + offset),
+                    VirBytes(info.report.kern_virt_base.0 + offset),
+                    PhysBytes(info.report.kern_phys_base.0 + offset),
                     huge_size,
                     PageFlags::kernel_read_write(),
                 )
