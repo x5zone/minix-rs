@@ -412,9 +412,15 @@ const _: () = {
     assert!(offset_of!(BootHandoffV1, arena_len) == 16);
     assert!(offset_of!(BootHandoffV1, kern_virt_base) == 24);
     assert!(offset_of!(BootHandoffV1, kern_phys_base) == 32);
+    assert!(offset_of!(BootHandoffV1, kern_size) == 40);
+    assert!(offset_of!(BootHandoffV1, bump_base) == 56);
+    assert!(offset_of!(BootHandoffV1, bump_next) == 64);
     assert!(offset_of!(BootHandoffV1, root_page) == 48);
     assert!(offset_of!(BootHandoffV1, bump_end) == 72);
     assert!(offset_of!(BootHandoffV1, memmap_byte_len) == 80);
+    assert!(offset_of!(BootHandoffV1, reserved_regions_byte_len) == 88);
+    assert!(offset_of!(BootHandoffV1, boot_modules_byte_len) == 96);
+    assert!(offset_of!(BootHandoffV1, platform_sources_byte_len) == 104);
     assert!(offset_of!(BootHandoffV1, param_buf_byte_len) == 112);
     assert!(offset_of!(BootHandoffV1, sources_byte_len) == 120);
 
