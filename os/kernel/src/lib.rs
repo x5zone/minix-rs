@@ -6056,7 +6056,7 @@ mod tests {
                 len: 0,
             }; crate::globals::RESERVED_REGION_STORE_LEN + 1];
         let mut info = minimal_store_info();
-        info.reserved_regions = &OVERFLOW;
+        info.report.reserved_regions = &OVERFLOW;
         store_kernel_info(&info);
     }
 
@@ -6072,7 +6072,7 @@ mod tests {
                 len: 0,
             }; crate::globals::MEMMAP_REGION_STORE_LEN + 1];
         let mut info = minimal_store_info();
-        info.memmap = &OVERFLOW;
+        info.report.memmap = &OVERFLOW;
         store_kernel_info(&info);
     }
 
@@ -6089,7 +6089,7 @@ mod tests {
                 len: 0,
             }; minix_boot::NR_BOOT_MODULES + 1];
         let mut info = minimal_store_info();
-        info.boot_modules = &OVERFLOW;
+        info.report.boot_modules = &OVERFLOW;
         store_kernel_info(&info);
     }
 
@@ -6106,7 +6106,7 @@ mod tests {
         );
             crate::globals::PLATFORM_SOURCE_STORE_LEN + 1];
         let mut info = minimal_store_info();
-        info.platform_sources = &OVERFLOW;
+        info.report.platform_sources = &OVERFLOW;
         store_kernel_info(&info);
     }
 
@@ -6119,7 +6119,7 @@ mod tests {
         static OVERFLOW: [u8; crate::globals::PARAM_BUF_STORE_LEN + 1] =
             [0u8; crate::globals::PARAM_BUF_STORE_LEN + 1];
         let mut info = minimal_store_info();
-        info.param_buf = &OVERFLOW;
+        info.report.param_buf = &OVERFLOW;
         store_kernel_info(&info);
     }
 
@@ -6132,7 +6132,7 @@ mod tests {
         static OVERFLOW: [minix_boot::SourceRecord; crate::globals::SOURCE_RECORD_STORE_LEN + 1] =
             [minix_boot::EMPTY_SOURCE_RECORD; crate::globals::SOURCE_RECORD_STORE_LEN + 1];
         let mut info = minimal_store_info();
-        info.source_records = &OVERFLOW;
+        info.report.source_records = &OVERFLOW;
         store_kernel_info(&info);
     }
 

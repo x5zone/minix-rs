@@ -167,12 +167,6 @@ impl core::ops::Deref for KernelInfo {
     }
 }
 
-impl core::ops::DerefMut for KernelInfo {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.report
-    }
-}
-
 /// Whether `records` contains at least one record from `authority`'s input
 /// object.
 ///
@@ -789,7 +783,7 @@ mod tests {
     #[should_panic(expected = "null physical address")]
     fn platform_source_null_address_rejected() {
         let mut info = make_valid_info();
-        info.platform_sources = &NULL_PLATFORM_SOURCE;
+        info.report.platform_sources = &NULL_PLATFORM_SOURCE;
         info.validate_before_tables();
     }
 
@@ -797,7 +791,7 @@ mod tests {
     #[should_panic(expected = "kind 0")]
     fn platform_source_zero_kind_rejected() {
         let mut info = make_valid_info();
-        info.platform_sources = &ZERO_KIND_PLATFORM_SOURCE;
+        info.report.platform_sources = &ZERO_KIND_PLATFORM_SOURCE;
         info.validate_before_tables();
     }
 
@@ -836,7 +830,7 @@ mod tests {
     #[test]
     fn test_validate_accepts_covering_source_records() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS;
+        info.report.source_records = &COVERING_RECORDS;
         info.validate_before_tables();
         assert!(info.source_audit().is_none());
     }
@@ -848,7 +842,7 @@ mod tests {
     #[should_panic(expected = "source records do not cover the projected map")]
     fn test_validate_rejects_span_without_source_record() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS[..1];
+        info.report.source_records = &COVERING_RECORDS[..1];
         info.validate_before_tables();
     }
 
@@ -878,7 +872,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.source_records = &UEFI_RECORDS;
+        info.report.source_records = &UEFI_RECORDS;
         info.validate_requiring_sources();
     }
 
@@ -889,7 +883,7 @@ mod tests {
     #[should_panic(expected = "does not cover the projected map")]
     fn test_validate_requiring_sources_rejects_undercovering_authority_records() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS[..1];
+        info.report.source_records = &COVERING_RECORDS[..1];
         info.validate_requiring_sources();
     }
 
@@ -920,14 +914,14 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.source_records = &MIXED_RECORDS[..3];
+        info.report.source_records = &MIXED_RECORDS[..3];
         info.validate_requiring_sources();
     }
 
     #[test]
     fn test_validate_requiring_sources_accepts_covering_records() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS;
+        info.report.source_records = &COVERING_RECORDS;
         // The strict gate requires the kernel span to lie in a memmap or
         // reserved span; the kernel span itself is not part of the criterion.
         // `make_valid_info`'s map already covers [0x100000, 0x1100000) +
@@ -979,10 +973,10 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.reserved_regions = &RESERVED_ONLY;
-        info.kern_phys_base = PhysBytes(0x1da00000);
-        info.kern_size = 0x1000;
-        info.source_records = &RECORDS;
+        info.report.reserved_regions = &RESERVED_ONLY;
+        info.report.kern_phys_base = PhysBytes(0x1da00000);
+        info.report.kern_size = 0x1000;
+        info.report.source_records = &RECORDS;
         info.validate_requiring_sources();
     }
 
@@ -1030,14 +1024,14 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.memmap = &ADJACENT;
+        info.report.memmap = &ADJACENT;
         // The reserved span is not part of this face: drop it so the audit
         // only has to explain the two memmap nodes.
-        info.reserved_regions = &[];
+        info.report.reserved_regions = &[];
         // Kernel span [0x700000, 0x900000): neither node alone covers it.
-        info.kern_phys_base = PhysBytes(0x700000);
-        info.kern_size = 0x200000;
-        info.source_records = &RECORDS;
+        info.report.kern_phys_base = PhysBytes(0x700000);
+        info.report.kern_size = 0x200000;
+        info.report.source_records = &RECORDS;
         info.validate_requiring_sources();
     }
 
@@ -1049,7 +1043,7 @@ mod tests {
             len: 0x1000,
         }];
         let mut info = make_valid_info();
-        info.memmap = &BAD;
+        info.report.memmap = &BAD;
         info.validate_before_tables();
     }
 
@@ -1061,7 +1055,7 @@ mod tests {
             len: 0x1000,
         }];
         let mut info = make_valid_info();
-        info.reserved_regions = &BAD;
+        info.report.reserved_regions = &BAD;
         info.validate_before_tables();
     }
 
@@ -1073,7 +1067,7 @@ mod tests {
             len: 0x1001,
         }];
         let mut info = make_valid_info();
-        info.reserved_regions = &BAD;
+        info.report.reserved_regions = &BAD;
         info.validate_before_tables();
     }
 
@@ -1082,8 +1076,8 @@ mod tests {
     fn kernel_stack_top_rejects_overflow() {
         // A forged wire envelope can carry a virtual base near u64::MAX.
         let mut info = make_valid_info();
-        info.kern_virt_base = VirBytes(u64::MAX - 0x10);
-        info.kern_size = 0x100;
+        info.report.kern_virt_base = VirBytes(u64::MAX - 0x10);
+        info.report.kern_size = 0x100;
         let _ = info.kern_stack_top();
     }
 
@@ -1097,7 +1091,7 @@ mod tests {
             len: 0,
         }];
         let mut info = make_valid_info();
-        info.memmap = &BAD;
+        info.report.memmap = &BAD;
         info.validate_before_tables();
     }
 
@@ -1128,7 +1122,7 @@ mod tests {
             len: 0,
         }];
         let mut info = make_valid_info();
-        info.reserved_regions = &BAD;
+        info.report.reserved_regions = &BAD;
         info.validate_before_tables();
     }
 
@@ -1143,7 +1137,7 @@ mod tests {
             core::num::NonZeroU32::new(4).unwrap(),
         )];
         let mut info = make_valid_info();
-        info.platform_sources = &BAD;
+        info.report.platform_sources = &BAD;
         info.validate_before_tables();
     }
 
@@ -1155,7 +1149,7 @@ mod tests {
             len: 0x2000,
         }];
         let mut info = make_valid_info();
-        info.memmap = &BAD;
+        info.report.memmap = &BAD;
         info.validate_before_tables();
     }
 
@@ -1179,7 +1173,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.memmap = &UNORDERED;
+        info.report.memmap = &UNORDERED;
         info.validate_before_tables();
     }
 
@@ -1198,7 +1192,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.memmap = &OVERLAP;
+        info.report.memmap = &OVERLAP;
         info.validate_before_tables();
     }
 
@@ -1218,7 +1212,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.reserved_regions = &UNORDERED;
+        info.report.reserved_regions = &UNORDERED;
         info.validate_before_tables();
     }
 
@@ -1236,7 +1230,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.reserved_regions = &OVERLAP;
+        info.report.reserved_regions = &OVERLAP;
         info.validate_before_tables();
     }
 
@@ -1255,8 +1249,8 @@ mod tests {
             len: 0x4_000,
         }];
         let mut info = make_valid_info();
-        info.memmap = &CONV;
-        info.reserved_regions = &RES;
+        info.report.memmap = &CONV;
+        info.report.reserved_regions = &RES;
         info.validate_before_tables();
     }
 
@@ -1275,10 +1269,10 @@ mod tests {
             len: 0x20_0000,
         }];
         let mut info = make_valid_info();
-        info.memmap = &CONV;
-        info.reserved_regions = &RES;
-        info.kern_phys_base = PhysBytes(0x8020_0000);
-        info.kern_size = 0x1000;
+        info.report.memmap = &CONV;
+        info.report.reserved_regions = &RES;
+        info.report.kern_phys_base = PhysBytes(0x8020_0000);
+        info.report.kern_size = 0x1000;
         info.validate_before_tables();
     }
 
@@ -1293,7 +1287,7 @@ mod tests {
             len: 0x20_000,
         }];
         let mut info = make_valid_info();
-        info.boot_modules = &OVER_KERNEL;
+        info.report.boot_modules = &OVER_KERNEL;
         info.validate_before_tables();
     }
 
@@ -1313,7 +1307,7 @@ mod tests {
             },
         ];
         let mut info = make_valid_info();
-        info.boot_modules = &OVERLAP;
+        info.report.boot_modules = &OVERLAP;
         info.validate_before_tables();
     }
 
@@ -1325,8 +1319,8 @@ mod tests {
             len: 0x1001,
         }];
         let mut info = make_valid_info();
-        info.memmap = &UNALIGNED;
-        info.reserved_regions = &[];
+        info.report.memmap = &UNALIGNED;
+        info.report.reserved_regions = &[];
         info.validate_before_tables();
     }
 
@@ -1338,7 +1332,7 @@ mod tests {
             len: 4,
         }];
         let mut info = make_valid_info();
-        info.reserved_regions = &OVERFLOW;
+        info.report.reserved_regions = &OVERFLOW;
         info.validate_before_tables();
     }
 
@@ -1350,8 +1344,8 @@ mod tests {
             len: 4,
         }];
         let mut info = make_valid_info();
-        info.memmap = &OVERFLOW;
-        info.reserved_regions = &[];
+        info.report.memmap = &OVERFLOW;
+        info.report.reserved_regions = &[];
         info.validate_before_tables();
     }
 
@@ -1359,7 +1353,7 @@ mod tests {
     #[should_panic(expected = "kernel span overflows")]
     fn test_validate_rejects_kernel_span_overflow() {
         let mut info = make_valid_info();
-        info.kern_size = u64::MAX;
+        info.report.kern_size = u64::MAX;
         info.validate_before_tables();
     }
 
@@ -1372,7 +1366,7 @@ mod tests {
             len: 4,
         }];
         let mut info = make_valid_info();
-        info.boot_modules = &OVERFLOW;
+        info.report.boot_modules = &OVERFLOW;
         info.validate_before_tables();
     }
 
@@ -1382,9 +1376,9 @@ mod tests {
     #[should_panic(expected = "must lie in a memmap or reserved_regions span")]
     fn test_validate_requiring_sources_rejects_kernel_span_outside_map() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS;
+        info.report.source_records = &COVERING_RECORDS;
         // Point the kernel outside both tables (base 0x40000000, size 0x200000).
-        info.kern_phys_base = PhysBytes(0x4000_0000);
+        info.report.kern_phys_base = PhysBytes(0x4000_0000);
         info.validate_requiring_sources();
     }
 
@@ -1394,7 +1388,7 @@ mod tests {
     #[should_panic(expected = "declared RAM authority")]
     fn test_validate_requiring_sources_refuses_missing_authority() {
         let mut info = make_valid_info();
-        info.source_records = &COVERING_RECORDS; // all DtbBootInput
+        info.report.source_records = &COVERING_RECORDS; // all DtbBootInput
         info.authority = RamAuthority::UEFI;
         info.validate_requiring_sources();
     }
@@ -1408,7 +1402,7 @@ mod tests {
             len: 0x100000,
         }];
         let mut info = make_valid_info();
-        info.boot_modules = &WRONG_NAME;
+        info.report.boot_modules = &WRONG_NAME;
         info.validate_requiring_sources();
     }
 
@@ -1422,7 +1416,7 @@ mod tests {
     #[should_panic(expected = "kern_size must be non-zero")]
     fn test_validate_rejects_zero_kern_size() {
         let mut info = make_valid_info();
-        info.kern_size = 0;
+        info.report.kern_size = 0;
         info.validate_before_tables();
     }
 
@@ -1430,7 +1424,7 @@ mod tests {
     #[should_panic(expected = "memmap must not be empty")]
     fn test_validate_rejects_empty_memmap() {
         let mut info = make_valid_info();
-        info.memmap = &[];
+        info.report.memmap = &[];
         info.validate_before_tables();
     }
 
@@ -1438,11 +1432,11 @@ mod tests {
     #[should_panic(expected = "boot_modules must not be empty")]
     fn test_validate_rejects_empty_boot_modules() {
         let mut info = make_valid_info();
-        info.boot_modules = &[];
+        info.report.boot_modules = &[];
         // The strict gate keeps the non-empty module requirement; the
         // pre-table gate intentionally drops it for module-less test
         // kernels, so it cannot pin this invariant.
-        info.source_records = &COVERING_RECORDS;
+        info.report.source_records = &COVERING_RECORDS;
         info.validate_requiring_sources();
     }
 
@@ -1454,7 +1448,7 @@ mod tests {
         // without a `const` slice; instead we use a static buffer and slice it.
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
         let mut info = make_valid_info();
-        info.param_buf = &OVERFLOW_BUF[..];
+        info.report.param_buf = &OVERFLOW_BUF[..];
         info.validate_before_tables();
     }
 
@@ -1463,7 +1457,7 @@ mod tests {
         // param_buf length == 1024 (exactly MULTIBOOT_PARAM_BUF_SIZE) is OK.
         static MAX_BUF: [u8; 1024] = [0; 1024];
         let mut info = make_valid_info();
-        info.param_buf = &MAX_BUF[..];
+        info.report.param_buf = &MAX_BUF[..];
         info.validate_before_tables();
     }
 
@@ -1474,7 +1468,7 @@ mod tests {
         // This is its negative control (the positive side is exercised by
         // every boot path and by `make_valid_info`).
         let mut info = make_valid_info();
-        info.kern_virt_base = VirBytes(0x1000_0000);
+        info.report.kern_virt_base = VirBytes(0x1000_0000);
         info.check_boot_postconditions();
     }
 
@@ -1485,7 +1479,7 @@ mod tests {
         // it. A `>=` typo would accept this value while the distant
         // 0x1000_0000 negative control stays green.
         let mut info = make_valid_info();
-        info.kern_virt_base = VirBytes(u64::from(u32::MAX));
+        info.report.kern_virt_base = VirBytes(u64::from(u32::MAX));
         info.check_boot_postconditions();
     }
 
@@ -1494,7 +1488,7 @@ mod tests {
         // Positive control at the exact boundary: u32::MAX + 1 is the
         // smallest admitted virtual base.
         let mut info = make_valid_info();
-        info.kern_virt_base = VirBytes(u64::from(u32::MAX) + 1);
+        info.report.kern_virt_base = VirBytes(u64::from(u32::MAX) + 1);
         info.check_boot_postconditions();
     }
 
