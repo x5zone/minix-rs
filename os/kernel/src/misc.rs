@@ -4264,9 +4264,9 @@ mod tests {
     }
 
     /// `dispatch_getinfo` must reach `getinfo_kinfo` and its cross-space copy:
-    /// the test-side recording sink pins the exact source bytes, so replacing
-    /// `kinfo_payload()` with any other payload (or bypassing
-    /// `copy_struct_to_caller`) fails here. Short `val_len` takes the E2BIG
+    /// the recording sink pins that the copy source is `kinfo_payload()`;
+    /// field values are pinned by `test_kinfo_payload_field_mapping`.
+    /// Short `val_len` takes the E2BIG
     /// branch before any copy; a full-length buffer reaches the wired copy,
     /// which in mock mode misses the page-table walk → VmSuspend.
     #[test]
