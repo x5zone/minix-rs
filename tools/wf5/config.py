@@ -65,7 +65,9 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 71 = 61 + 10（2026-12-10 23:xx，作者 A1-B 裁决“workflow 改完后再加 10 轮”）：
 # E1 纠错、E10/E11 枚举 brief、E14 scope 退役、E17-min 注释门已落地；用 10 轮
 # 观察新 brief 下的收敛，不改任何证据规则与收敛判据。r65 时 counter<1 即停轮复核。
-ROUNDS_MAX = 71
+# 81 = 71 + 10（2026-12-11 05:xx，作者“r70 后再次授权 10 轮”）：r70 起继续；
+# 若到 r80 仍未 counter=2，转风险登记表式有限测试审计，不再“再找一个变异”。
+ROUNDS_MAX = 81
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
