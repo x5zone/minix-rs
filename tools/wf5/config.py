@@ -59,7 +59,10 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 55 = 50 + 5（2026-12-10 19:xx）：50 轮用满时 r49 刚把最后 3 条 finding 修完
 # （1 P2 测试缺口 + 2 P3 冗余/措辞），要两轮洁净才能 done，纯计数差 2 轮；
 # 作者对挂机迭代的授权仍有效，继续只加数字，不加/不改任何证据规则。
-ROUNDS_MAX = 55
+# 58 = 55 + 3（2026-12-10 20:xx）：r51/r53 又各收 2–3 条真 finding（含 1 P1、
+# 1 P2 GET_KINFO 死字段），每次修完都要两轮洁净；留 3 轮余量覆盖 r54/r55 与
+# 一次可能的格式摩擦。仍只动数字。
+ROUNDS_MAX = 58
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
