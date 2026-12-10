@@ -481,6 +481,10 @@ mod tests {
         });
         storage.fill_param(|buf| buf.len());
         storage.fill_source_records(|slots| slots.len());
+        storage.fill_platform(|slots| {
+            slots.fill(PlatformDescSource::new(DTB, PhysBytes(0x1000)));
+            WIRE_PLATFORM_CAP
+        });
         let report = storage.report(
             VirBytes(0xFFFF_8000_0000_0000),
             PhysBytes(0x20_0000),
@@ -489,6 +493,7 @@ mod tests {
         assert_eq!(report.boot_modules.len(), WIRE_MODULE_CAP);
         assert_eq!(report.memmap.len(), WIRE_MEMMAP_CAP);
         assert_eq!(report.reserved_regions.len(), WIRE_RESERVED_CAP);
+        assert_eq!(report.platform_sources.len(), WIRE_PLATFORM_CAP);
         assert_eq!(report.param_buf.len(), PARAM_BUF_CAP);
         assert_eq!(report.source_records.len(), DTB_SOURCE_CAP);
     }
