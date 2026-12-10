@@ -309,9 +309,9 @@ mod tests {
     #[test]
     fn rejects_malformed_and_non_ascii() {
         let mut out = [0u8; PARAM_BUF_CAP];
-        let stats = normalize_param_buf(b"NOEQUALS\0=empty\0K=\xff\0OK=1", &mut out);
+        let stats = normalize_param_buf(b"NOEQUALS\0=empty\0K=\xff\0K=\x1f\0K=\x7f\0OK=1", &mut out);
         let records = records(&out, stats);
-        assert_eq!(stats.rejected, 3);
+        assert_eq!(stats.rejected, 5);
         assert_eq!(&records[1..], &["OK=1"]);
     }
 
