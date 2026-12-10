@@ -1036,8 +1036,8 @@ mod tests {
     /// Layout validation rejects the same image before any segment write.
     ///
     /// The physical-load entry shares this layout gate, so validating here
-    /// covers the "fail before writing" contract without a second fixture
-    /// (the physical-load entry cannot be exercised on the host).
+    /// covers the "fail before writing" contract without a second fixture;
+    /// fixed-LMA fixtures still run against a host allocation as a stand-in.
     #[test]
     fn test_validate_rejects_truncated_mid_segment_before_load() {
         let elf = build_two_segment_elf_second_truncated();
