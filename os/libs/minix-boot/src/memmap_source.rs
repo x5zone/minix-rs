@@ -2880,6 +2880,27 @@ mod tests {
         assert_eq!(audit_source_coverage(&[], &reserved, &sources), Ok(()));
     }
 
+    #[test]
+    fn source_audit_chains_adjacent_reserved_records() {
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x2000,
+        }];
+        let sources = [
+            SourceRecord {
+                kind: SourceKind::ReservedOrdinary,
+                range: SourceRange::new(0x8000_0000, 0x8000_1000),
+                ..EMPTY_SOURCE_RECORD
+            },
+            SourceRecord {
+                kind: SourceKind::ReservedOrdinary,
+                range: SourceRange::new(0x8000_1000, 0x8000_2000),
+                ..EMPTY_SOURCE_RECORD
+            },
+        ];
+        assert_eq!(audit_source_coverage(&[], &reserved, &sources), Ok(()));
+    }
+
     /// A declared reservation that does not start or end on a page boundary
     /// still projects outward to whole pages. The audit must widen the record
     /// the same way, or a legal DTB trips the receiver's coverage panic.
