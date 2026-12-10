@@ -470,10 +470,6 @@ impl SourceRange {
         }
     }
 
-    pub const fn len(self) -> u128 {
-        self.end_exclusive - self.start as u128
-    }
-
     /// `Some(end)` when the end fits in 64 bits; `None` when it is exactly
     /// `2^64` — the highest page, which the u64 projection arithmetic cannot
     /// carry yet.
@@ -3133,7 +3129,7 @@ mod tests {
         // tests below depend on.
         let top = SourceRange::new(0xffff_ffff_ffff_f000, 1u128 << 64);
         assert_eq!(top.end_exclusive, 1u128 << 64);
-        assert_eq!(top.len(), 0x1000);
+        assert_eq!(top.end_exclusive - top.start as u128, 0x1000);
         assert_eq!(top.projectable_end(), None);
         let ordinary = SourceRange::new(0x8000_0000, 0x8000_1000);
         assert_eq!(ordinary.projectable_end(), Some(0x8000_1000));
