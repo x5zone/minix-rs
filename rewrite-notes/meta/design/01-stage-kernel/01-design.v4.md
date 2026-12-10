@@ -45,7 +45,7 @@
 ## Ch4. 衔接声明
 
 - 01 管：取到字节、记账、构造载荷、发送；校验时序见 D-I4。跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付。U-Boot shim 通路无 EBS，按 U-Boot 交接序列交付，且在投影交给 wire/内核前跑 `audit_source_coverage`。
-- 02 管：把字节解释成镜像、patch 运行期 scalar、摆放、映射、进入。
+- 02 管：把字节解释成镜像、patch 运行期 scalar、映射、进入；01 的 loader 只按 02 的链接/ELF 布局契约搬运段体，不建立映射。
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。
 - `head.S`：`load_stack_start → pre_init` 属 01；`k_initial_stktop → kmain` 属 02。
