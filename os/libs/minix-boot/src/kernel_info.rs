@@ -1287,6 +1287,30 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "memmap span overflows u64")]
+    fn test_validate_rejects_cross_table_memmap_overflow() {
+        static OVERFLOW: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(u64::MAX - 1),
+            len: 4,
+        }];
+        let mut info = make_valid_info();
+        info.report.memmap = &OVERFLOW;
+        info.report.validate_before_tables();
+    }
+
+    #[test]
+    #[should_panic(expected = "reserved span overflows u64")]
+    fn test_validate_rejects_cross_table_reserved_overflow() {
+        static OVERFLOW: [MemoryRegion; 1] = [MemoryRegion {
+            base: PhysBytes(u64::MAX - 1),
+            len: 4,
+        }];
+        let mut info = make_valid_info();
+        info.report.reserved_regions = &OVERFLOW;
+        info.report.validate_before_tables();
+    }
+
+    #[test]
     #[should_panic(expected = "kernel span overflows")]
     fn test_validate_rejects_kernel_span_overflow() {
         let mut info = make_valid_info();
