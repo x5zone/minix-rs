@@ -402,6 +402,9 @@ const _: () = {
     assert!(align_of::<WirePlatformDescSource>() == 8);
     assert!(size_of::<WireSourceRecord>() == WIRE_SOURCE_RECORD_SIZE);
     assert!(align_of::<WireSourceRecord>() == 8);
+    assert!(offset_of!(WireSourceRecord, start) == 0);
+    assert!(offset_of!(WireSourceRecord, end_lo) == 8);
+    assert!(offset_of!(WireSourceRecord, end_hi) == 16);
 
     // Envelope: fits the budget, 8-byte aligned, key offsets pinned.
     assert!(size_of::<BootHandoffV1>() == 128);
