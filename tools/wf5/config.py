@@ -62,7 +62,7 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 58 = 55 + 3（2026-12-10 20:xx）：r51/r53 又各收 2–3 条真 finding（含 1 P1、
 # 1 P2 GET_KINFO 死字段），每次修完都要两轮洁净；留 3 轮余量覆盖 r54/r55 与
 # 一次可能的格式摩擦。仍只动数字。
-ROUNDS_MAX = 58
+ROUNDS_MAX = 61
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
