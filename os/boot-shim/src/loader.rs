@@ -1670,4 +1670,10 @@ mod tests {
         let segs: [minix_elf::LoadSegment; 0] = [];
         assert_eq!(first_overlapping_pair(&segs), None);
     }
+
+    #[test]
+    fn file_bytes_into_owned_copies_only_borrowed_bytes() {
+        assert_eq!(FileBytes::Borrowed(&[7u8; 3]).into_owned(), vec![7, 7, 7]);
+        assert_eq!(FileBytes::Owned(vec![9]).into_owned(), vec![9]);
+    }
 }
