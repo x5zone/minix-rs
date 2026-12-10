@@ -3119,30 +3119,6 @@ mod tests {
         assert_eq!(tsc_per_tick_from(u64::MAX / 2, 100), 0);
     }
 
-    /// The pure payload builder copies its argument into `vir_kern_start`;
-    /// the end-to-end test below covers the stored-KernelInfo wiring.
-    #[test]
-    fn test_kernel_virt_base_reads_the_virtual_field() {
-        let info = minix_boot::KernelInfo {
-            report: BootReport {
-                memmap: &[],
-                reserved_regions: &[],
-                source_records: &[],
-                boot_modules: &[],
-                platform_sources: &[],
-                param_buf: &[],
-                kern_virt_base: minix_types::VirBytes(0xffff_8000_0000_0000),
-                kern_phys_base: minix_types::PhysBytes(0x0020_0000),
-                kern_size: 0x40_0000,
-            },
-            authority: minix_boot::RamAuthority::DTB,
-        };
-        assert_eq!(
-            kinfo_payload(Some(info.report.kern_virt_base.0)).vir_kern_start,
-            0xffff_8000_0000_0000u64 as i64,
-            "the payload reports the virtual base, not the physical one"
-        );
-    }
 
     /// End to end: the stored `KernelInfo` reaches the payload. Dropping the
     /// global read (`kinfo_payload(None)`) or reading the wrong field must
