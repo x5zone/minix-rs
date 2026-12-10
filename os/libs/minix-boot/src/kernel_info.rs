@@ -1481,8 +1481,8 @@ mod tests {
         // BeforeTables checks layout/overlap, not source coverage — and
         // that is also the only level that tolerates a *module-less* report.
         // The QEMU self-boot test kernels boot without boot modules, so the
-        // level must not demand them; `requires_boot_modules` returning a
-        // constant `true` would refuse that image at the pre-table gate.
+        // level must not demand them; the strict branch in `validate_view`
+        // is the only one that requires boot modules.
         let mut report = make_valid_report();
         report.boot_modules = &[];
         report.validate_before_tables();
