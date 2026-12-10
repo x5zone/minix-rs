@@ -570,7 +570,14 @@ const ZERO_MODULE: BootModule = BootModule {
 /// caller's storage keeps the UEFI leg free of `Box::leak`: the loader
 /// hands modules back through the caller's slots, so no `'static` slice is
 /// needed.
-pub fn load_boot_modules_into<L: FileLoader>(
+///
+/// # Safety
+///
+/// `alloc_pages` must return the base of `num_pages` writable physical pages
+/// (4 KiB each) that do not overlap the module source or the kernel image's
+/// physical span. The loader writes through the returned raw address, so a
+/// safe allocator that violates this contract would be memory unsound.
+pub unsafe fn load_boot_modules_into<L: FileLoader>(
     loader: &L,
     alloc_pages: PageAllocator,
     out: &mut [BootModule],
@@ -1389,7 +1396,7 @@ mod tests {
     fn load_boot_modules_rejects_a_short_slot_array() {
         let loader = MockLoader::new();
         let mut slots = [ZERO_MODULE; 1];
-        load_boot_modules_into(&loader, mock_alloc, &mut slots);
+        unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
     }
 
     /// An allocator that cannot serve the request must panic, not hand back a
@@ -1406,7 +1413,7 @@ mod tests {
             loader.insert(&build_module_path(name), vec![0xAA; 16]);
         }
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
-        load_boot_modules_into(&loader, |_| None, &mut slots);
+        unsafe { load_boot_modules_into(&loader, |_| None, &mut slots) };
     }
 
     fn mock_alloc(num_pages: usize) -> Option<u64> {
@@ -1427,7 +1434,7 @@ mod tests {
         }
 
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
-        let n = load_boot_modules_into(&loader, mock_alloc, &mut slots);
+        let n = unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
         let modules = &slots[..n];
         assert_eq!(modules.len(), MODULE_NAMES.len());
         for (i, name) in MODULE_NAMES.iter().enumerate() {
@@ -1522,7 +1529,7 @@ mod tests {
         }
 
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
-        let n = load_boot_modules_into(&loader, mock_alloc, &mut slots);
+        let n = unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
         let modules = &slots[..n];
         assert_eq!(modules.len(), MODULE_NAMES.len());
         assert_eq!(
@@ -1548,7 +1555,7 @@ mod tests {
 
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = load_boot_modules_into(&loader, mock_alloc, &mut slots);
+            let _ = unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
         }));
         assert!(
             result.is_err(),

@@ -1052,7 +1052,10 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     );
     let mut storage = minix_boot::BootStorage::new();
     storage.fill_modules(|slots| {
-        loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots)
+        // SAFETY: `alloc_module_pages` returns `LOADER_DATA` pages from
+        // `AllocatePages`, checks the whole range against the DM bound, and
+        // refuses any overlap with the kernel image before returning.
+        unsafe { loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots) }
     });
     uefi::println!("boot-shim: 12 boot modules loaded");
     // Same second line as `prepare_boot`: the allocator refuses

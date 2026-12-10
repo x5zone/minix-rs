@@ -398,7 +398,10 @@ pub fn prepare_boot<'a>(
     // The loader writes straight into the storage's module slots; no
     // `Box::leak` and no `'static` slice.
     storage.fill_modules(|slots| {
-        loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots)
+        // SAFETY: `alloc_module_pages` returns `LOADER_DATA` pages from the
+        // bump allocator, checks the whole range against the DM bound, and
+        // refuses any overlap with the kernel image before returning.
+        unsafe { loader::load_boot_modules_into(&file_loader, alloc_module_pages, slots) }
     });
 
     // OpenSBI passes the DTB physical address in register a1; the entry
