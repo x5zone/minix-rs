@@ -1,0 +1,25 @@
+<!-- wf5 {"body_sha": "a04d97763436c66ff0cace1734adccdc320d9d9eebab22ba9cc9fbd65d4b9ff2", "commit": "6572a9d18e0b8757ed2ba7fbf70d7654300baa23", "dispatch": "ses_wf501bootcode42designb1b085cc8112", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r42-655318d6/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r42-655318d6/inputs/body-ch12-0839851b.md": 1.0}, "role": "design-review", "round": "r42", "rules": "7b2b2c4b62d88b8b", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+（无）
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 对照 §Ch1. 核心抽象, §Ch2. 四条不变量, fact:fact#F1, body-ch12:§1
+- §Ch1. 核心抽象 OK — 对照 §01-design.v4, fact:fact#F1, fact:fact#F5, body-ch12:§1.1
+- §Ch2. 四条不变量 OK — 对照 §01-design.v4, fact:fact#F2, body-ch12:§1.2, body-ch12:§2.0
+- §Ch3. 决策清单 OK — 对照 §01-design.v4, fact:fact#F3, fact:fact#F5, body-ch12:§2.2
+- §Ch4. 衔接声明 OK — 对照 §01-design.v4, fact:fact#F1, fact:fact#F3, body-ch12:§1.3
+
+## Probes
+- CE-01: PASS — evidence: 表：机械层 failures=[]；代码集 9 个 os/**/*.rs 文件；非 test 代码只用 core/alloc，`#[cfg(test)]` 例外（std::sync::Mutex、std::panic）只在 [FileLoader](os/boot-shim/src/loader.rs) 的测试模块。
+- CE-02: PASS — evidence: 表：Error | errno | C anchor：misc.rs 对外返回全部取 crate::errno（E2BIG/EFAULT/EINVAL/EPERM/EBUSY/ENOMEM/ENOSYS/ENOENT）| do_getinfo.c / do_trace.c / do_update.c / do_sprofile.c；引导层错误（minix_elf::ElfError、DtbMemMapError、SourceAuditError）不进入 Minix 系统调用面，失败即 panic/halt，与 C 引导代码的 assert/panic 同形。
+- CE-03: PASS — evidence: 表：机械层 CE-03 无 failure；通用层接口（[BootStorage](os/libs/minix-boot/src/boot_storage.rs)、[BootHandoffV1](os/libs/minix-boot/src/handoff_v1.rs)）只有 OS 语义字段，硬件名只出现在架构实现与启动契约（[run_self_boot](os/kernel-image/src/bootface_common.rs) 属启动面）。
+- CE-04: PASS — evidence: 表：os/kernel 机械层无 Rc/RefCell；[dispatch_update](os/kernel/src/misc.rs) 与 [dispatch_profile](os/kernel/src/misc.rs) 只用 AtomicBool/AtomicU64 与表拷贝，BKL 临界区无 sleep/schedule/IPC；用户态单线程假设未推广到内核。
+- CE-05: PASS — evidence: 表：P-1 Rewrite（wire 承载，外部接收形状不变）| P-2 Rewrite（权威域独立，行为不变）| P-3 Refactor（两表分离，语义不变）| P-4 Rewrite（provenance 记录层）| P-5 [ARCH]（BootStorage 单所有者）| P-6 [ARCH]（取件面分叉、载荷形状同一）| P-7 [ARCH]（GET_KINFO 收窄）| P-8 [ARCH]（参数表规约化）；锚点示例 [RamAuthority](os/libs/minix-boot/src/memmap_source.rs) 对 InputObjectId、[KinfoStruct](os/libs/minix-types/src/types/kinfo.rs) 对 param.h 的 kinfo_t、[normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) 对 mb_set_param；备选与否决理由见设计各决策的理由列与 [ARCH] 括注（P-2/P-6-A/P-8 显式）；delta：无（v4 冻结稿）。
+- CE-06: PASS — evidence: 表：SUBTRACTION-TABLE：新增项 | 实现/调用点 | 封住的非法态/消除的重复 | 教学概念账 | verdict：[FileLoader](os/boot-shim/src/loader.rs) | UEFI 与 U-Boot 两实现 + Mock + load_kernel_with_loader_gated/load_boot_modules_into | 消除两条取件路径重复的加载逻辑 | 取件来源抽象 | PASS；[ValidatedKernelImage](os/boot-shim/src/loader.rs) | KernelImage::validate 唯一构造 | 未验证即写物理内存 | typestate 门票 | PASS；[BootStorage](os/libs/minix-boot/src/boot_storage.rs)/[BootReport](os/libs/minix-boot/src/boot_storage.rs) | 各族 fill_* + report() | 未提交前缀与二次 fill | 所有者/借用视图 | PASS；[RamAuthority](os/libs/minix-boot/src/memmap_source.rs) | arch_boot 实参或信封解码 | 来源 tag 冒充权威 | 已有作者裁决 | PASS。数据行 4，无占位行。
+- CE-07: PASS — evidence: 表：五标签覆盖 [FileLoader](os/boot-shim/src/loader.rs)（@semantic/@c-anchor/@owner/@failure/@test）、[BootStorage](os/libs/minix-boot/src/boot_storage.rs)、[BootReport](os/libs/minix-boot/src/boot_storage.rs)、[KernelInfo](os/libs/minix-boot/src/kernel_info.rs)；三条可复核 path 即上述代码集文件（行号由工具派生）；金样本：loader.rs 的 FileBytes 注释解释「为什么不用 Cow」而不是复述结构。
+- CE-08: PASS — evidence: 表：test | mechanism | assertion | mutation | verdict：gated_loader_runs_gate_before_any_segment_write | 门先于拷贝 | 门内仍读到 0xA5 | 把 layout_gate 移到拷贝后即红 | PASS；test_load_segments_into_buffer_too_small_writes_nothing | 先验证后写 | 失败时缓冲逐字节不变 | 改成边验边写即红 | PASS；test_validate_requiring_sources_rejects_records_from_the_other_input | 权威过滤 | 另一输入的记录不能覆盖 | 去掉 authority 过滤即红 | PASS；test_kinfo_layout_frozen | C 字段序 | 48 B 与各 offset | 换字段序即红 | PASS；TEST-DELTA: 不适用（本轮只重判冻结代码集，无测试改动）。
+- 回读: Ch1–Ch4 与九个代码文件的落点逐条对照，未发现设计-代码不一致。
+- 结构判定: 五个位置均 OK，无 P0/P1/P2/P3 发现。
+- 范围: 裁决文件列出的 ValidationLevel、as_report、getinfo_kinfo_payload 在当前代码中不存在（已改名或移除），对应文件按全量审读完。
+
+SUBAGENT WORK END
