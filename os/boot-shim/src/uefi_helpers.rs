@@ -1008,7 +1008,7 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
             "Kernel ELF segment destinations overlap each other or the source bytes — refusing to load",
         );
     assert_eq!(
-        layout.entry_point, layout.kern_virt_base.0,
+        layout.layout().entry_point, layout.layout().kern_virt_base.0,
         "boot-shim: ELF entry does not equal the first PT_LOAD VMA"
     );
     // A: claim the span before the root/bump and module allocations, so those
@@ -1020,8 +1020,8 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     // is fail-closed rather than a silent overlap. The copy itself happens
     // after root/bump so that the bootstrap pages are not overwritten by the
     // image.
-    reserve_kernel_span(&layout);
-    record_kernel_span(&layout);
+    reserve_kernel_span(&layout.layout());
+    record_kernel_span(&layout.layout());
     let root_page = alloc_root_page();
     let (bump_base, bump_end) = alloc_bump_region(bump_pages);
     // The in-shim kernel copy uses this region for the bootstrap root pages;

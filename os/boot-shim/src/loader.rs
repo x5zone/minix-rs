@@ -214,13 +214,6 @@ impl<'a> KernelImage<'a> {
     }
 }
 
-impl core::ops::Deref for KernelImage<'_> {
-    type Target = KernelLoadResult;
-    fn deref(&self) -> &Self::Target {
-        &self.layout
-    }
-}
-
 /// A [`KernelImage`] whose destination invariants have been checked.
 ///
 /// The inner value is private: [`KernelImage::validate`] is the only
@@ -232,13 +225,6 @@ impl ValidatedKernelImage<'_> {
     /// The computed layout (bases, span, entry point).
     pub fn layout(&self) -> KernelLoadResult {
         self.0.layout
-    }
-}
-
-impl core::ops::Deref for ValidatedKernelImage<'_> {
-    type Target = KernelLoadResult;
-    fn deref(&self) -> &Self::Target {
-        &self.0.layout
     }
 }
 
@@ -560,11 +546,11 @@ pub unsafe fn load_kernel_with_loader_gated<L: FileLoader, G: FnOnce(&KernelLoad
     // address after the page-table switch. `check-layout.sh` also guards
     // this, but the loader is the last place that sees `e_entry`.
     assert_eq!(
-        image.entry_point, image.kern_virt_base.0,
+        image.layout().entry_point, image.layout().kern_virt_base.0,
         "boot-shim: ELF entry does not equal the first PT_LOAD VMA"
     );
     let image = image.validate()?;
-    layout_gate(&image);
+    layout_gate(&image.layout());
     // SAFETY: identity-mapped RAM and linker-script LMAs hold on both
     // firmware legs; the host tests load into a buffer instead.
     unsafe { load_segments_into_phys_memory(&image)? };
@@ -833,7 +819,7 @@ mod tests {
         // We can't perform the unsafe phys-memory copy in unit tests; instead
         // call `compute_kernel_layout` directly through the same code path.
         let elf = loader.read_required(KERNEL_PATH);
-        let layout = compute_kernel_layout(elf.as_slice()).unwrap();
+        let layout = compute_kernel_layout(elf.as_slice()).unwrap().layout();
 
         assert_eq!(layout.kern_phys_base, PhysBytes(0x200000));
         assert_eq!(layout.kern_virt_base, VirBytes(0xFFFFFFFF80000000));
@@ -1240,7 +1226,7 @@ mod tests {
         let mut elf = build_minimal_elf();
         elf[64 + 32..64 + 40].copy_from_slice(&0u64.to_le_bytes()); // p_filesz
         elf[64 + 40..64 + 48].copy_from_slice(&0u64.to_le_bytes()); // p_memsz
-        let layout = compute_kernel_layout(&elf).expect("zero-size PT_LOAD is structurally valid");
+        let layout = compute_kernel_layout(&elf).expect("zero-size PT_LOAD is structurally valid").layout();
         assert_eq!(layout.kern_size, 0);
     }
 
