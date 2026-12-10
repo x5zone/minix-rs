@@ -453,9 +453,7 @@ impl KernelInfo {
                 "KernelInfo: production handoff carries no memory-map source records"
             );
             assert!(
-                view.source_records
-                    .iter()
-                    .any(|r| r.input_object == authority.input_object()),
+                authority_has_source_record(view.source_records, authority),
                 "KernelInfo: declared RAM authority {authority:?} has no source records — refusing to fall back to another input"
             );
             match crate::memmap_source::audit_source_coverage_for(
