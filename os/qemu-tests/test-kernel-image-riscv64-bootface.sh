@@ -168,6 +168,12 @@ neg_case() {  # $1=label $2=pa
 echo "--- B4 坏表址 halt 负例："
 neg_case unaligned 0x8c000004
 neg_case outside 0x0
+magic_case() {
+    local d="$WORK/bootface-bad-magic.dtb" l="$WORK/kimage-bad-magic.log"
+    cp "$BASE_DTB" "$d"; printf '\0\0\0\0' | dd of="$d" bs=1 count=4 conv=notrunc 2>/dev/null
+    timeout 20 qemu-system-riscv64 -machine virt -smp 1 -m 256M -bios default -kernel "$KERNEL" -dtb "$d" -serial "file:$l" -display none -no-reboot >/dev/null 2>&1 || true
+    grep -qaF "DTB magic bad" "$l" || fail "bad DTB magic did not halt"
+}; magic_case
 
 if [ "$B1$B2$B3" = "111" ]; then
     echo "### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###"
