@@ -419,23 +419,6 @@ fn union_covers(spans: &[MemoryRegion], lo: u64, hi: u64) -> bool {
     true
 }
 
-fn check_boot_postconditions_view(view: &BootReport<'_>) {
-    // Only the lower bound is checked here. A check on
-    // `kern_virt_base + kern_size` would recompute the same expression as
-    // a tautology, and a `USER_STACK_TOP` check would compare a
-    // compile-time constant with itself. The kernel image must sit above
-    // 4 GiB (u32::MAX): a coarse lower bound, not the
-    // per-architecture user/kernel split (the layout constants carry
-    // the latter).
-    //
-    // The syscall-entry placement check has one authority:
-    // `syscall_entry_va()`.
-    assert!(
-        view.kern_virt_base.0 > u64::from(u32::MAX),
-        "KernelInfo postcond: kern_virt_base (0x{:x}) is not above u32::MAX (the 4 GiB floor)",
-        view.kern_virt_base.0
-    );
-}
 
 impl BootReport<'_> {
     /// Pre-table gate for the sender's borrowed view: no RAM authority is
@@ -470,7 +453,21 @@ impl BootReport<'_> {
     /// Any failing postcondition fails fast (there is no recovery surface
     /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
-        check_boot_postconditions_view(self);
+    // Only the lower bound is checked here. A check on
+    // `kern_virt_base + kern_size` would recompute the same expression as
+    // a tautology, and a `USER_STACK_TOP` check would compare a
+    // compile-time constant with itself. The kernel image must sit above
+    // 4 GiB (u32::MAX): a coarse lower bound, not the
+    // per-architecture user/kernel split (the layout constants carry
+    // the latter).
+    //
+    // The syscall-entry placement check has one authority:
+    // `syscall_entry_va()`.
+    assert!(
+        self.kern_virt_base.0 > u64::from(u32::MAX),
+        "KernelInfo postcond: kern_virt_base (0x{:x}) is not above u32::MAX (the 4 GiB floor)",
+        self.kern_virt_base.0
+    );
     }
 }
 

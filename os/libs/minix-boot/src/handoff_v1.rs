@@ -1,6 +1,6 @@
 //! Cross-image handoff wire protocol v1 (`BootHandoffV1`) — layout authority.
 //!
-//! `[ARCH: C 无跨镜像 wire；接收侧在 `.bss` 重建]`
+//! `[ARCH: no cross-image wire in C; the receiver rebuilds in ``.bss``]`
 //!
 //! This module defines the **only** authoritative binary shape for data that
 //! crosses from a boot surface into a separately linked kernel image. The
