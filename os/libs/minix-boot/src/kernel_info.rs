@@ -524,30 +524,6 @@ impl KernelInfo {
         )
         .err()
     }
-
-    /// **Boot-postcondition check shared by every boot form.**
-    ///
-    /// The five boot forms each produce `KernelInfo` from a
-    /// different firmware surface, so their absolute addresses differ; what
-    /// can be checked in one place is the relation every form must satisfy.
-    /// That relation is the coarse lower bound `kern_virt_base > u32::MAX`
-    /// (the kernel must not sit below 4 GiB). The derived scalars `user_sp` /
-    /// `syscall_entry` / `kern_stack_top` are not wire fields, so there is no
-    /// equality to check; the per-architecture user/kernel split is carried
-    /// by the layout constants, not by this gate.
-    ///
-    /// Complementary to [`BootReport::validate_before_tables`]: that gate
-    /// checks non-address invariants (kern_size/alignment/non-empty/param_buf
-    /// bound), while this method checks the image's address lower bound, so
-    /// every form's construction site calls both in order.
-    ///
-    /// # Panics
-    ///
-    /// Any failing postcondition fails fast (there is no recovery surface
-    /// during boot; same weight as `validate`).
-    pub fn check_boot_postconditions(&self) {
-        check_boot_postconditions_view(self);
-    }
 }
 
 /// Whether the union of `spans` covers `[lo, hi)`.
@@ -605,6 +581,26 @@ impl BootReport<'_> {
         KernelInfo::validate_view(self, Some(authority));
     }
 
+    /// **Boot-postcondition check shared by every boot form.**
+    ///
+    /// The five boot forms each produce `KernelInfo` from a
+    /// different firmware surface, so their absolute addresses differ; what
+    /// can be checked in one place is the relation every form must satisfy.
+    /// That relation is the coarse lower bound `kern_virt_base > u32::MAX`
+    /// (the kernel must not sit below 4 GiB). The derived scalars `user_sp` /
+    /// `syscall_entry` / `kern_stack_top` are not wire fields, so there is no
+    /// equality to check; the per-architecture user/kernel split is carried
+    /// by the layout constants, not by this gate.
+    ///
+    /// Complementary to [`BootReport::validate_before_tables`]: that gate
+    /// checks non-address invariants (kern_size/alignment/non-empty/param_buf
+    /// bound), while this method checks the image's address lower bound, so
+    /// every form's construction site calls both in order.
+    ///
+    /// # Panics
+    ///
+    /// Any failing postcondition fails fast (there is no recovery surface
+    /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
         check_boot_postconditions_view(self);
     }
