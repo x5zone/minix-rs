@@ -1316,7 +1316,7 @@ mod tests {
     /// A declared authority with no records is a fail-stop; it must not fall
     /// back to the other input even when that input's records are present.
     #[test]
-    #[should_panic(expected = "declared RAM authority")]
+    #[should_panic(expected = "has no source records")]
     fn test_validate_requiring_sources_refuses_missing_authority() {
         let mut info = make_valid_info();
         info.report.source_records = &COVERING_RECORDS; // all DtbBootInput
