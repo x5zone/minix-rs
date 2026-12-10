@@ -38,7 +38,7 @@
 | P-6-A | `FileLoader` 的字节载体保留显式 `FileBytes`，不换成 `Cow` | 两者表示同构，但 `Cow` 的 `to_mut`/`make_mut`/`From` 让调用点把 U-Boot 借用通路静默变成堆拷贝；`FileBytes` 无变异 API，「借用期背衬不得覆盖」与「UEFI 必读进堆」两条合同只在构造点可见 | `os/boot-shim/src/loader.rs` 的 `FileBytes`（作者裁决） |
 | P-6-B | `AddressDomain::Virtual` 保留为 wire tag 1 的保留值 | `from_tag(1)` 解码为已知域后由来源门拒绝，而不是把它当未知 tag；v1 协议常量已钉住，不在无升版本时改变接受集 | `os/libs/minix-boot/src/memmap_source.rs` 的 `AddressDomain`、`os/libs/minix-boot/src/handoff_v1.rs` 的 tag 测试 |
 | P-7 | `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者字段（user_sp、nr_procs、nr_tasks、release、version）+ 显式 4 B _padding 尾部对齐填充并保证零值，共 32 B；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]` | C 的整结构拷贝把进程内布局暴露给用户态；Rust 只保留有读者的语义字段与对齐填充 | `os/libs/minix-types/src/types/kinfo.rs`、`os/kernel/src/misc.rs` 的 `getinfo_kinfo` |
-| P-8 | `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]` | C 的 `mb_set_param` 边写边删、重复键语义分裂；Rust 统一分词、拒绝与整条丢弃规则，UEFI 与 DTB 两源共用 | `os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf` |
+| P-8 | `[ARCH: 参数表语义规约化；十条可观察分歧见正文 §3.2.2]` | C 的 `mb_set_param` 边写边删、重复键语义分裂；命令行同名记录先被接受，随后生成的 `ARCH` 键删除或替换它；Rust 统一分词、拒绝与整条丢弃规则，且 `BOARD` 记录不生成，UEFI 与 DTB 两源共用 | `os/libs/minix-boot/src/boot_params.rs:fn normalize_param_buf` |
 
 落点代码的注释遵守 `prompt/review-rules/code-review.md` 的注释纪律：英文、无台账编号/修复史、不写死 C 源行号，行号由工具派生；不写机器轮次/调试计数或跨仓文件行号；也不保留 old/former/retired/gone/replaced/used-to/tried/reverted/migrated 之类的过程叙事与失败史；`[ARCH: ...]` 标签同样按英文抄录，不把设计里的中文标签逐字搬进代码。
 

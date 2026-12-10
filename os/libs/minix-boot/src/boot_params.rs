@@ -8,8 +8,9 @@
 //! `[ARCH: parameter-table semantics normalized]` — ten observable divergences from C's
 //! `mb_set_param`, each a deliberate rewrite of a defect carrier (doc 01
 //! §3.2.2 carries the full label): duplicate keys are first-wins/reject
-//! (C's broken delete leaves two records), the command line may not
-//! override the generated `ARCH` or the reserved `BOARD` key (C lets it).
+//! (C's broken delete leaves two records); C accepts command-line records
+//! with generated names, then the generated key deletes or replaces them;
+//! no `BOARD` record is generated at all.
 //!
 //! Rules (frozen by the design):
 //! - input records are separated by NUL **or** ASCII whitespace (UEFI passes
