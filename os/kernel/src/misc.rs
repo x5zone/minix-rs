@@ -43,6 +43,14 @@ use minix_plat::IrqAction;
 // ── Minix3 error codes ──
 // Centralized in `crate::errno` to prevent value drift; the values must
 // match Minix3's errno table (EBUSY=16, ENOSYS=78).
+
+#[cfg(test)]
+std::thread_local! {
+    /// Exact kernel-local bytes handed to `copy_struct_to_caller` on this
+    /// test thread. It pins which payload a syscall wires into the copy.
+    static LAST_STRUCT_COPY: std::cell::RefCell<Option<std::vec::Vec<u8>>> =
+        std::cell::RefCell::new(None);
+}
 use crate::errno::*;
 
 // ── GETINFO request types ──
@@ -520,6 +528,10 @@ fn copy_struct_to_caller<T>(
     // SAFETY: `data` points to a live kernel local of `size_of::<T>()`
     // bytes (a `&T` reference), valid for `length` byte reads.
     let src = unsafe { core::slice::from_raw_parts(data as *const T as *const u8, length) };
+    #[cfg(test)]
+    LAST_STRUCT_COPY.with(|slot| {
+        *slot.borrow_mut() = Some(alloc::vec::Vec::from(src));
+    });
     let dst = AddressRef::Process {
         endpoint: caller_endpt,
         offset: VirBytes(val_ptr),
@@ -4248,10 +4260,11 @@ mod tests {
     }
 
     /// `dispatch_getinfo` must reach `getinfo_kinfo` and its cross-space copy:
-    /// replacing the `&info` argument with a different payload (or bypassing
-    /// `copy_struct_to_caller`) must fail here. Short `val_len` takes the
-    /// E2BIG branch before any copy; a full-length buffer reaches the wired
-    /// copy, which in mock mode misses the page-table walk → VmSuspend.
+    /// the test-side recording sink pins the exact source bytes, so replacing
+    /// `kinfo_payload()` with any other payload (or bypassing
+    /// `copy_struct_to_caller`) fails here. Short `val_len` takes the E2BIG
+    /// branch before any copy; a full-length buffer reaches the wired copy,
+    /// which in mock mode misses the page-table walk → VmSuspend.
     #[test]
     fn test_dispatch_getinfo_kinfo_wired_to_data_copy_vmcheck() {
         use crate::proc::RtsFlagsBits;
@@ -4277,6 +4290,7 @@ mod tests {
         assert_eq!(short, KcallResult::Ok(E2BIG));
         // Full val_len: the copy is wired, so mock VM suspends.
         // SAFETY: as above; same test-local union view.
+        super::LAST_STRUCT_COPY.with(|slot| *slot.borrow_mut() = None);
         let gi = unsafe { &mut msg.m_u.m_lsys_krn_sys_getinfo };
         gi.val_len = core::mem::size_of::<KinfoStruct>() as i32;
         let full = dispatch_getinfo(
@@ -4287,6 +4301,19 @@ mod tests {
             &crate::clock::ClockState::new(),
         );
         assert_eq!(full, KcallResult::VmSuspend);
+        let expected = kinfo_payload();
+        // SAFETY: `expected` is a live `KinfoStruct`; the slice covers exactly
+        // its initialized bytes (`KinfoStruct` has no uninitialized padding).
+        let expected_bytes = unsafe {
+            core::slice::from_raw_parts(
+                &expected as *const KinfoStruct as *const u8,
+                core::mem::size_of::<KinfoStruct>(),
+            )
+        };
+        assert_eq!(
+            super::LAST_STRUCT_COPY.with(|slot| slot.borrow().clone()),
+            Some(alloc::vec::Vec::from(expected_bytes))
+        );
         assert!(
             proc_table
                 .get(ProcNr(0))
