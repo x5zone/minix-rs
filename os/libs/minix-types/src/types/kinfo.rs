@@ -23,8 +23,8 @@
 //! of becoming a huge unsigned address.
 
 /// The 32-byte `GET_KINFO` payload: five fields with in-repo readers
-/// (`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`) plus 4 B alignment
-/// padding. See the chapter's §3.2.2.
+/// (`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`) plus an explicit 4 B
+/// tail padding whose zero value is part of the C-visible payload. See §3.2.2.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KinfoStruct {
