@@ -2804,23 +2804,32 @@ mod tests {
     }
 
     #[test]
-    fn source_audit_rejects_uefi_excluded_as_a_free_source() {
+    fn source_audit_rejects_non_memory_kinds_as_free_sources() {
         let free = [MemoryRegion {
             base: minix_types::PhysBytes(0x8000_0000),
             len: 0x1000,
         }];
-        let sources = [SourceRecord {
-            kind: SourceKind::UefiExcluded,
-            range: SourceRange::new(0x8000_0000, 0x8000_1000),
-            ..EMPTY_SOURCE_RECORD
-        }];
-        assert_eq!(
-            audit_source_coverage(&free, &[], &sources),
-            Err(SourceAuditError::FreeSpanWithoutMemorySource {
-                start: 0x8000_0000,
-                end_exclusive: 0x8000_1000,
-            })
-        );
+        for kind in [
+            SourceKind::UefiExcluded,
+            SourceKind::ReservedOrdinary,
+            SourceKind::ReservedReusable,
+            SourceKind::FirmwarePrefix,
+            SourceKind::MrbEntry,
+        ] {
+            let sources = [SourceRecord {
+                kind,
+                range: SourceRange::new(0x8000_0000, 0x8000_1000),
+                ..EMPTY_SOURCE_RECORD
+            }];
+            assert_eq!(
+                audit_source_coverage(&free, &[], &sources),
+                Err(SourceAuditError::FreeSpanWithoutMemorySource {
+                    start: 0x8000_0000,
+                    end_exclusive: 0x8000_1000,
+                }),
+                "{kind:?} must not explain a free span"
+            );
+        }
     }
 
     #[test]

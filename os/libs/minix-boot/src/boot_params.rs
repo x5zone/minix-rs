@@ -205,6 +205,14 @@ mod tests {
     }
 
     #[test]
+    fn a_record_that_exactly_fills_the_buffer_is_kept() {
+        let size = b"ARCH=".len() + arch_name().len() + 1 + b"A=1\0".len();
+        let mut out = alloc::vec![0u8; size];
+        let stats = normalize_param_buf(b"A=1", &mut out);
+        assert!(records(&out, stats).contains(&"A=1"), "exact fit must not be dropped");
+    }
+
+    #[test]
     fn caps_the_output_at_the_smaller_of_out_len_and_param_cap() {
         // `let cap = out.len().min(PARAM_BUF_CAP)` — drop the `.min` and a
         // larger `out` would be indexed past `PARAM_BUF_CAP`.
