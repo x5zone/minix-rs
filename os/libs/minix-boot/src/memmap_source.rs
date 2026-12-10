@@ -3022,6 +3022,48 @@ mod tests {
         );
     }
 
+    #[test]
+    fn source_audit_rejects_a_free_span_whose_first_record_starts_late() {
+        let free = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x2000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::Memory,
+            range: SourceRange::new(0x8000_1000, 0x8000_2000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&free, &[], &sources),
+            Err(SourceAuditError::FreeSpanWithoutMemorySource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_2000,
+            })
+        );
+    }
+
+    #[test]
+    fn source_audit_rejects_a_reserved_span_whose_first_record_starts_late() {
+        let reserved = [MemoryRegion {
+            base: minix_types::PhysBytes(0x8000_0000),
+            len: 0x2000,
+        }];
+        let sources = [SourceRecord {
+            address_domain: AddressDomain::Physical,
+            kind: SourceKind::ReservedOrdinary,
+            range: SourceRange::new(0x8000_1000, 0x8000_2000),
+            ..EMPTY_SOURCE_RECORD
+        }];
+        assert_eq!(
+            audit_source_coverage(&[], &reserved, &sources),
+            Err(SourceAuditError::ReservedSpanWithoutSource {
+                start: 0x8000_0000,
+                end_exclusive: 0x8000_2000,
+            })
+        );
+    }
+
     /// A `no-map` record explains bytes that left both tables; it must not
     /// stand in for a reserved span that stays reachable.
     #[test]
