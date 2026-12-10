@@ -13,7 +13,7 @@
 //! no `BOARD` record is generated at all.
 //!
 //! Rules (frozen by the design):
-//! - input records are separated by NUL **or** ASCII whitespace (UEFI passes
+//! - input records are separated by NUL, space, tab, CR, or LF (UEFI passes
 //!   NUL-terminated records; DTB bootargs is a space-separated string);
 //! - every record must be printable ASCII with a non-empty key and a `=`;
 //! - `ARCH` is generated from the compile target; `BOARD` is a reserved key
