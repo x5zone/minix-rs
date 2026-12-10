@@ -622,6 +622,10 @@ mod tests {
         let mut w = base;
         w.cut = 1;
         assert!(w.decode().is_none());
+        let mut w = base;
+        w.origin_tag = WireSourceRecord::ORIGIN_RESERVED_MEMORY_CHILD;
+        w.cut = 1;
+        assert!(w.decode().is_none());
 
         // DTB-only canonical zero words.
         let mut w = base;
