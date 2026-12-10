@@ -64,6 +64,26 @@ def _braced_expansion(text: str, i: int) -> tuple[str, int]:
     return text[i:j], j
 
 
+def _bare_brace_word(text: str, i: int) -> tuple[str, int]:
+    """读裸 brace expansion `{a,b}.rs` 的整体；组语法 `{ cmd; }` 不算。
+
+    花括号里只要有空白或命令分隔符，就是 shell 组；没有则是同一词的展开。
+    返回 (原文, 结束下标)；不是 brace expansion 时返回 ("", i)。
+    """
+    n = len(text)
+    j, depth = i + 1, 1
+    while j < n and depth:
+        c = text[j]
+        if c in " \t\r\n;|&":
+            return "", i
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+        j += 1
+    return (text[i:j], j) if depth == 0 else ("", i)
+
+
 def _is_assignment(tok: str) -> bool:
     import re
     return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok))
@@ -278,6 +298,14 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
                 words.append("+")
             i += 1
             continue
+        if ch == "{":
+            word, j = _bare_brace_word(text, i)
+            if word:
+                cur.append(word)
+                cur_open = True
+                cmd.dynamic = True
+                i = j
+                continue
         if ch in ";|&\n(){}":
             flush_cmd(i)
             i += 1
@@ -339,6 +367,12 @@ def _read_word(text: str, j: int) -> tuple[str, int]:
             quote = c
             j += 1
             continue
+        if c == "{":
+            word, jj = _bare_brace_word(text, j)
+            if word:
+                buf.append(word)
+                j = jj
+                continue
         if c in " \t;|&\n(){}<>":
             break
         if c == "\\" and j + 1 < n:
@@ -447,6 +481,7 @@ SHELL_KEYWORDS = {"for", "do", "done", "while", "until", "if", "then", "else",
 
 READ_ONLY_PROGRAMS = {
     "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",
+    "fd", "fdfind",
     "wc", "sort", "uniq", "cut", "tr", "diff", "cmp", "file", "stat", "du", "df",
     "pwd", "echo", "printf", "which", "whereis", "type", "basename", "dirname",
     "realpath", "readlink", "sha256sum", "sha1sum", "md5sum", "cksum", "jq", "yq",

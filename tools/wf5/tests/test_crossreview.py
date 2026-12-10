@@ -760,6 +760,22 @@ class ShellWriteLandability(Base):
             self.assertFalse(accept._shell_write_violation(
                 cmd, self.repo.root, False)[0], cmd)
 
+    def test_bare_brace_file_list_is_not_a_program(self):
+        # r60 的真实误杀：`.../{boot_params,boot_storage}.rs` 在 { } 上被切开，
+        # 展开内容成了「不在只读白名单里」的程序名。
+        cmd = "grep -n x os/libs/minix-boot/src/{boot_params,boot_storage}.rs"
+        parsed = shellparse.parse(cmd)
+        self.assertEqual([c.program for c in parsed.commands], ["grep"])
+        self.assertFalse(accept._shell_write_violation(cmd, self.repo.root, False)[0])
+        # group 语法仍然是分隔符
+        self.assertEqual([c.program for c in shellparse.parse("{ echo x; }").commands],
+                         ["echo"])
+
+    def test_fd_search_is_read_only(self):
+        # r60 的真实误杀：`fd -t d … | head` 被当成未知程序（写动作）。
+        self.assertFalse(accept._shell_write_violation(
+            "fd -t f 'kinfo' os | head -3", self.repo.root, False)[0])
+
     def test_unwritable_targets_are_left_to_the_sandbox(self):
         for cmd in ("echo x > /tmp/named_refs.txt", "sed -i s/a/b/ /etc/passwd",
                     "echo x > os/lib.rs"):
