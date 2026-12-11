@@ -724,7 +724,7 @@ mod tests {
     /// A record set that belongs to the *other* input is not a declared-
     /// authority source record, so `authority_has_source_record` refuses it
     /// with "has no source records". The audit's own input filter is guarded
-    /// by `test_validate_requiring_sources_does_not_borrow_another_inputs_coverage`.
+    /// by the mixed-input coverage test.
     #[test]
     #[should_panic(expected = "has no source records")]
     fn test_validate_requiring_sources_rejects_records_from_the_other_input() {
