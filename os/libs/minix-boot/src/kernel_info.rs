@@ -105,7 +105,6 @@ impl KernelInfo {
     /// whole distinction — boot-module and kernel-span coverage checks are
     /// strict exactly when an authority is declared.
     fn validate_view(view: &BootReport<'_>, authority: Option<RamAuthority>) {
-        let strict = authority.is_some();
         // 1. Kernel size must be non-zero.
         assert!(
             view.kern_size > 0,
@@ -277,7 +276,7 @@ impl KernelInfo {
 
         // 4. At least one boot module (PM/VM/VFS/RS). Production-only:
         //    bootstrap test kernels hand over no init-server image.
-        if strict {
+        if authority.is_some() {
             assert!(
                 !view.boot_modules.is_empty(),
                 "KernelInfo: boot_modules must not be empty (no init servers?)"
@@ -355,7 +354,7 @@ impl KernelInfo {
         // image's physical span. Every production leg writes
         // it; a missing record means a producer regression, not an empty-list
         // corner case.
-        if strict {
+        if authority.is_some() {
             // The kernel span must be covered by a `memmap` or
             // `reserved_regions` span. All five legs satisfy this (UEFI legs
             // claim the span as `ReservedMapped`; the U-Boot shim and the two
