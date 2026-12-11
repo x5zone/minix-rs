@@ -289,12 +289,11 @@ impl KernelInfo {
         //    MULTIBOOT_PARAM_BUF_SIZE = 1024 (earm/multiboot.h).
         //    The Rust variant uses a borrowed slice (`&'static [u8]`) so
         //    we enforce the same upper bound at validation time.
-        const MULTIBOOT_PARAM_BUF_SIZE: usize = 1024;
         assert!(
-            view.param_buf.len() <= MULTIBOOT_PARAM_BUF_SIZE,
-            "KernelInfo: param_buf length {} exceeds MULTIBOOT_PARAM_BUF_SIZE ({})",
+            view.param_buf.len() <= crate::boot_params::PARAM_BUF_CAP,
+            "KernelInfo: param_buf length {} exceeds PARAM_BUF_CAP ({})",
             view.param_buf.len(),
-            MULTIBOOT_PARAM_BUF_SIZE
+            crate::boot_params::PARAM_BUF_CAP
         );
 
         // 6. Source records: the strict (production) gate declares the leg's
