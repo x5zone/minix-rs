@@ -108,12 +108,6 @@ pub struct BootStorage {
     source_records_len: Option<usize>,
 }
 
-impl Default for BootStorage {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl BootStorage {
     /// An empty storage. Const-constructible for a static; because `new()`
     /// contains non-zero defaults, such a static lands in `.data`, not `.bss`.
