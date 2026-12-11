@@ -721,10 +721,10 @@ mod tests {
         make_valid_info().validate_requiring_sources();
     }
 
-    /// A record set that explains the projected map but belongs to the *other*
-    /// input is not coverage for the declared authority. Without this, the
-    /// strict gate's authority filter could be dropped and every existing test
-    /// would still pass.
+    /// A record set that belongs to the *other* input is not a declared-
+    /// authority source record, so `authority_has_source_record` refuses it
+    /// with "has no source records". The audit's own input filter is guarded
+    /// by `test_validate_requiring_sources_does_not_borrow_another_inputs_coverage`.
     #[test]
     #[should_panic(expected = "has no source records")]
     fn test_validate_requiring_sources_rejects_records_from_the_other_input() {
