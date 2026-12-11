@@ -360,8 +360,10 @@ where
         say("### minix-rs kernel image: DTB header escapes DRAM bound — halting\n");
         crate::halt();
     }
-    // SAFETY: `dtb_bounded` proved the 40-byte header lies inside DRAM; only
-    // the magic/length fields are read from it.
+    // SAFETY: the firmware boot contract places the DTB in identity-mapped
+    // RAM; `dtb_bounded` additionally proves the 40-byte header is above
+    // `dram_base`, below 4 GiB, and outside the kernel span. Only the
+    // magic/length fields are read.
     let head = unsafe { core::slice::from_raw_parts(params.dtb_pa as *const u8, 40) };
     if !kernel_image_gates::dtb_magic_ok(u32::from_be_bytes(head[0..4].try_into().unwrap_or([0; 4]))) {
         say("### minix-rs kernel image: DTB magic bad — halting\n");
@@ -381,8 +383,10 @@ where
         say("### minix-rs kernel image: DTB blob escapes DRAM bound — halting\n");
         crate::halt();
     }
-    // SAFETY: `dtb_bounded` proved the whole block lies inside DRAM; the
-    // boot face runs before paging is enabled (identity view).
+    // SAFETY: the firmware boot contract places the DTB in identity-mapped
+    // RAM; `dtb_bounded` proves the whole block is above `dram_base`, below
+    // 4 GiB, and outside the kernel span. The boot face runs before paging is
+    // enabled (identity view).
     let fdt_bytes = unsafe { core::slice::from_raw_parts(params.dtb_pa as *const u8, fdt_total) };
     if minix_boot::fdt_layout::validate(params.dtb_pa, fdt_bytes).is_err() {
         say("### minix-rs kernel image: DTB container invalid — halting\n");
