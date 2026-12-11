@@ -995,44 +995,34 @@ pub fn prepare_and_enter_kernel_image(bump_pages: usize) -> ! {
     let dumpdtb_blob = load_dumpdtb_blob(&file_loader);
     #[cfg(target_arch = "x86_64")]
     let dumpdtb_blob: Option<Vec<u8>> = None;
-    let elf_data = file_loader.read_required(loader::KERNEL_PATH);
-    let layout = loader::compute_kernel_layout(elf_data.as_slice())
-        .expect(
-            "Failed to parse kernel ELF from ESP — check that the ESP contains \
-             /EFI/minix/kernel.elf (loader::KERNEL_PATH); firmware may have \
-             not mounted the FAT partition, or the build did not embed the \
-             kernel binary into the ESP image",
-        )
-        .validate()
-        .expect(
-            "Kernel ELF segment destinations overlap each other or the source bytes — refusing to load",
-        );
-    assert_eq!(
-        layout.layout().entry_point, layout.layout().kern_virt_base.0,
-        "boot-shim: ELF entry does not equal the first PT_LOAD VMA"
+    let mut root_page = PhysBytes(0);
+    let (mut bump_base, mut bump_end) = (0u64, 0u64);
+    // SAFETY: the gate claims the kernel LMA span and allocates root/bump
+    // pages before the shared loader writes the first segment byte; the
+    // identity-mapped RAM and linker-script LMAs hold on this leg.
+    let kern = unsafe {
+        loader::load_kernel_with_loader_gated(&file_loader, |layout| {
+            // A: claim the span before the root/bump and module allocations,
+            // so those pages cannot land under the image. The ELF read itself
+            // is an earlier pool allocation and cannot be ordered after the
+            // claim; an overlapping buffer makes `AllocateAddress` refuse the
+            // span, which is fail-closed.
+            reserve_kernel_span(layout);
+            record_kernel_span(layout);
+            root_page = alloc_root_page();
+            (bump_base, bump_end) = alloc_bump_region(bump_pages);
+            // The in-shim kernel copy uses this region for the bootstrap root
+            // pages; the same triple travels in the envelope so the image
+            // resumes it.
+            minix_kernel::boot_alloc::init_boot_pt_alloc(bump_base, bump_end);
+        })
+    }
+    .expect(
+        "Failed to load kernel ELF from ESP — check /EFI/minix/kernel.elf \
+         (loader::KERNEL_PATH); firmware may not have mounted the FAT \
+         partition, the build may not have embedded the kernel binary, or \
+         the segment destinations overlap each other/source bytes",
     );
-    // A: claim the span before the root/bump and module allocations, so those
-    // pages cannot land under the image. The ELF read itself is an earlier
-    // pool allocation (its `Vec` comes from the UEFI allocator) and cannot be
-    // ordered after the claim — the layout is only known once the bytes are
-    // read. If that buffer happens to sit inside the span, `AllocateAddress`
-    // refuses the overlapping claim and the boot halts here, so the failure
-    // is fail-closed rather than a silent overlap. The copy itself happens
-    // after root/bump so that the bootstrap pages are not overwritten by the
-    // image.
-    reserve_kernel_span(&layout.layout());
-    record_kernel_span(&layout.layout());
-    let root_page = alloc_root_page();
-    let (bump_base, bump_end) = alloc_bump_region(bump_pages);
-    // The in-shim kernel copy uses this region for the bootstrap root pages;
-    // the same triple travels in the envelope so the image resumes it.
-    minix_kernel::boot_alloc::init_boot_pt_alloc(bump_base, bump_end);
-    // SAFETY: the span is reserved above and identity-mapped; the validated
-    // image has already cleared the source/destination overlap gate.
-    unsafe { loader::load_segments_into_phys_memory(&layout) }.expect(
-        "Failed to copy kernel ELF segments into their LMAs — the span was reserved but the copy range is malformed",
-    );
-    let kern = layout.layout();
     uefi::println!("boot-shim: kernel loaded (entry staged)");
     // Same-family check: root/bump were allocated before the kernel
     // copy, so they must not sit inside the kernel's LMA span.
