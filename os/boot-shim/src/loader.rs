@@ -1632,6 +1632,9 @@ mod tests {
         // not overlapping. Half-open intervals [a, b) and [b, c) don't share.
         let segs = [phdr(0x1000, 0x1000), phdr(0x2000, 0x1000)];
         assert_eq!(first_overlapping_pair(&segs), None);
+        // Reverse order is still abutting: [0x2000,0x3000) then [0x1000,0x2000).
+        let reversed = [phdr(0x2000, 0x1000), phdr(0x1000, 0x1000)];
+        assert_eq!(first_overlapping_pair(&reversed), None);
     }
 
     #[test]
