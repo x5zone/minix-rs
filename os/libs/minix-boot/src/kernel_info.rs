@@ -1416,9 +1416,9 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "exceeds MULTIBOOT_PARAM_BUF_SIZE")]
+    #[should_panic(expected = "exceeds PARAM_BUF_CAP")]
     fn test_validate_rejects_oversized_param_buf() {
-        // param_buf length must not exceed MULTIBOOT_PARAM_BUF_SIZE (1024).
+        // param_buf length must not exceed PARAM_BUF_CAP (1024).
         // We cannot construct a `&'static [u8]` of length 1025 at compile time
         // without a `const` slice; instead we use a static buffer and slice it.
         static OVERFLOW_BUF: [u8; 1025] = [0; 1025];
