@@ -10,7 +10,7 @@
 
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
-| Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-10 的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | Ch3.8（四类反例） |
+| Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-8 的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | Ch3.8（四类反例） |
 | Ch4 | 实现章把 Ch3 的四个类型落到三条生产链 + 两条直核辅助面（五条路径）、六个落地区与两条接收路径上。 | 需要 —— 五条路径的发送侧、六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像腿一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
 
 ## Ch3 大纲（设计决策）
@@ -26,16 +26,16 @@
 
 #### 3.2.1 类型分工与字段台账
 
-- 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-9，`GET_KINFO` 只保留五个 used 字段 + 两个 C 布局占位，`memmap`/`module_list`/`param_buf`/`bootstrap_*` 等其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 提供，台账逐项写明去向。
+- 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-9，`GET_KINFO` 只保留五个 有 Rust 读者字段 + 两个 C 布局占位，`memmap`/`module_list`/`param_buf`/`bootstrap_*` 等其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 提供，台账逐项写明去向。
 - 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是只留接收侧（或退场）；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-9 收窄后哪五个字段保留、哪两个是布局占位、其余字段改由哪个接口提供。
 - 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。
-- 教学要点：先给台帐三列（字段/载体/理由），再用反例“把 `KernelInfo` 当唯一构造入口”开场纠正；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-9 的收窄与 P-10 的十条分歧分别落进台账与 §3.2.2 对照表。
+- 教学要点：先给台账三列（字段/载体/理由），再用反例“把 `KernelInfo` 当唯一构造入口”开场纠正；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-9 的收窄与 P-10 的十条分歧分别落进台账与 §3.2.2 对照表。
 
 #### 3.2.2 参数表语义规约化：十条可观察分歧
 
 - 讲什么：`normalize_param_buf` 的规约规则（按 NUL/ASCII 空白分词、逐条要求可打印 ASCII 的 `key=value`、拒绝非 ASCII/无等号/空键/内部键、整条丢弃）；与 C `mb_set_param` 的十处可观察分歧逐条列出（分词、重复键、删除语义、`ARCH`/`BOARD` 生成、`cttyline`/`cttybaud` 去专用字段、空值、前导空白、非 ASCII、键大小写、越界截断），每条给 C 行为、Rust 行为与 `GET_MONPARAMS` 上的可观察结果；UEFI 与 DTB 两源共用同一规约。
 - 学会什么：能复述十条分歧并指出每条在 `GET_MONPARAMS` 上的可观察差异；能说明两源共用 `normalize_param_buf`，不会因来源不同而分叉。
-- 代码锚点：`os/libs/minix-boot/src/boot_params.rs:normalize_param_buf`、`minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param`；正文 §3.2.2 的十条对照表。
+- 代码锚点：`os/libs/minix-boot/src/boot_params.rs:normalize_param_buf`、`minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param`。
 - 教学要点：先给规约规则，再给十条对照表；不把 C 的边写边删语义带进 Rust。
 
 ### 3.3 两张内存表与来源记录
@@ -56,7 +56,7 @@
 
 - 讲什么：`FileLoader` trait 与 `UefiFileLoader`/`UbootFileLoader` 两种实现背后的同一“给一段字节”语义；`FileBytes` 的所有权策略（借用还是复制）由谁决定；依赖方向：通用 loader 只依赖 trait，不依赖 UEFI/U-Boot 类型。
 - 学会什么：判断新增一种文件来源应改 `FileLoader` 实现还是通用 loader，并能说明依赖为什么必须单向。
-- 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`。
+- 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`、`os/boot-shim/src/loader.rs:FileBytes`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`。
 - 教学要点：先讲“给一段字节”的语义，再给两种实现的差异表；不把 `BootReport` 当作取件抽象的锚点。
 
 ### 3.6 三条生产链与两条直核辅助面
@@ -85,7 +85,7 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码 → 构造 `KernelInfo` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.5/§3.6 的“文件腿/直核腿”分类，不另立第三套分类。
 - 学会什么：能从入口名判断它属于哪条腿，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核腿的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按腿分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
@@ -120,7 +120,7 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：交棒点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页。
 - 学会什么：识别双重所有权，能指出“重发页”与“续游标”的区别，并说明 arena 一次性语义。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
@@ -132,9 +132,9 @@
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
 
-### 4.8 Direct Map 概念入口
+### 4.8 直接映射（Direct Map）概念入口
 
-- 讲什么：交接后“可访问地址”的边界概念：01 只保证 `root_page` 与 arena 在交接时可被接收侧使用；Direct Map 的建立、映射粒度与页表内容归 02。本节只给概念入口与锚点，不写映射机制。
+- 讲什么：交接后“可访问地址”的边界概念：01 只保证 `root_page` 与 arena 在交接时可被接收侧使用；直接映射的建立、映射粒度与页表内容归 02。本节只给概念入口与锚点，不写映射机制。
 - 学会什么：知道本篇止于何处，能指出 DM 建立代码不属于 01。
 - 代码锚点：`os/kernel/src/lib.rs:arch_boot_finish`（交接边界）、`os/kernel/src/dm_coverage.rs:establish_boot_dm`（仅指出归 02，不展开）。
 - 教学要点：点到为止；明确“概念入口≠实现讲解”。
