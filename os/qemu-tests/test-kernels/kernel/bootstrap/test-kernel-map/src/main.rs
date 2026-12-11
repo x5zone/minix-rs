@@ -140,6 +140,7 @@ fn main() -> Status {
     // while being advertised as free — the exact precondition for a later
     // allocator (VM PMM) to hand it out and zero it.
     let in_free = kernel_info
+        .report
         .memmap
         .iter()
         .any(|r| probe_pa >= r.base.0 && probe_pa < r.base.0 + r.len as u64);
