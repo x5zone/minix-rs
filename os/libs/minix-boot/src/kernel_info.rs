@@ -1302,6 +1302,8 @@ mod tests {
         info.report.validate_before_tables();
     }
 
+    /// Cross-table memmap overflow: the merge walk's `checked_add` fires
+    /// while both lists are non-empty.
     #[test]
     #[should_panic(expected = "memmap span overflows u64")]
     fn test_validate_rejects_cross_table_memmap_overflow() {
