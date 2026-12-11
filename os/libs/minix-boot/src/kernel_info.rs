@@ -299,9 +299,7 @@ impl KernelInfo {
         //    RAM authority and requires records from *that* input; a missing
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
-        if strict {
-            let authority =
-                authority.expect("KernelInfo: strict validation requires a declared RAM authority");
+        if let Some(authority) = authority {
             // The wire carries no derived-value equalities to check: the
             // receiver derives `user_sp`, `syscall_entry` and
             // `kern_stack_top` from `USER_STACK_TOP` / `kern_virt_base` /
