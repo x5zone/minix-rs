@@ -284,7 +284,7 @@ impl KernelInfo {
             );
         }
 
-        // 4. Boot parameter buffer must fit in MULTIBOOT_PARAM_BUF_SIZE.
+        // 5. Boot parameter buffer must fit in MULTIBOOT_PARAM_BUF_SIZE.
         //    C: `char kinfo.param_buf[MULTIBOOT_PARAM_BUF_SIZE]` where
         //    MULTIBOOT_PARAM_BUF_SIZE = 1024 (earm/multiboot.h).
         //    The Rust variant uses a borrowed slice (`&'static [u8]`) so
@@ -297,7 +297,7 @@ impl KernelInfo {
             MULTIBOOT_PARAM_BUF_SIZE
         );
 
-        // 5. Source records: the strict (production) gate declares the leg's
+        // 6. Source records: the strict (production) gate declares the leg's
         //    RAM authority and requires records from *that* input; a missing
         //    authority is a fail-stop, never a fallback to the other input.
         //    The lenient gate audits whatever records are present.
