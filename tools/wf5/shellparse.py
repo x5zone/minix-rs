@@ -416,6 +416,13 @@ def _apply(cmd: Command, words: list[str]) -> None:
                 ws = ws[1:]
             while ws and _is_assignment(ws[0]):
                 ws = ws[1:]
+        elif prog in ("command", "builtin"):
+            # `command -v foo` / `builtin -V foo` 只查位置，不执行 foo。
+            if ws and ws[0] in ("-v", "-V"):
+                ws = []
+                break
+            while ws and ws[0].startswith("-"):
+                ws = ws[1:]
         elif prog == "timeout":
             pass
         elif prog not in ("command", "builtin", "nohup", "time", "stdbuf",

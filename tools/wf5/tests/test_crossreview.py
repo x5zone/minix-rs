@@ -814,6 +814,11 @@ class ShellWriteLandability(Base):
                             calls=[session.ToolCall(tool="bash", at_ms=0, command=bad)])
         self.assertTrue(accept._forbidden(s, plan, gv))
 
+    def test_command_v_is_a_lookup_not_a_program(self):
+        cmd = "command -v qemu-system-riscv64; command -v dtc"
+        for c in shellparse.parse(cmd).commands:
+            self.assertFalse(shellparse.command_writes(c)[0], c.program)
+
     def test_fd_search_is_read_only(self):
         # r60 的真实误杀：`fd -t d … | head` 被当成未知程序（写动作）。
         self.assertFalse(accept._shell_write_violation(
