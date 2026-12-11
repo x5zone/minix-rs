@@ -67,7 +67,9 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 观察新 brief 下的收敛，不改任何证据规则与收敛判据。r65 时 counter<1 即停轮复核。
 # 81 = 71 + 10（2026-12-11 05:xx，作者“r70 后再次授权 10 轮”）：r70 起继续；
 # 若到 r80 仍未 counter=2，转风险登记表式有限测试审计，不再“再找一个变异”。
-ROUNDS_MAX = 81
+# 91 = 81 + 10（2026-12-11 22:xx，r80 后作者再次授权）：r80 仍收 1 P1 + 3 P2
+# 真缺口，先修完；用 r81/r82 收口，不把检查器噪声当内容。
+ROUNDS_MAX = 91
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
