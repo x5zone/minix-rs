@@ -29,8 +29,8 @@
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KinfoStruct {
     /// C: `user_sp` — where the kernel wants the user stack set
-    /// (pre_init.c USR_STACKTOP). Signed like every `vir_bytes` field here:
-    /// a high-bit address keeps its sign.
+    /// (pre_init.c USR_STACKTOP). The Rust wire uses `i64`; its bit pattern
+    /// matches C's unsigned `vir_bytes`.
     pub user_sp: i64,
     /// C: `nr_procs` — number of user processes.
     pub nr_procs: i32,
