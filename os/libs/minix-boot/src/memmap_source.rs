@@ -932,10 +932,6 @@ impl DtbMemoryMap<'_> {
     /// This is the only collection entry point: every consumer owns its
     /// tables on the stack, so "re-entry overwrites a live `'static` slice"
     /// cannot occur.
-    pub fn collect_owned(&self) -> Result<DtbMapOwned, DtbMemMapError> {
-        self.collect_arrays()
-    }
-
     /// `(#address-cells, #size-cells)` of the root node, with the DTSpec
     /// defaults when the property is absent.
     fn reg_cell_width(&self) -> Result<(usize, usize), DtbMemMapError> {
@@ -948,7 +944,7 @@ impl DtbMemoryMap<'_> {
         ))
     }
 
-    fn collect_arrays(&self) -> Result<DtbMapOwned, DtbMemMapError> {
+    pub fn collect_owned(&self) -> Result<DtbMapOwned, DtbMemMapError> {
         let mut sources = [SourceRecord {
             id: 0,
             raw_type: 0,
