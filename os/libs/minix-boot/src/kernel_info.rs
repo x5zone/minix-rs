@@ -1023,6 +1023,38 @@ mod tests {
     }
 
     #[test]
+    fn test_validate_accepts_module_touching_kernel_below() {
+        static TOUCHING: [BootModule; 1] = [BootModule {
+            name: "ds",
+            start: PhysBytes(0x1ff000),
+            len: 0x1000,
+        }];
+        let mut info = make_valid_info();
+        info.report.boot_modules = &TOUCHING;
+        info.report.kern_phys_base = PhysBytes(0x200000);
+        info.report.validate_before_tables();
+    }
+
+    #[test]
+    fn test_validate_accepts_module_before_previous_module() {
+        static TOUCHING: [BootModule; 2] = [
+            BootModule {
+                name: "vm",
+                start: PhysBytes(0x401000),
+                len: 0x1000,
+            },
+            BootModule {
+                name: "ds",
+                start: PhysBytes(0x400000),
+                len: 0x1000,
+            },
+        ];
+        let mut info = make_valid_info();
+        info.report.boot_modules = &TOUCHING;
+        info.report.validate_before_tables();
+    }
+
+    #[test]
     fn test_validate_accepts_touching_boot_modules() {
         static TOUCHING: [BootModule; 2] = [
             BootModule {
