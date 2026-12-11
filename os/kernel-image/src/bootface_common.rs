@@ -367,7 +367,8 @@ where
         say("### minix-rs kernel image: DTB magic bad — halting\n");
         crate::halt();
     }
-    let fdt_total = u32::from_be_bytes(head[4..8].try_into().unwrap_or([0; 4])) as usize;
+    let fdt_total_u32 = u32::from_be_bytes(head[4..8].try_into().unwrap_or([0; 4]));
+    let fdt_total = fdt_total_u32 as usize;
     if fdt_total < 40
         || !dtb_bounded(
             params.dtb_pa,
@@ -486,14 +487,14 @@ where
     });
     say("  boot modules placed 12\n");
 
-    // 5. Platform descriptor source: the DTB is the sole source.
-    // SAFETY: single hart on the boot face; written once, read-only after.
-    let dtb_len = unsafe { minix_boot::dtb_total_size(PhysBytes(params.dtb_pa)) };
+    // 5. Platform descriptor source: the DTB is the sole source. The total
+    // was already read and bounds-checked above; reuse it instead of a
+    // second unsafe header read.
     storage.fill_platform(|slots| {
         slots[0] = PlatformDescSource::with_optional_len(
             DTB,
             PhysBytes(params.dtb_pa),
-            dtb_len,
+            Some(fdt_total_u32),
         );
         1
     });
