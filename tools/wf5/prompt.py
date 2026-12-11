@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +44,7 @@ class Input:
     waived: list[tuple[str, str, str]]      # (id, level, claim)
     ce_lines: list[str] = field(default_factory=list)   # code 单元的 CE 机械层结果表
     scope_lines: list[str] = field(default_factory=list)  # code 单元的判定范围（code-scope.txt）
+    risk_lines: list[str] = field(default_factory=list)  # test-audit 的有限风险候选清单
     audit_dir: str = ""                                 # test-audit 的实验目录（可写）
     notes: str = ""
     root: Path = field(default_factory=lambda: config.ROOT)
@@ -215,6 +217,13 @@ def build(inp: Input) -> str:
                       "工具，直接引用这张表：报告 `## Probes` 下的 `CE-01:` 行这样写："
                       "`CE-01: PASS — evidence: 表：<下表对应行>`。若下表是 FAIL，就按 FATAL 报一条 finding）："]
         lines += [f"- {x}" for x in inp.ce_lines]
+    if inp.risk_lines:
+        lines += ["", "引擎预铺的有限风险清单（test-audit 只逐行裁定，不负责“想起来”；"
+                      "覆盖表的「条目」用下面的 R-id）："]
+        lines += [f"- {x}" for x in inp.risk_lines]
+        lines += ["  每个 R 行都要在 `## Probes` 的覆盖表里出现一次；漏行按报告不完整退回。"
+                  "A/B 缺 → P2（A 可 P1）；C 仅当它是某 A/B 的唯一证据才 P2，否则 P3；D → P3。"
+                  "不适用必须写理由。"]
     if inp.waived:
         lines += ["", "作者已豁免的 finding（不要再重报；它们不再是问题）："]
         for fid, level, claim in inp.waived:
@@ -346,6 +355,46 @@ def scope_result_lines(unit: table.Unit, gv: GitView) -> list[str]:
     return [f"{rel} — {', '.join(syms_list)}" for rel, syms_list in sorted(syms.items())]
 
 
+_RISK_PATTERNS = (
+    (re.compile(r"\bunsafe\b|# Safety|# Panics"), "A"),
+    (re.compile(r"panic!|assert!|assert_eq!|expect\(|unwrap\("), "A"),
+    (re.compile(r"Err\(|Err\s*\("), "A"),
+    (re.compile(r"const\s+\w*(?:CAP|MAX|MIN|LEN|SIZE|CAPACITY)\w*"), "B"),
+    (re.compile(r"offset_of!|WIRE_|KIND_|MAGIC|VERSION"), "B"),
+)
+
+
+def risk_register_lines(doc: str, unit: table.Unit, gv: GitView) -> list[str]:
+    """test-audit 的有限风险候选清单（引擎开轮前预铺，评审者只裁定）。
+
+    只列机械可枚举的 A/B 候选：unsafe/panic/Err、容量常量、wire 常量/偏移。
+    契约补充由 design-review/code-correctness 在报告里给出；清单不靠评审者“想起来”。
+    """
+    from . import codeset
+    rows: list[str] = []
+    seen: set[tuple[str, int]] = set()
+    for rel in codeset.ce_files(gv, doc, unit):
+        fp = gv.root / rel
+        if not fp.is_file():
+            continue
+        for n, line in enumerate(fp.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if (rel, n) in seen:
+                continue
+            for pat, klass in _RISK_PATTERNS:
+                if pat.search(line):
+                    text = line.strip()
+                    if len(text) > 110:
+                        text = text[:107] + "..."
+                    rows.append(f"R-{len(rows) + 1:03d} [{klass}] {rel}:{n} — {text}")
+                    seen.add((rel, n))
+                    break
+            if len(rows) >= 80:
+                break
+        if len(rows) >= 80:
+            break
+    return rows or ["（本单元代码集未发现机械 A/B 候选；仍按有限清单裁定）"]
+
+
 def diff_of(gv: GitView, commit: str, paths: list[str]) -> str:
     """一个提交在给定路径上的 diff（给提出者看修复了什么）。"""
     out = gv.git("show", "--format=", "--unified=3", commit, "--", *paths,
@@ -408,11 +457,13 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
     pending.sort(key=lambda x: (x.state != "open", x.id))
     ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
     scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
+    risk_lines = (risk_register_lines(doc, unit, gv)
+                  if unit.kind == "design" and role.name == "test-audit" else [])
     inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
                 head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
                 pending=pending, waived=waived, ce_lines=ce_lines,
-                scope_lines=scope_lines, notes=notes,
+                scope_lines=scope_lines, risk_lines=risk_lines, notes=notes,
                 audit_dir=audit_dir, root=gv.root)
     return build(inp), read
