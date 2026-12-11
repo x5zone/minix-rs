@@ -799,9 +799,11 @@ mod tests {
     fn non_physical_domain_is_only_legal_on_excluded_records() {
         let mut arena = build_arena();
         let off = crate::handoff_v1::WIRE_SOURCES_OFFSET;
-        // `build_arena` writes DTB records (address_domain = 0). Patch the
-        // first record's domain to UefiMmioPortSpace (2) and its kind to
-        // `UefiExcluded` (7); decoding must succeed.
+        // Patch the first record to the UEFI memory-map input, a
+        // UefiDescriptor origin, UefiExcluded kind, and UefiMmioPortSpace
+        // domain; decoding must succeed.
+        arena[off + 66] = 1; // input_object = UefiMemoryMap
+        arena[off + 65] = 4; // origin_tag = UefiDescriptor
         arena[off + 67] = 2;
         arena[off + 64] = 7;
         let s = decode_envelope(&arena).unwrap();

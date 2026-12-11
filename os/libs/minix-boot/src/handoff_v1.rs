@@ -218,12 +218,22 @@ impl WireSourceRecord {
                 if self.snapshot != 0 || self.attribute != 0 || self.virtual_start != 0 {
                     return None;
                 }
+                // A DTB input cannot produce a UEFI descriptor origin, and
+                // `UefiExcluded` is defined only for the UEFI memory-map leg.
+                if matches!(origin, SourceOrigin::UefiDescriptor { .. })
+                    || kind == SourceKind::UefiExcluded
+                {
+                    return None;
+                }
             }
             crate::memmap_source::InputObjectId::UefiMemoryMap => {
                 // `a` carries the descriptor / object index (origin payload);
                 // the explicit local source id must agree with it, and only the
                 // DTB-only words may stay zero.
                 if self.cut != 0 || self.b != 0 || self.local != self.a {
+                    return None;
+                }
+                if !matches!(origin, SourceOrigin::UefiDescriptor { .. }) {
                     return None;
                 }
             }
@@ -536,6 +546,10 @@ mod tests {
         ] {
             let mut record = valid_record();
             record.kind = kind;
+            if kind == SourceKind::UefiExcluded {
+                record.input_object = InputObjectId::UefiMemoryMap;
+                record.origin = SourceOrigin::UefiDescriptor { index: 0 };
+            }
             assert_eq!(WireSourceRecord::encode(&record).kind, tag, "{kind:?}");
         }
         for (origin, tag) in [
@@ -552,6 +566,9 @@ mod tests {
             (SourceOrigin::UefiDescriptor { index: 0 }, WireSourceRecord::ORIGIN_UEFI_DESCRIPTOR),
         ] {
             let mut record = valid_record();
+            if matches!(origin, SourceOrigin::UefiDescriptor { .. }) {
+                record.input_object = InputObjectId::UefiMemoryMap;
+            }
             record.origin = origin;
             assert_eq!(WireSourceRecord::encode(&record).origin_tag, tag, "{origin:?}");
         }
@@ -575,16 +592,30 @@ mod tests {
             SourceOrigin::ReservedMemoryChild { node: 5, reg: 2 },
             SourceOrigin::UefiDescriptor { index: 9 },
         ];
-        for kind in kinds {
-            for origin in origins {
-                let record = SourceRecord { kind, origin, ..valid_record() };
+        for kind in kinds.iter().copied().filter(|k| *k != SourceKind::UefiExcluded) {
+            for origin in &origins[..4] {
+                let record = SourceRecord { kind, origin: *origin, ..valid_record() };
                 let wire = WireSourceRecord::encode(&record);
                 let decoded = wire
                     .decode()
                     .unwrap_or_else(|| panic!("{kind:?}/{origin:?} must decode"));
                 assert_eq!(decoded.kind, kind, "kind tag round-trip: {kind:?}");
-                assert_eq!(decoded.origin, origin, "origin tag round-trip: {origin:?}");
+                assert_eq!(decoded.origin, *origin, "origin tag round-trip: {origin:?}");
             }
+        }
+        for kind in kinds {
+            let record = SourceRecord {
+                kind,
+                input_object: InputObjectId::UefiMemoryMap,
+                origin: SourceOrigin::UefiDescriptor { index: 9 },
+                local_source: 9,
+                ..valid_record()
+            };
+            let wire = WireSourceRecord::encode(&record);
+            let decoded = wire
+                .decode()
+                .unwrap_or_else(|| panic!("{kind:?}/UefiDescriptor/9 must decode"));
+            assert_eq!(decoded.kind, kind, "UEFI kind tag round-trip: {kind:?}");
         }
     }
 
@@ -619,6 +650,7 @@ mod tests {
         let record = SourceRecord {
             range: SourceRange::new(0xffff_ffff_ffff_f000, 1u128 << 64),
             input_object: InputObjectId::UefiMemoryMap,
+            origin: SourceOrigin::UefiDescriptor { index: 0 },
             attribute: 0x11,
             virtual_start: 0x22,
             snapshot_id: 0x33,
@@ -720,10 +752,33 @@ mod tests {
         let mut w = base;
         w.address_domain = AddressDomain::Virtual.tag();
         assert!(w.decode().is_none());
-        let mut w = base;
-        w.kind = WireSourceRecord::KIND_UEFI_EXCLUDED;
-        w.address_domain = AddressDomain::Virtual.tag();
-        assert!(w.decode().is_some());
+        let uefi_excluded = WireSourceRecord::encode(&SourceRecord {
+            input_object: InputObjectId::UefiMemoryMap,
+            address_domain: AddressDomain::Virtual,
+            kind: SourceKind::UefiExcluded,
+            origin: SourceOrigin::UefiDescriptor { index: 0 },
+            local_source: 0,
+            ..valid_record()
+        });
+        assert!(uefi_excluded.decode().is_some());
+
+        // Input object and origin/kind must agree with what a producer can emit.
+        let w = WireSourceRecord::encode(&SourceRecord {
+            origin: SourceOrigin::UefiDescriptor { index: 0 },
+            ..valid_record()
+        });
+        assert!(w.decode().is_none());
+        let w = WireSourceRecord::encode(&SourceRecord {
+            input_object: InputObjectId::UefiMemoryMap,
+            local_source: 0,
+            ..valid_record()
+        });
+        assert!(w.decode().is_none());
+        let w = WireSourceRecord::encode(&SourceRecord {
+            kind: SourceKind::UefiExcluded,
+            ..valid_record()
+        });
+        assert!(w.decode().is_none());
     }
 
     fn round_trip_bytes<T: Copy>(value: &T) -> T {
