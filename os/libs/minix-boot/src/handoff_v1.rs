@@ -524,6 +524,40 @@ mod tests {
     /// (a swapped `MrbEntry` tag mis-attributes provenance), so each one is
     /// round-tripped individually.
     #[test]
+    fn source_kind_and_origin_tags_are_pinned_to_wire_values() {
+        for (kind, tag) in [
+            (SourceKind::Memory, WireSourceRecord::KIND_MEMORY),
+            (SourceKind::FirmwarePrefix, WireSourceRecord::KIND_FIRMWARE_PREFIX),
+            (SourceKind::MrbEntry, WireSourceRecord::KIND_MRB_ENTRY),
+            (SourceKind::ReservedNoMap, WireSourceRecord::KIND_RESERVED_NO_MAP),
+            (SourceKind::ReservedOrdinary, WireSourceRecord::KIND_RESERVED_ORDINARY),
+            (SourceKind::ReservedReusable, WireSourceRecord::KIND_RESERVED_REUSABLE),
+            (SourceKind::UefiExcluded, WireSourceRecord::KIND_UEFI_EXCLUDED),
+        ] {
+            let mut record = valid_record();
+            record.kind = kind;
+            assert_eq!(WireSourceRecord::encode(&record).kind, tag, "{kind:?}");
+        }
+        for (origin, tag) in [
+            (SourceOrigin::MemoryNode { node: 0, reg: 0 }, WireSourceRecord::ORIGIN_MEMORY_NODE),
+            (
+                SourceOrigin::FirmwarePrefix { memory_id: 0, cut: 0 },
+                WireSourceRecord::ORIGIN_FIRMWARE_PREFIX,
+            ),
+            (SourceOrigin::MrbEntry(0), WireSourceRecord::ORIGIN_MRB_ENTRY),
+            (
+                SourceOrigin::ReservedMemoryChild { node: 0, reg: 0 },
+                WireSourceRecord::ORIGIN_RESERVED_MEMORY_CHILD,
+            ),
+            (SourceOrigin::UefiDescriptor { index: 0 }, WireSourceRecord::ORIGIN_UEFI_DESCRIPTOR),
+        ] {
+            let mut record = valid_record();
+            record.origin = origin;
+            assert_eq!(WireSourceRecord::encode(&record).origin_tag, tag, "{origin:?}");
+        }
+    }
+
+    #[test]
     fn every_source_kind_and_origin_round_trips() {
         let kinds = [
             SourceKind::Memory,
