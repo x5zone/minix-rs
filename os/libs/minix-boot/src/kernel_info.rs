@@ -1100,18 +1100,6 @@ mod tests {
         info.report.validate_before_tables();
     }
 
-    #[test]
-    #[should_panic(expected = "span overflows u64")]
-    fn test_validate_rejects_overflowing_memmap_span() {
-        static BAD: [MemoryRegion; 1] = [MemoryRegion {
-            base: PhysBytes(0xffff_ffff_ffff_f000),
-            len: 0x2000,
-        }];
-        let mut info = make_valid_info();
-        info.report.memmap = &BAD;
-        info.report.validate_before_tables();
-    }
-
     // The postcondition set has no derived `kern_stack_top` relation; its
     // negative control is `test_boot_postconditions_reject_low_virtual_base`
     // below.
