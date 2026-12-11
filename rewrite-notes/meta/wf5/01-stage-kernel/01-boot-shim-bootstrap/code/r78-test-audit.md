@@ -1,0 +1,82 @@
+<!-- wf5 {"body_sha": "f147154ef7251fb6799cbe412fc2f36d87cd928f43ab22f6df552d373bcab207", "commit": "763c1cdc265c174f70bf4541e688e2f3f21d9f55", "dispatch": "ses_wf501bootcode78testa908670339ad8", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r78-899b4648/inputs/body-ch12-0839851b.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r78-899b4648/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r78", "rules": "cb5d24b8090a580e", "unit": "code", "upstream": {"body-ch12": "0839851b6a7b4139086d1b977f8a2e5b43cb922f9fd4a330e3862b29fa256dcc", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P3] §Ch2. 四条不变量 — 冗余：`test_validate_rejects_overflowing_memmap_span` 与 `test_validate_rejects_cross_table_memmap_overflow` 都只抵达跨表合并游走的 memmap `checked_add` 溢出臂（前者预期的 "span overflows u64" 也匹配该臂），per-region 臂已由 `test_validate_rejects_memmap_span_overflow`（`reserved_regions = &[]`）单独钉住，三者中前者无独有行为 — 最小修法：删除 `test_validate_rejects_overflowing_memmap_span`，保留 `test_validate_rejects_cross_table_memmap_overflow` 与 `test_validate_rejects_memmap_span_overflow` 分别对应两个臂 — 依据: §Ch2. 四条不变量
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 依据: §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch1. 核心抽象
+- §Ch1. 核心抽象 OK — 依据: §Ch1. 核心抽象, fact:fact#F1, body-ch12:§1.1
+- §Ch2. 四条不变量 OK — 依据: §Ch2. 四条不变量, fact:fact#F2, body-ch12:§2.0
+- §Ch4. 衔接声明 OK — 依据: §Ch4. 衔接声明, §Ch2. 四条不变量
+- §Ch3. 决策清单 RESOLVED — F-f9ba5688e07e — "每族二次 fill 运行期拒绝；字段私有，`report()` 只读已提交前缀"
+
+## Probes
+- CE-01: PASS — evidence: 表：代码集 9 个 os/**/*.rs，failures=[]，warnings 不含 CE-01
+- CE-08: REPORT — evidence: 表：CE-08 为 REPORT；本报告以实跑变异与断言核验补位，语义判定由 design-review 承担
+- 基线: cargo test -p minix-boot --lib → 264 passed，exit 0；target-dir 与 TMPDIR 均落在本轮 audit/ 目录
+- 基线: cargo test -p boot-shim --lib --features test-all → 156 passed；cargo test -p kernel-image --lib → 17 passed
+- 变异演练: [BootStorage::fill_platform](os/libs/minix-boot/src/boot_storage.rs) 改坏 提交后把 platform_sources[0] 复位为 ZERO_SOURCE → cargo test -p minix-boot --lib → exit 1（红），report_exposes_only_the_committed_prefixes 在 phys_addr 断言（boot_storage.rs:484）失败
+- 变异演练: [BootStorage::fill_source_records](os/libs/minix-boot/src/boot_storage.rs) 改坏 提交后把 source_records[0] 复位为 EMPTY_SOURCE_RECORD → cargo test -p minix-boot --lib → exit 1（红），同一测试在 id 断言（boot_storage.rs:486）失败
+- 变异演练: [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) 改坏 把 cap = out.len().min(PARAM_BUF_CAP) 改为 cap = out.len() → cargo test -p minix-boot --lib → exit 1（红），caps_the_output_at_the_smaller_of_out_len_and_param_cap 在 stats.bytes<=PARAM_BUF_CAP（boot_params.rs:240）失败
+- 变异: [BootStorage::report](os/libs/minix-boot/src/boot_storage.rs) 的前缀内容断言在两次槽位清零变异下均变红，F-f9ba5688e07e 的最小修法已真实生效
+- 恢复核验: 三处变异均已还原，diff -q 与仓库文件一致；cargo test -p minix-boot --lib 复跑 264 passed，exit 0
+- 环境注记: audit/os 副本不含仓库根的 tools/；minix-types 的 test_c_bridge_fs_stat_offsets_match_rust_layout 因读不到 ../../../tools/atf-c-compat/posix-stubs.c 报 NotFound，属副本布局而非代码缺陷，未计入 finding
+- 覆盖表: 条目=PARAM_BUF_CAP 上限（out.len().min(PARAM_BUF_CAP)）[normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)；后果=B；可达=host；现有测试=caps_the_output_at_the_smaller_of_out_len_and_param_cap；变红改动=cap 改为 out.len()（已实跑）；verdict=OK
+- 覆盖表: 条目=整条丢弃闸门与 dropped 计数 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)；后果=B；可达=host；现有测试=drops_tail_records_whole_at_capacity；变红改动=if dropped 分支改为 continue；verdict=OK
+- 覆盖表: 条目=ARCH/BOARD 保留键拒绝 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)；后果=B；可达=host；现有测试=rejects_internal_key_override / space_separated_generated_keys_are_rejected；变红改动=eq_ignore_ascii_case 改为区分大小写；verdict=OK
+- 覆盖表: 条目=首键胜出去重 output_has_key [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)；后果=B；可达=host；现有测试=first_duplicate_key_wins；变红改动=删 output_has_key 分支；verdict=OK
+- 覆盖表: 条目=可打印 ASCII 与 key 非空校验 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)；后果=C；可达=host；现有测试=rejects_malformed_and_non_ascii；变红改动=删 is_printable_ascii；verdict=OK
+- 覆盖表: 条目=append_record 整条写入与精确容量 [append_record](os/libs/minix-boot/src/boot_params.rs)；后果=B；可达=host；现有测试=a_record_that_exactly_fills_the_buffer_is_kept；变红改动=end > out.len() 改为 >=；verdict=OK
+- 覆盖表: 条目=五族 fill_* 二次提交拒绝 [fill_map_tables/fill_modules/fill_platform/fill_param/fill_source_records](os/libs/minix-boot/src/boot_storage.rs)；后果=C；可达=host；现有测试=各 *_twice_is_refused；变红改动=删任一 already committed assert；verdict=OK
+- 覆盖表: 条目=五族容量上界与精确容量接受 [BootStorage](os/libs/minix-boot/src/boot_storage.rs)；后果=B；可达=host；现有测试=fill_*_past_capacity_panics / fill_at_exact_capacity_is_accepted；变红改动=<= 改为 <；verdict=OK
+- 覆盖表: 条目=report() 只暴露已提交前缀与内容 [BootStorage::report](os/libs/minix-boot/src/boot_storage.rs)；后果=A；可达=host；现有测试=report_exposes_only_the_committed_prefixes / empty_storage_exposes_no_tables；变红改动=fill_platform 提交后 platform_sources[0]=ZERO_SOURCE（已实跑）；verdict=OK
+- 覆盖表: 条目=MapCounts 两表独立提交 [fill_map_tables](os/libs/minix-boot/src/boot_storage.rs)；后果=A；可达=host；现有测试=fill_map_tables_commits_each_family_with_its_own_count；变红改动=交换 MapCounts 两字段；verdict=OK
+- 覆盖表: 条目=kernel scalars 透传 [BootStorage::report](os/libs/minix-boot/src/boot_storage.rs)；后果=A；可达=host；现有测试=a_fresh_storage_still_reports_the_kernel_span；变红改动=kern_size 传 0；verdict=OK
+- 覆盖表: 条目=Envelope 尺寸/偏移与 arena 分区（128/256/12/4/1024/296×72/29184/32768）[handoff_v1 layout gate](os/libs/minix-boot/src/handoff_v1.rs)；后果=B；可达=host+compile；现有测试=arena_partition_arithmetic_matches_the_design / di1_*；变红改动=WIRE_SOURCES_CAP 改 295；verdict=OK
+- 覆盖表: 条目=协议常量 magic/version 与 tag 值 [wire_tag_constants_are_pinned](os/libs/minix-boot/src/handoff_v1.rs)；后果=B；可达=host；现有测试=wire_tag_constants_are_pinned / source_kind_and_origin_tags_are_pinned_to_wire_values；变红改动=KIND_MEMORY 改 1；verdict=OK
+- 覆盖表: 条目=decode 全部拒绝臂（end_hi / 未知 tag / 非规范 payload / 权威与 kind 不合 / 非物理域）[WireSourceRecord::decode](os/libs/minix-boot/src/handoff_v1.rs)；后果=C；可达=host；现有测试=wire_source_decode_rejects_noncanonical_images；变红改动=删 end_hi>1 检查；verdict=OK
+- 覆盖表: 条目=128-bit end 编解码 [WireSourceRecord::encode/decode](os/libs/minix-boot/src/handoff_v1.rs)；后果=B；可达=host；现有测试=wire_source_record_round_trips_a_128_bit_end；变红改动=end_hi 恒 0；verdict=OK
+- 覆盖表: 条目=kern_size>0 / memmap 非空 / param_buf<=1024 [validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=A/B；可达=host；现有测试=zero_kern_size / empty_memmap / oversized+max_param_buf；变红改动=删 kern_size assert；verdict=OK
+- 覆盖表: 条目=platform source 空地址/kind 0/span 溢出 [validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=platform_source_null_address / zero_kind / overflowing_platform_source_span；变红改动=删 null 检查；verdict=OK
+- 覆盖表: 条目=两表升序/重叠与跨表重叠/溢出 [validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=unordered/overlapping/cross_table_*；变红改动=删 w_end<=next；verdict=OK
+- 覆盖表: 条目=模块与内核/模块间重叠 [validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=module_overlapping_kernel_image / modules_overlapping_each_other；变红改动=删 me<=kbase||mb>=kend；verdict=OK
+- 覆盖表: 条目=零长与页对齐（base 与 len）[validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=zero_length_* / unaligned_*；变红改动=base %0x1000 改为 %0x800；verdict=OK
+- 覆盖表: 条目=strict 模块非空与位置名 canonical [validate_view](os/libs/minix-boot/src/kernel_info.rs)；后果=C；可达=host；现有测试=empty_boot_modules / misnamed_module_position；变红改动=删 name==MODULE_NAMES[i]；verdict=OK
+- 覆盖表: 条目=strict/lenient source coverage 与 authority 过滤 [validate_view / audit_source_coverage_for](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=accepts_covering_records / undercovering / other_input / missing_authority / mixed-input；变红改动=把 Some(authority) 改为 None；verdict=OK
+- 覆盖表: 条目=kernel span 必须被 memmap∪reserved 覆盖 [union_covers](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=reserved_only / adjacent_union / memmap_hole；变红改动=删 || covered(reserved_regions)；verdict=OK
+- 覆盖表: 条目=kern_stack_top 溢出 [KernelInfo::kern_stack_top](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=kernel_stack_top_rejects_overflow；变红改动=checked_add 改 wrapping_add；verdict=OK
+- 覆盖表: 条目=postcondition kern_virt_base>u32::MAX [check_boot_postconditions](os/libs/minix-boot/src/kernel_info.rs)；后果=B；可达=host；现有测试=reject_low / exact_u32_max / just_above；变红改动=> 改为 >=；verdict=OK
+- 覆盖表: 条目=authority_has_source_record 只比 input_object [authority_has_source_record](os/libs/minix-boot/src/kernel_info.rs)；后果=A；可达=host；现有测试=authority_binding_requires_a_record_from_the_declared_input；变红改动=改为比 kind；verdict=OK
+- 覆盖表: 条目=/memory 内向取整与不足整页丢弃 [push_span](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=unaligned_memory_reg_projects_inward / unaligned_memory_range_without_a_whole_page；变红改动=改用 C 的独立 roundup/rounddown；verdict=OK
+- 覆盖表: 条目=free/reserved/source 三容量 fail-closed [push_span/push_source/push_declared](os/libs/minix-boot/src/memmap_source.rs)；后果=B；可达=host；现有测试=more_than_capacity / reserved_table_capacity / push_source_refuses / reachable_at_40；变红改动=超限时静默截断；verdict=OK
+- 覆盖表: 条目=declared_page_range 向外取整与 2^64 拒绝 [declared_page_range](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=unaligned_reserved_range_projects_outward / top_page_reservation；变红改动=向外取整改为向内；verdict=OK
+- 覆盖表: 条目=physical_end 溢出与 2^64 边界 [physical_end](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=range_past_2_64_is_range_overflow / memory_ending_at_2_64；变红改动=> 改为 >=；verdict=OK
+- 覆盖表: 条目=reg 整元组长度检查 [reg_value_has_whole_tuples](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=truncated_memory_reg / truncated_reg_tail / truncated_reserved_reg；变红改动=删长度检查；verdict=OK
+- 覆盖表: 条目=clip_reserved 三臂 [clip_reserved](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host+compile；现有测试=_FW_PURE/_FW_ABOVE/_FW_CROSS 编译断言 + dtb_fw_clip / fully_reserved；变红改动=drop >= len 改为 >；verdict=OK
+- 覆盖表: 条目=MRB 零长/重叠/容量/与普通 reservation 冲突 [MRB loop/push_declared](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=zero_length_memory_reservation / identical_mrb / overlapping_mrb / too_many_mrb / mrb_conflicts；变红改动=删零长检查；verdict=OK
+- 覆盖表: 条目=reserved 重复/同域冲突/部分重叠 [push_declared](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=identical_reservations / ordinary_and_reusable / reusable_and_no_map / overlapping_reservations；变红改动=intent 冲突降级为 duplicate；verdict=OK
+- 覆盖表: 条目=audit 种类与物理域准入 [audit_source_coverage_for](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=non_memory_kinds / ignores_non_physical / no_map_as_reserved；变红改动=删 address_domain==Physical；verdict=OK
+- 覆盖表: 条目=混合取整（reservation 外扩、firmware prefix raw）[records_cover_mixed](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=unaligned_declared_reservation / does_not_widen_prefix；变红改动=对 prefix 也用 outward；verdict=OK
+- 覆盖表: 条目=audit authority 过滤 [audit_source_coverage_for](os/libs/minix-boot/src/memmap_source.rs)；后果=A；可达=host；现有测试=authority_filter_tests 两条；变红改动=authority.is_none_or(...) 改为 true；verdict=OK
+- 覆盖表: 条目=SourceRange::projectable_end 2^64 边界 [SourceRange::projectable_end](os/libs/minix-boot/src/memmap_source.rs)；后果=B；可达=host；现有测试=physical_range_expresses_the_top_page；变红改动=< 改为 <=；verdict=OK
+- 覆盖表: 条目=AddressDomain/InputObjectId tag 值 [tag/from_tag](os/libs/minix-boot/src/memmap_source.rs)；后果=B；可达=host；现有测试=wire_tag_constants_are_pinned / ram_authority_has_no_arbitrary_constructor；变红改动=Virtual tag 改 2；verdict=OK
+- 覆盖表: 条目=模块槽位至少 12、缺模块 panic、分配失败 panic [load_boot_modules_into](os/boot-shim/src/loader.rs)；后果=C；可达=host；现有测试=rejects_a_short_slot_array / panics_on_missing / panics_when_allocation_fails；变红改动=缺模块时 continue；verdict=OK
+- 覆盖表: 条目=模块字节落地与页尾清零 [load_boot_modules_into](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=loads_all_in_contract_order；变红改动=删 write_bytes(dest+len,0,remaining)；verdict=OK
+- 覆盖表: 条目=ELF 模块 trim 到最高 PT_LOAD 文件尾 [elf_file_end](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=elf_file_end_* 4 条 / trims_elf_to_file_end；变红改动=取最后条目而非最大；verdict=OK
+- 覆盖表: 条目=PT_LOAD 重叠与源/目标重叠门 [KernelImage::validate](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=overlapping_elf / source_destination_overlap_stops_before_any_segment_write；变红改动=删 first_source_destination_overlap；verdict=OK
+- 覆盖表: 条目=layout gate 先于首字节写入 [load_kernel_with_loader_gated](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=gated_loader_runs_gate_before_any_segment_write；变红改动=layout_gate 移到 copy 之后；verdict=OK
+- 覆盖表: 条目=e_entry==kern_virt_base 校验 [load_kernel_with_loader_gated](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=gated_loader_rejects_entry_not_equal_to_first_load_vma；变红改动=删 assert_eq；verdict=OK
+- 覆盖表: 条目=sanity-check 先验后写 [load_segments_into_buffer](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=too_small_writes_nothing；变红改动=边写边校验；verdict=OK
+- 覆盖表: 条目=段跨度溢出拒绝 [segment_spans](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=segment_spans_rejects_a_wrapping_span / load_segments_reject_both_wrapping_arms；变红改动=checked_add 改 wrapping；verdict=OK
+- 覆盖表: 条目=kern_size 取 memsz 而非 filesz [compute_kernel_layout](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=kern_size_includes_bss；变红改动=max(paddr+filesz)；verdict=OK
+- 覆盖表: 条目=filesz>memsz / 截断中段 / 无 PT_LOAD 拒绝 [compute_kernel_layout](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=filesz_greater_than_memsz / rejects_truncated_mid_segment ×3 / without_load_segments；变红改动=静默跳过坏段；verdict=OK
+- 覆盖表: 条目=低于 buf_base 的段跳过而不重定位 [load_segments_into_buffer](os/boot-shim/src/loader.rs)；后果=A；可达=host；现有测试=skips_segments_below_the_base；变红改动=checked_sub 失败时归 0；verdict=OK
+- 覆盖表: 条目=run_self_boot 七个 halt 臂（对齐/header/blob/container/parse/无 memory/bump 耗尽）[run_self_boot](os/kernel-image/src/bootface_common.rs)；后果=A；可达=qemu（固定 DTB 布局不可稳定合成）；现有测试=无（Ch4 冻结为 fail-closed 分支 + 代码审阅兜底）；变红改动=删任一 halt（审阅发现）；verdict=OK
+- 覆盖表: 条目=缺表/坏 magic/module placement failed 三负例 [run_self_boot](os/kernel-image/src/bootface_common.rs)；后果=A；可达=qemu；现有测试=os/qemu-tests/test-kernel-image-riscv64-bootface.sh（bad-sig / B4 / B2）；变红改动=删 table_magic_ok filter；verdict=OK
+- 覆盖表: 条目=DTB magic 谓词 [dtb_magic_ok](os/kernel-image/src/gates.rs)；后果=A；可达=host；现有测试=gates.rs 的 dtb_magic_ok(0xd00d_feed)/0；变红改动=恒 true；verdict=OK
+- 覆盖表: 条目=GET_KINFO 布局 size 32 与字段偏移 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)；后果=B；可达=host；现有测试=test_kinfo_layout_frozen；变红改动=交换 release/version；verdict=OK
+- 覆盖表: 条目=GET_KINFO 五字段映射与 4 B 零填充 [kinfo_payload](os/kernel/src/misc.rs)；后果=B；可达=host；现有测试=test_kinfo_payload_field_mapping；变红改动=user_sp 改 0；verdict=OK
+- 覆盖表: 条目=GET_KINFO 拷贝挂接与 E2BIG [getinfo_kinfo](os/kernel/src/misc.rs)；后果=A；可达=host；现有测试=test_dispatch_getinfo_kinfo_wired_to_data_copy_vmcheck；变红改动=val_len 检查 > 改为 >=；verdict=OK
+- 回读: [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs) 的 `_padding` 由 kinfo_payload 测试钉零，布局测试用 size==32 补住尾偏移；[SourceRecord](os/libs/minix-boot/src/memmap_source.rs) 的 72 B 布局由 handoff_v1 编译期 offset 断言钉住
+- 结构判定: §Ch1/§Ch2/§Ch3/§Ch4 的代码落点与冻结设计一致；唯一新发现是内核校验测试里一条冗余用例（P3），不改变任何不变量判定
+
+SUBAGENT WORK END
