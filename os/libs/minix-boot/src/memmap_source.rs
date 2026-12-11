@@ -540,8 +540,9 @@ pub enum AddressDomain {
     /// Wire tag 1 is a reserved domain, pinned by
     /// `handoff_v1::tests::wire_tag_constants_are_pinned`. Keeping it
     /// decodable stops a future virtual-space record from being mistaken for
-    /// a physical one or from silently reusing the tag; `decode` already
-    /// refuses non-physical provenance records at the source gate. No
+    /// a physical one or from silently reusing the tag; `decode` refuses
+    /// ordinary records in a non-physical domain, while `UefiExcluded` may
+    /// decode as non-physical provenance that the coverage audit ignores. No
     /// producer emits it today, and `virtual_start` is a separate UEFI
     /// descriptor field, not the domain of a `SourceRange`.
     Virtual,
