@@ -1147,11 +1147,7 @@ mod tests {
         assert_eq!(buf[0x800], 0xC3, "sentinel past the segment untouched");
     }
 
-    /// `file_end` is `paddr + filesz`, and the *layout* must take the
-    /// segment end from `memsz` (BSS included). A `paddr + filesz`
-    /// maximisation would under-report `kern_size` and put
-    /// `kern_stack_top` before the image tail; the tiny `filesz`/`memsz`
-    /// split makes the two endpoints differ.
+    /// The borrowed arm reaches both loader entry points (kernel and modules).
     #[test]
     fn borrowed_file_bytes_reach_both_load_paths() {
         let mut backing = AlignedPage([0xA5; 4096]);
