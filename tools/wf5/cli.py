@@ -502,6 +502,38 @@ def cmd_round(args) -> int:
                                         encoding="utf-8")
         if not failed:
             break
+    # 某个角色（不是整轮）在纠错/换会话后仍失败时，允许只对它换模型重试一次。
+    # 已接受角色的报告、会话与模型都不动；失败角色用旧 head 生成新计划，
+    # 因此同一轮的证据 commit 仍一致。
+    fallback = str(getattr(args, "fallback_model", "") or "").strip()
+    if failed and fallback and fallback.partition("#")[0] != model.partition("#")[0]:
+        fb_jobs = []
+        for role_name in list(failed):
+            role = next(r for r in unit.roles if r.name == role_name)
+            job, plan = _make_role_plan(doc=doc, unit=unit, role=role,
+                                        round_id=round_id, n=n, gv=gv, rdir=rdir,
+                                        st=st, units=units, model=fallback,
+                                        notes=args.notes or "",
+                                        head=str(plan_obj.get("head") or head))
+            job["log"] = str(rdir / f"{role.name}.run2.log")
+            plans[role_name] = plan
+            fb_jobs.append(job)
+        print("换备用模型重试失败角色：" + ", ".join(sorted(failed))
+              + f"（{fallback}）")
+        results = dispatch.run_parallel(fb_jobs, gv.root, timeout=args.timeout,
+                                       out_dir=rdir, run_dir=rdir)
+        rc_by_role = {r.get("role", ""): r.get("rc") for r in results}
+        still: dict[str, list[str]] = {}
+        for role_name in list(failed):
+            plan = plans[role_name]
+            plan["last_rc"] = rc_by_role.get(role_name)
+            errs = _accept_with_corrections(plan, gv, st, units, fallback, args.timeout)
+            if errs:
+                still[role_name] = errs
+        plan_obj["roles"] = plans
+        (rdir / "plan.json").write_text(
+            json.dumps(plan_obj, ensure_ascii=False, indent=1), encoding="utf-8")
+        failed = still
     if failed:
         details: dict[str, list[str]] = {}
         for role_name, errs in failed.items():
@@ -1017,6 +1049,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
     p.add_argument("--model")
+    p.add_argument("--fallback-model",
+                   help="某角色两次纠错仍失败时，只对该角色换此模型重试一次")
     p.add_argument("--variant", help="思考深度（high/max/…）；不填则按 config 依次尝试")
     p.add_argument("--notes", default="")
     p.add_argument("--timeout", type=float, default=3600)
