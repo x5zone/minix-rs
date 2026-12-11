@@ -532,8 +532,9 @@ pub struct SourceRecord {
     pub raw_type: u32,
 }
 
-/// Address space of a [`SourceRecord`] range. v1 records are physical only;
-/// the tag exists so a future virtual-space record cannot be mistaken for one.
+/// Address space of a [`SourceRecord`] range. Projected records are physical;
+/// non-physical records are provenance only, and the tag keeps them from being
+/// mistaken for physical ranges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddressDomain {
     Physical,
