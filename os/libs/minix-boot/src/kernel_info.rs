@@ -250,7 +250,7 @@ impl KernelInfo {
             }
         }
 
-        // 4a. All memory regions must be non-empty and page-aligned.
+        // 3. All memory regions must be non-empty and page-aligned.
         //     zero-length or unaligned entries would be
         //     silently skipped by consumers, hiding boot-shim bugs.
         for (list_name, list) in [
@@ -275,7 +275,7 @@ impl KernelInfo {
             }
         }
 
-        // 3. At least one boot module (PM/VM/VFS/RS). Production-only:
+        // 4. At least one boot module (PM/VM/VFS/RS). Production-only:
         //    bootstrap test kernels hand over no init-server image.
         if strict {
             assert!(
