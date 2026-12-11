@@ -336,6 +336,16 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_key_with_equals_in_first_value_still_rejects() {
+        let mut out = [0u8; PARAM_BUF_CAP];
+        let stats = normalize_param_buf(b"K=a=b\0K=c", &mut out);
+        let records = records(&out, stats);
+        assert!(records.contains(&"K=a=b"));
+        assert!(!records.contains(&"K=c"));
+        assert_eq!(stats.rejected, 1);
+    }
+
+    #[test]
     fn drops_tail_records_whole_at_capacity() {
         // A small record, then one that cannot fit, then another small record.
         // If the normalizer merely skipped the big one, `C=1` would fit; the
