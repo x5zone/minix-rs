@@ -465,6 +465,8 @@ where
     say_hex(pt_end);
     say("\n");
 
+    assert!(params.dtb_pa + fdt_total as u64 <= params.bump_start || params.dtb_pa >= params.bump_end, "bootface: DTB blob overlaps the bump pool — module copies would overwrite fdt data");
+    assert!(table_pa + core::mem::size_of::<BootFileTable>() as u64 <= params.bump_start || table_pa >= params.bump_end, "bootface: BootFileTable overlaps the bump pool — module copies would overwrite the table");
     // 4. 12 modules: basename check, then copy straight into bump pages.
     storage.fill_modules(|module_table| {
         if place_modules(
