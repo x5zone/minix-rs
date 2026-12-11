@@ -814,6 +814,14 @@ class ShellWriteLandability(Base):
                             calls=[session.ToolCall(tool="bash", at_ms=0, command=bad)])
         self.assertTrue(accept._forbidden(s, plan, gv))
 
+    def test_rustc_without_output_is_not_a_write(self):
+        parsed = shellparse.parse("rustc --emit=metadata probe.rs")
+        self.assertFalse(shellparse.command_writes(parsed.commands[0])[0])
+        parsed = shellparse.parse("rustc --emit=metadata -o tmp/probe.rmeta probe.rs")
+        writes, targets, _ = shellparse.command_writes(parsed.commands[0])
+        self.assertTrue(writes)
+        self.assertEqual(targets, ["tmp/probe.rmeta"])
+
     def test_command_v_is_a_lookup_not_a_program(self):
         cmd = "command -v qemu-system-riscv64; command -v dtc"
         for c in shellparse.parse(cmd).commands:

@@ -598,6 +598,16 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
         if any(tok in code for tok in _CODE_WRITE_TOKENS) or _OPEN_WRITE_RE.search(code):
             return True, [], f"{prog} 内联代码里有写 API"
         return False, [], ""
+    if prog == "rustc":
+        # rustc 只有在显式给了输出参数时才写文件；输出目标交给调用方按可落地集合判。
+        args = list(cmd.argv[1:])
+        targets: list[str] = []
+        for i, a in enumerate(args):
+            if a in ("-o", "--out-dir") and i + 1 < len(args):
+                targets.append(args[i + 1])
+            elif a.startswith("--out-dir="):
+                targets.append(a.split("=", 1)[1])
+        return (True, targets, "rustc 输出") if targets else (False, [], "")
     if prog in READ_ONLY_PROGRAMS:
         if prog == "sed" and _sed_inplace(cmd):
             ops = cmd.operands()
