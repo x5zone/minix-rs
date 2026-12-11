@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -87,6 +88,62 @@ def _round_dir(doc: str, unit: str, round_id: str, root: Path) -> Path:
     return root / config.RUNS_DIR / doc / unit / round_id
 
 
+def _find_reusable_round(*, root: Path, doc: str, unit: str, n: int,
+                         rules: str, upstream: dict, content: str):
+    """同一 (doc, unit, n, head, rules, upstream, model) 的未入库 run 目录。
+
+    失败轮次里已验收的角色报告仍然有效；重启 `wf5 round` 时复用它们，
+    只补派缺失/失败的角色，避免“一个角色失败 → 四份 token 全废”。
+    已入库的轮次 head 已经前进，因此不会被这里匹配。
+    """
+    base = root / config.RUNS_DIR / doc / unit
+    for rdir in sorted(base.glob(f"r{n:02d}-*")):
+        plan_file = rdir / "plan.json"
+        if not plan_file.is_file():
+            continue
+        try:
+            obj = json.loads(plan_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if obj.get("round_id") != rdir.name:
+            continue
+        # Model is deliberately not part of the key: a failed role may be
+        # retried with another model while the accepted roles keep their
+        # original sessions and reports.
+        if (obj.get("content"), obj.get("rules"), obj.get("upstream")) \
+                == (content, rules, upstream):
+            return rdir, obj
+    return None, None
+
+
+class _RoundLock:
+    """进程内的 round 锁；对象释放时关闭 fd（测试同一进程里连续调用也能解锁）。"""
+
+    def __init__(self, fd: int):
+        self.fd = fd
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def __del__(self):
+        self.close()
+
+
+def _acquire_round_lock(root: Path, doc: str, unit: str):
+    """同一单元只允许一个活跃 round；锁随进程/对象释放。"""
+    lock_dir = root / config.RUNS_DIR / doc / unit
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_dir / ".round.lock", os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return _RoundLock(fd)
+
+
 def _rel(path: Path, root: Path) -> str:
     return str(path.relative_to(root)).replace("\\", "/")
 
@@ -144,7 +201,7 @@ def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
 
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                     n: int, gv: gitview.GitView, rdir: Path, st, units: dict,
-                    model: str, notes: str) -> tuple[dict, dict]:
+                    model: str, notes: str, head: str | None = None) -> tuple[dict, dict]:
     """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。
 
     评审者把报告写到**收货目录**（`tmp/.../intake/<篇>/<单元>/rNN-role.md`），不是证据树：
@@ -176,7 +233,7 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         fp = gv.root / path
         if fp.is_file():
             read_shas[path] = _sha(fp)
-    head = gv.head()
+    head = head or gv.head()
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
             "dispatch": disp, "head": head, "rules": status.rules_hash(gv),
             "run_dir": str(rdir),
@@ -306,6 +363,10 @@ def cmd_round(args) -> int:
     if len(st.rounds) >= config.ROUNDS_MAX:
         print(f"拒绝：轮数已到预算 {config.ROUNDS_MAX}。")
         return 2
+    lock = _acquire_round_lock(root, doc, key)
+    if lock is None:
+        print("拒绝：同一单元已有活跃 round（等它退出，或先停掉卡死的会话）。")
+        return 2
     dirty = gv.dirty()
     if dirty:
         print("拒绝：工作区不干净（评审读的必须是已提交的内容）：")
@@ -356,25 +417,56 @@ def cmd_round(args) -> int:
             # 自动探测全不可用：该模型没有变体档（免费模型常见），用裸模型。
             print("思考深度：该模型不支持变体，用默认档。")
     n = len(st.rounds) + 1
-    round_id = f"r{n:02d}-{secrets.token_hex(4)}"
-    rdir = _round_dir(doc, key, round_id, root)
-    rdir.mkdir(parents=True, exist_ok=True)
-    plans: dict[str, dict] = {}
-    jobs = []
-    for role in unit.roles:
-        job, plan = _make_role_plan(doc=doc, unit=unit, role=role, round_id=round_id,
-                                    n=n, gv=gv, rdir=rdir, st=st, units=units,
-                                    model=model, notes=args.notes or "")
-        plans[role.name] = plan
-        jobs.append(job)
+    head = gv.head()
+    rules_now = status.rules_hash(gv)
     upstream = {ik: artifact.content_sig(gv, units[ik], "HEAD")
                 for ik in unit.inputs if ik in units}
-    plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": gv.head(),
-                "rules": status.rules_hash(gv), "model": model,
-                "created_ms": int(time.time() * 1000),
-                "upstream": upstream, "roles": plans}
-    _save_plan(rdir, plan_obj)
-    print(f"派发 {round_id}：{len(jobs)} 个角色，模型 {model}")
+    content = artifact.content_sig(gv, unit, "HEAD")
+    rdir, reused = _find_reusable_round(root=root, doc=doc, unit=key, n=n,
+                                        rules=rules_now, upstream=upstream,
+                                        content=content)
+    reused_ok: set[str] = set()
+    if reused is None:
+        round_id = f"r{n:02d}-{secrets.token_hex(4)}"
+        rdir = _round_dir(doc, key, round_id, root)
+        rdir.mkdir(parents=True, exist_ok=True)
+        plans: dict[str, dict] = {}
+        jobs = []
+        for role in unit.roles:
+            job, plan = _make_role_plan(doc=doc, unit=unit, role=role, round_id=round_id,
+                                        n=n, gv=gv, rdir=rdir, st=st, units=units,
+                                        model=model, notes=args.notes or "")
+            plans[role.name] = plan
+            jobs.append(job)
+        plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": head,
+                    "content": content, "rules": rules_now, "model": model,
+                    "created_ms": int(time.time() * 1000),
+                    "upstream": upstream, "roles": plans}
+        _save_plan(rdir, plan_obj)
+        print(f"派发 {round_id}：{len(jobs)} 个角色，模型 {model}")
+    else:
+        round_id = str(reused["round_id"])
+        plan_obj = reused
+        plans = dict(reused.get("roles") or {})
+        jobs = []
+        for role in unit.roles:
+            plan = plans.get(role.name)
+            if plan is not None and not _check_role(plan, gv, st, units):
+                reused_ok.add(role.name)
+                continue
+            job, plan = _make_role_plan(doc=doc, unit=unit, role=role,
+                                        round_id=round_id, n=n, gv=gv, rdir=rdir,
+                                        st=st, units=units, model=model,
+                                        notes=args.notes or "",
+                                        head=str(plan_obj.get("head") or head))
+            log_n = 1 if (rdir / f"{role.name}.run0.log").exists() else 0
+            job["log"] = str(rdir / f"{role.name}.run{log_n}.log")
+            plans[role.name] = plan
+            jobs.append(job)
+        plan_obj["roles"] = plans
+        _save_plan(rdir, plan_obj)
+        print(f"复用 {round_id}：已接受 {len(reused_ok)} 个角色，"
+              f"补派 {len(jobs)} 个，模型 {model}")
     failed: dict[str, list[str]] = {}
     for generation in range(2):
         if generation > 0:
@@ -384,17 +476,23 @@ def cmd_round(args) -> int:
                 job, plan = _make_role_plan(doc=doc, unit=unit, role=role,
                                             round_id=round_id, n=n, gv=gv, rdir=rdir,
                                             st=st, units=units, model=model,
-                                            notes=args.notes or "")
+                                            notes=args.notes or "",
+                                            head=str(plan_obj.get("head") or head))
                 job["log"] = str(rdir / f"{role.name}.run{generation}.log")
                 plans[role_name] = plan
                 jobs.append(job)
             if not jobs:
                 break
-        results = dispatch.run_parallel(jobs, gv.root, timeout=args.timeout,
-                                       out_dir=rdir, run_dir=rdir)
-        rc_by_role = {r.get("role", ""): r.get("rc") for r in results}
+        rc_by_role = {}
+        if jobs:
+            results = dispatch.run_parallel(jobs, gv.root, timeout=args.timeout,
+                                           out_dir=rdir, run_dir=rdir)
+            rc_by_role = {r.get("role", ""): r.get("rc") for r in results}
         failed = {}
+        skip = reused_ok if generation == 0 else set()
         for role_name, plan in plans.items():
+            if role_name in skip:
+                continue
             plan["last_rc"] = rc_by_role.get(role_name)
             errs = _accept_with_corrections(plan, gv, st, units, model, args.timeout)
             if errs:

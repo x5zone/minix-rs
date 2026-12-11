@@ -120,6 +120,39 @@ class Correction(FlowBase):
         self.assertTrue(any(v["corrections"] for v in obj["roles"].values()))
 
 
+class RoundReuse(FlowBase):
+    def _two_roles(self):
+        u = self.units["body"]
+        self.units["body"] = table.Unit(
+            u.key, u.step, u.path, u.kind, u.inputs,
+            (u.roles[0], table.Role("g18", "prompt/briefs/editor.md")), u.gates,
+            chapters=u.chapters)
+
+    def test_only_failed_role_is_redispatched(self):
+        # One role fails; the next `round` invocation must reuse the accepted
+        # reports and mint a new session only for the failed role.
+        self._two_roles()
+        self.scenario({"mode": "skeleton", "fail_role": "editor"})
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body",
+                                  "--model", MODEL), 2)
+        plan_path = next((self.repo.root / config.RUNS_DIR / DOC / "body")
+                         .glob("r01-*/plan.json"))
+        first = json.loads(plan_path.read_text(encoding="utf-8"))
+        editor_sid = first["roles"]["editor"]["dispatch"]
+        g18_sid = first["roles"]["g18"]["dispatch"]
+
+        self.scenario({"mode": "ok"})
+        # Retry the failed role with a different model; the accepted role's
+        # session and model must survive.
+        self.assertEqual(self.cli("round", "--doc", DOC, "--unit", "body",
+                                  "--model", "other/model-x"), 0)
+        after = json.loads(plan_path.read_text(encoding="utf-8"))
+        self.assertNotEqual(after["roles"]["editor"]["dispatch"], editor_sid)
+        self.assertTrue(after["roles"]["editor"]["model"].startswith("other/model-x"))
+        self.assertEqual(after["roles"]["g18"]["dispatch"], g18_sid)
+        self.assertTrue(after["roles"]["g18"]["model"].startswith(MODEL))
+
+
 class AuthorWaive(FlowBase):
     def _fake_author_message(self, text: str, mid: str = "msg_1") -> str:
         import sqlite3

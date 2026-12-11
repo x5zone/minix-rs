@@ -207,6 +207,8 @@ def main() -> int:
     doc, unit = plan_obj["doc"], plan_obj["unit"]
     n = int(plan_obj["round_id"][1:3])
     mode = scenario.get("mode", "ok")
+    if scenario.get("fail_role") and role != scenario["fail_role"]:
+        mode = "ok"
     if scenario.get("fail_first") and n_user == 0:
         mode = scenario.get("fail_mode", "skeleton")
     for ordinal, path in enumerate(info["must"]):
