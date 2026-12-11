@@ -448,6 +448,15 @@ mod tests {
             buf[..3].copy_from_slice(b"a=b");
             3
         });
+        storage.fill_source_records(|slots| {
+            slots[0] = SourceRecord {
+                id: 7,
+                kind: crate::memmap_source::SourceKind::Memory,
+                range: crate::memmap_source::SourceRange::new(0x1000, 0x3000),
+                ..EMPTY_SOURCE_RECORD
+            };
+            1
+        });
 
         let report = storage.report(
             VirBytes(0xFFFF_8000_0000_0000),
@@ -470,6 +479,13 @@ mod tests {
         assert_eq!(report.boot_modules.len(), 1);
         assert_eq!(report.boot_modules[0].name, "vm");
         assert_eq!(report.platform_sources.len(), 1);
+        assert_eq!(report.platform_sources[0].kind(), DTB);
+        assert_eq!(report.platform_sources[0].phys_addr(), PhysBytes(0x4000_0000));
+        assert_eq!(report.source_records.len(), 1);
+        assert_eq!(report.source_records[0].id, 7);
+        assert_eq!(report.source_records[0].kind, crate::memmap_source::SourceKind::Memory);
+        assert_eq!(report.source_records[0].range.start, 0x1000);
+        assert_eq!(report.source_records[0].range.end_exclusive, 0x3000);
         assert_eq!(report.param_buf, b"a=b");
         // The three kernel-location scalars ride along with the tables; a zeroed
         // `kern_size` would pass every table assertion above.
