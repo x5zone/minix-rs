@@ -729,6 +729,7 @@ fn getinfo_kinfo(
 
 /// `user_sp` is the compile-time `USER_STACK_TOP`; the other fields are
 /// compile-time kernel identity.
+/// [ARCH: ac_layout compact layout not ported; user_sp fixed to USER_STACK_TOP]
 fn kinfo_payload() -> KinfoStruct {
     KinfoStruct {
         user_sp: minix_types::USER_STACK_TOP as i64,

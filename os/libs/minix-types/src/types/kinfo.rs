@@ -31,6 +31,7 @@ pub struct KinfoStruct {
     /// C: `user_sp` — where the kernel wants the user stack set
     /// (pre_init.c USR_STACKTOP). The Rust wire uses `i64`; its bit pattern
     /// matches C's unsigned `vir_bytes`.
+    /// [ARCH: ac_layout compact layout not ported; user_sp fixed to USER_STACK_TOP]
     pub user_sp: i64,
     /// C: `nr_procs` — number of user processes.
     pub nr_procs: i32,
