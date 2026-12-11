@@ -771,6 +771,35 @@ class ShellWriteLandability(Base):
         self.assertEqual([c.program for c in shellparse.parse("{ echo x; }").commands],
                          ["echo"])
 
+    def test_case_patterns_are_not_programs(self):
+        # `case $r in *test*|*audit*)` 的模式被旧解析器当成程序名。
+        parsed = shellparse.parse("case $r in *test*|*audit*) :;; esac")
+        for c in parsed.commands:
+            self.assertFalse(shellparse.command_writes(c)[0], c.program)
+
+    def test_find_exclusion_patterns_are_not_paths(self):
+        cmd = ("find . -name '*qemu-scope*' -not -path './rewrite-notes/meta/wf5/*' "
+               "-not -path './rewrite-notes/meta/wf/*'")
+        stripped = accept._strip_find_patterns(cmd)
+        self.assertNotIn("rewrite-notes/meta/wf5", stripped)
+        self.assertNotIn("qemu-scope", stripped)
+        self.assertIn("find .", stripped)
+        self.assertFalse(accept._shell_write_violation(cmd, self.repo.root, True)[0])
+
+    def test_forbidden_ignores_find_exclusion_patterns(self):
+        gv = GitView(self.repo.root)
+        plan = {"out_rel": "tmp/report.md", "role": "test-audit"}
+        cmd = ("find . -name '*qemu-scope*' -not -path './rewrite-notes/meta/wf5/*' "
+               "-not -path './rewrite-notes/meta/wf/*'")
+        s = session.Session(id="s", parent_id="", started_ms=0, first_prompt="",
+                            calls=[session.ToolCall(tool="bash", at_ms=0, command=cmd)])
+        self.assertEqual(accept._forbidden(s, plan, gv), [])
+        # A real starting path is still a read.
+        bad = "find rewrite-notes/meta/wf5 -name x"
+        s = session.Session(id="s", parent_id="", started_ms=0, first_prompt="",
+                            calls=[session.ToolCall(tool="bash", at_ms=0, command=bad)])
+        self.assertTrue(accept._forbidden(s, plan, gv))
+
     def test_fd_search_is_read_only(self):
         # r60 的真实误杀：`fd -t d … | head` 被当成未知程序（写动作）。
         self.assertFalse(accept._shell_write_violation(

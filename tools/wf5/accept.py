@@ -398,6 +398,21 @@ def _strip_exclusions(cmd: str) -> str:
     return cmd
 
 
+_FIND_PATTERN = re.compile(
+    r"(?<!\S)(?:-name|-iname|-path|-ipath|-regex|-iregex)\s+"
+    r"(\"[^\"]*\"|'[^']*'|\S+)")
+
+
+def _strip_find_patterns(cmd: str) -> str:
+    """去掉 `find` 的匹配模式参数；它们是模式，不是路径操作数。
+
+    `find . -name '*qemu-scope*' -not -path './rewrite-notes/meta/wf5/*'`
+    明确排除禁读目录，旧的字面扫描把 `-path` 模式当成读取并拒收（r80 实测）。
+    起始路径仍保留，所以 `find rewrite-notes/meta/wf5 ...` 照样命中。
+    """
+    return _FIND_PATTERN.sub(" ", cmd)
+
+
 def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[str]:
     """禁读集：别的报告、作者记录、旧账本、历史元数据。自己的报告输出路径不算。
 
@@ -445,7 +460,7 @@ def _forbidden(sess: session.Session, plan: dict, gv: gitview.GitView) -> list[s
             if _path_hits(norm):
                 hits.append("grep/glob 的模式里带了禁读路径：" + pattern[:80])
         if c.tool == "bash" and c.command:
-            cmd = _strip_exclusions(c.command)
+            cmd = _strip_find_patterns(_strip_exclusions(c.command))
             # git 管道能从提交里取出别人的报告内容，不必写出路径：
             # `git log -p --all`、`git show <sha>:<path>`、`git cat-file -p <sha>`。
             # 这些命令按「读了历史元数据」处理（沙箱也会把证据目录遮掉，这是第二道）。

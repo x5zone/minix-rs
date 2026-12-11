@@ -486,7 +486,7 @@ READ_ONLY_PROGRAMS = {
     "pwd", "echo", "printf", "which", "whereis", "type", "basename", "dirname",
     "realpath", "readlink", "sha256sum", "sha1sum", "md5sum", "cksum", "jq", "yq",
     "tree", "nl", "column", "fold", "fmt", "paste", "join", "comm", "seq", "expr",
-    "test", "[", "true", "false", "date", "uname", "id", "whoami", "hostname",
+    "test", "[", "true", "false", ":", "date", "uname", "id", "whoami", "hostname",
     "sed", "find", "git", "awk", "gawk", "mawk", "xxd", "od", "hexdump", "strings",
     "tac", "rev", "expand", "unexpand", "look", "pr", "split", "csplit",
     "cd", "pushd", "popd", "sh", "bash",
@@ -660,4 +660,8 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
     if prog in _OUTPUT_LAST:
         out = [a for a in ops if not a.startswith("-")]
         return True, out[-1:], f"{prog} 输出到"
+    if any(ch in prog for ch in "*?["):
+        # `case` 的分支模式（`*test*|*audit*`）不是可执行程序；shell 会把它
+        # 当作匹配模式而不是命令名。真正的命令名不会以 glob 元字符开头。
+        return False, [], ""
     return True, [], f"{prog} 不在只读白名单里"
