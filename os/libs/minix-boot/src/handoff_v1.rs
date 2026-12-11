@@ -230,7 +230,7 @@ impl WireSourceRecord {
                 // `a` carries the descriptor / object index (origin payload);
                 // the explicit local source id must agree with it, and only the
                 // DTB-only words may stay zero.
-                if self.cut != 0 || self.b != 0 || self.local != self.a {
+                if self.local != self.a {
                     return None;
                 }
                 if !matches!(origin, SourceOrigin::UefiDescriptor { .. }) {
