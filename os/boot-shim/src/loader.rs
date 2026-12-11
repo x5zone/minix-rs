@@ -1104,7 +1104,7 @@ mod tests {
             "sanity-check failure must write zero bytes (segment 1 included)"
         );
         // A write-as-you-validate loop would have copied segment 1 first;
-        // its bytes would then be 0xAB instead of the 0xC3 sentinel.
+        // its bytes would then be 0x00 instead of the 0xC3 sentinel.
     }
 
     /// `paddr < buf_base_paddr` is a fixture error: the segment is skipped,
