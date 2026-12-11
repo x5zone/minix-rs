@@ -370,4 +370,38 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert!(records[0].starts_with("ARCH="));
     }
+
+    #[test]
+    fn normalize_properties_hold_for_random_inputs() {
+        struct Lcg(u64);
+        impl Lcg {
+            fn next(&mut self) -> u64 {
+                self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+                self.0
+            }
+        }
+        const ALPHABET: &[u8] = b"ABCXYZ= \t\0\x7f\xff01";
+        let mut rng = Lcg(0x5EED);
+        for _ in 0..300 {
+            let len = (rng.next() % 256) as usize;
+            let input: Vec<u8> = (0..len)
+                .map(|_| ALPHABET[(rng.next() as usize) % ALPHABET.len()])
+                .collect();
+            let mut out = [0u8; PARAM_BUF_CAP];
+            let stats = normalize_param_buf(&input, &mut out);
+            assert!(stats.bytes <= PARAM_BUF_CAP);
+            let records = records(&out, stats);
+            assert!(records[0].starts_with("ARCH="), "input={input:?}");
+            let mut keys: Vec<&str> = Vec::new();
+            for record in &records {
+                assert!(record.as_bytes().iter().all(|b| (0x20..=0x7e).contains(b)));
+                let eq = record.find('=').expect("output record has '='");
+                assert!(eq > 0, "empty key: {record:?}");
+                let key = &record[..eq];
+                assert!(!keys.iter().any(|k| k.eq_ignore_ascii_case(key)),
+                        "duplicate key {key:?} in {records:?}");
+                keys.push(key);
+            }
+        }
+    }
 }

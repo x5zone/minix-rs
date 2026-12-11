@@ -4143,6 +4143,8 @@ mod tests {
 #[cfg(test)]
 mod authority_filter_tests {
     use super::*;
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     fn rec(input: InputObjectId, kind: SourceKind, start: u64, end: u128) -> SourceRecord {
         SourceRecord {
@@ -4223,6 +4225,49 @@ mod authority_filter_tests {
                 len: 4,
             }],
         );
+    }
+
+    #[test]
+    fn source_audit_accepts_random_adjacent_partitions_and_rejects_holes() {
+        struct Lcg(u64);
+        impl Lcg {
+            fn next(&mut self) -> u64 {
+                self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+                self.0
+            }
+        }
+        const PAGE: u64 = 0x1000;
+        let mut rng = Lcg(0xA11CE);
+        for _ in 0..200 {
+            let pages = 1 + (rng.next() % 8) as u64;
+            let base = 0x8000_0000u64;
+            let total = pages * PAGE;
+            let free = [MemoryRegion {
+                base: minix_types::PhysBytes(base),
+                len: total as usize,
+            }];
+            let mut cuts = vec![base];
+            let mut cursor = base;
+            while cursor < base + total {
+                cursor += PAGE;
+                cuts.push(cursor);
+            }
+            let sources: Vec<SourceRecord> = cuts
+                .windows(2)
+                .map(|w| SourceRecord {
+                    address_domain: AddressDomain::Physical,
+                    kind: SourceKind::Memory,
+                    range: SourceRange::new(w[0], w[1] as u128),
+                    ..EMPTY_SOURCE_RECORD
+                })
+                .collect();
+            assert_eq!(audit_source_coverage(&free, &[], &sources), Ok(()));
+            // Move the first record start forward one page: the free-span
+            // head is unexplained and the audit must refuse.
+            let mut holed = sources.clone();
+            holed[0].range.start += PAGE;
+            assert!(audit_source_coverage(&free, &[], &holed).is_err());
+        }
     }
 
 }
