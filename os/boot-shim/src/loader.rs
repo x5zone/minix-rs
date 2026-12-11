@@ -687,6 +687,18 @@ mod tests {
         }
     }
 
+    /// Returns the same borrowed slice for every path; pins the
+    /// `FileBytes::Borrowed` arm on both loader entry points.
+    struct BorrowedLoader<'a> {
+        data: &'a [u8],
+    }
+
+    impl FileLoader for BorrowedLoader<'_> {
+        fn read<'a>(&'a self, _path: &str) -> Option<FileBytes<'a>> {
+            Some(FileBytes::Borrowed(self.data))
+        }
+    }
+
     /// Build a minimal valid ELF64 image: one text segment at p_paddr=0x200000.
     fn build_minimal_elf() -> Vec<u8> {
         let mut image = vec![0u8; 0x2000];
@@ -1140,6 +1152,25 @@ mod tests {
     /// maximisation would under-report `kern_size` and put
     /// `kern_stack_top` before the image tail; the tiny `filesz`/`memsz`
     /// split makes the two endpoints differ.
+    #[test]
+    fn borrowed_file_bytes_reach_both_load_paths() {
+        let mut backing = AlignedPage([0xA5; 4096]);
+        let elf = build_elf_at_phys(&mut backing.0);
+        let loader = BorrowedLoader { data: &elf };
+        // SAFETY: the fixture pins p_paddr to an aligned host page.
+        let layout = unsafe { load_kernel_with_loader_gated(&loader, |_| {}) }
+            .expect("borrowed kernel bytes must parse");
+        assert_eq!(layout.kern_size, 0x800);
+
+        let payload = [0x5Au8; 100];
+        let module_loader = BorrowedLoader { data: &payload };
+        let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
+        // SAFETY: `mock_alloc` hands out host buffers that outlive `slots`.
+        let n = unsafe { load_boot_modules_into(&module_loader, mock_alloc, &mut slots) };
+        assert_eq!(n, MODULE_NAMES.len());
+        assert!(slots[..n].iter().all(|m| m.len == payload.len()));
+    }
+
     #[test]
     fn test_load_kernel_with_loader_gated_kern_size_includes_bss() {
         let mut backing = AlignedPage([0xA5; 4096]);
