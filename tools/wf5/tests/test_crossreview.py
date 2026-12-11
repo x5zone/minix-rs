@@ -10,7 +10,7 @@ import json
 import unittest
 from unittest import mock
 
-from tools.wf5 import accept, config, report, session, shellparse, status
+from tools.wf5 import accept, config, prompt, report, session, shellparse, status, table
 from tools.wf5.gitview import GitView
 from tools.wf5.tests import fixture
 from tools.wf5.tests.test_status import Base, ok_verdicts
@@ -742,6 +742,20 @@ class AdversarialFakeCompletion(Base):
         st = self.st()
         self.assertTrue(status.rewritten_rounds(GitView(self.repo.root), st))
         self.assertEqual(st.status, "evidence_broken")
+
+
+class RiskCoverage(unittest.TestCase):
+    def test_missing_risk_row_is_rejected(self):
+        unit = table.Unit("code", 5, "d.md", "design", (), (), ())
+        plan = {"doc": "d", "unit": "code", "role": "test-audit"}
+        rep = report.Report()
+        rep.notes = ["覆盖表: 条目=R-001；后果=A；verdict=OK"]
+        with mock.patch.object(prompt, "risk_register_lines",
+                               return_value=["R-001 [A] os/lib.rs:1 — unsafe {"]):
+            self.assertEqual(accept._risk_coverage_gaps(plan, rep, None, {"code": unit}), [])
+            rep.notes = []
+            gaps = accept._risk_coverage_gaps(plan, rep, None, {"code": unit})
+            self.assertTrue(any("R-001" in g for g in gaps), gaps)
 
 
 class ShellWriteLandability(Base):

@@ -41,6 +41,7 @@ def check(plan: dict, text: str, sess: session.Session, gv: gitview.GitView,
         reasons.append(f"报告最后一行不是 {report.END_MARKER}：子代理没写完（或漏了结束标记）")
     rep, errs = report.parse_body(text)
     reasons += errs
+    reasons += _risk_coverage_gaps(plan, rep, gv, units)
     ok, why = report_from_session(sess, text.encode("utf-8"), plan["out_rel"], gv.root)
     if not ok:
         reasons.append(why)
@@ -529,6 +530,24 @@ def _forbidden_follow_cd(cmd: str, root, blocked) -> list[str]:
                 hits.append("访问了禁读路径（cd 后相对路径）：" + a[:80])
                 return hits
     return hits
+
+def _risk_coverage_gaps(plan: dict, rep: report.Report, gv: gitview.GitView,
+                        units: dict[str, table.Unit]) -> list[str]:
+    """test-audit 的 Probes 覆盖表必须出现引擎预铺的每个 R-id。"""
+    unit = units.get(plan.get("unit", ""))
+    if unit is None or unit.kind != "design" or plan.get("role") != "test-audit":
+        return []
+    rows = prompt.risk_register_lines(plan["doc"], unit, gv)
+    want = {m.group(0) for row in rows if (m := re.match(r"R-\d+", row))}
+    if not want:
+        return []
+    text = "\n".join(rep.notes)
+    got = set(re.findall(r"覆盖表[:：]\s*条目[=＝]\s*(R-\d+)", text))
+    missing = sorted(want - got)
+    if missing:
+        return ["test-audit 的风险覆盖表漏了条目：" + ", ".join(missing[:12])]
+    return []
+
 
 def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
                pre_state, units: dict[str, table.Unit]) -> list[str]:
