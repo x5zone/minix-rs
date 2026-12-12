@@ -1077,18 +1077,18 @@ mod tests {
         );
     }
 
-    /// Layout validation rejects the same image before any segment write.
+    /// Layout validation rejects overlapping segments before any write.
     ///
     /// The physical-load entry shares this layout gate, so validating here
     /// covers the "fail before writing" contract without a second fixture;
     /// fixed-LMA fixtures still run against a host allocation as a stand-in.
     #[test]
-    fn test_validate_rejects_truncated_mid_segment_before_load() {
-        let elf = build_two_segment_elf_second_truncated();
+    fn test_validate_rejects_overlapping_mid_segment_before_load() {
+        let elf = build_two_segment_elf((0x200000, 0x800, 0x800), (0x200400, 0x800, 0x800));
         let result = compute_kernel_layout(&elf).and_then(|image| image.validate().map(|_| ()));
         assert!(
-            matches!(result, Err(minix_elf::ElfError::SegmentOutOfBounds)),
-            "truncated second segment must fail before the physical load"
+            matches!(result, Err(minix_elf::ElfError::InvalidSegment)),
+            "overlapping segments must fail validate before the physical load"
         );
     }
 
