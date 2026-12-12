@@ -855,7 +855,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 ### 4.3 取件函数与两种来源
 
-取件的共用部分在 [loader.rs](os/boot-shim/src/loader.rs) 的 `load_kernel_with_loader`：它只依赖 `FileLoader`，流程是“读内核 ELF → 算布局 → 断言 `e_entry == kern_virt_base` → 验证段表 → 把段拷进 LMA”。带闸版本 `load_kernel_with_loader_gated` 多一个“拷贝前布局闸”：U-Boot shim 的 bump 池有固定分区，内核 LMA 跨度一旦与池相交，必须在写入第一个段字节之前拒绝——拷完再查只会报告已经造成的破坏。
+取件的共用部分在 [loader.rs](os/boot-shim/src/loader.rs) 的 `load_kernel_with_loader_gated`：它只依赖 `FileLoader`，流程是“读内核 ELF → 算布局 → 断言 `e_entry == kern_virt_base` → 验证段表 → 拷贝前布局闸 → 把段拷进 LMA”。布局闸检查 U-Boot shim 的 bump 池固定分区：内核 LMA 跨度一旦与池相交，必须在写入第一个段字节之前拒绝——拷完再查只会报告已经造成的破坏。
 
 两种 `FileLoader` 实现的差异只在字节来源与所有权：
 
@@ -962,7 +962,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 ### 4.5 六个落地区
 
-这些 store 是设计侧 I1 深拷的落点：发送侧内存不得作为 `KernelInfo` 的 backing。六个落地区、一个名字存储池、一行 `KernelInfo.memmap` 切片视图与两个 `VmBootHandoff` 交接字段如下。这张表是全文交接容量的权威：
+这些 store 是设计侧 I1 深拷的落点：发送侧内存不得作为 `KernelInfo` 的 backing。六个落地区、一个名字存储池、一行 `KernelInfo.report.memmap` 切片视图与两个 `VmBootHandoff` 交接字段如下。这张表是全文交接容量的权威：
 
 | 落地区 / 交接字段 | 容量 | 写入者 | 消费字段 | 溢出行为 |
 |---|---|---|---|---|
@@ -973,7 +973,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 | `PARAM_BUF_STORE` | 1024（C 的 `MULTIBOOT_PARAM_BUF_SIZE`） | 直核 `store_boot_report` / 跨镜像 `decode_param_buf` | `GET_MONPARAMS` | panic（先清零再复制） |
 | `SOURCE_RECORD_STORE` | 296 条（`WIRE_SOURCES_CAP`，每条 72 B） | 直核 `store_boot_report` / 跨镜像 `decode_sources` | `validate_requiring_sources` 与 `KernelInfo::validate` | panic |
 | `BOOT_MODULE_NAME_STORE` | 16（每槽） | 直核 `store_boot_report` / 跨镜像解码后写池 | `BootModule.name` 的 backing | 直核 15 字节截断，不 panic；v1 至多 16 字节，非 UTF-8 panic |
-| `KernelInfo.memmap` | 无独立容量 | 接收侧构造 `KernelInfo` 时取 store 已提交前缀 | 切片视图 | 不适用（切片） |
+| `KernelInfo.report.memmap` | 无独立容量 | 接收侧构造 `KernelInfo` 时取 store 已提交前缀 | 切片视图 | 不适用（切片） |
 | `VmBootHandoff.free_regions` | 64（`VM_BOOT_HANDOFF_MAX_REGIONS`） | `build_vm_handoff` | VM 自由页清单 | 交接前容量断言 panic（fail-closed） |
 | `VmBootHandoff.deducted` | 47（`VM_BOOT_HANDOFF_MAX_DEDUCTED`） | `build_vm_handoff` | VM 扣除记录 | 交接前容量断言 panic（fail-closed） |
 
