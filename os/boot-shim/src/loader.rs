@@ -862,6 +862,19 @@ mod tests {
         image
     }
 
+    /// Build a gated-path ELF whose VMA differs from its LMA: entry and first
+    /// PT_LOAD VMA stay high, while `p_paddr` is retargeted to `dst`.
+    fn build_elf_with_high_vma_at_phys(dst: &mut [u8]) -> Vec<u8> {
+        let mut image = build_minimal_elf();
+        let pa = dst.as_ptr() as u64;
+        assert_eq!(pa % 4096, 0, "fixture destination must be page aligned");
+        let vma = 0xFFFF_FFFF_8000_0000u64;
+        image[24..32].copy_from_slice(&vma.to_le_bytes()); // e_entry == lowest VMA
+        image[64 + 16..64 + 24].copy_from_slice(&vma.to_le_bytes()); // p_vaddr
+        image[64 + 24..64 + 32].copy_from_slice(&pa.to_le_bytes()); // p_paddr
+        image
+    }
+
     /// A destination whose alignment is guaranteed by the type, not by the
     /// allocator: the ELF fixture targets a physical page boundary.
     #[repr(align(4096))]
@@ -895,6 +908,19 @@ mod tests {
         // The first segment's bytes come from ELF offset 0x1000, which the
         // fixture leaves as zero — not from byte 0 of the ELF header.
         assert_eq!(backing.0[0], 0x00, "segment bytes were copied");
+    }
+
+    #[test]
+    fn gated_loader_uses_vma_not_phys_base_for_the_entry_check() {
+        let mut backing = AlignedPage([0xA5; 4096]);
+        let elf = build_elf_with_high_vma_at_phys(&mut backing.0);
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, elf);
+        // SAFETY: the fixture pins p_paddr to an aligned host page.
+        let layout = unsafe { load_kernel_with_loader_gated(&loader, |_| {}) }
+            .expect("high-VMA fixture must load");
+        assert_eq!(layout.entry_point, layout.kern_virt_base.0);
+        assert_ne!(layout.kern_phys_base.0, layout.kern_virt_base.0);
     }
 
     /// `load_kernel_with_loader_gated` cross-checks `e_entry == kern_virt_base`

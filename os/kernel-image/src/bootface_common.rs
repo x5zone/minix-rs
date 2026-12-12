@@ -292,6 +292,8 @@ pub(crate) struct SelfBootParams {
     pub dtb_pa: u64,
     /// Lower bound of DRAM; the DTB and table bounds start here.
     pub dram_base: u64,
+    /// Upper bound of DRAM for the board this face boots on.
+    pub dram_end: u64,
     /// Reserved-area trim passed to `DtbMemoryMap` (`KERN_PHYS_BASE` on the
     /// riscv leg; `0` on the aarch64 leg, where the firmware has no resident
     /// region).
@@ -354,6 +356,7 @@ where
         params.dtb_pa,
         40,
         params.dram_base,
+        params.dram_end,
         params.kern_phys_base,
         params.kern_size,
     ) {
@@ -371,11 +374,12 @@ where
     }
     let fdt_total_u32 = u32::from_be_bytes(head[4..8].try_into().unwrap_or([0; 4]));
     let fdt_total = fdt_total_u32 as usize;
-    if fdt_total < 40
+    if !minix_boot::dtb_len_ok(fdt_total_u32)
         || !dtb_bounded(
             params.dtb_pa,
             fdt_total,
             params.dram_base,
+            params.dram_end,
             params.kern_phys_base,
             params.kern_size,
         )

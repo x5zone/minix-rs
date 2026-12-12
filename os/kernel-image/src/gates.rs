@@ -46,13 +46,14 @@ pub fn dtb_magic_ok(magic: u32) -> bool {
 
 /// DTB source bound shared by both self-boot faces.
 ///
-/// Rejects overflow, addresses outside the identity VA window, and blobs that
-/// overlap the kernel image (the collected projections land in this image's
-/// `.bss`, so an overlapping source would be overwritten mid-read).
+/// Rejects overflow, addresses outside the identity VA window or DRAM, and
+/// blobs that overlap the kernel image (the collected projections land in this
+/// image's `.bss`, so an overlapping source would be overwritten mid-read).
 pub fn dtb_bounded(
     dtb_pa: u64,
     total: usize,
     dram_base: u64,
+    dram_end: u64,
     kern_phys_base: u64,
     kern_size: u64,
 ) -> bool {
@@ -60,6 +61,7 @@ pub fn dtb_bounded(
         return false;
     };
     dtb_pa >= dram_base
+        && end <= dram_end
         && end <= 0x1_0000_0000
         && (end <= kern_phys_base || dtb_pa >= kern_phys_base + kern_size)
 }
@@ -182,26 +184,31 @@ mod tests {
 
     #[test]
     fn dtb_bounded_accepts_a_span_below_the_kernel() {
-        assert!(dtb_bounded(0x4000_0000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+        assert!(dtb_bounded(0x4000_0000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
     }
 
     #[test]
     fn dtb_bounded_accepts_a_span_above_the_kernel() {
-        assert!(dtb_bounded(0x6000_0000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+        assert!(dtb_bounded(0x6000_0000, 0x1000, 0x4000_0000, 0x7000_0000, 0x5000_0000, 0x1000));
     }
 
     /// The DTB ending exactly at `kern_phys_base` is fine; one byte later is
     /// an overlap and must be refused (the projections would land in `.bss`).
     #[test]
+    fn dtb_bounded_rejects_a_span_past_dram_end() {
+        assert!(!dtb_bounded(0x5fff_f000, 0x2000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+    }
+
+    #[test]
     fn dtb_bounded_rejects_an_overlap_at_the_kernel_boundary() {
-        assert!(dtb_bounded(0x4fff_f000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
-        assert!(!dtb_bounded(0x4fff_f800, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+        assert!(dtb_bounded(0x4fff_f000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0x4fff_f800, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
     }
 
     /// A DTB starting exactly at the kernel end is fine.
     #[test]
     fn dtb_bounded_accepts_a_span_starting_at_the_kernel_end() {
-        assert!(dtb_bounded(0x5000_1000, 0x1000, 0x4000_0000, 0x5000_0000, 0x1000));
+        assert!(dtb_bounded(0x5000_1000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
     }
 
     #[test]
@@ -273,9 +280,9 @@ mod tests {
 
     #[test]
     fn dtb_bounded_rejects_out_of_window_and_overflow() {
-        assert!(!dtb_bounded(0x3fff_ffff, 0x10, 0x4000_0000, 0x5000_0000, 0x1000));
-        assert!(!dtb_bounded(0xffff_ffff_ffff_f000, 0x2000, 0x4000_0000, 0x5000_0000, 0x1000));
-        assert!(!dtb_bounded(0x4000_0000, 0x1_0000_0000, 0x4000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0x3fff_ffff, 0x10, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0xffff_ffff_ffff_f000, 0x2000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0x4000_0000, 0x1_0000_0000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
     }
 
     #[test]
