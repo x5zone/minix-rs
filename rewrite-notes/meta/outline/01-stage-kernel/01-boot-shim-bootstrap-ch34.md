@@ -88,7 +88,7 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.6 的“文件通路/直核通路”分类（§3.5 只定义 `FileLoader` 取件抽象），不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 只是路径计数，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
 - 学会什么：能从入口名判断它属于哪条通路，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核通路的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按通路分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
@@ -98,7 +98,7 @@
 - 讲什么：九个动作按冻结代码的实际顺序列出：① 读 kernel ELF 并验布局（`UefiFileLoader`；`entry_point` 只作 ELF 校验，不进交接载荷）→ ② 预留 kernel span（`reserve_kernel_span`/`record_kernel_span`）→ ③ 分配 root page 与 bump region，`init_boot_pt_alloc` → ④ 把 ELF 段拷入 LMA → ⑤ `fill_modules` 加载 boot modules → ⑥ `fill_platform`/`fill_param` 采集平台来源与参数 → ⑦ 分配 arena 并序列化 envelope/模块/平台/参数分区 → ⑧ `fill_map_tables` 内 `pair_and_classify` 分类并 `ExitBootServices`（同一 map key；memmap/reserved/source records 写入 wire）→ ⑨ EBS 后 `cross_validate_config_dtb`/`assert_bootstrap_outside_memmap`、`report_memmap_source`、跳入镜像。每个动作给产出、归属（01 发送侧/02 接收侧）与实现级异常出口（不重开 §3.8 的不变量对照）。
 - 学会什么：按产出归属定位责任层，并能指出第几步之后 01 不再负责；能说明分类与 EBS 是同一个 `fill_map_tables` 步骤，不是开场动作。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`（链）、`os/boot-shim/src/ebs_pair.rs:pair_and_classify`（分类+EBS）。
-- 教学要点：四列表（动作/产出/归属/实现级异常出口）；顺序以锚点代码为准，不把“取内存图/分类”放到 ELF 加载之前；序列化在 EBS 前，校验在 EBS 后。
+- 教学要点：四列表（动作/产出/归属/实现级异常出口）；顺序以锚点代码为准，不把“取内存图/分类”放到 ELF 加载之前；序列化在 EBS 前；交接载荷的成对校验（`cross_validate_config_dtb`/`assert_bootstrap_outside_memmap`）在 EBS 后，ELF 布局校验在装载前。
 
 ### 4.3 取件函数与两种来源
 
