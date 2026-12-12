@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段，由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段（§1.1 的 `image[]` 段落）。
+一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段（§1.1 的 `image[]` 段落）。
 
 ### 1.0 问题与范围
 
@@ -98,13 +98,14 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ## 2. C 源码分析
 
-把 Ch1 的四条不变量落到代码，核心在 `kmain` 的接收段。它没有先解析引导器格式，也没有先初始化设备；它在 BSS 自检之后先做两次 `memcpy`。为什么是复制，而不是把 `pre_init` 的暂存当最终全局？
+把 Ch1 的四条不变量落到代码，核心在 `kmain` 的接收段。下列各节 C 围栏均标注 `代码引用` 与符号路径，便于逐条对账。它没有先解析引导器格式，也没有先初始化设备；它在 BSS 自检之后先做两次 `memcpy`。为什么是复制，而不是把 `pre_init` 的暂存当最终全局？
 
 ### 2.0 接收点：kmain 的第一段
 
 [`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。入口先做 BSS 自检（细节归 03 篇），随后直接复制而不是解析；失败出在复制的先后与源选择，而不是字段多少；这一段兑现 I1。
 
 ```c
+/* 代码引用，minix3/minix/kernel/main.c:kmain */
 void kmain(kinfo_t *local_cbi)
 {
   ...
@@ -122,7 +123,7 @@ void kmain(kinfo_t *local_cbi)
 
 第二次的源地址是从刚复制好的全局 `kinfo` 里读出来的：先有第一次复制，第二次才有正确的 `kinfo.kmess`。两次复制的目标都是 `.usermapped` 最终全局，源都是 `pre_init` 的文件作用域暂存。复制完成后，后续代码只使用全局 `kinfo`/`kmess`，不再持有 `local_cbi`。
 
-这里的失败形态不是“少复制一个字段”，而是**层次**：如果跳过第一次 `memcpy` 直接使用 `local_cbi`，全局 `kinfo` 不含 `pre_init` 暂存数据；如果把 `local_cbi` 当最终全局，读到的是文件作用域暂存副本。第二次 `memcpy` 漏掉，全局 `kmess` 缺该 BSS 缓冲副本。这些失败都不需要“硬件出错”，只要复制层次错一步就会发生。这里只判“缺哪条不变量、坏在哪类数据”；设计取舍对照在 Ch3。
+这里的失败形态不是“少复制一个字段”，而是**层次**：如果跳过第一次 `memcpy`，全局 `kinfo` 不含 `pre_init` 暂存数据；如果把 `local_cbi` 当最终全局，读到的是文件作用域暂存副本。第二次 `memcpy` 漏掉，全局 `kmess` 缺该 BSS 缓冲副本。这些失败都不需要“硬件出错”，只要复制层次错一步就会发生。这里只判“缺哪条不变量、坏在哪类数据”；设计取舍对照在 Ch3。
 
 ### 2.1 缺省来源、形状与顺序
 
@@ -131,17 +132,20 @@ void kmain(kinfo_t *local_cbi)
 **I4（缺省来源）**。`kmain` 在两次复制之后做板号映射：
 
 ```c
+/* 代码引用，minix3/minix/kernel/main.c:kmain */
 machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 ```
 
 这条调用链由两段关键代码和上面那行调用组成，逐段看（键缺失→NULL 穿透）：
 
 ```c
+/* 代码引用，minix3/minix/kernel/main.c:get_value */
 /* get_value 末尾 —— 键缺失时返回 NULL */
   return(NULL);
 ```
 
 ```c
+/* 代码引用，minix3/minix/include/minix/board.h:get_board_id_by_name */
 /* get_board_id_by_name —— 第一个名字读取是无守卫的 strncmp */
 	for (x = 0; x < sizeof(board_id2name) / sizeof(board_id2name[0]); x++) {
 		if (strncmp(name, board_id2name[x].name, 40) == 0) {
@@ -158,6 +162,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（复制来的零值）：
 
 ```c
+/* 代码引用，minix3/minix/kernel/main.c:kmain */
 assert(sizeof(kinfo.boot_procs) == sizeof(image));
 memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 ```
@@ -180,9 +185,10 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 构造侧以 **minix3 i386 的 C 参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。下文节选里的 `cbi` 即 `pre_init` 传入的 `&kinfo`；`bootstrap_start`/`bootstrap_len` 的赋值在 [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 前段，[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)/[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 调用在函数后段，这里只展开扣减与页对齐时序。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
 
-先看 `get_parameters` 里记账写入的原文（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)，省略与本节无关的行）：
+先看 `get_parameters` 里记账写入的原文（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)，省略与本节无关的行）。这里的 `kinfo` 是 `pre_init.c` 的文件作用域暂存变量，与 `cbi` 指向同一对象：
 
 ```c
+/* 代码引用，minix3/minix/kernel/arch/i386/pre_init.c:get_parameters */
 kinfo.kernel_allocated_bytes = (phys_bytes) &_kern_size;
 kinfo.kernel_allocated_bytes -= cbi->bootstrap_len;
 
@@ -192,7 +198,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终副本。
 
-[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 02 篇定义的低端 unpaged 引导段（`_kern_unpaged_start..end`；引导结束后回收），本篇只核对其范围被写入并随 I1 复制）。
+[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低端 unpaged 引导段：该段由 `_kern_unpaged_start..end` 夹出，引导结束后回收；本篇只核对其范围被写入并随 I1 复制）。
 
 记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小）扣减，再把 `bootstrap_len` 向下页对齐。
 
