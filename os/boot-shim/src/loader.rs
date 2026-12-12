@@ -1171,6 +1171,59 @@ mod tests {
         assert_eq!(buf[0x800], 0xC3, "sentinel past the segment untouched");
     }
 
+    #[test]
+    fn gated_loader_propagates_err_without_running_the_gate() {
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, build_two_segment_elf_second_truncated());
+        let gate_ran = std::cell::Cell::new(false);
+        // SAFETY: this fixture fails during layout computation, before any write.
+        let result = unsafe { load_kernel_with_loader_gated(&loader, |_| gate_ran.set(true)) };
+        assert!(matches!(
+            result,
+            Err(minix_elf::ElfError::SegmentOutOfBounds)
+        ));
+        assert!(!gate_ran.get(), "gate must not run after a layout error");
+    }
+
+    #[test]
+    fn gated_loader_rejects_overlapping_segments_before_the_gate() {
+        let mut backing = AlignedPage([0xA5; 4096]);
+        let base = backing.0.as_ptr() as u64;
+        let elf = build_two_segment_elf((base, 0x800, 0x800), (base + 0x400, 0x800, 0x800));
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, elf);
+        let gate_ran = std::cell::Cell::new(false);
+        // SAFETY: this fixture fails validation before any physical write.
+        let result = unsafe { load_kernel_with_loader_gated(&loader, |_| gate_ran.set(true)) };
+        assert!(matches!(result, Err(minix_elf::ElfError::InvalidSegment)));
+        assert!(!gate_ran.get(), "gate must not run after an overlap error");
+    }
+
+    #[test]
+    fn gated_loader_aggregates_and_loads_multiple_segments() {
+        #[repr(align(4096))]
+        struct AlignedTwoPages([u8; 0x2000]);
+        let mut backing = AlignedTwoPages([0xA5; 0x2000]);
+        let base = backing.0.as_ptr() as u64;
+        let mut elf = build_two_segment_elf(
+            (base, 0x800, 0x800),
+            (base + 0x1000, 0x800, 0x1000),
+        );
+        elf[0x1000..0x1800].fill(0xAB);
+        elf[0x1800..0x2000].fill(0xCD);
+        let mut loader = MockLoader::new();
+        loader.insert(KERNEL_PATH, elf);
+        // SAFETY: p_paddr values are aligned host pages inside `backing`.
+        let layout = unsafe { load_kernel_with_loader_gated(&loader, |_| {}) }
+            .expect("two discontiguous segments must load");
+        assert_eq!(layout.kern_phys_base, PhysBytes(base));
+        assert_eq!(layout.kern_virt_base, VirBytes(base));
+        assert_eq!(layout.kern_size, 0x2000);
+        assert_eq!(&backing.0[0..0x800], &[0xAB; 0x800]);
+        assert_eq!(&backing.0[0x1000..0x1800], &[0xCD; 0x800]);
+        assert!(backing.0[0x1800..0x2000].iter().all(|b| *b == 0));
+    }
+
     /// The borrowed arm reaches both loader entry points (kernel and modules).
     #[test]
     fn borrowed_file_bytes_reach_both_load_paths() {
