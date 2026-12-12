@@ -20,7 +20,7 @@
 
 内核在交接时要分别对待的是三个接收对象，不是一个地址。
 
-第一个对象是 `kinfo_t`。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo) 后，这份暂存 `kinfo` 到此不再被当作依据（见 §1.2）。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间有效（§1.2 的 I1）。节名归 02 篇。
+第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，并把地址返回给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo) 后，这份暂存 `kinfo` 到此不再被当作依据（见 §1.2）。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间有效（§1.2 的 I1）。节名归 02 篇。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体。
 
@@ -75,7 +75,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
-| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；暂存只在启动早期可用，最终全局是 `.usermapped` 副本 | §1.1 |
+| 接收对象 | 暂存 `kinfo`（`kinfo_t`） | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；暂存只在启动早期可用，最终全局是 `.usermapped` 副本 | §1.1 |
 | 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
 | 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | 内核自带，`kmain` 用它覆盖 `boot_procs`；`image[]` 随内核镜像常驻，不存在暂存/最终窗口；不是引导器载荷 | §1.1 |
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 | §1.2 |
