@@ -303,6 +303,7 @@ mod tests {
         let stats = normalize_param_buf(b"arch=evil\0Board=fake\0GOOD=1", &mut out);
         let records = records(&out, stats);
         assert_eq!(stats.rejected, 2);
+        assert!(records[0].starts_with("ARCH="));
         assert!(records.contains(&"GOOD=1"));
         assert!(!records.iter().any(|r| {
             r.to_ascii_lowercase().starts_with("arch=") && !r.starts_with("ARCH=")
