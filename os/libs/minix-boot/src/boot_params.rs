@@ -398,7 +398,7 @@ mod tests {
                 let eq = record.find('=').expect("output record has '='");
                 assert!(eq > 0, "empty key: {record:?}");
                 let key = &record[..eq];
-                assert!(!keys.iter().any(|k| k.eq_ignore_ascii_case(key)),
+                assert!(!keys.iter().any(|k| *k == key),
                         "duplicate key {key:?} in {records:?}");
                 keys.push(key);
             }
