@@ -277,7 +277,7 @@ i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `hea
 >
 > | 路径 | 接线状态 | 覆盖与理由 |
 > |---|---|---|
-> | x86_64 / aarch64 UEFI 产线 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 的「交接形状（现状口径）」；接线状态见 02 篇 `02-higher-half-kernel.md` 的 4.5 节 |
+> | x86_64 / aarch64 UEFI 产线 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 02 篇 `02-higher-half-kernel.md` 的 4.5 节 |
 > | riscv64 U-Boot shim | 已接线：U-Boot 用 `bootelf` 装载 `riscv64-uboot-shim`，shim 建根后跳进 `kernel-uboot` 的高半入口 | 门脚本 `test-riscv64-uboot-shim.sh` 的六个串口路标全部出现（路标清单见该脚本） |
 > | riscv64 UEFI shim | **未接线**，原因是工具链事实而非工程欠账：Rust 编译器至今没有提供 riscv64 的 UEFI 目标 | 等编译器支持后再接 |
 > | riscv64 直核自引导 | 辅助/嵌入式形态（非主线）；QEMU 的 `test-kernel-image-riscv64-bootface.sh` 走它 | 它是硬件规范支持的真实形态，但该门只验证 DTB 表址与模块定位失败的错误路径；“启动成功”的主线证据是 riscv64 U-Boot shim 的六路标门 |
@@ -335,9 +335,9 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.2 现役字段、退场账、参数对照与外部面
 
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决；wire 信封版本，见 §3.2.3）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数的完整链条是 16 → 13（去掉 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决；wire 信封版本，见 §3.2.3）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
-读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；本结构的字段数就是上面的 16 → 13 → 14 → 10（现役 10）。
+读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；本结构的语义载荷字段数就是上面的 16 → 13 → 14 → 10（现役 10 个语义字段）。
 
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
@@ -388,7 +388,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 | 1 | 重复键 | 删除任意位置的首条同名记录，再把新值追加到末尾；后写胜出且新记录移到末尾 | 首条生效、后者逐条拒绝 | C 返回后写值；Rust 保留首条并拒绝重复 |
 | 2 | 外部 `ARCH=`/`BOARD=` 词 | `get_value` 大小写敏感，外部大写键与生成的小写键并存，不互相遮蔽 | 拒绝外部输入中与内部键大小写不敏感匹配的记录 | C 同时保留外部大写键与生成的小写键；Rust 只保留生成键 |
 | 3 | `BOARD` | 无条件追加小写 `board=`；`get_value` 大小写敏感，外部大写 `BOARD=` 不会遮蔽它 | 不生成，任何来源都不出现 | C 同时可见 `board=` 与外部大写 `BOARD=`；Rust 无 `BOARD`/`board` 生成记录 |
-| 4 | 容量耗尽 | 只丢当前条，后面的词逐条再试 | 丢弃该条及其后全部记录 | Rust 中该条及其后的键都不出现；C 只缺当前条 |
+| 4 | 容量耗尽 | 先删同名旧条，再因容量丢当前条；旧值也可能缺失，后面的词仍逐条再试 | 丢弃该条及其后全部记录 | Rust 中该条及其后的键都不出现；C 旧值与当前条都可能缺失，后续键仍在 |
 | 5 | 内部键拼写 | 写小写 `arch=`/`board=` | 只生成大写 `ARCH=`；`BOARD` 不生成 | Rust 键名为大写；C 为小写 |
 | 6 | 分隔符集合 | 只按空格分词 | 按 NUL 与 ASCII 空白（含 tab/CR/LF）分词 | tab/CR/LF 分隔的键在 Rust 成为独立记录；C 并入前一条的值 |
 | 7 | 字符集 | 原样存 | 拒绝非 ASCII/不可打印记录 | 非 ASCII/不可打印记录在 Rust 不出现；C 原样保留 |
@@ -911,7 +911,7 @@ pub struct BootReport<'a> {
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
 | `source_records` | U-Boot shim 与两个直核路径填 `BootReport`；两条 UEFI 路径由分类器直写 wire（storage 切片为空）；接收侧按路径落 `.bss` |
-| `authority` | 不在 `BootReport` 中，由 `store_boot_report` 第二实参传入；直核面传 `RamAuthority::DTB`；U-Boot shim 发送侧为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
+| `authority` | 不在 `BootReport` 中，由 `store_boot_report` 第二实参传入；直核面传 `RamAuthority::DTB`；U-Boot shim 发送侧传 `InputObjectId::DtbBootInput`，wire tag 0 解码为 `RamAuthority::DTB`；v1 接收侧从 wire 解码（UEFI 发送侧传 `InputObjectId::UefiMemoryMap`，解码为 `RamAuthority::UEFI`） |
 | `platform_sources` | UEFI：Configuration Table 扫描结果（DTB/RSDP，带 `len`）；U-Boot shim：`[DTB]` 或空；直核面：DTB |
 | `param_buf` | 各路径 normalizer 输出：UEFI 读 `LoadOptions`，U-Boot shim 与直核读 DTB `/chosen/bootargs` |
 | v10 起不再是字段 | `startup_objects` 随 v10 删除、无接收侧替代字段；`user_sp` 取 `minix_types::USER_STACK_TOP`；`kern_stack_top` 由 `kern_virt_base + kern_size` 派生；`syscall_entry` 取各架构的 `syscall_entry_va()` |
@@ -974,7 +974,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 | `BOOT_MODULE_STORE` | 12（`NR_BOOT_MODULES`） | 直核 `store_boot_report` / 跨镜像 `decode_modules` | 启动执行阶段的模块表、`build_vm_handoff` | panic |
 | `PLATFORM_SOURCE_STORE` | 4（`PLATFORM_SOURCE_STORE_LEN`，真实上限 2 × 有意余量） | 直核 `store_boot_report` / 跨镜像 `decode_platform_sources` | 04 篇的平台描述符解析 | panic |
 | `PARAM_BUF_STORE` | 1024（C 的 `MULTIBOOT_PARAM_BUF_SIZE`） | 直核 `store_boot_report` / 跨镜像 `decode_param_buf` | `GET_MONPARAMS` | panic（先清零再复制） |
-| `SOURCE_RECORD_STORE` | 296 条（`WIRE_SOURCES_CAP`，每条 72 B） | 直核 `store_boot_report` / 跨镜像 `decode_sources` | `validate_requiring_sources` 与 `KernelInfo::validate` | panic |
+| `SOURCE_RECORD_STORE` | 296 条（`WIRE_SOURCES_CAP`，每条 72 B） | 直核 `store_boot_report` / 跨镜像 `decode_sources` | `validate_requiring_sources` 与 `BootReport::validate_before_tables` | panic |
 | `BOOT_MODULE_NAME_STORE` | 16（每槽） | 直核 `store_boot_report` / 跨镜像解码后写池 | `BootModule.name` 的 backing | 直核 15 字节截断，不 panic；v1 至多 16 字节，非 UTF-8 panic |
 | `KernelInfo.report.memmap` | 无独立容量 | 接收侧构造 `KernelInfo` 时取 store 已提交前缀 | 切片视图 | 不适用（切片） |
 | `VmBootHandoff.free_regions` | 64（`VM_BOOT_HANDOFF_MAX_REGIONS`） | `build_vm_handoff` | VM 自由页清单 | 交接前容量断言 panic（fail-closed） |
