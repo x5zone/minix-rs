@@ -21,7 +21,7 @@
 
 - 讲什么：01 的语义边界：从固件/引导器手里接过一次性的字节与标量，收敛成跨镜像通路的 `BootHandoffV1` wire 或直核通路的 `BootReport<'_>`，交给 02 做镜像解释、映射与进入。项目启动链从 Multiboot 换到 UEFI/U-Boot/直核三面，但 `minix3` 的 i386 C 启动路径仍是 Multiboot（earm 走 bootargs）——这里只说项目侧换代，不改写 C 事实。架构层（UEFI 服务、U-Boot 文件表、OpenSBI）与通用层（`minix-boot` 的 `BootStorage`、wire 编解码、校验）的分工是本节的落点。
 - 学会什么：能说明“为什么固件机制不能进入通用层”，并能指出 01 的语义边界止于 wire/`BootReport`，02 才开始解释与映射；能说出 i386 C 路径的 Multiboot 与本篇协议换代的边界，并知道 earm 走 bootargs。
-- 代码锚点：`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`（wire 形状）、`os/libs/minix-boot/src/boot_storage.rs:BootReport`（发送视图）。
+- 代码锚点：`minix3/minix/kernel/arch/i386/head.S`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:get_parameters`（bootargs）、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`（wire 形状）、`os/libs/minix-boot/src/boot_storage.rs:BootReport`（发送视图）。
 - 教学要点：先给“接过来的是什么、交给谁”两问，再讲分工；用一句“i386 C 路径仍是 Multiboot、earm 走 bootargs”钉住边界，不把项目换代写成 C 侧事实。
 
 ### 3.2 按值交接与字段台账
@@ -42,18 +42,18 @@
 
 ### 3.3 两张内存表与来源记录
 
-- 讲什么：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；每个投影字节由 `SourceRecord` 解释（输入对象、种类、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威）。
+- 讲什么：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝）。
 - 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，同一输入投影不同，但来源审计与权威过滤的语义同一。
-- 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能说明 `reg` 长度拒绝、覆盖审计与权威过滤各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
-- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`。
+- 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
+- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`。
 - 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异只落在页对齐，不把 C 的越界取整说成同一语义。
 
 ### 3.4 bootstrap 区间与分配器换手
 
-- 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；这按 D-I3 说明所有权：wire 标量让接收侧续接，`BootStorage` 仍是表的所有者。
+- 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；wire 标量让接收侧续接同一 bump 区间，页表仍由启动期分配器分配，D-I3 的 `BootStorage` 只拥有交接数据表。
 - 学会什么：按 D-I3 说明换手为何是所有权问题（谁拥有 bump 区间、为什么续游标不重发页），并能区分“机制对象”与“机制标量”。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`。
-- 教学要点：把换手画成时间线；把“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 D-I3 的主体是 `BootStorage`，bump 换手是 01 的交接约定。
+- 教学要点：把换手画成时间线；把“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 D-I3 的 `BootStorage` 只拥有交接数据表，bump 换手是 01 的交接约定。
 
 ### 3.5 取件抽象与依赖方向
 
