@@ -1141,7 +1141,6 @@ mod tests {
         let count = load_segments_into_buffer(&elf, &mut buf, 0x200000)
             .expect("segment below the base is skipped, not an error");
         assert_eq!(count, 1, "only the in-range segment is loaded");
-        assert_ne!(buf[0], 0xEE, "the below-base segment must not be relocated to offset 0");
         assert_eq!(buf[0], 0xAB, "the in-range segment's file bytes land at offset 0");
         assert_eq!(buf[0x7FF], 0xAB, "the in-range segment fills [0, filesz)");
         assert_eq!(buf[0x800], 0xC3, "sentinel past the segment untouched");
