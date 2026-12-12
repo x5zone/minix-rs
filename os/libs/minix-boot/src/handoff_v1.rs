@@ -161,7 +161,7 @@ impl WireSourceRecord {
     /// cannot produce, i.e. a corrupted or foreign wire image; the caller
     /// must fail closed rather than guess.
     pub fn decode(self) -> Option<SourceRecord> {
-        if self.end_hi > 1 {
+        if self.end_hi > 1 || (self.end_hi == 1 && self.end_lo != 0) {
             return None;
         }
         let input_object = crate::memmap_source::InputObjectId::from_tag(self.input_object)?;
@@ -680,6 +680,10 @@ mod tests {
 
         let mut w = base;
         w.end_hi = 2;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.end_hi = 1;
+        w.end_lo = 1;
         assert!(w.decode().is_none());
         let mut w = base;
         w.input_object = 0xFF;

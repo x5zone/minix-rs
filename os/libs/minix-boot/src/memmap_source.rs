@@ -1416,6 +1416,23 @@ mod tests {
     use super::*;
     use alloc::{format, vec, vec::Vec};
 
+    #[test]
+    fn push_span_keeps_ram_above_4g() {
+        let mut table = [MemoryRegion { base: PhysBytes(0), len: 0 }; DTB_MEMMAP_MAX];
+        let mut n = 0usize;
+        push_span(
+            &mut table,
+            &mut n,
+            0x1_0000_0000,
+            0x1_0000,
+            DtbMemMapError::TooManyFreeRegions,
+        )
+        .expect("RAM above 4 GiB must remain allocatable");
+        assert_eq!(n, 1);
+        assert_eq!(table[0].base, PhysBytes(0x1_0000_0000));
+        assert_eq!(table[0].len, 0x1_0000);
+    }
+
     /// One `/reserved-memory` child, as the fixture writes it.
     struct ReservedRow {
         base: u64,

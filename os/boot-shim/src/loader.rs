@@ -609,9 +609,8 @@ pub unsafe fn load_boot_modules_into<L: FileLoader>(
         // the exact file length from firmware (trimmed here), so
         // `BootModule.len` is consistent across legs. A non-ELF or
         // malformed image keeps its full length (fail-safe: the runtime
-        // parser will reject it). A check of 36 module ELFs (12 × 3
-        // architectures) found no non-NOBITS ALLOC content after the last
-        // PT_LOAD file end; only .comment/.symtab/.debug_* are trimmed.
+        // parser will reject it). Only non-loaded sections sit after the last
+        // PT_LOAD file end, so the trimmed tail carries no loadable bytes.
         let used = elf_file_end(data).unwrap_or(data.len());
         let data = &data[..used];
 

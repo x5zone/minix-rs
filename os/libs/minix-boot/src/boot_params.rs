@@ -6,8 +6,8 @@
 //! the DTB `/chosen/bootargs` leg cannot drift into two formats.
 //!
 //! `[ARCH: parameter-table semantics normalized]` — ten observable divergences from C's
-//! `mb_set_param`, each a deliberate rewrite of a defect carrier (doc 01
-//! §3.2.2 carries the full label): duplicate keys are first-wins/reject
+//! `mb_set_param`, each a deliberate rewrite of a defect carrier: duplicate
+//! keys are first-wins/reject
 //! (C's broken delete leaves two records); C accepts command-line records
 //! with generated names, then the generated key deletes or replaces them;
 //! no `BOARD` record is generated at all.
