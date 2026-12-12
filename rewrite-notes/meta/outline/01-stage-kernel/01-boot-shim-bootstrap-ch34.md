@@ -13,7 +13,7 @@
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
 | Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-8（含 P-6-A/P-6-B）的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | Ch3.8（四类反例） |
-| Ch4 | 实现章把 Ch3 的四个类型落到三条生产链 + 两条直核辅助面（五条路径）、六个落地区与两条接收路径上。 | 需要 —— 五条路径的发送侧、六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
+| Ch4 | 实现章回答 Ch3 的类型承诺如何落到具体代码：每条启动路径在哪里发送、每份数据落在哪个 `.bss` 区、接收侧又在哪里重建。 | 需要 —— 五条路径的发送侧、六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
 
 ## Ch3 大纲（设计决策）
 
@@ -31,7 +31,7 @@
 - 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`），`memmap`/`module_list`/`param_buf`/`bootstrap_*` 等其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 提供，台账逐项写明去向。
 - 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是只留接收侧（或退场）；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 收窄后哪五个字段保留、4 B `_padding` 的尾部对齐作用，以及其余字段改由哪个接口提供。
 - 代码锚点：`minix3/minix/include/minix/param.h:kinfo_t`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。
-- 教学要点：先给台账三列（字段/载体/理由），再用反例“把 `KernelInfo` 当唯一构造入口”开场纠正；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
+- 教学要点：先用反例“把 `KernelInfo` 当唯一构造入口”纠正，再给台账三列（字段/载体/理由）；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
 
 #### 3.2.2 参数表语义规约化：十条可观察分歧
 
@@ -88,7 +88,7 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive` → `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 只是路径计数，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive`（换手后的位置见 §4.6）→ `store_kernel_info`。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 只是路径计数，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
 - 学会什么：能从入口名判断它属于哪条通路，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核通路的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按通路分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
@@ -123,7 +123,7 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页；续上游标之后 `resume_additive` 用已落盘快照完成接收侧校验与准备，本节只点名它在换手后的位置。
 - 学会什么：识别双重所有权，能指出“重发页”与“续游标”的区别，并说明 arena 一次性语义。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
