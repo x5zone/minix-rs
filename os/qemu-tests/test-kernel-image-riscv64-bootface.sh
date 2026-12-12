@@ -197,6 +197,7 @@ bad_sig_case() {
 }
 bad_sig_case
 
+# A flipped DTB magic must halt before any memmap or table parsing.
 bad_dtb_magic_case() {
     local dtb="$WORK/bootface-bad-magic.dtb" log="$WORK/kimage-bad-magic.log"
     cp "$BASE_DTB" "$dtb"
