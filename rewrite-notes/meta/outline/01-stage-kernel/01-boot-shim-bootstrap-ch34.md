@@ -1,4 +1,6 @@
-# 01-boot-shim-bootstrap — Ch3&&Ch4 大纲（通路术语与设计编号 P-1–P-8）
+# 01-boot-shim-bootstrap — Ch3&&Ch4 大纲
+
+> 术语口径：通路/衔接；设计编号口径：D-I1–D-I4、P-1–P-8（含 P-6-A/P-6-B）。
 
 ## 本质 / 大纲原则
 
