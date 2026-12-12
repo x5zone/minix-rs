@@ -1320,13 +1320,11 @@ mod tests {
         );
     }
 
-    /// Negative control: when a segment's destination LMA overlaps the
-    /// ELF source buffer, the loader must stop before the first segment
-    /// write. The proof is byte-for-byte: the destination points into the
-    /// same allocation as the ELF bytes, so a write that ran before the
-    /// overlap gate would leave the buffer changed when the panic unwinds.
+    /// Negative control: `validate` rejects a segment destination that
+    /// overlaps the ELF source buffer. Write-order evidence belongs to
+    /// `gated_loader_runs_gate_before_any_segment_write`.
     #[test]
-    fn source_destination_overlap_stops_before_any_segment_write() {
+    fn source_destination_overlap_is_rejected_by_validate() {
         let mut elf = build_minimal_elf();
         let base = elf.as_ptr() as u64;
         // The minimal image's file bytes live at [base+0x1000, base+0x1800).

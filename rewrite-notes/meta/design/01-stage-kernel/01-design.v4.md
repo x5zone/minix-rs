@@ -49,4 +49,4 @@
 - 01 不写页表建立/映射细节；02 不改来源覆盖与载荷形状。
 - `pre_init`：`get_parameters` 属 01，`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02。
 - `head.S`：`load_stack_start → pre_init` 属 01；`k_initial_stktop → kmain` 属 02。
-- `run_self_boot` 的 DTB 对齐/header 越界/blob 越界/bump 耗尽四个臂由 QEMU 固定 DTB 放置稳定覆盖；container invalid/DTB parse failed/无可用 `/memory` 三个内容条件臂无法稳定合成，由 fail-closed 分支与代码审阅兜底。qemu 脚本覆盖 BootFileTable magic bad、no BootFileTable、module placement failed 三条可合成负例，DTB magic bad 由宿主 `dtb_magic_ok` 谓词钉住。
+- `run_self_boot` 的 DTB 对齐/header 越界/blob 越界/bump 耗尽四个几何条件的放行侧由 QEMU 固定 DTB 放置稳定执行；halt 侧与 container invalid/DTB parse failed/无可用 `/memory` 三个内容条件臂一并由 fail-closed 分支与代码审阅兜底。qemu 脚本覆盖 BootFileTable magic bad、no BootFileTable、module placement failed 三条可合成负例，DTB magic bad 由宿主 `dtb_magic_ok` 谓词钉住。
