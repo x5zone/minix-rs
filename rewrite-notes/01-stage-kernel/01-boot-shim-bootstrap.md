@@ -102,7 +102,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ### 2.0 接收点：kmain 的第一段
 
-[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
+[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。入口先做 BSS 自检，因此 `kmain` 的第一段不是“解析”，而是“复制”；这一段兑现 I1。
 
 ```c
 void kmain(kinfo_t *local_cbi)
