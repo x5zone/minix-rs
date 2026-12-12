@@ -18,9 +18,9 @@
 
 ### 1.1 接收对象：三件套
 
-内核在交接时要分别对待的是三个接收对象，不是一个地址。
+内核在交接时要分别对待的是三个接收对象，不只是跳转地址。
 
-第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，返回暂存地址，再由 [multiboot_init](minix3/minix/kernel/arch/i386/head.S:multiboot_init) 所在的启动汇编交给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo)。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间被当作依据（§1.2 的 I1）。节名归 02 篇。
+第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，返回暂存地址，再由 [multiboot_init](minix3/minix/kernel/arch/i386/head.S) 所在的启动汇编交给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo)。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间被当作依据（§1.2 的 I1）。节名归 02 篇。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
@@ -47,7 +47,7 @@
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一，所以本节按同一契约给一条**示意**路径。全书的构造路径全集（含 Rust 发送侧与辅助面）见 Ch3 §3.6；数据获取（取件）抽象见 Ch3 §3.5，落地实现见 Ch4，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一，所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。全书的构造路径全集（含 Rust 发送侧与辅助面）见 Ch3 §3.6；数据获取（取件）抽象见 Ch3 §3.5，落地实现见 Ch4。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
@@ -87,7 +87,7 @@
 
 #### 小结
 
-接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意；全书的构造路径全集（含 Rust 发送侧/辅助面）的完整身份与数量归 Ch3）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意）、语义同一；全书的构造路径全集（含 Rust 发送侧与辅助面）的完整身份与数量归 Ch3。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
 
 
 ## 2. C 源码分析
