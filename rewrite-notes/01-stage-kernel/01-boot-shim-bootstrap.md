@@ -6,15 +6,15 @@
 
 ## 1. 概述
 
-一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是 loader 载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进进程表字段 `boot_procs`（§1.1）。
+一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是 loader 载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段（§1.1）。
 
 ### 1.0 问题与范围
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域暂存里整理出暂存副本；`kmain` 再把它复制到 `.usermapped`（链接节名，布局归 02 篇）这个最终全局；进程表字段则由内核自带的进程镜像表 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped`（链接节名，布局归 02 篇）这个最终全局；进程表字段则由内核自带的进程镜像表 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。
 
-范围边界要先说清。`cstart` 内部的 `prot_init`、`init_clock`、`env_get` 键展开、`kinfo`/`kuserinfo` 的逐项填充，属于 [03 篇](03-kmain-cstart.md) 的“交接后初始化”；链接布局、ELF 摆放、换栈进入高半属于 [02 篇](02-higher-half-kernel.md)。本篇只在 `kmain` 的接收段停住，把 `cstart` 当作下游边界，不展开其内部。
+范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇只在 `kmain` 的接收段停住，把 `cstart` 当作下游边界，不展开其内部。
 
 ### 1.1 接收对象：三件套
 
@@ -53,29 +53,29 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（其发送侧实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写中产生引导数据的部分即发送侧，见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
 | x86-32 | i386 | Multiboot：引导器备好的 `multiboot_info_t`（`ebx` 指向） | [pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init)(`u32_t magic, u32_t ebx`) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 整体抄入 `mbi`（multiboot 信息头） | `kmain` 的 `kinfo_t` |
-| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句经 `setup_mbi` 把 bootargs 整理为 multiboot 形状，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名 | `kmain` 的 `kinfo_t` |
+| earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名，再调 [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters)（首句 `setup_mbi`）把 bootargs 整理为 multiboot 形状 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（`mem_high_phys`、`user_sp`、`bootstrap_start/len`、`kmess`，以及经 `mb_set_param` 写入的键值串）。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（内存区间、模块、板名与键值串）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。
 
-**示意（非本仓库代码）**：riscv64 若照这份契约接一条构造路径，只需三步——设 `board` 键（同 earm 的 `set_machine_id`）、把引导器串整形成 multiboot 形状后填暂存 `kinfo`、返回 `&kinfo` 让 `kmain` 原样接收。三份数据与参数要准备成的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
+**示意（非本仓库代码）**：riscv64 若照这份契约接一条构造路径，只需三步——先由 `set_machine_id` 解析板名，再由参数写入路径设 `board` 键（含 `mb_set_param`），把引导器串整形成 multiboot 形状后填暂存 `kinfo`、返回 `&kinfo` 让 `kmain` 原样接收。三份数据与参数要准备成的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
 
-发送侧的路径分类与命名是 Rust 重写的设计，见 Ch3 §3.6，统一的取件抽象见 §3.5；本节只做 C 侧对照，不认领发送侧身份。
+发送侧的路径分类与命名是 Rust 重写的设计，见 Ch3 §3.6，统一的取件抽象见 §3.5；本节只做 C 侧对照。
 
 ### 1.4 章末掌握物
 
-读到这里，应该能先自答下面这张自检表，再对照“答案要点”核对，不需要翻回前文。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；构造侧路径的完整身份与数量归 Ch3。
+读到这里，先遮住答案栏自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；构造侧路径的完整身份与数量归 Ch3。
 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
-| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；只在启动早期可用 | §1.1 |
+| 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；暂存只在启动早期可用，最终全局是 `.usermapped` 副本 | §1.1 |
 | 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
 | 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | kernel 自带，`kmain` 用它覆盖 `boot_procs`；不是 loader 载荷 | §1.1 |
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 | §1.2 |
@@ -98,7 +98,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ## 2. C 源码分析
 
-把 Ch1 的四条不变量落到代码，只需要看 `kmain` 的第一段。它没有先解析引导器格式，也没有先初始化设备；它先做两次 `memcpy`。为什么是复制，而不是把 `pre_init` 的暂存当最终全局？
+把 Ch1 的四条不变量落到代码，核心在 `kmain` 的接收段。它没有先解析引导器格式，也没有先初始化设备；它先做两次 `memcpy`。为什么是复制，而不是把 `pre_init` 的暂存当最终全局？
 
 ### 2.0 接收点：kmain 的第一段
 
@@ -188,7 +188,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终副本。
 
-`add_memmap`（[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)）追加区间，`cut_memmap`（[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap)）裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 02 篇定义的低端引导暂存区间，本篇只核对其范围被写入并随 I1 复制）。
+[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 02 篇定义的低端引导暂存区间，本篇只核对其范围被写入并随 I1 复制）。
 
 记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小）扣减，再把 `bootstrap_len` 向下页对齐。
 
