@@ -24,7 +24,7 @@
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
-第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)，避免后续输出依赖暂存副本。为什么暂存 `kmessages` 不能当最终全局？因为它也要先复制进 `.usermapped` 全局 `kmess`（§1.2 的 I1）。
+第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)，避免后续输出依赖暂存副本。为什么暂存 `kmessages` 不能当最终全局？因为它也要先复制进 `.usermapped` 全局 `kmessages`（`kmess` 别名，§1.2 的 I1）。
 
 第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（I1 复制过来的零值（暂存 `kinfo` 未写 `boot_procs`）；唯一来源是内核 `image[]`）。它随内核镜像常驻，不存在暂存/最终窗口；同尺寸核对留 §1.2。
 
@@ -32,7 +32,7 @@
 
 ### 1.2 四条不变量
 
-四条不变量不是口号，而是四条可以在 C 代码里逐条指认的接收侧条件。
+四条不变量不是口号，而是四条可以在 C 代码里逐条指认的接收侧条件。下文「构造侧」指产生引导数据的 C 路径；「发送侧」在第 3 章指 Rust 重写中产生并交出引导数据的一侧，二者不是同一角色。
 
 | 编号 | 名称 | 判据 | 破坏形态 |
 |---|---|---|---|
@@ -76,7 +76,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
 | 接收对象 | 暂存 `kinfo`（`kinfo_t`） | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；暂存只在启动早期可用，最终全局是 `.usermapped` 副本 | §1.1 |
-| 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
+| 接收对象 | 暂存 `kmessages`（别名 `kmess`） | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，与暂存 `kinfo` 同窗口；`kmain` 入口复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
 | 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | 内核自带，`kmain` 用它覆盖 `boot_procs`；`image[]` 随内核镜像常驻，不存在暂存/最终窗口；不是引导器载荷 | §1.1 |
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 | §1.2 |
 | 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 | §1.2 |
