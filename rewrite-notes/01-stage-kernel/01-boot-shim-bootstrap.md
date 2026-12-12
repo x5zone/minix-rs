@@ -242,7 +242,7 @@ Ch2 的代码接收检查清单只有五步，行序说明如下：前两步是 
 
 #### 小结
 
-`kmain` 的两次 `memcpy`、`sizeof` 断言、`boot_procs` 覆盖、`cstart` 边界与 `env_get(BOARDVARNAME)` 的缺省来源，就是四条不变量的代码形态；发送侧的机制差异归 Ch3，Ch1/Ch2 只证明接收形状。
+`kmain` 的两次 `memcpy`、`sizeof` 断言、`boot_procs` 覆盖、`cstart` 边界与 `env_get(BOARDVARNAME)` 的缺省来源，就是四条不变量的代码形态；发送侧的机制差异归 Ch3，Ch1/Ch2 只证明接收形状。三个对象的窗口是：`kinfo`/`kmessages` 从暂存到 `.usermapped`，`image[]` 随内核镜像常驻。
 
 ## 3. Rust 设计决策
 
