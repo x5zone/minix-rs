@@ -1,0 +1,19 @@
+{
+ "gate": "anchor-zero",
+ "commit": "30c1a097dd15366416ded9531ebcb887c3e3b56e",
+ "binding": {
+  "content": "3dd9e7cd84f7ecfd730789d26ba788d270fbf0b27008e053b0ec20120b9eb2f0",
+  "rules": "cfea16e1578182cf",
+  "input:outline-ch12": "6fa7e4e3b9cd75ada71fa0f6c7ecf81bb2fc5a522c9f582b7ce655dc41c8615e",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1797065697074727571,
+ "at": "2026-12-12T16:54:57+0800",
+ "log": "[WARN] 1.4 章末掌握物: 出现 4 个候选符号/路径但 0 个锚点（boot_procs, kinfo_t, local_cbi, pre_init）\nanchor-zero-check: 12 节，候选 29，锚点 18，失败 0，WARN 1\n"
+}
