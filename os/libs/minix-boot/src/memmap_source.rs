@@ -361,7 +361,7 @@ pub fn audit_source_coverage_for(
         //     `push_span`, which rounds **inward** (C rounds the start up and
         //     the length down independently, so unaligned declarations can
         //     overshoot; `push_span` uses rounddown(addr + len)), so the
-        //     record's raw extent already contains the projected span.
+        //     record's raw extent already contains the projected span (aligned inputs coincide).
         if !records_cover_mixed(start as u128, end, sources, |r| {
             admitted(r, is_reservation_record(r))
         }) {
