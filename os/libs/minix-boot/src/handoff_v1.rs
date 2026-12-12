@@ -225,6 +225,7 @@ impl WireSourceRecord {
                 {
                     return None;
                 }
+                // `push_source` writes DTB records with local == id.
                 if self.local != self.id {
                     return None;
                 }
