@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是 引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段，这是 boot 进程镜像表而非调度用的进程表（§1.1）。
+一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段，这是 boot 进程镜像表而非调度用的进程表（§1.1）。
 
 ### 1.0 问题与范围
 
@@ -26,7 +26,7 @@
 
 第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 [`.usermapped` 全局 `kmess`](minix3/minix/kernel/usermapped_data.c:kmessages)，避免后续输出依赖暂存副本。为什么暂存 `kmessages` 不能当最终全局？因为它也要先复制进 `.usermapped` 全局 `kmess`（§1.2 的 I1）。
 
-第三个对象是内核的 `image[]`。为什么内核自带表不是 引导器载荷？它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是内核 `image[]`）。同尺寸核对留 §1.2。
+第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是内核 `image[]`）。同尺寸核对留 §1.2。
 
 三个对象的产生者与窗口差异已在上文逐项说明，这里只留一条线索：复制先于使用（§1.2 的 I1），字段级对应见 §2.2。
 
@@ -38,8 +38,8 @@
 |---|---|---|---|
 | I1 | 复制先于使用 | [`kmain`](minix3/minix/kernel/main.c:kmain) 入口先把 `local_cbi` 复制进全局 `kinfo`，再把 `kinfo.kmess` 指向的暂存 `kmessages` 复制进全局 `kmess`，然后才使用 | 把 `pre_init` 文件作用域暂存当最终全局，读到 `kinfo`/`kmess` 暂存副本 |
 | I2 | 形状一致 | `sizeof(kinfo.boot_procs) == sizeof(image)`，随后用 [`image[]`](minix3/minix/kernel/table.c:image) 覆盖 `boot_procs` | 两段尺寸不等，`memcpy` 越界或截断 |
-| I3 | 下游顺序 | `cstart` 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记（符号见 §2.1/§2.3），内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
-| I4 | 缺省有来源 | `board` 键（`BOARDVARNAME`）由构造侧（产生者，`pre_init`）在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有构造侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
+| I3 | 下游顺序 | [`cstart`](minix3/minix/kernel/main.c:cstart) 在复制之后、[`BKL_LOCK`](minix3/minix/kernel/smp.c)（大内核锁）/[`proc_init`](minix3/minix/kernel/proc.c:proc_init)（进程表初始化）之前运行；两者仅作下游边界标记（符号见 §2.1/§2.3），内部归 03/进程管理篇 | `cstart` 先于复制运行，读到不含引导器数据的 `kinfo` |
+| I4 | 缺省有来源 | `board` 键（[`BOARDVARNAME`](minix3/minix/include/minix/const.h)）由构造侧（产生者，`pre_init`）在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 做名字→板号映射 | 缺省没有构造侧来源；未知非空 `board` 名被映射为 0 当板号；键缺失时 `env_get` 返回 NULL 并穿过 `kmain` 进入无守卫的 `strncmp` |
 
 I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。`kmessages`（内核别名 `kmess`）同样要从暂存缓冲复制到 `.usermapped` 全局 `kmess`，两者都不能把暂存当最终全局。复制之后，内核持有的是全局 `kinfo`/`kmess`，暂存副本只在复制那一小段里出现。
 
@@ -53,7 +53,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把这三份数据准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写中产生引导数据的部分即发送侧，命名约定见 §2.2，实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写中产生引导数据的部分即发送侧，命名约定见 §2.2，实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 |---|---|---|---|---|
 | 接收对象 | `kinfo_t` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 在内核文件作用域暂存中构建，`kmain` 复制到 `.usermapped`；暂存只在启动早期可用，最终全局是 `.usermapped` 副本 | §1.1 |
 | 接收对象 | `kmessages`/`kmess` | 谁产生、谁消费、在哪个窗口内可用？ | `pre_init` 暂存产生，`kmain` 第二次复制到 `.usermapped`；漏复制则诊断输出失去来源 | §1.1 |
-| 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | 内核自带，`kmain` 用它覆盖 `boot_procs`；不是 引导器载荷 | §1.1 |
+| 接收对象 | `image[]` | 谁产生、谁消费、在哪个窗口内可用？ | 内核自带，`kmain` 用它覆盖 `boot_procs`；`image[]` 随内核镜像常驻，不存在暂存/最终窗口；不是引导器载荷 | §1.1 |
 | 不变量 | I1 | 复制先于使用的判据是什么？ | `kmain` 入口先复制 `local_cbi`，再使用 | §1.2 |
 | 不变量 | I2 | 形状一致的判据是什么？ | `sizeof(kinfo.boot_procs) == sizeof(image)` 后用 `image[]` 覆盖 | §1.2 |
 | 不变量 | I3 | 下游顺序的判据是什么？ | `cstart` 在复制之后、下游初始化之前 | §1.2 |
@@ -158,7 +158,7 @@ assert(sizeof(kinfo.boot_procs) == sizeof(image));
 memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 ```
 
-`image[]` 在 [image](minix3/minix/kernel/table.c:image) 中定义，是内核自带的进程镜像表（不是 引导器载荷），`kinfo.boot_procs[]` 与它元素类型相同；`assert` 先确认两段尺寸一致，`memcpy` 再整段覆盖。尺寸不一致的后果见 §1.2 的 I2。
+`image[]` 在 [image](minix3/minix/kernel/table.c:image) 中定义，是内核自带的进程镜像表（不是引导器载荷），`kinfo.boot_procs[]` 与它元素类型相同；`assert` 先确认两段尺寸一致，`memcpy` 再整段覆盖。尺寸不一致的后果见 §1.2 的 I2。
 
 **I3（下游顺序）**。`cstart()` 在复制之后、[`BKL_LOCK()`](minix3/minix/kernel/smp.c)/[`proc_init()`](minix3/minix/kernel/proc.c:proc_init) 之前运行。`BKL_LOCK` 是大内核锁的加锁入口，`proc_init` 是进程表初始化；两者仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开。
 
@@ -207,11 +207,11 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 | `kernel_allocated_bytes` | 构造侧由 `get_parameters` 记账；随暂存 `kinfo` 整体复制进入最终副本 | 构造侧记账 + I1 | 内核静态占用字节缺失，后续内存管理少一项静态占用记账输入 |
 | `kmessages`（别名 `kmess`）字段 | `pre_init` 传入 `&kinfo`，`get_parameters` 设 `cbi->kmess = &kmess`；接收侧随 `kinfo` 整体复制 | I1 | `kmess` 指针字段缺失，BSS 缓冲定位失败 |
 | `kmessages` 消息缓冲区 | `pre_init` 文件作用域暂存；`kmain` 入口第二次 `memcpy` 到 `.usermapped` | §2.0 的第二次 `memcpy` / I1 | 缓冲区未复制，输出失去来源 |
-| `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是 引导器载荷**）；`kmain` 断言同尺寸后用内核 `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，boot 进程镜像表读到错误条目 |
+| `boot_procs` | 暂存 `kinfo` 中为零值占位（**不是引导器载荷**）；`kmain` 断言同尺寸后用内核 `image[]` 覆盖全局 `kinfo.boot_procs`，唯一来源是 `image[]` | I2 | `boot_procs` 越界或截断，boot 进程镜像表读到错误条目 |
 | `param_buf` | `get_parameters` 经 `mb_set_param` 写入键值串；接收侧随 `kinfo` 整体复制 | I1 | 键值串为空，`env_get` 读不到键 |
 | `BOARDVARNAME`（`param_buf` 中的键） | 构造侧 `pre_init` 写入；`kmain` 通过 `env_get` 读取并映射 | I4，符号链见 §2.1 | 缺省来源缺失或未知非空名映射为 0，板号判据失效 |
 
-表末行的 `BOARDVARNAME` 只写到「谁写入、谁读取、对应哪条不变量」，完整的 `env_get`→NULL→`strncmp` 符号链留在 §2.1。未列字段按篇目分工：链接布局/ELF/高半归 02 篇，`cstart` 内部与 env 键填充归 03 篇，boot 循环归 06 篇，bootstrap 回收归 08 篇。不在本篇主线上的字段（如 `minix_panicing`）和 `cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）不进入本表。
+表末行的 `BOARDVARNAME` 只写到「谁写入、谁读取、对应哪条不变量」，完整的 `env_get`→NULL→`strncmp` 符号链留在 §2.1。未列字段按篇章归属处理：链接布局/ELF/高半归 [02 篇](02-higher-half-kernel.md)，`cstart` 内部与 env 键填充归 [03 篇](03-kmain-cstart.md)，boot 循环归 [06 篇](06-proc-init-boot-proc.md)，bootstrap 回收归 [08 篇](08-system-init-boot-finish.md)。不在本篇主线上的字段（如 `minix_panicing`）和 `cstart` 内部 `env_get` 键（如 `VERBOSEBOOTVARNAME`）不进入本表。
 
 ### 2.3 章末掌握物
 
