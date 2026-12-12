@@ -26,7 +26,7 @@
 
 第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`pre_init` 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；`get_parameters` 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `cbi->kmess` 字段指向这份缓冲。`kmain` 在入口把它复制到 [`.usermapped` 全局 `kmess`](minix3/minix/kernel/usermapped_data.c:kmessages)，避免后续输出依赖暂存副本。为什么暂存 `kmessages` 不能当最终全局？因为它也要先复制进 `.usermapped` 全局 `kmess`（§1.2 的 I1）。
 
-第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是内核 `image[]`）。同尺寸核对留 §1.2。
+第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 `boot_image`（进程镜像条目，字段含进程号、名字与装载区间；`endpoint` 属 IPC 篇；定义在 [type.h](minix3/minix/include/minix/type.h)）；`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h:image)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`（复制来的零值；唯一来源是内核 `image[]`）。它随内核镜像常驻，不存在暂存/最终窗口；同尺寸核对留 §1.2。
 
 三个对象的产生者与窗口差异已在上文逐项说明，这里只留一条线索：复制先于使用（§1.2 的 I1），字段级对应见 §2.2。
 
@@ -45,7 +45,7 @@ I1 的关键是“先复制、后使用”，不是“复制一份就行”。`k
 
 I2 的关键是“形状一致”。`image[]` 与 `kinfo.boot_procs[]` 在声明上就是同元素类型的数组；`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 钉住两段尺寸相等，随后一次整段 `memcpy` 把 `image[]` 覆盖到 `boot_procs`。尺寸不等时，复制不是“少一点”，而是越界或截断，后续 boot 进程镜像表会读到错误条目。
 
-I3 的关键是“下游顺序”。`cstart` 是接收之后的第一段 C 初始化；它必须在复制之后运行，否则它读到的 `kinfo` 还没有内容。`cstart` 内部怎么按 `env_get` 键填充，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条边界。
+I3 的关键是“下游顺序”。`cstart` 是接收之后的第一段 C 初始化；它必须在复制之后运行，否则它读到的 `kinfo` 还没有内容——`cstart` 先于复制运行会读到尚未填入的引导数据（§1.2 的 I3）。`cstart` 内部怎么按 `env_get` 键填充，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条边界。
 
 I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 自己补的，而是构造侧（产生者）`pre_init` 在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 映射成板号。把缺省来源错记到接收侧，就会与 C 代码的调用链不符。具体的 `env_get`/`strncmp` 符号链留给 §2.1。
 
@@ -53,7 +53,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写中产生引导数据的部分即发送侧，术语定义见 §2.2；路径的命名与分类见 Ch3 §3.6，实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一份 `kinfo_t`/`boot_image` 形状；差异全在构造侧（产生者）——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。C 侧真实存在的构造路径有两条，分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写中产生引导数据的部分即发送侧，术语定义见 §2.2；发送侧的命名与分类见 Ch3 §3.6，实现见 Ch3/Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
@@ -93,7 +93,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 #### 小结
 
-接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意；完整身份与数量归 Ch3）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
 
 
 ## 2. C 源码分析
@@ -174,7 +174,7 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 §2.0–§2.1 已给出 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据与记账、缺一项会让哪条不变量失真？本节用逐字段映射回答。
 
-构造侧以 **minix3 i386 的 C 参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
+构造侧以 **minix3 i386 的 C 参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。下文节选里的 `cbi` 即 `pre_init` 传入的 `&kinfo`；`bootstrap_start`/`bootstrap_len` 的赋值在 [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 前段，[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)/[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 调用在函数后段，这里只展开扣减与页对齐时序。earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
 
 先看 `get_parameters` 里记账写入的原文（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)，省略与本节无关的行）：
 
