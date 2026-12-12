@@ -69,7 +69,9 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 若到 r80 仍未 counter=2，转风险登记表式有限测试审计，不再“再找一个变异”。
 # 91 = 81 + 10（2026-12-11 22:xx，r80 后作者再次授权）：r80 仍收 1 P1 + 3 P2
 # 真缺口，先修完；用 r81/r82 收口，不把检查器噪声当内容。
-ROUNDS_MAX = 91
+# 101 = 91 + 10（2026-12-13，r91 后同一授权延续）：body-ch12 重收敛使 code
+# 作为下游重开；P3 修复与 DTB/loader 真缺口已入库，剩余两轮只做复审收口。
+ROUNDS_MAX = 101
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
