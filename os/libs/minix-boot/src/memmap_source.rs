@@ -358,9 +358,10 @@ pub fn audit_source_coverage_for(
         //     (`declared_page_range`), so its record is widened the same way —
         //     otherwise a legal unaligned declaration looks like a gap;
         //   * the firmware prefix is derived from `/memory` through
-        //     `push_span`, which rounds **inward** (C's `add_memmap` does the
-        //     same roundup/rounddown), so the record's raw extent already
-        //     contains the projected span and must not be widened.
+        //     `push_span`, which rounds **inward** (C rounds the start up and
+        //     the length down independently, so unaligned declarations can
+        //     overshoot; `push_span` uses rounddown(addr + len)), so the
+        //     record's raw extent already contains the projected span.
         if !records_cover_mixed(start as u128, end, sources, |r| {
             admitted(r, is_reservation_record(r))
         }) {
