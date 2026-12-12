@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段，这是 boot 进程镜像表而非调度用的进程表（§1.1）。
+一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段，由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段（§1.1 的 `image[]` 段落）。
 
 ### 1.0 问题与范围
 
@@ -145,9 +145,13 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 /* get_board_id_by_name —— 第一个名字读取是无守卫的 strncmp */
 	for (x = 0; x < sizeof(board_id2name) / sizeof(board_id2name[0]); x++) {
 		if (strncmp(name, board_id2name[x].name, 40) == 0) {
+			return board_id2name[x].id;
+		}
+	}
+	return 0;
 ```
 
-[`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [`kmain`](minix3/minix/kernel/main.c:kmain) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。
+[`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 NULL 会直接穿过 [`kmain`](minix3/minix/kernel/main.c:kmain) 进入 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。循环走完仍未命中时函数 `return 0`，未知非空板名因此成为板号 0（§1.2 的 I4 破坏形态）。
 
 `board` 键之所以存在，是构造侧（产生者）`pre_init` 在交接前写入的。i386 用固定的 `BOARD_ID_INTEL`，不涉及分支；ARM 这里只单独记一条不进入正常交接的边界：板名短名（`board_name=` 查表用的名字）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（ARM 的超级用户调用（supervisor call）指令，此处作为无安全退出路径的失败通知；宏名 `POORMANS_FAILURE_NOTIFICATION`），不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
