@@ -41,19 +41,13 @@
 
 判据的代码路由：I1→§2.0，I2/I3/I4→§2.1。
 
-I1 的关键是“先复制、后使用”，不是“复制一份就行”。`kmain` 的 `local_cbi` 指向 `pre_init` 的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局，只在启动早期可用。`kmessages`（内核别名 `kmess`）同样要从暂存缓冲复制到 `.usermapped` 全局 `kmess`，两者都不能把暂存当最终全局。复制之后，内核只使用全局 `kinfo`/`kmess`，不再引用暂存副本。
-
-I2 的关键是“形状一致”。`image[]` 与 `kinfo.boot_procs[]` 在声明上就是同元素类型的数组；`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 钉住两段尺寸相等，随后一次整段 `memcpy` 把 `image[]` 覆盖到 `boot_procs`。尺寸不等时，复制不是“少一点”，而是越界或截断，后续 boot 进程镜像表会读到错误条目。
-
-I3 的关键是“下游顺序”。`cstart` 是接收之后的主要 C 初始化；它必须在复制之后运行，否则它读到的 `kinfo` 还没有内容；破坏形态见上表。`cstart` 内部怎么按 `env_get` 键填充，属于 [03 篇](03-kmain-cstart.md)；本篇只保留“它在复制之后”这一条边界。
-
-I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 自己补的，而是构造侧 `pre_init` 在交接前写入；`kmain` 只经 [`env_get`](minix3/minix/kernel/main.c:env_get) 取键并交给 [`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 映射成板号。把缺省来源错记到接收侧，就会与 C 代码的调用链不符。具体的 `env_get`/`strncmp` 符号链留给 §2.1。
+两条 `memcpy` 把 `pre_init` 的文件作用域暂存收进 `.usermapped` 全局：第一次复制 `kinfo`，第二次复制它指向的 `kmessages`；先复制后使用构成 I1。`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 与整段 `memcpy` 是全有全无的形状一致（I2）：尺寸不等时不是少一点，而是越界或截断。`cstart` 必须在复制之后、`BKL_LOCK`/`proc_init` 之前运行（I3），其内部归 [03 篇](03-kmain-cstart.md)；`board` 键由构造侧 `pre_init` 写入，`kmain` 只做映射（I4），完整的 `env_get`→NULL→`strncmp` 链在 §2.1。
 
 四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。进入高半是交接前的前置（02 篇）；而后者（系统能否跑起来）还包括 03 篇的初始化与后续调度/IPC 篇的内容。
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一（Rust 重写的发送侧；命名与分类见 Ch3 §3.6，实现见 Ch4），所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。
+交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一，所以本节按同一契约给一条**示意**路径。全书的构造路径全集（含 Rust 发送侧与辅助面）见 Ch3 §3.6；数据获取（取件）抽象见 Ch3 §3.5，落地实现见 Ch4，用来说明契约如何适用到第三个目标。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
@@ -67,11 +61,11 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 **示意（非本仓库代码）**：riscv64 若照这份契约接一条构造路径，按调用层次走：先解析板名，再由 `get_parameters` 首句整形 bootargs，随后写 `board` 键并填暂存 `kinfo`，最后 `pre_init` 返回 `&kinfo`。三个接收对象最终要呈现的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
 
-发送侧的路径分类与命名是 Rust 重写的设计，统一的取件抽象见 Ch3 §3.5；本节只把 x86-32、earm 两条真实路径当作对照；riscv64 行仅作契约示意；三条都不代表构造侧路径的全集（路径分类、完整身份与数量均见 Ch3 §3.6）。
+发送侧的路径分类与命名是 Rust 重写的设计，本节只对照两条真实路径与一条示意行。
 
 ### 1.4 章末掌握物
 
-读到这里，先遮住“答案要点”列自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；构造侧路径的完整身份与数量归 Ch3。
+读到这里，先遮住“答案要点”列自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；全书的构造路径全集（含 Rust 发送侧/辅助面）的完整身份与数量归 Ch3。
 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
@@ -93,7 +87,7 @@ I4 的关键是“缺省在交接前已有来源”。`board` 键不是 `kmain` 
 
 #### 小结
 
-接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意；完整身份与数量归 Ch3）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意；全书的构造路径全集（含 Rust 发送侧/辅助面）的完整身份与数量归 Ch3）、语义同一。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
 
 
 ## 2. C 源码分析
@@ -200,7 +194,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终全局。反过来，构造侧把 `memmap`/记账字段写错，错误值也会随 I1 原样复制，接收侧据此得到结构完整但语义错误的内存视图。
 
-[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`；`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`（bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低端 unpaged 引导段：该段由 `_kern_unpaged_start..end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制）。
+[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`：bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低侧 unpaged 引导段，由 `_kern_unpaged_start..end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制。
 
 记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小）扣减，再把 `bootstrap_len` 向下页对齐。
 
