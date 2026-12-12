@@ -6,7 +6,7 @@
 
 ## 1. 概述
 
-一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 由 `kmain` 覆盖进 `kinfo` 的 `boot_procs` 字段（§1.1 的 `image[]` 段落）。
+一次引导交接的成败，往往不取决于跳转指令本身，而取决于跳转之后内核还能不能拿到正确的数据。引导侧交给 `pre_init` 的原始信息与内存表都只是“当时有效”的输入；内核必须先把它整理成暂存，再复制成自己的最终全局。进程镜像不是引导器载荷：内核自带的进程镜像表 `image[]` 在 `kmain` 中覆盖 `kinfo.boot_procs`（§1.1 的 `image[]` 段落）。
 
 ### 1.0 问题与范围
 
@@ -206,7 +206,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 本节把 C 参考路径的写入方统一称「构造侧」；「发送侧」只指本篇设计章的 Rust 发送侧（分类与命名见 §3.6）。
 
-接收侧形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 multiboot 形状的引导信息头（i386 由引导器提供，earm 由 [setup_mbi](minix3/minix/kernel/arch/earm/pre_init.c:setup_mbi) 整形），`module_list` 是模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若不按 §1.2 的 I1/I2/I4 投影到达，对应不变量会在字段上断开；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）：
+接收侧形状同一：`kmain` 的 `kinfo_t`（形参名 `local_cbi`）。`mbi` 是 multiboot 形状的引导信息头（i386 由引导器提供，earm 由 [setup_mbi](minix3/minix/kernel/arch/earm/pre_init.c:setup_mbi) 整形），`module_list` 是模块表；两者都随 `kinfo_t` 整体复制，因此由 I1 保护。字段若没有按 I1/I2/I4 的要求到达接收侧，对应不变量就会在字段层面失效；I3 是调用顺序判据，不在字段表内。下表只列与 I1/I2/I4 及本篇构造侧记账相关的字段，**不是 `kinfo_t` 全集**（全集字段见 [param.h](minix3/minix/include/minix/param.h)）：
 
 | 字段 | 构造/接收 | 对应判据 | 缺项后果 |
 |---|---|---|---|
