@@ -197,6 +197,31 @@ bad_sig_case() {
 }
 bad_sig_case
 
+bad_dtb_magic_case() {
+    local dtb="$WORK/bootface-bad-magic.dtb" log="$WORK/kimage-bad-magic.log"
+    cp "$BASE_DTB" "$dtb"
+    printf '\336\255\276\357' | dd of="$dtb" bs=1 count=4 conv=notrunc 2>/dev/null
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "DTB magic bad" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "DTB magic bad" "$log"; then
+        echo "    PASS bad-dtb-magic"
+    else
+        fail "bad-dtb-magic did not halt at the DTB magic gate"
+    fi
+}
+echo "--- B5 DTB magic halt 负例："
+bad_dtb_magic_case
+
 if [ "$B1$B2$B3" = "111" ]; then
     echo "### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###"
     exit 0

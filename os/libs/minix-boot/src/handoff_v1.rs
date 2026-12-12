@@ -225,6 +225,9 @@ impl WireSourceRecord {
                 {
                     return None;
                 }
+                if self.local != self.id {
+                    return None;
+                }
             }
             crate::memmap_source::InputObjectId::UefiMemoryMap => {
                 // `a` carries the descriptor / object index (origin payload);
@@ -480,7 +483,7 @@ mod tests {
             origin: SourceOrigin::MemoryNode { node: 0, reg: 0 },
             range: SourceRange::new(0x10_0000, 0x20_0000),
             input_object: InputObjectId::DtbBootInput,
-            local_source: 0,
+            local_source: 1,
             snapshot_id: 0,
             attribute: 0,
             virtual_start: 0,
@@ -651,6 +654,7 @@ mod tests {
             range: SourceRange::new(0xffff_ffff_ffff_f000, 1u128 << 64),
             input_object: InputObjectId::UefiMemoryMap,
             origin: SourceOrigin::UefiDescriptor { index: 0 },
+            local_source: 0,
             attribute: 0x11,
             virtual_start: 0x22,
             snapshot_id: 0x33,
@@ -723,6 +727,9 @@ mod tests {
         assert!(w.decode().is_none());
         let mut w = base;
         w.virtual_start = 1;
+        assert!(w.decode().is_none());
+        let mut w = base;
+        w.local = w.id.wrapping_add(1);
         assert!(w.decode().is_none());
 
         // UEFI canonical form: cut/b zero and local == a.

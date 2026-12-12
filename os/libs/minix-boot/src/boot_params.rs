@@ -298,6 +298,19 @@ mod tests {
     }
 
     #[test]
+    fn rejects_internal_keys_regardless_of_case() {
+        let mut out = [0u8; PARAM_BUF_CAP];
+        let stats = normalize_param_buf(b"arch=evil\0Board=fake\0GOOD=1", &mut out);
+        let records = records(&out, stats);
+        assert_eq!(stats.rejected, 2);
+        assert!(records.contains(&"GOOD=1"));
+        assert!(!records.iter().any(|r| {
+            r.to_ascii_lowercase().starts_with("arch=") && !r.starts_with("ARCH=")
+        }));
+        assert!(!records.iter().any(|r| r.to_ascii_lowercase().starts_with("board=")));
+    }
+
+    #[test]
     fn space_separated_generated_keys_are_rejected() {
         let mut out = [0u8; PARAM_BUF_CAP];
         let stats = normalize_param_buf(b"ARCH=probe BOARD=qemu FOO=bar", &mut out);
