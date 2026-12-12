@@ -607,7 +607,7 @@ pub unsafe fn load_boot_modules_into<L: FileLoader>(
         // the U-Boot leg's `entry.len` is already the trimmed
         // `staged_elf_used_len` (idempotent here), while the UEFI leg gets
         // the exact file length from firmware (trimmed here), so
-        // `BootModule.len` is consistent across legs. A non-ELF or
+        // `BootModule.len` is consistent across legs. [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span] A non-ELF or
         // malformed image keeps its full length (fail-safe: the runtime
         // parser will reject it). Only non-loaded sections sit after the last
         // PT_LOAD file end, so the trimmed tail carries no loadable bytes.
