@@ -22,9 +22,9 @@
 
 第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，返回暂存地址，再由启动汇编中的 [multiboot_init](minix3/minix/kernel/arch/i386/head.S) 将返回值交给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo)。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间被当作依据（§1.2 的 I1）。节名归 02 篇。
 
-`kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
+`kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数（multiboot 信息头 `mbi`）、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
-第二个对象是 `kmessages`（内核内部别名为 `kmess`，见 [glo.h](minix3/minix/kernel/glo.h)）。`kinfo_t` 的字段声明名是 `kmessages`，宏 `#define kmess kmessages` 让源码写作 `cbi->kmess`；最终全局的声明名也是 `kmessages`，两个对象分处 [pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 与 [usermapped_data.c](minix3/minix/kernel/usermapped_data.c)。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放一份 BSS 缓冲（未初始化数据段）承载内核消息；[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向这份缓冲。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`（§1.2 的 I1）。
+第二个对象是 `kmessages`。同名对象有两个：[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 的文件作用域暂存缓冲与 [usermapped_data.c](minix3/minix/kernel/usermapped_data.c) 的最终全局；[glo.h](minix3/minix/kernel/glo.h) 的 `#define kmess kmessages` 只是源码别名。`kinfo_t` 里同名字段是指向暂存缓冲的指针；[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放这份 BSS 缓冲（未初始化数据段）承载内核消息，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向它。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`（§1.2 的 I1）。
 
 第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 [boot_image](minix3/minix/include/minix/type.h)（进程镜像条目，字段含进程号、名字与装载区间）。`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`。暂存 `kinfo` 未写 `boot_procs`，复制过来是零值；唯一来源是内核 `image[]`。它随内核镜像常驻，不存在暂存/最终窗口；同尺寸核对留 §1.2。
 
@@ -43,11 +43,11 @@
 
 两条 `memcpy` 把 `pre_init` 的文件作用域暂存收进 `.usermapped` 全局：第一次复制 `kinfo`，第二次复制它指向的 `kmessages`；先复制后使用构成 I1。`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 与整段 `memcpy` 是全有全无的形状一致（I2）：尺寸不等时先由 `assert` 失败；若断言被绕过才越界或截断。`cstart` 必须在复制之后、下游进程初始化之前运行（大内核锁入口与进程表初始化，见 §2.1；I3），其内部归 [03 篇](03-kmain-cstart.md)；`board` 键由构造侧 `pre_init` 写入，`kmain` 只做映射（I4），完整的 `env_get`→NULL→`strncmp` 链在 §2.1。
 
-四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。进入高半是交接前的前置（02 篇）；而后者（系统能否跑起来）还包括 03 篇的初始化与11/12 篇（调度与 IPC）的内容。
+四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。进入高半是交接前的前置（02 篇）；而后者（系统能否跑起来）还包括 03 篇的初始化与 11/12 篇（调度与 IPC）的内容。
 
 ### 1.3 三架构对照：实现各异，语义同一
 
-交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一，所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。全书的构造路径全集（含 Rust 发送侧；辅助面指 Ch3 §3.6 的两条直核辅助路径）见 Ch3 §3.6；数据获取（取件）抽象见 Ch3 §3.5，落地实现见 Ch4。
+交接的接收侧是同一种 `kinfo_t` 形状；差异全在构造侧——谁把引导数据（`kinfo` 与 `kmessages` 暂存）准备好、以什么方式交给 `kmain`。本篇对照的 C 侧路径有两条（x86-32、earm），分属两个 CPU 架构；riscv64 在 Minix3 的 C 源里没有实现——但它是本书 Rust 侧的真实目标之一，所以本节按同一契约给一条**示意**路径，用来说明契约如何适用到第三个目标。全书的构造路径全集见 Ch3 §3.6；数据获取（取件）抽象见 Ch3 §3.5，落地实现见 Ch4。
 
 | 构造路径 | CPU | 引导器交给内核的 | C 侧构造落点 | 接收形状 |
 |---|---|---|---|---|
@@ -65,7 +65,7 @@
 
 ### 1.4 章末掌握物
 
-读到这里，先遮住“答案要点”列自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用；全书的构造路径全集（含 Rust 发送侧/辅助面）的完整身份与数量归 Ch3。
+读到这里，先遮住“答案要点”列自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用。
 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
@@ -87,7 +87,7 @@
 
 #### 小结
 
-接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意）、语义同一；全书的构造路径全集（含 Rust 发送侧与辅助面）的完整身份与数量归 Ch3。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
+接收对象有三个，四条不变量判断交接是否成立；构造路径实现各异（x86-32 与 earm 两条真实，riscv64 示意）、语义同一；全书路径全集见 Ch3 §3.6。这一结论是后续设计章不再重述的总纲；下一章把这四条判据落到 `kmain` 的接收代码。
 
 
 ## 2. C 源码分析
@@ -151,7 +151,7 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 
 [`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 `env_get` 返回的 NULL 未经检查，作为实参传给 `get_board_id_by_name` 的 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。循环走完仍未命中时函数 `return 0`，未知非空板名因此成为板号 0（§1.2 的 I4 破坏形态）。
 
-`board` 键之所以存在，是构造侧 `pre_init` 在交接前写入的。i386 用固定的 [BOARD_ID_INTEL](minix3/minix/include/minix/board.h:BOARD_ID_INTEL)，不涉及分支；ARM 这里只单独记一条不进入正常交接的边界：板名（即 `board_name=` 键的值）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（ARM 的软中断，借引导器调试输出报告失败）；该通知来自 `POORMANS_FAILURE_NOTIFICATION`，此处没有安全退出路径，不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
+`board` 键之所以存在，是构造侧 `pre_init` 在交接前写入的。i386 用固定的 [BOARD_ID_INTEL](minix3/minix/include/minix/board.h:BOARD_ID_INTEL)，不涉及按板名查表的分支；ARM 这里只单独记一条不进入正常交接的边界：板名（即 `board_name=` 键的值）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（ARM 的软中断，借引导器调试输出报告失败）；该通知来自 `POORMANS_FAILURE_NOTIFICATION`，此处没有安全退出路径，不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（I1 复制过来时为零值；暂存 `kinfo` 未写 `boot_procs`）：
 
@@ -175,7 +175,7 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 ### 2.2 构造侧与接收侧共同字段
 
-§2.0–§2.1 已给出 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据与记账、缺一项会让哪条不变量失真？本节用逐字段映射回答。
+§2.0–§2.1 已给出 I1/I2/I4 的代码落点，但哪些 `kinfo_t` 字段承载这些判据与记账、缺一项会让哪条不变量失真？本节分两段：先看构造侧如何写入暂存，再给逐字段映射表。
 
 构造侧以 **Minix3 的 i386 C 侧参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。下文节选里的 `cbi` 即 `pre_init` 传入的 `&kinfo`；`bootstrap_start`/`bootstrap_len` 的赋值在 [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 前段，[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)/[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 调用在函数后段，这里只展开扣减与页对齐时序。
 
