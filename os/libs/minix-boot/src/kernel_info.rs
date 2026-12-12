@@ -1494,6 +1494,9 @@ mod tests {
             RamAuthority::UEFI
         ));
         assert!(!authority_has_source_record(&[], RamAuthority::DTB));
+        let mut reserved = dtb_record;
+        reserved.kind = SourceKind::ReservedNoMap;
+        assert!(authority_has_source_record(&[reserved], RamAuthority::DTB));
         let mut uefi_record = dtb_record;
         uefi_record.input_object = crate::memmap_source::InputObjectId::UefiMemoryMap;
         assert!(authority_has_source_record(
