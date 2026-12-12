@@ -160,7 +160,7 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 `image[]` 在 [image](minix3/minix/kernel/table.c:image) 中定义，是内核自带的进程镜像表（不是引导器载荷），`kinfo.boot_procs[]` 与它元素类型相同；`assert` 先确认两段尺寸一致，`memcpy` 再整段覆盖。尺寸不一致的后果见 §1.2 的 I2。
 
-**I3（下游顺序）**。`cstart()` 在复制之后、[`BKL_LOCK()`](minix3/minix/kernel/smp.c)/[`proc_init()`](minix3/minix/kernel/proc.c:proc_init) 之前运行。`BKL_LOCK` 是大内核锁的加锁入口，`proc_init` 是进程表初始化；两者仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开。
+**I3（下游顺序）**。`cstart()` 在复制之后、[`BKL_LOCK()`](minix3/minix/kernel/smp.c)/[`proc_init()`](minix3/minix/kernel/proc.c:proc_init) 之前运行。`BKL_LOCK` 是大内核锁的加锁入口，`proc_init` 是进程表初始化；两者仅作下游边界标记，内部归 03/进程管理篇，不在本篇展开。若 `cstart()` 先于复制运行，它读到的是尚未填入引导数据的 `kinfo`（§1.2 的 I3 破坏形态）。
 
 三步顺序收成一张表：
 
