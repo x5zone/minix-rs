@@ -452,7 +452,7 @@ mod tests {
         SourceRecord {
             input_object: crate::memmap_source::InputObjectId::DtbBootInput,
             address_domain: crate::memmap_source::AddressDomain::Physical,
-            local_source: 0,
+            local_source: 1,
             snapshot_id: 0,
             attribute: 0,
             virtual_start: 0,
@@ -465,7 +465,7 @@ mod tests {
         SourceRecord {
             input_object: crate::memmap_source::InputObjectId::DtbBootInput,
             address_domain: crate::memmap_source::AddressDomain::Physical,
-            local_source: 0,
+            local_source: 2,
             snapshot_id: 0,
             attribute: 0,
             virtual_start: 0,
