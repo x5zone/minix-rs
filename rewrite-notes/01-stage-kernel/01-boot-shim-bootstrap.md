@@ -185,7 +185,7 @@ memcpy(kinfo.boot_procs, image, sizeof(kinfo.boot_procs));
 
 构造侧以 **minix3 i386 的 C 参考路径**为代表例：[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) → [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)。它解析 multiboot 参数与内存信息，把结果写入暂存 `kinfo_t`。下文节选里的 `cbi` 即 `pre_init` 传入的 `&kinfo`；`bootstrap_start`/`bootstrap_len` 的赋值在 [get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 前段，[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap)/[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 调用在函数后段，这里只展开扣减与页对齐时序。
 
-ear m 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
+earm 由其 `pre_init`/`get_parameters` 走另一套参数来源写入暂存 `kinfo`，riscv64 无 C 实现；本节不展开逐路径 memmap 构造差异，共同点仅为“写入暂存 `kinfo` 后由 I1 复制进入最终副本”。
 
 先看 `get_parameters` 里记账写入的原文（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters)，省略与本节无关的行）。这里的 `kinfo` 是 `pre_init.c` 的文件作用域暂存变量，与 `cbi` 指向同一对象：
 
