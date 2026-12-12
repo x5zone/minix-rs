@@ -690,6 +690,34 @@ mod tests {
         },
     ];
 
+    static ALL_MODULES: [BootModule; NR_BOOT_MODULES] = [
+        BootModule { name: MODULE_NAMES[0], start: PhysBytes(0x400000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[1], start: PhysBytes(0x401000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[2], start: PhysBytes(0x402000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[3], start: PhysBytes(0x403000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[4], start: PhysBytes(0x404000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[5], start: PhysBytes(0x405000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[6], start: PhysBytes(0x406000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[7], start: PhysBytes(0x407000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[8], start: PhysBytes(0x408000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[9], start: PhysBytes(0x409000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[10], start: PhysBytes(0x40a000), len: 0x1000 },
+        BootModule { name: MODULE_NAMES[11], start: PhysBytes(0x40b000), len: 0x1000 },
+    ];
+
+    static TWO_PLATFORM_SOURCES: [PlatformDescSource; 2] = [
+        PlatformDescSource::new(crate::platform::RSDP, PhysBytes(0xE0000)),
+        PlatformDescSource::new(crate::platform::DTB, PhysBytes(0x1da02000)),
+    ];
+
+    fn strict_report() -> crate::boot_storage::BootReport<'static> {
+        let mut report = make_valid_report();
+        report.boot_modules = &ALL_MODULES;
+        report.platform_sources = &TWO_PLATFORM_SOURCES;
+        report.source_records = &COVERING_RECORDS;
+        report
+    }
+
     #[test]
     fn test_validate_accepts_covering_source_records() {
         let mut info = make_valid_info();
@@ -1530,6 +1558,31 @@ mod tests {
         let mut report = make_valid_report();
         report.boot_modules = &[];
         report.validate_before_tables();
+    }
+
+    #[test]
+    fn strict_gate_checks_every_module_position_and_platform_source() {
+        strict_report().validate_requiring_sources(RamAuthority::DTB);
+    }
+
+    #[test]
+    #[should_panic(expected = "boot_modules[1]")]
+    fn strict_gate_rejects_a_wrong_name_at_module_position_one() {
+        let mut modules = ALL_MODULES;
+        modules[1].name = "wrong";
+        let mut report = strict_report();
+        report.boot_modules = &modules;
+        report.validate_requiring_sources(RamAuthority::DTB);
+    }
+
+    #[test]
+    #[should_panic(expected = "platform_sources[1]")]
+    fn strict_gate_rejects_a_null_second_platform_source() {
+        let mut sources = TWO_PLATFORM_SOURCES;
+        sources[1] = PlatformDescSource::new(crate::platform::DTB, PhysBytes(0));
+        let mut report = strict_report();
+        report.platform_sources = &sources;
+        report.validate_requiring_sources(RamAuthority::DTB);
     }
 
     #[test]
