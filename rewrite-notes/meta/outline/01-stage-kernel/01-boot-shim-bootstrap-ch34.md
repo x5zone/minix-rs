@@ -44,11 +44,11 @@
 
 ### 3.3 两张内存表与来源记录
 
-- 讲什么：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分，直核两面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，消费者各自扣除，不提前合并（C 的 `add_memmap`/`cut_memmap` 是同一扣除动作的来源）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝）。
-- 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，同一输入投影不同，但来源审计与权威过滤的语义同一。
+- 讲什么：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分，直核两面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 同样按 `LOADER_DATA` 落保留表、不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap`/`cut_memmap` 是同一扣除动作的来源）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝）。
+- 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核两面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
-- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异只落在页对齐，不把 C 的越界取整说成同一语义。
+- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
 
 ### 3.4 bootstrap 区间与分配器换手
 
@@ -127,9 +127,9 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；发送侧在 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页；续上游标之后 `resume_additive` 用已落盘快照完成接收侧校验与准备，本节只点名它在换手后的位置。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；发送侧在 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断见 §3.4；续上游标之后 `resume_additive` 用已落盘快照完成接收侧校验与准备，本节只点名它在换手后的位置。
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
-- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
+- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
 
 ### 4.7 与 C 函数落点对照
