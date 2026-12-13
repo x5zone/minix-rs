@@ -200,7 +200,6 @@ bad_sig_case
 # QEMU rejects a bad DTB magic before the kernel sees it, so the
 # "DTB magic bad" halt arm is covered by the host dtb_magic_ok predicate
 # and code review, not by a -dtb negative case.
-bad_dtb_magic_case
 
 if [ "$B1$B2$B3" = "111" ]; then
     echo "### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###"

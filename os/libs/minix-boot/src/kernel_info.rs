@@ -369,21 +369,6 @@ impl KernelInfo {
         }
     }
 
-    /// One-line description of the audit failure for diagnostics, or `None`
-    /// when the records cover both projections. Test-only: production uses
-    /// `validate_view`'s strict or conditional audit.
-    #[cfg(test)]
-    pub fn source_audit(&self) -> Option<SourceAuditError> {
-        if self.report.source_records.is_empty() {
-            return None;
-        }
-        crate::memmap_source::audit_source_coverage(
-            self.report.memmap,
-            self.report.reserved_regions,
-            self.report.source_records,
-        )
-        .err()
-    }
 }
 
 /// Whether the union of `spans` covers `[lo, hi)`.
@@ -723,7 +708,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.source_records = &COVERING_RECORDS;
         info.report.validate_before_tables();
-        assert!(info.source_audit().is_none());
+        assert!(crate::memmap_source::audit_source_coverage(info.report.memmap, info.report.reserved_regions, info.report.source_records).is_ok());
     }
 
     /// The consumer-boundary audit is fail-closed: dropping the only record

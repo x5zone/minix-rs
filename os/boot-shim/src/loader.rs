@@ -834,8 +834,8 @@ mod tests {
         let mut loader = MockLoader::new();
         loader.insert(KERNEL_PATH, build_minimal_elf());
 
-        // We can't perform the unsafe phys-memory copy in unit tests; instead
-        // call `compute_kernel_layout` directly through the same code path.
+        // This test needs only the pure layout; the physical copy is covered
+        // by the gated and dual-path fixtures in this module.
         let elf = loader.read_required(KERNEL_PATH);
         let layout = compute_kernel_layout(elf.as_slice()).unwrap().layout();
 
