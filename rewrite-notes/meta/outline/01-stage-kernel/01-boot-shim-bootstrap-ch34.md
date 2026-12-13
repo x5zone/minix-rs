@@ -1,6 +1,6 @@
 # 01-boot-shim-bootstrap — Ch3&&Ch4 大纲
 
-> 术语口径：启动路径写“通路”，连接关系写“衔接”；设计编号口径：D-I1–D-I4、P-1–P-9（含 P-6-A/P-6-B）。本稿的类型理由、锚点集与门链已按 §3.2/§3.7/§4.1 修订。
+> 术语口径：启动路径写“通路”，连接关系写“衔接”；设计编号口径：D-I1–D-I4、P-1–P-9（含 P-6-A/P-6-B）。
 
 ## 本质 / 大纲原则
 
@@ -74,7 +74,7 @@
 
 ### 3.7 所有权与校验门链
 
-- 讲什么：门链按 D-I4 分五段：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，不计入前四段）；`validate_view` 只按是否声明 authority 分严格/宽松两级。`BootStorage` 的所有权保证（每族一次 `fill_*`、`report()` 只读已提交前缀）；D-I4 为什么不能由 D-I1–D-I3 代替。
+- 讲什么：门链按 D-I4 分五段：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，不计入前四段）；`validate_view` 只按是否声明 authority 分严格/宽松两级。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
 - 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
 - 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`、`os/libs/minix-boot/src/kernel_info.rs:check_boot_postconditions`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`、`os/libs/minix-boot/src/kernel_info.rs:authority_has_source_record`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：按门链顺序逐道讲，失败形态的成组对照放 §3.8；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按 D-I4 分开写。
@@ -111,7 +111,7 @@
 
 ### 4.2 UEFI 路径九个动作
 
-- 讲什么：九个动作按冻结代码的实际顺序列出：① 读 kernel ELF 并验布局（`UefiFileLoader`；`entry_point` 只作 ELF 校验，不进交接载荷）→ ② 预留 kernel span（`reserve_kernel_span`/`record_kernel_span`）→ ③ 分配 root page 与 bump region，`init_boot_pt_alloc` → ④ 把 ELF 段拷入 LMA → ⑤ `fill_modules` 加载 boot modules（长度裁剪见 §4.3） → ⑥ `fill_platform`/`fill_param` 采集平台来源与参数 → ⑦ 分配 arena 并序列化 envelope/模块/平台/参数分区 → ⑧ `fill_map_tables` 内先 `preflight_dtb`（`NeedBiggerBuffer` 时扩大 map buffer 重试），再 `pair_and_classify` 配对同一 map key、写 map/source 分区并 `ExitBootServices`（memmap/reserved/source records 写入 wire）→ ⑨ EBS 后 `cross_validate_config_dtb`（配置表 DTB 的已拷贝）/`assert_bootstrap_outside_memmap`、`report_memmap_source`（只读 `/dumpdtb.dtb` 诊断快照）、跳入镜像。每个动作给产出、归属（01 发送侧/02 接收侧）与实现级异常出口（不重开 §3.8 的不变量对照）。
+- 讲什么：九个动作按冻结代码的实际顺序列出：① 读 kernel ELF 并验布局（`UefiFileLoader`；`entry_point` 只作 ELF 校验，不进交接载荷）→ ② 预留 kernel span（`reserve_kernel_span`/`record_kernel_span`）→ ③ 分配 root page 与 bump region，`init_boot_pt_alloc` → ④ 把 ELF 段拷入 LMA → ⑤ `fill_modules` 加载 boot modules（长度裁剪见 §4.3） → ⑥ `fill_platform`/`fill_param` 采集平台来源与参数 → ⑦ 分配 arena 并序列化 envelope/模块/平台/参数分区 → ⑧ `fill_map_tables` 内先 `preflight_dtb`（`NeedBiggerBuffer` 时扩大 map buffer 重试），再 `pair_and_classify` 配对同一 map key、写 map/source 分区并 `ExitBootServices`（memmap/reserved/source records 写入 wire）→ ⑨ EBS 后 `cross_validate_config_dtb`（配置表 DTB 的已拷贝）/`assert_bootstrap_outside_memmap`、`report_memmap_source`（诊断快照）、跳入镜像。每个动作给产出、归属（01 发送侧/02 接收侧）与实现级异常出口（不重开 §3.8 的不变量对照）。
 - 学会什么：按产出归属定位责任层，并能指出第几步之后 01 不再负责；能说明分类与 EBS 是同一个 `fill_map_tables` 步骤，不是开场动作。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`（链）、`os/boot-shim/src/ebs_pair.rs:pair_and_classify`（分类+EBS）、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`。
 - 教学要点：四列表（动作/产出/归属/实现级异常出口）；顺序以锚点代码为准，不把“取内存图/分类”放到 ELF 加载之前；envelope/模块/平台/参数分区在 EBS 前写入，map/source 分区由配对循环写入；交接载荷的成对校验（`cross_validate_config_dtb`/`assert_bootstrap_outside_memmap`）在 EBS 后，ELF 布局校验在装载前。
@@ -175,4 +175,4 @@
 
 ## 审查
 
-大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。大纲未收敛不得写正文（R-14）；冻结后正文据以撰写。自检（§3.2 类型理由与锚点补齐后复核）：每个核心概念有可检查问法；§3.2 已锚 C `kinfo_t`，§4.3 锚实际符号，§4.5 锚 `globals.rs` 六个 store；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.3 与 §3.6；构件声明逐章表格化；失败对照只在 Ch3.8。
+大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。大纲未收敛不得写正文（R-14）；冻结后正文据以撰写。自检：每个核心概念有可检查问法；§3.2 已锚 C `kinfo_t`，§4.3 锚实际符号，§4.5 锚 `globals.rs` 六个 store；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.3 与 §3.6；构件声明逐章表格化；失败对照只在 Ch3.8。
