@@ -13,7 +13,7 @@
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
 | Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-9（含 P-6-A/P-6-B，P-9 为模块长度裁剪）的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | Ch3.8（四类反例） |
-| Ch4 | 实现章回答 Ch3 的类型承诺如何落到具体代码：每条启动路径在哪里发送、每份数据落在哪个 `.bss` 区、接收侧又在哪里重建。 | 需要 —— 五条发送侧各有自己的取件、交接与异常出口：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两条直核辅助面为 `run_self_boot` → `arch_boot`（DTB 解析、发布、halt 出口）；六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
+| Ch4 | 实现章回答 Ch3 的类型承诺如何落到具体代码：每条启动路径在哪里发送、每份数据落在哪个 `.bss` 区、接收侧又在哪里重建。 | 需要 —— 五条发送侧各有自己的取件、交接与异常出口：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两条直核辅助面为 `run_self_boot`（DTB 解析与填表）→ `arch_boot`（发布）→ `arch_boot_finish`（公共尾与失败出口）；六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
 
 ## Ch3 大纲（设计决策）
 
