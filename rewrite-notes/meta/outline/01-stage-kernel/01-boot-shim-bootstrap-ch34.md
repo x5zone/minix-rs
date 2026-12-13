@@ -17,7 +17,7 @@
 
 ## Ch3 大纲（设计决策）
 
-本章决策覆盖 P-1–P-9（含 P-6-A/P-6-B）；落点：P-1 见 §3.2.1/§3.4，P-2 见 §3.3，P-3/P-4 见 §3.3，P-5 见 §3.2.1，P-6 见 §3.6，P-6-A 见 §4.3，P-6-B 见 §3.3，P-7 见 §3.2.1，P-8 见 §3.2.2，P-9 见 §3.2.1/§4.3。四个类型不合并的理由见 §3.2.1：`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`。
+本章决策覆盖 P-1–P-9（含 P-6-A/P-6-B）；落点：P-1 见 §3.2.1/§3.4，P-2 见 §3.3，P-3/P-4 见 §3.3，P-5 见 §3.2.1，P-6 见 §3.6，P-6-A 见 §3.5，P-6-B 见 §3.3，P-7 见 §3.2.1，P-8 见 §3.2.2，P-9 见 §3.2.1/§4.3。四个类型不合并的理由见 §3.2.1：`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`。
 
 ### 3.1 协议换代
 
@@ -67,7 +67,7 @@
 ### 3.6 三条生产链与两条直核辅助面
 
 - 三架构: §3.6 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
-- 讲什么：逐一列出五条路径的名字、CPU 架构、引导面与发送侧落点；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核辅助面共享 `run_self_boot`；U-Boot shim 通路没有 EBS（ExitBootServices），按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
+- 讲什么：逐一列出五条路径的名字、CPU 架构与引导面；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核辅助面共享 `run_self_boot`；U-Boot shim 通路没有 EBS（ExitBootServices），按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
 - 学会什么：能说出五条路径的名字与 3+2 分组，并解释“为什么直核辅助面不等于生产链”；能指出“实现各异、语义同一”的两侧落点。
 - 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`（文件通路）、`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`（UEFI 入口）、`os/boot-shim/src/uboot_main.rs:uboot_main`（U-Boot shim 入口）、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage`（来源审计）、`os/kernel-image/src/bootface_common.rs:run_self_boot`（直核通路）。
 - 教学要点：只给分组与路径名；发送侧落点与入口清单统一见 §4.1，不在本节重列。
