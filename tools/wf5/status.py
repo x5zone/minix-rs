@@ -138,9 +138,9 @@ class UnitState:
         return sorted(self.findings.values(), key=lambda f: (f.first_round, f.id))
 
 
-_REPORT_NAME = re.compile(r"^r(\d{2})-([a-z0-9-]+)\.md$")
+_REPORT_NAME = re.compile(r"^r(\d{2,3})-([a-z0-9-]+)\.md$")
 # 只把真正的证据文件算进「删除/改名即损坏」：杂文件（比如误放的 notes.md）不算证据。
-_EVIDENCE_NAME = re.compile(r"^(?:r\d{2}-[a-z0-9-]+\.md|r\d{2}\.plan\.json|"
+_EVIDENCE_NAME = re.compile(r"^(?:r\d{2,3}-[a-z0-9-]+\.md|r\d{2,3}\.plan\.json|"
                             r"done\.json|handoff\.json|attempts\.jsonl)$")
 
 
@@ -686,7 +686,7 @@ def rewritten_rounds(gv: gitview.GitView, st) -> list[str]:
             names = {x.rsplit("/", 1)[-1] for x in files}
             return (any(n.startswith(f"r{rid_n}") for n in names)
                     and f"r{rid_n}.plan.json" in names)
-        m = re.match(r"r(\d{2})", rid)
+        m = re.match(r"r(\d{2,3})", rid)
         rid_n = m.group(1) if m else ""
         if not rid_n:
             continue

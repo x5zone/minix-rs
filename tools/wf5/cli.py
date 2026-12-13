@@ -602,7 +602,7 @@ def cmd_round(args) -> int:
 def _load_evidence_plan(gv: gitview.GitView, doc: str, unit: str, rid: str,
                         dispatch: str, head: str) -> dict | None:
     """从 git 的 HEAD 里读那一轮的 plan，并确认它就是该派发的那一份。"""
-    m = re.match(r"r(\d{2})", rid)
+    m = re.match(r"r(\d{2,3})", rid)
     if not m:
         return None
     p = config.plan_path(doc, unit, int(m.group(1)))

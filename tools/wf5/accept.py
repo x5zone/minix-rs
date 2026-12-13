@@ -119,7 +119,7 @@ def _plan_gaps(plan: dict) -> list[str]:
             errs.append(f"plan 缺 {k}")
     if errs:
         return errs
-    m = re.fullmatch(r"r(\d{2})-.+", str(plan["round_id"]))
+    m = re.fullmatch(r"r(\d{2,3})-.+", str(plan["round_id"]))
     if not m:
         return ["plan 的 round_id 形状不对（应 rNN-…）"]
     if not _SHA40.fullmatch(str(plan["head"])):
@@ -562,7 +562,7 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
 
     pending_block = {(f.by, f.location) for f in pre_state.findings.values()
                      if f.level in report.BLOCKING and f.state in ("open", "fixed")}
-    new_ids = {report.finding_id(doc, key, int(plan["round_id"][1:3]), role, f.location,
+    new_ids = {report.finding_id(doc, key, int(plan["round_id"][1:].split("-", 1)[0]), role, f.location,
                                  f.claim, f.level) for f in rep.findings}
     new_block_canon: set[str] = set()
     for f in rep.findings:
@@ -776,7 +776,7 @@ def write_header(plan: dict, body: str) -> str:
         "commit": plan["head"],
         "unit": plan["unit"],
         "role": plan["role"],
-        "round": "r%02d" % int(plan["round_id"][1:3]),
+        "round": "r%02d" % int(plan["round_id"][1:].split("-", 1)[0]),
         "dispatch": plan["dispatch"],
         "rules": plan["rules"],
         "upstream": plan["upstream"],
