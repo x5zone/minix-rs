@@ -48,7 +48,7 @@
 - 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核辅助面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能回答 authority 从哪里来、伪造 2 为什么会整包拒绝；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
-- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
+- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；最后讲 authority 三来源、0/1 拒绝、tag 1 与 `BadRamAuthority`；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
 
 ### 3.4 bootstrap 区间与分配器换手
 
@@ -77,7 +77,7 @@
 - 讲什么：门链按 D-I4 分五段：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，不计入前四段）；`validate_view` 只按是否声明 authority 分严格/宽松两级。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
 - 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
 - 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`、`os/libs/minix-boot/src/kernel_info.rs:check_boot_postconditions`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`、`os/libs/minix-boot/src/kernel_info.rs:authority_has_source_record`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:kmain`。
-- 教学要点：按门链顺序逐道讲，失败形态的成组对照放 §3.8；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按 D-I4 分开写。
+- 教学要点：按门链顺序逐道讲，失败形态的成组对照放 §3.8；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按 D-I4 分开写；authority 来源分类回指 §3.3，本节只讲门序。
 
 ### 3.8 失败对照
 
@@ -108,6 +108,8 @@
 - 学会什么：能从入口名判断它属于哪条通路，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核通路的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`（`uboot_main` 的准备段：把投影交给 wire 前完成来源审计（该通路不调用 ExitBootServices））、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`（`run_self_boot` 的发布段，公共尾为 `arch_boot_finish`）、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按通路分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
+- U-Boot shim 准备段：`uboot_main` 先 `parse_hex_arg` 解析 argv，再 `build_shim_table` 自建 MNXBOOT1 表（U-Boot 只 stage 文件，预置表的 `phys_addr` 可能读到陈旧值），`install_dtb_ptr` / `install_boot_file_table` 分别装好 DTB 指针与表地址；表项路径与槽位越界均 fail-closed。
+- 代码锚点（补）：`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/boot-shim/src/uboot_main.rs:parse_hex_arg`、`os/boot-shim/src/uboot_main.rs:build_shim_table`、`os/boot-shim/src/uboot_main.rs:install_dtb_ptr`、`os/boot-shim/src/uboot_main.rs:install_boot_file_table`。
 
 ### 4.2 UEFI 路径九个动作
 
@@ -125,10 +127,10 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish`。失败覆盖按设计 Ch4：DTB 对齐 / header 越界 / blob 越界 / bump 耗尽四条几何的放行侧由 QEMU 固定放置执行；halt 侧与 container invalid / DTB parse failed / 无可用 `/memory` 三个内容条件靠 fail-closed 分支与代码审阅兜底；QEMU 还覆盖 BootFileTable magic bad、no BootFileTable、module placement failed 三条负例；DTB magic bad 由宿主 `dtb_magic_ok` 谓词钉住（QEMU 自己先拒绝，内核 halt 臂不可达），bump 池重叠两条 halt 臂只靠代码审阅。
-- 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧，并指出每条失败臂由 QEMU、宿主谓词还是代码审阅兜底。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish`。失败臂的验证覆盖回指设计 Ch4 衔接声明与 §3.8 的四类反例；本节不展开验证归属。
+- 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；失败形态回指 §3.8。
 - 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel/src/lib.rs:arch_boot`。
-- 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段与失败覆盖，不重讲 arena 换手（§4.6）。
+- 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6），也不在本节列验证归属。
 
 ### 4.4 发送视图与接收构造
 
