@@ -135,7 +135,7 @@
 | DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
 | bump 池重叠（两条 halt 分支） | halt | 代码审阅 |
 
-- 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；失败形态回指 §3.8。
+- 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；能说出 DTB magic bad 为什么内核臂不可达、bump 池重叠为什么只能靠代码审阅；失败形态回指 §3.8。
 - 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:dtb_magic_is_pinned`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel-image/src/gates.rs:boot_table_addr_requires_alignment_and_containment`、`os/kernel/src/lib.rs:arch_boot`。
 - 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6）；覆盖表只列手段、不判级。
 
