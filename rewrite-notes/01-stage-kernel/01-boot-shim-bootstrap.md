@@ -762,7 +762,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 分类只有一套：文件路径（UEFI 与 U-Boot shim）与直核路径（`run_self_boot`）按“谁取件”分，不再另立第三套“UEFI/DTB 路径”。
 
-U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 中按顺序执行：`parse_hex_arg` 解析 argv，`install_dtb_ptr` 装 DTB 指针，`build_shim_table` 自建 MNXBOOT1 表，`install_boot_file_table` 装表地址；argv 缺失、表项路径或槽位越界均在读取前 fail-closed。
+U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 中按顺序执行：`parse_hex_arg` 解析 argv，`install_dtb_ptr` 装 DTB 指针，`build_shim_table` 自建 MNXBOOT1 表，`install_boot_file_table` 装表地址；argv 缺失、表项路径或槽位越界均在读取前 fail-closed。随后 `prepare_boot` 接管内核/模块装载与语义表构造。
 
 跨镜像跳转的入口寄存器约定也放在本节。三条 v1 路径都只传 arena 基址一个数；`arch_boot_resume_v1` 的签名就是 `pub fn arch_boot_resume_v1(arena_pa: u64) -> !`，RAM 权威与根页表物理地址都从信封解码（`scalars.ram_authority` 写进 `KernelInfo.authority`，`scalars.root_page` 交给加性恢复）：
 
