@@ -128,7 +128,7 @@
 - 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
-| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧 | QEMU 固定放置稳定执行（`test-kernel-image-riscv64-bootface.sh`） |
+| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
 | container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
 | BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（`test-kernel-image-riscv64-bootface.sh`） |
 | 坏表址（unaligned / outside） | halt | QEMU `neg_case`（同上脚本） |
