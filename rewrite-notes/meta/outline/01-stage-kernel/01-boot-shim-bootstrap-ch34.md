@@ -12,8 +12,8 @@
 
 | Ch | 章首第一句（≤2 句角色） | 小结 | 术语候选（≤4，词：为何） | 失败对照 |
 |----|----------------------|------|----------------------|---------|
-| Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-9（含 P-6-A/P-6-B，P-9 为模块长度裁剪）的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | §3.8（四类反例） |
-| Ch4 | 实现章回答 Ch3 的类型承诺如何落到具体代码：每条启动路径在哪里发送、每份数据落在哪个 `.bss` 区、接收侧又在哪里重建。 | 需要 —— 五条发送侧各有自己的取件、交接与异常出口：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两条直核辅助面为 `run_self_boot`（DTB 解析与填表）→ `arch_boot`（发布）→ `arch_boot_finish`（公共尾与失败出口）；六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
+| Ch3 | 设计章回答“为什么是这四个类型、这套所有权与这条校验链”，而不是复述接收代码。 | 需要 —— P-1–P-9（含 P-6-A/P-6-B，P-9 为模块长度裁剪）的决策与失败对照是 Ch4 实现与后续章审查的输入，Ch4 不重述理由；小结落点见 §3.8 教学要点。 | `BootReport`：发送侧借用视图，接住“借用不跨构造”；`BootHandoffV1`：固定宽度 wire，接住“值可跨镜像”；`BootStorage`：私有字段与一次性提交的所有者；门链：按序分层而非互斥的校验组合。 | §3.8（四类反例） |
+| Ch4 | 实现章回答 Ch3 的类型承诺如何落到具体代码：每条启动路径在哪里发送、每份数据落在哪个 `.bss` 区、接收侧又在哪里重建。 | 需要 —— 五条发送侧各有自己的取件、交接与异常出口：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两条直核辅助面为 `run_self_boot`（DTB 解析与填表）→ `arch_boot`（发布）→ `arch_boot_finish`（公共尾与失败出口）；六个 `.bss` 落地区与两段接收构造是正文 Ch4 的收束结论，Ch5/Ch6 不重述机制；小结落点见 §4.9 教学要点。 | 落地区：`land_and_store` 深拷贝进的六个 `.bss` store；arena：跨镜像通路一次性交接区；换手：bump 游标从 init 到 resume 的续接；`'static` 切片：接收侧最终快照的 backing。 | 无（失败对照只在 Ch3 设计章） |
 
 ## Ch3 大纲（设计决策）
 
@@ -84,7 +84,7 @@
 - 讲什么：四类有学习价值的失败反例：发送侧只传指针（违反 D-I1）、来源缺失或 authority 错配（违反 D-I2）、重复 fill/借用逃逸（违反 D-I3；UEFI 来源记录是例外：分类器直写 wire source 分区，接收侧解码落 `.bss`，不经 `BootStorage`）、先消费再校验（违反 D-I4）；每条给“违反哪条不变量 + 正确做法 + 代码落点”。与正文 §3.8 实际交付同名同序。
 - 学会什么：把每类反例对位到被违反的不变量与门链，并能指出 D-I3 的失败形态（第二次 `fill_*` panic、slice 活过 backing）。
 - 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:fill_source_records`（D-I3 二次提交 panic）、`os/libs/minix-boot/src/boot_storage.rs:report`（D-I3 只读已提交前缀）、`os/kernel/src/lib.rs:land_and_store`（D-I3 深拷贝落 `.bss`）、`os/libs/minix-boot/src/handoff_v1.rs`（D-I1 固定宽度布局守卫）、`os/libs/minix-boot/src/handoff_v1_write.rs`（D-I1 指针值扫描，断言 wire 不含发送侧指针；覆盖 envelope 与 payload 分区）、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`（D-I2/D-I4 门）。
-- 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念。
+- 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念；小结落在这里：用四类反例回收 D-I1–D-I4 与门链。
 
 ## Ch4 大纲（实现）
 
@@ -179,7 +179,7 @@
 - 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 §3.8（不在 Ch4 重复）、哪些机制属于 02（页表与虚拟地址布置，映射概念入口见 §4.8；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
-- 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8。
+- 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8；小结落在这里：回收 01 的边界与归属。
 
 ## 审查
 
