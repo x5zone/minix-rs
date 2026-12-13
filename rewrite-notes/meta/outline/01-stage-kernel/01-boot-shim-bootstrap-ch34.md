@@ -4,7 +4,7 @@
 
 ## 本质 / 大纲原则
 
-01 的职责不是“传地址”，而是把引导侧一次性、来源可追、随时会失效的输入，收敛成接收侧可校验、可追责、与发送方生命周期解耦的静态快照：跨镜像通路先收敛成固定宽度的 `BootHandoffV1` wire，直核通路先收敛成借用视图 `BootReport<'_>`，接收侧再统一落进内核 `.bss` 的 `KernelInfo`。类型边界是：`BootStorage` 才是字段私有、每族 `fill_*` 只接受一次调用的所有者类型；`KernelInfo` 是字段全 `pub`、由接收侧直接构造的公开快照，不存在“唯一构造函数”。
+01 的职责不是“传地址”，而是把引导侧一次性、来源可追、随时会失效的输入，收敛成接收侧可校验、可追溯、与发送方生命周期解耦的静态快照：跨镜像通路先收敛成固定宽度的 `BootHandoffV1` wire，直核通路先收敛成借用视图 `BootReport<'_>`，接收侧再统一落进内核 `.bss` 的 `KernelInfo`。类型边界是：`BootStorage` 才是字段私有、每族 `fill_*` 只接受一次调用的所有者类型；`KernelInfo` 是字段全 `pub`、由接收侧直接构造的公开快照，不存在“唯一构造函数”。
 
 编号契约：本大纲的 D-I1–D-I4 是设计侧交接不变量（D-I1 值可跨镜像、D-I2 来源可追溯、D-I3 所有权明确、D-I4 校验先于消费）；正文 §1.2 的 I1–I4 是接收侧交接不变量（复制先于使用、形状一致、下游顺序、缺省有来源）。两组同号不同义，引用必须带文档限定，不把本大纲的 D-I2/D-I3/D-I4 直接写进正文 Ch1&&Ch2。
 
@@ -29,7 +29,7 @@
 #### 3.2.1 类型分工与字段台账
 
 - 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`），`memmap`/`module_list`/`param_buf`/`bootstrap_*` 等其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 提供，台账逐项写明去向。
-- 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是只留接收侧（或退场）；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 收窄后哪五个字段保留、4 B `_padding` 的尾部对齐作用，以及其余字段改由哪个接口提供。
+- 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是留在第三类（接收侧自补或退场）；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 收窄后哪五个字段保留、4 B `_padding` 的尾部对齐作用，以及其余字段改由哪个接口提供。
 - 代码锚点：`minix3/minix/include/minix/param.h:kinfo_t`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。
 - 教学要点：先用反例“把 `KernelInfo` 当唯一构造入口”纠正，再给台账三列（字段/载体/理由）；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
 
@@ -52,14 +52,14 @@
 
 - 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；wire 标量让接收侧续接同一 bump 区间，页表仍由启动期分配器分配，D-I3 的 `BootStorage` 只拥有交接数据表。
 - 学会什么：按 D-I3 说明换手为何是所有权问题（谁拥有 bump 区间、为什么续游标不重发页），并能区分“机制对象”与“机制标量”。
-- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`。
+- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
 - 教学要点：把换手画成时间线；把“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 D-I3 的 `BootStorage` 只拥有交接数据表，bump 换手是 01 的交接约定。
 
 ### 3.5 取件抽象与依赖方向
 
 - 讲什么：`FileLoader` trait 与 `UefiFileLoader`/`UbootFileLoader` 两种实现背后的同一“给一段字节”语义；`FileBytes` 的所有权策略（借用还是复制）由谁决定；依赖方向：通用 loader 只依赖 trait，不依赖 UEFI/U-Boot 类型。
 - 学会什么：判断新增一种文件来源应改 `FileLoader` 实现还是通用 loader，并能说明依赖为什么必须单向。
-- 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`、`os/boot-shim/src/loader.rs:FileBytes`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`。
+- 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`、`os/boot-shim/src/loader.rs:FileBytes`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先讲“给一段字节”的语义，再给两种实现的差异表；不把 `BootReport` 当作取件抽象的锚点。
 
 ### 3.6 三条生产链与两条直核辅助面
@@ -130,7 +130,7 @@
 
 ### 4.7 与 C 函数落点对照
 
-- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照：复制先于使用、来源、所有权、校验顺序。
+- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照：接收侧 I1 复制先于使用；设计侧 D-I2 来源、D-I3 所有权、D-I4 校验顺序。
 - 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工（含页表建立函数归 02）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
@@ -144,7 +144,7 @@
 
 ### 4.9 边界与归属
 
-- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 Ch3.8（不在 Ch4 重复）、哪些机制属于 02（页表与映射解释、虚拟地址布置；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
+- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 Ch3.8（不在 Ch4 重复）、哪些机制属于 02（页表与虚拟地址布置，映射概念入口见 §4.8；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点；直核通路对应 `store_boot_report`）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8。
