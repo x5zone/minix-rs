@@ -74,7 +74,7 @@
 
 ### 3.7 所有权与校验门链
 
-- 讲什么：门链按 D-I4 分五段：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，不计入前四段）；`validate_view` 只按是否声明 authority 分严格/宽松两级。每道门的检查对象：`validate_before_tables` 查非地址不变量（kern_size/对齐/非空/param_buf 上限/内存区间对齐/模块位置），`check_boot_postconditions` 查内核映像地址下界（`kern_virt_base > u32::MAX`），`authority_has_source_record` 查 authority 是否有来源记录，`validate_requiring_sources` 在严格门内查模块位置、来源记录非空、authority 覆盖与 kernel span 覆盖。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
+- 讲什么：门链共五道：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，属 D-I4 的 kmain 段）；`validate_view` 只按是否声明 authority 分严格/宽松两级。每道门的检查对象：`validate_before_tables` 查非地址不变量（kern_size/对齐/非空/param_buf 上限/内存区间对齐/模块位置），`check_boot_postconditions` 查内核映像地址下界（`kern_virt_base > u32::MAX`），`authority_has_source_record` 查 authority 是否有来源记录，`validate_requiring_sources` 在严格门内查模块位置、来源记录非空、authority 覆盖与 kernel span 覆盖。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
 - 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
 - 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`、`os/libs/minix-boot/src/kernel_info.rs:check_boot_postconditions`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`、`os/libs/minix-boot/src/kernel_info.rs:authority_has_source_record`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：按门链顺序逐道讲，失败形态的成组对照放 §3.8；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按 D-I4 分开写；authority 来源分类回指 §3.3，本节只讲门序。
@@ -128,16 +128,16 @@
 - 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
-| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
+| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
 | container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
-| BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（`test-kernel-image-riscv64-bootface.sh`） |
+| BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（同上脚本） |
 | 坏表址（unaligned / outside） | halt | QEMU `neg_case`（同上脚本） |
 | DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
 | bump 池重叠 | halt | 代码审阅 |
 
 - 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；失败形态回指 §3.8。
 - 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:dtb_magic_is_pinned`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel-image/src/gates.rs:boot_table_addr_requires_alignment_and_containment`、`os/kernel/src/lib.rs:arch_boot`。
-- 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6），也不在本节列验证归属。
+- 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6）；覆盖表只列手段、不判级。
 
 ### 4.4 发送视图与接收构造
 
@@ -155,7 +155,7 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 只按已落盘快照落 `store_kernel_info` 并做 DM 准备，本节只点名它在换手后的位置。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 按已落盘快照依次做 DM 规划、落 `store_kernel_info`、`establish_boot_dm`，再跳 `kmain`，本节只点名它在换手后的位置。
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射；直核辅助面的 DTB 几何与失败覆盖见 §4.3A。
