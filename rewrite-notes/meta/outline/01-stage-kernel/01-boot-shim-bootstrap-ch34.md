@@ -104,7 +104,7 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive`（内部先 `store_kernel_info`，再 `establish_boot_dm` → `jump_to_kmain`；见 §4.6）。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 是按发送侧的路径分组，不另立分类，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive`（内部先 `store_kernel_info`，再 `establish_boot_dm` → `jump_to_kmain`；`store_kernel_info`/`resume_additive` 见 §4.6，`establish_boot_dm` 见 §4.8）。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 是按发送侧的路径分组，不另立分类，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
 - 学会什么：能从入口名判断它属于哪条通路，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核通路的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`（`uboot_main` 的准备段：EBS 前完成来源审计）、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`（`run_self_boot` 的发布段，公共尾为 `arch_boot_finish`）、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按通路分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
