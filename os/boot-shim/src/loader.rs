@@ -1248,9 +1248,9 @@ mod tests {
     fn test_load_kernel_with_loader_gated_kern_size_includes_bss() {
         let mut backing = AlignedPage([0xA5; 4096]);
         let mut elf = build_elf_at_phys(&mut backing.0); // filesz == memsz == 0x800
-        // Shrink `filesz` to 0x400: `memsz` stays 0x800, so the file end
-        // (0x400) and the memory end (0x800) differ by one page-half.
-        elf[64 + 32..64 + 40].copy_from_slice(&0x400u64.to_le_bytes()); // p_filesz
+        // filesz=0 with memsz=0x800 is a pure-BSS segment; the whole span
+        // must be zeroed before the guest can read it.
+        elf[64 + 32..64 + 40].copy_from_slice(&0u64.to_le_bytes()); // p_filesz
         let mut loader = MockLoader::new();
         loader.insert(KERNEL_PATH, elf);
 
@@ -1261,6 +1261,7 @@ mod tests {
             layout.kern_size, 0x800,
             "kern_size takes the segment end from memsz (BSS included), not filesz"
         );
+        assert!(backing.0[0..0x800].iter().all(|b| *b == 0));
     }
 
 

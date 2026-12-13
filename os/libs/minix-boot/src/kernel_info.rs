@@ -708,6 +708,7 @@ mod tests {
         let mut info = make_valid_info();
         info.report.source_records = &COVERING_RECORDS;
         info.report.validate_before_tables();
+        assert_eq!(info.kern_stack_top(), VirBytes(0xFFFF_8000_0020_0000));
         assert!(crate::memmap_source::audit_source_coverage(info.report.memmap, info.report.reserved_regions, info.report.source_records).is_ok());
     }
 

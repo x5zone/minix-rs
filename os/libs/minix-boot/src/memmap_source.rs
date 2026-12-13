@@ -508,7 +508,7 @@ impl SourceRange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceRecord {
     /// Wire-layout alias of `local_source`; cross-input references need
-    /// `(InputObjectId, LocalSourceId)`, never this id alone.
+    /// `(InputObjectId, u16 local_source)`, never this id alone.
     pub id: u16,
     pub kind: SourceKind,
     pub origin: SourceOrigin,
@@ -2249,7 +2249,7 @@ mod tests {
         assert_eq!(cut, 0x8000_4000, "the derivation parameter stays recorded");
         let memory = sources
             .iter()
-            .find(|r| r.id == memory_id)
+            .find(|r| r.local_source == memory_id)
             .expect("prefix points at a live record");
         assert_eq!(memory.kind, SourceKind::Memory);
         assert_eq!(memory.range.start, prefix.range.start);
