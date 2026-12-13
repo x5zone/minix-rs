@@ -1,0 +1,103 @@
+<!-- wf5 {"body_sha": "8c39e96266aab89db5034d9039aba974fbba1f1af6eb9cfd5611d9e70fd51a0c", "commit": "737e78ad4fb7ee8a9d0b4651b0cdb919609282d4", "dispatch": "ses_wf501bootcode98testacfb28c70bba5", "reads": {"minix3/minix/kernel/arch/i386/pre_init.c": 1.0, "minix3/minix/kernel/main.c": 1.0, "os/boot-shim/src/loader.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel/src/misc.rs": 1.0, "os/libs/minix-boot/src/boot_params.rs": 1.0, "os/libs/minix-boot/src/boot_storage.rs": 1.0, "os/libs/minix-boot/src/handoff_v1.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-boot/src/memmap_source.rs": 1.0, "os/libs/minix-types/src/types/kinfo.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/01-boot-shim-bootstrap.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r98-0aa777cf/inputs/body-ch12-ffb20015.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/01-boot-shim-bootstrap/code/r98-0aa777cf/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r98", "rules": "cfea16e1578182cf", "unit": "code", "upstream": {"body-ch12": "ffb2001595ae187ca42afe35be4ef8b3af6038989db57bf5134cdb2295a31f3c", "fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb"}} -->
+## Findings
+- [P3] §Ch4. 衔接声明 — 失败路径：`run_self_boot` 的两条 bump 池重叠断言（[run_self_boot](os/kernel-image/src/bootface_common.rs) 内 `params.dtb_pa + fdt_total` 与 `table_pa + size_of::<BootFileTable>()` 各与 `[bump_start, bump_end)` 相交即 halt 的检查）没有任何测试抵达其失败分支——kernel-image 的 bin 是 `test = false`，`test-kernel-image-riscv64-bootface.sh` 只覆盖表 magic/缺表/模块定位失败/DTB magic 四类负例，不构造冲突常量，宿主也没有等价谓词 — 把这两条区间判定抽到 `kernel_image_gates`（与 `dtb_bounded` 同形）并加宿主负例，或在 Ch4 的兜底清单里点名登记为只靠审阅 — 依据: §Ch4. 衔接声明
+- [P3] §Ch3. 决策清单 — 冗余：[test_load_segments_into_phys_memory_rejects_overlapping_elf](os/boot-shim/src/loader.rs) 的注释声称它证「the variant is actually produced on the physical-load path」，实际只调用 `compute_kernel_layout(...).validate()`，与 `test_validate_rejects_overlapping_mid_segment_before_load` 覆盖同一 `KernelImage::validate` 分支，`load_segments_into_phys_memory` 从未执行 — 删掉这条重复测试或改名并去掉 physical-load 说法 — 依据: §Ch3. 决策清单
+- [P3] §Ch1. 核心抽象 — 冗余：[collect_owned_is_repeatable_for_the_same_input](os/libs/minix-boot/src/memmap_source.rs) 与 [second_owned_collection_on_the_same_face_is_safe](os/libs/minix-boot/src/memmap_source.rs) 都在同一 DTB 上连续两次 `collect_owned` 并断言形状一致，后者只多 `sources().len()` 一项 — 合并为一测（保留 UEFI EBS 重试的语义注释） — 依据: §Ch1. 核心抽象
+
+## Verdicts
+- §01-design.v4 — 引导交接载荷（2026-11-21 重写轴） OK — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量
+- §Ch1. 核心抽象 OK — 依据: §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch2. 四条不变量
+- §Ch2. 四条不变量 OK — 依据: §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch3. 决策清单
+- §Ch3. 决策清单 OK — 依据: §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch2. 四条不变量
+- §Ch4. 衔接声明 OK — 依据: §01-design.v4 — 引导交接载荷（2026-11-21 重写轴）, §Ch2. 四条不变量
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[]（引擎预跑机械层，代码集 9 个 os/**/*.rs；warnings CE-02/CE-05/CE-06/CE-08 属别的角色）
+- 变异: os/boot-shim/src/loader.rs — M1–M6 六处定点变异（slot 边界 `>=`→`>`、`segment_spans` wrapping 终点、`layout_gate` 移到物理拷贝之后、缺文件 panic 臂换空借用、低于 buf_base 的段由跳过改重定位、`kern_phys_base` 取 vaddr）全部使对应测试 exit 101；基线同语料 exit 0。
+- 基线: `TMPDIR=$PWD/../tmp cargo test --target-dir ../target -p boot-shim --features test-all -q` → 161+6+2 passed，exit 0；`-p minix-boot` → 271 passed，exit 0；`-p minix-kernel --features mock` → exit 0。
+- 回读: audit 副本里 `-p minix-types` 有 1 个既有失败：`types::stat::tests::test_c_bridge_fs_stat_offsets_match_rust_layout` 读 `../../../tools/atf-c-compat/posix-stubs.c`，副本只带 `os/` 因而 NotFound；`stat` 不在本篇符号范围，真仓该文件存在。
+- 结构判定: 全量 80 条 R 行逐条有具名测试或文档/夹具豁免，未发现 P0/P1/P2；三条 P3 均为记录级。
+- 探针范围: 逐行读了 loader.rs、bootface_common.rs、misc.rs 的 getinfo_kinfo/kinfo_payload、boot_params.rs、boot_storage.rs、handoff_v1.rs、kernel_info.rs、memmap_source.rs、kinfo.rs 及其测试，并实际跑了 boot-shim/minix-boot/minix-kernel 三个测试目标。
+- qemu 腿: `os/qemu-tests/test-kernel-image-riscv64-bootface.sh` 的 grep 串 `no BootFileTable (chosen)`、`module placement failed`、`DTB magic bad`、`table holds 0x` 都能在 `os/` 源码里找到对应字面量；该脚本不在 `run_all.sh` 注册表（手工腿），设计 Ch4 未声称它属于默认回归，只作记录。
+- 覆盖表: 条目=R-001；后果=A；可达=host；现有测试=test_read_required_panics_on_missing_kernel（catch_unwind is_err）；变红改动=M4 把 None 臂 panic 换成空借用；已执行=M4 exit=101；verdict=OK
+- 覆盖表: 条目=R-002；后果=A；可达=host；现有测试=test_validate_rejects_overlapping_mid_segment_before_load、test_load_segments_into_phys_memory_rejects_overlapping_elf（matches Err(InvalidSegment)）；变红改动=删掉 validate 里的 first_overlapping_pair 调用；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-003；后果=A；可达=host；现有测试=source_destination_overlap_is_rejected_by_validate（catch_unwind is_err，未钉文案）；变红改动=删掉 first_source_destination_overlap 分支；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-004；后果=A；可达=host；现有测试=test_compute_kernel_layout_rejects_image_without_load_segments（matches Err(NoLoadSegments)）；变红改动=删掉 !found_load 分支；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-005；后果=A；可达=host；现有测试=test_load_segments_into_buffer_too_small_writes_nothing（Err TargetBufferTooSmall{0x2000,0x1000}）；变红改动=把越界返回改成 Ok(count=0)；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-006；后果=A；可达=—；现有测试=不适用（`/// # Safety` 文档行，约束由 R-007 的调用方与 qemu 启动承担）；变红改动=不可变红（文档行）；已执行=未执行；verdict=不适用（文档行）
+- 覆盖表: 条目=R-007；后果=A；可达=host,qemu；现有测试=test_buffer_and_phys_loaders_share_segment_spans（buffer==phys、BSS 清零到末字节）+ 三架构启动冒烟；变红改动=删掉 load_segments_into_phys_memory 的 copy；已执行=未执行（宿主替身；qemu 腿见 Ch4）；verdict=OK
+- 覆盖表: 条目=R-008；后果=A；可达=host；现有测试=test_buffer_and_phys_loaders_share_segment_spans、gated_loader_aggregates_and_loads_multiple_segments（0xAB/0xCD 落地、BSS 全 0）；变红改动=删掉 write_bytes 的 BSS 清零；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-009；后果=A；可达=—；现有测试=不适用（`/// Safety` 文档行）；变红改动=不可变红（文档行）；已执行=未执行；verdict=不适用（文档行）
+- 覆盖表: 条目=R-010；后果=A；可达=host；现有测试=gated_loader_runs_gate_before_any_segment_write（gate 内 backing[0] 仍 0xA5）；变红改动=删掉 layout_gate 调用；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-011；后果=A；可达=host；现有测试=gated_loader_rejects_entry_not_equal_to_first_load_vma（消息含 "ELF entry does not equal the first PT_LOAD VMA"、gate 未跑）；变红改动=删掉 assert_eq 或改比 kern_phys_base；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-012；后果=A；可达=host；现有测试=gated_loader_aggregates_and_loads_multiple_segments（两段字节落地、BSS 清零）；变红改动=删掉 load_segments_into_phys_memory 调用；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-013；后果=A；可达=—；现有测试=不适用（`/// # Safety` 文档行）；变红改动=不可变红（文档行）；已执行=未执行；verdict=不适用（文档行）
+- 覆盖表: 条目=R-014；后果=A；可达=host；现有测试=test_load_boot_modules_loads_all_in_contract_order（12 槽、MODULE_NAMES 顺序、start 字节、页尾清零）；变红改动=zip(MODULE_NAMES) 只写前 11 槽；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-015；后果=A；可达=host；现有测试=load_boot_modules_rejects_a_short_slot_array（should_panic "module slot array"）+ 12 槽正例；变红改动=M1 `out.len() >=` 改 `>`；已执行=M1 exit=101；verdict=OK
+- 覆盖表: 条目=R-016；后果=A；可达=host；现有测试=test_load_boot_modules_panics_on_missing（缺 init，catch_unwind is_err）；变红改动=把 read().unwrap_or_else(panic) 改成跳过；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-017；后果=A；可达=host；现有测试=load_boot_modules_panics_when_allocation_fails（should_panic "out of memory loading boot module"）；变红改动=把 alloc 失败改成 unwrap_or(0)；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-018；后果=A；可达=host；现有测试=test_load_boot_modules_loads_all_in_contract_order（start 处 100 B 全等 + 4096-len 尾清零）；变红改动=删掉 write_bytes 的页尾清零；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-019；后果=A；可达=host；现有测试=segment_spans_rejects_a_wrapping_span（matches Err(InvalidSegment)）；变红改动=把 paddr+memsz 的 checked_add 改 wrapping；已执行=未执行（同 M2 类型）；verdict=OK
+- 覆盖表: 条目=R-020；后果=A；可达=host；现有测试=segment_spans_rejects_a_wrapping_span（同上）；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-021；后果=A；可达=—；现有测试=不适用（测试文档注释）；变红改动=不可变红；已执行=未执行；verdict=不适用（文档行）
+- 覆盖表: 条目=R-022；后果=A；可达=host；现有测试=load_segments_reject_both_wrapping_arms（filesz=0x20/memsz=0x20 与 0/0x100 两形态均 Err）；变红改动=M2 去掉 checked_add；已执行=M2 exit=101；verdict=OK
+- 覆盖表: 条目=R-023；后果=A；可达=host；现有测试=load_segments_reject_both_wrapping_arms（同上）；变红改动=M2 去掉 checked_add；已执行=M2 exit=101；verdict=OK
+- 覆盖表: 条目=R-024；后果=A；可达=host；现有测试=test_build_module_path_joins_with_slash（字面量 "/EFI/minix/modules/vm"）；变红改动=把 MODULES_DIR 改成 "/EFI/minix/mod"；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-025；后果=A；可达=host；现有测试=test_build_module_path_joins_with_slash（字面量 "…/memory"）；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-026；后果=A；可达=—；现有测试=不适用（测试注释）；变红改动=不可变红；已执行=未执行；verdict=不适用（注释行）
+- 覆盖表: 条目=R-027；后果=A；可达=host；现有测试=test_compute_kernel_layout_from_mock_elf（unwrap 后四字段字面量）；变红改动=entry_point 改取 e_phoff；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-028；后果=A；可达=host；现有测试=test_compute_kernel_layout_from_mock_elf（kern_phys_base == PhysBytes(0x200000)）；变红改动=M6 min(seg.paddr) 改 min(seg.vaddr)；已执行=M6 exit=101；verdict=OK
+- 覆盖表: 条目=R-029；后果=A；可达=host；现有测试=同测（kern_virt_base == VirBytes(0xFFFFFFFF80000000)）；变红改动=取 paddr 作 virt base；已执行=未执行（M6 已使整测变红）；verdict=OK
+- 覆盖表: 条目=R-030；后果=A；可达=host；现有测试=同测（kern_size == 0x800）；变红改动=kern_size 不减 base；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-031；后果=A；可达=host；现有测试=同测（entry_point == 0xFFFFFFFF80001000）；变红改动=entry 取 p_vaddr；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-032；后果=A；可达=host；现有测试=build_elf_at_phys 的夹具自检（pa%4096==0）；变红改动=把夹具地址改成非页对齐；已执行=未执行；verdict=不适用（测试夹具自检，非产线行为）
+- 覆盖表: 条目=R-033；后果=A；可达=host；现有测试=build_elf_with_high_vma_at_phys 的夹具自检；变红改动=同上；已执行=未执行；verdict=不适用（测试夹具自检）
+- 覆盖表: 条目=R-034；后果=A；可达=host；现有测试=gated_loader_runs_gate_before_any_segment_write（gate 内 backing[0]==0xA5）；变红改动=M3 把 layout_gate 移到拷贝后；已执行=M3 exit=101；verdict=OK
+- 覆盖表: 条目=R-035；后果=A；可达=host；现有测试=同测（gate 先于任何写）；变红改动=M3；已执行=M3 exit=101；verdict=OK
+- 覆盖表: 条目=R-036；后果=A；可达=host；现有测试=同测（result.is_ok）；变红改动=M3；已执行=M3 exit=101；verdict=OK
+- 覆盖表: 条目=R-037；后果=A；可达=host；现有测试=同测（gate_ran 必须为 true）；变红改动=M3；已执行=M3 exit=101；verdict=OK
+- 覆盖表: 条目=R-038；后果=A；可达=host；现有测试=同测（backing[0]==0x00，文件字节已复制）；变红改动=M3；已执行=M3 exit=101；verdict=OK
+- 覆盖表: 条目=R-039；后果=A；可达=host；现有测试=gated_loader_uses_vma_not_phys_base_for_the_entry_check（entry==virt、phys!=virt）；变红改动=entry 断言改比 phys base；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-040；后果=A；可达=host；现有测试=同测（expect "high-VMA fixture must load"）；变红改动=让 validate 拒绝高 VMA；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-041；后果=A；可达=host；现有测试=同测（entry_point == kern_virt_base.0）；变红改动=entry 取 phys base；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-042；后果=A；可达=—；现有测试=不适用（测试注释，只描述该测的观测上限）；变红改动=不可变红；已执行=未执行；verdict=不适用（注释行）
+- 覆盖表: 条目=R-043；后果=A；可达=host；现有测试=gated_loader_rejects_entry_not_equal_to_first_load_vma（catch_unwind + 文案）；变红改动=删掉 entry 断言；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-044；后果=A；可达=host；现有测试=同测（msg contains "ELF entry does not equal the first PT_LOAD VMA"）；变红改动=改断言文案；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-045；后果=A；可达=host；现有测试=同测（!gate_ran，检查先于 gate）；变红改动=把 gate 调用提到 entry 检查之前；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-046；后果=A；可达=host；现有测试=test_read_required_panics_on_missing_kernel（is_err）；变红改动=M4；已执行=M4 exit=101；verdict=OK
+- 覆盖表: 条目=R-047；后果=A；可达=host；现有测试=test_compute_kernel_layout_rejects_image_without_load_segments（matches Err(NoLoadSegments)）；变红改动=删掉 !found_load 分支；已执行=未执行（基线 exit 0）；verdict=OK
+- 覆盖表: 条目=R-048；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-049；后果=A；可达=host；现有测试=test_compute_kernel_layout_rejects_filesz_greater_than_memsz（matches FileszExceedsMemsz）；变红改动=去掉 iterator 的 filesz>memsz 检查；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-050；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-051；后果=A；可达=host；现有测试=test_compute_kernel_layout_rejects_paddr_memsz_overflow（matches InvalidSegment）；变红改动=把 paddr+memsz 的 checked_add 改 wrapping；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-052；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-053；后果=A；可达=host；现有测试=test_compute_kernel_layout_rejects_truncated_mid_segment（matches SegmentOutOfBounds）；变红改动=让 iterator 静默跳过坏项；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-054；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-055；后果=A；可达=host；现有测试=test_validate_rejects_overlapping_mid_segment_before_load（matches InvalidSegment）；变红改动=删掉 first_overlapping_pair；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-056；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-057；后果=A；可达=host；现有测试=test_load_segments_into_buffer_propagates_truncated_mid_segment（matches SegmentOutOfBounds）；变红改动=把 buffer loader 的 Err 折叠成 count=0；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-058；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-059；后果=A；可达=host；现有测试=test_load_segments_into_buffer_too_small_writes_nothing（assert_eq Err TargetBufferTooSmall{needed_end:0x2000,buf_len:0x1000}）；变红改动=needed_end 改填 buf.len()；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-060；后果=A；可达=host；现有测试=同测（Err 变体的两字段）；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-061；后果=A；可达=host；现有测试=同测（buf == before，sanity 失败零字节写入）；变红改动=改成边写边验；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-062；后果=A；可达=host；现有测试=test_load_segments_into_buffer_skips_segments_below_the_base（expect 跳过不算错）；变红改动=M5 把低于 buf_base 的段重定位到 0；已执行=M5 exit=101；verdict=OK
+- 覆盖表: 条目=R-063；后果=A；可达=host；现有测试=同测（count==1，只装范围内那段）；变红改动=M5；已执行=M5 exit=101；verdict=OK
+- 覆盖表: 条目=R-064；后果=A；可达=host；现有测试=同测（buf[0]==0xAB）；变红改动=M5；已执行=M5 exit=101；verdict=OK
+- 覆盖表: 条目=R-065；后果=A；可达=host；现有测试=同测（buf[0x7FF]==0xAB）；变红改动=把 filesz 改小一字节；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-066；后果=A；可达=host；现有测试=同测（buf[0x800]==0xC3，哨兵未被踩）；变红改动=把 memsz 扩一页；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-067；后果=A；可达=host；现有测试=gated_loader_propagates_err_without_running_the_gate（matches SegmentOutOfBounds）；变红改动=在 layout 错误时仍调用 gate；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-068；后果=A；可达=host；现有测试=同测；变红改动=把该错误改报别的 ElfError；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-069；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-070；后果=A；可达=host；现有测试=同测（!gate_ran）；变红改动=把 gate 调用提前到 compute_layout 之前；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-071；后果=A；可达=host；现有测试=gated_loader_rejects_overlapping_segments_before_the_gate（matches InvalidSegment）；变红改动=删掉 validate 的 overlap 检查；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-072；后果=A；可达=host；现有测试=同测；变红改动=同上；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-073；后果=A；可达=host；现有测试=同测（!gate_ran）；变红改动=把 gate 调用提前到 validate 之前；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-074；后果=A；可达=host；现有测试=gated_loader_aggregates_and_loads_multiple_segments（phys/virt/size 三字面量）；变红改动=删掉第二段的 copy；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-075；后果=A；可达=host；现有测试=同测（expect "two discontiguous segments must load"）；变红改动=让两段重叠；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-076；后果=A；可达=host；现有测试=同测（kern_phys_base == PhysBytes(base)）；变红改动=kern_phys_base 取 min(vaddr)；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-077；后果=A；可达=host；现有测试=同测（kern_virt_base == VirBytes(base)）；变红改动=取 paddr；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-078；后果=A；可达=host；现有测试=同测（kern_size == 0x2000）；变红改动=kern_size 用单段 filesz 而不是跨段 span；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-079；后果=A；可达=host；现有测试=同测（backing[0..0x800] 全 0xAB）；变红改动=首段源偏移改成 0（0x7f 会露头）；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-080；后果=A；可达=host；现有测试=同测（backing[0x1000..0x1800] 全 0xCD、其后全 0）；变红改动=删掉第二段 BSS 的清零；已执行=未执行；verdict=OK
+
+SUBAGENT WORK END
