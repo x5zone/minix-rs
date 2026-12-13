@@ -1,0 +1,17 @@
+{
+ "gate": "outline-contract",
+ "commit": "3b9cf61ecec451f385add1d7f28a52a00a931ad6",
+ "binding": {
+  "content": "ea8192cbd2a5da51577920ceaceff94c0433bbf9ff21528e5048dc5b24c91bd7",
+  "rules": "cfea16e1578182cf",
+  "input:code": "02fe750abff022359b9ebe54ab2fa871c62d9f9cbf907bb8ca6cf515a33d188b",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "gate:outline-contract": "e37240337081ec5dec3f58a532c198d049f213c1377fc255685320ca3455ba0b",
+  "gate:anchors-unique": "internal",
+  "gate:three-arch-line": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797166364365408773,
+ "at": "2026-12-13T20:52:44+0800",
+ "log": "outline-contract-check: PASS（/home/xzhao/github/minix-rs/rewrite-notes/meta/outline/01-stage-kernel/01-boot-shim-bootstrap-ch34.md）\n"
+}
