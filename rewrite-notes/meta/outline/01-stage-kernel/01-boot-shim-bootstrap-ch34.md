@@ -17,6 +17,8 @@
 
 ## Ch3 大纲（设计决策）
 
+本章决策覆盖 P-1–P-9（含 P-6-A/P-6-B）；P-9 的模块长度裁剪在 §3.2.1 台账与 §4.2 ⑤ 落地，代码锚为 `load_boot_modules_into`。
+
 ### 3.1 协议换代
 
 - 讲什么：01 的语义边界：从固件/引导器手里接过一次性的字节与标量，收敛成跨镜像通路的 `BootHandoffV1` wire 或直核通路的 `BootReport<'_>`，交给 02 做镜像解释、映射与进入。项目启动链从 Multiboot 换到 UEFI/U-Boot/直核三面，但 `minix3` 的 i386 C 启动路径仍是 Multiboot（earm 走 bootargs）——这里只说项目侧换代，不改写 C 事实。架构层（UEFI 服务、U-Boot 文件表、OpenSBI）与通用层（`minix-boot` 的 `BootStorage`、wire 编解码、校验）的分工是本节的落点。
@@ -85,6 +87,8 @@
 - 教学要点：失败对照只在 Ch3 出现，Ch4 不重复；每条反例必须有代码落点，不只讲概念。
 
 ## Ch4 大纲（实现）
+
+调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 是 `resume_additive` 的内部首步，随后才建立 Direct Map 并跳 `kmain`。
 
 ### 4.1 入口与调用链
 
