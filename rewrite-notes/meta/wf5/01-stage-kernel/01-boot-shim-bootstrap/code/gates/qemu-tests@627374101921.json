@@ -1,0 +1,22 @@
+{
+ "gate": "qemu-tests",
+ "commit": "62737410192180ac2267afa676f146c1cd7ce8c7",
+ "binding": {
+  "content": "02fe750abff022359b9ebe54ab2fa871c62d9f9cbf907bb8ca6cf515a33d188b",
+  "rules": "cfea16e1578182cf",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "ffb2001595ae187ca42afe35be4ef8b3af6038989db57bf5134cdb2295a31f3c",
+  "os@HEAD": "70cf56fcd745d51fc625de46b9280e3d778c74e1",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797139005713671944,
+ "at": "2026-12-13T13:16:45+0800",
+ "log": "qemu-tests markers: PASS (27 literals)\nqemu-tests test-shim-bootmarks-aarch64.sh: PASS rc=0 (19s)  §5.4 门②：aarch64 UEFI shim 加载段两路标（kernel loaded、12 modules），放在首位让跨目标编译断裂（如 boot-shim 的 aarch64 UEFI 面）在 20 秒内红；§5.4 明说它不判内核存活  日志 tmp/workflow-wf/regress/qemu-test-shim-bootmarks-aarch64.log\nqemu-tests test-shim-bootmarks-x86.sh: PASS rc=0 (15s)  §5.4 门②：x86_64 UEFI 生产链 shim→独立镜像五路标（kernel loaded、12 modules、entering v1、resuming、entering scheduler）  日志 tmp/workflow-wf/regress/qemu-test-shim-bootmarks-x86.log\nqemu-tests test-kernel-image-riscv64.sh: PASS rc=0 (5s)  riscv64 直核生产镜像装载：固件 next-address=KERNEL_PHYS_BASE、镜像横幅执行、地址先于横幅三断言；横幅旧串漂移在此暴露  日志 tmp/workflow-wf/regress/qemu-test-kernel-image-riscv64.log\nqemu-tests test-kernel-image-riscv64-bootface.sh: PASS rc=0 (5s)  riscv64 直核 bootface 两条输入通道：DTB /chosen 表址解析、表消费 fail-fast、表行序三断言  日志 tmp/workflow-wf/regress/qemu-test-kernel-image-riscv64-bootface.log\nqemu-tests test-riscv64-uboot-shim.sh: PASS rc=0 (13s)  §5.4 门③：riscv64 U-Boot→shim→kernel 六路标全链（uboot leg enter、table built、kernel + 12 modules、entering image、接收端启动、entering scheduler）  日志 tmp/workflow-wf/regress/qemu-test-riscv64-uboot-shim.log\nqemu-tests test-d01-boot-matrix.sh: PASS rc=0 (384s)  §5.4 门① 的 D01 子集：hello-boot、test-memmap、test-paging-enable、test-kernel-map × x86/aarch64/riscv 共 12 个测试内核；委托 run_all.sh 的 QEMU_TESTS_ONLY 过滤，过滤名未跑到按 FAIL；也是门②③ 的归因基线  日志 tmp/workflow-wf/regress/qemu-test-d01-boot-matrix.log\n"
+}
