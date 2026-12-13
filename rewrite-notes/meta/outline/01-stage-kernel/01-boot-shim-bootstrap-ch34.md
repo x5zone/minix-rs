@@ -17,7 +17,7 @@
 
 ## Ch3 大纲（设计决策）
 
-本章决策覆盖 P-1–P-9（含 P-6-A/P-6-B）；P-9 的模块长度裁剪在 §3.2.1 台账与 §4.2 ⑤ 落地，代码锚为 `load_boot_modules_into`。
+本章决策覆盖 P-1–P-9（含 P-6-A/P-6-B）；P-9 的模块长度裁剪在 §3.2.1 台账与 §4.3 落地，代码锚为 `load_boot_modules_into`。
 
 ### 3.1 协议换代
 
@@ -30,7 +30,7 @@
 
 #### 3.2.1 类型分工与字段台账
 
-- 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，`module_list` 的 `len` 裁到最后一个 PT_LOAD 文件末端，C 报整段模块文件（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 留内核内部（`vm_handoff`），`bootstrap_*` 退场，台账逐项写明。
+- 讲什么：四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已校验切片直接构造）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，每个模块记录的长度（Rust `BootModule.len`）裁到最后一个 PT_LOAD 文件末端；C 用 `mod_start`/`mod_end` 报整段模块文件（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 留内核内部（`vm_handoff`），`bootstrap_*` 退场，台账逐项写明。
 - 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是留在第三类（接收侧自补或退场）；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 收窄后哪五个字段保留、4 B `_padding` 的尾部对齐作用、P-9 的模块长度裁剪，以及其余字段改由哪个接口提供。
 - 代码锚点：`minix3/minix/include/minix/param.h:kinfo_t`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。
 - 教学要点：先用反例“把 `KernelInfo` 当唯一构造入口”纠正，再给台账三列（字段/载体/理由）；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
@@ -88,7 +88,7 @@
 
 ## Ch4 大纲（实现）
 
-调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 是 `resume_additive` 的内部首步，随后才建立 Direct Map 并跳 `kmain`。
+调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 在 `resume_additive` 内、校验与 DM 规划之后、建立 Direct Map 之前落盘，随后才跳 `kmain`。
 
 ### 4.1 入口与调用链
 
@@ -129,7 +129,7 @@
 
 - 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；发送侧在 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；换手为什么不能重发页；续上游标之后 `resume_additive` 用已落盘快照完成接收侧校验与准备，本节只点名它在换手后的位置。
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
-- 代码锚点：`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
+- 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
 
 ### 4.7 与 C 函数落点对照
