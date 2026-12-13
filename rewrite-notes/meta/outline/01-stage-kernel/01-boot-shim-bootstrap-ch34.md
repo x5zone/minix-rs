@@ -104,12 +104,10 @@
 
 ### 4.1 入口与调用链
 
-- 讲什么：三条生产链 + 两条直核辅助面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核辅助面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive`（内部先 `store_kernel_info`，再 `establish_boot_dm` → `jump_to_kmain`；`store_kernel_info`/`resume_additive` 见 §4.6，`establish_boot_dm` 见 §4.8）。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 是按发送侧的路径分组，不另立分类，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。
+- 讲什么：三条生产链 + 两条直核辅助面的入口与共同下游：UEFI `prepare_and_enter_kernel_image`、U-Boot `uboot_main`、直核 `run_self_boot`；接收侧分两条链：直核辅助面 `arch_boot_finish` → `store_boot_report`；跨镜像面 `arch_boot_resume_v1` → 解码并落 store → 构造 `KernelInfo` → 成对校验 → `resume_boot_pt_alloc` → `resume_additive`（内部先 `store_kernel_info`，再 `establish_boot_dm` → `jump_to_kmain`；`store_kernel_info`/`resume_additive` 见 §4.6，`establish_boot_dm` 见 §4.8）。两条链在 `kmain` 消费前汇合。沿用 §3.1 的跨镜像/直核两分；§3.6 的 3+2 是按发送侧的路径分组，不另立分类，§3.5 只定义 `FileLoader` 取件抽象，不另立第三套分类。U-Boot shim 准备段：`uboot_main` 先 `parse_hex_arg` 解析 argv，再 `build_shim_table` 自建 MNXBOOT1 表（U-Boot 只 stage 文件，预置表的 `phys_addr` 可能读到陈旧值），`install_dtb_ptr` / `install_boot_file_table` 分别装好 DTB 指针与表地址；表项路径与槽位越界均 fail-closed。
 - 学会什么：能从入口名判断它属于哪条通路，并指出共同下游与 01/02 的责任分界；能区分 `store_boot_report`（直核通路的 `BootReport`）与 `store_kernel_info`（跨镜像解码后的 `KernelInfo`）两个落盘入口。
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`（`uboot_main` 的准备段：把投影交给 wire 前完成来源审计（该通路不调用 ExitBootServices））、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`（`run_self_boot` 的发布段，公共尾为 `arch_boot_finish`）、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:store_boot_report`、`os/kernel/src/lib.rs:store_kernel_info`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：先给链，再按通路分组；明确“分类只有一套”，避免 3.5/3.6/4.1 各说一套。
-- U-Boot shim 准备段：`uboot_main` 先 `parse_hex_arg` 解析 argv，再 `build_shim_table` 自建 MNXBOOT1 表（U-Boot 只 stage 文件，预置表的 `phys_addr` 可能读到陈旧值），`install_dtb_ptr` / `install_boot_file_table` 分别装好 DTB 指针与表地址；表项路径与槽位越界均 fail-closed。
-- 代码锚点（补）：`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/boot-shim/src/uboot_main.rs:parse_hex_arg`、`os/boot-shim/src/uboot_main.rs:build_shim_table`、`os/boot-shim/src/uboot_main.rs:install_dtb_ptr`、`os/boot-shim/src/uboot_main.rs:install_boot_file_table`。
 
 ### 4.2 UEFI 路径九个动作
 
@@ -127,14 +125,14 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish`。本节“失败覆盖”指验证覆盖，不是 Ch3.8 的不变量对照；验证覆盖回指设计 Ch4 衔接声明与 §3.8 的四类反例，本节不展开。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish`。本节“失败覆盖”指验证覆盖，不是 Ch3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 - 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；失败形态回指 §3.8。
 - 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel/src/lib.rs:arch_boot`。
 - 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6），也不在本节列验证归属。
 
 ### 4.4 发送视图与接收构造
 
-- 讲什么：`BootReport<'_>` 到 `KernelInfo` 的两条构造路径：跨镜像通路经 wire 解码（`handoff_v1_read`）重建切片，并把记录落进本镜像 `.bss` landing store；直核通路把栈上 `BootStorage` 的 `BootReport` 交给 `store_boot_report` 深拷贝进 `.bss`；wire 与 arena 只是发送侧来源，不是接收侧 `'static` 切片的 backing。两条路径共用同一接收类型，但备份方式不同。
+- 讲什么：`BootReport<'_>` 到 `KernelInfo` 的两条构造路径：跨镜像通路经 wire 解码（`handoff_v1_read`）重建切片，并把记录落进本镜像 `.bss` landing store（§4.5 定义）；直核通路把栈上 `BootStorage` 的 `BootReport` 交给 `store_boot_report` 深拷贝进 `.bss`；wire 与 arena 只是发送侧来源，不是接收侧 `'static` 切片的 backing。两条路径共用同一接收类型，但备份方式不同。
 - 学会什么：解释“一次结构拷贝”为什么不够，能区分 wire 解码落 `.bss` 与直核 `BootReport` 深拷贝两条路径，并说明直核通路没有 wire、arena 不在接收侧 backing 里。
 - 代码锚点：`os/libs/minix-boot/src/boot_storage.rs:BootReport`、`os/kernel/src/lib.rs:store_boot_report`、`os/libs/minix-boot/src/handoff_v1_read.rs:decode_envelope`、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`。
 - 教学要点：先给两条路径图，再讲共同落点；把“wire + arena”限定为发送侧来源，接收侧 `'static` 切片背靠 `.bss` landing store；直核通路没有 wire。
@@ -170,7 +168,7 @@
 
 ### 4.9 边界与归属
 
-- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 Ch3.8（不在 Ch4 重复）、哪些机制属于 02（页表与虚拟地址布置，映射概念入口见 §4.8；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
+- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 §3.8（不在 Ch4 重复）、哪些机制属于 02（页表与虚拟地址布置，映射概念入口见 §4.8；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8。
