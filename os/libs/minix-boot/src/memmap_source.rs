@@ -507,7 +507,7 @@ impl SourceRange {
 /// diagnostic value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceRecord {
-    /// Stable within one input object; cross-input references need
+    /// Wire-layout alias of `local_source`; cross-input references need
     /// `(InputObjectId, LocalSourceId)`, never this id alone.
     pub id: u16,
     pub kind: SourceKind,
@@ -1861,9 +1861,9 @@ mod tests {
     /// A second owned collection on the same boot face must succeed: UEFI's
     /// standard EBS retry runs `resv_claims::capture` once per attempt, so the
     /// collector has to be re-entrant. Owned collections keep all state on the
-    /// caller's stack; this test proves the second pass yields the same shape.
+    /// caller's stack; this test also checks the source-table length.
     #[test]
-    fn second_owned_collection_on_the_same_face_is_safe() {
+    fn second_owned_collection_also_preserves_the_source_table() {
         let blob = build_fdt(&[(0x8000_0000, 0x4000)], false);
         let fdt = fdt::Fdt::new(&blob).expect("stub must parse");
 

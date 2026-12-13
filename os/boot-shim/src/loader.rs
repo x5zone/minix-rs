@@ -1358,10 +1358,9 @@ mod tests {
     /// returns `Err(InvalidSegment)` without dereferencing the (unmapped)
     /// segment addresses — safe to invoke in a unit test. The
     /// `first_overlapping_pair` predicate that drives it already has
-    /// dedicated tests; this one pins the variant is actually produced on the
-    /// physical-load path.
+    /// dedicated tests; this one pins the `KernelImage::validate` outcome.
     #[test]
-    fn test_load_segments_into_phys_memory_rejects_overlapping_elf() {
+    fn test_overlapping_elf_is_rejected_by_validate() {
         let elf = build_overlapping_elf();
         let result = compute_kernel_layout(&elf)
             .expect("the ELF iterator accepts two structurally valid segments")

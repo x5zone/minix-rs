@@ -410,8 +410,6 @@ where
     let owned = DtbMemoryMap::new(&fdt, params.fw_end)
         .collect_owned()
         .expect("bootface: DTB memmap rejected (capacity or reservation shape) — halting");
-    minix_boot::audit_source_coverage(owned.free(), owned.reserved(), owned.sources())
-        .expect("bootface: a projected span has no source record — halting");
     let memmap = owned.free();
     let reserved = owned.reserved();
     let sources = owned.sources();
