@@ -126,8 +126,17 @@
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
 - 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+| 条件 | 放行或 halt | 覆盖手段 |
+|---|---|---|
+| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧 | QEMU 固定放置稳定执行（`test-kernel-image-riscv64-bootface.sh`） |
+| container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
+| BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（`test-kernel-image-riscv64-bootface.sh`） |
+| 坏表址（unaligned / outside） | halt | QEMU `neg_case`（同上脚本） |
+| DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
+| bump 池重叠 | halt | 代码审阅 |
+
 - 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；失败形态回指 §3.8。
-- 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel/src/lib.rs:arch_boot`。
+- 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:dtb_magic_is_pinned`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel-image/src/gates.rs:boot_table_addr_requires_alignment_and_containment`、`os/kernel/src/lib.rs:arch_boot`。
 - 教学要点：章首表只作索引；本节展开两条直核路径共用的准备段，不重讲 arena 换手（§4.6），也不在本节列验证归属。
 
 ### 4.4 发送视图与接收构造
