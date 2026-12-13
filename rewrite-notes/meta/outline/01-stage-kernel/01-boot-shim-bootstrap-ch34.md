@@ -100,7 +100,7 @@
 
 锚点：`os/boot-shim/src/main.rs:main`、`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:arch_boot_resume_v1`。
 
-调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 在 `resume_additive` 内、校验与 DM 规划之后、建立 Direct Map 之前落盘，随后才跳 `kmain`。
+调用链以 §4.1 为准：跨镜像路径的成对校验在 `resume_boot_pt_alloc` 之前完成；`resume_additive` 在 DM 准备之后、`establish_boot_dm` 之前落盘 `store_kernel_info`，随后才跳 `kmain`。
 
 ### 4.1 入口与调用链
 
