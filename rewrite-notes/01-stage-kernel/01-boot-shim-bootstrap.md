@@ -345,9 +345,9 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.2 现役字段、退场账、参数对照与外部面
 
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数链条的起点 16 是早期 Rust 快照字段数：现役 10 个语义字段去掉 `authority` 的 9 个，加上 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，再加 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个。链条是 16 → 13（去掉后三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决；wire 信封版本，见 §3.2.3）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。本结构现役语义载荷字段数是 10 个；已删字段的去向见 §3.2.2 的下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
-读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；现役语义载荷字段数是 10；16 → 13 → 14 → 10 是历史收窄链，不要把 16 当作现役字段数。
+读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；已删字段的去向见下表；读表时只按现役 10 个语义字段核对。
 
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
@@ -405,6 +405,8 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 | 8 | 空键 | 存成一条 `=value`，并可能截断后续记录的值 | 拒绝 `=value` | `=value` 在 Rust 不出现；C 存成一条空键记录 |
 | 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=<编译目标>`（例如 x86_64 上为 `ARCH=x86_64`） | Rust 随编译目标变化；C 为 `arch=i386`/`arch=earm` 一类 |
 | 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
+
+另外两处是大纲明确要求、正文需单独点名的行为：**前导空白**在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
@@ -528,7 +530,7 @@ C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域
 
 `_kern_size` 不是字面量而是布局算出的符号：`.bss` 收尾处 `__k_unpaged__kern_size = . - _kern_vir_base`（整幅镜像的虚拟跨度），随后 `_kern_size = __k_unpaged__kern_size` 把它导出。链接脚本在 unpaged 段之后加上 `_kern_offset`，其后的所有段才带偏移（`AT(ADDR(...) - _kern_offset)` 表示“执行地址在高处、装载地址在低处”）。两个地址必须分开的理由：引导器只按装载地址把字节写进物理内存，而分页开启后 CPU 按执行地址取指。
 
-Rust 侧没有这样一段。链接布局上，生产内核镜像（两条 UEFI 产线 + U-Boot 接收镜像 + riscv64 直核生产镜像 + aarch64 直核镜像）的所有段都在高半虚拟地址；实际执行地址上，两条 UEFI 链的 boot-shim 建好根、开分页后跳进独立 `kernel.elf` 的高半入口，内核从第一条指令起就在高半（§4.1），riscv64 的自引导链则起步于物理视图（`medany` 是 RISC-V 的 PC 相对代码模型，这里表现为平移视图；高半地址要等开分页之后才被解引用）。
+Rust 侧没有这样一段。链接布局上，五个已接线内核镜像（三条生产链 + 两个直核辅助面）的所有段都在高半虚拟地址；实际执行地址上，两条 UEFI 链的 boot-shim 建好根、开分页后跳进独立 `kernel.elf` 的高半入口，内核从第一条指令起就在高半（§4.1），riscv64 的自引导链则起步于物理视图（`medany` 是 RISC-V 的 PC 相对代码模型，这里表现为平移视图；高半地址要等开分页之后才被解引用）。
 
 **判据结论**：当前所有生产链接布局与 VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容——它随后的处置（先写死为 `(0, 0)`、最终整个删除）都从这一句来。
 
@@ -613,7 +615,7 @@ pub struct BootPrepareResult<'a> {
 
 | 变体 | 谁拥有字节 | 哪条路径 | 生命周期约束 |
 |---|---|---|---|
-| `FileBytes::Borrowed(&'a [u8])` | 引导器/固件暂存区 | U-Boot shim：`UbootFileLoader` 查 `BootFileTable`，文件已由 `fatload` 预载 | 借用存活期间调用方不得覆写表所在内存；该表在 shim 运行前写好，运行期不再改 |
+| `FileBytes::Borrowed(&'a [u8])` | 引导器/固件暂存区 | U-Boot shim：`UbootFileLoader` 查 `BootFileTable`，文件已由 `fatload` 预载 | 借用存活期间调用方不得覆写表所在内存；该表由 `build_shim_table` 在 `uboot_main` 运行时构建并安装，此后不再改 |
 | `FileBytes::Owned(Vec<u8>)` | 本次读取新分配的缓冲 | UEFI：`UefiFileLoader` 走 `SimpleFileSystem`，读进 `Vec` | 随 `FileBytes` 一起 drop；调用方拿走所有权，不存在悬垂 |
 
 **为什么不用 `Cow`**：`Cow` 的 `to_mut`/`make_mut`/`From` 会在调用点把 U-Boot 借用通路静默变成堆拷贝；`FileBytes` 没有变异 API，“借用期 backing 不得覆盖”与“UEFI 必读进堆”两条合同只在构造点可见（作者裁决：保留显式 `FileBytes`）。
@@ -878,7 +880,14 @@ fn bootstrap_alloc_limit() -> u64 {
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-两个直核面共用 `run_self_boot`。模块来源只有 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 一条通道；备用 `a2` 参数通道已退役。它的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 发布给接收侧。
+两个直核面共用 `run_self_boot`。模块来源只有 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 一条通道。准备段按四步复述：
+
+1. **几何校验**：`dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap`。
+2. **取表**：`fdt_table_pa` / `select_boot_table` / `table_magic_ok`。
+3. **bump 与摆件**：`bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules`。
+4. **填表与发布**：`fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records` → `storage.report` → `validate_requiring_sources` → `arch_boot`。
+
+失败覆盖指验证手段，不是 §3.8 的失败对照；失败形态仍回指 §3.8。
 
 覆盖表把每条失败臂与验证手段对上：
 
