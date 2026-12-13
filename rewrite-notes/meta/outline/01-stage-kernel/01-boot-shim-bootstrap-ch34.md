@@ -88,7 +88,17 @@
 
 ## Ch4 大纲（实现）
 
-本章按五条发送侧展开：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两个直核面为 `run_self_boot` → `arch_boot`（DTB 解析、发布、halt 出口）。
+本章按五条发送侧展开；下表给出每条路径可核对的实际序列，细节分别落到 §4.1–§4.3、§4.6：
+
+| 路径 | 入口 | 取件与准备 | 交接 | 结束 / 异常 |
+|---|---|---|---|---|
+| x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` → `load_boot_modules_into` → `find_platform_sources_into` → `collect_param_buf_into`；`alloc_root_page` / `alloc_bump_region` / `alloc_arena` | `fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（含 `raw_exit_boot_services`）→ `Serializer`；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `prepare_kernel_image_v1` → `jump_kernel_image_v1` 入镜像；错误由 `main` 以 `panic` 退出 |
+| aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 `jump_kernel_image_v1` 的 aarch64 跳转实现 | 同上 | `jump_kernel_image_v1` 的 `br` 入镜像；错误出口同上 |
+| riscv64 U-Boot shim | `uboot_main` → `prepare_boot` | `parse_hex_arg` / `install_dtb_ptr` / `build_shim_table` / `install_boot_file_table`；`UbootFileLoader` 取件；`DtbMemoryMap::collect_owned` 后 `audit_source_coverage`；无 EBS | `init_boot_pt_alloc` → `Serializer` → `enter_kernel_image_v1`；接收侧 `arch_boot_resume_v1` | 经 `resume_additive` → `kmain`；失败走 `halt` / `panic` |
+| riscv64 直核 bootface | `bootface` → `run_self_boot` | `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_*` | `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `establish_boot_dm` | `H::jump_to_kmain` → `kmain`；失败 `halt` / `panic` |
+| aarch64 直核 bootface | `bootface_a64` → `run_self_boot` | 与 riscv64 直核共用 `run_self_boot` 的几何与填表序列 | 同上；`arch_boot` 为 aarch64 定义，公共尾同为 `arch_boot_finish` | `H::jump_to_kmain` → `kmain`；失败出口同上 |
+
+锚点：`os/boot-shim/src/main.rs:main`、`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:arch_boot_resume_v1`。
 
 调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 在 `resume_additive` 内、校验与 DM 规划之后、建立 Direct Map 之前落盘，随后才跳 `kmain`。
 
