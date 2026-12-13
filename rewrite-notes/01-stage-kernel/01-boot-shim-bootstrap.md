@@ -483,7 +483,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 收敛点是**数据形状加统一的发送视图**（五条路径都构造 `BootReport<'_>`；两个直核路径直接借用，三条 v1 路径把它序列化进 wire），不是行为多态。这里的“统一”是形状收敛，不保证发送侧视图完整——UEFI 路径的 `source_records` 切片为空，source 分区的权威在 wire（§3.7）。接收侧统一经 `land_and_store` 落 `.bss` 后构造 `KernelInfo`；v1 的 `store_kernel_info` 对同址切片跳过拷贝，直核的 `store_boot_report` 真正拷贝一次。消费者只认区间、不认来源。
 
-投影前还有三道必须写明的判据：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源门被拒；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，三架构实现各异，但来源审计与权威过滤的语义同一。
+投影前还有三道必须写明的判据：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源门被拒；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，三架构实现各异，但来源审计与权威过滤的语义同一。另一条三架构差异是地址上限：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
 
 
 这里没有一条“内存图来源”的 trait 承担统一，原因不是懒：UEFI 那条路径的分类时机被固件协议绑住——MapKey 与 `ExitBootServices` 一一配对，缓冲区不足与 MapKey 失效还要重试——一个只返回两张表的签名携带不了这些约束。
@@ -613,6 +613,8 @@ pub struct BootPrepareResult<'a> {
 |---|---|---|---|
 | `FileBytes::Borrowed(&'a [u8])` | 引导器/固件暂存区 | U-Boot shim：`UbootFileLoader` 查 `BootFileTable`，文件已由 `fatload` 预载 | 借用存活期间调用方不得覆写表所在内存；该表在 shim 运行前写好，运行期不再改 |
 | `FileBytes::Owned(Vec<u8>)` | 本次读取新分配的缓冲 | UEFI：`UefiFileLoader` 走 `SimpleFileSystem`，读进 `Vec` | 随 `FileBytes` 一起 drop；调用方拿走所有权，不存在悬垂 |
+
+**为什么不用 `Cow`**：`Cow` 的 `to_mut`/`make_mut`/`From` 会在调用点把 U-Boot 借用通路静默变成堆拷贝；`FileBytes` 没有变异 API，“借用期背衬不得覆盖”与“UEFI 必读进堆”两条合同只在构造点可见（P-6-A）。
 
 `read_required` 是**内核 ELF 取件**的致命落点：它把“文件不存在”从 `None` 变成一个带路径的 panic。启动模块走 `read + unwrap_or_else(panic!)`，是第二个致命落点，错误消息格式与 `read_required` 不同；两者都是 fail-closed，`read` 本身只返回 `Option`，不决定致命性。两个实现各自只提供 `read`：UEFI 走 `SimpleFileSystem`（并把正斜杠转成 UEFI 要求的分隔符），U-Boot 走预先落在 RAM 里的 `BootFileTable`。除此之外的装载逻辑（解析、段拷贝、模块页分配、结构体构造）在两个 boot-shim 实现族之间只有一份；两个直核面共用 `bootface_common` 的 `place_modules` 与 `run_self_boot`。
 
@@ -764,6 +766,8 @@ U-Boot shim 路径补齐了**跨镜像跳转形态**的完整链：`riscv64-uboo
 
 分类只有一套：文件路径（UEFI 与 U-Boot shim）与直核路径（`run_self_boot`）按“谁取件”分，不再另立第三套“UEFI/DTB 路径”。
 
+U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 中按顺序执行：`parse_hex_arg` 解析 argv，`install_dtb_ptr` 装 DTB 指针，`build_shim_table` 自建 MNXBOOT1 表，`install_boot_file_table` 装表地址；argv 缺失、表项路径或槽位越界均在读取前 fail-closed。
+
 跨镜像跳转的入口寄存器约定也放在本节。三条 v1 路径都只传 arena 基址一个数；`arch_boot_resume_v1` 的签名就是 `pub fn arch_boot_resume_v1(arena_pa: u64) -> !`，RAM 权威与根页表物理地址都从信封解码（`scalars.ram_authority` 写进 `KernelInfo.authority`，`scalars.root_page` 交给加性恢复）：
 
 | 路径 | 发送侧约定 | 镜像入口如何接收 | 接收函数 |
@@ -868,20 +872,28 @@ fn bootstrap_alloc_limit() -> u64 {
 
 取件的共用部分在 [loader.rs](os/boot-shim/src/loader.rs) 的 `load_kernel_with_loader_gated`：它只依赖 `FileLoader`，流程是“读内核 ELF → 算布局 → 断言 `e_entry == kern_virt_base` → 验证段表 → 拷贝前布局闸 → 把段拷进 LMA”。布局闸检查 U-Boot shim 的 bump 池固定分区：内核 LMA 跨度一旦与池相交，必须在写入第一个段字节之前拒绝——拷完再查只会报告已经造成的破坏。
 
-两种 `FileLoader` 实现的差异只在字节来源与所有权：
-
-| 实现 | 来源 | 返回变体 | 读取边界 |
-|---|---|---|---|
-| [UefiFileLoader](os/boot-shim/src/uefi_helpers.rs) | UEFI `SimpleFileSystem` 协议 | `FileBytes::Owned(Vec<u8>)` | 每次读取新分配缓冲；文件路径的正斜杠转成 UEFI 分隔符 |
-| [UbootFileLoader](os/boot-shim/src/opensbi_helpers.rs) | `BootFileTable`（U-Boot `fatload` 预载） | `FileBytes::Borrowed(&'a [u8])` | 借用表内字节；表在 shim 运行前写好、运行期不再改 |
-
-`FileBytes` 的借用/复制策略由**实现**决定，不由共用 loader 决定：共用 loader 只调 `as_slice()`，不关心字节归谁；UEFI 必须复制（固件协议读出来的缓冲归调用方），U-Boot 可以借用（文件已在 RAM）。新增一种文件来源时，要改的是 `FileLoader` 的一个实现，不是共用 loader。
+两种 `FileLoader` 实现与 `FileBytes` 的差异、U-Boot 表构建的细节在 §3.5.1 已给出；本节只保留共用 loader 的装载行为与生产/测试入口。
 
 模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
 
 装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
 
-U-Boot 路径的 `FileLoader` 是查表，匹配条件把“路径必须 NUL 结尾”写进了等式（`entry_path_eq`）；表由 [os/boot-shim/src/uboot_main.rs:fn build_shim_table](os/boot-shim/src/uboot_main.rs) 在 shim 的 `.bss` 内构建，路径超界由构建时的两条 assert 当场拦下。`BootFileTable::valid_entries` 把 `entry_count` 夹到容量上限，一个写坏的 `entry_count` 只会让多余条目被忽略，不会越界读。
+生产/测试段装载分界：`load_segments_into_buffer` 只在测试里编译，生产走 `load_segments_into_phys_memory`；越界段与低于 `buf_base` 的段各有夹具。
+
+### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
+
+两个直核面共用 `run_self_boot`。它的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 发布给接收侧。
+
+覆盖表把每条失败臂与验证手段对上：
+
+| 条件 | 放行或 halt | 覆盖手段 |
+|---|---|---|
+| DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | [test-kernel-image-riscv64-bootface.sh](os/qemu-tests/test-kernel-image-riscv64-bootface.sh)、宿主谓词与代码审阅 |
+| container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
+| BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（同上脚本） |
+| 坏表址（unaligned / outside，归入 no BootFileTable） | halt | QEMU `neg_case`（同上脚本） |
+| DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
+| bump 池重叠（两条 halt 分支） | halt | 代码审阅 |
 
 ### 4.4 发送视图与接收构造
 
