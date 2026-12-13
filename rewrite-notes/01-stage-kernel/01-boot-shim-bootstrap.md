@@ -312,7 +312,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 四个类型不合并：`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`；合并会让 `authority_has_source_record` 退化成自洽检查。
 
-这条主线用五行说清；五行依次对应 §3.2.1–§3.2.4 与 §3.3，第一次读可以只跟这五行：
+这条主线用五行说清；这五行对应 §3.2.1、§3.2.3–§3.2.4 与 §3.3；§3.2.2 的参数表分歧另读，第一次读可以只跟这五行：
 
 1. 发送侧只构造 `BootReport<'_>`：它借用 `BootStorage` 或调用方给的切片，不拥有载荷。
 2. 三条 v1 路径把 `BootReport` 序列化进 arena 的 `BootHandoffV1` 信封；两个直核路径跳过 wire，直接在同镜像内传递借用视图。
@@ -320,7 +320,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 4. 深拷完成后，接收侧构造 `KernelInfo` 的**唯一实例**（不是唯一构造入口）；它的切片字段都是 `&'static [T]`，指向 `.bss` 落地区，不指向发送侧内存。
 5. 两张内存表（`memmap`、`reserved_regions`）加 `SourceRecord` 记录来源；`authority` 说明这份内存图来自 DTB 还是 UEFI 快照。
 
-**维度一：通道形态**（交接怎么送到接收方）随交接形态变；两种通道形态（跨镜像跳转 / 直核自引导，后者即同镜像内调用）的定义见 §3.6，这里先用。x86_64 与 aarch64 的 UEFI 链都走跨镜像跳转：boot-shim 建好自举根、开分页，把一块八页 arena 的物理地址递给独立 `kernel.elf` 的高半入口（入口寄存器见 §4.1）；接收方从 arena 解码六个分区、落进自己的 `.bss`，再走只增量的高半 resume。riscv64 的 U-Boot shim 走第三条跨镜像 v1 路径（同样只递 arena 基址，入口寄存器见 §4.1）；riscv64 的直核自引导没有独立 shim，引导面在同一镜像内直接调 `arch_boot`。
+**维度一：通道形态**（交接怎么送到接收方）随交接形态变；两种通道形态（跨镜像跳转 / 直核自引导，后者即同镜像内调用）的定义见 §4.1，这里先用。x86_64 与 aarch64 的 UEFI 链都走跨镜像跳转：boot-shim 建好自举根、开分页，把一块八页 arena 的物理地址递给独立 `kernel.elf` 的高半入口（入口寄存器见 §4.1）；接收方从 arena 解码六个分区、落进自己的 `.bss`，再走只增量的高半 resume。riscv64 的 U-Boot shim 走第三条跨镜像 v1 路径（同样只递 arena 基址，入口寄存器见 §4.1）；riscv64 的直核自引导没有独立 shim，引导面在同一镜像内直接调 `arch_boot`。
 
 **维度二：载荷内容**（送出的是什么）不随通道形态变：必须按值深拷进接收方的私有存储，不能靠指针跨边界存活。理由：跨镜像时两个分别编译的二进制各有自己的 `.bss`，指针在接收方指向完全无关的内存，连 `&'static KernelInfo` 也只保证生命周期、不保证页在对方页表里被映射；直核面虽然没有跨镜像指针，但同一套落地区把两种形态收成一条路径，也让“先写进 store 再消费”成为统一次序。按写进 store 的方式分两族：v1 三条路径的切片由固定分区与 `byte_len` 描述符重建，接收方按分区偏移与元素类型解码、不再解释裸 `(ptr, len)`；两个直核面的切片由发送侧 `BootReport<'_>` 借用给出，接收侧落 `.bss` 后再构造 `KernelInfo`，没有 wire 解码步骤（§4.4）。
 
@@ -528,7 +528,7 @@ C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域
 
 `_kern_size` 不是字面量而是布局算出的符号：`.bss` 收尾处 `__k_unpaged__kern_size = . - _kern_vir_base`（整幅镜像的虚拟跨度），随后 `_kern_size = __k_unpaged__kern_size` 把它导出。链接脚本在 unpaged 段之后加上 `_kern_offset`，其后的所有段才带偏移（`AT(ADDR(...) - _kern_offset)` 表示“执行地址在高处、装载地址在低处”）。两个地址必须分开的理由：引导器只按装载地址把字节写进物理内存，而分页开启后 CPU 按执行地址取指。
 
-Rust 侧没有这样一段。链接布局上，生产内核镜像（两条 UEFI 产线 + U-Boot 接收镜像 + riscv64 直核生产镜像 + aarch64 直核镜像）的所有段都在高半虚拟地址；实际执行地址上，两条 UEFI 链的 boot-shim 建好根、开分页后跳进独立 `kernel.elf` 的高半入口，内核从第一条指令起就在高半（§3.6），riscv64 的自引导链则起步于物理视图（`medany` 是 RISC-V 的 PC 相对代码模型，这里表现为平移视图；高半地址要等开分页之后才被解引用）。
+Rust 侧没有这样一段。链接布局上，生产内核镜像（两条 UEFI 产线 + U-Boot 接收镜像 + riscv64 直核生产镜像 + aarch64 直核镜像）的所有段都在高半虚拟地址；实际执行地址上，两条 UEFI 链的 boot-shim 建好根、开分页后跳进独立 `kernel.elf` 的高半入口，内核从第一条指令起就在高半（§4.1），riscv64 的自引导链则起步于物理视图（`medany` 是 RISC-V 的 PC 相对代码模型，这里表现为平移视图；高半地址要等开分页之后才被解引用）。
 
 **判据结论**：当前所有生产链接布局与 VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容——它随后的处置（先写死为 `(0, 0)`、最终整个删除）都从这一句来。
 
@@ -616,13 +616,13 @@ pub struct BootPrepareResult<'a> {
 | `FileBytes::Borrowed(&'a [u8])` | 引导器/固件暂存区 | U-Boot shim：`UbootFileLoader` 查 `BootFileTable`，文件已由 `fatload` 预载 | 借用存活期间调用方不得覆写表所在内存；该表在 shim 运行前写好，运行期不再改 |
 | `FileBytes::Owned(Vec<u8>)` | 本次读取新分配的缓冲 | UEFI：`UefiFileLoader` 走 `SimpleFileSystem`，读进 `Vec` | 随 `FileBytes` 一起 drop；调用方拿走所有权，不存在悬垂 |
 
-**为什么不用 `Cow`**：`Cow` 的 `to_mut`/`make_mut`/`From` 会在调用点把 U-Boot 借用通路静默变成堆拷贝；`FileBytes` 没有变异 API，“借用期背衬不得覆盖”与“UEFI 必读进堆”两条合同只在构造点可见（P-6-A）。
+**为什么不用 `Cow`**：`Cow` 的 `to_mut`/`make_mut`/`From` 会在调用点把 U-Boot 借用通路静默变成堆拷贝；`FileBytes` 没有变异 API，“借用期 backing 不得覆盖”与“UEFI 必读进堆”两条合同只在构造点可见（作者裁决：保留显式 `FileBytes`）。
 
 `read_required` 是**内核 ELF 取件**的致命落点：它把“文件不存在”从 `None` 变成一个带路径的 panic。启动模块走 `read + unwrap_or_else(panic!)`，是第二个致命落点，错误消息格式与 `read_required` 不同；两者都是 fail-closed，`read` 本身只返回 `Option`，不决定致命性。两个实现各自只提供 `read`：UEFI 走 `SimpleFileSystem`（并把正斜杠转成 UEFI 要求的分隔符），U-Boot 走预先落在 RAM 里的 `BootFileTable`。除此之外的装载逻辑（解析、段拷贝、模块页分配、结构体构造）在两个 boot-shim 实现族之间只有一份；两个直核面共用 `bootface_common` 的 `place_modules` 与 `run_self_boot`。
 
 **U-Boot 侧的实现**：`UbootFileLoader` 在 [os/boot-shim/src/opensbi_helpers.rs:struct UbootFileLoader](os/boot-shim/src/opensbi_helpers.rs)；`read` 的匹配条件把“路径必须 NUL 结尾”写进等式（`entry_path_eq`）。表由 [os/boot-shim/src/uboot_main.rs:fn build_shim_table](os/boot-shim/src/uboot_main.rs) 在 shim 的 `.bss` 内构建：写入路径字节加一个终止 NUL，字段其余字节由零初值保证，路径超界由构建时的两条 assert 当场拦下。`BootFileTable::valid_entries` 把 `entry_count` 夹到容量上限，一个写坏的 `entry_count` 只会让多余条目被忽略，不会越界读。这里是 U-Boot 表构建的唯一展开处；§4.3 只回指本节。
 
-`bootface_common` 把两个直核面共同的模块放置约束集中到一处：`NAME_SLOT = 16`、`NAME_POOL` 是 12 个 16 B 槽，`place_modules` 检查条目数 ≥ 12、每槽 basename 与 `NAME_POOL[i]` 相等、长度非零、源区间整段落在 memmap 的单个区间内、源区间不与 bump 池相交、目标页不落内核跨度；通过后才按槽分配 bump 页、拷贝、清页尾、写入名字池。`PlacementPool` 存在的理由不是打包参数：五个同型字段互换后仍能编译并产生“看似合理”的放置，结构体的命名字段把这类调用点错误挡在编译期。
+`bootface_common` 把两个直核面共同的模块放置约束集中到一处：`NAME_SLOT = 16`、`NAME_POOL` 是 12 个 16 B 槽，`place_modules` 检查条目数 ≥ 12、每槽 basename 与 `NAME_POOL[i]` 相等、长度非零、源区间整段落在 memmap 的单个区间内、源区间不与 bump 池相交、目标页不落内核跨度；通过后才按槽分配 bump 页、拷贝、清页尾、写入名字池。`PlacementPool` 是 `place_modules` 的输入结构；它存在的理由不是打包参数：五个同型字段互换后仍能编译并产生“看似合理”的放置，结构体的命名字段把这类调用点错误挡在编译期。
 
 去掉单实现引导 trait 后，有代码或计数证据的收益有两条：
 
@@ -658,7 +658,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 **问题二：riscv64/aarch64 上的引导面为什么长成“内核镜像自举”**。RISC-V 与 ARM 的 `-kernel` 极简装机下，下一级镜像直接进 RAM、固件跳转，固件与内核之间没有“装载与被装载”的分界，独立 boot-shim 没有存在位置。于是两个架构的引导准备各自由 `kernel-image` 自带的引导面承担——riscv64 是 `bootface`（[bootface.rs](os/kernel-image/src/bootface.rs)），aarch64 是 `bootface_a64`（[bootface_a64.rs](os/kernel-image/src/bootface_a64.rs)），流程由 `bootface_common::run_self_boot` 承载（DTB 解内存 → 取件表 → bump 池 → 模块 → `BootReport<'_>` → 同一个 `arch_boot`；接收侧落 `.bss` 后构造 `KernelInfo`）。两者都复用 boot-shim 的**库函数**，但不是独立引导器产物；`kernel-image` 与 `minix-kernel` 两个 crate 都不依赖 `uefi`，单向边界原样成立。
 
-它的定位是**平行的装机面**：与 UEFI 独立 shim 共享同一套取件库；内核引导收敛层按路径分两处（直核 `arch_boot_finish`、跨镜像 `arch_boot_resume_v1`，最终同落 `jump_to_kmain`，见 §3.6/02 篇的 4.5 节）——统一发生在层内（类型、取件库、收敛层），引导形态层不造伪统一。
+它的定位是**平行的装机面**：与 UEFI 独立 shim 共享同一套取件库；内核引导收敛层按路径分两处（直核 `arch_boot_finish`、跨镜像 `arch_boot_resume_v1`，最终同落 `jump_to_kmain`，见 §4.1/02 篇的 4.5 节）——统一发生在层内（类型、取件库、收敛层），引导形态层不造伪统一。
 
 **如果让 `minix-kernel` 直接依赖 boot-shim 会怎样**（动机多半是“想复用 `BootPrepareResult` 的定义”）：复用类型走 `minix-boot` 即可，不必依赖引导层。剩下的否决理由是本节论证的单向依赖原则本身：**内核不该认识固件形态**——屏蔽固件差异正是 boot-shim（或 bootface）存在的意义。“riscv64 编译不过”不构成独立论据，换 opensbi feature 就能过；否决理由从头到尾只有依赖方向一条。
 
@@ -692,7 +692,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 所以直核自引导是**辅助启动路径**，不是三架构的主线：主线是“独立 boot-shim + 独立内核镜像 + 交接载荷”。这张矩阵同时解释了 `bootface`/`bootface_a64` 为什么保留而不作主产线——它们服务的是特定嵌入式形态与测试通道。
 
-三条 v1 路径的发送侧复用同一个公开入口 `enter_kernel_image_v1`；直核面与 U-Boot shim 的入口、自建表与 `medany` 细节分别见 §4.1、§4.3A 与 §4.6，本节不重列。
+三条 v1 路径的发送侧复用同一个公开入口 `enter_kernel_image_v1`；入口见 §4.1，U-Boot 自建表见 §3.5.1，直核准备见 §4.3A，`medany` 见 §4.6，本节不重列。
 
 ### 3.7 所有权与校验门链（设计侧 I3/I4）
 
@@ -750,9 +750,9 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 ### 4.1 入口与调用链
 
-三条发送入口与两条接收面的入口、下游与落盘入口放在一张表里；本表按入口列，不是按五条路径逐行对应。读这张表先看“落盘入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
+三条发送入口与两条接收面的入口、下游与 store 入口放在一张表里；本表按入口列，不是按五条路径逐行对应。读这张表先看“store 入口”一列：直核路径落 `store_boot_report`，跨镜像路径落 `store_kernel_info`，两条链在 `kmain` 消费前汇合。
 
-| 入口 | 所属路径 | 下游 | 落盘入口 |
+| 入口 | 所属路径 | 下游 | store 入口 |
 |---|---|---|---|
 | `prepare_and_enter_kernel_image` | x86_64 / aarch64 UEFI | `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1` | `store_kernel_info` |
 | `uboot_main` → `prepare_boot` | riscv64 U-Boot shim | `enter_kernel_image_v1` → `arch_boot_resume_v1` | `store_kernel_info` |
@@ -772,7 +772,7 @@ U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/bo
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
 
-直核面的入口参数见 §3.6 与 §4.4：riscv64 用 `a0`/`a1`，aarch64 用链接期常量 `DTB_PA`。
+直核面的入口参数见 §4.4：riscv64 的 `a0` 是 boot hart id、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
@@ -878,7 +878,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-两个直核面共用 `run_self_boot`。它的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 发布给接收侧。
+两个直核面共用 `run_self_boot`。模块来源只有 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 一条通道；备用 `a2` 参数通道已退役。它的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 发布给接收侧。
 
 覆盖表把每条失败臂与验证手段对上：
 
