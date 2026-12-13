@@ -154,7 +154,7 @@
 
 ### 4.7 与 C 函数落点对照
 
-- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照（只列有 C 对应项）：接收侧 I1 复制先于使用；设计侧 D-I2 来源、D-I3 所有权、D-I4 校验顺序；D-I1 是 wire 形状，C 无对应。
+- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照分两组：接收侧 I1–I4 均有 C 对应（I1 复制先于使用、I2 形状一致、I3 下游顺序、I4 缺省有来源）；设计侧 D-I2 来源、D-I3 所有权、D-I4 校验顺序有 C 语义落点，D-I1 是 wire 形状，C 无对应，单列。
 - 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工（含页表建立函数归 02）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
