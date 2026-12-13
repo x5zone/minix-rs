@@ -125,7 +125,7 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
@@ -150,7 +150,7 @@
 
 - 讲什么：六个 `.bss` landing store：`RESERVED_REGION_STORE`、`MEMMAP_REGION_STORE`、`BOOT_MODULE_STORE`（伴生 `BOOT_MODULE_NAME_STORE`）、`PLATFORM_SOURCE_STORE`、`PARAM_BUF_STORE`、`SOURCE_RECORD_STORE`；每个 store 的容量、写入者、消费字段与“为什么必须落地”。
 - 学会什么：用落地区清单审查新增字段，能指出某字段该落哪个 store、容量不够时为什么会 fail-closed。
-- 代码锚点：`os/kernel/src/globals.rs`（六个 landing store 与容量）、`os/kernel/src/lib.rs:land_and_store`。
+- 代码锚点：`os/kernel/src/globals.rs:RESERVED_REGION_STORE`、`os/kernel/src/globals.rs:MEMMAP_REGION_STORE`、`os/kernel/src/globals.rs:BOOT_MODULE_STORE`、`os/kernel/src/globals.rs:BOOT_MODULE_NAME_STORE`、`os/kernel/src/globals.rs:PLATFORM_SOURCE_STORE`、`os/kernel/src/globals.rs:PARAM_BUF_STORE`、`os/kernel/src/globals.rs:SOURCE_RECORD_STORE`、`os/kernel/src/lib.rs:land_and_store`。
 - 教学要点：表格化（store/容量/写入者/消费字段）；把 `BOOT_MODULE_NAME_STORE` 作为 module store 的伴生池说明。
 
 ### 4.6 arena 与换手落地
