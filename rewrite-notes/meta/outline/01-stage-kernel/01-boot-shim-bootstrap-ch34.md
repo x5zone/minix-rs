@@ -118,9 +118,9 @@
 
 ### 4.3 取件函数与两种来源
 
-- 讲什么：`FileLoader` 的两种实现如何取 kernel ELF 与模块；`FileBytes` 的借用/复制差异；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。
+- 讲什么：`FileLoader` 的两种实现如何取 kernel ELF 与模块；`FileBytes` 的借用/复制差异；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。
 - 学会什么：能对照两种实现定位取件与复制边界在代码中的差异（层选择判断归 §3.5，本节只考代码差异），能指出 `UefiFileLoader` 与 `UbootFileLoader` 的差异点。
-- 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
+- 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先展示共用部分，再对照两种实现；不把 `BootReport` 当锚点。
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
