@@ -242,7 +242,7 @@ I1–I4 的判据回看 §1.2。Ch2 的代码接收检查清单只有五步，�
 
 ## 3. Rust 设计决策
 
-前两章说明了交接必须复制、必须带来源、必须收敛，但没有回答用什么结构保证。本章回答三个问题：为什么是这四个类型、为什么所有权落在 `BootStorage`、为什么校验必须排成一条链。它不是第 4 章接收代码的复述，而是把四条设计侧不变量变成可检查的类型与门。
+前两章说明了交接必须复制、必须带来源、必须收敛，但没有回答用什么结构保证。本章回答四个问题：为什么是这四个类型、为什么所有权落在 `BootStorage`、为什么校验必须排成一条链、为什么两张内存表要分开且每字节有来源。它不是第 4 章接收代码的复述，而是把四条设计侧不变量变成可检查的类型与门。
 
 标题里的「三个接收对象」就是这三份数据：内存表（`memmap`/`reserved_regions` 与来源记录）、内核位置记录（`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量）、交接结构（`KernelInfo`/`BootReport`/`BootHandoffV1`）；本章的四个类型是承载这三个对象的 Rust 载体，不是第四个对象。标题里的「多条构造路径」指三条生产链加两条直核辅助面，与后文的两条接收构造路径不是同一层分类。
 
@@ -252,7 +252,7 @@ I1–I4 的判据回看 §1.2。Ch2 的代码接收检查清单只有五步，�
 
 ### 3.1 协议换代：项目侧替换 Multiboot，C 事实不动
 
-01 只回答两问：从固件或引导器手里接过来的是什么？接过来之后交给谁？接过来的是**一次性的字节与标量**——内核 ELF、模块、内存图、平台描述符、参数；交给 02 的是 **wire 或 `BootReport`**。01 的语义边界到此为止：把字节解释成镜像、建立映射、进入高半，都是 02 的事。
+01 只回答两问：从固件或引导器手里接过来的是什么？接过来之后交给谁？接过来的是**一次性的字节与标量**——内核 ELF、模块、内存图、平台描述符、参数；交给 02 的是 **wire 或 `BootReport`**。01 的语义边界到此为止：把字节解释成镜像、建立映射、进入高半，都是 02 的事。arena 是三条 v1 路径交接用的八页物理区（定义见 §3.2.3/§4.6）。
 
 i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `head.S` 与 `pre_init.c` 取参方式没有变，earm 的 `pre_init.c` 从 bootargs 整形。本篇只讲项目侧启动链的换代，不把 UEFI/U-Boot 写成 C 事实。
 
@@ -312,7 +312,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 四个类型不合并：`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`；合并会让 `authority_has_source_record` 退化成自洽检查。
 
-这条主线用五行说清；每一行后面都有对应小节，第一次读可以只跟这五行：
+这条主线用五行说清；五行依次对应 §3.2.1–§3.2.4 与 §3.3，第一次读可以只跟这五行：
 
 1. 发送侧只构造 `BootReport<'_>`：它借用 `BootStorage` 或调用方给的切片，不拥有载荷。
 2. 三条 v1 路径把 `BootReport` 序列化进 arena 的 `BootHandoffV1` 信封；两个直核路径跳过 wire，直接在同镜像内传递借用视图。
@@ -347,7 +347,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。字段计数链条的起点 16 是早期 Rust 快照字段数：现役 10 个语义字段去掉 `authority` 的 9 个，加上 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，再加 `free_upper_idx`、`bootstrap_start`、`bootstrap_len` 三个。链条是 16 → 13（去掉后三个，见 §3.4）→ 14（加入 `authority`）；wire v10（设计裁决；wire 信封版本，见 §3.2.3）再删掉 `startup_objects`、`user_sp`、`kern_stack_top`、`syscall_entry` 四个，落到 10。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
-读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；现役语义载荷字段数是 10；16 → 13 → 14 → 10 是历史收窄链。
+读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；现役语义载荷字段数是 10；16 → 13 → 14 → 10 是历史收窄链，不要把 16 当作现役字段数。
 
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
@@ -530,7 +530,7 @@ C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域
 
 Rust 侧没有这样一段。链接布局上，生产内核镜像（两条 UEFI 产线 + U-Boot 接收镜像 + riscv64 直核生产镜像 + aarch64 直核镜像）的所有段都在高半虚拟地址；实际执行地址上，两条 UEFI 链的 boot-shim 建好根、开分页后跳进独立 `kernel.elf` 的高半入口，内核从第一条指令起就在高半（§3.6），riscv64 的自引导链则起步于物理视图（`medany` 是 RISC-V 的 PC 相对代码模型，这里表现为平移视图；高半地址要等开分页之后才被解引用）。
 
-**判据结论**：当前所有生产链接布局与 VMA=LMA 的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容——它随后的处置（先写死为 `(0, 0)`、最终整个删除）都从这一句来。
+**判据结论**：当前所有生产链接布局与 VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容——它随后的处置（先写死为 `(0, 0)`、最终整个删除）都从这一句来。
 
 这个字段对最后停在**删除**，wire 版本 7→8：本字段对释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，envelope 从 184 缩到 160。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
 
@@ -620,7 +620,7 @@ pub struct BootPrepareResult<'a> {
 
 `read_required` 是**内核 ELF 取件**的致命落点：它把“文件不存在”从 `None` 变成一个带路径的 panic。启动模块走 `read + unwrap_or_else(panic!)`，是第二个致命落点，错误消息格式与 `read_required` 不同；两者都是 fail-closed，`read` 本身只返回 `Option`，不决定致命性。两个实现各自只提供 `read`：UEFI 走 `SimpleFileSystem`（并把正斜杠转成 UEFI 要求的分隔符），U-Boot 走预先落在 RAM 里的 `BootFileTable`。除此之外的装载逻辑（解析、段拷贝、模块页分配、结构体构造）在两个 boot-shim 实现族之间只有一份；两个直核面共用 `bootface_common` 的 `place_modules` 与 `run_self_boot`。
 
-**U-Boot 侧的实现**：`UbootFileLoader` 在 [os/boot-shim/src/opensbi_helpers.rs:struct UbootFileLoader](os/boot-shim/src/opensbi_helpers.rs)；`read` 的匹配条件把“路径必须 NUL 结尾”写进等式（`entry_path_eq`）。表由 [os/boot-shim/src/uboot_main.rs:fn build_shim_table](os/boot-shim/src/uboot_main.rs) 在 shim 的 `.bss` 内构建：写入路径字节加一个终止 NUL，字段其余字节由零初值保证，路径超界由构建时的两条 assert 当场拦下。`BootFileTable::valid_entries` 把 `entry_count` 夹到容量上限，一个写坏的 `entry_count` 只会让多余条目被忽略，不会越界读。
+**U-Boot 侧的实现**：`UbootFileLoader` 在 [os/boot-shim/src/opensbi_helpers.rs:struct UbootFileLoader](os/boot-shim/src/opensbi_helpers.rs)；`read` 的匹配条件把“路径必须 NUL 结尾”写进等式（`entry_path_eq`）。表由 [os/boot-shim/src/uboot_main.rs:fn build_shim_table](os/boot-shim/src/uboot_main.rs) 在 shim 的 `.bss` 内构建：写入路径字节加一个终止 NUL，字段其余字节由零初值保证，路径超界由构建时的两条 assert 当场拦下。`BootFileTable::valid_entries` 把 `entry_count` 夹到容量上限，一个写坏的 `entry_count` 只会让多余条目被忽略，不会越界读。这里是 U-Boot 表构建的唯一展开处；§4.3 只回指本节。
 
 `bootface_common` 把两个直核面共同的模块放置约束集中到一处：`NAME_SLOT = 16`、`NAME_POOL` 是 12 个 16 B 槽，`place_modules` 检查条目数 ≥ 12、每槽 basename 与 `NAME_POOL[i]` 相等、长度非零、源区间整段落在 memmap 的单个区间内、源区间不与 bump 池相交、目标页不落内核跨度；通过后才按槽分配 bump 页、拷贝、清页尾、写入名字池。`PlacementPool` 存在的理由不是打包参数：五个同型字段互换后仍能编译并产生“看似合理”的放置，结构体的命名字段把这类调用点错误挡在编译期。
 
@@ -666,7 +666,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 本章的五条路径与 Ch1 §1.3 的三架构对照是同一结论的两层：Ch1 讲 C 侧构造（x86-32 与 earm 两条真实 + riscv64 一条示意，接收侧同一），本章讲 Rust 侧的发送分类与统一——两条真实 C 构造路径在这里对应五条发送路径中的取件来源差异，riscv64 由示意变为真实接线。
 
-三架构: 三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
+三架构对照：三条生产链（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与两条直核辅助面（riscv64/aarch64 `bootface`）跨三种 CPU 架构，共用同一交接语义（实现各异、语义同一）。
 
 先把五条路径按名字列全，再讲它们如何收敛：
 
@@ -783,7 +783,7 @@ x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留�
 x86_64 UEFI 一条路径的完整路标如下（失败落点在后文各节展开）：
 
 ```text
-// 示意（路标归并；source-symbol: prepare_and_enter_kernel_image），os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image。
+// 示意（路标归并），os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image。
 UEFI 固件
   ├─ boot-shim .efi main
   │    └─ prepare_and_enter_kernel_image(BOOT_PT_BUMP_PAGES)
@@ -1029,11 +1029,11 @@ self.next.store(next, Ordering::Release);
 | `bump_next` | 64 | 同上 | `resume` 的续接游标 |
 | `bump_end` | 72 | 同上 | `BootAlloc` 区间终点 |
 
-偏移常量由 [os/libs/minix-boot/src/handoff_v1.rs:const BUMP_NEXT](os/libs/minix-boot/src/handoff_v1.rs) 所在的 `envelope_offsets` 模块用 `offset_of!` 派生；接收侧调用 `resume_boot_pt_alloc`（§3.4 的 `BootAlloc::resume` 全局实例包装，参数同 `resume`）`(scalars.bump_base, scalars.bump_next, scalars.bump_end)`，`bump_next` 的合法性（`base < end`、`base ≤ next ≤ end`）由 `decode_envelope` 在构造任何引用之前检查。顺序反了，Step 0 会看到 `boot_alloc_region()` 为 `None`——没有从内存图切兜底区间的路径，后果是 fail-closed 停机，而不是把游标重置回某段内存图的起点。
+偏移常量由 [os/libs/minix-boot/src/handoff_v1.rs:const BUMP_NEXT](os/libs/minix-boot/src/handoff_v1.rs) 所在的 `envelope_offsets` 模块用 `offset_of!` 派生；接收侧调用 `resume_boot_pt_alloc`（§3.4 的 `BootAlloc::resume` 全局实例包装，参数同 `resume`）`(scalars.bump_base, scalars.bump_next, scalars.bump_end)`，`bump_next` 的合法性（`base < end`、`base ≤ next ≤ end`）由 `decode_envelope` 在构造任何引用之前检查；信封的运行期字段由 `patch_runtime_fields_in` 在 `enter_kernel_image_v1` 内补写。顺序反了，Step 0 会看到 `boot_alloc_region()` 为 `None`——没有从内存图切兜底区间的路径，后果是 fail-closed 停机，而不是把游标重置回某段内存图的起点。
 
 扣除表的读法：`build_vm_handoff` 把“内核保留”与“引导已用”两类区间收进同一份记录，其中 bump 区是**整段**（UEFI 路径这条是空操作，因为 bump 区不在 conventional；自引导与 U-Boot 路径才实际扣）；`VmBootAllocator` 的已用后缀是同段内的另一笔。两份记录随交接页交给 VM，VM 在消费侧校验 `LiveBootstrap ∩ VM-free = ∅`——内核记账对不对不由 kernel 单方面声明，而是在 VM 侧再复核一次。
 
-**两个 bump 实例共享一套算法**。U-Boot shim 的固定池从 `MODULE_REGION_BASE` 起按“根页 → 1024 页页表子区间 → 模块页 → arena”的顺序发放；内核镜像的 `BootAlloc` 只续用其中的页表子区间。两个实例**不共享游标**：若让 shim 的游标跨过子区间末尾（模块与 arena 在子区间之外），`BootAlloc::resume` 会直接看到 `next > end`，在 U-Boot 门的早期路标就 panic。共享的是纯值核心 `minix_boot::BumpRegion`：`alloc_pages` 的边界检查、`used_bytes` 与一致性谓词都只有这一份。编译期断言固定常量（池基址与大小按 4 KiB 对齐、`KERNEL_MAX_LMA_END <= MODULE_REGION_BASE`、根页加页表子区间加 `ARENA_CAP` 不超过池大小、`BUMP_END <= boot_dm_admissible_end()`）；运行期断言实例区间。
+**U-Boot shim 的 bump 池与内核镜像的 `BootAlloc` 实例共享一套算法**。U-Boot shim 的固定池从 `MODULE_REGION_BASE` 起按“根页 → 1024 页页表子区间 → 模块页 → arena”的顺序发放；内核镜像的 `BootAlloc` 只续用其中的页表子区间。两个实例**不共享游标**：若让 shim 的游标跨过子区间末尾（模块与 arena 在子区间之外），`BootAlloc::resume` 会直接看到 `next > end`，在 U-Boot 门的早期路标就 panic。共享的是纯值核心 `minix_boot::BumpRegion`：`alloc_pages` 的边界检查、`used_bytes` 与一致性谓词都只有这一份。编译期断言固定常量（池基址与大小按 4 KiB 对齐、`KERNEL_MAX_LMA_END <= MODULE_REGION_BASE`、根页加页表子区间加 `ARENA_CAP` 不超过池大小、`BUMP_END <= boot_dm_admissible_end()`）；运行期断言实例区间。
 
 **arena 生命周期合同**。`arch_boot_resume_v1` 的解码是 arena 的最后一次读取：六个载荷全部复制进内核 `.bss` store，`KernelInfo` 的切片指向这些 store，`arena_pa` 不保留。VM 自由页清单在 `kmain → build_vm_handoff` 才发布，严格晚于解码，于是 `LastRead(arena) ≺ Publish(VMFreePages)`（≺ 读作“先于”）——arena 页可以按生命周期回收，不做永久扣除。这条合同只对 arena 会落进 conventional 的路径有意义（U-Boot shim 与合成测试）；两条 UEFI 路径的 arena 是 `LOADER_DATA` 转 `ReservedMapped`，从不在 free list 里。宿主测试 `decoded_map_survives_arena_poison_and_reissues_the_arena_frames` 用真实序列化 arena 解码后整块 poison，再跑与 VM 相同的 `classify_regions`：自由清单与解码值一致，落在 conventional 区间里的 arena 页被重新发给 VM，内核镜像仍被扣除。若未来有人在跳转后读 arena，必须同时移动解码边界或把 arena 加进扣除表，否则 VM 可能发到一份活的 wire 镜像。
 
@@ -1069,7 +1069,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | `pg_map` | [os/arch/src/x86_64/paging.rs:fn map](os/arch/src/x86_64/paging.rs) | 02 | 保留（语义） | 4 KB 细粒度映射的用途不变 |
 | `kmain`（`kinfo_t *local_cbi`） | `arch_boot_finish` / `arch_boot_resume_v1` 之后进入的 Rust `kmain` | 01 接收点 / 03 内部 | 改型 | 全局 `kinfo` 指针 → `.bss` 里的 `KernelInfo` 快照 |
 
-`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不需要按原样实现**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP 启动，而 64 位侧的对应机制（AP 停车邮箱加启动记录）在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
+`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不需要按原样实现**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP（应用处理器）启动，而 64 位侧的对应机制（AP 停车邮箱加启动记录）在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
 
 ### 4.8 交接后的 Direct Map（概念入口）
 
