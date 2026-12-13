@@ -88,6 +88,8 @@
 
 ## Ch4 大纲（实现）
 
+本章按五条发送侧展开：UEFI 见 §4.2；U-Boot shim 为 `prepare_boot` → arena（无 EBS，交付前 `audit_source_coverage`）；两个直核面为 `run_self_boot` → `arch_boot`（DTB 解析、发布、halt 出口）。
+
 调用链以 §4.1 为准：跨镜像路径的 `store_kernel_info` 在 `resume_additive` 内、校验与 DM 规划之后、建立 Direct Map 之前落盘，随后才跳 `kmain`。
 
 ### 4.1 入口与调用链
