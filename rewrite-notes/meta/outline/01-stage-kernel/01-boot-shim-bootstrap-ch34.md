@@ -21,7 +21,7 @@
 
 ### 3.1 协议换代
 
-- 讲什么：01 的语义边界：从固件/引导器手里接过一次性的字节与标量，收敛成跨镜像通路的 `BootHandoffV1` wire 或直核通路的 `BootReport<'_>`，交给 02 做镜像解释、映射与进入。项目启动链从 Multiboot 换到 UEFI/U-Boot/直核三面，但 `minix3` 的 i386 C 启动路径仍是 Multiboot（earm 走 bootargs）——这里只说项目侧换代，不改写 C 事实。架构层（UEFI 服务、U-Boot 文件表、OpenSBI）与通用层（`minix-boot` 的 `BootStorage`、wire 编解码、校验）的分工是本节的落点。
+- 讲什么：01 的语义边界：从固件/引导器手里接过一次性的字节与标量，收敛成跨镜像通路的 `BootHandoffV1` wire 或直核通路的 `BootReport<'_>`，交给 02 做镜像解释、映射与进入。项目启动链从 Multiboot 换到 UEFI/U-Boot/直核三类引导面（三类引导面、五条路径见 §3.6），但 `minix3` 的 i386 C 启动路径仍是 Multiboot（earm 走 bootargs）——这里只说项目侧换代，不改写 C 事实。架构层（UEFI 服务、U-Boot 文件表、OpenSBI）与通用层（`minix-boot` 的 `BootStorage`、wire 编解码、校验）的分工是本节的落点。
 - 学会什么：能说明“为什么固件机制不能进入通用层”，并能指出 01 的语义边界止于 wire/`BootReport`，02 才开始解释与映射；能说出 i386 C 路径的 Multiboot 与本篇协议换代的边界，并知道 earm 走 bootargs。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:get_parameters`（bootargs）、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`（wire 形状）、`os/libs/minix-boot/src/boot_storage.rs:BootReport`（发送视图）。
 - 教学要点：先给“接过来的是什么、交给谁”两问，再讲分工；用一句“i386 C 路径仍是 Multiboot、earm 走 bootargs”钉住边界，不把项目换代写成 C 侧事实。
@@ -125,7 +125,7 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm`。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
