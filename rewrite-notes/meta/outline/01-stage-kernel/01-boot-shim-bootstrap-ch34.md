@@ -92,7 +92,7 @@
 
 | 路径 | 入口 | 取件与准备 | 交接 | 结束 / 异常 |
 |---|---|---|---|---|
-| x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` → `load_boot_modules_into` → `find_platform_sources_into` → `collect_param_buf_into`；`alloc_root_page` / `alloc_bump_region` / `alloc_arena` | `fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（含 `raw_exit_boot_services`）→ `Serializer`；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `prepare_kernel_image_v1` → `jump_kernel_image_v1` 入镜像；错误由 `main` 以 `panic` 退出 |
+| x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` → `load_boot_modules_into` → `find_platform_sources_into` → `collect_param_buf_into`；`alloc_root_page` / `alloc_bump_region` / `alloc_arena` | `Serializer` 分两段：前段写 envelope/模块/平台/参数；`fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（`NeedBiggerBuffer` 重试、含 `raw_exit_boot_services`）写 map/source 分区；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `prepare_kernel_image_v1` → `jump_kernel_image_v1` 入镜像；错误由 `main` 以 `panic` 退出 |
 | aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 `jump_kernel_image_v1` 的 aarch64 跳转实现 | 同上 | `jump_kernel_image_v1` 的 `br` 入镜像；错误出口同上 |
 | riscv64 U-Boot shim | `uboot_main` → `prepare_boot` | `parse_hex_arg` / `install_dtb_ptr` / `build_shim_table` / `install_boot_file_table`；`UbootFileLoader` 取件；`DtbMemoryMap::collect_owned` 后 `audit_source_coverage`；无 EBS | `init_boot_pt_alloc` → `Serializer` → `enter_kernel_image_v1`；接收侧 `arch_boot_resume_v1` | 经 `resume_additive` → `kmain`；失败走 `halt` / `panic` |
 | riscv64 直核 bootface | `bootface` → `run_self_boot` | `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_*` | `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `establish_boot_dm` | `H::jump_to_kmain` → `kmain`；失败 `halt` / `panic` |
@@ -143,6 +143,7 @@
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射。
+- 直核辅助面展开（并入本节）：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `table_magic_ok` → `bump_alloc_pages` × 3 → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish`，公共尾再建 DM 并跳 `kmain`。失败覆盖按设计 Ch4：DTB 对齐 / header 越界 / blob 越界 / bump 耗尽四条几何的放行侧由 QEMU 固定放置执行；halt 侧与 container invalid / DTB parse failed / 无可用 `/memory` 三个内容条件靠 fail-closed 分支与代码审阅兜底；qemu 还覆盖 BootFileTable magic bad、no BootFileTable、module placement failed 三条负例；DTB magic bad 由宿主 `dtb_magic_ok` 谓词钉住（QEMU 自己先拒绝，内核 halt 臂不可达），bump 池重叠两条 halt 臂只靠代码审阅。
 
 ### 4.7 与 C 函数落点对照
 
