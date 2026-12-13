@@ -30,8 +30,8 @@
 
 #### 3.2.1 类型分工与字段台账
 
-- 讲什么：四条设计不变量先在这里定名：D-I1 值可跨镜像、D-I2 来源可追溯、D-I3 所有权明确、D-I4 校验先于消费；后文按此名引用。四个类型的角色分工：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已解码落盘的切片直接构造，成对校验随后在消费前跑）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者（UEFI 来源记录例外：分类器直写 wire source 分区，接收侧解码落 `.bss`，不经 `BootStorage`）；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。类型嵌套是 `KernelInfo { report: BootReport<'static>, authority }`：九个交接字段（见 `BootReport` 定义）只存一份；`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`，合并会让 `authority_has_source_record` 退化成自洽检查；authority 来源见 §3.3，门链见 §3.7。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，每个模块记录的长度（Rust `BootModule.len`）裁到最后一个 PT_LOAD 文件末端；C 用 `mod_start`/`mod_end` 报整段模块文件（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 留内核内部（`vm_handoff`），`bootstrap_*` 退场，台账逐项写明。
-- 学会什么：拿到一个新字段，能用同一套三分类判断它该进 wire、进 `BootStorage`、还是留在第三类（接收侧自补或退场）；能说明 `BootReport` 与 `KernelInfo` 为何不合并；能指出“私有字段 + 一次性提交”说的是 `BootStorage`，`KernelInfo` 字段全 `pub` 且没有唯一构造入口；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 收窄后哪五个字段保留、4 B `_padding` 的尾部对齐作用、P-9 的模块长度裁剪，以及其余字段改由哪个接口提供。
+- 讲什么：本节分三段：先定名四条设计不变量并给四类型角色分工，再给类型嵌套与字段台账，最后只点名 P-7/P-9 的收窄（P-9 细节见 §4.3）。四条设计不变量：D-I1 值可跨镜像、D-I2 来源可追溯、D-I3 所有权明确、D-I4 校验先于消费；后文按此名引用。四个类型：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已解码落盘的切片直接构造，成对校验随后在消费前跑）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者（UEFI 来源记录例外：分类器直写 wire source 分区，接收侧解码落 `.bss`，不经 `BootStorage`）；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。类型嵌套是 `KernelInfo { report: BootReport<'static>, authority }`：九个交接字段（见 `BootReport` 定义）只存一份；`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`，合并会让 `authority_has_source_record` 退化成自洽检查；authority 来源见 §3.3，门链见 §3.7。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，每个模块记录的长度（Rust `BootModule.len`）裁到最后一个 PT_LOAD 文件末端；C 用 `mod_start`/`mod_end` 报整段模块文件（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 留内核内部（`vm_handoff`），`bootstrap_*` 退场，台账逐项写明。
+- 学会什么：拿到一个新字段，能用三分类判断它该进 wire、进 `BootStorage`、还是留第三类；能说明 `BootReport` 与 `KernelInfo` 为何不合并；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 保留的五个字段、4 B `_padding` 与 P-9 模块长度裁剪（细节见 §4.3）。
 - 代码锚点：`minix3/minix/include/minix/param.h:kinfo_t`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/kernel/src/misc.rs:getinfo_image`、`os/kernel/src/misc.rs:getinfo_mon_params`、`os/kernel/src/kmess.rs:copy_snapshot_to_caller`、`os/kernel/src/vm_handoff.rs:build_vm_handoff`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。`GET_KINFO` 的 `KinfoStruct` 是 32 B 载荷，`MinixKerninfo` 是共享页 88 B ABI，两者不可混称。
 - 教学要点：先用反例“把 `KernelInfo` 当唯一构造入口”纠正，再给台账三列（字段/交接载体/理由）；用户态读取接口单列一段，不混入交接载体；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
 
@@ -118,10 +118,10 @@
 
 ### 4.3 取件函数与两种来源
 
-- 讲什么：`FileLoader` 的两种实现如何取 kernel ELF 与模块；`FileBytes` 的借用/复制差异；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。
-- 学会什么：能对照两种实现定位取件与复制边界在代码中的差异（层选择判断归 §3.5，本节只考代码差异），能指出 `UefiFileLoader` 与 `UbootFileLoader` 的差异点；并能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具。
+- 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。
+- 学会什么：能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
 - 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
-- 教学要点：先展示共用部分，再对照两种实现；不把 `BootReport` 当锚点。
+- 教学要点：先展示共用部分，再讲取件/装载解耦与生产/测试分界；两种实现的差异表只在 §3.5，不重列；不把 `BootReport` 当锚点。
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
@@ -131,7 +131,7 @@
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
 | container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
 | BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（同上脚本） |
-| 坏表址（unaligned / outside） | halt | QEMU `neg_case`（同上脚本） |
+| 坏表址（unaligned / outside，归入 no BootFileTable） | halt | QEMU `neg_case`（同上脚本） |
 | DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
 | bump 池重叠（两条 halt 分支） | halt | 代码审阅 |
 
@@ -176,7 +176,7 @@
 
 ### 4.9 边界与归属
 
-- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单本身：哪些失败形态属于 §3.8（不在 Ch4 重复）、哪些机制属于 02（页表与虚拟地址布置，映射概念入口见 §4.8；LMA 段拷贝属 §4.2 的 01 发送准备，不是布置）、哪些启动步骤属于 03（`cstart` 内部初始化）；再给 01 内部的三条边界条件（wire 固定宽度、arena 一次性、`.bss` landing 一次性）。
+- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据，具体 01/02/03 归属见 §4.7；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8；小结落在这里：回收 01 的边界与归属。
