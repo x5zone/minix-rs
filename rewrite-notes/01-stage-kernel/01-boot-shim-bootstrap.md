@@ -343,7 +343,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
 | 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 23 字段表 |
 
-被删的 23 个字段逐个的去向（20 行含 `mbi` 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；这四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
+被删的 23 个字段逐个的去向（20 行含 `mbi` 行，合并行按字段计）：
 
 | C 字段 | 接管者 / 去哪了 | 依据 |
 |---|---|---|
@@ -368,13 +368,15 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
+“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；这四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
+
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 23 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
 上表列 23 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
 
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 显式 4 B _padding 尾部对齐填充并保证零值，共 32 B；user_sp 固定为编译期 USER_STACK_TOP，C 在 ac_layout 下由 cstart 改写运行期值的分支未移植；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。`KinfoStruct` 是 32 B 的 GET_KINFO 载荷，88 B 共享页 ABI 是 `MinixKerninfo`（[kerninfo.rs](os/libs/minix-types/src/types/kerninfo.rs)），两者不可混称。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
-已删除的 `KernelInfo.user_sp` 曾与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；现在只剩 `KinfoStruct.user_sp`。
+当前只有 `KinfoStruct.user_sp`；`KernelInfo.user_sp` 是已删除的交接字段，两者同名不同物：前者是 GET_KINFO 的布局位，后者曾是交接结构字段。
 
 C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kernel.c) 读四个字段，[procfs/root.c](minix3/minix/fs/procfs/root.c) 读 `nr_procs`/`nr_tasks`，[pci.c](minix3/minix/drivers/bus/pci/pci.c) 的 `complete_bars()` 读 `mem_high_phys`，VM 的 [main.c](minix3/minix/servers/vm/main.c)/[pagetable.c](minix3/minix/servers/vm/pagetable.c)/[utility.c](minix3/minix/servers/vm/utility.c)/[region.c](minix3/minix/servers/vm/region.c) 合计读 ≥11 个字段。Rust 收窄的是**这条系统调用的载荷**，不是“C 只有这些读者”：收窄后这些内容改由 `GET_IMAGE`/`GET_MONPARAMS` 与 `GET_KMESSAGES`/`VmBootHandoff` 承载，`mem_high_phys` 在 Rust 侧已不存在。
 
@@ -485,7 +487,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 收敛点是**数据形状加统一的发送视图**（五条路径都构造 `BootReport<'_>`；两个直核路径直接借用，三条 v1 路径把它序列化进 wire），不是行为多态。这里的“统一”是形状收敛，不保证发送侧视图完整——UEFI 路径的 `source_records` 切片为空，source 分区的权威在 wire（§3.7）。接收侧统一经 `land_and_store` 落 `.bss` 后构造 `KernelInfo`；v1 的 `store_kernel_info` 对同址切片跳过拷贝，直核的 `store_boot_report` 真正拷贝一次。消费者只认区间、不认来源。
 
-投影前有三条判据，另加两条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，三架构实现各异，但来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
+投影前有三条判据，另加两条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，Rust 三架构共用一份实现，来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
 
 
 这里没有一条“内存图来源”的 trait 承担统一，原因不是懒：UEFI 那条路径的分类时机被固件协议绑住——MapKey 与 `ExitBootServices` 一一配对，缓冲区不足与 MapKey 失效还要重试——一个只返回两张表的签名携带不了这些约束。
@@ -595,7 +597,7 @@ U-Boot 路径的引导准备入口是普通函数 `prepare_boot`，不使用单�
 ```rust
 // 节选（`report` 字段后的中文旁注为编者加注），os/libs/minix-boot/src/boot_prepare.rs:struct BootPrepareResult。
 pub struct BootPrepareResult<'a> {
-    pub report: BootReport<'a>, // 〔编注〕借用调用方 storage 的语义视图
+    pub report: BootReport<'a>,
     pub root_page: PhysBytes,
     /// Bump region `[start, end)` (physical).
     pub bump: PhysRange,
@@ -716,7 +718,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 | `validate_requiring_sources` | 声明了没有记录的权威、来源记录不覆盖投影、生产内核 `boot_modules` 为空、内核物理跨度无人解释；strict 分支还按位置核模块名 |
 | `boot_validate_and_prepare` | 布局常量错、基址未页对齐、栈顶未 16 字节对齐、bump 区间未注册、页大小能力缺失 |
 
-每一道门拒的失败类不同，跑过一道不能代替另一道；`check_boot_postconditions` 是**建表前的成对门**，不是建表后的后置门。设计侧 I4 之所以不能由 I1–I3 代替：值可跨镜像、来源可追溯、所有权明确，都只保证“数据是对的”，不保证“坏数据在消费之前已经被拒”。
+表列六项：五道校验门 + 一道准备门 `boot_validate_and_prepare`；大纲说的“五道”指校验门。每一道门拒的失败类不同，跑过一道不能代替另一道；`check_boot_postconditions` 是**建表前的成对门**，不是建表后的后置门。设计侧 I4 之所以不能由 I1–I3 代替：值可跨镜像、来源可追溯、所有权明确，都只保证“数据是对的”，不保证“坏数据在消费之前已经被拒”。
 
 所有权按路径分：
 
@@ -972,7 +974,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 校验按防线层次组织，不是所有路径共用一条执行序：
 
-1. `boot_validate_and_prepare`（建表前）：`ks > 0`、两个基址页对齐、`kern_stack_top` 16 字节对齐、boot bump 区间已注册（`boot_alloc_region()` 非 `None`，否则停机）、页大小能力（`detect_boot_page_support`）。`pt_alloc` 由本函数按 `is_registered()` 守卫注册，不是 fail-closed。物理上限不在这里查——窗口表由调用方随后组装，组装完调 `BootWindows::check(phys_addr_limit)` 逐窗比较 `end <= phys_addr_limit`，并把返回的 `CheckedWindows` 交给建根函数。
+1. `boot_validate_and_prepare`（建根前准备）：`ks > 0`、两个基址页对齐、`kern_stack_top` 16 字节对齐、boot bump 区间已注册（`boot_alloc_region()` 非 `None`，否则停机）、页大小能力（`detect_boot_page_support`）。`pt_alloc` 由本函数按 `is_registered()` 守卫注册，不是 fail-closed。物理上限不在这里查——窗口表由调用方随后组装，组装完调 `BootWindows::check(phys_addr_limit)` 逐窗比较 `end <= phys_addr_limit`，并把返回的 `CheckedWindows` 交给建根函数。
 2. `validate_before_tables`（建表前门）：`kern_size != 0`、`memmap` 非空、`param_buf.len() <= 1024`。它不查 `boot_modules` 非空（QEMU 测试内核合法携带空模块表）。共享校验体还检查 `platform_sources` 的空址、kind、溢出、两表升序与两两不相交等。
 3. `check_boot_postconditions`：v10 之后只剩一条可被剩余字段证伪的关系——`kern_virt_base > u32::MAX`（4 GiB 门）。
 4. `KernelInfo::validate_requiring_sources`（`kmain` 入口）与生产路径的 strict 变体：复核非地址不变量、检查生产内核的 `boot_modules` 非空、按 `authority` 要求 `source_records` 覆盖投影内存图，并要求内核物理跨度落在某条 `memmap` 或 `reserved_regions` 区间内。
@@ -1007,7 +1009,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 | `VmBootHandoff.free_regions` | 64（`VM_BOOT_HANDOFF_MAX_REGIONS`） | `build_vm_handoff` | VM 自由页清单 | 交接前容量断言 panic（fail-closed） |
 | `VmBootHandoff.deducted` | 47（`VM_BOOT_HANDOFF_MAX_DEDUCTED`） | `build_vm_handoff` | VM 扣除记录 | 交接前容量断言 panic（fail-closed） |
 
-名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect`；这一层只拒非 UTF-8，ASCII 约束由 strict 门的模块名位置核对兜底，因此合法 UTF-8 的非 ASCII 名会过 `from_utf8`、在 strict 门被拒。`store_kernel_info` 对同址的 v1 切片跳过拷贝，不重写名字。
+上表六类 store 与 `BOOT_MODULE_NAME_STORE` 都定义在 [globals.rs](os/kernel/src/globals.rs)。名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect`；这一层只拒非 UTF-8，ASCII 约束由 strict 门的模块名位置核对兜底，因此合法 UTF-8 的非 ASCII 名会过 `from_utf8`、在 strict 门被拒。`store_kernel_info` 对同址的 v1 切片跳过拷贝，不重写名字。
 
 `land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
@@ -1028,7 +1030,7 @@ assert!(
 self.next.store(next, Ordering::Release);
 ```
 
-- `init(base, end)` 把游标置回 `base`：跨镜像路径由 boot-shim 在进入内核之前设定区间；两个直核面经共用的 `run_self_boot` 只初始化 bump 区间，注册发生在随后调用的 `boot_validate_and_prepare`。`minix-kernel` 自身不再调用 `init`：Step 0 看到 `boot_alloc_region()` 为 `None` 时直接停机。
+- `init(base, end)` 把游标置回 `base`：跨镜像路径由 boot-shim 在进入内核之前设定区间；两个直核面经共用的 `run_self_boot` 只初始化 bump 区间，注册发生在随后调用的 `boot_validate_and_prepare`。`minix-kernel` 自身不调用 `init`：Step 0 看到 `boot_alloc_region()` 为 `None` 时直接停机。
 - `resume(base, next, end)` 从“已被消耗到的位置”继续：跨镜像路径必须用这一种，因为接收侧链接的是这份分配器的另一份副本。跨镜像接收侧的 `arch_boot_resume_v1` 在解码信封后、进入本架构分发函数 `resume_after_v1_decode` 之前调用它；续上游标后进入 `resume_additive`（§4.1）。
 
 接收侧读的是信封里的 `bump_next`，不是从 `bump_base` 重发：
