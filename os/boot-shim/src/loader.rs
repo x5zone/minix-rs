@@ -1388,7 +1388,10 @@ mod tests {
                 .expect("the image is structurally valid")
                 .validate()
         }));
-        let payload = result.expect_err("a destination overlapping the ELF source must halt validation");
+        let payload = match result {
+            Err(payload) => payload,
+            Ok(_) => panic!("a destination overlapping the ELF source must halt validation"),
+        };
         let msg = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("");
         assert!(msg.contains("source overlaps segment"), "unexpected panic: {msg}");
         // This layer only proves the layout check rejects an overlapping image.
