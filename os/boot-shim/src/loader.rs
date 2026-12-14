@@ -1622,12 +1622,6 @@ mod tests {
         assert_eq!(elf_file_end(&elf), None);
     }
 
-    /// `load_boot_modules_into` trims an ELF module carrying trailing
-    /// non-loaded bytes down to the last PT_LOAD's file end — the UEFI
-    /// leg's behavior (its `read` returns the exact firmware length,
-    /// which includes .comment/.symtab tails). A non-ELF sibling module
-    /// keeps its full length.
-    #[test]
     #[test]
     #[should_panic(expected = "has no loadable bytes")]
     fn empty_module_fails_before_zero_page_allocation() {
@@ -1640,6 +1634,12 @@ mod tests {
         unsafe { load_boot_modules_into(&loader, |_| panic!("allocator must not run"), &mut slots) };
     }
 
+    /// `load_boot_modules_into` trims an ELF module carrying trailing
+    /// non-loaded bytes down to the last PT_LOAD's file end — the UEFI
+    /// leg's behavior (its `read` returns the exact firmware length,
+    /// which includes .comment/.symtab tails). A non-ELF sibling module
+    /// keeps its full length.
+    #[test]
     fn test_load_boot_modules_into_trims_elf_to_file_end() {
         let mut elf = build_minimal_elf(); // runtime content ends at 0x1800
         elf.extend_from_slice(&[0xDDu8; 0x100]); // non-loaded trailing bytes

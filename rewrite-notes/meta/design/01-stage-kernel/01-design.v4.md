@@ -28,6 +28,8 @@
 
 ## Ch3. 决策清单
 
+CE-08：P-9 的模块长度裁剪必须由带 `#[test]` 的集成测试钉住；注释与属性不得叠到相邻测试上。
+
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
 | P-1 | 进程内按值交接；跨镜像面不用 `KernelInfo` 的内存布局，改由 `BootHandoffV1` 的固定宽度 wire 承载、接收侧在 `.bss` 重建 `[ARCH: C 无跨镜像 wire；接收侧在 `.bss` 重建]` | 两个镜像各有 `.bss`；wire 固定宽度，分区容量取显式上限：`WIRE_MEMMAP_CAP = 128`、`WIRE_RESERVED_CAP = 256`，超出即 fail-closed | `os/libs/minix-boot/src/kernel_info.rs` 的 `KernelInfo`、`os/libs/minix-boot/src/handoff_v1.rs` 的 `BootHandoffV1` / `WIRE_MEMMAP_CAP` / `WIRE_RESERVED_CAP` |
