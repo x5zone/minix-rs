@@ -251,7 +251,7 @@ impl WireSourceRecord {
             return None;
         }
         Some(SourceRecord {
-            id: self.local_source,
+            id: self.id,
             kind,
             origin,
             range: SourceRange::new(
