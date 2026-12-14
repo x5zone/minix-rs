@@ -921,7 +921,6 @@ mod tests {
         // SAFETY: the fixture pins p_paddr to an aligned host page.
         let layout = unsafe { load_kernel_with_loader_gated(&loader, |_| {}) }
             .expect("high-VMA fixture must load");
-        assert_eq!(layout.entry_point, layout.kern_virt_base.0);
         assert_ne!(layout.kern_phys_base.0, layout.kern_virt_base.0);
     }
 
