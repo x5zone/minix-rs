@@ -343,7 +343,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
 | 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 23 字段表 |
 
-被删的 23 个字段逐个的去向（20 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
+被删的 23 个字段逐个的去向（20 行含 `mbi` 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
 | C 字段 | 接管者 / 去哪了 | 依据 |
 |---|---|---|
