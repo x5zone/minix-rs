@@ -1388,10 +1388,9 @@ mod tests {
                 .expect("the image is structurally valid")
                 .validate()
         }));
-        assert!(
-            result.is_err(),
-            "a destination overlapping the ELF source must halt validation"
-        );
+        let payload = result.expect_err("a destination overlapping the ELF source must halt validation");
+        let msg = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("");
+        assert!(msg.contains("source overlaps segment"), "unexpected panic: {msg}");
         // This layer only proves the layout check rejects an overlapping image.
         // The source buffer is never written on the host because `validate()` is
         // pure computation; the actual write happens in the physical load path,

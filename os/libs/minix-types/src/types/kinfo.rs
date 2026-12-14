@@ -58,5 +58,6 @@ mod tests {
         assert_eq!(offset_of!(KinfoStruct, nr_tasks), 12);
         assert_eq!(offset_of!(KinfoStruct, release), 16);
         assert_eq!(offset_of!(KinfoStruct, version), 22);
+        assert_eq!(offset_of!(KinfoStruct, _padding), 28);
     }
 }
