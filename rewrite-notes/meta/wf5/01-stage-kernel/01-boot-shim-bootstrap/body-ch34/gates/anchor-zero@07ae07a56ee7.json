@@ -1,0 +1,20 @@
+{
+ "gate": "anchor-zero",
+ "commit": "07ae07a56ee70a4d2702b2f9ba3791686d0e51e7",
+ "binding": {
+  "content": "dc72a4e6e8f46e08e4fa5c4f312af4c66ed2e1c99be1990d9005527c001ad450",
+  "rules": "cfea16e1578182cf",
+  "input:outline-ch34": "f2c5e59355e2028cf9c5e32399b2f831ca1e497db7e0642d340ebcb15a138c2c",
+  "input:code": "02fe750abff022359b9ebe54ab2fa871c62d9f9cbf907bb8ca6cf515a33d188b",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1797235716846278911,
+ "at": "2026-12-14T16:08:36+0800",
+ "log": "[WARN] 3. Rust 设计决策: 出现 8 个候选符号/路径但 0 个锚点（BootHandoffV1, BootReport, BootStorage, KernelInfo, kern_phys_base）\n[WARN] 3.1 协议换代：项目侧替换 Multiboot，C 事实不动: 出现 14 个候选符号/路径但 0 个锚点（BootFileTable, BootHandoffV1, BootReport, BootStorage, ExitBootServices）\n[WARN] 3.3 两张内存表与来源记录（设计侧 I2）: 出现 40 个候选符号/路径但 0 个锚点（AVAILABLE, AllocateAddress, BadRamAuthority, DevicePath, DtbMemoryMap）\n[WARN] 3.6 三条生产链与两条直核辅助面: 出现 11 个候选符号/路径但 0 个锚点（BootFileTable, BootHandoffV1, BootReport, ExitBootServices, FW_PAYLOAD）\n[WARN] 3.7 所有权与校验门链（设计侧 I3/I4）: 出现 30 个候选符号/路径但 0 个锚点（BootStorage, FreeSpanWithoutMemorySource, KernelInfo, OwnedDtb, ReservedSpanWithoutSource）\n[WARN] 4.3 取件函数与两种来源: 出现 13 个候选符号/路径但 0 个锚点（BOOT_MODULE_IDENTITIES, FileBytes, FileLoader, MODULE_NAMES, buf_base）\nanchor-zero-check: 21 节，候选 358，锚点 66，失败 0，WARN 6\n"
+}
