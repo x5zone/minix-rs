@@ -389,7 +389,7 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 #### 3.2.2 参数表语义规约化：十条主表 + 两处单列
 
 
-主表十处，表后另列前导空白与 `cttyline`/`cttybaud` 两处，合计十二处；按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
+主表十处 + 表外两处（前导空白一处；`cttyline`/`cttybaud` 合为一处），合计十二处；按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
 
 | # | 分歧 | C 行为 | Rust 行为 | `GET_MONPARAMS` 可观察 |
 |---|---|---|---|---|
@@ -404,9 +404,9 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 | 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=<编译目标>`（例如 x86_64 上为 `ARCH=x86_64`） | Rust 随编译目标变化；C 为 `arch=i386`/`arch=earm` 一类 |
 | 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
-单独点名的另两处是：**前导空白**在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
+单独点名的另两处是：**前导空白**一处，在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 合为一处，在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
 
-主表十处都落在 `GET_MONPARAMS` 的 wire 上可观察；另两处 `cttyline`/`cttybaud` 在 C 与 Rust 都作为普通记录写进 `param_buf`，字节相同。仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
+主表十处都落在 `GET_MONPARAMS` 的 wire 上可观察；表外两处中，前导空白在 C 与 Rust 的字节不同，`cttyline`/`cttybaud` 合为一处，两边都作为普通记录写进 `param_buf`。仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
 #### 3.2.3 进程内结构不做 ABI；arena wire 协议另述
 
