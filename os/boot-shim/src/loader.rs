@@ -1633,7 +1633,7 @@ mod tests {
     fn empty_module_fails_before_zero_page_allocation() {
         let mut loader = MockLoader::new();
         for name in MODULE_NAMES {
-            loader.insert(name, Vec::new());
+            loader.insert(&build_module_path(name), Vec::new());
         }
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
         // SAFETY: the allocator is never reached; the loader must reject first.
