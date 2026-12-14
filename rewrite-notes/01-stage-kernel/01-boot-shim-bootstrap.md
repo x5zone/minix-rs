@@ -24,7 +24,7 @@
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着三类载荷：引导参数（multiboot 信息头 `mbi`）、内存与模块清单（`memmap`/`mmap_size`、`module_list`）、键值串（`get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的 `param_buf`）。另有一个零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`）；逐字段细节见 §2.2。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
-第二个对象是 `kmessages`。它有两处实体：[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 的文件作用域暂存缓冲、[usermapped_data.c](minix3/minix/kernel/usermapped_data.c) 的最终全局；另有一个 `kinfo_t` 里指向暂存缓冲的 `kmess` 指针字段；[glo.h](minix3/minix/kernel/glo.h) 的 `#define kmess kmessages` 只是源码别名。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放这份 BSS 缓冲（未初始化数据段）承载内核消息，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向它。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`；后文写「全局 `kmess`」时指同一个最终全局，只是用源码别名指称（§1.2 的 I1）。
+第二个对象是 `kmessages`。它有两处实体：[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 的文件作用域暂存缓冲、[usermapped_data.c](minix3/minix/kernel/usermapped_data.c) 的最终全局；另有一个 `kinfo_t` 里指向暂存缓冲的 `kmessages` 字段（源码宏别名 `kmess`）；[glo.h](minix3/minix/kernel/glo.h) 的 `#define kmess kmessages` 只是源码别名。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放这份 BSS 缓冲（未初始化数据段）承载内核消息，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向它。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`；后文写「全局 `kmess`」时指同一个最终全局，只是用源码别名指称（§1.2 的 I1）。
 
 第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 [boot_image](minix3/minix/include/minix/type.h)（进程镜像条目，字段含进程号、名字与装载区间）。`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`。暂存 `kinfo` 未写 `boot_procs`，复制过来是零值；唯一来源是内核 `image[]`。它随内核镜像常驻，不存在暂存/最终窗口；同尺寸核对留 §1.2。
 
@@ -59,9 +59,9 @@
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一种 `kinfo_t` 形状，§1.2 的四条不变量对每条路径同一适用。
 
-**示意（非本仓库实现的 C 构造路径；riscv64 是本书 Rust 侧的真实目标之一）**：这段按 earm 的流程演示契约，不表示 riscv64 从 bootargs 启动。按契约层的顺序是：先确定板名，再整理引导参数，随后写 `board` 键并填暂存 `kinfo`，最后 `pre_init` 返回 `&kinfo`；其中“解析板名”“整形 bootargs”两步借自 earm，不表示 riscv64 走 bootargs。三个接收对象最终要呈现的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
+**示意（Minix3 C 源中不存在的构造路径；riscv64 是本书 Rust 侧的真实目标之一）**：这段按 earm 的流程演示契约，不表示 riscv64 从 bootargs 启动。按契约层的顺序是：先确定板名，再整理引导参数，随后写 `board` 键并填暂存 `kinfo`，最后 `pre_init` 返回 `&kinfo`；其中“解析板名”“整形 bootargs”两步借自 earm。三个接收对象最终要呈现的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
 
-发送侧的路径分类与命名是 Rust 重写的设计，本节只对照两条真实路径与一条示意行。
+发送侧的路径分类与命名是 Rust 重写的设计（Ch3 §3.6），本节只对照两条真实路径与一条示意行。
 
 ### 1.4 章末掌握物
 
@@ -195,7 +195,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 [add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`：bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低地址、尚未分页的引导段，由 `_kern_unpaged_start`/`_kern_unpaged_end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制。
 
-记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小；这类链接器符号由链接脚本按地址导出，取地址即取值）扣减，再把 `bootstrap_len` 向下页对齐。
+记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小；这类链接器符号由链接脚本按地址导出，取地址即取值）扣减。
 
 `param_buf` 由 `get_parameters` 经 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param) 写入键值串。这些字段中，`memmap`/`bootstrap_*`/`kernel_allocated_bytes` 是构造侧交给接收侧的内存记账；`param_buf` 是键值串，不属于内存记账。
 
