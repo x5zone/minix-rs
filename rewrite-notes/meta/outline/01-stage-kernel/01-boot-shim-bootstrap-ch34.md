@@ -122,7 +122,7 @@
 
 - 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。零字节或裁剪后为空的模块在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`；P-9 的裁剪由带 `#[test]` 的集成测试钉住（CE-08），`read_required` 与缺失模块的 panic 文案由 `should_panic(expected = ...)` 钉住。
 - 学会什么：能说出空模块取页前 fail-fast 的边界与 P-9 集成测试的钉住方式；能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
-- 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
+- 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/loader.rs:test_load_boot_modules_into_trims_elf_to_file_end`、`os/boot-shim/src/loader.rs:test_read_required_panics_on_missing_kernel`、`os/boot-shim/src/loader.rs:test_load_boot_modules_panics_on_missing`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先展示共用部分，再讲取件/装载解耦与生产/测试分界；点名 P-9 集成测试与空模块 fail-fast；两种实现的差异表只在 §3.5，不重列；不把 `BootReport` 当锚点。
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
