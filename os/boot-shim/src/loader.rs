@@ -613,6 +613,9 @@ pub unsafe fn load_boot_modules_into<L: FileLoader>(
         // PT_LOAD file end, so the trimmed tail carries no loadable bytes.
         let used = elf_file_end(data).unwrap_or(data.len());
         let data = &data[..used];
+        if data.is_empty() {
+            panic!("boot-shim: boot module '{}' has no loadable bytes", name);
+        }
 
         let num_pages = (data.len() + 4095) / 4096;
         let phys_base = alloc_pages(num_pages).unwrap_or_else(|| {
@@ -1625,6 +1628,18 @@ mod tests {
     /// which includes .comment/.symtab tails). A non-ELF sibling module
     /// keeps its full length.
     #[test]
+    #[test]
+    #[should_panic(expected = "has no loadable bytes")]
+    fn empty_module_fails_before_zero_page_allocation() {
+        let mut loader = MockLoader::new();
+        for name in MODULE_NAMES {
+            loader.insert(name, Vec::new());
+        }
+        let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
+        // SAFETY: the allocator is never reached; the loader must reject first.
+        unsafe { load_boot_modules_into(&loader, |_| panic!("allocator must not run"), &mut slots) };
+    }
+
     fn test_load_boot_modules_into_trims_elf_to_file_end() {
         let mut elf = build_minimal_elf(); // runtime content ends at 0x1800
         elf.extend_from_slice(&[0xDDu8; 0x100]); // non-loaded trailing bytes
