@@ -12,7 +12,7 @@
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 [02 篇](02-higher-half-kernel.md)）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 [02 篇](02-higher-half-kernel.md)）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。三个接收对象与四条判据分别在 §1.1、§1.2 展开。
 
 范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇的下游边界是 `cstart`（只核对复制之后的顺序）；构造侧只追到字段来源所需，不展开 `cstart` 内部。
 
@@ -57,9 +57,9 @@
 
 **实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应：内存区间、模块、键值串（板名是 `param_buf` 的一个键）。
 
-**语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。
+**语义同一**：无论哪条路径，`kmain` 收到的都是同一种 `kinfo_t` 形状，§1.2 的四条不变量对每条路径同一适用。
 
-**示意（非本仓库代码）**：riscv64 若照这份契约接一条构造路径，按调用顺序走：先解析板名，再由 `get_parameters` 首句整形 bootargs，随后写 `board` 键并填暂存 `kinfo`，最后 `pre_init` 返回 `&kinfo`。三个接收对象最终要呈现的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
+**示意（非本仓库实现的 C 构造路径；riscv64 是本书 Rust 侧的真实目标之一）**：这段按 earm 的流程演示契约，不表示 riscv64 从 bootargs 启动。riscv64 若照这份契约接一条构造路径，按调用顺序走：先解析板名，再由 `get_parameters` 首句整形 bootargs，随后写 `board` 键并填暂存 `kinfo`，最后 `pre_init` 返回 `&kinfo`。三个接收对象最终要呈现的形状与两条真实路径相同，因此 §1.2 的 I1–I4 原样适用；这里不再展开函数体。
 
 发送侧的路径分类与命名是 Rust 重写的设计，本节只对照两条真实路径与一条示意行。
 
@@ -79,7 +79,7 @@
 | 构造路径 | x86-32 | CPU 架构、引导器传入、接收形状？ | i386 / Multiboot / `kmain` 的 `kinfo_t` | §1.3 |
 | 构造路径 | earm | CPU 架构、引导器传入、接收形状？ | ARM 32 位 / bootargs / `kmain` 的 `kinfo_t` | §1.3 |
 | 构造路径（示意） | riscv64 | CPU 架构、引导器传入、接收形状？ | riscv64 / 引导器约定传入（示意）/ `kmain` 的 `kinfo_t` | §1.3 |
-| 缺项 | 汇总 | 本表是否缺行？ | 缺项：无（三件套、四条不变量与三条路径行均齐） | — |
+| 缺项 | 汇总 | 本表是否缺行？ | 缺项：无（三件套、四条不变量、两条真实路径行与一条示意行均齐） | — |
 
 三问的回收点：§1.1 回收“带什么”，§1.2 的 I1 回收“何时带”、I2 回收“带成什么形状”；I3 把“何时带”延伸到下游边界，I4 补齐“带什么/带成什么形状”的来源完整性（缺省从何而来）。三问只做开场，I1–I4 是完整判据。
 
@@ -95,7 +95,7 @@
 
 ### 2.0 接收点：kmain 的第一段
 
-[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。入口先完成 BSS 自检（细节归 [03 篇](03-kmain-cstart.md)），随后直接复制而不是解析；这一段要防的失败是复制先后与源选择，不是字段多少；这一段兑现 I1。
+[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped`（02 篇定义的共享映射节）最终全局（§1.2 的 I1）。入口先完成 BSS 自检（细节归 [03 篇](03-kmain-cstart.md)），随后直接复制而不是解析；这一段要防的失败是复制先后与源选择，不是字段多少；这一段兑现 I1。
 
 ```c
 /* 代码引用，minix3/minix/kernel/main.c:kmain */
@@ -193,7 +193,7 @@ cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 
 断言先确认 `bootstrap_start` 页对齐，再把 `bootstrap_len` 向下取整。结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终全局。反过来，构造侧把 `memmap`/记账字段写错，错误值也会随 I1 原样复制，接收侧据此得到结构完整但语义错误的内存视图。
 
-[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`：bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低地址、尚未分页的引导段，由 `_kern_unpaged_start..end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制。
+[add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`：bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低地址、尚未分页的引导段，由 `_kern_unpaged_start`/`_kern_unpaged_end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制。
 
 记账字段 `kernel_allocated_bytes` 另起一步：先按 rounddown 前的 `bootstrap_len` 从 `_kern_size`（链接器导出的内核镜像大小；这类链接器符号由链接脚本按地址导出，取地址即取值）扣减，再把 `bootstrap_len` 向下页对齐。
 
@@ -232,7 +232,7 @@ I1–I4 的判据回看 §1.2。Ch2 的代码接收检查清单只有五步，�
 | 4 | `assert(sizeof(kinfo.boot_procs) == sizeof(image))` 且随后用 `image[]` 覆盖 `boot_procs` | I2 | §2.1 |
 | 5 | [cstart](minix3/minix/kernel/main.c:cstart) 在两次复制之后、[`BKL_LOCK`](minix3/minix/kernel/spinlock.h)/[`proc_init`](minix3/minix/kernel/proc.c:proc_init) 之前 | I3 | §2.1 |
 
-这张表与 §1.4 的概念自检表分工不同：§1.4 问“接收对象/不变量/路径怎么数”，§2.3 问“代码里这五步在不在”。两张表都填得出来，Ch1/Ch2 的契约才算闭合；填不出来时，回到 §2.0–§2.2 的对应段落。
+这张表与 §1.4 的概念自检表分工不同：§1.4 问“接收对象/不变量/对照行齐不齐”，§2.3 问“代码里这五步在不在”。两张表都填得出来，Ch1/Ch2 的契约才算闭合；填不出来时，回到 §2.0–§2.2 的对应段落。
 
 #### 小结
 
