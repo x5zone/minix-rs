@@ -74,13 +74,14 @@ fn is_printable_ascii(bytes: &[u8]) -> bool {
 /// does not fit.
 fn append_record(out: &mut [u8], len: usize, record: &[u8]) -> Option<usize> {
     let end = len.checked_add(record.len())?.checked_add(1)?;
-    if end > out.len() {
+    if end >= out.len() {
         return None;
     }
     for (dst, src) in out[len..len + record.len()].iter_mut().zip(record.iter()) {
         *dst = *src;
     }
     out[len + record.len()] = 0;
+    out[end] = 0;
     Some(end)
 }
 
@@ -206,11 +207,19 @@ mod tests {
     }
 
     #[test]
-    fn a_record_that_exactly_fills_the_buffer_is_kept() {
+    fn a_record_that_leaves_one_byte_is_kept() {
+        let size = b"ARCH=".len() + arch_name().len() + 1 + b"A=1\0".len() + 1;
+        let mut out = alloc::vec![0u8; size];
+        let stats = normalize_param_buf(b"A=1", &mut out);
+        assert!(records(&out, stats).contains(&"A=1"), "one spare byte must keep the record");
+    }
+
+    #[test]
+    fn a_record_that_exactly_fills_the_buffer_is_dropped() {
         let size = b"ARCH=".len() + arch_name().len() + 1 + b"A=1\0".len();
         let mut out = alloc::vec![0u8; size];
         let stats = normalize_param_buf(b"A=1", &mut out);
-        assert!(records(&out, stats).contains(&"A=1"), "exact fit must not be dropped");
+        assert!(!records(&out, stats).contains(&"A=1"), "exact fit must leave the C-style double NUL");
     }
 
     #[test]
