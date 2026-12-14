@@ -345,9 +345,9 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.2 现役字段、退场账、参数对照与外部面
 
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。本结构现役语义载荷字段数是 10 个；已删字段的去向见 §3.2.2 的下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
-读表前先分开两套数字：本表 22 个退场字段的合计是 C `kinfo_t` 的累计退场数，不是本结构的字段数；下表只列退场去向，不要求读者做加减法；读表时只按现役 10 个语义字段核对。
+下表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
 
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
@@ -373,13 +373,11 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `freepde_start` | 字段已从 handoff 与 `GET_KINFO` 载荷退场（删除论证见 §3.4.3） | [misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
-C 的两个专用键在 Rust 侧的处置：`cttyline`/`cttybaud` 不再有专用字段，`normalize_param_buf` 把它们当普通 `key=value` 保留（能进 `param_buf`），但早期串口的选择由 `early_console` 的平台/编译配置固定，运行期不可调。
-
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 显式 4 B `_padding` 尾部对齐填充并保证零值，共 32 B；user_sp 固定为编译期 USER_STACK_TOP，C 在 ac_layout 下由 cstart 改写运行期值的分支未移植；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。`KinfoStruct` 是 32 B 的 GET_KINFO 载荷，88 B 共享页 ABI 是 `MinixKerninfo`（[kerninfo.rs](os/libs/minix-types/src/types/kerninfo.rs)），两者不可混称。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
 已删除的 `KernelInfo.user_sp` 曾与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；现在只剩 `KinfoStruct.user_sp`。
 
-C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c` 读 `nr_procs`/`nr_tasks`，`pci.c` 的 `complete_bars()` 读 `mem_high_phys`，VM 的 `main.c`/`pagetable.c`/`utility.c`/`region.c` 合计读 ≥11 个字段。Rust 收窄的是**这条系统调用的载荷**，不是“C 只有这些读者”：收窄后这些内容改由 `GET_IMAGE`/`GET_MONPARAMS` 与 `GET_KMESSAGES`/`VmBootHandoff` 承载，`mem_high_phys` 在 Rust 侧已不存在。
+C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kernel.c) 读四个字段，[procfs/root.c](minix3/minix/fs/procfs/root.c) 读 `nr_procs`/`nr_tasks`，[pci.c](minix3/minix/drivers/bus/pci/pci.c) 的 `complete_bars()` 读 `mem_high_phys`，VM 的 [main.c](minix3/minix/servers/vm/main.c)/[pagetable.c](minix3/minix/servers/vm/pagetable.c)/[utility.c](minix3/minix/kernel/utility.c)/[region.c](minix3/minix/servers/vm/region.c) 合计读 ≥11 个字段。Rust 收窄的是**这条系统调用的载荷**，不是“C 只有这些读者”：收窄后这些内容改由 `GET_IMAGE`/`GET_MONPARAMS` 与 `GET_KMESSAGES`/`VmBootHandoff` 承载，`mem_high_phys` 在 Rust 侧已不存在。
 
 **两种控制台**：`EarlyConsole`（[early_console.rs](os/plat/src/early_console.rs)）是硬件输出通道——`minix-plat` 里的跨架构 trait，每架构至少实现 `write_byte`，启动与诊断输出经它直写串口；`KernelConsole`（[kmess.rs](os/kernel/src/kmess.rs)）是内核诊断收口——对应 C 的 `kputc`，把流经的每个字节先记进 10000 字节环形缓冲，再转发给当前架构的 `EarlyConsole` 实现，环内容经 `GET_KMESSAGES` 快照供用户态读取。前者管“字节怎么落到硬件”，后者在其上叠加“内核诊断的记录”。
 
@@ -391,7 +389,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 
 ##### 3.2.2.1 参数表语义规约化：十条可观察分歧
 
-与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`：
+与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
 
 | # | 分歧 | C 行为 | Rust 行为 | `GET_MONPARAMS` 可观察 |
 |---|---|---|---|---|
@@ -406,7 +404,7 @@ C 侧至少四个活读取点：`dmp_kernel.c` 读四个字段，`procfs/root.c`
 | 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=<编译目标>`（例如 x86_64 上为 `ARCH=x86_64`） | Rust 随编译目标变化；C 为 `arch=i386`/`arch=earm` 一类 |
 | 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
-另外两处是大纲明确要求、正文需单独点名的行为：**前导空白**在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
+另外两处是：**前导空白**在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
 
 这十处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
@@ -1054,7 +1052,7 @@ riscv64 的 `jump_to_kmain` 带执行位置探针：同一段 asm 按执行位�
 
 C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/main.c:kmain` 先把暂存 `kinfo` 复制到全局 `.usermapped` 副本，再调 `cstart`；`cstart` 内部的初始化归 03 篇，不在本篇对照范围。`pre_init.get_parameters` 属 01 侧取参；`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02 侧建表与开分页；`head.S` 的 `load_stack_start → pre_init` 属 01，`k_initial_stktop → kmain` 属 02。
 
-两侧回答同一组问题的语义对照：复制先于使用（C 在 `kmain` 开头 `memcpy`，Rust 在接收入口落 `.bss`）、来源（C 的 memmap 条目没有来源记录，Rust 用 `SourceRecord` 与 `authority`）、所有权（C 的 `kinfo` 是全局变量，Rust 用 `BootStorage` 一次性提交）、校验顺序（C 没有独立门链，Rust 把门排在消费之前）。机制差异不是语义差异：C 的 `cstart` 不在本篇对照范围，`kmain` 才是 01 的 C 接收落点。
+语义对照分两组。接收侧 I1–I4：I1 复制先于使用，C 在 `kmain` 开头 `memcpy`，Rust 在接收入口落 `.bss`；I2 形状一致，C 用 `sizeof(kinfo.boot_procs) == sizeof(image)` 后整段覆盖；I3 下游顺序，C 的 `cstart` 在复制之后、下游初始化之前；I4 缺省有来源，C 的 `board` 键由 `pre_init` 写入。设计侧 D-I1–D-I4：D-I1 值可跨镜像（wire 形状）没有 C 对应，单列；D-I2 来源对应 C 的 `get_parameters` 填 memmap；D-I3 所有权对应 `kmain` 把 `local_cbi` 复制进全局；D-I4 校验顺序对应 `kmain` 入口先复制后消费。机制差异不是语义差异：C 的 `cstart` 不在本篇对照范围，`kmain` 才是 01 的 C 接收落点。
 
 判定列图例：`改型` 是机制形态变化但语义对位；`保留（同一动作）` 是硬件动作不变；`保留（语义）` 是用途与语义不变；`职责转移` 是同一需求换到另一层承担；`无对应物` 是当前 64 位路径不需要原样实现。
 
