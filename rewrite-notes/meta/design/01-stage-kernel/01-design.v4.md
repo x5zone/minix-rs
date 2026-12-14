@@ -2,6 +2,7 @@
 
 > 状态：DESIGN；轴：01 = 交接载荷；02 = 内核镜像。
 > 前序：`01-design.v3.md`（事实来源，非结构契约）。
+> 载荷边界补充：零字节或裁剪后为空的 boot module 在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`。
 
 ## Ch1. 核心抽象
 
