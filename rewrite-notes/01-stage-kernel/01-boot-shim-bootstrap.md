@@ -256,7 +256,7 @@ i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `hea
 
 换代把第一步的分工重新切开：
 
-| 步骤 | C（Multiboot + MINIX boot2） | Rust（UEFI 路径） | Rust（U-Boot shim 路径；`FW_PAYLOAD` 直核形态不在本表，见 §3.1.1 后的例外条款） |
+| 步骤 | C（Multiboot + MINIX boot2） | Rust（UEFI 路径） | Rust（U-Boot shim 路径；`FW_PAYLOAD` 直核形态不在本表，见接线状态小节末的例外条款） |
 |---|---|---|---|
 | 识别可执行文件 | ELF 头（本仓 boot2）或前 8KB 的识别头（GRUB 一类 Multiboot 引导器） | UEFI 的 PE/COFF 头（boot-shim 自身；被装载的 `kernel.elf` 仍是 ELF） | ELF 头 + U-Boot `bootelf` 约定 |
 | 读内核与模块到内存 | 引导器代劳：`multiboot` / `load_mods` | boot-shim 自己读：`SimpleFileSystem` 协议 + `loader::KERNEL_PATH` / `MODULE_NAMES` | U-Boot 代劳读文件（`fatload`），boot-shim 按 `BootFileTable` 查地址 |
@@ -382,7 +382,7 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 
 几处需要展开的字段：
 
-- `reserved_regions`：被分类器标成 `ReservedMapped` 的内存区间（`LOADER_CODE`/`LOADER_DATA`/`BOOT_SERVICES_CODE`/`BOOT_SERVICES_DATA`/`ACPI_RECLAIM`）；`Excluded`/`DevicePath`/`Side` 不进这份表。它的现行用途是 Direct Map 覆盖的候选（[dm_coverage.rs](os/kernel/src/dm_coverage.rs) 的 source 4）；建立 DM 覆盖时必须列入。各条路径怎么产出这份列表见 §3.3。
+- `reserved_regions`：被分类器标成 `ReservedMapped` 的内存区间（`LOADER_CODE`/`LOADER_DATA`/`BOOT_SERVICES_CODE`/`BOOT_SERVICES_DATA`/`ACPI_RECLAIM`）；`Excluded`/`DevicePath`/`Side` 不进这份表。它的现行用途是 Direct Map 覆盖的候选（[dm_coverage.rs](os/kernel/src/dm_coverage.rs) 的 source 4）；建立 Direct Map（DM，见 §4.8）覆盖时必须列入。各条路径怎么产出这份列表见 §3.3。
 - `platform_sources`：固件描述符来源列表（DTB / RSDP），按 boot-shim 的偏好排序，内核取第一个解析成功的源。每个 `PlatformDescSource` 是 16 B 句柄 `{ kind: PlatformDescKind, len: Option<NonZeroU32>, phys_addr: PhysBytes }`；`len = None` 表示生产者未记录 blob 长度。wire 侧仍写 `u32`：`None` 编码为 0，解码时 0 还原为 `None`，窗口构建回退到该地址所在的 2 MiB 片。解析归 `04-platform-discovery.md`，本篇只讲它怎么被放进结构体。
 - `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成；`BOARD` 是保留键，没有生成者，任何来源都不伪造。
 
@@ -532,7 +532,7 @@ Rust 侧没有这样一段。链接布局上，五个已接线内核镜像（三
 
 **判据结论**：当前所有已接线内核镜像的链接布局与 VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容，删除的理由都从这一句来。
 
-这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，envelope 从 184 缩到 160（这是 v8 的数字；当前 v10 为 128 B，见 §3.2.3.1）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
+这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（这是 v8 的数字；当前 v10 为 128 B，见 §3.2.3.1）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
 
 误设的后果不是纯假设：把上界地址当区间长度，`add_memmap(0, kern_phys_base)` 会把固件结构扫进“可回收”。以 riscv64 链为例，`add_memmap(0, kern_phys_base)` 会把 `[0, 0x8020_0000)` 扫进“可回收”；其中 `[0x8000_0000, 0x8020_0000)` 是 OpenSBI 运行时服务的代码与跳板。DTB（0x8c000000）与 boot-shim（0x84500000）都在这个上界之上，不会被这条误设覆盖。OpenSBI 是这些区间里唯一“取页时仍然活着”的读者——下一次 SBI 调用会进入被覆盖的地址。这个险情靠人工改值解决；字段删除之后，“提供一个可误设的回收区间”这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收），本篇不再为它携带任何 Rust 侧对应物。
 
@@ -776,9 +776,9 @@ U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/bo
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
-`arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。`resume_additive` 的内部顺序是 DM 规划 → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
+`arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。`resume_additive` 的内部顺序是 `boot_validate_and_prepare` → DM 规划 → `set_current_root_phys` → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
 
-建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与十二条参数分歧是节内局部编号。
+建根的五步（Step 0–4）这套编号在本章只在这里总列一次，后文只按编号回指：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与十二条参数分歧是节内局部编号。
 
 x86_64 UEFI 一条路径的完整路标如下（失败落点在后文各节展开）：
 
@@ -929,7 +929,7 @@ pub struct BootReport<'a> {
 
 | 字段 | 谁填 / 值从哪来 |
 |---|---|
-| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址；同签名的 `a0` 是 boot hart id，即启动 hart 的编号），aarch64 直核读固定 `DTB_PA`（链接期常量） |
+| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址；同一入口约定里的 `a0` 是 boot hart id，即启动 hart 的编号），aarch64 直核读固定 `DTB_PA`（链接期常量） |
 | `reserved_regions` | UEFI 用 `ReservedMapped` 列表；U-Boot 与 riscv64 直核用 DTB 以 `KERN_PHYS_BASE` 裁剪的保留段；aarch64 直核 `fw_end = 0` |
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
