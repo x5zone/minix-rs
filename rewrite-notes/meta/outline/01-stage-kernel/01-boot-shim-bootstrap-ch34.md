@@ -44,11 +44,11 @@
 
 ### 3.3 两张内存表与来源记录
 
-- 讲什么：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分，直核辅助面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 也按 `LOADER_DATA` 落保留表且不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap` 追加、`cut_memmap` 裁剪；扣除动作归 `cut_memmap`/消费者）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账（审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接）；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝，`UefiExcluded` 例外仅作 provenance）。authority 的取值在发送侧以 wire tag 表示：跨镜像面把 RAM 权威写成 tag（UEFI=1、DTB=0），接收侧解码为 `RamAuthority::UEFI`/`RamAuthority::DTB` 并拒绝其他值（`BadRamAuthority` 即 fail-closed）；直核辅助面直接传 `RamAuthority::DTB`。
+- 讲什么：本节分两条主线：两张表的语义，以及来源/权威。先说差异：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分，直核辅助面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 也按 `LOADER_DATA` 落保留表且不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap` 追加、`cut_memmap` 裁剪；扣除动作归 `cut_memmap`/消费者）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账（审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接）；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝，`UefiExcluded` 例外仅作 provenance）。`SourceRecord.id` 只是 `local_source` 的 72 B wire 布局别名，语义身份只用 `(input_object, local_source)`，解码拒绝 `id != local_source`。authority 的取值在发送侧以 wire tag 表示：跨镜像面把 RAM 权威写成 tag（UEFI=1、DTB=0），接收侧解码为 `RamAuthority::UEFI`/`RamAuthority::DTB` 并拒绝其他值（`BadRamAuthority` 即 fail-closed）；直核辅助面直接传 `RamAuthority::DTB`。
 - 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核辅助面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能回答 authority 从哪里来、伪造 2 为什么会整包拒绝；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`os/libs/minix-boot/src/handoff_v1_read.rs:BadRamAuthority`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
-- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；最后讲 authority 三来源、0/1 取值与未知值拒绝（`BadRamAuthority`）、tag 1；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
+- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；最后点名 `id` 别名与 `(input_object, local_source)` 身份；最后讲 authority 三来源、0/1 取值与未知值拒绝（`BadRamAuthority`）、tag 1；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
 
 ### 3.4 bootstrap 区间与分配器换手
 
@@ -92,8 +92,8 @@
 
 | 路径 | 入口 | 取件与准备 | 交接 | 结束 / 异常 |
 |---|---|---|---|---|
-| x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` 验布局 → `reserve_kernel_span` / `record_kernel_span` → `alloc_root_page` / `alloc_bump_region` / `init_boot_pt_alloc` → ELF 段拷贝 → `load_boot_modules_into` → `find_platform_sources_into` / `collect_param_buf_into` → `alloc_arena` | `Serializer` 分两段：前段写 envelope/模块/平台/参数；`fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（`NeedBiggerBuffer` 重试、含 `raw_exit_boot_services`）写 map/source 分区；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `prepare_kernel_image_v1` → `jump_kernel_image_v1` 入镜像；错误由 `main` 以 `panic` 退出 |
-| aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 `jump_kernel_image_v1` 的 aarch64 跳转实现 | 同上 | `jump_kernel_image_v1` 的 `br` 入镜像；错误出口同上 |
+| x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` 验布局 → `reserve_kernel_span` / `record_kernel_span` → `alloc_root_page` / `alloc_bump_region` / `init_boot_pt_alloc` → ELF 段拷贝 → `load_boot_modules_into` → `find_platform_sources_into` / `collect_param_buf_into` → `alloc_arena` | `Serializer` 分两段：前段写 envelope/模块/平台/参数；`fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（`NeedBiggerBuffer` 重试、含 `raw_exit_boot_services`）写 map/source 分区；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `arch_boot_resume_v1` → `resume_additive` → `kmain`；错误由 `main` 以 `panic` 退出 |
+| aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 `jump_kernel_image_v1` 的 aarch64 跳转实现 | 同上 | 同 x86_64 UEFI，最终到 `kmain`；错误出口同上 |
 | riscv64 U-Boot shim | `uboot_main` → `prepare_boot` | `parse_hex_arg` / `install_dtb_ptr` / `build_shim_table` / `install_boot_file_table`；`UbootFileLoader` 取件；`DtbMemoryMap::collect_owned` 后 `audit_source_coverage`；无 EBS | `init_boot_pt_alloc` → `Serializer` → `enter_kernel_image_v1`；接收侧 `arch_boot_resume_v1` | 经 `resume_additive` → `kmain`；失败走 `halt` / `panic` |
 | riscv64 直核 bootface | `bootface` → `run_self_boot` | 见 §4.3A（DTB 几何、模块摆放与填表） | `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm` | `H::jump_to_kmain` → `kmain`；失败 `halt` / `panic` |
 | aarch64 直核 bootface | `bootface_a64` → `run_self_boot` | 见 §4.3A（与 riscv64 直核共用准备段） | 同上；`arch_boot` 为 aarch64 定义，公共尾同为 `arch_boot_finish` | `H::jump_to_kmain` → `kmain`；失败出口同上 |
@@ -118,10 +118,10 @@
 
 ### 4.3 取件函数与两种来源
 
-- 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。
-- 学会什么：能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
+- 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。零字节或裁剪后为空的模块在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`；P-9 的裁剪由带 `#[test]` 的集成测试钉住（CE-08），缺失 `kernel`/模块的 panic 文案由 `should_panic(expected = ...)` 钉住。
+- 学会什么：能说出空模块取页前 fail-fast 的边界与 P-9 集成测试的钉住方式；能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
 - 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
-- 教学要点：先展示共用部分，再讲取件/装载解耦与生产/测试分界；两种实现的差异表只在 §3.5，不重列；不把 `BootReport` 当锚点。
+- 教学要点：先展示共用部分，再讲取件/装载解耦与生产/测试分界；点名 P-9 集成测试与空模块 fail-fast；两种实现的差异表只在 §3.5，不重列；不把 `BootReport` 当锚点。
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
