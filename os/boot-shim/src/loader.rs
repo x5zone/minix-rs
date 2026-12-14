@@ -960,12 +960,10 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "required file not found")]
     fn test_read_required_panics_on_missing_kernel() {
         let loader = MockLoader::new();
-        let result = std::panic::catch_unwind(|| {
-            loader.read_required(KERNEL_PATH);
-        });
-        assert!(result.is_err(), "should panic on missing kernel");
+        loader.read_required(KERNEL_PATH);
     }
 
     /// `compute_kernel_layout` must surface `NoLoadSegments` for an
@@ -1666,6 +1664,7 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "required boot module")]
     fn test_load_boot_modules_panics_on_missing() {
         // The kernel consumes modules positionally and asserts the count is
         // 12, so a missing module must fail fast here — not be silently
@@ -1677,13 +1676,7 @@ mod tests {
         }
 
         let mut slots = [ZERO_MODULE; MODULE_NAMES.len()];
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
-        }));
-        assert!(
-            result.is_err(),
-            "missing boot module must panic (fail-fast), not be skipped"
-        );
+        let _ = unsafe { load_boot_modules_into(&loader, mock_alloc, &mut slots) };
     }
 
     fn phdr(paddr: u64, memsz: u64) -> minix_elf::LoadSegment {
