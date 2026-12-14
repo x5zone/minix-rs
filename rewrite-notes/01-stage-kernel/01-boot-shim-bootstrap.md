@@ -246,13 +246,11 @@ I1–I4 的判据回看 §1.2。Ch2 的代码接收检查清单只有五步，�
 
 标题里的「三个接收对象」就是这三份数据：内存表（`memmap`/`reserved_regions` 与来源记录）、内核位置记录（`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量）、交接结构（`KernelInfo`/`BootReport`/`BootHandoffV1`）；本章的四个类型是承载这三个对象的 Rust 载体，不是第四个对象。标题里的「多条构造路径」指三条生产链加两条直核辅助面，与后文的两条接收构造路径不是同一层分类。
 
-编号契约先立住：本章的 I1–I4 是**设计侧交接不变量**——I1 值可跨镜像，I2 来源可追溯，I3 所有权明确，I4 校验先于消费；第 1 章 §1.2 的 I1–I4 是**接收侧交接不变量**（复制先于使用、形状一致、下游顺序、缺省有来源）。两组编号相同、语义不同；本章首次出现时写「设计侧 I1」，不把本章的 I2/I3/I4 回写成 Ch1–Ch2 的接收侧含义。
-
-类型边界也只有一条，先纠正一个常见误读：字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的，是 `BootStorage`；`KernelInfo` 是字段全 `pub`、由接收侧从已校验切片直接构造的公开快照，不存在“唯一构造函数”。`BootReport<'_>` 是发送侧借用视图，`BootHandoffV1` 是固定宽度 wire。四个类型各司其职，本章后续所有“所有权”“快照”说法都按这条边界读。
+编号契约：本章 I1–I4 是**设计侧交接不变量**，与 §1.2 接收侧 I1–I4 同号不同义；正文用「设计侧 I1」或 `D-I1` 限定，定义见 §3.2.1。
 
 ### 3.1 协议换代：项目侧替换 Multiboot，C 事实不动
 
-01 只回答两问：从固件或引导器手里接过来的是什么？接过来之后交给谁？接过来的是**一次性的字节与标量**——内核 ELF、模块、内存图、平台描述符、参数；交给 02 的是 **wire 或 `BootReport`**。01 的语义边界到此为止：把字节解释成镜像、建立映射、进入高半，都是 02 的事。arena 是三条 v1 路径交接用的八页物理区（定义见 §3.2.3/§4.6）。
+01 只回答两问：从固件或引导器手里接过来的是什么？接过来之后交给谁？接过来的是**一次性的字节与标量**——内核 ELF、模块、内存图、平台描述符、参数；交给 02 的是 **wire 或 `BootReport`**。01 的语义边界到此为止：把字节解释成镜像、建立映射、进入高半，都是 02 的事。arena 是三条 v1 路径交接用的八页物理区（定义见 §3.2.3/§4.6）。三条 v1 路径 = 两条 UEFI 产线 + riscv64 U-Boot shim；两个直核面 = riscv64/aarch64 的 bootface。
 
 i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `head.S` 与 `pre_init.c` 取参方式没有变，earm 的 `pre_init.c` 从 bootargs 整形。本篇只讲项目侧启动链的换代，不把 UEFI/U-Boot 写成 C 事实。
 
@@ -343,12 +341,6 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
 | 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见 §3.2.2 |
 
-#### 3.2.2 现役字段、退场账、参数对照与外部面
-
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
-
-下表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
-
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
 | C 字段 | 接管者 / 去哪了 | 依据 |
@@ -387,9 +379,14 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 - `platform_sources`：固件描述符来源列表（DTB / RSDP），按 boot-shim 的偏好排序，内核取第一个解析成功的源。每个 `PlatformDescSource` 是 16 B 句柄 `{ kind: PlatformDescKind, len: Option<NonZeroU32>, phys_addr: PhysBytes }`；`len = None` 表示生产者未记录 blob 长度。wire 侧仍写 `u32`：`None` 编码为 0，解码时 0 还原为 `None`，窗口构建回退到该地址所在的 2 MiB 片。解析归 `04-platform-discovery.md`，本篇只讲它怎么被放进结构体。
 - `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成；`BOARD` 是保留键，没有生成者，任何来源都不伪造。
 
-##### 3.2.2.1 参数表语义规约化：十条可观察分歧
+#### 3.2.2 参数表语义规约化：十条主表 + 两处单列
 
-与 C 的参数语义有十处可观察分歧，按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+
+下表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
+
+
+主表十处，表后另列前导空白与 `cttyline`/`cttybaud` 两处，合计十二处；按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
 
 | # | 分歧 | C 行为 | Rust 行为 | `GET_MONPARAMS` 可观察 |
 |---|---|---|---|---|
@@ -762,7 +759,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 分类只有一套：文件路径（UEFI 与 U-Boot shim）与直核路径（`run_self_boot`）按“谁取件”分，不再另立第三套“UEFI/DTB 路径”。
 
-U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 中按顺序执行：`parse_hex_arg` 解析 argv，`install_dtb_ptr` 装 DTB 指针，`build_shim_table` 自建 `BootFileTable`（魔数名 `MNXBOOT1`），`install_boot_file_table` 装表地址；argv 缺失、表项路径或槽位越界均在读取前 fail-closed。随后 `prepare_boot` 接管内核/模块装载与语义表构造。
+U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 中按顺序执行：`parse_hex_arg` 解析 argv，`install_dtb_ptr` 装 DTB 指针，`build_shim_table` 自建 `BootFileTable`（魔数名 `MNXBOOT1`），`install_boot_file_table` 装表地址；argv 缺失、表项路径或槽位越界均在读取前 fail-closed。随后 `prepare_boot` 接管内核/模块装载与语义表构造。shim 自建表的原因：U-Boot 只 stage 文件，预置表的 `phys_addr` 可能读到陈旧值。
 
 跨镜像跳转的入口寄存器约定也放在本节。三条 v1 路径都只传 arena 基址一个数；`arch_boot_resume_v1` 的签名就是 `pub fn arch_boot_resume_v1(arena_pa: u64) -> !`，RAM 权威与根页表物理地址都从信封解码（`scalars.ram_authority` 写进 `KernelInfo.authority`，`scalars.root_page` 交给加性恢复）：
 
@@ -776,7 +773,7 @@ U-Boot shim 的准备段在 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/bo
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
-`arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
+`arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。`resume_additive` 的内部顺序是 DM 规划 → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
 
 建根的五步（Step 0–4）在本章只用一次，列在这里：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与十条参数分歧是节内局部编号。
 
@@ -952,7 +949,7 @@ arch_boot_impl::<A>(kinfo, root_page);
 unsafe { H::jump_to_kmain(kinfo) }
 ```
 
-发送视图与接收视图共用同一份校验体：它收 `&BootReport<'_>`，覆盖 `memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records` 与三个镜像跨度字段。`KernelInfo` 把这九个字段存成一份 `BootReport`；接收侧以 `&kernel_info.report` 显式传入校验体，两份形式因此不能漂移。
+发送视图与接收视图共用同一份校验体：它收 `&BootReport<'_>`，覆盖 `memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records` 与 `kern_size`/`kern_phys_base` 两个跨度字段；`kern_virt_base > u32::MAX` 的下界由 `check_boot_postconditions` 单独检查。`KernelInfo` 把这九个字段存成一份 `BootReport`；接收侧以 `&kernel_info.report` 显式传入校验体，两份形式因此不能漂移。
 
 分配器与布局门在 `boot_validate_and_prepare`（[os/kernel/src/lib.rs:fn boot_validate_and_prepare](os/kernel/src/lib.rs)）；它在各路径上的执行位置见 §3.7 的门链，这里只列它检查什么：
 
@@ -1082,7 +1079,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 **Direct Map 是内核访问物理内存的一种映射方式**：内核为一定的物理地址范围建立固定的虚拟地址窗口，使内核能够通过该窗口访问对应的物理页。
 
-本篇的保证边界可以概括为：01 只保证 `root_page` 与 arena 在交接时可被接收侧使用；Direct Map 的建立、映射粒度与页表内容归 02。Direct Map 覆盖建立发生在启动信息存储之后、进入 `kmain` 之前，但两组路径的链不同：直核面是 `store_boot_report` → `arch_boot_impl`（内含 `build_bootstrap_root_and_enable` 与 `establish_boot_dm`）→ `jump_to_kmain`；v1 接收面在 `resume_additive` 内是 `boot_validate_and_prepare` → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`，**不调用** `arch_boot_impl`——活动根只做加法，重建会清零活动根。[os/kernel/src/dm_coverage.rs:fn establish_boot_dm](os/kernel/src/dm_coverage.rs) 在已经活动的 bootstrap 页表根上追加映射，不重新创建或替换根页表。
+本篇的保证边界可以概括为：01 只保证 `root_page` 与 arena 在交接时可被接收侧使用；Direct Map 的建立、映射粒度与页表内容归 02。Direct Map 覆盖建立发生在启动信息存储之后、进入 `kmain` 之前，但两组路径的链不同：直核面是 `store_boot_report` → `arch_boot_impl`（内含 `build_bootstrap_root_and_enable` 与 `establish_boot_dm`）→ `jump_to_kmain`；v1 接收面在 `resume_additive` 内是 `boot_validate_and_prepare` → `plan_dm_policy`（DM 布局/策略计算）→ `set_current_root_phys` → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`，**不调用** `arch_boot_impl`——活动根只做加法，重建会清零活动根。[os/kernel/src/dm_coverage.rs:fn establish_boot_dm](os/kernel/src/dm_coverage.rs) 在已经活动的 bootstrap 页表根上追加映射，不重新创建或替换根页表。
 
 **能够通过 Direct Map 访问，不代表该物理页可以分配给 VM。** VM 的可分配集合还要考虑固件内存分类、Direct Map 的覆盖范围，以及启动期间已经占用的物理页。未被 Direct Map 覆盖的候选内存不能进入 VM 自由表，否则 VM 分配出的页面可能无法被内核正常访问。完整布局与覆盖策略属于独立的内存管理主题。
 
