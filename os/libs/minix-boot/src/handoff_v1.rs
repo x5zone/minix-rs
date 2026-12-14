@@ -145,7 +145,7 @@ impl WireSourceRecord {
             virtual_start: record.virtual_start,
             snapshot: record.snapshot_id,
             cut,
-            id: record.id,
+            id: record.local_source,
             local: record.local_source,
             a,
             b,
