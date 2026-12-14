@@ -12,9 +12,9 @@
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 [02 篇](02-higher-half-kernel.md)）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。三个接收对象与四条判据分别在 §1.1、§1.2 展开。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 [02 篇](02-higher-half-kernel.md)）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。三个接收对象与四条接收侧不变量分别在 §1.1、§1.2 展开。
 
-范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇的下游边界是 `cstart`（只核对复制之后的顺序）；构造侧只追到字段来源所需，不展开 `cstart` 内部。
+范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇的下游边界是 `cstart`（只核对复制之后的顺序）；构造侧（产生引导数据的一侧，§1.2 展开）只追到字段来源所需，不展开 `cstart` 内部。
 
 ### 1.1 接收对象：三件套
 
@@ -24,7 +24,7 @@
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数（multiboot 信息头 `mbi`）、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
-第二个对象是 `kmessages`。它在三处出现：[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 的文件作用域暂存缓冲、[usermapped_data.c](minix3/minix/kernel/usermapped_data.c) 的最终全局，以及 `kinfo_t` 里指向暂存缓冲的 `kmess` 指针字段；[glo.h](minix3/minix/kernel/glo.h) 的 `#define kmess kmessages` 只是源码别名。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放这份 BSS 缓冲（未初始化数据段）承载内核消息，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向它。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`（§1.2 的 I1）。
+第二个对象是 `kmessages`。它有两处实体：[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 的文件作用域暂存缓冲、[usermapped_data.c](minix3/minix/kernel/usermapped_data.c) 的最终全局；另有一个 `kinfo_t` 里指向暂存缓冲的 `kmess` 指针字段；[glo.h](minix3/minix/kernel/glo.h) 的 `#define kmess kmessages` 只是源码别名。[pre_init](minix3/minix/kernel/arch/i386/pre_init.c:pre_init) 在内核文件作用域里放这份 BSS 缓冲（未初始化数据段）承载内核消息，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 的形参 `cbi`（`pre_init` 以 `&kinfo` 传入）的 `kmess` 字段指向它。[kmain](minix3/minix/kernel/main.c:kmain) 在入口把它复制到 `.usermapped` 全局 [kmessages](minix3/minix/kernel/usermapped_data.c:kmessages)。为什么暂存 `kmessages` 不能当最终全局？后续诊断输出只认 `.usermapped` 全局 `kmessages`，暂存缓冲里是 `pre_init` 阶段已写下的消息；不复制就会丢失。内核代码中 `kmess` 是别名，最终全局对象名是 `kmessages`（§1.2 的 I1）。
 
 第三个对象是内核的 `image[]`。为什么内核自带表不是引导器载荷？它的元素类型是 [boot_image](minix3/minix/include/minix/type.h)（进程镜像条目，字段含进程号、名字与装载区间）。`image[]` 定义在 [table.c](minix3/minix/kernel/table.c:image)、声明在 [glo.h](minix3/minix/kernel/glo.h)，`kinfo.boot_procs[]` 与它元素类型相同。`kmain` 不重新构造进程镜像表 `image[]`，而是用 `image[]` 整段覆盖全局 `kinfo.boot_procs`。暂存 `kinfo` 未写 `boot_procs`，复制过来是零值；唯一来源是内核 `image[]`。它随内核镜像常驻，不存在暂存/最终窗口；同尺寸核对留 §1.2。
 
@@ -55,7 +55,7 @@
 | earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名；随后 `pre_init` 调 [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters)（首句 `setup_mbi`）把 bootargs 整理为 multiboot 形状 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应：内存区间、模块、键值串（板名是 `param_buf` 的一个键）。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应：内存区间、模块、键值串（板名以 `BOARDVARNAME` 为键写入 `param_buf`）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一种 `kinfo_t` 形状，§1.2 的四条不变量对每条路径同一适用。
 
