@@ -333,7 +333,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | C 来源 / 概念 | 载体 | 判断理由 |
 |---|---|---|
 | `memmap`、`reserved_regions` | wire 分区 + `fill_map_tables`；接收侧 `.bss` | 两个列表都要跨镜像按值交付；`fill_map_tables` 一次提交两张表，避免两表来自不同一轮分类 |
-| `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量，名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
+| `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量（长度按 P-9 裁到最后一个 PT_LOAD，细节见 §4.3），名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
 | `platform_sources` | wire 分区 + `fill_platform`；接收侧 `.bss` | 16 B 句柄（kind/len/phys_addr）可固定宽度写入；解析归 04 篇 |
 | `param_buf` | wire 分区 + `fill_param`；接收侧 `.bss` | 字节缓冲，容量固定 1024；发送侧先规范化再提交 |
 | `source_records` | DTB 与直核面走 `fill_source_records`；UEFI 面由分类器直写 wire；接收侧 `.bss`。记录字段见 §3.3 的 `SourceRecord` 11 字段表 | UEFI 的分类结果在 EBS（`ExitBootServices`）配对循环里已经写到 wire，再复制进 storage 只会多一道半提交面 |
@@ -368,7 +368,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
-“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；这四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
+“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；接收侧改用常量/构建身份读取这四个字段，它们不在 `KernelInfo` 结构里；在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
 
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 23 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
@@ -718,7 +718,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 | `validate_requiring_sources` | 声明了没有记录的权威、来源记录不覆盖投影、生产内核 `boot_modules` 为空、内核物理跨度无人解释；strict 分支还按位置核模块名 |
 | `boot_validate_and_prepare` | 布局常量错、基址未页对齐、栈顶未 16 字节对齐、bump 区间未注册、页大小能力缺失 |
 
-表列六项：五道校验门 + 一道准备门 `boot_validate_and_prepare`；大纲说的“五道”指校验门。每一道门拒的失败类不同，跑过一道不能代替另一道；`check_boot_postconditions` 是**建表前的成对门**，不是建表后的后置门。设计侧 I4 之所以不能由 I1–I3 代替：值可跨镜像、来源可追溯、所有权明确，都只保证“数据是对的”，不保证“坏数据在消费之前已经被拒”。
+表列六项：五道校验门 + 一道准备门 `boot_validate_and_prepare`；五道指校验门。每一道门拒的失败类不同，跑过一道不能代替另一道；`check_boot_postconditions` 是**建表前的成对门**，不是建表后的后置门。设计侧 I4 之所以不能由 I1–I3 代替：值可跨镜像、来源可追溯、所有权明确，都只保证“数据是对的”，不保证“坏数据在消费之前已经被拒”。
 
 所有权按路径分：
 
@@ -1009,7 +1009,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 | `VmBootHandoff.free_regions` | 64（`VM_BOOT_HANDOFF_MAX_REGIONS`） | `build_vm_handoff` | VM 自由页清单 | 交接前容量断言 panic（fail-closed） |
 | `VmBootHandoff.deducted` | 47（`VM_BOOT_HANDOFF_MAX_DEDUCTED`） | `build_vm_handoff` | VM 扣除记录 | 交接前容量断言 panic（fail-closed） |
 
-上表六类 store 与 `BOOT_MODULE_NAME_STORE` 都定义在 [globals.rs](os/kernel/src/globals.rs)。名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect`；这一层只拒非 UTF-8，ASCII 约束由 strict 门的模块名位置核对兜底，因此合法 UTF-8 的非 ASCII 名会过 `from_utf8`、在 strict 门被拒。`store_kernel_info` 对同址的 v1 切片跳过拷贝，不重写名字。
+上表六类 store 与 `BOOT_MODULE_NAME_STORE` 都定义在 [globals.rs](os/kernel/src/globals.rs)。名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect`；这一层只拒非 UTF-8，ASCII 约束由 strict 门的模块名位置核对兜底，因此合法 UTF-8 的非 ASCII 名会过 `from_utf8`、在 strict 门被拒。`store_kernel_info` 的首次调用对同址 v1 切片跳过拷贝，不重写名字；再次调用会先命中一次性守卫而 panic。
 
 `land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
