@@ -12,15 +12,15 @@
 
 内核接手时只面对三个问题：**带什么**、**何时带**、**带成什么形状**。带什么，是引导侧已经放在内存里的那组数据；何时带，是内核必须在这些数据还有效时把它复制走；带成什么形状，是复制之后内核能直接消费的结构，而不是继续信任原始指针。
 
-本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 02 篇）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。
+本篇把这三个问题收在“交接”这个词上。交接不是一次跳转，而是一次**责任转移**：跳转之前，原始信息由引导侧提供；`pre_init` 在内核文件作用域里整理出一份暂存副本；`kmain` 再把它复制到 `.usermapped` 节里的全局 `kinfo`（节名布局归 [02 篇](02-higher-half-kernel.md)）；boot 进程镜像表字段 `kinfo.boot_procs` 则由内核自带的 `image[]` 覆盖。判据不靠口头承诺，而靠四条接收侧不变量（§1.2）和多条构造路径的共同接收形状（§1.3）。
 
-范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇的下游边界是 `cstart`（只核对复制之后的顺序），向构造侧（引导数据来源）只追到字段来源所需，不展开 `cstart` 内部。
+范围边界要先说清。`cstart` 内部初始化归 [03 篇](03-kmain-cstart.md)；链接布局、ELF 摆放、进入高半归 [02 篇](02-higher-half-kernel.md)。本篇的下游边界是 `cstart`（只核对复制之后的顺序）；构造侧只追到字段来源所需，不展开 `cstart` 内部。
 
 ### 1.1 接收对象：三件套
 
 内核在交接时要分别对待的是三个接收对象，不只是跳转地址。
 
-下面以 x86-32 参考路径为例。第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，返回暂存地址，再由启动汇编中的 [multiboot_init](minix3/minix/kernel/arch/i386/head.S) 将返回值交给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo)。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间被当作依据（§1.2 的 I1）。节名归 02 篇。
+下面以 x86-32 参考路径为例。第一个对象是暂存 `kinfo`（类型 `kinfo_t`）。`pre_init` 在内核文件作用域里构建一份暂存 `kinfo`，返回暂存地址，再由启动汇编中的 [multiboot_init](minix3/minix/kernel/arch/i386/head.S) 将返回值交给 `kmain`（接收侧形参名为 `local_cbi`，签名见 §2.0）；`kmain` 在入口把它复制到 `.usermapped` 全局 [kinfo](minix3/minix/kernel/usermapped_data.c:kinfo)。为什么它不能当最终全局？因为后续代码只认 `.usermapped` 的最终全局；暂存副本只在 `pre_init` 到 `kmain` 之间被当作依据（§1.2 的 I1）。节名归 [02 篇](02-higher-half-kernel.md)。
 
 `kinfo_t` 的类型定义在 [param.h](minix3/minix/include/minix/param.h)。它装着引导参数（multiboot 信息头 `mbi`）、内存区间清单 `memmap`/`mmap_size`、模块清单 `module_list`、零值的 `boot_procs` 字段（即 boot 进程镜像表；`kmain` 随后用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`），以及 `get_parameters` 经 `mb_set_param` 写入、`env_get` 读取的键值串 `param_buf`。它是接收侧最完整的结构，也是 `kmain` 第一段要复制的主体；这里只列接收相关字段，全集见 [param.h](minix3/minix/include/minix/param.h)。
 
@@ -41,9 +41,9 @@
 
 判据的代码路由：I1→§2.0，I2/I3/I4→§2.1。
 
-两条 `memcpy` 把 `pre_init` 的文件作用域暂存收进 `.usermapped` 全局：第一次复制 `kinfo`，第二次复制它指向的 `kmessages`；先复制后使用构成 I1。`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 与整段 `memcpy` 是全有全无的形状一致（I2）：尺寸不等时先由 `assert` 失败；若断言被绕过才越界或截断。`cstart` 必须在复制之后、下游进程初始化之前运行（下游边界 `BKL_LOCK`/`proc_init` 见 §2.1；I3），其内部归 [03 篇](03-kmain-cstart.md)；`board` 键由构造侧 `pre_init` 写入，`kmain` 只做映射（I4），完整的 `env_get`→NULL→`strncmp` 链在 §2.1。
+两条 `memcpy` 把 `pre_init` 的文件作用域暂存收进 `.usermapped` 全局：第一次复制 `kinfo`，第二次复制它指向的 `kmessages`；先复制后使用构成 I1。`assert(sizeof(kinfo.boot_procs) == sizeof(image))` 与整段 `memcpy` 的判据是“尺寸相等时整段覆盖、不等时断言失败”（I2）：若断言被绕过才越界或截断。`cstart` 必须在复制之后、下游进程初始化之前运行（下游边界 `BKL_LOCK`/`proc_init` 见 §2.1；I3），其内部归 [03 篇](03-kmain-cstart.md)；`board` 键由构造侧 `pre_init` 写入，`kmain` 只做映射（I4），完整的 `env_get`→NULL→`strncmp` 链在 §2.1。
 
-四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。进入高半是交接前的前置（02 篇）；而后者（系统能否跑起来）还包括 03 篇的初始化与 11/12 篇（调度与 IPC）的内容。
+四条不变量覆盖的是“交接是否成立”，不是“交接之后系统是否跑得起来”。进入高半是交接前的前置（[02 篇](02-higher-half-kernel.md)）；而后者（系统能否跑起来）还包括 [03 篇](03-kmain-cstart.md)的初始化与 [11 篇](11-scheduling-primitives.md)/[12 篇](12-ipc-core.md)（调度与 IPC）的内容。
 
 ### 1.3 三架构对照：实现各异，语义同一
 
@@ -55,7 +55,7 @@
 | earm | ARM 32 位 | bootargs 键值串（`argv[1]`，其中一键是 `board_name=`） | [pre_init](minix3/minix/kernel/arch/earm/pre_init.c:pre_init)(`int, char **`) → [set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 解析板名；随后 `pre_init` 调 [get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters)（首句 `setup_mbi`）把 bootargs 整理为 multiboot 形状 | `kmain` 的 `kinfo_t` |
 | riscv64（示意） | riscv64 | 引导器/固件按约定传入（本教程不展开） | （示意）同一形状的 `pre_init` 填同一个 `kinfo_t` | `kmain` 的 `kinfo_t` |
 
-**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应（内存区间、模块、键值串（板名是 `param_buf` 的一个键））。
+**实现各异**：x86-32 拿到的是引导器已经整理好的 Multiboot 结构，[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c:get_parameters) 开头一条 `memcpy((void *) mbi, (void *) ebx, sizeof(*mbi))` 整体抄入；earm 拿到的只是一串引导器键值对（其中一键是 `board_name=`），[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 先据它定板号，[get_parameters](minix3/minix/kernel/arch/earm/pre_init.c:get_parameters) 首句调 `setup_mbi` 把 bootargs 整理成 multiboot 结构（`mbi->cmdline = (u32_t) bootargs`），好让后面的代码与 x86-32 共用同一套写法。取件方式完全不同，填出的字段却一一对应：内存区间、模块、键值串（板名是 `param_buf` 的一个键）。
 
 **语义同一**：无论哪条路径，`kmain` 收到的都是同一个 `kinfo_t`，§1.2 的四条不变量对每条路径同一适用。
 
@@ -65,7 +65,7 @@
 
 ### 1.4 章末掌握物
 
-读到这里，先遮住“答案要点”列自答下面这张自检表，再对照“答案要点”核对。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用。
+读到这里，先遮住下表的“答案要点”列自答，再逐行核对整张表。本篇对照的构造路径（x86-32、earm 两条已证实的 C 侧路径 + riscv64 一条示意）共用 §1.3 的同一接收形状，因此 I1–I4 对每条路径同一适用。
 
 | 组 | 项 | 自检问题 | 答案要点 | 回指小节 |
 |---|---|---|---|---|
@@ -95,7 +95,7 @@
 
 ### 2.0 接收点：kmain 的第一段
 
-[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。入口先完成 BSS 自检（细节归 [03 篇](03-kmain-cstart.md)），随后直接复制而不是解析；失败出在复制的先后与源选择，而不是字段多少；这一段兑现 I1。
+[`kmain`](minix3/minix/kernel/main.c:kmain) 的签名是 `void kmain(kinfo_t *local_cbi)`。`local_cbi` 是 `pre_init` 返回的文件作用域暂存 `kinfo`；它不是 `.usermapped` 最终全局（§1.2 的 I1）。入口先完成 BSS 自检（细节归 [03 篇](03-kmain-cstart.md)），随后直接复制而不是解析；这一段要防的失败是复制先后与源选择，不是字段多少；这一段兑现 I1。
 
 ```c
 /* 代码引用，minix3/minix/kernel/main.c:kmain */
@@ -112,7 +112,7 @@ void kmain(kinfo_t *local_cbi)
 | 复制 | 源 | 目标 | 长度 |
 |---|---|---|---|
 | 第一次 | `local_cbi`（`pre_init` 暂存 `kinfo`） | `.usermapped` 全局 `kinfo` | `sizeof(kinfo)` |
-| 第二次 | `kinfo.kmess` 指向的 `pre_init` 暂存 `kmessages` | `.usermapped` 全局 `kmess` | `sizeof(kmess)` |
+| 第二次 | `kinfo.kmess` 指向的 `pre_init` 暂存 `kmessages` | `.usermapped` 全局 `kmess` | `sizeof(kmess)`（目标缓冲 `struct kmessages` 的大小，不是指针大小） |
 
 第二次的源地址是从刚复制好的全局 `kinfo` 里读出来的：先有第一次复制，第二次才有正确的 `kinfo.kmess`。两次复制的目标都是 `.usermapped` 最终全局，源都是 `pre_init` 的文件作用域暂存。复制完成后，后续代码只使用全局 `kinfo`/`kmess`，不再使用 `local_cbi`。
 
@@ -148,9 +148,9 @@ machine.board_id = get_board_id_by_name(env_get(BOARDVARNAME));
 	return 0;
 ```
 
-[`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`)（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`）取键，键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 `env_get` 返回的 NULL 未经检查，作为实参传给 `get_board_id_by_name`，再进入其中无守卫的 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。循环走完仍未命中时函数 `return 0`，未知非空板名因此成为板号 0（§1.2 的 I4 破坏形态）。
+[`env_get`](minix3/minix/kernel/main.c:env_get)(`BOARDVARNAME`) 取键（内部经 [`get_value`](minix3/minix/kernel/main.c:get_value) 查 `kinfo.param_buf`），键缺失时 [`get_value`](minix3/minix/kernel/main.c:get_value) 返回 NULL；[`get_board_id_by_name`](minix3/minix/include/minix/board.h:get_board_id_by_name) 在 `for` 循环里第一次读 `name` 就调用 `strncmp`，没有 NULL 守卫，因此 `env_get` 返回的 NULL 未经检查，作为实参传给 `get_board_id_by_name`，再进入其中无守卫的 `strncmp`。`strncmp` 的第三个实参 `40` 是 `board_id2name[].name` 的 `char[40]` 字段长度上限。循环走完仍未命中时函数 `return 0`，未知非空板名因此成为板号 0（§1.2 的 I4 破坏形态）。
 
-`board` 键之所以存在，是构造侧 `pre_init` 在交接前写入的。i386 的构造侧用固定的 [BOARD_ID_INTEL](minix3/minix/include/minix/board.h:BOARD_ID_INTEL)，不涉及按板名查表的分支；`kmain` 仍统一调用 `get_board_id_by_name`。ARM 这里只单独记一条不进入正常交接的边界：板名（即 `board_name=` 键的值）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（ARM 的软中断，借引导器调试输出报告失败）；该通知来自 `POORMANS_FAILURE_NOTIFICATION`，此处没有安全退出路径，不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
+`board` 键之所以存在，是构造侧 `pre_init` 在交接前写入的。i386 的构造侧用固定的 [BOARD_ID_INTEL](minix3/minix/include/minix/board.h:BOARD_ID_INTEL)，不涉及按板名查表的分支；`kmain` 仍统一调用 `get_board_id_by_name`。ARM 这里只记一条不进入正常交接的边界：板名（即 `board_name=` 键的值）缺失或查表为 0 时，[set_machine_id](minix3/minix/kernel/arch/earm/pre_init.c:set_machine_id) 发 `svc #00`（ARM 的软中断，借引导器调试输出报告失败）；该通知来自 `POORMANS_FAILURE_NOTIFICATION`，此处没有安全退出路径，不进入正常交接。因此 I4 的判据是“缺省有来源”，不是“`kmain` 处理 NULL”。
 
 **I2（形状一致）**。随后 `kmain` 用内核自带的 `image[]` 覆盖全局 `kinfo.boot_procs`（I1 复制过来时为零值；暂存 `kinfo` 未写 `boot_procs`）：
 
@@ -191,7 +191,7 @@ assert(!(cbi->bootstrap_start % I386_PAGE_SIZE));
 cbi->bootstrap_len = rounddown(cbi->bootstrap_len, I386_PAGE_SIZE);
 ```
 
-结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终全局。反过来，构造侧把 `memmap`/记账字段写错，错误值也会随 I1 原样复制，接收侧据此得到结构完整但语义错误的内存视图。
+断言先确认 `bootstrap_start` 页对齐，再把 `bootstrap_len` 向下取整。结论：构造侧记账（含上述先扣减后页对齐时序）写入暂存 `kinfo`，随后由 I1 整体复制进入最终全局。反过来，构造侧把 `memmap`/记账字段写错，错误值也会随 I1 原样复制，接收侧据此得到结构完整但语义错误的内存视图。
 
 [add_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap) 追加区间，[cut_memmap](minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap) 裁掉内核与引导模块占用的区间并更新 `memmap`/`mmap_size`。`get_parameters` 同时填 `bootstrap_start`/`bootstrap_len`：bootstrap 指 [02 篇](02-higher-half-kernel.md)定义的低地址、尚未分页的引导段，由 `_kern_unpaged_start..end` 夹出，引导结束后按 [08 篇](08-system-init-boot-finish.md) 回收；本篇只核对其范围被写入并随 I1 复制。
 
@@ -281,7 +281,7 @@ i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `hea
 >
 > | 路径 | 接线状态 | 覆盖与理由 |
 > |---|---|---|
-> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 02 篇 `02-higher-half-kernel.md` 的 4.5 节 |
+> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 [02 篇](02-higher-half-kernel.md) `02-higher-half-kernel.md` 的 4.5 节 |
 > | riscv64 U-Boot shim | 已接线：U-Boot 用 `bootelf` 装载 `riscv64-uboot-shim`，shim 建根后跳进 `kernel-uboot` 的高半入口 | 门脚本 [test-riscv64-uboot-shim.sh](os/qemu-tests/test-riscv64-uboot-shim.sh) 的六个串口路标全部出现（路标清单见该脚本） |
 > | riscv64 UEFI shim | **未接线**，原因是工具链事实而非工程欠账：Rust 编译器至今没有提供 riscv64 的 UEFI 目标 | 该路径当前未接线；原因只有工具链事实 |
 > | riscv64 直核自引导 | 辅助/嵌入式形态（非主线）；QEMU 的 [test-kernel-image-riscv64-bootface.sh](os/qemu-tests/test-kernel-image-riscv64-bootface.sh) 走它 | 它是硬件规范支持的真实形态，但该门只验证 DTB 表址与模块定位失败的错误路径；“启动成功”的主线证据是 riscv64 U-Boot shim 的六路标门 |
@@ -656,7 +656,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 **问题二：riscv64/aarch64 上的引导面为什么长成“内核镜像自举”**。RISC-V 与 ARM 的 `-kernel` 极简装机下，下一级镜像直接进 RAM、固件跳转，固件与内核之间没有“装载与被装载”的分界，独立 boot-shim 没有存在位置。于是两个架构的引导准备各自由 `kernel-image` 自带的引导面承担——riscv64 是 `bootface`（[bootface.rs](os/kernel-image/src/bootface.rs)），aarch64 是 `bootface_a64`（[bootface_a64.rs](os/kernel-image/src/bootface_a64.rs)），流程由 `bootface_common::run_self_boot` 承载（DTB 解内存 → 取件表 → bump 池 → 模块 → `BootReport<'_>` → 同一个 `arch_boot`；接收侧落 `.bss` 后构造 `KernelInfo`）。两者都复用 boot-shim 的**库函数**，但不是独立引导器产物；`kernel-image` 与 `minix-kernel` 两个 crate 都不依赖 `uefi`，单向边界原样成立。
 
-它的定位是**平行的装机面**：与 UEFI 独立 shim 共享同一套取件库；内核引导收敛层按路径分两处（直核 `arch_boot_finish`、跨镜像 `arch_boot_resume_v1`，最终同落 `jump_to_kmain`，见 §4.1/02 篇的 4.5 节）——统一发生在层内（类型、取件库、收敛层），引导形态层不造伪统一。
+它的定位是**平行的装机面**：与 UEFI 独立 shim 共享同一套取件库；内核引导收敛层按路径分两处（直核 `arch_boot_finish`、跨镜像 `arch_boot_resume_v1`，最终同落 `jump_to_kmain`，见 §4.1/[02 篇](02-higher-half-kernel.md)的 4.5 节）——统一发生在层内（类型、取件库、收敛层），引导形态层不造伪统一。
 
 **如果让 `minix-kernel` 直接依赖 boot-shim 会怎样**（动机多半是“想复用 `BootPrepareResult` 的定义”）：复用类型走 `minix-boot` 即可，不必依赖引导层。剩下的否决理由是本节论证的单向依赖原则本身：**内核不该认识固件形态**——屏蔽固件差异正是 boot-shim（或 bootface）存在的意义。“riscv64 编译不过”不构成独立论据，换 opensbi feature 就能过；否决理由从头到尾只有依赖方向一条。
 
@@ -1052,7 +1052,7 @@ self.next.store(next, Ordering::Release);
 
 ### 4.7 与 Minix3 C 的函数落点对照
 
-C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/main.c:kmain` 先把暂存 `kinfo` 复制到全局 `.usermapped` 副本，再调 `cstart`；`cstart` 内部的初始化归 03 篇，不在本篇对照范围。`pre_init.get_parameters` 属 01 侧取参；`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02 侧建表与开分页；`head.S` 的 `load_stack_start → pre_init` 属 01，`k_initial_stktop → kmain` 属 02。
+C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/main.c:kmain` 先把暂存 `kinfo` 复制到全局 `.usermapped` 副本，再调 `cstart`；`cstart` 内部的初始化归 [03 篇](03-kmain-cstart.md)，不在本篇对照范围。`pre_init.get_parameters` 属 01 侧取参；`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02 侧建表与开分页；`head.S` 的 `load_stack_start → pre_init` 属 01，`k_initial_stktop → kmain` 属 02。
 
 语义对照分两组。接收侧 I1–I4：I1 复制先于使用，C 在 `kmain` 开头 `memcpy`，Rust 在接收入口落 `.bss`；I2 形状一致，C 用 `sizeof(kinfo.boot_procs) == sizeof(image)` 后整段覆盖；I3 下游顺序，C 的 `cstart` 在复制之后、下游初始化之前；I4 缺省有来源，C 的 `board` 键由 `pre_init` 写入。设计侧 I1–I4（D-I1–D-I4）：D-I1 值可跨镜像（wire 形状）没有 C 对应，单列；D-I2 来源对应 C 的 `get_parameters` 填 memmap；D-I3 所有权对应 `kmain` 把 `local_cbi` 复制进全局；D-I4 校验顺序对应 `kmain` 入口先复制后消费。机制差异不是语义差异：C 的 `cstart` 不在本篇对照范围，`kmain` 才是 01 的 C 接收落点。
 
@@ -1293,7 +1293,7 @@ raw_serial_line("boot-shim panic: ");
 | boot-shim 自身镜像被装载在 4 GiB 之上 | 固件装载器（UEFI 无此保证：规范不约束 loader 镜像的物理落点） | boot identity 窗口的 VA 上限是 `BOOT_IDENTITY_MAP_END`；shim image 取自 `LoadedImage.info()`、stack 取自当前 SP（`shim_stack_window()`）并加入窗口表，Step 1 映射循环断言 `end <= BOOT_IDENTITY_MAP_END`（2 MiB 上取整后）——落在 4 GiB 之上会以可读消息 fail-closed，不再静默落到无映射区 | 已由窗口断言覆盖（见 §5.5 的关闭记录） |
 | 快照位置错（自举页被报成可用） | `assert_bootstrap_outside_memmap` | `conventional memmap [a,b) overlaps bootstrap allocation [c,d)` | 核对快照调用点在三次分配（root/bump/arena）之后 |
 | 大页阶梯无档可用 | 规划层 `plan_boot_pages`（两个调用点：直核 `arch_boot` 家族与 v1 发送侧 `enter_kernel_image_v1`——后者服务 x86_64、aarch64、riscv64 U-Boot shim 三条路径） | 两条消息前缀对应两族：`arch_boot: page-size policy: …`（直核）/ `enter_kernel_image_v1: page-size policy: …`（v1 发送三路径）；消息体按变体分两种：`NoKernelPageSize` 是 `no kernel page size satisfies the layout`，`FallbackUnsupported` 是 `fallback page size <N> is not supported`（后者表示回退档本身不被硬件支持） | 跑 `bash os/kernel-image/check-layout.sh` 的 L3/L4/L5 |
-| 页表切换后取指故障 | `Paging::enable` 之后第一条指令 | QEMU `-d int` 日志里的异常记录；`CR2` 是页错误地址、`EPC` 是异常 PC | 核对恒等映射范围是否覆盖该地址（02 篇的 4.3 节） |
+| 页表切换后取指故障 | `Paging::enable` 之后第一条指令 | QEMU `-d int` 日志里的异常记录；`CR2` 是页错误地址、`EPC` 是异常 PC | 核对恒等映射范围是否覆盖该地址（[02 篇](02-higher-half-kernel.md)的 4.3 节） |
 | 固件不设 `WRITE_BACK`，内核跨度被分类成 `Side` | `ebs_map` 的属性分类；随后 `KernelInfo::validate_requiring_sources` 的 strict 门 | `declared RAM authority … has no source records` 或内核跨度不落在两张表的任一区间内，strict 门 fail-closed | 看分类计数 `conv/res` 与内核跨度是否在 `reserved_regions`；确认固件内存描述符的 WB 位（§4.2.2/§4.4） |
 | `KernelInfo` 切片读回全零 | `vm_handoff::classify` 或后续消费者 | VM 侧"no free memory regions"类 panic | 核对 `store_kernel_info` 是否落了六块（§4.5） |
 
@@ -1357,7 +1357,7 @@ $ gdb-multiarch image.elf
 
 - 第一层回答"哪一步没走到"：里程碑清单（6.1）把 boot-shim 的动作切成十几段，缺哪一段就知道卡在哪个区间。
 - 第二层回答"卡的时候 CPU 在做什么"：`int` 给出异常类型与故障地址，`mmu` 给出 MMU/页表活动记录（`page` 是 user-mode 专用项，system 模式不产生页表遍历）。`-d mmu` 的日志量与 `-d int` 不在一个数量级，只用于定位单次页表遍历。
-- 第三层回答"值是什么"：在 `arch_boot` 或接收侧委托链（分派见 02 篇的 4.5 节）断下来，检查 `KernelInfo` 的字段与 `root_page` 是否合理（`kern_size`、`memmap` 切片长度、`kern_virt_base + kern_size` 或 `KernelInfo::kern_stack_top()` 是否等于镜像尾）。
+- 第三层回答"值是什么"：在 `arch_boot` 或接收侧委托链（分派见 [02 篇](02-higher-half-kernel.md)的 4.5 节）断下来，检查 `KernelInfo` 的字段与 `root_page` 是否合理（`kern_size`、`memmap` 切片长度、`kern_virt_base + kern_size` 或 `KernelInfo::kern_stack_top()` 是否等于镜像尾）。
 
 **只用第三层（GDB）而不开 `-d int` 会怎样**。页表切换后的故障是"取指即失败"：GDB 断在切换之后的第一条指令上时，故障已经发生，而"故障地址是哪个、是取指还是读"这类信息只有 QEMU 的异常记录才给。缺了第二层，现场只剩"停在了某处"，没有 `epc`/`CR2` 可对照页表范围。
 
@@ -1376,7 +1376,7 @@ $ gdb-multiarch image.elf
 
 ### 7.1 前置与后续篇
 
-Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇 §4.8 只给启动期概念入口，02 篇 §3.6/§4.5 只确认它在跳转前完成。完整机制待独立内存管理主题成篇后在此回指；在此之前不要按「已成篇」引用。
+Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇 §4.8 只给启动期概念入口，[02 篇](02-higher-half-kernel.md) §3.6/§4.5 只确认它在跳转前完成。完整机制待独立内存管理主题成篇后在此回指；在此之前不要按「已成篇」引用。
 
 - [02-higher-half-kernel.md](02-higher-half-kernel.md)（链接布局、ELF 摆放、运行期映射、成对跳转、`k_initial_stktop`）
 - [03-kmain-cstart.md](03-kmain-cstart.md)（保护结构）
@@ -1428,14 +1428,14 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | C 侧符号 | Rust 侧对应 | 相关章节 |
 |---|---|---|
 | `MINIX` / `multiboot_init`（`head.S`） | `os/boot-shim/src/main.rs:fn main` → `prepare_and_enter_kernel_image` → `enter_kernel_image_v1` → `arch_boot_resume_v1` | §2.2 / §3.6 / §4.1 / §4.7 |
-| `load_stack` / `load_stack_start` | **没有同名对应物**：C 侧是 4 KiB 临时栈，真正写进 `%esp` 的是 `load_stack_start`；Rust 的 sp 初值是 `kern_stack_top`（镜像尾，`jump_to_kmain` 写入），不是 `kernel_boot_stack_top`（那只是 64 KiB 引导栈数组自身的顶）。两者只角色相似、不是同一对象 | §2.2 / §4.4 / 02 篇的 5.2 节 |
+| `load_stack` / `load_stack_start` | **没有同名对应物**：C 侧是 4 KiB 临时栈，真正写进 `%esp` 的是 `load_stack_start`；Rust 的 sp 初值是 `kern_stack_top`（镜像尾，`jump_to_kmain` 写入），不是 `kernel_boot_stack_top`（那只是 64 KiB 引导栈数组自身的顶）。两者只角色相似、不是同一对象 | §2.2 / §4.4 / [02 篇](02-higher-half-kernel.md)的 5.2 节 |
 | `pre_init` | `prepare_and_enter_kernel_image`（UEFI 两条路径）/ `opensbi_helpers::prepare_boot`（U-Boot 路径） | §2.1–§2.3 / §2.5.2 / §3.6 / §4.1–§4.2 / §4.7 |
 | `get_parameters` | `prepare_and_enter_kernel_image` + `ebs_pair` / `prepare_boot`（U-Boot）/ `run_self_boot`（直核）的发送侧 `BootReport` | §2.3 / §2.4 / §4.2–§4.4 |
 | `add_memmap` / `cut_memmap` | 构建侧：`ebs_pair::pair_and_classify`（UEFI）/ `DtbMemoryMap`（U-Boot 与直核）/ `build_memmaps`（测试辅助）；内核侧：`vm_handoff::FreeRangeSet` 扣减 | §2.4 / §4.7 |
 | `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §2.5.3 / §4.7 |
 | `overlaps` | 防线 A/B/C/D：A `first_source_destination_overlap`（源 × 目标）、B `first_overlapping_pair`（段间目标 × 目标）、C `alloc_module_pages`/`assert_modules_clear_of_kernel`（模块 × 内核跨度，装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §2.6 / §4.7 / §4.3 |
-| `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.5.2 / §3.4.3 / §4.7 / 02 篇的 4.3 节 |
-| `freepde_start` | 字段已退场（handoff 与 `GET_KINFO` 载荷均不含该位） | 02 篇的 2.4 节 / §3.4 |
+| `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §2.2 / §2.5.2 / §3.4.3 / §4.7 / [02 篇](02-higher-half-kernel.md)的 4.3 节 |
+| `freepde_start` | 字段已退场（handoff 与 `GET_KINFO` 载荷均不含该位） | [02 篇](02-higher-half-kernel.md)的 2.4 节 / §3.4 |
 | `alloc_pagetable` | `os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page`（注册式分配器） | [alloc_pagetable](minix3/minix/kernel/arch/i386/pg_utils.c:alloc_pagetable) / §3.4 / §4.6 |
 | `pg_alloc_page` | 无同名对应物（运行期 VM 物理分配器；引导期页表页见 `alloc_pt_page`） | §2.5.3 / §3.4 |
 | `bootstrap_start` / `bootstrap_len` | 字段已退场（字段删除；C 侧回收机制照旧） | §2.3 / §3.4 |
