@@ -366,7 +366,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
-“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；接收侧改用常量/构建身份读取这四个字段，它们不在 `KernelInfo` 结构里；在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
+“接管者”一栏对 `nr_procs`/`nr_tasks`/`release`/`version` 给的是 `KernelInfo` 侧去向，其余行是独立设施或内核内部结构；这四个字段不在 `KernelInfo` 结构里，接收侧改用常量/构建身份读取；在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
 
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 23 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
