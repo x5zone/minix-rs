@@ -48,7 +48,7 @@
 - 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核辅助面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能回答 authority 从哪里来、伪造 2 为什么会整包拒绝；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`os/libs/minix-boot/src/handoff_v1_read.rs:BadRamAuthority`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
-- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；最后点名 `id` 别名与 `(input_object, local_source)` 身份；最后讲 authority 三来源、0/1 取值与未知值拒绝（`BadRamAuthority`）、tag 1；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
+- 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；接着点名 `id` 别名与 `(input_object, local_source)` 身份；最后讲 authority 三来源、0/1 取值与未知值拒绝（`BadRamAuthority`）、tag 1；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
 
 ### 3.4 bootstrap 区间与分配器换手
 
@@ -93,7 +93,7 @@
 | 路径 | 入口 | 取件与准备 | 交接 | 结束 / 异常 |
 |---|---|---|---|---|
 | x86_64 UEFI | `main` → `prepare_and_enter_kernel_image` | `UefiFileLoader` 取件 → `load_kernel_with_loader_gated` 验布局 → `reserve_kernel_span` / `record_kernel_span` → `alloc_root_page` / `alloc_bump_region` / `init_boot_pt_alloc` → ELF 段拷贝 → `load_boot_modules_into` → `find_platform_sources_into` / `collect_param_buf_into` → `alloc_arena` | `Serializer` 分两段：前段写 envelope/模块/平台/参数；`fill_map_tables` 内 `preflight_dtb` → `pair_and_classify`（`NeedBiggerBuffer` 重试、含 `raw_exit_boot_services`）写 map/source 分区；EBS 后 `cross_validate_config_dtb` / `assert_bootstrap_outside_memmap` → `enter_kernel_image_v1` | `arch_boot_resume_v1` → `resume_additive` → `kmain`；错误由 `main` 以 `panic` 退出 |
-| aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 `jump_kernel_image_v1` 的 aarch64 跳转实现 | 同上 | 同 x86_64 UEFI，最终到 `kmain`；错误出口同上 |
+| aarch64 UEFI | 同上（共用入口与链） | 同上；差异在 aarch64 入口寄存器与跳转实现 | 同上 | 同 x86_64 UEFI，最终到 `kmain`；错误出口同上 |
 | riscv64 U-Boot shim | `uboot_main` → `prepare_boot` | `parse_hex_arg` / `install_dtb_ptr` / `build_shim_table` / `install_boot_file_table`；`UbootFileLoader` 取件；`DtbMemoryMap::collect_owned` 后 `audit_source_coverage`；无 EBS | `init_boot_pt_alloc` → `Serializer` → `enter_kernel_image_v1`；接收侧 `arch_boot_resume_v1` | 经 `resume_additive` → `kmain`；失败走 `halt` / `panic` |
 | riscv64 直核 bootface | `bootface` → `run_self_boot` | 见 §4.3A（DTB 几何、模块摆放与填表） | `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm` | `H::jump_to_kmain` → `kmain`；失败 `halt` / `panic` |
 | aarch64 直核 bootface | `bootface_a64` → `run_self_boot` | 见 §4.3A（与 riscv64 直核共用准备段） | 同上；`arch_boot` 为 aarch64 定义，公共尾同为 `arch_boot_finish` | `H::jump_to_kmain` → `kmain`；失败出口同上 |
@@ -157,7 +157,7 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把运行期标量写进 wire（四字段偏移见 §3.4），接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 的四步顺序见 §4.1，本节只点名它在换手后的位置。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把运行期标量写进 wire（四字段见 §3.4；偏移常量见 `handoff_v1.rs` 的 `envelope_offsets`），接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 的四步顺序见 §4.1，本节只点名它在换手后的位置。
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射；直核辅助面的 DTB 几何与失败覆盖见 §4.3A。
