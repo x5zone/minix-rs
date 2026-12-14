@@ -73,7 +73,7 @@ PROBE_DIR = "tmp/workflow-v5/probe"
 # 作为下游重开；P3 修复与 DTB/loader 真缺口已入库，剩余两轮只做复审收口。
 # 103 = 101 + 2（2026-12-14）：body-ch12/Ch3–Ch4 正式稿定稿后 code 再次作为下游
 # 重开；code 本身无改动，仅需两轮洁净复核。只加数字，不改证据规则或收敛判据。
-ROUNDS_MAX = 103
+ROUNDS_MAX = 104
 RETRY_MAX = 2
 CLEAN_ROUNDS_NEEDED = 2
 OPEN_MAX = 3
