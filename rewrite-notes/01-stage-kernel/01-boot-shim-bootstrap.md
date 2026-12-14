@@ -326,6 +326,8 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 #### 3.2.1 字段台账：每个字段进哪个载体
 
+四条设计侧不变量先在这里定名：D-I1 值可跨镜像（指针/句柄不可，wire 只写固定宽度标量与字节分区）；D-I2 来源可追溯（每个投影字节由 `SourceRecord` 解释，`authority` 独立）；D-I3 所有权明确（`BootStorage` 单所有者，每族 `fill_*` 只接受一次）；D-I4 校验先于消费（接收侧在建表/映射/分配之前完成门链）。后文按此名引用。
+
 拿到一个新字段，先问三件事：它跨不跨镜像？跨镜像时进 wire 的标量还是分区？接收侧能不能自己推导？下表按三载体给出现役字段的判断：
 
 | C 来源 / 概念 | 载体 | 判断理由 |
@@ -339,7 +341,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `kern_virt_base`、`kern_phys_base`、`kern_size` | wire 信封的三个标量；直核面的 `BootReport` 字段；接收侧 `KernelInfo` 字段 | 固定宽度标量；文件路径发送侧从 ELF 的 PT_LOAD 算出，两个直核面取链接期常量；接收侧不再解析 ELF |
 | `entry_point` | 不进交接 | 发送侧只用来断言 `e_entry == kern_virt_base`；接收侧从 `kern_virt_base` 进入 |
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
-| 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见 §3.2.2 |
+| 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 22 字段表 |
 
 被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
@@ -365,6 +367,10 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `freepde_start` | 字段已从 handoff 与 `GET_KINFO` 载荷退场（删除论证见 §3.4.3） | [misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见上表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+
+上表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
+
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 显式 4 B _padding 尾部对齐填充并保证零值，共 32 B；user_sp 固定为编译期 USER_STACK_TOP，C 在 ac_layout 下由 cstart 改写运行期值的分支未移植；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。`KinfoStruct` 是 32 B 的 GET_KINFO 载荷，88 B 共享页 ABI 是 `MinixKerninfo`（[kerninfo.rs](os/libs/minix-types/src/types/kerninfo.rs)），两者不可混称。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
 已删除的 `KernelInfo.user_sp` 曾与 `KinfoStruct.user_sp` 同名不同物：前者是交接结构的字段，后者是 GET_KINFO 的布局位；现在只剩 `KinfoStruct.user_sp`。
@@ -380,10 +386,6 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 - `param_buf`：对应 C 的 `char param_buf[MULTIBOOT_PARAM_BUF_SIZE]`（1024）。它是 §2.2 字段表（`param_buf`/`BOARDVARNAME` 两行）在 Rust 侧的落点，发送侧由 `minix_boot::normalize_param_buf` 统一规范化：输入按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`；非 ASCII、无等号、空键与内部键（`ARCH`/`BOARD`）逐条拒绝；`ARCH` 由编译目标生成；`BOARD` 是保留键，没有生成者，任何来源都不伪造。
 
 #### 3.2.2 参数表语义规约化：十条主表 + 两处单列
-
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见下表与 §3.4。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
-
-下表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
 
 
 主表十处，表后另列前导空白与 `cttyline`/`cttybaud` 两处，合计十二处；按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
