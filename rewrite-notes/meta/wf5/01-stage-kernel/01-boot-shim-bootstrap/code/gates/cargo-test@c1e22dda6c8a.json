@@ -1,0 +1,22 @@
+{
+ "gate": "cargo-test",
+ "commit": "c1e22dda6c8a58e81988f79ddc7410a6aeefd16d",
+ "binding": {
+  "content": "52922c3a6dc02255872a2d980efc97d56fbd78eb7e3fcd7f02121583f9452c38",
+  "rules": "cfea16e1578182cf",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "7e755af20201ea88a5a4767162d4cd684c2d0cb767dc2847815022d63854e154",
+  "os@HEAD": "e33f2d9ebadd8b26b5ca4b722701562c83cae86c",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797276143668061128,
+ "at": "2026-12-15T03:22:23+0800",
+ "log": "cargo-test minix-boot: PASS (272 passed, 0s)\ncargo-test minix-types: PASS (342 passed, 1s)\ncargo-test minix-kernel: PASS (884 passed, 2s, mock)\ncargo-test minix-arch: PASS (352 passed, 1s)\ncargo-test minix-vm: PASS (549 passed, 1s)\ncargo-test minix-plat: PASS (8 passed, 0s)\ncargo-test boot-shim: PASS (170 passed, 4s, test-all)\ncargo-test kernel-image: PASS (18 passed, 0s)\n"
+}
