@@ -37,14 +37,14 @@
 
 #### 3.2.2 参数表语义规约化：十条可观察分歧
 
-- 讲什么：`normalize_param_buf` 的规约规则（按 NUL/ASCII 空白分词、逐条要求可打印 ASCII 的 `key=value`、拒绝非 ASCII/无等号/空键/内部键、整条丢弃）；与 C `mb_set_param` 的十处可观察分歧逐条列出（分词、重复键、删除语义、`ARCH`/`BOARD` 生成、`cttyline`/`cttybaud` 去专用字段、空键（C 接受 `=value`，Rust 拒绝）、前导空白、非 ASCII、键大小写、越界截断），每条给 C 行为、Rust 行为与 `GET_MONPARAMS` 上的可观察结果；UEFI 与 DTB 两源共用同一规约。
+- 讲什么：`normalize_param_buf` 的规约规则（按 NUL/ASCII 空白分词、逐条要求可打印 ASCII 的 `key=value`、拒绝非 ASCII/无等号/空键/内部键、整条丢弃）；与 C `mb_set_param` 的十处可观察分歧逐条列出（分词、重复键、删除语义、`ARCH`/`BOARD` 生成、`cttyline`/`cttybaud` 去专用字段、空键（C 接受 `=value`，Rust 拒绝）、前导空白、非 ASCII、键大小写、越界截断），每条给 C 行为、Rust 行为与 `GET_MONPARAMS` 上的可观察结果；`cttyline`/`cttybaud` 的可观察面是 C 另写 `kinfo` 专用字段，两侧 `GET_MONPARAMS` 字节相同。UEFI 与 DTB 两源共用同一规约。
 - 学会什么：能复述十条分歧并指出每条在 `GET_MONPARAMS` 上的可观察差异；能说明两源共用 `normalize_param_buf`，不会因来源不同而分叉。
 - 代码锚点：`os/libs/minix-boot/src/boot_params.rs:normalize_param_buf`、`minix3/minix/kernel/arch/i386/pre_init.c:mb_set_param`。
 - 教学要点：先给规约规则，再给十条对照表；不把 C 的边写边删语义带进 Rust。
 
 ### 3.3 两张内存表与来源记录
 
-- 讲什么：本节分两条主线：两张表的语义，以及来源/权威。先说差异：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分，直核辅助面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 也按 `LOADER_DATA` 落保留表且不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap` 追加、`cut_memmap` 裁剪；扣除动作归 `cut_memmap`/消费者）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账（审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接）；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝，`UefiExcluded` 例外仅作 provenance）。`SourceRecord.id` 只是 `local_source` 的 72 B wire 布局别名，语义身份只用 `(input_object, local_source)`，解码拒绝 `id != local_source`。authority 的取值在发送侧以 wire tag 表示：跨镜像面把 RAM 权威写成 tag（UEFI=1、DTB=0），接收侧解码为 `RamAuthority::UEFI`/`RamAuthority::DTB` 并拒绝其他值（`BadRamAuthority` 即 fail-closed）；直核辅助面直接传 `RamAuthority::DTB`。
+- 讲什么：本节分两条主线：两张表的语义，以及来源/权威。先说差异：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分（路径分组见 §3.6），直核辅助面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 也按 `LOADER_DATA` 落保留表且不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap` 追加、`cut_memmap` 裁剪；扣除动作归 `cut_memmap`/消费者）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账（审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接）；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝，`UefiExcluded` 例外仅作 provenance）。`SourceRecord.id` 只是 `local_source` 的 72 B wire 布局别名，语义身份只用 `(input_object, local_source)`，解码拒绝 `id != local_source`。authority 的取值在发送侧以 wire tag 表示：跨镜像面把 RAM 权威写成 tag（UEFI=1、DTB=0），接收侧解码为 `RamAuthority::UEFI`/`RamAuthority::DTB` 并拒绝其他值（`BadRamAuthority` 即 fail-closed）；直核辅助面直接传 `RamAuthority::DTB`。
 - 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核辅助面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能回答 authority 从哪里来、伪造 2 为什么会整包拒绝；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`os/libs/minix-boot/src/handoff_v1_read.rs:BadRamAuthority`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
@@ -127,7 +127,7 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节“失败覆盖”是验证覆盖，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节标题沿用“失败覆盖”，读作“验证覆盖”，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
@@ -135,7 +135,7 @@
 | BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（同上脚本） |
 | 坏表址（unaligned / outside，归入 no BootFileTable） | halt | QEMU `neg_case`（同上脚本） |
 | DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
-| bump 池重叠（两条 halt 分支） | halt | 代码审阅 |
+| bump 池重叠（两条 halt 分支） | halt | 代码审阅；宿主与 QEMU 不构造冲突常量，且该臂依赖具体物理布局 |
 
 - 学会什么：能按几何 → 摆件 → 填表 → 发布的顺序复述直核发送侧；能说出 DTB magic bad 为什么内核臂不可达、bump 池重叠为什么只能靠代码审阅；失败形态回指 §3.8。
 - 代码锚点：`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel-image/src/gates.rs:dtb_magic_ok`、`os/kernel-image/src/gates.rs:dtb_magic_is_pinned`、`os/kernel-image/src/gates.rs:select_boot_table`、`os/kernel-image/src/gates.rs:boot_table_addr_requires_alignment_and_containment`、`os/kernel/src/lib.rs:arch_boot`。
@@ -164,7 +164,7 @@
 
 ### 4.7 与 C 函数落点对照
 
-- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照分两组：接收侧 I1–I4 均有 C 对应（I1 复制先于使用、I2 形状一致、I3 下游顺序、I4 缺省有来源）；设计侧 D-I2 来源对应 C 的 `get_parameters` 填 memmap，D-I3 所有权对应 `kmain` 把 `local_cbi` 复制进全局，D-I4 校验顺序对应 `kmain` 入口先复制后消费；D-I1 是 wire 形状，C 无对应，单列。
+- 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照分两组：接收侧 I1–I4 均有 C 对应（I1 复制先于使用、I2 形状一致、I3 下游顺序、I4 缺省有来源）；设计侧 D-I2 来源对应 C 的 `get_parameters` 填 memmap，D-I3 所有权对应 `kmain` 把 `local_cbi` 复制进全局，D-I4 校验顺序对应 C 在覆盖 `boot_procs` 与 `cstart` 之前的 `sizeof` 断言，与 I1 的“复制先于使用”分工不同；D-I1 是 wire 形状，C 无对应，单列。
 - 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工（含页表建立函数归 02）。
 - 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
@@ -185,4 +185,4 @@
 
 ## 审查
 
-大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。大纲未收敛不得写正文（R-14）；冻结后正文据以撰写。自检：每个核心概念有可检查问法；§3.2 已锚 C `kinfo_t`，§4.3 锚实际符号，§4.5 锚 `globals.rs` 六个 store；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.3 与 §3.6；构件声明逐章表格化；不变量失败对照只在 §3.8。
+大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3（`HARD-REJECTIONS: 0`）；`INPUT-SHA256` 等于大纲 sha。大纲未收敛不得写正文（R-14）；冻结后正文据以撰写。自检：每个核心概念有可检查问法；§3.2 已锚 C `kinfo_t`，§4.3 锚实际符号，§4.5 锚 `globals.rs` 六个 store；各节锚点支持“学会什么”且全篇唯一锚点数 ≥ 有锚点节数的 0.6；`三架构:` 行在 §3.3 与 §3.6；构件声明逐章表格化；不变量失败对照只在 §3.8；§4.3A 的验证覆盖表不是失败对照。
