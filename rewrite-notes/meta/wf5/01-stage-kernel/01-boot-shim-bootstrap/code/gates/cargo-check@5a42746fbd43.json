@@ -1,0 +1,22 @@
+{
+ "gate": "cargo-check",
+ "commit": "5a42746fbd43f4e5a5308322c00fdd98381693cd",
+ "binding": {
+  "content": "f0794610daa31c11434ec8b003e2a7cc689b29bb8c9a2984ff04470a8470112e",
+  "rules": "cfea16e1578182cf",
+  "input:fact": "783e8a5d1bbe2446a622246f3a7c530e67f29b4c699cfb0295e8151f5f4b16eb",
+  "input:body-ch12": "7e755af20201ea88a5a4767162d4cd684c2d0cb767dc2847815022d63854e154",
+  "os@HEAD": "dce7db94d6d35f11f5f9535699a8a485a0e6f5c8",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/01-test-scope.txt": "234e3ebf2e59783c5591e23c3c4547545cc9839a",
+  "rewrite-notes/meta/design/01-stage-kernel/01-qemu-scope.txt": "060f0f84b1133fcd2b2999d455f02b55909976fd",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 101,
+ "at_ns": 1797270107451946758,
+ "at": "2026-12-15T01:41:47+0800",
+ "log": "09:8\n    |\n109 | pub fn session_utmpx(\n    |        ^^^^^^^^^^^^^\n\nwarning: function `clear_session_logs` is never used\n   --> commands/sbin/init/src/utmp.rs:189:8\n    |\n189 | pub fn clear_session_logs(host: &mut dyn InitHost, device: &str, pid: i32, status: &WaitStatus, tv_secs: i64) -> bool {\n    |        ^^^^^^^^^^^^^^^^^^\n\nwarning: unused import: `crate::boot_storage::BootReport`\n  --> libs/minix-boot/src/handoff_v1_read.rs:16:5\n   |\n16 | use crate::boot_storage::BootReport;\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default\n\nwarning: unused import: `crate::boot_storage::BootReport`\n  --> libs/minix-boot/src/handoff_v1_write.rs:22:5\n   |\n22 | use crate::boot_storage::BootReport;\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nwarning: unused import: `crate::platform::PlatformDescSource`\n  --> libs/minix-boot/src/kernel_info.rs:13:5\n   |\n13 | use crate::platform::PlatformDescSource;\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\nerror[E0609]: no field `local_source` on type `WireSourceRecord`\n   --> libs/minix-boot/src/handoff_v1.rs:254:22\n    |\n254 |             id: self.local_source,\n    |                      ^^^^^^^^^^^^ unknown field\n    |\n    = note: available fields are: `start`, `end_lo`, `end_hi`, `attribute`, `virtual_start` ... and 11 others\n\nFor more information about this error, try `rustc --explain E0609`.\nerror: could not compile `minix-boot` (lib) due to 1 previous error; 3 warnings emitted\n"
+}
