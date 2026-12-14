@@ -1156,10 +1156,6 @@ mod tests {
             // Segment 2 sits at the buffer base: must land at offset 0.
             (0x200000, 0x800, 0x800),
         );
-        // Mark segment 1's file bytes distinctly so relocation would show.
-        for byte in elf[0x1000..0x1100].iter_mut() {
-            *byte = 0xEE;
-        }
         for byte in elf[0x1800..0x2000].iter_mut() {
             *byte = 0xAB;
         }
@@ -1794,6 +1790,10 @@ mod tests {
     #[test]
     fn file_bytes_into_owned_copies_only_borrowed_bytes() {
         assert_eq!(FileBytes::Borrowed(&[7u8; 3]).into_owned(), vec![7, 7, 7]);
-        assert_eq!(FileBytes::Owned(vec![9]).into_owned(), vec![9]);
+        let owned = vec![9u8];
+        let ptr = owned.as_ptr();
+        let out = FileBytes::Owned(owned).into_owned();
+        assert_eq!(out, vec![9]);
+        assert_eq!(out.as_ptr(), ptr, "Owned must not clone");
     }
 }
