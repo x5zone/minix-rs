@@ -365,6 +365,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `kernel_allocated_bytes_dynamic` | 同上（记录里的 `kernel_allocated_dynamic`，值来自 bump 分配器用量） | [os/kernel/src/boot_alloc.rs:fn boot_alloc_used_bytes](os/kernel/src/boot_alloc.rs) |
 | `mmap_size` | 未映射为 Rust 字段：C 的遍历边界与中间空洞是定长数组布局的产物；Rust 的 `memmap` 是紧凑条目列表，`.len()` 只是条目数 | [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs) |
 | `freepde_start` | 字段已从 handoff 与 `GET_KINFO` 载荷退场（删除论证见 §3.4.3） | [misc.rs](os/kernel/src/misc.rs) 的 `getinfo_kinfo` |
+| `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 22 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
