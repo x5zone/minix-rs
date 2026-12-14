@@ -328,7 +328,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 四条设计侧不变量先在这里定名：D-I1 值可跨镜像（指针/句柄不可，wire 只写固定宽度标量与字节分区）；D-I2 来源可追溯（每个投影字节由 `SourceRecord` 解释，`authority` 独立）；D-I3 所有权明确（`BootStorage` 单所有者，每族 `fill_*` 只接受一次）；D-I4 校验先于消费（接收侧在建表/映射/分配之前完成门链）。后文按此名引用。
 
-拿到一个新字段，先问三件事：它跨不跨镜像？跨镜像时进 wire 的标量还是分区？接收侧能不能自己推导？下表按三载体给出现役字段的判断：
+拿到一个新字段，先问三件事：它跨不跨镜像？跨镜像时进 wire 的标量还是分区？接收侧能不能自己推导？下表按 wire / `BootStorage` / 接收侧三个载体给出现役字段的判断：
 
 | C 来源 / 概念 | 载体 | 判断理由 |
 |---|---|---|
@@ -343,7 +343,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
 | 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 22 字段表 |
 
-被删的 22 个字段逐个的去向（“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
+被删的 22 个字段逐个的去向（19 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
 | C 字段 | 接管者 / 去哪了 | 依据 |
 |---|---|---|
@@ -485,7 +485,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 收敛点是**数据形状加统一的发送视图**（五条路径都构造 `BootReport<'_>`；两个直核路径直接借用，三条 v1 路径把它序列化进 wire），不是行为多态。这里的“统一”是形状收敛，不保证发送侧视图完整——UEFI 路径的 `source_records` 切片为空，source 分区的权威在 wire（§3.7）。接收侧统一经 `land_and_store` 落 `.bss` 后构造 `KernelInfo`；v1 的 `store_kernel_info` 对同址切片跳过拷贝，直核的 `store_boot_report` 真正拷贝一次。消费者只认区间、不认来源。
 
-投影前有三条判据，另加一条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源门被拒；`UefiExcluded` 可解码为非物理 provenance，是来源门的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，三架构实现各异，但来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
+投影前有三条判据，另加一条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，三架构实现各异，但来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
 
 
 这里没有一条“内存图来源”的 trait 承担统一，原因不是懒：UEFI 那条路径的分类时机被固件协议绑住——MapKey 与 `ExitBootServices` 一一配对，缓冲区不足与 MapKey 失效还要重试——一个只返回两张表的签名携带不了这些约束。
@@ -872,7 +872,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
 
-失败覆盖见 §4.3A。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
+直核面的失败覆盖见 §4.3A；本节装载防线 A–D 的失败形态见下一段与 §3.8。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
 
 生产/测试段装载分界：`load_segments_into_buffer` 只在测试里编译，生产走 `load_segments_into_phys_memory`；越界段与低于 `buf_base` 的段分别由 `test_load_segments_into_buffer_too_small_writes_nothing` 与 `test_load_segments_into_buffer_skips_segments_below_the_base` 覆盖。
 
