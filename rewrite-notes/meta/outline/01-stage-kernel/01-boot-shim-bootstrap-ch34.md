@@ -26,11 +26,11 @@
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S`（Multiboot 入口）、`minix3/minix/kernel/arch/earm/pre_init.c:get_parameters`（bootargs）、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`（wire 形状）、`os/libs/minix-boot/src/boot_storage.rs:BootReport`（发送视图）。
 - 教学要点：先给“接过来的是什么、交给谁”两问，再讲分工；用一句“i386 C 路径仍是 Multiboot、earm 走 bootargs”钉住边界，不把项目换代写成 C 侧事实。
 
-### 3.2 按值交接与字段台账
+### 3.2 按值交接、字段台账与参数表
 
 #### 3.2.1 类型分工与字段台账
 
-- 讲什么：本节分三段：先定名四条设计不变量并给四类型角色分工，再给类型嵌套与字段台账，最后只点名 P-7/P-9 的收窄（P-9 细节见 §4.3）。四条设计不变量：D-I1 值可跨镜像、D-I2 来源可追溯、D-I3 所有权明确、D-I4 校验先于消费；后文按此名引用。四个类型：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已落盘的切片构造：跨镜像由 wire 解码，直核由 `BootReport` 深拷贝；成对校验随后在消费前跑）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者（UEFI 来源记录例外：分类器直写 wire source 分区，接收侧解码落 `.bss`，不经 `BootStorage`）；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。类型嵌套是 `KernelInfo { report: BootReport<'static>, authority }`：九个交接字段（见 `BootReport` 定义）只存一份；`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`，合并会让 `authority_has_source_record` 退化成自洽检查；authority 来源见 §3.3，门链见 §3.7。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，模块记录长度只按 `BootModule.len` 的裁剪值记账，细节见 §4.3。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 留内核内部（`vm_handoff`），`bootstrap_*` 退场，台账逐项写明。
+- 讲什么：本节分三段：先定名四条设计不变量并给四类型角色分工，再给类型嵌套与字段台账，最后只点名 P-7/P-9 的收窄（P-9 细节见 §4.3）。四条设计不变量：D-I1 值可跨镜像、D-I2 来源可追溯、D-I3 所有权明确、D-I4 校验先于消费；后文按此名引用。四个类型：`KernelInfo` 是接收侧公开快照（字段全 `pub`，由接收侧从已落盘的切片构造：跨镜像由 wire 解码，直核由 `BootReport` 深拷贝；成对校验随后在消费前跑）；`BootStorage` 是字段私有、每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀的所有者（UEFI 来源记录例外：分类器直写 wire source 分区，接收侧解码落 `.bss`，不经 `BootStorage`）；`BootReport<'_>` 是发送侧借用视图；`BootHandoffV1` 是固定宽度 wire。类型嵌套是 `KernelInfo { report: BootReport<'static>, authority }`：九个交接字段（见 `BootReport` 定义）只存一份；`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`，合并会让 `authority_has_source_record` 退化成自洽检查；authority 来源见 §3.3，门链见 §3.7。字段台账：C `kinfo_t` 的每个字段去哪（进 wire 标量/分区、进 `BootStorage`、只留接收侧或退场）。内核位置记录是 `kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量，`entry_point` 只用于 ELF 校验、不进交接载荷。按 P-7，`GET_KINFO` 只保留五个有 Rust 读者字段（`user_sp`/`nr_procs`/`nr_tasks`/`release`/`version`）与一个 4 B `_padding` 尾部对齐填充（保证零值，共 32 B；`user_sp` 固定为 `USER_STACK_TOP`）。按 P-9，模块记录长度只按 `BootModule.len` 的裁剪值记账，细节见 §4.3。逐字段去向：`param_buf`→GET_MONPARAMS、模块位置/名字→GET_IMAGE、`kmessages`→GET_KMESSAGES；`memmap` 经 wire 分区进 `MEMMAP_REGION_STORE`，接收侧仍供 `vm_handoff` 使用，`bootstrap_*` 退场，台账逐项写明。
 - 学会什么：拿到一个新字段，能用三分类判断它该进 wire、进 `BootStorage`、还是留第三类；能说明 `BootReport` 与 `KernelInfo` 为何不合并；能说出三个内核位置标量与 `entry_point` 的归属；能说出 P-7 保留的五个字段、4 B `_padding` 与 P-9 模块长度裁剪（细节见 §4.3）。
 - 代码锚点：`minix3/minix/include/minix/param.h:kinfo_t`、`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`、`os/libs/minix-boot/src/boot_storage.rs:BootStorage`、`os/libs/minix-boot/src/handoff_v1.rs:BootHandoffV1`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/libs/minix-types/src/types/kinfo.rs:KinfoStruct`、`os/kernel/src/misc.rs:getinfo_kinfo`、`os/kernel/src/misc.rs:getinfo_image`、`os/kernel/src/misc.rs:getinfo_mon_params`、`os/kernel/src/kmess.rs:copy_snapshot_to_caller`、`os/kernel/src/vm_handoff.rs:build_vm_handoff`、`os/libs/minix-types/src/types/kerninfo.rs:MinixKerninfo`。`GET_KINFO` 的 `KinfoStruct` 是 32 B 载荷，`MinixKerninfo` 是共享页 88 B ABI，两者不可混称。
 - 教学要点：先用反例“把 `KernelInfo` 当唯一构造入口”纠正，再给台账三列（字段/交接载体/理由）；用户态读取接口单列一段，不混入交接载体；不把 P-5 的私有字段说成 `KernelInfo` 的属性；P-7 的收窄与 P-8 的十条分歧分别落进台账与 §3.2.2 对照表。
@@ -74,7 +74,7 @@
 
 ### 3.7 所有权与校验门链
 
-- 讲什么：门链共五道：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，属 D-I4 的 kmain 段）；`validate_view` 是 `validate_requiring_sources`（严格）与 `validate_before_tables`（宽松）共同调用的分级辅助，不单独成链环。每道门的检查对象：`validate_before_tables` 查非地址不变量（kern_size/对齐/非空/param_buf 上限/内存区间对齐/模块位置），`check_boot_postconditions` 查内核映像地址下界（`kern_virt_base > u32::MAX`），`authority_has_source_record` 查 authority 是否有来源记录，`validate_requiring_sources` 在严格门内查模块位置、来源记录非空、authority 覆盖与 kernel span 覆盖。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
+- 讲什么：门链共五道：头门 `check_header` 只校验 magic/version/wire 头（envelope）尺寸/arena（固定容量交接区）边界；直核发送面在交接前跑 `validate_requiring_sources`；直核接收面 `arch_boot_finish` 在建表前按 `validate_before_tables` → `check_boot_postconditions` → `authority_has_source_record` 顺序跑（末道仅在 source_records 非空时执行）；跨镜像接收面在解码并落进 `.bss` store 之后、`resume_boot_pt_alloc` 与消费之前跑 `validate_requiring_sources` + `check_boot_postconditions`；`kmain` 对全局副本再跑 `validate_requiring_sources` + `check_boot_postconditions`（defense-in-depth，属 D-I4 的 kmain 段）；`validate_view` 是 `validate_requiring_sources`（严格）与 `validate_before_tables`（宽松）共同调用的分级辅助，不单独成链环；分级依据是有无声明 RAM 权威（`Some` 严格、`None` 宽松），`authority_has_source_record` 只比对 `input_object`。每道门的检查对象：`validate_before_tables` 查非地址不变量（kern_size/对齐/非空/param_buf 上限/内存区间对齐/模块位置），`check_boot_postconditions` 查内核映像地址下界（`kern_virt_base > u32::MAX`），`authority_has_source_record` 查 authority 是否有来源记录，`validate_requiring_sources` 在严格门内查模块位置、来源记录非空、authority 覆盖与 kernel span 覆盖。所有权保证见 §3.2.1；D-I4 为什么不能由 D-I1–D-I3 代替。
 - 学会什么：画出校验顺序链，能说出每道门拦哪类失败，并说明“顺序”与“互斥”的区别（各拒一类、不可互相代替）；能指出 `check_boot_postconditions` 属于建表前的成对门，不是建表后的后置门。
 - 代码锚点：`os/libs/minix-boot/src/handoff_v1_read.rs:check_header`、`os/libs/minix-boot/src/kernel_info.rs:validate_before_tables`、`os/libs/minix-boot/src/kernel_info.rs:check_boot_postconditions`、`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`、`os/libs/minix-boot/src/kernel_info.rs:authority_has_source_record`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:kmain`。
 - 教学要点：按门链顺序逐道讲，失败形态的成组对照放 §3.8；给“绕开一道门”的边界例，说明门链不是可交换的集合；直核/跨镜像两条路径的门序按 D-I4 分开写；authority 来源分类回指 §3.3，本节只讲门序。
@@ -98,6 +98,8 @@
 | riscv64 直核 bootface | `bootface` → `run_self_boot` | 见 §4.3A（DTB 几何、模块摆放与填表） | `storage.report` → `validate_requiring_sources` → `arch_boot` → `arch_boot_finish` → `store_boot_report` → `arch_boot_impl` → `establish_boot_dm` | `H::jump_to_kmain` → `kmain`；失败 `halt` / `panic` |
 | aarch64 直核 bootface | `bootface_a64` → `run_self_boot` | 见 §4.3A（与 riscv64 直核共用准备段） | 同上；`arch_boot` 为 aarch64 定义，公共尾同为 `arch_boot_finish` | `H::jump_to_kmain` → `kmain`；失败出口同上 |
 
+表只列主干；诊断符号、重试与门序细节见 §4.2。
+
 锚点：`os/boot-shim/src/main.rs:main`、`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`、`os/boot-shim/src/opensbi_helpers.rs:prepare_boot`、`os/boot-shim/src/uboot_main.rs:uboot_main`、`os/kernel-image/src/bootface_common.rs:run_self_boot`、`os/kernel/src/lib.rs:arch_boot`、`os/kernel/src/lib.rs:arch_boot_finish`、`os/kernel/src/lib.rs:arch_boot_resume_v1`。
 
 调用链以 §4.1 为准：跨镜像路径的成对校验在 `resume_boot_pt_alloc` 之前完成；`resume_additive` 在 DM 规划之后、`establish_boot_dm` 之前发布 `store_kernel_info`，随后才跳 `kmain`。
@@ -118,14 +120,14 @@
 
 ### 4.3 取件函数与两种来源
 
-- 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。零字节或裁剪后为空的模块在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`；P-9 的裁剪由带 `#[test]` 的集成测试钉住（CE-08），缺失 `kernel`/模块的 panic 文案由 `should_panic(expected = ...)` 钉住。
+- 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。零字节或裁剪后为空的模块在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`；P-9 的裁剪由带 `#[test]` 的集成测试钉住（CE-08），`read_required` 与缺失模块的 panic 文案由 `should_panic(expected = ...)` 钉住。
 - 学会什么：能说出空模块取页前 fail-fast 的边界与 P-9 集成测试的钉住方式；能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
 - 代码锚点：`os/boot-shim/src/loader.rs:load_kernel_with_loader_gated`、`os/boot-shim/src/loader.rs:load_boot_modules_into`、`os/boot-shim/src/loader.rs:load_segments_into_buffer`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先展示共用部分，再讲取件/装载解耦与生产/测试分界；点名 P-9 集成测试与空模块 fail-fast；两种实现的差异表只在 §3.5，不重列；不把 `BootReport` 当锚点。
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节“失败覆盖”指验证覆盖，不是 §3.8 的不变量对照；构件声明的“失败对照=无”只禁前者，不禁这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
@@ -155,7 +157,7 @@
 
 ### 4.6 arena 与换手落地
 
-- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把 `root_page`/`bump_base`/`bump_next`/`bump_end` 写进 wire，接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 的四步顺序见 §4.1，本节只点名它在换手后的位置。
+- 讲什么：换手点唯一的代码形态：`init_boot_pt_alloc`/`resume_boot_pt_alloc` 的游标字段与 arena 布局；02 的镜像入口 `enter_kernel_image_v1` 内经 `patch_runtime_fields_in` 把运行期标量写进 wire（四字段偏移见 §3.4），接收侧才按固定偏移读取；`BootHandoffV1` 的固定偏移（`BUMP_NEXT` 等）如何让接收侧续上发送侧的 bump 游标；原因与所有权判断回指 §3.4；续上游标之前已完成成对校验；`resume_additive` 的四步顺序见 §4.1，本节只点名它在换手后的位置。
 - 学会什么：能在代码里定位 init、resume 与 `BUMP_NEXT` 三处续接字段，并回指 §3.4 的理由与所有权判断。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：对照 Ch3 的时间线；只讲 01 的交接形态，不讲 02 的映射；直核辅助面的 DTB 几何与失败覆盖见 §4.3A。
@@ -176,7 +178,7 @@
 
 ### 4.9 边界与归属
 
-- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据，具体 01/02/03 归属见 §4.7；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
+- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据与三条内部边界条件，不重列 §4.7 的 01/02/03 归属；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8；小结落在这里：回收 01 的边界与归属。
