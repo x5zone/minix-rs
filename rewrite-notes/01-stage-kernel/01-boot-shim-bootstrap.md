@@ -341,9 +341,9 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `kern_virt_base`、`kern_phys_base`、`kern_size` | wire 信封的三个标量；直核面的 `BootReport` 字段；接收侧 `KernelInfo` 字段 | 固定宽度标量；文件路径发送侧从 ELF 的 PT_LOAD 算出，两个直核面取链接期常量；接收侧不再解析 ELF |
 | `entry_point` | 不进交接 | 发送侧只用来断言 `e_entry == kern_virt_base`；接收侧从 `kern_virt_base` 进入 |
 | `user_sp`、`kern_stack_top`、`syscall_entry` | 不进 wire | 三者都能由接收侧的常量或访问器派生：`USER_STACK_TOP`、`kern_virt_base + kern_size`、`syscall_entry_va()` |
-| 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 22 字段表 |
+| 其余 C 字段（`mbi`、`mem_high_phys`、`mmap_size` 等） | 不进交接 | 退场或换载体，逐个去向见本节 23 字段表 |
 
-被删的 22 个字段逐个的去向（19 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
+被删的 23 个字段逐个的去向（20 行，合并行按字段计：`nr_procs`/`nr_tasks`、`release`/`version`、`bootstrap_start`/`bootstrap_len` 三行各合并两个字段；“接管者”一栏给的是 `KernelInfo` 侧去向；`nr_procs`/`nr_tasks`/`release`/`version` 四个字段在 `KernelInfo` 侧上浮为常量/构建身份，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段）：
 
 | C 字段 | 接管者 / 去哪了 | 依据 |
 |---|---|---|
@@ -368,9 +368,9 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
-`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 22 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
+`KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 23 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
-上表列 22 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
+上表列 23 个退场字段的去向，不是现役字段数；读表时只按现役 10 个语义字段核对。
 
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 显式 4 B _padding 尾部对齐填充并保证零值，共 32 B；user_sp 固定为编译期 USER_STACK_TOP，C 在 ac_layout 下由 cstart 改写运行期值的分支未移植；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。`KinfoStruct` 是 32 B 的 GET_KINFO 载荷，88 B 共享页 ABI 是 `MinixKerninfo`（[kerninfo.rs](os/libs/minix-types/src/types/kerninfo.rs)），两者不可混称。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
@@ -406,7 +406,7 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 
 单独点名的另两处是：**前导空白**在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
 
-这十二处都落在 `GET_MONPARAMS` 的 wire 上可观察；仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
+主表十处都落在 `GET_MONPARAMS` 的 wire 上可观察；另两处 `cttyline`/`cttybaud` 在 C 与 Rust 都作为普通记录写进 `param_buf`，字节相同。仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
 #### 3.2.3 进程内结构不做 ABI；arena wire 协议另述
 
@@ -470,7 +470,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 两张表不是同一种数据：`memmap` 是“可分配”的候选，`reserved_regions` 是“保留、不可分配（但可经 Direct Map 访问）”的候选；同一个物理字节可以在不同阶段从一张表转到另一张表，但不能同时被两张表当成自己的。
 
-先把 `memmap` 的“未预过滤”说准：它指**发送侧不提前合并、不提前裁剪**，把固件声明的 conventional 区间按原样投影出来；它不是“不做来源审计”。消费者各自扣除自己不能碰的区间——内核镜像、模块、bump 池、arena 分别由 VM 交接或 DM 覆盖扣除。这样同一份投影可以服务多个消费者，而每个消费者的扣除规则留在自己的层。
+先把 `memmap` 的“未预过滤”说准：它指**发送侧不提前合并、不提前裁剪**，把固件声明的 conventional 区间按原样投影出来；它不是“不做来源审计”。消费者各自扣除自己不能碰的区间——内核镜像、模块、bump 池分别由 VM 交接或 DM 覆盖扣除；arena 按 §4.6 的生命周期合同在解码后回收，不做永久扣除。这样同一份投影可以服务多个消费者，而每个消费者的扣除规则留在自己的层。
 
 | 列表 | 语义 | 内核侧怎么用 |
 |---|---|---|
@@ -552,7 +552,7 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 | shim 进程内 Step 0 与接收镜像的 `resume_additive`（§4.1 的加性恢复入口，同一 helper `boot_validate_and_prepare`） | 只有“未注册”时才写——每个二进制各有一份 `PT_ALLOC` 静态，接收镜像的这份在它自己的 `.bss` 里首次注册；两次注册不冲突 | `if !pt_alloc::is_registered() { pt_alloc::register(boot_alloc::boot_pt_alloc); }` | [os/kernel/src/lib.rs:fn boot_validate_and_prepare](os/kernel/src/lib.rs) |
 | VM 初始化 | VM 在自己的地址空间里注册（并注册归还钩子） | `register(crate::alloc_page::vm_pt_alloc)` 与 `register_free(crate::alloc_page::vm_pt_free)` | [vm_server.rs](os/servers/vm/src/vm_server.rs) |
 
-内核侧与 VM 侧的写者都用 `is_registered()`（或 `is_free_registered()`）先自检；shim 侧不直接调用 `register`，`init_boot_pt_alloc` 只设定 bump 区间。这个槽是“写一次”的，重写是 bug，因此没有“后注册者覆盖前者”的语义。VM 侧的分配函数把页表页从 VM 的物理内存分配器取出，归还函数把它还回同一个池。C 这里有两套池，不能混：内核自举页表的 6 页静态池与 VM 侧用户页表的池；Rust 的注册槽同时服务内核自举页表（`boot_pt_alloc`）与 VM 页表（`vm_pt_alloc`）；`register_free` 只对应 VM 侧池。两者成对，未注册归还钩子时销毁路径只清零根、中间页表页泄漏。
+内核侧与 VM 侧的写者都用 `is_registered()`（或 `is_free_registered()`）先自检；shim 侧不直接调用 `register`，`init_boot_pt_alloc` 只设定 bump 区间。这个槽是“写一次”的，重写是 bug，因此没有“后注册者覆盖前者”的语义。VM 侧的分配函数把页表页从 VM 的物理内存分配器取出，归还函数把它还回同一个池。C 这里有两套池，不能混：内核自举页表的 6 页静态池与 VM 侧用户页表的池；同一形态的槽在两个二进制里各注册各的：内核镜像注册 `boot_pt_alloc`，VM 注册 `vm_pt_alloc`；`register_free` 只在 VM 侧。两者成对，未注册归还钩子时销毁路径只清零根、中间页表页泄漏。
 
 **跨镜像续上游标**：接收镜像链接的是这份分配器的另一份副本。`init(base, end)` 把游标置回 `base`；`resume(base, next, end)` 从“已被消耗到的位置”继续。跨镜像接收侧的 `arch_boot_resume_v1` 在解码信封后调用 `resume_boot_pt_alloc(scalars.bump_base, scalars.bump_next, scalars.bump_end)`，`bump_next` 来自 wire 信封的固定偏移（§3.2.3.1），不是从 `bump_base` 重发。顺序反了，Step 0（建根第一步，§4.1）会看到 `boot_alloc_region()` 为 `None`——没有从内存图切兜底区间的路径，后果是 fail-closed 停机。
 
@@ -680,7 +680,7 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 “三条生产链 + 两条直核辅助面”的分组依据是**发送语义**，不是路径是否接线：三条生产链各自有独立的取件来源与部署形态；两条直核辅助面共用 `run_self_boot`，是硬件规范支持但以测试/嵌入式为主的形态。五条生产/辅助路径都已接线；riscv64 UEFI shim 是五条之外的未接线路径（§3.1.1 的现状表）。
 
-五条路径的收敛点按发送面分两族：三条 v1 路径把 `BootReport` 序列化进 arena 的 `BootHandoffV1` 信封；两个直核面跳过 wire，直接在同镜像内把 `BootReport` 交给 `arch_boot`。两条 UEFI 生产链在 `ExitBootServices` 的配对循环里分类最终快照；riscv64 U-Boot shim 没有 EBS，按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；两个直核面在 `run_self_boot` 内用同一份 DTB 解析与同一份 `audit_source_coverage`。
+五条路径的收敛点按发送面分两族：三条 v1 路径把 `BootReport` 序列化进 arena 的 `BootHandoffV1` 信封；两个直核面跳过 wire，直接在同镜像内把 `BootReport` 交给 `arch_boot`。两条 UEFI 生产链在 `ExitBootServices` 的配对循环里分类最终快照；riscv64 U-Boot shim 没有 EBS，按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；两个直核面在 `run_self_boot` 内用同一份 DTB 解析，并用 `validate_requiring_sources(RamAuthority::DTB)` 走严格审计（内部 `audit_source_coverage_for`）；`kernel-image` 没有直接调用 `audit_source_coverage`。
 
 直核形态在三架构的落位并不对称：
 
