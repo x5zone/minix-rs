@@ -70,7 +70,7 @@
 - 讲什么：逐一列出五条路径的名字、CPU 架构与引导面；三条生产链 + 两条直核辅助面按发送语义收敛到 `BootReport`/wire；直核辅助面共享 `run_self_boot`；U-Boot shim 通路没有 EBS（ExitBootServices），按 U-Boot 交接序列交付，并在把投影交给 wire/内核之前跑 `audit_source_coverage`；`[ARCH: FW_PAYLOAD 直核形态（Minix3 无对应）]` 只标在两条直核辅助面所在行，不覆盖三条生产链。
 - 学会什么：能说出五条路径的名字与 3+2 分组，并解释“为什么直核辅助面不等于生产链”；能指出“实现各异、语义同一”的两侧落点。
 - 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`（文件通路）、`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`（UEFI 入口）、`os/boot-shim/src/uboot_main.rs:uboot_main`（U-Boot shim 入口）、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage`（来源审计）、`os/kernel-image/src/bootface_common.rs:run_self_boot`（直核通路）。
-- 教学要点：只给分组与路径名；发送侧落点与入口清单统一见 §4.1，不在本节重列。
+- 教学要点：只给分组与路径名；发送侧落点与入口清单统一见 §4.1，不在本节重列。判据：生产链各有独立取件来源与固件交互，直核辅助面共用 `run_self_boot` 且服务嵌入式/测试；载荷形状相同，不因分组变成两类语义。
 
 ### 3.7 所有权与校验门链
 
@@ -178,7 +178,7 @@
 
 ### 4.9 边界与归属
 
-- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据与三条内部边界条件，不重列 §4.7 的 01/02/03 归属；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
+- 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据与三条内部边界条件，不重列 §4.7 的 01/02/03 归属；判据是：改动 01 的载荷形状、来源覆盖或接收侧成对门归 01，纯映射与页表归 02，`cstart`/`kmain` 之后的内部初始化归 03；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
 - 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
 - 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8；小结落在这里：回收 01 的边界与归属。
