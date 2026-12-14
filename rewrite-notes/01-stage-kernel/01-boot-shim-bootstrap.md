@@ -882,7 +882,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 1. **几何校验**：`dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap`。
 2. **取表**：`fdt_table_pa` / `select_boot_table` / `table_magic_ok`。
-3. **bump 与摆件**：`bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules`。
+3. **bump 与模块摆放**：`bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules`。
 4. **填表与发布**：`fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records` → `storage.report` → `validate_requiring_sources` → `arch_boot`。
 
 本节“失败覆盖”是验证覆盖：列出各 halt/放行臂由谁验证，不是 §3.8 的不变量失败对照；失败形态仍回指 §3.8。
