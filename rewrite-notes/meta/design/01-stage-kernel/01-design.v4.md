@@ -32,7 +32,7 @@ CE-08：P-9 的模块长度裁剪必须由带 `#[test]` 的集成测试钉住；
 
 `SourceRecord.id` 保留为 72 B wire 布局别名（与 `local_source` 同值）；语义身份只用 `(input_object, local_source)`，删除它只省结构字段、不省 wire 字节。
 
-CE-09：`FileLoader::read_required` 与缺失 boot module 的 panic 文案分别由 `should_panic(expected = "required file not found")` / `"required boot module"` 钉住。
+补充：`FileLoader::read_required` 与缺失 boot module 的 panic 文案分别由 `should_panic(expected = "required file not found")` / `"required boot module"` 钉住。
 
 | # | 决策 | 理由 | 当前落点 |
 |---|---|---|---|
@@ -52,7 +52,7 @@ CE-09：`FileLoader::read_required` 与缺失 boot module 的 panic 文案分别
 
 ## Ch4. 衔接声明
 
-直核辅助面的 DTB 几何/halt 臂与两处 bump 重叠 assert 作为不可稳定合成的测试范围登记在 `01-test-scope.txt`；宿主谓词覆盖可静态判定的部分，QEMU 只合成三条可稳定负例。
+直核辅助面的 DTB 几何/halt 臂与两处 bump 重叠 assert 由宿主 `kernel_image_gates` 谓词与 QEMU 脚本注释登记；QEMU 只合成三条可稳定负例，其余臂明确写为不可稳定合成。
 
 - 01 管：取到字节、记账、构造载荷、发送；校验时序见 D-I4。跨镜像 UEFI 发送面做分类/序列化（生产落点 `prepare_and_enter_kernel_image` 的 `fill_map_tables` 配对面，分类经 `ebs_pair::pair_and_classify`；`build_memmaps` 仅 QEMU 测试路径），在 `pair_and_classify` 内完成 `ExitBootServices`，EBS 后用已拷贝的配置 DTB 做配置校验（`cross_validate_config_dtb`），并用 `report.memmap` 与 bootstrap 区间做边界校验（`assert_bootstrap_outside_memmap`），再经 `enter_kernel_image_v1` 交付。U-Boot shim 通路无 EBS，按 U-Boot 交接序列交付，且在投影交给 wire/内核前跑 `audit_source_coverage`。
 - 02 管：把字节解释成镜像、patch 运行期 scalar、映射、进入；01 的 loader 只按 02 的链接/ELF 布局契约搬运段体，不建立映射。

@@ -234,7 +234,7 @@ impl WireSourceRecord {
                 // `a` carries the descriptor / object index (origin payload);
                 // the explicit local source id must agree with it, and only the
                 // DTB-only words may stay zero.
-                if self.local != self.a {
+                if self.local != self.a || self.id != self.local {
                     return None;
                 }
                 if !matches!(origin, SourceOrigin::UefiDescriptor { .. }) {
@@ -251,7 +251,7 @@ impl WireSourceRecord {
             return None;
         }
         Some(SourceRecord {
-            id: self.id,
+            id: self.local_source,
             kind,
             origin,
             range: SourceRange::new(
