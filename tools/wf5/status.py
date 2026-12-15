@@ -330,7 +330,7 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
             errors.append(f"author.jsonl 第 {i} 行不是 JSON 对象")
             continue
         act = rec.get("act")
-        if act not in ("waive", "edit", "resume"):
+        if act not in ("waive", "waive-editorial", "edit", "resume"):
             errors.append(f"author.jsonl 第 {i} 行 act 未知：{act}")
             continue
         digest = str(rec.get("digest") or "").strip()
@@ -780,7 +780,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
     errors: list[str] = []
     findings: dict[str, FindingState] = {}
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
-    waives = [r for r in author if r.get("act") == "waive"]
+    waives = [r for r in author if r.get("act") in ("waive", "waive-editorial")]
     resolvers: dict[str, artifact.Resolver] = {}
 
     def resolver(rev: str) -> artifact.Resolver:

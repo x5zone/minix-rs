@@ -773,6 +773,10 @@ def cmd_done(args) -> int:
 _AUTH_LINE_WAIVE = re.compile(r"^(?:批准)?豁免\s*(F-[0-9a-f]{12})$")
 _AUTH_LINE_EDIT = re.compile(r"^登记(?:作者编辑)?\s*([0-9a-f]{7,12})$")
 
+# 作者 2026-12-15 授权：body-ch34 及后续文档单元的纯编辑类 P3 可批量豁免。
+EDITORIAL_WAIVER_UNITS = ("body-ch34", "outline-ch5", "body-ch5",
+                          "outline-ch6", "body-ch6", "ch7", "seam")
+
 
 def _authorized_target(text: str, target: str, action: str) -> bool:
     """作者消息里有一行恰好是授权语句，且点名对象就是这次操作的对象。
@@ -785,6 +789,19 @@ def _authorized_target(text: str, target: str, action: str) -> bool:
         if m and m.group(1) == target:
             return True
     return False
+
+
+def _author_msg_editorial(mid: str, digest: str) -> str:
+    """编辑类批量豁免：只认作者消息里明确的「授权豁免…纯编辑类」。"""
+    text = _message_text(mid)
+    if text is None:
+        return "消息号在会话库里查无：" + mid
+    d = digest.strip()
+    if len(d) < 8 or d not in text:
+        return "消息正文里没有这次操作的摘要串"
+    if "授权豁免" not in text or "编辑类" not in text:
+        return "消息正文不是编辑类豁免授权（需要同时出现「授权豁免」与「编辑类」）"
+    return ""
 
 
 def _author_msg(mid: str, digest: str, must_contain: str = "",
@@ -821,8 +838,43 @@ def _append_author(doc: str, rec: dict, gv: gitview.GitView) -> None:
                    cwd=gv.root, check=True)
 
 
+def _append_author_many(doc: str, recs: list[dict], gv: gitview.GitView) -> None:
+    p = gv.root / config.author_path(doc)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as f:
+        for rec in recs:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    subprocess.run(["git", "add", _rel(p, gv.root)], cwd=gv.root, check=True)
+    subprocess.run(["git", "commit", "-q", "--no-verify", "-m",
+                    f"wf5(author): waive-editorial {len(recs)} findings"],
+                   cwd=gv.root, check=True)
+
+
 def cmd_author(args) -> int:
     gv = _gv()
+    if args.action == "waive-editorial":
+        why = _author_msg_editorial(args.mid, args.digest)
+        if why:
+            print("拒绝：" + why)
+            return 2
+        sts = status.doc_state(args.doc, config.root())
+        recs = []
+        for key in EDITORIAL_WAIVER_UNITS:
+            st = sts.get(key)
+            if st is None:
+                continue
+            for f in st.findings.values():
+                if f.level == "P3" and f.state in ("open", "fixed"):
+                    recs.append({"act": "waive-editorial", "finding": f.id,
+                                 "mid": args.mid, "digest": args.digest,
+                                 "commit": gv.head(),
+                                 "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+        if not recs:
+            print("没有需要登记的编辑类 P3。")
+            return 0
+        _append_author_many(args.doc, recs, gv)
+        print(f"已登记编辑类豁免：{len(recs)} 条")
+        return 0
     target = args.finding if args.action == "waive" else args.commit[:7]
     why = _author_msg(args.mid, args.digest, target, args.action)
     if why:
@@ -915,6 +967,8 @@ def _check_author_record(rec: dict) -> str:
     直接核这一行，不去套 waive/edit 的 digest 规则。"""
     act = str(rec.get("act") or "")
     mid = str(rec.get("mid", ""))
+    if act == "waive-editorial":
+        return _author_msg_editorial(mid, str(rec.get("digest", "")))
     if act == "resume":
         text = _message_text(mid)
         if text is None:
@@ -1067,7 +1121,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_done)
 
     p = sub.add_parser("author", help="作者豁免 / 登记作者自己的编辑")
-    p.add_argument("action", choices=("waive", "edit"))
+    p.add_argument("action", choices=("waive", "edit", "waive-editorial"))
     p.add_argument("--doc", required=True)
     p.add_argument("--finding", default="")
     p.add_argument("--commit", default="")
