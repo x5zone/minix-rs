@@ -30,9 +30,9 @@
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：混合 authority 覆盖的 unit 级边界——validate 级已有 `test_validate_requiring_sources_does_not_borrow_another_inputs_coverage`（authority=DTB，一条 DTB 记录加两条 UEFI 记录）覆盖“有一条本 authority 记录但覆盖由另一 authority 补足”的分支；只缺 `audit_source_coverage_for` 的直接 unit 级断言：失败条件是错配 authority 的记录补足覆盖后仍通过。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：覆盖审计与解码器的独立性（I4 的证据边界）。authority 过滤已由 `authority_filter_tests` 直接覆盖（`uefi_projection_cannot_be_covered_by_a_dtb_memory_record` 与 `reserved_projection_is_also_authority_filtered` 分别验自由区与保留区），但审计自带的物理域守卫还没有直接用例：`audit_source_coverage_for` 要求记录 `address_domain == Physical`，不依赖解码器先前的拒绝；可构造一条 authority、kind、范围都匹配的记录，只把地址域改成 `Virtual`，断言审计仍拒绝，再把域改回 `Physical` 断言通过。新测试的断言对象是“除地址域外全部匹配的记录”，失败条件是审计把虚拟域记录算进覆盖。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`
+- 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
 
 ### 5.4 真机门链
