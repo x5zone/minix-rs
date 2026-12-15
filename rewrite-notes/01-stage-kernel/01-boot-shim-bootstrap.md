@@ -304,7 +304,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `BootReport<'_>` | 发送侧借用视图；字段是 `&'a [T]` 切片加三个标量 | 发送侧从 `BootStorage` 或调用方切片构造 | 不拥有载荷，`'a` 不得跨过交接；跨镜像前必须序列化 |
 | `BootHandoffV1` | `#[repr(C)]` 固定宽度 wire；只含标量与 `byte_len` 描述符 | 发送侧序列化进 arena；运行期字段在根切换后原地补写 | 住 arena，一次性；接收侧按固定偏移解码，wire 上没有任何指针 |
 | `BootStorage` | **字段私有**的定长存储；五个 `fill_*` 族覆盖六类载荷 | 发送侧在栈上或静态区构造 | 每族 `fill_*` 只接受一次调用；写与提交是一步；`report()` 只暴露已提交前缀 |
-| `KernelInfo` | **字段全 `pub`** 的进程内快照；切片为 `&'static [T]` | 接收侧从已校验的 `.bss` 落地区直接构造 | 没有唯一构造函数，也没有隐藏入口；内核 `.bss` 里唯一的 `KERNEL_INFO` 槽（存放 `KernelInfo` 的全局槽）只写一次，之后的读者共享同一份 `'static` 快照 |
+| `KernelInfo` | **字段全 `pub`** 的进程内快照；切片为 `&'static [T]` | 接收侧从已落盘的 `.bss` 落地区构造，随后跑校验 | 没有唯一构造函数，也没有隐藏入口；内核 `.bss` 里唯一的 `KERNEL_INFO` 槽（存放 `KernelInfo` 的全局槽）只写一次，之后的读者共享同一份 `'static` 快照 |
 
 四个类型不合并：`BootReport` 尚未宣称 RAM 权威，`KernelInfo` 在构造时绑定 `authority`；合并会让 `authority_has_source_record` 退化成自洽检查。
 
@@ -744,6 +744,16 @@ Rust 侧的问题形态不同：boot-shim 独立成产物，却要与内核共�
 
 第 3 章给了四个类型、这套所有权与这条校验链；本章把它们落到三条生产链加两条直核辅助面（五条路径）、六个 `.bss` 落地区与两条接收路径上。发送侧在 `os/boot-shim` 与 `os/kernel-image`，共享类型与校验在 `os/libs/minix-boot`，接收侧在 `os/kernel`。下面的片段是示意与节选，不是逐字源码；准确性以锚点指向的仓库代码为准。表中列数对齐，便于按行核对。阅读顺序：入口链 → UEFI 九动作 → 取件 → 直核准备 → 发送视图与接收构造 → 落地区 → 换手 → C 对照 → Direct Map → 边界。
 
+五条路径的主干如下（细节分别见 §4.1–§4.6）：
+
+| 路径 | 入口 | 接收/交接 | 结束 |
+|---|---|---|---|
+| x86_64 UEFI | `prepare_and_enter_kernel_image` | `enter_kernel_image_v1` → `arch_boot_resume_v1` | `kmain` |
+| aarch64 UEFI | `prepare_and_enter_kernel_image` | `enter_kernel_image_v1` → `arch_boot_resume_v1` | `kmain` |
+| riscv64 U-Boot shim | `uboot_main` → `prepare_boot` | `enter_kernel_image_v1` → `arch_boot_resume_v1` | `kmain` |
+| riscv64 直核 bootface | `bootface` → `run_self_boot` | `arch_boot` → `arch_boot_finish` | `kmain` |
+| aarch64 直核 bootface | `bootface_a64` → `run_self_boot` | `arch_boot` → `arch_boot_finish` | `kmain` |
+
 三个实现助手名先在这里给出一句释义：`land_slice` 是 `land_and_store` 的单切片助手，`resume_boot_pt_alloc` 是 `BootAlloc::resume` 的全局实例包装，[pair_and_classify](os/boot-shim/src/ebs_pair.rs) 是 §4.2 的配对循环。
 
 ### 4.1 入口与调用链
@@ -770,7 +780,7 @@ U-Boot shim 的准备段在 [uboot_main](os/boot-shim/src/uboot_main.rs) 中按�
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
 
-直核面的入口参数见 §4.4 的 `memmap` 行（`a0`/`a1` 的来源在那里给出）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
+直核面的入口参数由 RISC-V 启动约定给出：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
@@ -927,7 +937,7 @@ pub struct BootReport<'a> {
 
 | 字段 | 谁填 / 值从哪来 |
 |---|---|
-| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址，见 §4.1），aarch64 直核读固定 `DTB_PA`（链接期常量） |
+| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址），aarch64 直核读固定 `DTB_PA`（链接期常量） |
 | `reserved_regions` | UEFI 用 `ReservedMapped` 列表；U-Boot 与 riscv64 直核用 DTB 以 `KERN_PHYS_BASE` 裁剪的保留段；aarch64 直核 `fw_end = 0` |
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
