@@ -522,7 +522,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 #### 3.4.1 `bootstrap_start/len`：从可回收区间到字段删除
 
-C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域的边界。链接脚本让第一段的位置计数器落在物理基址上；`unpaged` 三个段（来自文件名匹配 `unpaged_*.o` 的目标文件）放在这里，它们的**执行地址等于装载地址**（没有 `AT()` 偏移）。[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 里的 `_kern_unpaged_start` / `_kern_unpaged_end` 把这段夹出边界（链接脚本中经 objcopy 前缀后写作 `__k_unpaged__…`），交给 `get_parameters` 填进 `bootstrap_start/len`。用一对起止符号而不是单一起点，是因为下游要的是半开区间 `[register](os/arch/src/arch/pt_alloc.rs)、[alloc_pt_page](os/arch/src/arch/pt_alloc.rs)）；4KB 数据页的运行期分配归 VM 物理分配器，不在这个槽里：`Paging`/`HugePages` 的实现只调用一个没有参数的函数指针槽，谁来提供页由“注册”决定。
+C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域的边界。链接脚本先让第一段的位置计数器落在物理基址上；`unpaged` 三个段（来自文件名匹配 `unpaged_*.o` 的目标文件）放在这里，它们的**执行地址等于装载地址**（没有 `AT()` 偏移）。[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 里的 `_kern_unpaged_start` / `_kern_unpaged_end` 把这段夹出边界（链接脚本中经 objcopy 前缀后写作 `__k_unpaged__…`），交给 `get_parameters` 填进 `bootstrap_start/len`。用一对起止符号而不是单一起点，是因为下游要的是半开区间 `[register](os/arch/src/arch/pt_alloc.rs)、[alloc_pt_page](os/arch/src/arch/pt_alloc.rs)）；4KB 数据页的运行期分配归 VM 物理分配器，不在这个槽里：`Paging`/`HugePages` 的实现只调用一个没有参数的函数指针槽，谁来提供页由“注册”决定。
 
 boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [alloc](os/kernel/src/boot_alloc.rs)）。它从区间起点向上取页并记 `used_bytes`；换手由一次初始化、两次引导侧 `PT_ALLOC` 注册、VM 侧一次注册与一次 VM `PT_FREE` 归还钩子注册组成：
 
