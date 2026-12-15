@@ -281,7 +281,7 @@ i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `hea
 >
 > | 路径 | 接线状态 | 覆盖与理由 |
 > |---|---|---|
-> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 [02 篇](02-higher-half-kernel.md) `02-higher-half-kernel.md` 的 4.5 节 |
+> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 [02 篇](02-higher-half-kernel.md) 的 4.5 节 |
 > | riscv64 U-Boot shim | 已接线：U-Boot 用 `bootelf` 装载 `riscv64-uboot-shim`，shim 建根后跳进 `kernel-uboot` 的高半入口 | 门脚本 [test-riscv64-uboot-shim.sh](os/qemu-tests/test-riscv64-uboot-shim.sh) 的六个串口路标全部出现（路标清单见该脚本） |
 > | riscv64 UEFI shim | **未接线**，原因是工具链事实而非工程欠账：Rust 编译器至今没有提供 riscv64 的 UEFI 目标 | 该路径当前未接线；原因只有工具链事实 |
 > | riscv64 直核自引导 | 辅助/嵌入式形态（非主线）；QEMU 的 [test-kernel-image-riscv64-bootface.sh](os/qemu-tests/test-kernel-image-riscv64-bootface.sh) 走它 | 它是硬件规范支持的真实形态，但该门只验证 DTB 表址与模块定位失败的错误路径；“启动成功”的主线证据是 riscv64 U-Boot shim 的六路标门 |
@@ -331,7 +331,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | C 来源 / 概念 | 载体 | 判断理由 |
 |---|---|---|
 | `memmap`、`reserved_regions` | wire 分区 + `fill_map_tables`；接收侧 `.bss` | 两个列表都要跨镜像按值交付；`fill_map_tables` 一次提交两张表，避免两表来自不同一轮分类 |
-| `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量（长度按 P-9 裁到最后一个 PT_LOAD，细节见 §4.3），名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
+| `module_list`（Rust `boot_modules`） | wire 分区 + `fill_modules`；接收侧 `.bss` 与名字池 | 模块起点/长度是标量（长度裁到最后一个 PT_LOAD 文件尾，细节见 §4.3），名字是定长字节；接收侧要用 `'static` 名字构造 `BootModule` |
 | `platform_sources` | wire 分区 + `fill_platform`；接收侧 `.bss` | 16 B 句柄（kind/len/phys_addr）可固定宽度写入；解析归 04 篇 |
 | `param_buf` | wire 分区 + `fill_param`；接收侧 `.bss` | 字节缓冲，容量固定 1024；发送侧先规范化再提交 |
 | `source_records` | DTB 与直核面走 `fill_source_records`；UEFI 面由分类器直写 wire；接收侧 `.bss`。记录字段见 §3.3 的 `SourceRecord` 11 字段表 | UEFI 的分类结果在 EBS（`ExitBootServices`）配对循环里已经写到 wire，再复制进 storage 只会多一道半提交面 |
@@ -403,7 +403,7 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 | 9 | `ARCH` 取值 | i386 路径写 `arch=i386`，ARM 侧写 `arch=earm` 一类 | 写 `ARCH=<编译目标>`（例如 x86_64 上为 `ARCH=x86_64`） | Rust 随编译目标变化；C 为 `arch=i386`/`arch=earm` 一类 |
 | 10 | 记录顺序 | 命令行的记录在前、内核生成键在后 | 生成键在前、外部记录按输入序在后 | Rust 生成键排在外部记录之前；C 命令行的记录在前 |
 
-单独点名的另两处是：**前导空白**一处，在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 合为一处，在 C 有专用字段，Rust 把它们当普通 `key=value` 保留，早期串口选择改由 `early_console` 的平台/编译配置固定。
+单独点名的另两处是：**前导空白**一处，在 C 的值里保留，Rust 分词时丢弃；**`cttyline`/`cttybaud`** 合为一处，C 另写 `kinfo` 专用字段并把记录照常追加进 `param_buf`，Rust 只保留普通 `key=value` 记录，早期串口选择改由 `early_console` 的平台/编译配置固定。
 
 主表十处都落在 `GET_MONPARAMS` 的 wire 上可观察；表外两处中，前导空白在 C 与 Rust 的字节不同，`cttyline`/`cttybaud` 合为一处，两边都作为普通记录写进 `param_buf`。仓内消费者核查：Rust 侧 `os/kernel` 与 `minix-boot` 没有把 `BOARD`/`board` 当板卡身份读取的消费者——命中只在 `boot_params.rs` 的内部键检查以及测试字面量。参数源分两类：两条 UEFI 链读当前镜像的 `EFI_LOADED_IMAGE_PROTOCOL.LoadOptions`；U-Boot shim 与两个直核面读 DTB `/chosen/bootargs`。消费者 `GET_MONPARAMS` 仍按 C 的 1024 字节定长零填充；没有外部输入时缓冲里只有生成的那条 `ARCH=...`。
 
@@ -484,7 +484,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 收敛点是**数据形状加统一的发送视图**（五条路径都构造 `BootReport<'_>`；两个直核路径直接借用，三条 v1 路径把它序列化进 wire），不是行为多态。这里的“统一”是形状收敛，不保证发送侧视图完整——UEFI 路径的 `source_records` 切片为空，source 分区的权威在 wire（§3.7）。接收侧统一经 `land_and_store` 落 `.bss` 后构造 `KernelInfo`；v1 的 `store_kernel_info` 对同址切片跳过拷贝，直核的 `store_boot_report` 真正拷贝一次。消费者只认区间、不认来源。
 
-投影与来源审计的判据如下，另加两条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，Rust 三架构共用一份实现，来源审计与权威过滤的语义同一。。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
+投影与来源审计的判据如下，另加两条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，Rust 三架构共用一份实现，来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
 
 这里没有一条“内存图来源”的 trait 承担统一，原因不是懒：UEFI 那条路径的分类时机被固件协议绑住——MapKey 与 `ExitBootServices` 一一配对，缓冲区不足与 MapKey 失效还要重试——一个只返回两张表的签名携带不了这些约束。
 
@@ -591,7 +591,7 @@ U-Boot 路径的引导准备入口是普通函数 `prepare_boot`，不使用单�
 现在 U-Boot 路径的入口是一条普通函数：[os/boot-shim/src/opensbi_helpers.rs:fn prepare_boot](os/boot-shim/src/opensbi_helpers.rs)，由 [os/boot-shim/src/uboot_main.rs:fn uboot_main](os/boot-shim/src/uboot_main.rs) 直接调用，签名是 `prepare_boot<'a>(&'a mut BootStorage, bump_pages) -> BootPrepareResult<'a>`。UEFI 生产入口 `prepare_and_enter_kernel_image` 仍是独立入口（§3.6）；两个直核面复用 opensbi_helpers 的库函数，同样不经过它。
 
 ```rust
-// 节选（`report` 字段后的中文旁注为编者加注），os/libs/minix-boot/src/boot_prepare.rs:struct BootPrepareResult。
+// 节选，os/libs/minix-boot/src/boot_prepare.rs:struct BootPrepareResult。
 pub struct BootPrepareResult<'a> {
     pub report: BootReport<'a>,
     pub root_page: PhysBytes,
