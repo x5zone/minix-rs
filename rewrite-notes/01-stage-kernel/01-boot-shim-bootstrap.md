@@ -374,7 +374,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 
 **外部可见面的一条架构演进** `[ARCH: GET_KINFO 载荷收窄为五个有 Rust 读者的字段（user_sp/nr_procs/nr_tasks/release/version）+ 显式 4 B _padding 尾部对齐填充并保证零值，共 32 B；user_sp 固定为编译期 USER_STACK_TOP，C 在 ac_layout 下由 cstart 改写运行期值的分支未移植；其余字段由 GET_IMAGE/GET_MONPARAMS/GET_KMESSAGES 等分开提供]`：C 的 `GET_KINFO` 把整个 `struct kinfo` 拷给调用者（[do_getinfo.c](minix3/minix/kernel/system/do_getinfo.c) 的 `length = sizeof(struct kinfo)`）；Rust 只拷 32 字节的 [KinfoStruct](os/libs/minix-types/src/types/kinfo.rs)（一个 `i64`、两个 `i32`、两个 `[u8; 6]`，再加对齐 padding）。`KinfoStruct` 是 32 B 的 GET_KINFO 载荷，88 B 共享页 ABI 是 `MinixKerninfo`（[kerninfo.rs](os/libs/minix-types/src/types/kerninfo.rs)），两者不可混称。五个字段都有 Rust userland 读者：`nr_procs`、`nr_tasks`、`release`、`version` 由 IS（信息服务）读；`user_sp` 由 RS（重生服务器）的 exec 路径经 `GET_KINFO` 读（[os/servers/rs/src/trap_api.rs:fn user_sp](os/servers/rs/src/trap_api.rs)）。`vir_kern_start` 与 `freepde_start` 没有仓内读者，已随载荷收窄删除。
 
-当前只有 `KinfoStruct.user_sp`；`KernelInfo.user_sp` 是已删除的交接字段，两者同名不同物：前者是 GET_KINFO 的布局位，后者曾是交接结构字段。
+当前交接结构中只有 `KinfoStruct.user_sp`；`KernelInfo.user_sp` 是已删除的交接字段，两者同名不同物：前者是 GET_KINFO 的布局位，后者曾是交接结构字段。
 
 C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kernel.c) 读四个字段，[procfs/root.c](minix3/minix/fs/procfs/root.c) 读 `nr_procs`/`nr_tasks`，[pci.c](minix3/minix/drivers/bus/pci/pci.c) 的 `complete_bars()` 读 `mem_high_phys`，VM 的 [main.c](minix3/minix/servers/vm/main.c)/[pagetable.c](minix3/minix/servers/vm/pagetable.c)/[utility.c](minix3/minix/servers/vm/utility.c)/[region.c](minix3/minix/servers/vm/region.c) 合计读 ≥11 个字段。Rust 收窄的是**这条系统调用的载荷**，不是“C 只有这些读者”：收窄后这些内容改由 `GET_IMAGE`/`GET_MONPARAMS` 与 `GET_KMESSAGES`/`VmBootHandoff` 承载，`mem_high_phys` 在 Rust 侧已不存在。
 
@@ -388,7 +388,7 @@ C 侧至少四个活读取点：[dmp_kernel.c](minix3/minix/servers/is/dmp_kerne
 
 #### 3.2.2 参数表语义规约化：十条主表 + 两处单列
 
-规约规则：按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`，拒绝非 ASCII/无等号/空键/内部键，整条丢弃；规则细节见 §3.2.1 的 `param_buf` 条。主表十处 + 表外两处（前导空白一处；`cttyline`/`cttybaud` 合为一处），合计十二处；按三档术语纪律统一标注 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]`。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
+规约规则：按 NUL 或 ASCII 空白分词，逐条要求可打印 ASCII 的 `key=value`，拒绝非 ASCII/无等号/空键/内部键，整条丢弃；规则细节见 §3.2.1 的 `param_buf` 条。主表十处 + 表外两处（前导空白一处；`cttyline`/`cttybaud` 合为一处），合计十二处；用 `[ARCH: 参数表语义规约化；主表十条可观察分歧见本节]` 标出架构差异。两侧实现：C 的 [mb_set_param](minix3/minix/kernel/arch/i386/pre_init.c)，Rust 的 [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs)。
 
 | # | 分歧 | C 行为 | Rust 行为 | `GET_MONPARAMS` 可观察 |
 |---|---|---|---|---|
@@ -530,7 +530,7 @@ Rust 侧没有这样一段。链接布局上，五个已接线内核镜像（三
 
 **判据结论**：当前所有已接线内核镜像的链接布局与 VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容，删除的理由都从这一句来。
 
-这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，见 §3.2.3.1）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
+这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，版本语义见 §3.2.3）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
 
 误设的后果不是纯假设：把上界地址当区间长度，`add_memmap(0, kern_phys_base)` 会把固件结构扫进“可回收”。以 riscv64 链为例，`add_memmap(0, kern_phys_base)` 会把 `[0, 0x8020_0000)` 扫进“可回收”；其中 `[0x8000_0000, 0x8020_0000)` 是 OpenSBI 运行时服务的代码与跳板。DTB（0x8c000000）与 boot-shim（0x84500000）都在这个上界之上，不会被这条误设覆盖。OpenSBI 是这些区间里唯一“取页时仍然活着”的读者——下一次 SBI 调用会进入被覆盖的地址。这个险情靠人工改值解决；字段删除之后，“提供一个可误设的回收区间”这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收），本篇不再为它携带任何 Rust 侧对应物。
 
@@ -603,7 +603,7 @@ pub struct BootPrepareResult<'a> {
 }
 ```
 
-`bump` 是只前进不回收的线性分配器；`bump_pages` 是给页表页预留的页数（展开见 §3.4 与 §4.6）。
+`bump` 区间由 `PhysRange` 表示，线性游标只前进不回收；`bump_pages` 是给页表页预留的页数（展开见 §3.4 与 §4.6）。
 
 差异被压到一个更小的接口上（`loader.rs` 的 [FileLoader](os/boot-shim/src/loader.rs)）：两个走 `FileLoader` 的 boot-shim 实现族（UEFI 与 U-Boot；UEFI 族含 x86_64/aarch64 两条链）都要拿到“文件字节”，唯一不同的是字节从哪来。
 
@@ -870,7 +870,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾，零字节或裁剪后为空的模块在取页前 fail-fast、不构造 `len = 0` 的 `BootModule`；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。模块长度裁剪（P-9）由带 `#[test]` 的集成测试 `test_load_boot_modules_into_trims_elf_to_file_end` 钉住（代码审查项 CE-08），缺件与空模块的 panic 文案由 `should_panic(expected = ...)` 钉住。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
 
-直核面的失败覆盖见 §4.3A；本节装载防线 A–D 的失败形态见下一段。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
+直核面的失败覆盖见 §4.3A；本节装载防线 A–D 的失败形态见本段后文。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
 
 生产/测试段装载分界：`load_segments_into_buffer` 只在测试里编译，生产走 `load_segments_into_phys_memory`；越界段与低于 `buf_base` 的段分别由 `test_load_segments_into_buffer_too_small_writes_nothing` 与 `test_load_segments_into_buffer_skips_segments_below_the_base` 覆盖。
 
@@ -1000,14 +1000,14 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 | `PLATFORM_SOURCE_STORE` | 4（`PLATFORM_SOURCE_STORE_LEN`，真实上限 2 × 有意余量） | 直核 `store_boot_report` / 跨镜像 `decode_platform_sources` | 04 篇的平台描述符解析 | panic |
 | `PARAM_BUF_STORE` | 1024（C 的 `MULTIBOOT_PARAM_BUF_SIZE`） | 直核 `store_boot_report` / 跨镜像 `decode_param_buf` | `GET_MONPARAMS` | panic（先清零再复制） |
 | `SOURCE_RECORD_STORE` | 296 条（`WIRE_SOURCES_CAP`，每条 72 B） | 直核 `store_boot_report` / 跨镜像 `decode_sources` | `validate_requiring_sources` 与 `BootReport::validate_before_tables` | panic |
-| `BOOT_MODULE_NAME_STORE` | 16（每槽） | 直核 `store_boot_report` / 跨镜像解码后写池 | `BootModule.name` 的 backing | 直核 15 字节截断，不 panic；v1 至多 16 字节，非 UTF-8 panic |
+| `BOOT_MODULE_NAME_STORE` | 12 × 16 B（每槽 16 B） | 直核 `store_boot_report` / 跨镜像解码后写池 | `BootModule.name` 的 backing | 直核 15 字节截断，不 panic；v1 至多 16 字节，非 UTF-8 panic |
 | `KernelInfo.report.memmap` | 无独立容量 | 接收侧构造 `KernelInfo` 时取 store 已提交前缀 | 切片视图 | 不适用（切片） |
 | `VmBootHandoff.free_regions` | 64（`VM_BOOT_HANDOFF_MAX_REGIONS`） | `build_vm_handoff` | VM 自由页清单 | 交接前容量断言 panic（fail-closed） |
 | `VmBootHandoff.deducted` | 47（`VM_BOOT_HANDOFF_MAX_DEDUCTED`） | `build_vm_handoff` | VM 扣除记录 | 交接前容量断言 panic（fail-closed） |
 
 上表六类 store 与 `BOOT_MODULE_NAME_STORE` 都定义在 [globals.rs](os/kernel/src/globals.rs)。名字池是唯一允许截断的存储区：直核路径 `store_boot_report` 取 `n = bytes.len().min(BOOT_MODULE_NAME_LEN - 1)`，截断后用 `core::str::from_utf8` 造 `&'static str`，若切开多字节序列则取 `valid_up_to()` 的最长合法前缀；v1 接收路径由 `arch_boot_resume_v1` 直接写池，`name_len` 取到 16，不做 `min(15)`，随后用 `from_utf8(...).expect`；这一层只拒非 UTF-8，ASCII 约束由 strict 门的模块名位置核对兜底，因此合法 UTF-8 的非 ASCII 名会过 `from_utf8`、在 strict 门被拒。`store_kernel_info` 的首次调用对同址 v1 切片跳过拷贝，不重写名字；再次调用会先命中一次性守卫而 panic。
 
-`land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不再调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
+`land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
 六个落地区容量与名字池容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved（读数见 §3.2 的 `res=127 zeroed=127`）翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [os/kernel/src/globals.rs:const MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [os/kernel/src/vm_handoff.rs:struct FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_STORE_LEN = 12` 取 `NR_BOOT_MODULES`；`BOOT_MODULE_NAME_LEN = 16` 是名字池的伴生容量，与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
 
@@ -1078,7 +1078,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | `pg_map` | [os/arch/src/x86_64/paging.rs:fn map](os/arch/src/x86_64/paging.rs) | 02 | 保留（语义） | 4 KB 细粒度映射的用途不变 |
 | [kmain](minix3/minix/kernel/main.c)（`kinfo_t *local_cbi`） | `arch_boot_finish` / `arch_boot_resume_v1` 之后进入的 Rust `kmain` | 01 接收点 / 03 内部 | 改型 | 全局 `kinfo` 指针 → `.bss` 里的 `KernelInfo` 快照 |
 
-`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不需要按原样实现**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP（应用处理器）启动，而 64 位侧 AP 启动由非当选核本地 `wfi` 等待，不使用停车邮箱；低地址拷入端仍提供 `install_at`，启动记录在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
+`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不使用 `alloc_lowest` 的低地址分配方式**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP（应用处理器）启动，而 64 位侧 AP 启动由非当选核本地 `wfi` 等待，不使用停车邮箱；低地址拷入端仍提供 `install_at`，启动记录在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
 
 ### 4.8 交接后的 Direct Map（概念入口）
 
@@ -1090,7 +1090,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ### 4.9 边界与归属
 
-为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节先给归章判据：改动 01 的载荷形状、来源覆盖或接收侧成对门归 01；纯映射与页表归 02；`cstart`/`kmain` 之后的内部初始化归 03。清单按归属分四组：
+为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节先给归章判据：改动 01 的载荷形状、来源覆盖或接收侧成对门归 01；纯映射与页表归 02；`cstart`/`kmain` 之后的内部初始化归 03。归章按上述判据落到四组：
 
 - **失败形态归 §3.8**：设计侧 I1–I4（I1 只传指针、I2 来源/权威错配、I3 重复提交/借用逃逸、I4 先消费再校验）。第 4 章不重复这些反例；需要复述时回指 §3.8。
 - **02 的机制**：页表建立、映射、虚拟地址布置、VM 交接之后的物理内存管理。LMA 段拷贝（§4.2 动作 4）属 01 的发送准备，不是布置。本篇只交 `root_page`、arena 与 `KernelInfo`，不写这些机制的实现。
