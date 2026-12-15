@@ -522,7 +522,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 #### 3.4.1 `bootstrap_start/len`：从可回收区间到字段删除
 
-C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域的边界。链接脚本让第一段的位置计数器落在物理基址上；`unpaged` 三个段（来自文件名匹配 `unpaged_*.o` 的目标文件）放在这里，它们的**执行地址等于装载地址**（没有 `AT()` 偏移）。[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 里的 `_kern_unpaged_start` / `_kern_unpaged_end` 把这段夹出边界（链接脚本中经 objcopy 前缀后写作 `__k_unpaged__…`），交给 `get_parameters` 填进 `bootstrap_start/len`。用一对起止符号而不是单一起点，是因为下游要的是半开区间 `[start, end)` 的长度——回收接口 `add_memmap` 收 `(addr, len)`，只有起点算不出长度。
+C 的这两个字段装的是链接脚本导出的一小段内核镜像内区域的边界。链接脚本让第一段的位置计数器落在物理基址上；`unpaged` 三个段（来自文件名匹配 `unpaged_*.o` 的目标文件）放在这里，它们的**执行地址等于装载地址**（没有 `AT()` 偏移）。[pre_init.c](minix3/minix/kernel/arch/i386/pre_init.c) 里的 `_kern_unpaged_start` / `_kern_unpaged_end` 把这段夹出边界（链接脚本中经 objcopy 前缀后写作 `__k_unpaged__…`），交给 `get_parameters` 填进 `bootstrap_start/len`。这里用一对起止符号而不是单一起点，是因为下游要的是半开区间 `[start, end)` 的长度——回收接口 `add_memmap` 收 `(addr, len)`，只有起点算不出长度。
 
 `_kern_size` 不是字面量而是布局算出的符号：`.bss` 收尾处 `__k_unpaged__kern_size = . - _kern_vir_base`（整幅镜像的虚拟跨度），随后 `_kern_size = __k_unpaged__kern_size` 把它导出。链接脚本在 unpaged 段之后加上 `_kern_offset`，其后的所有段才带偏移（`AT(ADDR(...) - _kern_offset)` 表示“执行地址在高处、装载地址在低处”）。两个地址必须分开的理由：引导器只按装载地址把字节写进物理内存，而分页开启后 CPU 按执行地址取指。
 
