@@ -366,7 +366,7 @@ Rust 侧把这份共享状态改为一段**显式交接**。先把四个类型�
 | `vir_kern_start` | 已随 GET_KINFO 载荷收窄删除；内核位置改由 `kern_virt_base` 承载 | [kern_info.rs](os/libs/minix-boot/src/kernel_info.rs) |
 | `bootstrap_start` / `bootstrap_len` | 曾以 `(PhysBytes(0), 0)` + 硬断言携带，字段删除——误设回收区间的接口面随字段一起消失（论证见 §3.4.1） | §3.4.1 |
 
-`nr_procs`/`nr_tasks`/`release`/`version` 的接管者是接收侧的常量/构建身份，不是 `KernelInfo` 结构字段；其余行的“接管者”可能是独立设施或内核内部结构；这四个字段在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
+`nr_procs`/`nr_tasks`/`release`/`version` 的接管者是接收侧的常量/构建身份，不是 `KernelInfo` 结构字段；其余行的“接管者”可能是独立设施或内核内部结构；这四个字段虽不在 `KernelInfo` 结构里，但在 `GET_KINFO` 的 `KinfoStruct` 里仍是活字段。
 
 `KernelInfo` 的语义载荷共 10 个字段（`report` 内 9 个 + `authority`），结构本身只有 `report` 与 `authority` 两个字段；这 10 个语义字段是：`memmap`、`reserved_regions`、`boot_modules`、`platform_sources`、`param_buf`、`source_records`、`authority`、`kern_virt_base`、`kern_phys_base`、`kern_size`。已删字段的去向见本节上方的 23 字段表。外部面还包括两种控制台（`EarlyConsole`/`KernelConsole`，见下文「两种控制台」段）。
 
@@ -463,7 +463,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 真机记录给了这一现象的两组读数（`[观测]` 指真机读数；`[预防性不变量]` 指由读数推出的设计约束），零化时点不同：`res=127 zeroed=127`（`res` 是到达分类点的 `reserved_regions` 条目数，`zeroed` 是其中因长度读回零而被拒的条数），以及“15 条 conventional 条目在建立 Direct Map 覆盖时还完好、到 VM 交接分类点长度全读成 0”。后者的后果不是某个字段错，而是 VM 的自由内存清单塌成零条——VM 在启动参数校验处 panic，而“内存图丢了”这件事在 panic 输出里看不到。两组读数指向同一个设计结论：值必须在入口尽早深拷（`[预防性不变量]`）。
 
-机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 print-only 探针，不参与 PASS 判据。两者都未排除（`[观测]`）。
+机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 print-only 探针只用于观测，不参与 PASS 判据。两者都未排除（`[观测]`）。
 
 ### 3.3 两张内存表与来源记录（设计侧 I2）
 
@@ -512,7 +512,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 ### 3.4 bootstrap 区间、分配器换手与页目录槽位
 
-这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`freepde_start`（即 `freepde_start` 在 wire/`KernelInfo` 侧的字段名）的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
+这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`freepde_start`的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
 
 先给三条结论，后文按它们展开：
 
@@ -770,7 +770,7 @@ U-Boot shim 的准备段在 [uboot_main](os/boot-shim/src/uboot_main.rs) 中按�
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
 
-直核面的入口参数见 §4.4（`a0`/`a1` 的来源在那里给出）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
+直核面的入口参数见 §4.4 的 `memmap` 行（`a0`/`a1` 的来源在那里给出）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
@@ -805,7 +805,7 @@ UEFI 固件
 
 九个动作按当前实现的实际顺序列出；动作 ID 只是稳定标签：
 
-| # | 动作 | 产出 | 归属 | 失败出口（halt/panic） |
+| # | 动作 | 产出 | 归属 | 失败出口（`halt` 停机 / `panic` 带诊断退出；非致命结果单列） |
 |---|---|---|---|---|
 | 1 | 读 kernel ELF 并验证布局（`UefiFileLoader` + `compute_kernel_layout` + `validate`），断言 `e_entry == kern_virt_base`（`entry_point` 不进交接载荷） | 已验证的段表与布局 | 01 发送 | 文件缺失、段重叠或 ELF 畸形 → panic |
 | 2 | `reserve_kernel_span` 预订 LMA 跨度，`record_kernel_span` 记跨度 | `[kern_phys_base, +kern_size)` 的 `LOADER_DATA` 区间 | 01 发送 | `AllocateAddress` 拒绝 → halt |
@@ -1027,9 +1027,9 @@ self.next.store(next, Ordering::Release);
 ```
 
 - `init(base, end)` 把游标置回 `base`：跨镜像路径由 boot-shim 在进入内核之前设定区间；两个直核面经共用的 `run_self_boot` 只初始化 bump 区间，注册发生在随后调用的 `boot_validate_and_prepare`。`minix-kernel` 自身不调用 `init`：Step 0 看到 `boot_alloc_region()` 为 `None` 时直接停机。
-- `resume(base, next, end)` 从“已被消耗到的位置”继续：跨镜像路径必须用这一种，因为接收侧链接的是这份分配器的另一份副本。跨镜像接收侧的 `arch_boot_resume_v1` 在解码信封后、进入本架构分发函数 `resume_after_v1_decode` 之前调用它；续上游标后进入 `resume_additive`（§4.1）。
+- `resume(base, next, end)` 从“已被消耗到的位置”继续：跨镜像路径必须用这一种，因为接收侧链接的是这份分配器的另一份副本。跨镜像接收侧的 `arch_boot_resume_v1` 在解码信封后、进入本架构分发函数 [resume_after_v1_decode](os/kernel/src/lib.rs)（按架构分派的恢复入口）之前调用它；续上游标后进入 `resume_additive`（§4.1）。
 
-接收侧读的是信封里的 `bump_next`，不是从 `bump_base` 重发：
+接收侧读的是信封里的 `bump_next`（`scalars` 指 `decode_envelope` 返回的标量组），不是从 `bump_base` 重发：
 
 | 信封字段 | 偏移 | 写入时机 | 接收侧用途 |
 |---|---|---|---|
