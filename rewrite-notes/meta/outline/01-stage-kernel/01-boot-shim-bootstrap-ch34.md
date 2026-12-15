@@ -45,7 +45,7 @@
 ### 3.3 两张内存表与来源记录
 
 - 讲什么：本节分两条主线：两张表的语义，以及来源/权威。先说差异：`KernelInfo` 的 `report.memmap`（可用 RAM 投影，未预过滤）与 `report.reserved_regions`（保留区间）的语义差别；两张表在 `BootStorage::fill_map_tables` 一次提交；按通路分（五条路径分组见 §3.6），直核辅助面与 U-Boot shim 把内核与模块留在表内，UEFI 分类时把内核预留成 `LOADER_DATA` 并落保留表，模块 blob 也按 `LOADER_DATA` 落保留表且不在 memmap，消费者各自扣除，不提前合并（C 的 `add_memmap` 追加、`cut_memmap` 裁剪；扣除动作归 `cut_memmap`/消费者）；每个投影字节由 `SourceRecord` 解释（输入对象、种类、地址域、偏移、长度），覆盖审计 `audit_source_coverage` 逐字节对账（审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接）；`reg` 字节长度不是地址/长度单元宽度的整数倍时在投影前拒绝；混合来源通路按声明的 `RamAuthority` 用 `audit_source_coverage_for` 过滤，防止 DTB `/memory` 记录顶替缺失的 UEFI 描述符（P-2：来源身份不等于 RAM 权威；P-6-B：`AddressDomain::Virtual` 保留为 wire tag 1，普通记录由来源门拒绝，`UefiExcluded` 例外仅作 provenance）。`SourceRecord.id` 只是 `local_source` 的 72 B wire 布局别名，语义身份只用 `(input_object, local_source)`，解码拒绝 `id != local_source`。authority 的取值在发送侧以 wire tag 表示：跨镜像面把 RAM 权威写成 tag（UEFI=1、DTB=0），接收侧解码为 `RamAuthority::UEFI`/`RamAuthority::DTB` 并拒绝其他值（`BadRamAuthority` 即 fail-closed）；直核辅助面直接传 `RamAuthority::DTB`。
-- 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义按通路：直核辅助面与 U-Boot shim 保留内核与模块，UEFI 把内核与模块 blob 标 `LOADER_DATA` 并落保留表；C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
+- 三架构: §3.3 `/memory` 页对齐与 C `add_memmap` 不同：`[ARCH: C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`；占用语义见前段；C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；同一输入投影不同，但来源审计与权威过滤的语义同一。
 - 学会什么：解释“未预过滤为什么是正确语义”，并能说明 authority 过滤为什么不是可选项；能回答 authority 从哪里来、伪造 2 为什么会整包拒绝；能说明 `reg` 长度拒绝、覆盖审计、权威过滤与地址域 tag 1 拒绝各自拦哪类失败；能指出设计侧 D-I2（来源可追溯）与正文 §1.2 的接收侧 I2（形状一致）不同义；能指出双表一次提交的落点。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:SourceRecord`、`os/libs/minix-boot/src/memmap_source.rs:AddressDomain`、`os/libs/minix-boot/src/memmap_source.rs:RamAuthority`、`os/libs/minix-boot/src/memmap_source.rs:UnsupportedMemoryReg`、`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`、`os/libs/minix-boot/src/handoff_v1_read.rs:BadRamAuthority`、`minix3/minix/kernel/arch/i386/pg_utils.c:add_memmap`、`minix3/minix/kernel/arch/i386/pg_utils.c:cut_memmap`。
 - 教学要点：先讲两张表的消费语义，再讲来源记录如何逐字节对账；接着点名 `id` 别名与 `(input_object, local_source)` 身份；最后讲 authority 三来源、0/1 取值与未知值拒绝（`BadRamAuthority`）、tag 1；明确“未预过滤”指不提前合并/裁剪，不是“不做来源审计”；`[ARCH]` 差异分页对齐、按通路占用与 4 GiB 截断三处，不把 C 的越界取整说成同一语义。
@@ -59,7 +59,7 @@
 
 ### 3.5 取件抽象与依赖方向
 
-- 讲什么：`FileLoader` trait 与 `UefiFileLoader`/`UbootFileLoader` 两种实现背后的同一“给一段字节”语义；`FileBytes` 的所有权策略（借用还是复制）由谁决定：显式保留该载体而不用 `Cow`，是因为 `to_mut`/`make_mut`/`From` 会把 U-Boot 借用通路静默变成堆拷贝（P-6-A）；依赖方向：通用 loader 只依赖 trait，不依赖 UEFI/U-Boot 类型。
+- 讲什么：`FileLoader` trait 与 `UefiFileLoader`/`UbootFileLoader` 两种实现背后的同一“给一段字节”语义；`FileBytes` 的所有权策略由实现决定（UEFI 必复制、U-Boot 可借用）；显式保留该载体而不用 `Cow`，是因为 `to_mut`/`make_mut`/`From` 会把 U-Boot 借用通路静默变成堆拷贝（P-6-A）；依赖方向：通用 loader 只依赖 trait，不依赖 UEFI/U-Boot 类型。
 - 学会什么：判断新增一种文件来源应改 `FileLoader` 实现还是通用 loader，能说明为什么保留 `FileBytes` 而非 `Cow`，并能说明依赖为什么必须单向。
 - 代码锚点：`os/boot-shim/src/loader.rs:FileLoader`、`os/boot-shim/src/loader.rs:FileBytes`、`os/boot-shim/src/uefi_helpers.rs:UefiFileLoader`、`os/boot-shim/src/opensbi_helpers.rs:UbootFileLoader`。
 - 教学要点：先讲“给一段字节”的语义，再给两种实现的差异表；不把 `BootReport` 当作取件抽象的锚点。
@@ -118,7 +118,7 @@
 - 代码锚点：`os/boot-shim/src/uefi_helpers.rs:prepare_and_enter_kernel_image`（链）、`os/boot-shim/src/ebs_pair.rs:pair_and_classify`（分类+EBS）、`os/boot-shim/src/ebs_pair.rs:preflight_dtb`、`os/libs/minix-boot/src/handoff_v1_write.rs:Serializer`、`os/libs/minix-boot/src/boot_storage.rs:fill_map_tables`。
 - 教学要点：章首表只作索引，不替代本节九动作；四列表（动作/产出/归属/实现级异常出口）；顺序以锚点代码为准，不把“取内存图/分类”放到 ELF 加载之前；envelope/模块/平台/参数分区在 EBS 前写入，map/source 分区由配对循环写入；发送侧在 EBS 后做两项校验（`cross_validate_config_dtb`/`assert_bootstrap_outside_memmap`）；ELF 布局校验在装载前。
 
-### 4.3 取件函数与两种来源
+### 4.3 取件、模块裁剪与装载分界
 
 - 讲什么：`FileLoader` 的两种实现如何在取件边界汇合（差异表回指 §3.5）；`load_kernel_with_loader_gated` 如何把“取件”与“装载段”解耦；模块长度由 `load_boot_modules_into` 按 P-9 裁剪（[ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]）。生产/测试分界：`load_segments_into_buffer` 只在测试里编译，生产用 `load_segments_into_phys_memory`；越界与低于 `buf_base` 的段各有夹具。零字节或裁剪后为空的模块在取页前 fail-fast，不构造 `len = 0` 的 `BootModule`；P-9 的裁剪由带 `#[test]` 的集成测试钉住（CE-08），`read_required` 与缺失模块的 panic 文案由 `should_panic(expected = ...)` 钉住。
 - 学会什么：能说出空模块取页前 fail-fast 的边界与 P-9 集成测试的钉住方式；能指出取件与装载段的解耦点；能指出生产/测试段装载入口（`load_segments_into_phys_memory` 与测试专用 `load_segments_into_buffer`）及越界夹具；两种实现的差异表回指 §3.5。
@@ -127,7 +127,7 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节标题沿用“失败覆盖”，可读作“验证覆盖”，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节标题里的“失败覆盖”一律读作“验证覆盖”，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 验证覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
@@ -166,7 +166,7 @@
 
 - 讲什么：两侧回答同一组问题的不同实现；C 侧接收点是 `kmain`（`kinfo_t *local_cbi`），`cstart` 内部初始化归 03；Rust 侧接收点是 `arch_boot_finish`（直核通路）/`arch_boot_resume_v1`（跨镜像通路），消费在 `kmain`。设计 Ch4 的衔接还写明 `pre_init.get_parameters` 属 01，`pre_init` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 属 02，`head.S` 的 `load_stack_start → pre_init` 属 01 / `k_initial_stktop → kmain` 属 02。语义对照分两组：接收侧 I1–I4 均有 C 对应（I1 复制先于使用、I2 形状一致、I3 下游顺序、I4 缺省有来源）；设计侧 D-I2 来源对应 C 的 `get_parameters` 填 memmap，D-I3 所有权对应 `kmain` 把 `local_cbi` 复制进全局，D-I4 校验顺序对应 C 在覆盖 `boot_procs` 与 `cstart` 之前的 `sizeof` 断言，与 I1 的“复制先于使用”分工不同；D-I1 是 wire 形状，C 无对应，单列。
 - 学会什么：避免把机制差异当语义差异，能指出 `cstart` 不在本篇对照范围、`kmain` 才是 01 的 C 接收落点，并能复述 `pre_init`/`head.S` 的 01/02 分工（含页表建立函数归 02）。
-- 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
+- 代码锚点：`minix3/minix/kernel/main.c:kmain`（C 接收点）、`minix3/minix/kernel/main.c:cstart`（03 边界）、`minix3/minix/kernel/arch/i386/pre_init.c:get_parameters`（01 侧取参）、`minix3/minix/kernel/arch/i386/head.S`（第一跳/第二跳）、`minix3/minix/kernel/arch/i386/pg_utils.c`（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 的 02 侧落点）、`os/kernel/src/lib.rs:arch_boot_finish`（Rust 直核接收）、`os/kernel/src/lib.rs:arch_boot_resume_v1`（Rust 跨镜像接收）。
 - 教学要点：先语义后机制；明确 01 止于 `kmain` 接收，`cstart` 内部归 03。
 
 ### 4.8 直接映射（Direct Map）概念入口
@@ -179,8 +179,8 @@
 ### 4.9 边界与归属
 
 - 讲什么：为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。本节只给归章判据与三条内部边界条件，不重列 §4.7 的 01/02/03 归属；判据是：改动 01 的载荷形状、来源覆盖或接收侧成对门归 01，纯映射与页表归 02，`cstart`/`kmain` 之后的内部初始化归 03；失败形态回指 §3.8；01 内部三条边界条件是 wire 固定宽度、arena 一次性、`.bss` landing 一次性。
-- 学会什么：能把一个越界问题正确归章，不把 02/03 的机制拉进 01。
-- 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）。
+- 学会什么：能按 §4.7 的归属回指正确章节，不把 02/03 的机制拉进 01。
+- 代码锚点：`os/kernel/src/lib.rs:store_kernel_info`（跨镜像通路的落盘终点）、`os/kernel/src/lib.rs:store_boot_report`（直核通路的落盘终点）、`os/kernel/src/dm_coverage.rs:establish_boot_dm`（02 侧映射）、`minix3/minix/kernel/main.c:cstart`（03 侧内部）。
 - 教学要点：只列边界与归属，不重开失败对照；失败形态回指 §3.8；小结落在这里：回收 01 的边界与归属。
 
 ## 审查
