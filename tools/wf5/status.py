@@ -781,6 +781,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
     findings: dict[str, FindingState] = {}
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
     waives = [r for r in author if r.get("act") in ("waive", "waive-editorial")]
+    waived_ids = {str(w.get("finding", "")) for w in waives}
     resolvers: dict[str, artifact.Resolver] = {}
 
     def resolver(rev: str) -> artifact.Resolver:
@@ -982,6 +983,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         r.blocking_count = new_blocking
         r.p3_count = new_p3
         r.blocking_after = (any(f.state in ("open", "fixed") and f.blocking
+                                and f.id not in waived_ids
                                 for f in findings.values())
                             or bool(r.line_invalid))
         r.rules_ok = all(h.get("rules") == rules_now for h in r.headers.values())
