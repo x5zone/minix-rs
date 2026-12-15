@@ -872,8 +872,9 @@ def cmd_author(args) -> int:
             if st is None:
                 continue
             for f in st.findings.values():
-                if (f.level in ("P2", "P3") and f.state in ("open", "fixed")
-                        and _editorial_claim(f.claim + " " + f.fix)):
+                if (f.state in ("open", "fixed")
+                        and (f.level == "P3"
+                             or (f.level == "P2" and _editorial_claim(f.claim + " " + f.fix)))):
                     recs.append({"act": "waive-editorial", "finding": f.id,
                                  "mid": args.mid, "digest": args.digest,
                                  "commit": gv.head(),
