@@ -484,7 +484,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 收敛点是**数据形状加统一的发送视图**（五条路径都构造 `BootReport<'_>`；两个直核路径直接借用，三条 v1 路径把它序列化进 wire），不是行为多态。这里的“统一”是形状收敛，不保证发送侧视图完整——UEFI 路径的 `source_records` 切片为空，source 分区的权威在 wire（§3.7）。接收侧统一经 `land_and_store` 落 `.bss` 后构造 `KernelInfo`；v1 的 `store_kernel_info` 对同址切片跳过拷贝，直核的 `store_boot_report` 真正拷贝一次。消费者只认区间、不认来源。
 
-投影与来源审计的判据如下，另加两条 [ARCH] 架构差异：`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外；`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，Rust 三架构共用一份实现，来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
+投影与来源审计有三条判据。`reg` 字节长度不是地址/长度单元宽度的整数倍时，`DtbMemoryMap` 在投影前拒绝（`UnsupportedMemoryReg`）；`AddressDomain::Virtual` 作为 wire tag 1 保留，普通记录在来源审计被拒；`UefiExcluded` 可解码为非物理来源身份，是来源审计的例外。另有两条 [ARCH] 架构差异：`[ARCH: /memory 的页对齐与 C add_memmap 不同：C 对起点 roundup、对长度独立 rounddown；Rust 取 rounddown(addr+len) 作末端，未声明页不交给分配器]`，Rust 三架构共用一份实现，来源审计与权威过滤的语义同一。地址上限是另一条 [ARCH] 差异：C 的 i386/earm 两个 32 位端口用 `LIMIT 0xFFFFF000` 截在 4 GiB，Rust 三架构保留 4 GiB 以上；两边实现各异，语义同一。
 
 这里没有一条“内存图来源”的 trait 承担统一，原因不是懒：UEFI 那条路径的分类时机被固件协议绑住——MapKey 与 `ExitBootServices` 一一配对，缓冲区不足与 MapKey 失效还要重试——一个只返回两张表的签名携带不了这些约束。
 
@@ -512,7 +512,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 ### 3.4 bootstrap 区间、分配器换手与页目录槽位
 
-这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`freepde_start 的旧 wire 名`（即 `freepde_start` 在 wire/`KernelInfo` 侧的字段名）的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
+这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`freepde_start`（即 `freepde_start` 在 wire/`KernelInfo` 侧的字段名）的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
 
 先给三条结论，后文按它们展开：
 
@@ -530,7 +530,7 @@ Rust 侧没有这样一段。链接布局上，五个已接线内核镜像（三
 
 **判据结论**：当前所有已接线内核镜像的链接布局如此；VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核同样如此：两者都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容，删除的理由都从这一句来。
 
-这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `freepde_start 的旧 wire 名` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，版本语义见 §3.2.3）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
+这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `freepde_start` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，版本语义见 §3.2.3）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
 
 误设的后果不是纯假设：把上界地址当区间长度，`add_memmap(0, kern_phys_base)` 会把固件结构扫进“可回收”。以 riscv64 链为例，`add_memmap(0, kern_phys_base)` 会把 `[0, 0x8020_0000)` 扫进“可回收”；其中 `[0x8000_0000, 0x8020_0000)` 是 OpenSBI 运行时服务的代码与跳板。DTB（0x8c000000）与 boot-shim（0x84500000）都在这个上界之上，不会被这条误设覆盖。OpenSBI 是这些区间里唯一“取页时仍然活着”的读者——下一次 SBI 调用会进入被覆盖的地址。这个险情靠人工改值解决；字段删除之后，“提供一个可误设的回收区间”这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收），本篇不再为它携带任何 Rust 侧对应物。
 
@@ -556,9 +556,9 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 
 扣除那一侧不在 `pt_alloc` 里，而在构造 VM 交接记录时（`build_vm_handoff`/`classify`）：扣的是**整段** bump 区间，不是已用部分。整段扣除是一个保守的截止点：bump 池整体不进入 VM 自由清单，代价是 VM 发布前未被接收侧取用的尾部页，收益是不需要证明“所有 boot 消费者都在 VM 发布前结束”。
 
-#### 3.4.3 `freepde_start 的旧 wire 名` 与页目录槽位：字段、借用链与 64 位做法
+#### 3.4.3 `freepde_start` 与页目录槽位：字段、借用链与 64 位做法
 
-C 的 `freepde_start`（即 wire/`KernelInfo` 侧的 `freepde_start 的旧 wire 名`）是 C 侧借槽链的起点：`memory_init` 把它自增两次填进 `freepdes[]`，`createpde` 用这两个槽位在当前页表里开临时窗口，`virtual_copy_f` 借窗口做跨地址空间拷贝。
+C 的 `freepde_start`（即 wire/`KernelInfo` 侧的 `freepde_start`）是 C 侧借槽链的起点：`memory_init` 把它自增两次填进 `freepdes[]`，`createpde` 用这两个槽位在当前页表里开临时窗口，`virtual_copy_f` 借窗口做跨地址空间拷贝。
 
 这套机制在 64 位侧以三种方式不再必要：① 内核不再借当前页表的槽位，Direct Map 窗口是固定虚拟基址到物理地址的线性映射，不需要“空槽”；② Direct Map 不依赖“当前 CR3/当前 satp 指向哪张根”这个可借用槽位——三架构都实现 `Paging::inherit_supervisor_half`，把源根的高半条目复制进新进程根；③ 没有借槽动作，就没有归还义务——跨地址空间拷贝由内核用 Direct Map + 软件页表走查完成。
 
@@ -770,7 +770,7 @@ U-Boot shim 的准备段在 [uboot_main](os/boot-shim/src/uboot_main.rs) 中按�
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
 
-直核面的入口参数见本节与 §4.4（`a0`/`a1` 的来源在本节上文）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
+直核面的入口参数见 §4.4（`a0`/`a1` 的来源在那里给出）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
