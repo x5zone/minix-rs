@@ -517,7 +517,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 先给三条结论，后文按它们展开：
 
 - 页表对象本身不跨镜像，wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 四个标量——**机制对象不进 wire，机制标量进 wire**；`bump` 是从物理区间起点向上取页、只前进不回收的线性游标，页表页与模块页都从这段区间取。
-- `init_boot_pt_alloc` 建立 bump 游标，`resume_boot_pt_alloc`（`BootAlloc::resume` 的全局实例包装）跨镜像续上游标而不重发页；这是分配器换手（续游标不重发页），不是设计侧 I3（所有权）的主体。
+- `init_boot_pt_alloc` 建立 bump 游标，`resume_boot_pt_alloc`（`BootAlloc::resume` 的全局实例包装）跨镜像续上游标而不重发页；这是分配器换手（续游标不重发页），不是设计侧 I3（所有权）的主体；D-I3 只管交接数据表，bump 续接是机制标量的续接。
 - 设计侧 I3 的主体仍是 `BootStorage` 的存储所有权：每族 `fill_*` 一次、`report()` 只读已提交前缀；bump 区间按 01 的交接约定续接，不归设计侧 I3。
 
 #### 3.4.1 `bootstrap_start/len`：从可回收区间到字段删除
@@ -989,7 +989,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 #### 4.4.1 门与失败类
 
-路径间实际执行序见 §3.7；同名六道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`、只在直核面跑的 `authority_has_source_record`）不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未展开的窗口上限、共享校验体细节、strict 变体的模块名核对与规划期说明：
+路径间实际执行序见 §3.7；同名六道门（`check_header`、`boot_validate_and_prepare`、`validate_before_tables`、`check_boot_postconditions`、`validate_requiring_sources`、`authority_has_source_record`（独立调用只在直核面；v1 严格路径在 `validate_requiring_sources` 内已含同一断言））不在本表重复，挡的 bug 见 §3.7 的表。这里只补 §3.7 未展开的窗口上限、共享校验体细节、strict 变体的模块名核对与规划期说明：
 
 | 门 | 校验点 | 挡的 bug |
 |---|---|---|

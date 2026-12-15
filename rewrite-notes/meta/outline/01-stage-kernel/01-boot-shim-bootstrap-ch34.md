@@ -53,7 +53,7 @@
 ### 3.4 bootstrap 区间与分配器换手
 
 - 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；wire 标量让接收侧续接同一 bump 区间，页表仍由启动期分配器分配，D-I3 的 `BootStorage` 只拥有交接数据表。
-- 学会什么：按 D-I3 说明换手为何是所有权问题（谁拥有 bump 区间、为什么续游标不重发页），并能区分“机制对象”与“机制标量”。
+- 学会什么：能区分分配器换手（续游标不重发页的机制续接）与 D-I3 的存储所有权（D-I3 只管交接数据表），并能区分“机制对象”与“机制标量”。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：把换手画成时间线；把“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 D-I3 的 `BootStorage` 只拥有交接数据表，bump 换手是 01 的交接约定。
 
