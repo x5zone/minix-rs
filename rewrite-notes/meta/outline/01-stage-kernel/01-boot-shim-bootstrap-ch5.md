@@ -30,7 +30,7 @@
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：覆盖审计与解码器的独立性（I4 的证据边界）。authority 过滤已由 `authority_filter_tests` 直接覆盖（`uefi_projection_cannot_be_covered_by_a_dtb_memory_record` 与 `reserved_projection_is_also_authority_filtered` 分别验自由区与保留区），但审计自带的物理域守卫还没有直接用例：`audit_source_coverage_for` 要求记录 `address_domain == Physical`，不依赖解码器先前的拒绝；可构造一条 authority、kind、范围都匹配的记录，只把地址域改成 `Virtual`，断言审计仍拒绝，再把域改回 `Physical` 断言通过。新测试的断言对象是“除地址域外全部匹配的记录”，失败条件是审计把虚拟域记录算进覆盖。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：非物理域守卫在保留区路径上的直接用例。authority 过滤已由 `authority_filter_tests` 覆盖（`uefi_projection_cannot_be_covered_by_a_dtb_memory_record` 与 `reserved_projection_is_also_authority_filtered` 分别验自由区与保留区），非物理域拒绝已由 `the_source_audit_ignores_non_physical_records` 覆盖自由区的 `records_cover`；但保留区走 `records_cover_mixed`（按种类按页外扩），现有用例没有把一条保留记录改成非物理域再断言 `ReservedSpanWithoutSource`。新测试的断言对象是“kind 为保留、范围（含未对齐）与 authority 都匹配、只有地址域不是 `Physical`”的记录：外扩后本来覆盖保留区，审计仍须拒绝；改回 `Physical` 后通过。它与自由区用例的区别在于穿过按页外扩路径，失败条件是把非物理域记录算进保留区覆盖。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
 - 代码锚点：`os/libs/minix-boot/src/memmap_source.rs:audit_source_coverage_for`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
@@ -44,8 +44,8 @@
 
 ### 5.5 缺口与关闭
 
-- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭后转“已关闭”。区分三态：“未测”（可补测试）；“已证明不可测”（宿主不可执行，关闭证据只能是真机门，真机门通过后转“已关闭”，如切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主侧的 `kernel_entries_store_before_any_page_allocation` 只是辅助的写入次序证据，不能单独关闭该缺口）；“已关闭”（关闭证据已通过）。不引入上游没有的缺口账本，只用三态表。
-- 学会什么：能把一个缺口写成三态之一，并给出关闭证据。
+- 讲什么：已知证据缺口的登记口径：以“x86 hello-boot 门不检查 memmap 覆盖”为例，缺口登记为“未测”，由 test-memmap 门关闭后转“已关闭”。区分四态：“未测”（可补测试）；“已证明不可测”（宿主不可执行，关闭证据只能是真机门，真机门通过后转“已关闭”，如切页表入口不能在宿主执行，记“已证明不可测”，`test-paging-enable` 门通过后转“已关闭”；宿主侧的 `kernel_entries_store_before_any_page_allocation` 只是辅助的写入次序证据，不能单独关闭该缺口）；“仅静态可证”（无法由运行时测试或真机门稳定触达，关闭证据是 fail-closed 分支加代码审阅，或跨目标编译期布局断言；如设计 Ch4 登记的 `run_self_boot` halt 侧与两处 bump 池重叠臂只靠代码审阅兜底，I1 的 wire 布局由跨目标编译断言钉住）；“已关闭”（关闭证据已通过）。不引入上游没有的缺口账本，只用四态表。
+- 学会什么：能把一个缺口写成四态之一，并给出关闭证据。
 - 代码锚点：`os/kernel/tests/store_before_alloc_pin.rs:kernel_entries_store_before_any_page_allocation`
 - 教学要点：状态迁移必须有证据；不写“以后再说”。
 
