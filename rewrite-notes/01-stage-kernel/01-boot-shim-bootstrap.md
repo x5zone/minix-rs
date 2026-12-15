@@ -787,7 +787,7 @@ UEFI 固件
 
 九个动作按当前实现的实际顺序列出；动作 ID 只是稳定标签：
 
-| # | 动作 | 产出 | 归属 | 失败出口 |
+| # | 动作 | 产出 | 归属 | 失败出口（halt/panic） |
 |---|---|---|---|---|
 | 1 | 读 kernel ELF 并验证布局（`UefiFileLoader` + `compute_kernel_layout` + `validate`），断言 `e_entry == kern_virt_base`（`entry_point` 不进交接载荷） | 已验证的段表与布局 | 01 发送 | 文件缺失、段重叠或 ELF 畸形 → panic |
 | 2 | `reserve_kernel_span` 预订 LMA 跨度，`record_kernel_span` 记跨度 | `[adjudicate](os/boot-shim/src/ebs_map.rs) 源码注释逐行对应，是五步加两道内联闸（[classify](os/boot-shim/src/ebs_map.rs) 负责整图）：
@@ -835,7 +835,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 两种 `FileLoader` 实现与 `FileBytes` 的差异、U-Boot 表构建的细节在 §3.5.1 已给出；本节只保留共用 loader 的装载行为与生产/测试入口。
 
-模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾，零字节或裁剪后为空的模块在取页前 fail-fast、不构造 `len = 0` 的 `BootModule`；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。模块长度裁剪由带 `#[test]` 的集成测试 `test_load_boot_modules_into_trims_elf_to_file_end` 钉住，缺件与空模块的 panic 文案由 `should_panic(expected = ...)` 钉住。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
+模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾，零字节或裁剪后为空的模块在取页前 fail-fast、不构造 `len = 0` 的 `BootModule`；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。模块长度的裁剪由带 `#[test]` 的集成测试 `test_load_boot_modules_into_trims_elf_to_file_end` 钉住，缺件与空模块的 panic 文案由 `should_panic(expected = ...)` 钉住。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
 
 直核面的失败覆盖见 §4.3A；本节装载防线 A–D 的失败形态见本段后文。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
 
@@ -894,7 +894,7 @@ pub struct BootReport<'a> {
 
 | 字段 | 谁填 / 值从哪来 |
 |---|---|
-| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址），aarch64 直核读固定 `DTB_PA`（链接期常量） |
+| `memmap` | 五条路径都填；UEFI 用配对循环最后一次成功 `GetMemoryMap` 的 conventional 列表，U-Boot shim 用 DTB `/memory`，riscv64 直核用 DTB `a1`（入口寄存器携带的 DTB 物理地址，见 §4.1），aarch64 直核读固定 `DTB_PA`（链接期常量） |
 | `reserved_regions` | UEFI 用 `ReservedMapped` 列表；U-Boot 与 riscv64 直核用 DTB 以 `KERN_PHYS_BASE` 裁剪的保留段；aarch64 直核 `fw_end = 0` |
 | 三个镜像跨度字段 | 文件路径的装载函数由各 PT_LOAD 段的 `min(vaddr)`/`min(paddr)`/`max(paddr+memsz)-min(paddr)` 算出，并断言 `e_entry == min(vaddr)`；两个直核面使用 `run_self_boot` 的链接期常量 |
 | `boot_modules` | 按 `MODULE_NAMES` 顺序的 12 项 |
@@ -976,7 +976,7 @@ require_boot_region::<A>(boot_alloc::boot_alloc_region());
 
 `land_and_store` 的单切片助手 `land_slice` 里的 `if src.as_ptr() != dst.as_ptr()` 不是防御性假设：生产路径有两个 store 调用点——`arch_boot_finish` 的 `store_boot_report` 传发送侧 `BootReport`（真正拷贝一次）；`resume_additive` 的 `store_kernel_info` 源已是前一步解码落进 store 的切片（同址，跳过）。`kmain` 不调用 `store_kernel_info`：它通过 `kernel_info()` 读同一 `.bss` 槽；`store_kernel_info` 顶部的一次性守卫会让第二次调用直接 panic，不是同址 no-op。守卫是 check-then-write，不是原子 CAS，它依赖启动路径在 BKL/SMP 之前的单线程前提。`ptr::copy` 是为**部分重叠**保留；精确同址由指针相等检查跳过。
 
-六个落地区容量与名字池容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved（读数见 §3.2.4 的 `res=127 zeroed=127`）翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_STORE_LEN = 12` 取 `NR_BOOT_MODULES`；`BOOT_MODULE_NAME_LEN = 16` 是名字池的伴生容量，与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
+六个落地区容量与名字池容量各有独立依据：`RESERVED_REGION_STORE_LEN = 256` 是真机 127 条 reserved（读数见 §3.2.4 深拷段的 `res=127 zeroed=127`）翻倍后向上取整到 2 的幂；`MEMMAP_REGION_STORE_LEN = 128` 直接定义在 [MEMMAP_REGION_STORE_LEN](os/kernel/src/globals.rs)，交接扣减由 [FreeRangeSet](os/kernel/src/vm_handoff.rs) 承担，行为契约由“与参考区间减法逐页等价”的对拍测试锁住；`BOOT_MODULE_STORE_LEN = 12` 取 `NR_BOOT_MODULES`；`BOOT_MODULE_NAME_LEN = 16` 是名字池的伴生容量，与 `vm_handoff::copy_name` 的 16 字节 `proc_name` 字段同宽。`PLATFORM_SOURCE_STORE_LEN = 4` 是“一个 DTB/ACPI 源加一个回退”的真实上限再乘二；`PARAM_BUF_STORE_LEN = 1024` 对齐 C 的定长语义，复制前先清零；`SOURCE_RECORD_STORE_LEN` 取 wire 分区容量，与解码端同一口径。
 
 ### 4.6 arena 与分配器换手的落地
 
@@ -1009,7 +1009,7 @@ self.next.store(next, Ordering::Release);
 
 扣除表的读法：`build_vm_handoff` 把“内核保留”与“引导已用”两类区间收进同一份记录，其中 bump 区是**整段**（UEFI 路径这条是空操作，因为 bump 区不在 conventional；自引导与 U-Boot 路径才实际扣）；`VmBootAllocator` 的已用后缀是同段内的另一笔。两份记录随交接页交给 VM，VM 在消费侧校验 `LiveBootstrap ∩ VM-free = ∅`——内核记账对不对不由 kernel 单方面声明，而是在 VM 侧再复核一次。
 
-**U-Boot shim 的 bump 池与内核镜像的 `BootAlloc` 实例共享一套算法**。U-Boot shim 的固定池从 `MODULE_REGION_BASE` 起按“根页 → 1024 页页表子区间 → 模块页 → arena”的顺序发放；内核镜像的 `BootAlloc` 只续用其中的页表子区间。两个实例**不共享游标**：若让 shim 的游标跨过子区间末尾（模块与 arena 在子区间之外），`BootAlloc::resume` 会直接看到 `next > end`，在 U-Boot 门的早期路标就 panic。共享的是纯值核心 `minix_boot::BumpRegion`：`alloc_pages` 的边界检查、`used_bytes` 与一致性谓词都只有这一份。编译期断言固定常量（池基址与大小按 4 KiB 对齐、`KERNEL_MAX_LMA_END <= MODULE_REGION_BASE`、根页加页表子区间加 `ARENA_CAP` 不超过池大小、`BUMP_END <= boot_dm_admissible_end()`）；运行期断言实例区间。
+**U-Boot shim 的 bump 池与内核镜像的 `BootAlloc` 实例共享取值核心与边界算法**。U-Boot shim 的固定池从 `MODULE_REGION_BASE` 起按“根页 → 1024 页页表子区间 → 模块页 → arena”的顺序发放；内核镜像的 `BootAlloc` 只续用其中的页表子区间。两个实例**不共享游标**：若让 shim 的游标跨过子区间末尾（模块与 arena 在子区间之外），`BootAlloc::resume` 会直接看到 `next > end`，在 U-Boot 门的早期路标就 panic。共享的是纯值核心 `minix_boot::BumpRegion`：`alloc_pages` 的边界检查、`used_bytes` 与一致性谓词都只有这一份。编译期断言固定常量（池基址与大小按 4 KiB 对齐、`KERNEL_MAX_LMA_END <= MODULE_REGION_BASE`、根页加页表子区间加 `ARENA_CAP` 不超过池大小、`BUMP_END <= boot_dm_admissible_end()`）；运行期断言实例区间。
 
 **arena 生命周期合同**。`arch_boot_resume_v1` 的解码是 arena 的最后一次读取：六个载荷全部复制进内核 `.bss` store，`KernelInfo` 的切片指向这些 store，`arena_pa` 不保留。VM 自由页清单在 `kmain → build_vm_handoff` 才发布，严格晚于解码，于是 `LastRead(arena) ≺ Publish(VMFreePages)`（≺ 读作“先于”）——arena 页可以按生命周期回收，不做永久扣除。这条合同只对 arena 会落进 conventional 的路径有意义（U-Boot shim 与合成测试）；两条 UEFI 路径的 arena 是 `LOADER_DATA` 转 `ReservedMapped`，从不在 free list 里。宿主测试 `decoded_map_survives_arena_poison_and_reissues_the_arena_frames` 用真实序列化 arena 解码后整块 poison，再跑与 VM 相同的 `classify_regions`：自由清单与解码值一致，落在 conventional 区间里的 arena 页被重新发给 VM，内核镜像仍被扣除。若未来有人在跳转后读 arena，必须同时移动解码边界或把 arena 加进扣除表，否则 VM 可能发到一份活的 wire 镜像。
 
