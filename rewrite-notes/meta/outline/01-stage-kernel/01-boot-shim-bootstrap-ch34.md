@@ -52,7 +52,7 @@
 
 ### 3.4 bootstrap 区间与分配器换手
 
-- 讲什么：启动期页表分配器的唯一换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；wire 标量让接收侧续接同一 bump 区间，页表仍由启动期分配器分配，D-I3 的 `BootStorage` 只拥有交接数据表。
+- 讲什么：本节标题的 bootstrap 区间已退场为字段名；这里讲的 bump 是物理页分配区间，不是 `bootstrap_*` 交接字段。换手点：`init_boot_pt_alloc(base, end)` 建立 bump 游标，`resume_boot_pt_alloc(base, next, end)` 跨镜像续上游标而不重发页；wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 等标量，页表对象本身不跨镜像。机制对象不进 wire、机制标量进 wire；wire 标量让接收侧续接同一 bump 区间，页表仍由启动期分配器分配，D-I3 的 `BootStorage` 只拥有交接数据表。
 - 学会什么：能区分分配器换手（续游标不重发页的机制续接）与 D-I3 的存储所有权（D-I3 只管交接数据表），并能区分“机制对象”与“机制标量”。
 - 代码锚点：`os/kernel/src/boot_alloc.rs:init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:resume_boot_pt_alloc`、`os/libs/minix-boot/src/handoff_v1.rs:BUMP_NEXT`、`os/kernel/src/lib.rs:enter_kernel_image_v1`、`os/libs/minix-boot/src/handoff_v1_write.rs:patch_runtime_fields_in`。
 - 教学要点：把换手画成时间线；把“机制字段不进 wire”纠正为“机制对象不进 wire，标量进 wire”，并说明 D-I3 的 `BootStorage` 只拥有交接数据表，bump 换手是 01 的交接约定。
@@ -127,13 +127,12 @@
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节标题里的“失败覆盖”一律读作“验证覆盖”，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
+- 讲什么：`run_self_boot` 的准备段依次为 `dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap` → `fdt_table_pa` / `select_boot_table` / `table_magic_ok` → `bump_alloc_pages` × 3 → `init_boot_pt_alloc` → `place_modules` → `fill_platform` / `fill_param` / `fill_map_tables` / `fill_source_records`；随后 `storage.report` → `validate_requiring_sources` → `arch_boot` 收尾；接收侧后续见 §4.4，直接映射见 §4.8。本节标题里的“失败覆盖”按“验证覆盖”使用；表把坏表址作为 no BootFileTable 的子例合列，只列验证手段；构件声明“失败对照=无”与 §审查“不变量失败对照只在 §3.8”禁止的是不变量失败对照，不是这里的验证手段清单。验证覆盖回指设计 Ch4 衔接声明；失败形态回指 §3.8 的四类反例。
 | 条件 | 放行或 halt | 验证覆盖手段 |
 |---|---|---|
 | DTB 对齐 / header 越界 / blob 越界 / bump 耗尽 | 放行侧：QEMU 固定放置稳定执行；halt 侧：fail-closed 分支 + 代码审阅 | QEMU `os/qemu-tests/test-kernel-image-riscv64-bootface.sh`、宿主谓词与代码审阅 |
 | container invalid / DTB parse failed / 无可用 `/memory` | halt | fail-closed 分支 + 代码审阅 |
-| BootFileTable magic bad / no BootFileTable / module placement failed | halt | QEMU 可合成负例（同上脚本） |
-| 坏表址（unaligned / outside，归入 no BootFileTable） | halt | QEMU `neg_case`（同上脚本） |
+| BootFileTable magic bad / no BootFileTable / module placement failed；坏表址（unaligned / outside）归入 no BootFileTable | halt | QEMU 可合成负例（同上脚本） |
 | DTB magic bad | halt | 宿主 `dtb_magic_is_pinned` 钉住谓词；QEMU 先拒绝，内核臂不可达 |
 | bump 池重叠（两条 halt 分支） | halt | 代码审阅；宿主与 QEMU 不构造冲突常量，且该臂依赖具体物理布局 |
 
@@ -153,7 +152,7 @@
 - 讲什么：六个 `.bss` landing store：`RESERVED_REGION_STORE`、`MEMMAP_REGION_STORE`、`BOOT_MODULE_STORE`（伴生 `BOOT_MODULE_NAME_STORE`）、`PLATFORM_SOURCE_STORE`、`PARAM_BUF_STORE`、`SOURCE_RECORD_STORE`；每个 store 的容量、写入者、消费字段、“为什么必须落地”与容量不足时的 fail-closed。
 - 学会什么：用落地区清单审查新增字段，能指出某字段该落哪个 store、容量不够时为什么会 fail-closed。
 - 代码锚点：`os/kernel/src/globals.rs:RESERVED_REGION_STORE`、`os/kernel/src/globals.rs:MEMMAP_REGION_STORE`、`os/kernel/src/globals.rs:BOOT_MODULE_STORE`、`os/kernel/src/globals.rs:BOOT_MODULE_NAME_STORE`、`os/kernel/src/globals.rs:PLATFORM_SOURCE_STORE`、`os/kernel/src/globals.rs:PARAM_BUF_STORE`、`os/kernel/src/globals.rs:SOURCE_RECORD_STORE`、`os/kernel/src/lib.rs:land_and_store`。
-- 教学要点：表格化（store/容量/写入者/消费字段/为什么必须落地）；把 `BOOT_MODULE_NAME_STORE` 作为 module store 的伴生池说明。
+- 教学要点：表格化（store/容量/写入者/消费字段/为什么必须落地/容量不足时的 fail-closed）；把 `BOOT_MODULE_NAME_STORE` 作为 module store 的伴生池说明。
 
 ### 4.6 arena 与换手落地
 
