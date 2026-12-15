@@ -281,7 +281,7 @@ i386 C 路径仍是 Multiboot；earm 端口走 bootargs：`minix3` 的 i386 `hea
 >
 > | 路径 | 接线状态 | 覆盖与理由 |
 > |---|---|---|
-> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态见 [02 篇](02-higher-half-kernel.md) 的 4.5 节 |
+> | x86_64 / aarch64 UEFI 生产链 | 已接线：boot-shim 建根 + v1 arena + 跳独立 `kernel.elf` 高半入口 | 载荷形状见 §3.2 开头 C 全局 `kinfo` → Rust 显式交接一段；接线状态以本表为准，机制见 [02 篇](02-higher-half-kernel.md) 的 4.5 节 |
 > | riscv64 U-Boot shim | 已接线：U-Boot 用 `bootelf` 装载 `riscv64-uboot-shim`，shim 建根后跳进 `kernel-uboot` 的高半入口 | 门脚本 [test-riscv64-uboot-shim.sh](os/qemu-tests/test-riscv64-uboot-shim.sh) 的六个串口路标全部出现（路标清单见该脚本） |
 > | riscv64 UEFI shim | **未接线**，原因是工具链事实而非工程欠账：Rust 编译器至今没有提供 riscv64 的 UEFI 目标 | 该路径当前未接线；原因只有工具链事实 |
 > | riscv64 直核自引导 | 辅助/嵌入式形态（非主线）；QEMU 的 [test-kernel-image-riscv64-bootface.sh](os/qemu-tests/test-kernel-image-riscv64-bootface.sh) 走它 | 它是硬件规范支持的真实形态，但该门只验证 DTB 表址与模块定位失败的错误路径；“启动成功”的主线证据是 riscv64 U-Boot shim 的六路标门 |
@@ -501,12 +501,12 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 | 组 | 字段 | 作用 |
 |---|---|---|
-| 身份组 | `id` / `local_source` / `snapshot_id` | `id` 是 `local_source` 的 72 B wire 布局别名；`local_source` 是输入对象内下标；`snapshot_id` 是 `GetMemoryMap` 快照号 |
+| 身份组 | `id` / `local_source` / `snapshot_id` | `id` 是 `local_source` 的 72 B wire 布局别名，wire 解码拒绝 `id != local_source`；语义身份只用 `(input_object, local_source)`；`snapshot_id` 是 `GetMemoryMap` 快照号 |
 | 范围组 | `range` / `address_domain` / `virtual_start` | 区间、地址域、固件的 `VirtualStart` |
 | 分类组 | `kind` / `origin` / `input_object` | `kind` 是 `Memory`、`FirmwarePrefix`、`MrbEntry`、`ReservedOrdinary`/`ReservedReusable`/`ReservedNoMap`、`UefiExcluded` 等角色分类；`origin` 是节点/条目/描述符下标；`input_object` 是输入对象 |
 | 固件原值组 | `attribute` / `raw_type` | 描述符 `Attribute`；固件自己的类型值，与 `kind` 的角色分类不是一回事 |
 
-`RamAuthority` 把“这份内存图由哪个输入对象声明”从 `InputObjectId` 里分出来：只有 DTB 与 UEFI 快照两种取值，`StartupObjects` 是 v10 前 wire 里存在过的第三个输入对象标签，已随 v10 删除。wire 侧 `ram_authority` 只接受 0/1，其他值在解码时即 `BadRamAuthority` 拒绝，整包 fail-closed，不落到 `KernelInfo`。构造 `KernelInfo` 时 `authority` 与 `source_records` 一起传入；`validate_requiring_sources` 要求 authority 对应的记录覆盖投影。
+`RamAuthority` 把“这份内存图由哪个输入对象声明”从 `InputObjectId` 里分出来：只有 DTB 与 UEFI 快照两种取值。wire 侧 `ram_authority` 只接受 0/1，其他值在解码时即 `BadRamAuthority` 拒绝，整包 fail-closed，不落到 `KernelInfo`。构造 `KernelInfo` 时 `authority` 与 `source_records` 一起传入；`validate_requiring_sources` 要求 authority 对应的记录覆盖投影。
 
 覆盖审计是设计侧 I2 的判据，且审计与投影同一取整：声明保留向外取整到整页，固件前缀保留 `push_span` 的内向取整，再逐段链接。free 表的每个字节必须能被 `kind = Memory` 的记录解释；reserved 表的每个字节必须能被 reservation 类记录解释。在生产路径的 strict 门里，说不出来源的字节不是“忽略”，是 fail-closed；非 strict 入口 `BootReport::validate_before_tables`（内部 `validate_view(None)`）只在 `source_records` 非空时复核。库函数 `minix_boot::memmap_source::audit_source_coverage`/`audit_source_coverage_for` 是这层检查的两个入口；`validate_requiring_sources` 在 strict 分支里调用带 authority 过滤的后者，再叠加模块名/位置与内核跨度覆盖。C 侧没有这个结构：C 的 `memmap` 条目只有基址、长度与一个固定为 `AVAILABLE` 的类型标签，没有“谁声明了这段”的来源记录，来源隐含在“引导器给的”这个前提里；Rust 把它显式化。
 
@@ -868,7 +868,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 两种 `FileLoader` 实现与 `FileBytes` 的差异、U-Boot 表构建的细节在 §3.5.1 已给出；本节只保留共用 loader 的装载行为与生产/测试入口。
 
-模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾，零字节或裁剪后为空的模块在取页前 fail-fast、不构造 `len = 0` 的 `BootModule`；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。P-9 的裁剪由带 `#[test]` 的集成测试 `test_load_boot_modules_into_trims_elf_to_file_end` 钉住（CE-08），缺件与空模块的 panic 文案由 `should_panic(expected = ...)` 钉住。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
+模块装载走同一份 `load_boot_modules_into`：按 `MODULE_NAMES` 顺序逐个 `read`，缺件即 panic；用 `elf_file_end` 把长度修剪到最后一段 PT_LOAD 的文件尾，零字节或裁剪后为空的模块在取页前 fail-fast、不构造 `len = 0` 的 `BootModule`；`num_pages = (data.len() + 4095) / 4096` 向上取整；页内余量显式清零；`BootModule.len` 记修剪后的运行期文件长度 [ARCH: module length is trimmed to the last PT_LOAD file end; C reports the whole module file span]。模块长度裁剪（P-9）由带 `#[test]` 的集成测试 `test_load_boot_modules_into_trims_elf_to_file_end` 钉住（代码审查项 CE-08），缺件与空模块的 panic 文案由 `should_panic(expected = ...)` 钉住。名字表只有一份权威表 `BOOT_MODULE_IDENTITIES`，两个派生视图（名字数组与进程号数组）从它生成；位置不是进程号——`ds` 在位置 0、进程号是 6。
 
 直核面的失败覆盖见 §4.3A；本节装载防线 A–D 的失败形态见下一段。装载防线 A–D 仍然生效，但它们是**发送侧/接收侧的分工**，不是本节的主线：A 查每个段的文件字节区间与该段及所有段的目标 LMA 不相交；B 查各段目标 LMA 两两不相交；C 查模块区间不落进内核物理跨度；D 由接收侧 `validate_requiring_sources` 重查同一对关系并追加模块对模块。文件字节区间彼此之间的重叠不查——只读拷贝无害。任一条命中即 halt。
 
@@ -1078,7 +1078,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 | `pg_map` | [os/arch/src/x86_64/paging.rs:fn map](os/arch/src/x86_64/paging.rs) | 02 | 保留（语义） | 4 KB 细粒度映射的用途不变 |
 | [kmain](minix3/minix/kernel/main.c)（`kinfo_t *local_cbi`） | `arch_boot_finish` / `arch_boot_resume_v1` 之后进入的 Rust `kmain` | 01 接收点 / 03 内部 | 改型 | 全局 `kinfo` 指针 → `.bss` 里的 `KernelInfo` 快照 |
 
-`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不需要按原样实现**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP（应用处理器）启动，而 64 位侧的直接对应机制已在后续实现中移除（`AP_GO` 停车邮箱已删，当前为非当选核本地 `wfi`），相关启动记录在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
+`alloc_lowest` 一行标“无对应物”，意思是**当前 64 位路径不需要按原样实现**：它服务的对象（把 16 位启动代码放到 1 MiB 以下）属于 AP（应用处理器）启动，而 64 位侧 AP 启动由非当选核本地 `wfi` 等待，不使用停车邮箱；低地址拷入端仍提供 `install_at`，启动记录在 [os/kernel/src/smp.rs:fn smp_init](os/kernel/src/smp.rs) 与内核镜像的 `park` 段里，不经过“从记录最低处分配”这条路径。若 SMP 篇的低地址分配需求最终出现，它应以新机制重新实现，而不是把 C 的 `alloc_lowest` 原样搬过来。
 
 ### 4.8 交接后的 Direct Map（概念入口）
 
@@ -1090,7 +1090,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ### 4.9 边界与归属
 
-为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节只列归属、不展开机制。清单按归属分四组：
+为什么需要这张清单：01 的载荷形状在发送侧冻结，02/03 的机制若提前进入，会打乱 §4.7 的衔接与接收侧的成对门；因此本节先给归章判据：改动 01 的载荷形状、来源覆盖或接收侧成对门归 01；纯映射与页表归 02；`cstart`/`kmain` 之后的内部初始化归 03。清单按归属分四组：
 
 - **失败形态归 §3.8**：设计侧 I1–I4（I1 只传指针、I2 来源/权威错配、I3 重复提交/借用逃逸、I4 先消费再校验）。第 4 章不重复这些反例；需要复述时回指 §3.8。
 - **02 的机制**：页表建立、映射、虚拟地址布置、VM 交接之后的物理内存管理。LMA 段拷贝（§4.2 动作 4）属 01 的发送准备，不是布置。本篇只交 `root_page`、arena 与 `KernelInfo`，不写这些机制的实现。
