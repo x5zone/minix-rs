@@ -430,7 +430,7 @@ C 侧至少有 dmp_kernel、procfs、pci 与 VM 四组（七个文件）活读�
 | 32 | 8 | `kern_phys_base` |
 | 40 | 8 | `kern_size` |
 | 48 | 8 | `root_page`（运行期补） |
-| 56 | 8 | `bump_base`（运行期补） |
+| 56 | 8 | `bump_base`（运行期补；`bump` 是从物理区间起点向上取页、只前进不回收的线性游标，见 §3.4.2） |
 | 64 | 8 | `bump_next`（运行期补） |
 | 72 | 8 | `bump_end`（运行期补） |
 | 80 | 8 | `memmap_byte_len` |
