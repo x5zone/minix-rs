@@ -242,7 +242,7 @@ I1–I4 的判据回看 §1.2。Ch2 的代码接收检查清单只有五步，�
 
 前两章说明了交接必须复制、必须带来源、必须收敛，但没有回答用什么结构保证。本章回答四个问题：为什么是这四个类型、为什么所有权落在 `BootStorage`、为什么校验必须排成一条链、为什么两张内存表要分开且每字节有来源。它不是第 4 章接收代码的复述，而是把四条设计侧不变量变成可检查的类型与门。
 
-标题里的「三个接收对象」就是这三份数据：内存表（`memmap`/`reserved_regions` 与来源记录）、内核位置记录（`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量）、交接结构（`KernelInfo`/`BootReport`/`BootHandoffV1`）；本章的四个类型是承载这三个对象的 Rust 载体，不是第四个对象。标题里的「多条构造路径」指三条生产链加两条直核辅助面，与后文的两条接收构造路径不是同一层分类。
+标题里的「三个接收对象」就是这三份数据：内存表（`memmap`/`reserved_regions` 与来源记录）、内核位置记录（`kern_virt_base`/`kern_phys_base`/`kern_size` 三个标量）、接收构造（`KernelInfo`；`BootReport`/`BootHandoffV1` 是发送侧视图与 wire，不算接收对象）；本章的四个类型是承载这三个对象的 Rust 载体，不是第四个对象。标题里的「多条构造路径」指三条生产链加两条直核辅助面，与后文的两条接收构造路径不是同一层分类。
 
 编号契约：本章 I1–I4 是**设计侧交接不变量**，与 §1.2 接收侧 I1–I4 同号不同义；正文用「设计侧 I1」或 `D-I1` 限定，定义见 §3.2.1。
 
@@ -463,7 +463,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 真机记录给了这一现象的两组读数（`[观测]` 指真机读数；`[预防性不变量]` 指由读数推出的设计约束），零化时点不同：`res=127 zeroed=127`（`res` 是到达分类点的 `reserved_regions` 条目数，`zeroed` 是其中因长度读回零而被拒的条数），以及“15 条 conventional 条目在建立 Direct Map 覆盖时还完好、到 VM 交接分类点长度全读成 0”。后者的后果不是某个字段错，而是 VM 的自由内存清单塌成零条——VM 在启动参数校验处 panic，而“内存图丢了”这件事在 panic 输出里看不到。两组读数指向同一个设计结论：值必须在入口尽早深拷（`[预防性不变量]`）。
 
-机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 N-5 探针是 print-only，不参与 PASS 判据。两者都未排除（`[观测]`）。
+机制上有两条候选。**候选①（页表不重放）**——内核自己的页表不重放这些堆页的 1:1 映射。**候选②（复用清零）**——“建立 Direct Map 覆盖时还完好”更像“被当空闲复用后清零”。两条候选各带可检验的推论：候选①说与切表时点相关，候选②说与快照/复用的时序相关；`test-kernel-map` 的 print-only 探针，不参与 PASS 判据。两者都未排除（`[观测]`）。
 
 ### 3.3 两张内存表与来源记录（设计侧 I2）
 
@@ -512,7 +512,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 ### 3.4 bootstrap 区间、分配器换手与页目录槽位
 
-这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`free_upper_idx`（即 `freepde_start` 在 wire/`KernelInfo` 侧的字段名）的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
+这一节回答三个彼此相邻但不同的问题：C 的 `bootstrap_start/len` 为什么在 Rust 侧被删、页表页分配器怎样从 shim 换手到接收镜像、`freepde_start 的旧 wire 名`（即 `freepde_start` 在 wire/`KernelInfo` 侧的字段名）的借槽机制为什么在 64 位退场。三者共同的主题是“进入高半前后，资源和槽位归谁”。
 
 先给三条结论，后文按它们展开：
 
@@ -530,7 +530,7 @@ Rust 侧没有这样一段。链接布局上，五个已接线内核镜像（三
 
 **判据结论**：当前所有已接线内核镜像的链接布局如此；VMA=LMA（VMA = 虚拟地址，LMA = 装载地址）的 QEMU 测试内核同样如此：两者都不存在“分页开启前执行、之后可归还”的**内核段**。正面写法：没有一段是“在链接布局上可单独界定、且分页后不再需要”的；`bootface` 代码虽然只在分页前执行，但它是内核镜像的一部分、没有独立链接边界，不能单独归还。因此这个字段对在 Rust 侧没有语义内容，删除的理由都从这一句来。
 
-这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `free_upper_idx` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，版本语义见 §3.2.3）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
+这两个字段最终被删除，wire 版本 7→8：它们释放 16 字节，同版本删除的 `freepde_start 的旧 wire 名` 再释放 8 字节，合计 24 字节，信封从 184 缩到 160（当前 v10 为 128 B；早期版本大小不在代码冻结断言内，版本语义见 §3.2.3）。为什么“写死 + 断言”还不够、要连字段一起删：`bootstrap_start/len` 表达的其实是一个布尔事实（“存在分页开启前专用、之后可回收的段”——Rust 侧恒为否），却占两个整数、两个 builder 参数和 16 字节 wire；所有生产调用点都传 `(PhysBytes(0), 0)`，唯一的“读者”是那条断言自己。保留字段就保留了一个误设的接口面——`validate` 的断言只能把非零值拦在 `kmain` 入口，拦不住“合法类型、错误语义”的值进入类型系统。
 
 误设的后果不是纯假设：把上界地址当区间长度，`add_memmap(0, kern_phys_base)` 会把固件结构扫进“可回收”。以 riscv64 链为例，`add_memmap(0, kern_phys_base)` 会把 `[0, 0x8020_0000)` 扫进“可回收”；其中 `[0x8000_0000, 0x8020_0000)` 是 OpenSBI 运行时服务的代码与跳板。DTB（0x8c000000）与 boot-shim（0x84500000）都在这个上界之上，不会被这条误设覆盖。OpenSBI 是这些区间里唯一“取页时仍然活着”的读者——下一次 SBI 调用会进入被覆盖的地址。这个险情靠人工改值解决；字段删除之后，“提供一个可误设的回收区间”这个接口面整体消失，险情在类型上不可复发。C 侧的归还机制照旧运转（`add_memmap` 对零长请求静默吸收），本篇不再为它携带任何 Rust 侧对应物。
 
@@ -556,9 +556,9 @@ boot 阶段的实现是一个 bump 分配器（`boot_alloc.rs` 的 [os/kernel/sr
 
 扣除那一侧不在 `pt_alloc` 里，而在构造 VM 交接记录时（`build_vm_handoff`/`classify`）：扣的是**整段** bump 区间，不是已用部分。整段扣除是一个保守的截止点：bump 池整体不进入 VM 自由清单，代价是 VM 发布前未被接收侧取用的尾部页，收益是不需要证明“所有 boot 消费者都在 VM 发布前结束”。
 
-#### 3.4.3 `free_upper_idx` 与页目录槽位：字段、借用链与 64 位做法
+#### 3.4.3 `freepde_start 的旧 wire 名` 与页目录槽位：字段、借用链与 64 位做法
 
-C 的 `freepde_start`（即 wire/`KernelInfo` 侧的 `free_upper_idx`）是 C 侧借槽链的起点：`memory_init` 把它自增两次填进 `freepdes[]`，`createpde` 用这两个槽位在当前页表里开临时窗口，`virtual_copy_f` 借窗口做跨地址空间拷贝。
+C 的 `freepde_start`（即 wire/`KernelInfo` 侧的 `freepde_start 的旧 wire 名`）是 C 侧借槽链的起点：`memory_init` 把它自增两次填进 `freepdes[]`，`createpde` 用这两个槽位在当前页表里开临时窗口，`virtual_copy_f` 借窗口做跨地址空间拷贝。
 
 这套机制在 64 位侧以三种方式不再必要：① 内核不再借当前页表的槽位，Direct Map 窗口是固定虚拟基址到物理地址的线性映射，不需要“空槽”；② Direct Map 不依赖“当前 CR3/当前 satp 指向哪张根”这个可借用槽位——三架构都实现 `Paging::inherit_supervisor_half`，把源根的高半条目复制进新进程根；③ 没有借槽动作，就没有归还义务——跨地址空间拷贝由内核用 Direct Map + 软件页表走查完成。
 
@@ -588,7 +588,7 @@ C 里“同一串函数名、两套实现”的机制：两种架构各自写 `h
 
 U-Boot 路径的引导准备入口是普通函数 `prepare_boot`，不使用单实现 trait 做抽象。理由有两条：没有 `dyn` 分派，`prepare_boot` 是自由函数，不参与对象分派；测试衔接实际由 `FileLoader` 提供，不是任何引导 trait。单实现 trait 既不是衔接，也不是已经验证过的扩展点，留着只会让“换固件”的承诺看起来比证据强。
 
-现在 U-Boot 路径的入口是一条普通函数：[prepare_boot](os/boot-shim/src/opensbi_helpers.rs)，由 [uboot_main](os/boot-shim/src/uboot_main.rs) 直接调用，签名是 `prepare_boot<'a>(&'a mut BootStorage, bump_pages) -> BootPrepareResult<'a>`。UEFI 生产入口 `prepare_and_enter_kernel_image` 仍是独立入口（§3.6）；两个直核面复用 opensbi_helpers 的库函数，同样不经过它。
+现在 U-Boot 路径的入口是一条普通函数：[prepare_boot](os/boot-shim/src/opensbi_helpers.rs)，由 [uboot_main](os/boot-shim/src/uboot_main.rs) 直接调用，签名是 `prepare_boot<'a>(&'a mut BootStorage, bump_pages) -> BootPrepareResult<'a>`。UEFI 生产入口 `prepare_and_enter_kernel_image` 仍是独立入口（§4.1/§4.2）；两个直核面复用 opensbi_helpers 的库函数，同样不经过它。
 
 ```rust
 // 节选，os/libs/minix-boot/src/boot_prepare.rs:struct BootPrepareResult。
@@ -770,13 +770,13 @@ U-Boot shim 的准备段在 [uboot_main](os/boot-shim/src/uboot_main.rs) 中按�
 | aarch64 UEFI | `x0` = arena 物理基址 | `_start` 的 `bl` 不动 `x0`，Rust 面按第一个参数收到 | 同上 |
 | riscv64 U-Boot shim | `a0` = arena 物理基址 | `fence.i; jr` 后 `a0` 原样到达 | 同上 |
 
-直核面的入口参数见 §4.4（那里同时给出 `a0`/`a1` 的来源）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
+直核面的入口参数见本节与 §4.4（`a0`/`a1` 的来源在本节上文）：riscv64 的 `a0` 是 boot hart id（启动 hart 的编号）、`a1` 是 DTB 物理地址；aarch64 用链接期常量 `DTB_PA`。
 
 x86_64 的 `rbx` 不是随便挑的：内联汇编不能用 `rbx`（LLVM 保留它），所以搬运动作放在一个小全局汇编函数里；SysV 把 `entry` 放 `rdi`、`arena_pa` 放 `rsi`，stub 再把它们移到 `rax`/`rbx`，清中断与方向标志后跳转。镜像 `_start` 清完 `.bss` 再把 `rbx` 移到 `rdi`，Rust 面因此像普通函数一样收到 arena 基址。
 
 `arch_boot_resume_v1` 之后是只增量的高半恢复：先把六个分区解码进 `.bss`，构造 `KernelInfo`，跑 strict 与 postconditions，续上 bump 游标，再进 `resume_additive`。`resume_additive` 的内部顺序是 `boot_validate_and_prepare` → DM 规划 → `set_current_root_phys` → `store_kernel_info` → `establish_boot_dm` → `jump_to_kmain`。它**不重建活动根**——`new_from_page` 会把承载当前函数的根清零。直核面的接收尾巴不同：`arch_boot_finish` 在建表前跑两道门，落 `store_boot_report`，再由 `arch_boot_impl` 建根、开分页、建 DM，最后 `jump_to_kmain`。
 
-建根的五步（Step 0–4）这套编号在本章只在这里总列一次，后文只按编号回指：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与十二条参数分歧是节内局部编号。
+建根的五步（Step 0–4）这套编号在本章只在这里总列一次，后文只按编号回指：Step 0 校验与分配器注册检查（`boot_alloc_region()` 为 `None` 即停机）；Step 1 恒等映射；Step 2 内核高半映射（高半设备别名、设备窗口页）；Step 3 开分页；Step 4 DM 覆盖（概念入口见 §4.8）。跨节引用的稳定编号只有三套：Step 0–4、UEFI 发送动作 1–9、模块装载防线 A–D；判定步 1–5 与主表十条加表外两处参数分歧是节内局部编号。
 
 x86_64 UEFI 一条路径的完整路标如下（失败落点在后文各节展开）：
 
@@ -876,7 +876,7 @@ fn bootstrap_alloc_limit() -> u64 {
 
 ### 4.3A 直核辅助面：DTB 几何、模块摆放与失败覆盖
 
-两个直核面共用 `run_self_boot`。模块来源只有 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 一条通道。准备段按四步复述：
+两个直核面共用 `run_self_boot`。模块来源只有 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 一条实际通道（`a2` 备用通道仓内无生产者，不实际使用）。准备段按四步复述：
 
 1. **几何校验**：`dtb_blob_aligned` / `dtb_bounded` / `dtb_magic_ok` / `dtb_len_ok` / `fdt_layout::validate` → `Fdt::new` / `DtbMemoryMap`。
 2. **取表**：`fdt_table_pa` / `select_boot_table` / `table_magic_ok`。
@@ -1099,7 +1099,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 #### 本章小结
 
-五条路径的发送侧收敛在同一组类型上——三条 v1 路径把 `BootReport` 写进 `BootHandoffV1`，两个直核面直接借用；六个 `.bss` 落地区承接所有跨边界载荷；两条接收路径分别经 `store_boot_report` 与 `store_kernel_info` 构造 `KernelInfo`，在 `kmain` 消费前汇合。Ch5 的测试证据按这三组结论组织，Ch6 的诊断按这条链定位失败点。
+五条路径的发送侧收敛在同一组类型上——三条 v1 路径把 `BootReport` 写进 `BootHandoffV1`，两个直核面直接借用；六个 `.bss` 落地区承接所有跨边界载荷；两条接收路径分别经 `store_boot_report` 与 `store_kernel_info` 构造 `KernelInfo`，在 `kmain` 消费前汇合，Ch5 的测试证据与 Ch6 的诊断都按这条链组织。
 
 ## 5. 测试：四条不变量各自的证据
 
