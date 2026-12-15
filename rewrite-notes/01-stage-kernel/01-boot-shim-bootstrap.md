@@ -801,14 +801,29 @@ UEFI 固件
 
 ### 4.2 UEFI 路径：九个动作与产出归属
 
-两条 UEFI 生产链（x86_64 与 aarch64）共用同一个入口（[prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs)）。U-Boot 路径的入口是 `opensbi_helpers::prepare_boot`，两条入口不共享函数；取件共用 `FileLoader` trait（两个实现分别走 `SimpleFileSystem` 与 `BootFileTable`）。端到端路标以 §4.1 的图为准。
+两条 UEFI 生产链（x86_64 与 aarch64）共用同一个入口（[os/boot-shim/src/uefi_helpers.rs:fn prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs)）。U-Boot 路径的入口是 `opensbi_helpers::prepare_boot`，两条入口不共享函数；取件共用 `FileLoader` trait（两个实现分别走 `SimpleFileSystem` 与 `BootFileTable`）。端到端路标以 §4.1 的图为准。
 
 九个动作按当前实现的实际顺序列出；动作 ID 只是稳定标签：
 
 | # | 动作 | 产出 | 归属 | 失败出口（halt/panic） |
 |---|---|---|---|---|
 | 1 | 读 kernel ELF 并验证布局（`UefiFileLoader` + `compute_kernel_layout` + `validate`），断言 `e_entry == kern_virt_base`（`entry_point` 不进交接载荷） | 已验证的段表与布局 | 01 发送 | 文件缺失、段重叠或 ELF 畸形 → panic |
-| 2 | `reserve_kernel_span` 预订 LMA 跨度，`record_kernel_span` 记跨度 | `[adjudicate](os/boot-shim/src/ebs_map.rs) 源码注释逐行对应，是五步加两道内联闸（[classify](os/boot-shim/src/ebs_map.rs) 负责整图）：
+| 2 | `reserve_kernel_span` 预订 LMA 跨度，`record_kernel_span` 记跨度 | `[kern_phys_base, +kern_size)` 的 `LOADER_DATA` 区间 | 01 发送 | `AllocateAddress` 拒绝 → halt |
+| 3 | 分配 root 页与 bump 区，`init_boot_pt_alloc` | root/bump 区间与游标 | 01 发送 | 分配失败 → halt |
+| 4 | 把 ELF 段拷入 LMA（`load_segments_into_phys_memory`） | 段字节落在预订跨度内 | 01 发送 | 拷贝失败 → panic |
+| 5 | `load_boot_modules_into` 取数，`fill_modules` 提交 12 个 boot modules | `BootModule` 表与名字 | 01 发送 | 缺件、容量或越界 → panic |
+| 6 | `find_platform_sources_into` 取数 → `fill_platform` 提交；`collect_param_buf_into` 归一化 → `fill_param` 提交 | `PlatformDescSource` 列表与 `param_buf` | 01 发送 | 源缺失 → 空表；参数逐条拒绝/整条丢弃 |
+| 7 | 分配 arena 并序列化信封、模块、平台源、参数 | `BootHandoffV1` 信封与三个非内存图分区（模块/平台源/参数） | 01 发送 | 容量不足 → panic |
+| 8 | `fill_map_tables` 内先 `preflight_dtb`（`NeedBiggerBuffer` 时扩大 buffer 重试），再 `pair_and_classify`（配对循环）分类并 `ExitBootServices`（同一 MapKey） | 两张内存表、source 记录、退出固件 | 01 发送 | MapKey 失效/缓冲不足 → 重试或 halt |
+| 9 | EBS 后 `cross_validate_config_dtb`、`assert_bootstrap_outside_memmap`、`report_memmap_source`，再建根、补运行期字段、跳转 | 复核结果与 `enter_kernel_image_v1` 调用 | 01 发送 → 02 接收 | 边界/配置不一致 → halt |
+
+顺序上有三条硬边界：序列化在 EBS 之前（动作 7 早于动作 8），分类与 EBS 是同一个步骤（动作 8），EBS 之后的复核与跳转是动作 9。分类不是开场动作，也不能挪到 ELF 加载之前。
+
+动作 9 的 `assert_bootstrap_outside_memmap` 里的 bootstrap 指 root 页、bump 区与 arena 三笔引导期分配，不是 §3.4.1 已删除的 `bootstrap_start`/`bootstrap_len` 字段；下文的 `bootstrap_alloc_limit()` 也指这三笔分配的上限。
+
+#### 4.2.1 描述符分类：五步判定与两道内联闸
+
+分类与 [os/boot-shim/src/ebs_map.rs:fn adjudicate](os/boot-shim/src/ebs_map.rs) 源码注释逐行对应，是五步加两道内联闸（[os/boot-shim/src/ebs_map.rs:fn classify](os/boot-shim/src/ebs_map.rs) 负责整图）：
 
 判据里的七个令牌先立住：
 
