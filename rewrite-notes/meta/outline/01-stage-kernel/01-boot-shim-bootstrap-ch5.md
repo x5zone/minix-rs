@@ -16,7 +16,7 @@
 
 ### 5.1 证据矩阵
 
-- 讲什么：设计侧 I1–I4（交接不变量，跨镜像 wire、U-Boot shim 与两个直核面共用；与正文 §1.2 接收侧同名编号语义不同）各自由哪些测试或门正向支撑、又被哪些反例界定不能支撑。I1 值可跨镜像、指针不可：编译期布局断言（跨目标编译，不是宿主测试）与 `envelope_contains_no_sender_pointers`、`envelope_contains_no_static_slice_pointers` 两个无指针扫描测试；I2 来源与 authority：`test_validate_rejects_span_without_source_record`、`authority_binding_requires_a_record_from_the_declared_input`；I3 所有权明确：`report_exposes_only_the_committed_prefixes` 与 `fill_modules_twice_is_refused`/`fill_platform_twice_is_refused`/`fill_param_twice_is_refused`/`fill_map_tables_twice_is_refused`/`fill_source_records_twice_is_refused` 五个单次填充测试；UEFI 腿的例外由 `source_records_cover_the_classified_map_per_descriptor` 证明分类器直写 wire 的 per-descriptor 覆盖；I4 先校验后消费：`test_validate_requiring_sources_rejects_an_empty_partition`、`check_boot_postconditions` 的拒绝用例，以及 `kernel_entries_store_before_any_page_allocation` 的 source-order pin。
+- 讲什么：设计侧 I1–I4（交接不变量，跨镜像 wire、U-Boot shim 与两个直核面共用；与正文 §1.2 接收侧同名编号语义不同）各自由哪些测试或门正向支撑、又被哪些反例界定不能支撑。I1 值可跨镜像、指针不可：编译期布局断言（跨目标编译，不是宿主测试）与 `envelope_contains_no_sender_pointers`、`envelope_contains_no_static_slice_pointers` 两个无指针扫描测试；I2 来源与 authority：`test_validate_rejects_span_without_source_record`、`authority_binding_requires_a_record_from_the_declared_input`；I3 所有权明确：`report_exposes_only_the_committed_prefixes` 与 `fill_modules_twice_is_refused`/`fill_platform_twice_is_refused`/`fill_param_twice_is_refused`/`fill_map_tables_twice_is_refused`/`fill_source_records_twice_is_refused` 五个单次填充测试；UEFI 通路的例外由 `source_records_cover_the_classified_map_per_descriptor` 证明分类器直写 wire 的 per-descriptor 覆盖；I4 先校验后消费：`test_validate_requiring_sources_rejects_an_empty_partition`、`check_boot_postconditions` 的拒绝用例，以及 `kernel_entries_store_before_any_page_allocation` 的 source-order pin。
 - 学会什么：能把任一不变量映射到正反两类证据，并指出矩阵中仍缺的行。
 - 代码锚点：`os/libs/minix-boot/src/handoff_v1.rs:WireBootModule`；`os/libs/minix-boot/src/handoff_v1_write.rs:envelope_contains_no_sender_pointers`；`os/libs/minix-boot/src/handoff_v1_write.rs:envelope_contains_no_static_slice_pointers`；`os/libs/minix-boot/src/kernel_info.rs:test_validate_rejects_span_without_source_record`；`os/libs/minix-boot/src/boot_storage.rs:fill_source_records_twice_is_refused`；`os/libs/minix-boot/src/kernel_info.rs:test_validate_requiring_sources_rejects_an_empty_partition`；`os/boot-shim/src/ebs_pair.rs:source_records_cover_the_classified_map_per_descriptor`
 - 教学要点：先讲不变量与它要排除的失败，再给测试名；不把绿色测试当覆盖证明。
@@ -30,7 +30,7 @@
 
 ### 5.3 机制到证明对象
 
-- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：混合 authority 覆盖——现有 `test_validate_requiring_sources_refuses_missing_authority` 覆盖“一条本 authority 记录都没有”的早退；尚未覆盖“有一条本 authority 记录（`.any()` 通过）但该子集不覆盖 map，覆盖由另一 authority 的记录补足”的分支。新断言对象是 `audit_source_coverage_for` 过滤后的覆盖审计，失败条件是错配 authority 的记录补足覆盖后仍通过。
+- 讲什么：从 Ch1–Ch4 的机制段落反推 §5.1 矩阵尚未覆盖的证明问题：值跨镜像（I1）、来源记录（I2）、单次填充（I3）、建表前校验（I4）各还缺什么断言；只列新增问题，不复述 §5.1 已有测试。示范：混合 authority 覆盖的 unit 级边界——validate 级已有 `test_validate_requiring_sources_does_not_borrow_another_inputs_coverage`（authority=DTB，一条 DTB 记录加两条 UEFI 记录）覆盖“有一条本 authority 记录但覆盖由另一 authority 补足”的分支；只缺 `audit_source_coverage_for` 的直接 unit 级断言：失败条件是错配 authority 的记录补足覆盖后仍通过。
 - 学会什么：能从一段机制描述写出一个新测试的断言对象与失败条件。
 - 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:validate_requiring_sources`
 - 教学要点：一机制一问；与 §5.1 的分工是“已有证据 vs 新增问题”。
