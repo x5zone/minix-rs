@@ -499,6 +499,9 @@ READ_ONLY_PROGRAMS = {
     "cd", "pushd", "popd", "sh", "bash",
     # Device-tree inspectors: read a blob and print; no output-file flag.
     "fdtdump", "fdtget",
+    # wf5 read-only gate scripts that reviewers may run during a round.
+    "doc-style-lint.sh", "tutorial-rubric-check.py", "doc-citation-check.py",
+    "doc-density-check.sh", "anchor-zero-check.py", "outline-contract-check.py",
 }
 # 解释器：只在「没有就地改写标志、内联代码里也没有写 API」时按只读处理。
 # 内联代码的写 API 是每种语言里有限的一组名字；认不出按会写处理。
