@@ -516,7 +516,7 @@ arena 的分区是固定偏移：信封住首部，其后依次是内存图、�
 
 先给三条结论，后文按它们展开：
 
-- 页表对象本身不跨镜像，wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 四个标量——**机制对象不进 wire，机制标量进 wire**；`bump` 是从物理区间起点向上取页、只前进不回收的线性游标，页表页与模块页都从这里取。
+- 页表对象本身不跨镜像，wire 携带的是 `root_page`、`bump_base`、`bump_next`、`bump_end` 四个标量——**机制对象不进 wire，机制标量进 wire**；`bump` 是从物理区间起点向上取页、只前进不回收的线性游标，页表页与模块页都从这段区间取。
 - `init_boot_pt_alloc` 建立 bump 游标，`resume_boot_pt_alloc`（`BootAlloc::resume` 的全局实例包装）跨镜像续上游标而不重发页；这是分配器换手（续游标不重发页），不是设计侧 I3（所有权）的主体。
 - 设计侧 I3 的主体仍是 `BootStorage` 的存储所有权：每族 `fill_*` 一次、`report()` 只读已提交前缀；bump 区间按 01 的交接约定续接，不归设计侧 I3。
 
