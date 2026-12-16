@@ -1220,12 +1220,15 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 在 UEFI 路径上，两条通道按 `ExitBootServices` 分界（在 [pair_and_classify](os/boot-shim/src/ebs_pair.rs) 内完成）：EBS 之前是固件控制台（`uefi::println!`，经 ConOut——固件的控制台输出协议）；EBS 之后是裸串口（`raw_serial`/`raw_serial_line`）。U-Boot shim 与两个直核面没有 EBS 这一步，只有裸串口。因此里程碑输出分两段。下文的 `raw_serial` 与 `raw_serial_line` 是同一条裸串口通道内的两种写法，不是两条通道。
 
+判读摘要（路径与更完整的逐行清单以下方的里程碑表为唯一清单）：
+
 | 阶段 | 关键路标 | 能证明 | 不能证明 |
 |---|---|---|---|
-| EBS 前（UEFI 发送侧） | `boot-shim: prepare_and_enter enter`、`kernel loaded (entry staged)`、`12 boot modules loaded`、`param_buf bytes=…` | 固件控制台或 EBS 前准备已走到该行 | EBS 已成功、分类与来源覆盖成立 |
-| EBS 后发送侧 | `[raw] boot services exited (paired)`、`memmap source: …`、`[raw] arena=… conv=… res=…`、`[raw] entering kernel image v1` | 配对循环退出、分类与 arena 已就位、即将跳转 | 建根/开分页成功、接收端已开始执行 |
+| EBS 前（UEFI 发送侧） | `boot-shim: prepare_and_enter enter`、`kernel loaded (entry staged)`、`12 boot modules loaded` | 固件控制台或 EBS 前准备已走到该行 | EBS 已成功、分类与来源覆盖成立 |
+| EBS 后发送侧（UEFI） | `[raw] boot services exited (paired)`、`memmap source: …`、`[raw] arena=… conv=… res=…`、`[raw] entering kernel image v1` | 配对循环退出、分类与 arena 已就位、即将跳转 | 建根/开分页成功、接收端已开始执行 |
+| U-Boot shim 发送侧（无 EBS） | `boot-shim: uboot leg enter`、`table built (MNXBOOT1`、`boot-shim: kernel + 12 modules loaded`、`[raw] entering kernel image v1` | U-Boot shim 已建表、装载并走到跳转前 | 建根/开分页成功、接收端已开始执行 |
 | 发送侧建根与跳转前 | `kernel: v0`–`v4`、`kernel: step1+2 mappings ok` | Step 1/2 映射已过（跳转前） | 已进入独立镜像（可能是跳转前，也可能接收端无声） |
-| 接收端启动 | `### minix-rs kernel-image: resuming high-half boot…`、第二组 `kernel: v0`、`entering scheduler` | 接收端已进入 Rust 面并走到接收侧路标 | 真实硬件或覆盖范围外路径成立 |
+| 接收端启动与调度器 | `### minix-rs kernel-image: resuming high-half boot…`、第二组 `kernel: v0`、`entering scheduler` | 接收端已进入 Rust 面并走到接收侧或调度器路标 | 真实硬件或覆盖范围外路径成立 |
 
 ```rust
 // 节选（只保留 asm 一行），os/boot-shim/src/lib.rs:fn raw_serial。
@@ -1241,28 +1244,31 @@ unsafe {
 
 | 输出 | 阶段 | 适用路径 | 位置 |
 |---|---|---|---|
-| `boot-shim: prepare_and_enter enter (handoff v1 arena)` | 进入 arena 交接准备 | UEFI 发送路径（x86_64/aarch64） | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
-| `boot-shim: kernel loaded (entry staged)` | 内核段已拷贝 | UEFI 发送路径 | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
-| `boot-shim: 12 boot modules loaded` | 12 个模块已就位 | UEFI 发送路径 | `uefi_helpers.rs:prepare_and_enter_kernel_image` |
-| `boot-shim: param_buf bytes=… rejected=… dropped=…` | 参数源读数 | UEFI 发送路径 + riscv64 U-Boot shim（`prepare_boot` 内同一字符串） | `prepare_and_enter_kernel_image` / `opensbi_helpers::prepare_boot` |
-| `boot-shim: [raw] boot services exited (paired)` | 配对循环已退出（裸串口） | UEFI 发送路径 | `prepare_and_enter_kernel_image` |
-| `boot-shim: memmap source: …` | 最终内存图来源行（最终快照与分类结果的一致性检查在 EBS 之后跑） | UEFI 发送路径 | 同上 |
-| `boot-shim: memory map left N range(s) out of both ordinary tables` | EBS 成功后 `Side` 侧桶去向的唯一说明行 | UEFI 发送路径 | [os/boot-shim/src/ebs_pair.rs:219–221](os/boot-shim/src/ebs_pair.rs) |
-| `boot-shim: [raw] arena=… conv=… res=…` | arena 基址与分类条目数 | UEFI 发送路径 | [os/boot-shim/src/uefi_helpers.rs:1251–1256](os/boot-shim/src/uefi_helpers.rs) |
-| `boot-shim: [raw] entering kernel image v1` | 跳转前最后一条 shim 路标（裸串口） | 三条 v1 发送路径（x86_64、aarch64、riscv64 U-Boot shim） | `uefi_helpers.rs`（两条 UEFI 路径）/ `uboot_main.rs`（U-Boot shim 路径） |
-| `kernel: arch_boot entered` | 内核侧第一个路标 | **仅 x86_64 测试内核（直核入口）**；x86_64 的 UEFI 生产接收侧走 `arch_boot_resume_v1`，不打印 | `os/kernel/src/lib.rs` 的 x86_64 `arch_boot` |
-| `kernel: v0 enter` / `kernel: v1 …` / `kernel: v2 …` / `kernel: v3 …` / `kernel: v4 capability facts ok` | `boot_validate_and_prepare` **内部**的五个子步路标，依次打出（v1–v3 是中间阶段，独立定位价值低于首末两点；表中不逐行列出其文案）。v1 路径上，这组打印**两次**——发送侧 `prepare_kernel_image_v1` 跳转前一次、接收侧 arena 解码后（`resume_additive` 内）再一次，出现第二组才是接收端已开始跑；第二组之前必有 `### minix-rs kernel-image: resuming high-half boot…`，日志不完整时用该行作发送/接收分界。直核面在进入 `arch_boot` 之后也走到这里 | 两个直核面 + 三条 v1 发送路径 + v1 接收路径 | [boot_validate_and_prepare](<os/kernel/src/lib.rs:fn boot_validate_and_prepare>) |
-| `### minix-rs kernel-image: resuming high-half boot (handoff v1 arena)`（x86_64 带 `, x86_64`；aarch64 无后缀；riscv64 带 `, riscv64`） | 接收端已进入 Rust 面 | v1 接收路径 | `rust_image_main`（`os/kernel-image/src/main.rs`） |
-| `kernel-image: step4 DM coverage (additive on active root)` / `kernel-image: DM ok, jumping to kmain (high half)` | 接收端 additive 阶段路标 | 仅 aarch64 v1 接收路径；x86_64/riscv64 的 `resume_after_v1_decode` 给 `resume_additive` 传空串，不打印这两行 | [arch_boot_resume_high_half](os/kernel/src/lib.rs) |
-| `kernel: step0 validate ok` | `boot_validate_and_prepare` 的**完成**标记（内部子步是 `kernel: v0`–`v4` 那一行） | **仅直核面**；v1 发送路径只打子步、不打完成标记，v1 接收路径也不打 | [os/kernel/src/lib.rs](os/kernel/src/lib.rs) 的 `arch_boot_impl` |
-| `kernel: step1+2 mappings ok` | Step 1/2 已过（建根后半、**跳转前**） | 两个直核面 + 三条 v1 发送路径（`build_bootstrap_root_and_enable` 内） | [os/kernel/src/lib.rs](os/kernel/src/lib.rs) 的 `boot_stage!` |
-| `kernel: step4 DM coverage ok` | 直核建表完成 | **仅直核面**（`arch_boot_impl`）；aarch64 v1 接收路径另打 `kernel-image: step4 …` 那一行（x86_64/riscv64 接收路径传空串，不打印） | [os/kernel/src/lib.rs](os/kernel/src/lib.rs) 的 `boot_stage!` |
-| `kernel: step2c device window empty (skip)` | 设备窗口为空时的跳过标记 | 仅 aarch64（直核与 v1 发送侧）；x86/riscv 的 `device_window_regions()` 非空，不打印 | `lib.rs` 的 `boot_stage!` |
-| `kernel: step4 DM coverage (preflight + install)` | **直核路径**（`arch_boot_impl`）DM 覆盖的两段（preflight 与 install） | 仅直核面；aarch64 接收侧打印 `kernel-image: step4 DM coverage (additive on active root)`，x86_64/riscv64 接收侧不打印 | 同上 |
-| `entering scheduler` | kmain 进入调度器（启动链终点） | 走到 kmain 的路径（x86_64/aarch64 UEFI、riscv64 U-Boot shim、两个直核面） | [os/kernel/src/lib.rs:5238](os/kernel/src/lib.rs) 的 `boot_stage!` |
-| `  param_buf bytes=… first=…`（两个前导空格，无 `boot-shim:` 前缀） | 直核面参数源读数；`first` 是第一条记录 | 两个直核面 | 两个 bootface 的 `normalize_param_buf` 调用点 |
+| `boot-shim: prepare_and_enter enter (handoff v1 arena)` | 进入 arena 交接准备 | UEFI 发送路径（x86_64/aarch64） | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: kernel loaded (entry staged)` | 内核段已拷贝 | UEFI 发送路径 | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: 12 boot modules loaded` | 12 个模块已就位 | UEFI 发送路径 | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: param_buf bytes=… rejected=… dropped=…` | 参数源读数 | UEFI 发送路径 + riscv64 U-Boot shim（`prepare_boot` 内同一字符串） | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) / [prepare_boot](os/boot-shim/src/opensbi_helpers.rs) |
+| `boot-shim: [raw] boot services exited (paired)` | 配对循环已退出（裸串口） | UEFI 发送路径 | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: memmap source: …` | 最终内存图来源行（最终快照与分类结果的一致性检查在 EBS 之后跑） | UEFI 发送路径 | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: memory map left N range(s) out of both ordinary tables` | EBS 成功后 `Side` 侧桶去向的唯一说明行 | UEFI 发送路径 | [pair_and_classify](os/boot-shim/src/ebs_pair.rs) |
+| `boot-shim: [raw] arena=… conv=… res=…` | arena 基址与分类条目数 | UEFI 发送路径 | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) |
+| `boot-shim: [raw] entering kernel image v1` | 跳转前最后一条 shim 路标（裸串口） | 三条交接 v1 发送路径（x86_64、aarch64、riscv64 U-Boot shim） | [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs) / [uboot_main](os/boot-shim/src/uboot_main.rs) |
+| `boot-shim: uboot leg enter` | U-Boot shim 进入 | riscv64 U-Boot shim 发送路径 | [uboot_main](os/boot-shim/src/uboot_main.rs) |
+| `boot-shim: table built (MNXBOOT1` | U-Boot shim 表已建 | riscv64 U-Boot shim 发送路径 | [uboot_main](os/boot-shim/src/uboot_main.rs) |
+| `boot-shim: kernel + 12 modules loaded` | U-Boot shim 内核与模块已装载 | riscv64 U-Boot shim 发送路径 | [uboot_main](os/boot-shim/src/uboot_main.rs) |
+| `kernel: arch_boot entered` | 内核侧第一个路标 | **仅 x86_64 测试内核（直核入口）**；x86_64 的 UEFI 生产接收侧走 `arch_boot_resume_v1`，不打印 | [arch_boot](os/kernel/src/lib.rs) |
+| `kernel: v0 enter` / `kernel: v1 …` / `kernel: v2 …` / `kernel: v3 …` / `kernel: v4 capability facts ok` | `boot_validate_and_prepare` **内部**的五个子步路标，依次打出（`kernel: v1`–`v3` 是中间阶段，独立定位价值低于首末两点；表中不逐行列出其文案）。交接 v1 路径上，这组打印**两次**——发送侧 `prepare_kernel_image_v1` 跳转前一次、接收侧 arena 解码后（`resume_additive` 内）再一次，出现第二组才是接收端已开始跑；第二组之前必有 `### minix-rs kernel-image: resuming high-half boot…`，日志不完整时用该行作发送/接收分界。直核面在进入 `arch_boot` 之后也走到这里 | 两个直核面 + 三条交接 v1 发送路径 + 交接 v1 接收路径 | [boot_validate_and_prepare](os/kernel/src/lib.rs) |
+| `### minix-rs kernel-image: resuming high-half boot (handoff v1 arena)`（x86_64 带 `, x86_64`；aarch64 无后缀；riscv64 带 `, riscv64`） | 接收端已进入 Rust 面 | 交接 v1 接收路径 | [rust_image_main](os/kernel-image/src/main.rs) |
+| `kernel-image: step4 DM coverage (additive on active root)` / `kernel-image: DM ok, jumping to kmain (high half)` | 接收端 additive 阶段路标 | 仅 aarch64 交接 v1 接收路径；x86_64/riscv64 的 `resume_after_v1_decode` 给 `resume_additive` 传空串，不打印这两行 | [arch_boot_resume_high_half](os/kernel/src/lib.rs) |
+| `kernel: step0 validate ok` | `boot_validate_and_prepare` 的**完成**标记（内部子步是 `kernel: v0`–`v4` 那一行） | **仅直核面**；交接 v1 发送路径只打子步、不打完成标记，交接 v1 接收路径也不打 | [arch_boot_impl](os/kernel/src/lib.rs) |
+| `kernel: step1+2 mappings ok` | Step 1/2 已过（建根后半、**跳转前**） | 两个直核面 + 三条交接 v1 发送路径（[build_bootstrap_root_and_enable](os/kernel/src/lib.rs) 内） | [boot_stage](os/kernel/src/lib.rs) |
+| `kernel: step4 DM coverage ok` | 直核建表完成 | **仅直核面**（`arch_boot_impl`）；aarch64 交接 v1 接收路径另打 `kernel-image: step4 …` 那一行（x86_64/riscv64 接收路径传空串，不打印） | [boot_stage](os/kernel/src/lib.rs) |
+| `kernel: step2c device window empty (skip)` | 设备窗口为空时的跳过标记 | 仅 aarch64（直核与交接 v1 发送侧）；x86/riscv 的 `device_window_regions()` 非空，不打印 | [boot_stage](os/kernel/src/lib.rs) |
+| `kernel: step4 DM coverage (preflight + install)` | **直核路径**（`arch_boot_impl`）DM 覆盖的两段（preflight 与 install） | 仅直核面；aarch64 接收侧打印 `kernel-image: step4 DM coverage (additive on active root)`，x86_64/riscv64 接收侧不打印 | [boot_stage](os/kernel/src/lib.rs) |
+| `entering scheduler` | kmain 进入调度器（启动链终点） | 走到 kmain 的路径（x86_64/aarch64 UEFI、riscv64 U-Boot shim、两个直核面） | [switch_to_user](os/kernel/src/lib.rs) |
+| `  param_buf bytes=… first=…`（两个前导空格，无 `boot-shim:` 前缀） | 直核面参数源读数；`first` 是第一条记录 | 两个直核面 | [normalize_param_buf](os/libs/minix-boot/src/boot_params.rs) |
 
-**阶段标签对照**：`v0`–`v4` 是 `boot_validate_and_prepare` 内部的子步路标；`step0 validate ok` 是同一个阶段在直核面上的**完成**标记，不是另一个阶段。三条 v1 发送路径只打子步、不打 `step0`；v1 接收路径经 `resume_additive` 调同一个 helper，也只打子步。因此日志里看到 `v4` 不等于看到 `step0`，没看到 `step0` 也不等于没走校验——先确认这条路径是否属于"仅直核面"那一列。同理，`step1+2 mappings ok` 由 `build_bootstrap_root_and_enable` 在**跳转前**打印；如果它之后没有 `###` 或第二组 `v0`，说明接收端没有可读输出，但无法区分尚未跳转与跳转后无声；不能据此判断已经在独立镜像里。
+**阶段标签对照**：`kernel: v0`–`v4` 是 `boot_validate_and_prepare` 内部的子步路标；`step0 validate ok` 是同一个阶段在直核面上的**完成**标记，不是另一个阶段。三条交接 v1 发送路径只打子步、不打 `step0`；交接 v1 接收路径经 `resume_additive` 调同一个 helper，也只打子步。因此日志里看到 `kernel: v4` 不等于看到 `step0`，没看到 `step0` 也不等于没走校验——先确认这条路径是否属于"仅直核面"那一列。同理，`step1+2 mappings ok` 由 `build_bootstrap_root_and_enable` 在**跳转前**打印；如果它之后没有 `###` 或第二组 `kernel: v0`，说明接收端没有可读输出，但无法区分尚未跳转与跳转后无声；不能据此判断已经在独立镜像里。
 
 （`build_memmaps` 的诊断打印是 `boot-shim: memmaps conv=… reserved=… unmapped=…`；空表时打印完整串 `boot-shim: memmaps conv=0 reserved=0 unmapped=0 (empty map)`。这些是测试内核调用 `build_memmaps` 时的诊断读数（`build_memmap()` 是只取 conventional 表的单表包装），不进主路径里程碑。）
 
@@ -1270,7 +1276,7 @@ unsafe {
 
 **删掉 `[raw] entering kernel image v1` 这一行会怎样**：两条 UEFI 发送路径在调用 `enter_kernel_image_v1` 之前打印 `[raw] arena=…` 与这一行；U-Boot shim 发送路径只打印这一行。建根与开分页发生在调用内部。删掉这一行后，串口停点按三档读：`[raw] arena=…` 表示还没进调用（仅两条 UEFI 路径有这一档）；`kernel: v4 capability facts ok` 表示已进调用但 Step 1/2 映射尚未完成（建根前半）；`kernel: step1+2 mappings ok` 表示 Step 1/2 已过（建根后半、**跳转前**）。
 
-**`step1+2` 不是"已经在独立镜像里"的信号**：它由发送侧 shim 进程内的 `build_bootstrap_root_and_enable` 打印（不是 `[raw] entering` 那一行，后者由 `uefi_helpers.rs`/`uboot_main.rs` 在调用 `enter_kernel_image_v1` 之前打印），三条 v1 发送路径共用；要判断接收端是否已起，只能看它之后有没有 `###` 或第二组 `v0`。若串口最后一行是 `step1+2`，可能是“建根完成、还没执行到跳转”，也可能是“已经跳转、接收端没出声”——这一行本身区分不了这两种状态，`step1+2` 之后到 `jump_kernel_image_v1` 之间仍有代码。`kernel:` 前缀同样不代表已经在独立镜像里。
+**`step1+2` 不是"已经在独立镜像里"的信号**：它由发送侧 shim 进程内的 `build_bootstrap_root_and_enable` 打印（不是 `[raw] entering` 那一行，后者由 [prepare_and_enter_kernel_image](os/boot-shim/src/uefi_helpers.rs)/[uboot_main](os/boot-shim/src/uboot_main.rs) 在调用 `enter_kernel_image_v1` 之前打印），三条交接 v1 发送路径共用；要判断接收端是否已起，只能看它之后有没有 `###` 或第二组 `kernel: v0`。若串口最后一行是 `step1+2`，可能是“建根完成、还没执行到跳转”，也可能是“已经跳转、接收端没出声”——这一行本身区分不了这两种状态，`step1+2` 之后到 `jump_kernel_image_v1` 之间仍有代码。`kernel:` 前缀同样不代表已经在独立镜像里。
 
 `step1+2` 之后到跳转之间没有专用发送侧路标；这是已知诊断边界：CR3 切换后 shim 侧不可观测属于 PE/CR3 架构特性，这段间隙由 QEMU `-d int` 异常追踪覆盖，门链全过为实证背书（见 §5.5 的已知诊断边界）。
 
@@ -1288,7 +1294,9 @@ raw_serial_line("boot-shim panic: ");
 - 用固定栈缓冲而不是 `format!`：堆在 EBS 之后不可用（UEFI 池分配器返回空）。`StackWriter` 只做逐字节搬运。
 - 超出 256 字节丢弃尾部而不是截断格式化过程：注释写明"诊断信息截断好于静默"。
 - 输出经 `raw_serial_line`（带 `\r` 补全与发送侧等待）：panic 消息只走裸串口，不碰任何可能已失效的固件通道。
-- 最后尝试诊断钩子：诊断钩子静态量随 `minix-types` 编进**每个二进制各自的一份**——跨镜像交接意味着 boot-shim 与内核各有自己的 `.bss`，shim 侧的钩子恒未注册（§3.2 的"两个 `.bss`"论证同样适用于静态量）。于是两侧分开说：**shim 侧**（本节引文的 handler），钩子检查必然落空、兜底信息是*无条件*行为，不携带"早于注册"的诊断含义；**内核侧**——直核家族在 `arch_boot` 入口注册钩子（`register_panic_diagnostic`），v1 接收侧在 `resume_additive` 的 `store_kernel_info` 之后调用同一函数；之后内核阶段的 panic 才会把同一条消息按内核格式再打一遍（带 CPU 号与回溯）。钩子未注册在直核路径才是“panic 早于注册”的真实信号；v1 接收侧同样有注册点，不能把“未注册”直接当成该路径的早期 panic 判据。
+- 最后尝试诊断钩子：诊断钩子静态量随 `minix-types` 编进**每个二进制各自的一份**——跨镜像交接意味着 boot-shim 与内核各有自己的 `.bss`（§3.2 的"两个 `.bss`"论证同样适用于静态量）。两侧分开看：
+  - **shim 侧**（本节引文的 handler）：钩子检查必然落空，兜底信息是*无条件*行为，不携带"早于注册"的诊断含义。
+  - **内核侧**：直核家族在 `arch_boot` 入口注册钩子（`register_panic_diagnostic`），交接 v1 接收侧在 `resume_additive` 的 `store_kernel_info` 之后调用同一函数；之后内核阶段的 panic 才会把同一条消息按内核格式再打一遍（带 CPU 号与回溯）。钩子未注册在直核路径才是“panic 早于注册”的真实信号；交接 v1 接收侧同样有注册点，不能把“未注册”直接当成该路径的早期 panic 判据。
 
 **其余三条 panic 入口**：① U-Boot shim 发送侧 [panic](os/boot-shim/src/uboot_main.rs) 输出 `boot-shim(uboot) panic: <消息>`，固定 200 字节栈缓冲，经 `raw_serial`/`raw_serial_line` 输出后停机；发生在交接前、无 EBS，触发点由消息与位置自述（不变量随触发点）。② 接收侧 [panic](os/kernel-image/src/main.rs) 输出 `### minix-rs kernel image: PANIC — <消息> — halting`，经 early console 输出；发生在交接后接收端已开始执行。③ 校验入口 [validate_view](os/libs/minix-boot/src/kernel_info.rs) 在接收侧解码后、建表前 panic：来源缺失报 `declared RAM authority … has no source records` / `does not cover the projected map`（D-I2 来源可追溯），区间非法报 `is not ascending` / `has overlapping ranges` / `is not page-aligned`（D-I4 校验先于消费）。判据是消息是否带阶段前缀或字段/authority 名、是否给出期望与实际，以及它出现在交接前还是交接后。
 
@@ -1316,7 +1324,7 @@ raw_serial_line("boot-shim panic: ");
 | 快照位置错（自举页被报成可用） | `assert_bootstrap_outside_memmap` | `conventional memmap [a,b) overlaps bootstrap allocation [c,d)` | 核对快照调用点在三次分配（root/bump/arena）之后 |
 | 大页阶梯无档可用 | 规划层 `plan_boot_pages`（两个调用点：直核 `arch_boot` 家族与 v1 发送侧 `enter_kernel_image_v1`——后者服务 x86_64、aarch64、riscv64 U-Boot shim 三条路径） | 两条消息前缀对应两族：`arch_boot: page-size policy: …`（直核）/ `enter_kernel_image_v1: page-size policy: …`（v1 发送三路径）；消息体按变体分两种：`NoKernelPageSize` 是 `no kernel page size satisfies the layout`，`FallbackUnsupported` 是 `fallback page size <N> is not supported`（后者表示回退档本身不被硬件支持） | 跑 `bash os/kernel-image/check-layout.sh` 的 L3/L4/L5 |
 | 页表切换后取指故障 | `Paging::enable` 之后第一条指令 | QEMU `-d int` 日志里的异常记录；`CR2` 是页错误地址、`EPC` 是异常 PC | 核对恒等映射范围是否覆盖该地址（[02 篇](02-higher-half-kernel.md)的 4.3 节） |
-| 固件不设 `WRITE_BACK`，内核跨度被分类成 `Side` | `ebs_map` 的属性分类；随后 `KernelInfo::validate_requiring_sources` 的 strict 门 | `declared RAM authority … has no source records` 或内核跨度不落在两张表的任一区间内，strict 门 fail-closed | 看分类计数 `conv/res` 与内核跨度是否在 `reserved_regions`；确认固件内存描述符的 WB 位（§4.2.2/§4.4） |
+| 固件不设 `WRITE_BACK`，内核跨度被分类成 `Side` | `ebs_map` 的属性分类；随后 `KernelInfo::validate_requiring_sources` 的 strict 门 | `declared RAM authority … has no source records` 或内核跨度不落在两张表的任一区间内，strict 门 fail-closed | 看分类计数 `conv/res` 与内核跨度是否在 `reserved_regions`；确认固件内存描述符的 WB 位（§4.2.1/§4.4） |
 | `KernelInfo` 切片读回全零 | `vm_handoff::classify` 或后续消费者 | VM 侧"no free memory regions"类 panic | 核对 `store_kernel_info` 是否落了六块（§4.5） |
 
 **把 `assert_bootstrap_outside_memmap` 降级为 `debug_assert` 会怎样**（release 构建下它就消失了）：它挡的是"活的页表页与 bump 池被当作空闲内存交给 VM"这一类问题，而这类问题的发作要经过"VM 取帧 → 覆盖页表页 → 切换 CR3 → 取指失败"四步。这条断言只在两条 UEFI 路径的 `prepare_and_enter_kernel_image` 里运行：配对循环成功之后、建根之前，检查 root/bump/arena 三段（此时消息仍可经裸串口输出，消息里同时给出 conventional 区间与自举区间两个坐标）。它**不在** `prepare_boot` 路径上，也不在两个直核面里：那三条路径的自举页保护是另一组机制——U-Boot shim 在装载前用 ELF 程序头算出的 LMA 跨度对链接上界与 bump 池做编译期/运行期断言，两个直核面用 `place_modules` 的源区间 × bump 池检查，内核侧再由 `vm_handoff::classify` 按 `for_each_live_bootstrap` 整段扣除。把 UEFI 这条断言降级，等于把一段可读的坐标信息换成一次无坐标的崩溃；其余三路径本来就没有这条消息，排查时不要按它去找。
@@ -1330,11 +1338,11 @@ raw_serial_line("boot-shim panic: ");
 # 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的三类门表；
 # aarch64 直核面不在五条内（由 test-smp-aps-aarch64.sh 间接驱动，判据是 SMP 交付）。
 # 用现成脚本，它会把串口写入日志文件并 grep 标记。
-$ bash os/qemu-tests/test-shim-bootmarks-x86.sh         # x86_64 UEFI：shim→独立镜像交接门
-$ bash os/qemu-tests/test-shim-bootmarks-aarch64.sh      # aarch64 UEFI：两条固定标记（`kernel loaded (entry staged)`、`12 boot modules loaded`）+ 第三条变体之一（memmap source 行；DTB_CFGTABLE=1 形态则是 DTB preflight 拒绝行）
-$ bash os/qemu-tests/test-riscv64-uboot.sh              # riscv64 U-Boot 直载测试链：fatload + bootelf（装 hello-boot 测试内核）
-$ bash os/qemu-tests/test-riscv64-uboot-shim.sh         # riscv64 U-Boot shim：六路标门（表、装载、交接、调度器）
-$ bash os/qemu-tests/test-kernel-image-riscv64-bootface.sh   # riscv64 直核自引导（bootface 入口路径）
+$ bash os/qemu-tests/test-shim-bootmarks-x86.sh         # exit 0=PASS/1=FAIL/2=SKIP; x86_64 UEFI：shim→独立镜像交接门
+$ bash os/qemu-tests/test-shim-bootmarks-aarch64.sh      # exit 0=PASS/1=FAIL/2=SKIP; aarch64 UEFI：两条固定标记（`kernel loaded (entry staged)`、`12 boot modules loaded`）+ 第三条变体之一（memmap source 行；DTB_CFGTABLE=1 形态则是 DTB preflight 拒绝行）
+$ bash os/qemu-tests/test-riscv64-uboot.sh              # exit 0=PASS/1=FAIL/2=SKIP; riscv64 U-Boot 直载测试链：fatload + bootelf（装 hello-boot 测试内核）
+$ bash os/qemu-tests/test-riscv64-uboot-shim.sh         # exit 0=PASS/1=FAIL/2=SKIP; riscv64 U-Boot shim：六路标门（表、装载、交接、调度器）
+$ bash os/qemu-tests/test-kernel-image-riscv64-bootface.sh   # exit 0=PASS/1=FAIL/2=SKIP; riscv64 直核自引导（bootface 入口路径）
 # 关键行：x86 UEFI 至少看 `kernel loaded (entry staged)`、`12 boot modules loaded`、`[raw] entering kernel image v1`、
 #        `resuming high-half boot`、`entering scheduler`；aarch64 UEFI 看前两条固定标记 + 第三变体之一（见 §5.4）；
 #        riscv64 三条链的判据各不相同，按 §5.4 对应行判定：`test-riscv64-uboot.sh` 看
@@ -1375,7 +1383,15 @@ $ gdb-multiarch image.elf
 
 预期：各脚本输出含判定标签或路标行（标签名按脚本不同，见下）；关键行清单见本节正文与 §5.4。
 
-**五条脚本的前置件、判定标签与退出状态**（退出码统一 0=PASS、1=FAIL、2=SKIP；SKIP 是前置件缺失或宿主兼容缺口，看原因，不当失败）：`test-shim-bootmarks-x86.sh` 需 `qemu-system-x86_64`、`mdir`（mtools）、OVMF pflash，输出 `### TEST_RESULT: PASS test-shim-bootmarks-x86 ###` / `### TEST_RESULT: FAIL … ###`；`test-shim-bootmarks-aarch64.sh` 需 `qemu-system-aarch64`、`mdir`（`D1_DUMPDTB=1` 还需 `mcopy`）、AAVMF pflash，输出 `### TEST_RESULT: PASS test-shim-bootmarks-aarch64 ###` / `FAIL`；`test-riscv64-uboot.sh` 需 `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`、U-Boot，脚本输出 `RESULT: PASS (riscv64 U-Boot chain: …)` 或 `FAIL:`，串口判据是 `### TEST_RESULT: PASS hello-boot-riscv64 ###`；`test-riscv64-uboot-shim.sh` 需 `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`/`mcopy`、smode `uboot.elf`，脚本输出 `RESULT: PASS (D-73 … 6/6 markers …)` 或 `FAIL: progress stalled…`，判据是 `boot-shim: uboot leg enter`、`boot-shim: table built (MNXBOOT1`、`boot-shim: kernel + 12 modules loaded`、`boot-shim: [raw] entering kernel image v1`、`### minix-rs kernel-image: resuming high-half boot (handoff v1 arena, riscv64)`、`entering scheduler` 六标记；`test-kernel-image-riscv64-bootface.sh` 走 OpenSBI `-bios default -kernel`，需 `qemu-system-riscv64`、`dtc`、`fdtput` 与 kernel ELF、不依赖 U-Boot，输出 `### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###` / `FAIL`（表址行与失败行序）。
+**五条脚本的前置件、判定标签与退出状态**（退出码统一 0=PASS、1=FAIL、2=SKIP；SKIP 是前置件缺失或宿主兼容缺口，看原因，不当失败）：
+
+| 脚本 | 前置件 | 判定标签 | 退出状态 |
+|---|---|---|---|
+| `test-shim-bootmarks-x86.sh` | `qemu-system-x86_64`、`mdir`（mtools）、OVMF pflash | `### TEST_RESULT: PASS test-shim-bootmarks-x86 ###` / `### TEST_RESULT: FAIL … ###` | 0=PASS、1=FAIL、2=SKIP |
+| `test-shim-bootmarks-aarch64.sh` | `qemu-system-aarch64`、`mdir`（`D1_DUMPDTB=1` 还需 `mcopy`）、AAVMF pflash | `### TEST_RESULT: PASS test-shim-bootmarks-aarch64 ###` / `FAIL` | 0=PASS、1=FAIL、2=SKIP |
+| `test-riscv64-uboot.sh` | `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`、U-Boot | `RESULT: PASS (riscv64 U-Boot chain: …)` 或 `FAIL:`；串口判据 `### TEST_RESULT: PASS hello-boot-riscv64 ###` | 0=PASS、1=FAIL、2=SKIP |
+| `test-riscv64-uboot-shim.sh` | `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`/`mcopy`、smode `uboot.elf` | `RESULT: PASS (D-73 … 6/6 markers …)` 或 `FAIL: progress stalled…`；六标记：`boot-shim: uboot leg enter`、`boot-shim: table built (MNXBOOT1`、`boot-shim: kernel + 12 modules loaded`、`boot-shim: [raw] entering kernel image v1`、`### minix-rs kernel-image: resuming high-half boot (handoff v1 arena, riscv64)`、`entering scheduler` | 0=PASS、1=FAIL、2=SKIP |
+| `test-kernel-image-riscv64-bootface.sh` | OpenSBI `-bios default -kernel`；`qemu-system-riscv64`、`dtc`、`fdtput`、kernel ELF；不依赖 U-Boot | `### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###` / `FAIL`（表址行与失败行序） | 0=PASS、1=FAIL、2=SKIP |
 
 三层的分工：
 
