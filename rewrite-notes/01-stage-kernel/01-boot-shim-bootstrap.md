@@ -1333,6 +1333,8 @@ raw_serial_line("boot-shim panic: ");
 
 按“看输出 → 看异常与页表活动 → 看寄存器与内核结构值”三层排列。前两层给出预期输出的关键行；第三层给出 GDB 断点与要查的字段/寄存器。
 
+**运行环境前提**（三层命令共用）：宿主 Linux、在仓库根执行；QEMU 三架构可用；UEFI 路径的 pflash 固件为 OVMF/AAVMF（VARS 复制为可写副本）；riscv 直核走 OpenSBI `-bios default -kernel`，U-Boot 脚本用宿主 U-Boot。工件与构建入口见 §7.4（已构建的 `kernel.elf`、`disk.img`、测试内核与模块镜像）。退出码 0=PASS、1=FAIL、2=SKIP 只适用于第一层脚本；裸 QEMU 与 GDB 的预期与退出状态见各段注释。
+
 ```bash
 # EXPECT: 各脚本输出含 TEST_RESULT/路标行；关键行清单见 §6.4 正文
 # 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的三类门表；
@@ -1352,6 +1354,8 @@ $ bash os/qemu-tests/test-kernel-image-riscv64-bootface.sh   # exit 0=PASS/1=FAI
 
 # 裸 QEMU（需要自己准备固件与磁盘时）。两条 UEFI 路径都按脚本的 pflash 对配置：
 # 固件代码只读，VARS 先复制成可写副本；路径按发行版替换：
+# 预期：cp 成功无输出、exit 0；QEMU 串口 stdio 打印里程碑（`prepare_and_enter enter…` 等）或 panic，
+#       QEMU exit 0=正常结束，非 0=启动或参数失败（交互运行需手动停止）。
 $ cp <OVMF_VARS.fd> vars-x86.fd
 $ qemu-system-x86_64 -machine q35 -m 512M -net none -display none -serial stdio \
       -drive if=pflash,format=raw,unit=0,file=<OVMF_CODE.fd>,readonly=on \
@@ -1369,8 +1373,11 @@ $ qemu-system-riscv64 -machine virt -nographic -bios default -kernel image.elf \
       -d int,mmu,cpu_reset -D qemu.log
 # 关键行：qemu.log 里的异常记录形如 riscv_cpu_do_interrupt: hart:0, async:0, cause:…, epc:0x…, desc=…
 # 若关键行缺失：说明 CPU 没有产生异常，问题在输出通道或更早的停机（例如 halt 驻留）。
+# 预期：qemu.log 出现上述异常/页表记录，QEMU exit 0=正常结束，非 0=启动或参数失败。
 
 # 第三层：GDB 远程调试（-s 开 gdbstub，-S 暂停在第一条指令）
+# 预期：`target remote :1234` 显示 `Remote debugging using :1234`，断点命中时停在对应符号；
+#       QEMU 保持暂停（手动停止），gdb exit 0=正常退出、非 0=连接或符号加载失败。
 $ qemu-system-riscv64 -machine virt -nographic -bios default -kernel image.elf -s -S
 $ gdb-multiarch image.elf
 (gdb) target remote :1234
