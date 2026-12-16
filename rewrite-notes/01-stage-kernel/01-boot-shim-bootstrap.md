@@ -1482,17 +1482,17 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 
 ### 7.5 符号速查（C ↔ Rust ↔ 章节）
 
-按符号查读用（跨篇符号在“相关章节”列标注篇名；这是**速查表**，不保证穷举）。三张 C→Rust 表冲突时的完整优先序是：**源码 > 定义节（§3、§4 正文） > 速查表（§7.5）**；速查表只做索引，不裁决落点；表格自身与源码冲突，以源码为准。
+按符号查读用（跨篇符号在“相关章节”列标注篇名；本表以正文可解析符号为下限）。三张 C→Rust 表冲突时的完整优先序是：**源码 > 定义节（§3、§4 正文） > 速查表（§7.5）**；速查表只做索引，不裁决落点；表格自身与源码冲突，以源码为准。
 
 | C 侧符号 | Rust 侧对应 | 相关章节 |
 |---|---|---|
 | `MINIX` / `multiboot_init`（`head.S`） | `os/boot-shim/src/main.rs:fn main` → `prepare_and_enter_kernel_image` → `enter_kernel_image_v1` → `arch_boot_resume_v1` | §1.1 / §3.1 / §4.7 |
-| `load_stack` / `load_stack_start` | **没有同名对应物**：C 侧真正写进 `%esp` 的是 `load_stack_start`；Rust 入口汇编把 sp 初值设为 `kernel_boot_stack_top`（64 KiB 引导栈数组自身的顶），kmain 前由 `jump_to_kmain` 换到 `kern_stack_top`（镜像尾）。两者只角色相似、不是同一对象 | §4.4 / §4.7 |
+| `load_stack_start` | C 侧 `head.S` 的 `load_stack_start → pre_init` 属 01；Rust 侧无同名对应物：`kern_stack_top` 是镜像尾（`jump_to_kmain` 把 sp 置到镜像尾），`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶（定在收口之前），两者不是同一对象 | §4.4 / §4.7 |
 | `pre_init` | `prepare_and_enter_kernel_image`（UEFI 两条路径）/ `opensbi_helpers::prepare_boot`（U-Boot 路径） | §2.1–§2.3 / §3.1 / §3.5.1 / §4.7 |
 | `get_parameters` | `prepare_and_enter_kernel_image` + `ebs_pair` / `prepare_boot`（U-Boot）/ `run_self_boot`（直核）的发送侧 `BootReport` | §1.3 / §2.2 / §3.2 / §4.7 |
 | `add_memmap` / `cut_memmap` | 构建侧：`ebs_pair::pair_and_classify`（UEFI）/ `DtbMemoryMap`（U-Boot 与直核）/ `build_memmaps`（测试辅助）；内核侧：`vm_handoff::FreeRangeSet` 扣减 | §2.2 / §3.3 / §3.4.1 / §4.7 |
 | `alloc_lowest` | 无对应物（AP 启动归 SMP 篇；低地址代码拷入端 `install_at` 已有） | §4.7 |
-| `overlaps` | 防线 A–D：A 源 × 目标、B 段间目标 × 目标、C 模块 × 内核跨度（装载期）、D `KernelInfo::validate_requiring_sources`（模块 × 内核跨度 + 模块 × 模块，接收侧复核；模块 × 内核与 C 故意重复，因为接收侧不能信任发送侧已查） | §4.3 / §4.7 |
+| `overlaps` | 防线 A–D：A 段文件字节区间与目标 LMA 不相交、B 各段目标 LMA 两两不相交、C 模块区间不落进内核物理跨度、D 接收侧 `KernelInfo::validate_requiring_sources` 重查同一对关系并追加模块对模块 | §4.3 / §4.7 |
 | `pg_clear` / `pg_identity` / `pg_mapkernel` / `pg_load` / `vm_enable_paging` | Step 1–3、`new_from_page`、`enable` | §4.1 / §4.7 / [02 篇](02-higher-half-kernel.md)的 4.3 节 |
 | `freepde_start` | 字段已退场（handoff 与 `GET_KINFO` 载荷均不含该位） | §3.2.1 / §3.4.3 |
 | `alloc_pagetable` | `os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page`（注册式分配器） | §3.4.2 / §3.8 / §4.7 |
@@ -1501,11 +1501,18 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | `mem_high_phys` | 无对应物（boot identity 窗口） | §3.2.1 |
 | `kinfo`（全局） | `KernelInfo`（按值交接 + `.bss` 深拷） | §2.0–§2.3 / §3.2 / §4.4 / §4.7 |
 | `kmain` | `kmain`（高半执行） | §2.0–§2.3 / §3.2 / §4.1 / §4.7 |
-| `k_initial_stktop` | 角色对应（换栈目标），**不是同一对象**：`kern_stack_top` 是镜像尾（`jump_to_kmain` 前换栈用），`kernel_boot_stack_top` 是入口 sp 初值（引导栈数组自身的顶） | §4.4 / §4.7 |
+| `k_initial_stktop` | 角色对应（换栈目标），**不是同一对象**：`kern_stack_top` 是镜像尾（`jump_to_kmain` 把 sp 置到镜像尾），`kernel_boot_stack_top` 是 64 KiB 引导栈数组自身的顶（定在收口之前） | §4.4 / §4.7 |
 | `mb_set_param` | `normalize_param_buf`（`minix-boot` 的规约化实现：统一分词/拒绝规则，替代 C 的边写边删） | §1.1 / §2.2 / §3.2.2 / §4.7 |
-| `pg_map` | `map`（`os/arch/src/x86_64/paging.rs` 的 4 KB 细粒度映射）；`pg_mapkernel` 见 §4.7：`build_bootstrap_root_and_enable` 的 Step 2（`map_huge`） | §4.7 |
+| `pg_map` | `map`（`os/arch/src/x86_64/paging.rs` 的 4 KB 细粒度映射）；`pg_mapkernel` 见 §4.7：`build_bootstrap_root_and_enable` 的 Step 2 | §4.7 |
 | `kmessages`（别名 `kmess`） | `KernelConsole`（`os/kernel/src/kmess.rs`，独立内核消息设施） | §1.1 / §2.0 / §2.2 / §3.2.1 |
 | `image[]` | `boot_procs[]`：内核侧从 `boot_modules` 构造 boot image 表（[build_vm_handoff](os/kernel/src/vm_handoff.rs)） | §1.1 / §2.1 / §2.2 / §3.2 |
+| `BootHandoffV1` | 固定宽度 wire 信封（`os/libs/minix-boot/src/handoff_v1.rs`，v10 固定 128 B，只含标量与 `byte_len` 描述符） | §3.2 / §3.2.3 / §4.2 |
+| `VmBootHandoff` | VM 交接记录（`os/kernel/src/vm_handoff.rs`；`free_regions`/`deducted` 容量见 §4.5） | §3.2.1 / §4.5 |
+| `BootPrepareResult` | U-Boot 引导准备的返回类型（`os/libs/minix-boot/src/boot_prepare.rs`，含 `report` 等字段） | §3.5.1 |
+| `FileLoader` | 取件 trait（`os/boot-shim/src/loader.rs`；`FileBytes::Borrowed`/`Owned` 两种返回） | §3.5.1 / §4.3 |
+| `SourceRecord` | 来源记录（11 个字段；`input_object`/`kind`/`origin` 等，见 §3.3 字段表） | §3.3 / §4.4 / §5.1 |
+| `EarlyConsole` | 硬件输出通道 trait（`os/plat/src/early_console.rs`，每架构至少实现 `write_byte`） | §3.2.1 |
+| `InputObjectId` / `RamAuthority` | 输入对象标识与 RAM 权威（`RamAuthority` 二值 DTB/UEFI；wire tag 规则见 §3.3） | §3.3 / §4.4 |
 | —（Rust 侧符号） | `KernelInfo`：接收侧 `.bss` 副本，10 个字段；`BootReport<'_>`：发送侧九字段借用视图 | §3.2 / §4.4 / §4.5 |
 | —（Rust 侧符号） | `BootStorage`：发送侧定长载荷存储；`kern_stack_top()`：由 `kern_virt_base + kern_size` 派生 | §3.2 / §4.4 |
 | —（Rust 侧符号） | `arena`：三条 v1 路径的八页交接区；`VmBootAllocator`：VM 启动期的取页游标 | §3.2.3 / §4.6 / §4.7 |
