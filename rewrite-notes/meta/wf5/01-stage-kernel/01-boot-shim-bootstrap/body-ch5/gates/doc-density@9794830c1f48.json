@@ -1,0 +1,20 @@
+{
+ "gate": "doc-density",
+ "commit": "9794830c1f4891da43727d5ce398bb41885aefa8",
+ "binding": {
+  "content": "19a2b48acdc298682433d12a0b3e863a42f7675393fcf33852fb46cc2815f6a0",
+  "rules": "cfea16e1578182cf",
+  "input:outline-ch5": "abc999355b749c5895b4c365636b656bf503039fed385f03d3a2f8fc76e11d66",
+  "input:code": "52922c3a6dc02255872a2d980efc97d56fbd78eb7e3fcd7f02121583f9452c38",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585",
+  "gate:test-claims": "6ede00a49b71867d46bc20c43dc55473cb567c3fbea5640faa624dae22e42222"
+ },
+ "rc": 0,
+ "at_ns": 1797403301467585182,
+ "at": "2026-12-16T14:41:41+0800",
+ "log": "== doc-code-density-check: /home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/body-ch5-19a2b48a.md  (模式：report)\n章                            承载 码 令 图 架 辨  短 豁免   判定\n5. 测试：四条不变量各自的证据    0   0   0   0   1   0    0    0 非承载章型(报告)\n---\n分母：承载/诊断章(可判) 0 / 全部章 1；豁免 0。\n读数：三架构/调用图/源码辨析 = 读数项，缺失由 review 逐条判定或登记豁免（非自动阻断）。\n⚠ 未识别到可判承载/诊断章（标题均被排除或无内容锚点）→ 不判 ✅，请人工确认承载章型排除是否过宽。\n"
+}
