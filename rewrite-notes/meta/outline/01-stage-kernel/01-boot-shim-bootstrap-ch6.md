@@ -48,6 +48,8 @@
 - 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:KernelInfo`
 - 教学要点：只讲有学习价值的反例。
 
+三架构: 无新语义（本章是诊断章，不引入新机制；三架构只在 §6.1 的阶段路标与 §6.4 的命令按各自固件路径不同，判据与失败归因同一，不产生架构差异）。
+
 ## 审查
 
 大纲必须过 instructional-outline + editor-outline + reader-b 三份 3/3；
