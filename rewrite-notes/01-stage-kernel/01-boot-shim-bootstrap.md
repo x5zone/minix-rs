@@ -1214,11 +1214,18 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 ## 6. 诊断
 
-启动异常时不要从第一行顺读，按现象定位卡在哪一段：完全没有输出、报来源缺失、报区间非法、或者进入高半后数据不对。每段有对应的检查点，先定位阶段再读细节。
+前面各章都是顺读的讲解；这一章反过来，启动异常时从你看到的现象出发定位阶段：完全没有输出、报来源缺失、报区间非法、或者进入高半后数据不对。每段有对应的检查点，先定位阶段再读细节。
 
 ### 6.1 EBS 分界、两种裸串口写法与里程碑清单
 
-在 UEFI 路径上，两条通道按 `ExitBootServices` 分界：EBS 之前是固件控制台（`uefi::println!`，经 ConOut——固件的控制台输出协议）；EBS 之后是裸串口（`raw_serial`/`raw_serial_line`）。U-Boot shim 与两个直核面没有 EBS 这一步，只有裸串口。因此里程碑输出分两段。下文的 `raw_serial` 与 `raw_serial_line` 是同一条裸串口通道内的两种写法，不是两条通道。
+在 UEFI 路径上，两条通道按 `ExitBootServices` 分界（在 [pair_and_classify](os/boot-shim/src/ebs_pair.rs) 内完成）：EBS 之前是固件控制台（`uefi::println!`，经 ConOut——固件的控制台输出协议）；EBS 之后是裸串口（`raw_serial`/`raw_serial_line`）。U-Boot shim 与两个直核面没有 EBS 这一步，只有裸串口。因此里程碑输出分两段。下文的 `raw_serial` 与 `raw_serial_line` 是同一条裸串口通道内的两种写法，不是两条通道。
+
+| 阶段 | 关键路标 | 能证明 | 不能证明 |
+|---|---|---|---|
+| EBS 前（UEFI 发送侧） | `boot-shim: prepare_and_enter enter`、`kernel loaded (entry staged)`、`12 boot modules loaded`、`param_buf bytes=…` | 固件控制台或 EBS 前准备已走到该行 | EBS 已成功、分类与来源覆盖成立 |
+| EBS 后发送侧 | `[raw] boot services exited (paired)`、`memmap source: …`、`[raw] arena=… conv=… res=…`、`[raw] entering kernel image v1` | 配对循环退出、分类与 arena 已就位、即将跳转 | 建根/开分页成功、接收端已开始执行 |
+| 发送侧建根与跳转前 | `kernel: v0`–`v4`、`kernel: step1+2 mappings ok` | Step 1/2 映射已过（跳转前） | 已进入独立镜像（可能是跳转前，也可能接收端无声） |
+| 接收端启动 | `### minix-rs kernel-image: resuming high-half boot…`、第二组 `kernel: v0`、`entering scheduler` | 接收端已进入 Rust 面并走到接收侧路标 | 真实硬件或覆盖范围外路径成立 |
 
 ```rust
 // 节选（只保留 asm 一行），os/boot-shim/src/lib.rs:fn raw_serial。
@@ -1228,7 +1235,7 @@ unsafe {
 ```
 被省略的 SAFETY 注释给出这条写入的安全性依据：COM1 数据口是 QEMU/PC 平台的固定 I/O 资源，而引导准备阶段 boot-shim 是唯一写者（固件已经把控制权交出去、内核还没起来，没有并发写者），`out` 指令没有内存副作用。
 
-`raw_serial` 与 `raw_serial_line` 的差别：后者在写之前等发送侧腾空（x86_64 读 LSR bit5，有界轮询）并在 `\n` 前补 `\r`；前者在 x86_64 上不等、也不补——aarch64 上这两个函数共用同一个带节流的发射器（源码注释明写本架构上"等腾空"与"不等"没有区别），差别只剩 `\n` 前补不补 `\r`。前者用于"已经知道自己在写什么、只想尽快留下痕迹"的场合（例如 EBS 之后的第一行），后者用于 panic 路径。
+`raw_serial` 与 `raw_serial_line` 的差别按架构：后者在写之前等发送侧腾空（x86_64 读 LSR bit5，有界轮询）并在 `\n` 前补 `\r`；前者在 x86_64 上不等、也不补——aarch64 上这两个函数共用同一个带节流的发射器（源码注释明写本架构上"等腾空"与"不等"没有区别），差别只剩 `\n` 前补不补 `\r`；riscv64 上 `raw_serial` 走 [minix_plat::riscv64::early_console::write_str](os/plat/src/riscv64/early_console.rs)（在 `\n` 前自动补 `\r`，等待与否由 SBI 控制台决定），`raw_serial_line` 走同一发射器并在 `\n` 前补 `\r`。`[raw]` 行与 panic 行在各路径上的实际写法因此按架构不同。前者用于"已经知道自己在写什么、只想尽快留下痕迹"的场合（例如 EBS 之后的第一行），后者用于 panic 路径。
 
 里程碑清单（每条给源码位置与**适用路径**；这些字符串是排查时的定位依据。清单里没有独立的 step3 路标——开分页夹在 `step1+2` 与 `step4` 之间，源码未单独打点）。表中 **DM = Direct Map**（全篇同一含义，定义见 §4.8），"DM coverage" 指把 Direct Map 线性窗口在活动根上加法建立；"device window empty" 指这次没有需要并入的设备窗口：
 
@@ -1283,11 +1290,15 @@ raw_serial_line("boot-shim panic: ");
 - 输出经 `raw_serial_line`（带 `\r` 补全与发送侧等待）：panic 消息只走裸串口，不碰任何可能已失效的固件通道。
 - 最后尝试诊断钩子：诊断钩子静态量随 `minix-types` 编进**每个二进制各自的一份**——跨镜像交接意味着 boot-shim 与内核各有自己的 `.bss`，shim 侧的钩子恒未注册（§3.2 的"两个 `.bss`"论证同样适用于静态量）。于是两侧分开说：**shim 侧**（本节引文的 handler），钩子检查必然落空、兜底信息是*无条件*行为，不携带"早于注册"的诊断含义；**内核侧**——直核家族在 `arch_boot` 入口注册钩子（`register_panic_diagnostic`），v1 接收侧在 `resume_additive` 的 `store_kernel_info` 之后调用同一函数；之后内核阶段的 panic 才会把同一条消息按内核格式再打一遍（带 CPU 号与回溯）。钩子未注册在直核路径才是“panic 早于注册”的真实信号；v1 接收侧同样有注册点，不能把“未注册”直接当成该路径的早期 panic 判据。
 
+**其余三条 panic 入口**：① U-Boot shim 发送侧 [panic](os/boot-shim/src/uboot_main.rs) 输出 `boot-shim(uboot) panic: <消息>`，固定 200 字节栈缓冲，经 `raw_serial`/`raw_serial_line` 输出后停机；发生在交接前、无 EBS，触发点由消息与位置自述（不变量随触发点）。② 接收侧 [panic](os/kernel-image/src/main.rs) 输出 `### minix-rs kernel image: PANIC — <消息> — halting`，经 early console 输出；发生在交接后接收端已开始执行。③ 校验入口 [validate_view](os/libs/minix-boot/src/kernel_info.rs) 在接收侧解码后、建表前 panic：来源缺失报 `declared RAM authority … has no source records` / `does not cover the projected map`（D-I2 来源可追溯），区间非法报 `is not ascending` / `has overlapping ranges` / `is not page-aligned`（D-I4 校验先于消费）。判据是消息是否带阶段前缀或字段/authority 名、是否给出期望与实际，以及它出现在交接前还是交接后。
+
 **在 panic handler 里调用 `format!` 或固件服务会怎样**：第二次故障（分配失败、协议空指针）会在处理第一次故障的过程中发生——串口上得到的是"panic 处理自身的崩溃"或什么都没有，而原始 panic 的消息与位置被彻底覆盖。"panic 路径上不能分配、不能调固件服务、只能纯 CPU 操作加裸串口"这条约束就是从这里来的。
 
 ### 6.3 典型失败模式与诊断信号
 
 （复现这些失败的通用命令见 6.4；两条链路的互指：本节给"哪个信号说明什么"，6.4 给三层捕获手段。）
+
+本章现象统一映射到设计侧 D-I1–D-I4（与 §1.2 接收侧 I1–I4 编号独立）：来源缺失 → D-I2（[validate_view](os/libs/minix-boot/src/kernel_info.rs) 的 `declared RAM authority … has no source records` / `does not cover the projected map`，或覆盖审计拒绝）；区间非法 → D-I4（解码后、建表前的 `is not ascending` / `has overlapping ranges` / `is not page-aligned` 拒绝）；交接后数据错 → D-I3（`report()` 只暴露已提交前缀、`store_kernel_info` 落盘六块完整，`KernelInfo` 切片读回全零属此类）；若现场是 wire 值截断或字段错位，则回到 D-I1。
 
 表的前两行是 **C 原作的失败模式**（`boot.cfg` 指令次序、`head.S` 的 `push` 次序）——重写产品没有这两个触发点，列出只为对照 §2.1/§2.2 的断言行为，排查重写链时直接跳过；其余各行是 Rust 链上会遇到的。
 
@@ -1362,7 +1373,9 @@ $ gdb-multiarch image.elf
 (gdb) info registers
 ```
 
-预期：各脚本输出含 TEST_RESULT/路标行；关键行清单见本节正文与 §5.4。
+**五条脚本的前置件、判定标签与退出状态**（退出码统一 0=PASS、1=FAIL、2=SKIP；SKIP 是前置件缺失或宿主兼容缺口，看原因，不当失败）：`test-shim-bootmarks-x86.sh` 需 `qemu-system-x86_64`、`mdir`（mtools）、OVMF pflash，输出 `### TEST_RESULT: PASS test-shim-bootmarks-x86 ###` / `### TEST_RESULT: FAIL … ###`；`test-shim-bootmarks-aarch64.sh` 需 `qemu-system-aarch64`、`mdir`（`D1_DUMPDTB=1` 还需 `mcopy`）、AAVMF pflash，输出 `### TEST_RESULT: PASS test-shim-bootmarks-aarch64 ###` / `FAIL`；`test-riscv64-uboot.sh` 需 `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`、U-Boot，脚本输出 `RESULT: PASS (riscv64 U-Boot chain: …)` 或 `FAIL:`，串口判据是 `### TEST_RESULT: PASS hello-boot-riscv64 ###`；`test-riscv64-uboot-shim.sh` 需 `qemu-system-riscv64`、`mkimage`、`mkfs.vfat`、`mdir`/`mcopy`、smode `uboot.elf`，脚本输出 `RESULT: PASS (D-73 … 6/6 markers …)` 或 `FAIL: progress stalled…`，判据是 `boot-shim: uboot leg enter`、`boot-shim: table built (MNXBOOT1`、`boot-shim: kernel + 12 modules loaded`、`boot-shim: [raw] entering kernel image v1`、`### minix-rs kernel-image: resuming high-half boot (handoff v1 arena, riscv64)`、`entering scheduler` 六标记；`test-kernel-image-riscv64-bootface.sh` 走 OpenSBI `-bios default -kernel`，需 `qemu-system-riscv64`、`dtc`、`fdtput` 与 kernel ELF、不依赖 U-Boot，输出 `### TEST_RESULT: PASS test-kernel-image-riscv64-bootface ###` / `FAIL`（表址行与失败行序）。
+
+预期：各脚本输出含判定标签或路标行（标签名按上列脚本不同）；关键行清单见本节正文与 §5.4。
 
 三层的分工：
 
@@ -1376,7 +1389,19 @@ $ gdb-multiarch image.elf
 
 ### 6.5 反例与边界
 
-**正确路径**：固定栈缓冲 + `raw_serial_line` + 可选诊断钩子。**错误路径**：在 panic handler 里调用 `format!` 或固件服务；第二次故障会在处理第一次故障时发生，串口上只剩 panic 处理自身的崩溃或什么都没有，原始消息与位置被覆盖。差别不在输出格式，而在故障处理本身是否可重入。
+**误读路标的反例**：只看路标不看分界，把 `kernel: step1+2 mappings ok` 或 `kernel:` 前缀当成已进入独立镜像；把 SKIP 当失败（SKIP 是宿主兼容缺口或前置件缺失，须看版本与原因）；只看 panic 文本不看阶段与期望值。
+
+**panic 路径重入的反例**：**正确路径**是固定栈缓冲 + `raw_serial_line` + 可选诊断钩子。**错误路径**是在 panic handler 里调用 `format!` 或固件服务；第二次故障会在处理第一次故障时发生，串口上只剩 panic 处理自身的崩溃或什么都没有，原始消息与位置被覆盖。差别不在输出格式，而在故障处理本身是否可重入。边界：panic 只走裸串口，不碰可能已失效的固件通道。
+
+**小结（现象 → 小节路由表）**：
+
+| 现象 | 去哪个小节 |
+|---|---|
+| 完全无输出，或路标停在某一阶段 | §6.1 |
+| 出现 panic 文本 | §6.2 |
+| 报来源缺失、区间非法或交接后数据错 | §6.3 |
+| 要选命令与预期输出 | §6.4 |
+| 怀疑误读判据或 panic 路径重入 | §6.5 |
 
 ## 7. 参见
 
