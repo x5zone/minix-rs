@@ -1479,6 +1479,7 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 - `os/qemu-tests/{test-shim-bootmarks-aarch64,test-shim-bootmarks-x86,test-riscv64-uboot,test-riscv64-uboot-shim,test-kernel-image-riscv64-bootface,test-kernel-image-riscv64,test-riscv64-boot-full,test-cmd-smoke,test-atf-riscv64,test-cmd-smoke-riscv64,test-smp-aps-aarch64,test-smp-aps-riscv64}.sh`
 - `os/qemu-tests/run_all.sh`
 - `os/kernel-image/check-layout.sh`
+- `os/xtask`（`cargo run -p xtask image` 组装 boot-shim + kernel + 12 modules 的可启动镜像，产出 `kernel.elf`/`disk.img`；`cargo run -p xtask qemu` 用该镜像启动 QEMU）
 
 ### 7.5 符号速查（C ↔ Rust ↔ 章节）
 
