@@ -1124,7 +1124,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 - **I3 所有权明确**，判据是每族 `fill_*` 只接受一次调用、`report()` 只暴露已提交前缀；要排除的失败是第二次填充与切片活过 backing。证据是前缀测试与五个单次填充测试。
 - **I4 校验先于消费**，判据是解码后先 `validate_requiring_sources` 再 store 与建表；要排除的失败是非法布局进入建表。证据是拒绝用例与源码顺序 pin。
 
-四条各有自己的证据，不能互相借用；每行的“不证明什么”列与正向证据同等重要。“证据”在本章指单件测试、单一 pin 或单道门，与 §5.2 按执行位置分的三类证据不是同一个划分。
+四条各有自己的证据，不能互相借用；每行的“不证明什么”列与正向证据同等重要。“证据”在本章指单件测试、单一 pin 或单道门，与 §5.2 按执行位置分的三层证据不是同一个划分。
 
 | 不变量（机制） | 测试函数 | 断言 | 行为 | 文件 | 不证明什么 |
 |---|---|---|---|---|---|
@@ -1146,7 +1146,7 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 **I1 的另一层证据：** 编译期布局断言不是测试函数。[WireBootModule](os/libs/minix-boot/src/handoff_v1.rs) 等 wire 类型在每个目标构建时断言宽度、对齐与偏移。它证明尺寸与偏移，不证明字段语义。
 
-### 5.2 三类证据的分工：宿主测试、编译期断言与真机门
+### 5.2 三层证据的分工：宿主测试、编译期断言与真机门
 
 证据分三层，不是“宿主 / 真机”两层：宿主测试、编译期跨目标断言、真机门。三层按执行位置划分，合起来才覆盖一条不变量的全部证据；单看任何一层都会漏结论。
 
@@ -1164,12 +1164,12 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 §5.1 列的是已有证据；本节只列矩阵尚未覆盖、值得补的证明问题，不重复已有测试。方法是从机制段落反推“断言对象 + 失败条件”。
 
-**示范：混合 authority 覆盖（I2）。** 现有 [test_validate_requiring_sources_refuses_missing_authority](os/libs/minix-boot/src/kernel_info.rs) 覆盖“一条本 authority 记录都没有”的早退。过滤层本身已有负控（[uefi_projection_cannot_be_covered_by_a_dtb_memory_record](os/libs/minix-boot/src/memmap_source.rs) 与 `reserved_projection_is_also_authority_filtered` 证明另一 authority 的记录不算覆盖）；尚未覆盖的是上一层的分支：记录集里同时含本 authority 与另一 authority，本 authority 记录存在（`.any()` 通过），但本 authority 的子集不覆盖 map。新断言对象是 `KernelInfo::validate_requiring_sources` 对这份混合记录集的拒绝；失败条件是本 authority 子集缺覆盖、却因另一 authority 的记录在场而通过。
+**示范：非物理域守卫在保留区路径上的直接用例（I2）。** authority 过滤已由 [uefi_projection_cannot_be_covered_by_a_dtb_memory_record](os/libs/minix-boot/src/memmap_source.rs) 与 [reserved_projection_is_also_authority_filtered](os/libs/minix-boot/src/memmap_source.rs) 直接覆盖自由区与保留区，非物理域拒绝已由 [the_source_audit_ignores_non_physical_records](os/libs/minix-boot/src/memmap_source.rs) 覆盖自由区的 `records_cover`；保留区走 `records_cover_mixed`（按种类按页外扩），现有用例没有把一条保留记录改成非物理域再断言 `ReservedSpanWithoutSource`。新测试的断言对象是“kind 为保留、范围（含未对齐）与 authority 都匹配、只有地址域不是 `Physical`”的记录：外扩后本来覆盖保留区，审计仍须拒绝；改回 `Physical` 后通过。失败条件是把非物理域记录算进保留区覆盖。
 
 其余三条各给断言对象与失败条件：
 
-- **I1 wire 解码边界**：新断言对象是 [WireSourceRecord](os/libs/minix-boot/src/handoff_v1.rs) 对零长度或反向 range 的拒绝；失败条件是 `start >= end` 的记录仍被 `decode` 接受并进入 `source_records`。
-- **I3 UEFI 发送侧例外**：新断言对象是接收侧 `KernelInfo.source_records` 的切片 backing 落在 `SOURCE_RECORD_STORE`（v1 接收路径由 `decode_sources` 直接解码进该 `.bss` 存储；[land_and_store](os/kernel/src/lib.rs) 只在直核路径补齐落盘，同址时跳过拷贝）；失败条件是切片仍指向 wire arena。
+- **I1 跨镜像指针扫描**：现有 [envelope_contains_no_sender_pointers](os/libs/minix-boot/src/handoff_v1_write.rs) 与 [envelope_contains_no_static_slice_pointers](os/libs/minix-boot/src/handoff_v1_write.rs) 都以 DTB 报告为样本；未覆盖的是 UEFI 分类器直写后的同一 arena。新断言对象是 `pair` 产物序列化后的信封与记录区每个 8 字节字；失败条件是分类器直写路径把发送侧地址或静态切片地址写进 arena。
+- **I3 单次填充**：五个 `fill_*_twice_is_refused` 只断言第二次调用 panic；未覆盖的是拒绝发生在写入之前。新断言对象是先提交非空第一次填充、再用 `catch_unwind` 包住第二次填充（闭包故意写哨兵）后的 `report()`：五个切片与 param 字节仍只含第一次前缀；失败条件是第二次调用在 panic 前改写了槽位或提交计数。
 - **I4 接收侧解码到校验**：新断言对象是“`decode_sources` 产出的记录集交给 `validate_requiring_sources` 时被拒绝”这一端到端用例（现有拒绝用例都直接构造 `KernelInfo`）；失败条件是解码出的缺覆盖记录集通过校验。
 
 ### 5.4 真机门链
@@ -1184,21 +1184,22 @@ C 侧的接收点是 `kmain`（`kinfo_t *local_cbi`）：`minix3/minix/kernel/ma
 
 门链依赖是归因关系，不是执行顺序：① 是 ②③ 的归因基线（① 通过之前，②③ 的失败不能归因于 shim；各门脚本仍独立运行）；② 补 x86 的全序与 aarch64 的加载段；③ 独立验证 riscv 链路。缺 ① 时，②③ 的失败无法区分是 shim 还是内核布局；缺 ② 时，x86 的 shim→独立镜像顺序与 aarch64 的 shim 加载段只剩 ① 的启动结论，无法定位卡在加载还是跳转；缺 ③ 时，riscv 的 U-Boot 路径只剩宿主与测试内核证据。
 
-三类门各自断言自己的判据；它们共同止步于 QEMU/测试内核，不证明真实硬件、不证明覆盖范围外路径，也不检查 wire 内容；这些边界回到 §5.2 的三类证据分工。
+三类门各自断言自己的判据；它们共同止步于 QEMU/测试内核，不证明真实硬件、不证明覆盖范围外路径，也不检查 wire 内容；这些边界回到 §5.2 的三层证据分工。
 
 ### 5.5 测试缺口与关闭记录
 
-缺口只登记三态，状态迁移必须有证据：
+缺口登记四态，状态迁移必须有证据：
 
 | 状态 | 含义 | 关闭证据 | 本文实例 |
 |---|---|---|---|
 | 未测 | 可在宿主或测试内核补断言 | 新增断言通过 | x86 hello-boot 不检查 memmap 覆盖 → 由 test-memmap 门关闭 |
 | 已证明不可测 | 受架构或固件限制宿主无法执行 | 只能是真机门；通过后转“已关闭” | 切页表入口不能在宿主执行 → `test-paging-enable` 门关闭 |
+| 仅静态可证 | 运行时测试与真机门都无法稳定触达 | fail-closed 分支加代码审阅，或跨目标编译期布局断言 | `run_self_boot` 的 halt 侧与两处 bump 池重叠臂靠代码审阅（设计 Ch4）；I1 的 wire 布局靠跨目标编译断言 |
 | 已关闭 | 关闭证据已通过 | — | 上两例关闭后的状态 |
 
-“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。切页表入口一例中，宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的写入次序证据，不能单独关闭该缺口。
+“未测”是待办，“已证明不可测”是结论：后者不再要求补宿主测试，只要求真机门覆盖。切页表入口一例中，宿主 [kernel_entries_store_before_any_page_allocation](os/kernel/tests/store_before_alloc_pin.rs) 只是辅助的写入次序证据，不能单独关闭该缺口。“仅静态可证”是另一类结论：不要求编造不可稳定合成的负例，关闭证据是 fail-closed 分支与代码审阅，或编译期布局断言，且不冒充真机门；设计 Ch4 已登记 `run_self_boot` 的 halt 侧与两处 bump 池重叠臂只靠代码审阅兜底，I1 的 wire 布局断言见 §5.2。
 
-关闭一个缺口时在 §5.1 对应行补一条同层证据：把该门的判据写进“行为”列、门脚本写进“文件”列，并注明它只覆盖该行声明的范围。§5.1 现列的十四行全部是宿主或 pin 证据，没有一行由真机门关闭；上表两例是本章记录到的缺口迁移，不是矩阵里已有的行。因此 §5.1 的“不证明什么”列本身不是“已关闭”的标记，而是“未测”或“已证明不可测”的具体条目——没有进入上表登记的，默认按“未测”处理，不能一句“没有未关闭缺口”带过。
+关闭一个缺口时在 §5.1 对应行补一条同层证据：把该门的判据写进“行为”列、门脚本写进“文件”列，并注明它只覆盖该行声明的范围。§5.1 现列的十五行全部是宿主或 pin 证据，没有一行由真机门关闭；上表两例是本章记录到的缺口迁移，不是矩阵里已有的行。因此 §5.1 的“不证明什么”列本身不是“已关闭”的标记，而是待登记条目的线索：每个未关闭项都要先归入“未测”“已证明不可测”或“仅静态可证”之一并登记关闭证据，不能默认按“未测”处理，也不能一句“没有未关闭缺口”带过。
 
 ### 5.6 反例与边界
 
