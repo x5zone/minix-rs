@@ -1513,6 +1513,13 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | —（Rust 侧符号） | `SourceRecord`：来源记录（11 个字段；`input_object`/`kind`/`origin` 等，见 §3.3 字段表） | §3.3 / §4.4 / §5.1 |
 | —（Rust 侧符号） | `EarlyConsole`：硬件输出通道 trait（`os/plat/src/early_console.rs`，每架构至少实现 `write_byte`） | §3.2.1 |
 | —（Rust 侧符号） | `InputObjectId` / `RamAuthority`：输入对象标识与 RAM 权威（`RamAuthority` 二值 DTB/UEFI；wire tag 规则见 §3.3） | §3.3 / §4.4 |
+| —（Rust 侧符号） | `BootAlloc`：页表页游标（每个镜像各链接一份副本） | §3.4 / §4.6 |
+| —（Rust 侧符号） | `LiveBootstrap`：VM 消费侧复核用的“内核仍活着的引导区间”集合 | §4.6 |
+| —（Rust 侧符号） | `BumpRegion`：bump 区间类型（`resumed(base, next, end)` 一致性检查） | §4.6 |
+| —（Rust 侧符号） | `PlatformDescSource`：16 B 固件描述符句柄 | §3.2.1 / §4.2 / §4.4 |
+| —（Rust 侧符号） | `BootWindows`：窗口类型（`push` 转换点，`PhysRange::new` 拒绝反向区间） | §4.4 |
+| —（Rust 侧符号） | `PhysRange`：内核内部一律使用的区间类型 | §3.5.1 / §4.4 |
+| —（Rust 侧符号） | `WireBootModule`：wire 固定宽度类型（布局由跨目标编译断言钉住） | §3.8 / §5.1 |
 | —（Rust 侧符号） | `KernelInfo`：接收侧 `.bss` 副本，10 个字段；`BootReport<'_>`：发送侧九字段借用视图 | §3.2 / §4.4 / §4.5 |
 | —（Rust 侧符号） | `BootStorage`：发送侧定长载荷存储；`kern_stack_top()`：由 `kern_virt_base + kern_size` 派生 | §3.2 / §4.4 |
 | —（Rust 侧符号） | `arena`：三条 v1 路径的八页交接区；`VmBootAllocator`：VM 启动期的取页游标 | §3.2.3 / §4.6 / §4.7 |
