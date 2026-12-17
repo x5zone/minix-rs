@@ -1521,6 +1521,29 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | —（Rust 侧符号） | `BootWindows`：窗口类型（`push` 转换点，`PhysRange::new` 拒绝反向区间） | §4.4 |
 | —（Rust 侧符号） | `PhysRange`：内核内部一律使用的区间类型 | §3.5.1 / §4.4 |
 | —（Rust 侧符号） | `WireBootModule`：wire 固定宽度类型（布局由跨目标编译断言钉住） | §3.8 / §5.1 |
+| —（Rust 侧符号） | `arch_boot_finish`：接收侧公共尾巴（两道校验、落盘、`arch_boot_impl`、`jump_to_kmain`） | §4.1 / §4.4 |
+| —（Rust 侧符号） | `arch_boot_impl`：直核建根、开分页与建 DM 后进入 `kmain` | §4.1 / §4.4 |
+| —（Rust 侧符号） | `arch_boot_resume_high_half`：aarch64 交接 v1 接收委托壳 | §6.1 / §6.4 |
+| —（Rust 侧符号） | `boot_validate_and_prepare`：建根前准备与子步路标 | §4.1 / §4.4 / §4.6 |
+| —（Rust 侧符号） | `inherit_supervisor_half`：Paging 高半继承接口 | §3.4.3 |
+| —（Rust 侧符号） | `uboot_main`：U-Boot shim 入口 | §3.5.1 / §4.1 / §6.1 |
+| —（Rust 侧符号） | `validate_view`：校验体（严格/宽松两级） | §3.3 / §3.7 / §6.2 / §6.3 |
+| —（Rust 侧符号） | `validate_before_tables`：非 strict 校验入口 | §3.3 / §3.7 / §4.4 |
+| —（Rust 侧符号） | `resume_after_v1_decode`：交接 v1 解码后的恢复路径 | §4.6 / §6.1 |
+| —（Rust 侧符号） | `rust_image_main`：接收镜像的 Rust 入口 | §6.1 / §6.4 |
+| —（Rust 侧符号） | `switch_to_user`：打印 `entering scheduler` 后进入调度循环 | §6.1 |
+| —（Rust 侧符号） | `register_panic_diagnostic`：诊断钩子注册 | §3.2.1 / §6.2 |
+| —（Rust 侧符号） | `boot_stage`：阶段路标打印宏 | §6.1 |
+| —（Rust 侧符号） | `UbootFileLoader`：U-Boot 文件表取件实现 | §3.5.1 |
+| —（Rust 侧符号） | `load_boot_modules_into`：模块按名装配、修剪与缺件 panic | §4.2 / §4.3 / §6.3 |
+| —（Rust 侧符号） | `build_shim_table`：U-Boot 文件表构建 | §3.5.1 / §4.1 |
+| —（Rust 侧符号） | `audit_source_coverage_for`：带 authority 过滤的覆盖审计 | §3.3 / §3.6 / §3.8 |
+| —（Rust 侧符号） | `establish_boot_dm`：Direct Map 覆盖建立 | §4.1 / §4.5 / §4.8 |
+| —（Rust 侧符号） | `boot_alloc_used_bytes`：bump 分配用量 | §3.2.1 / §4.1 |
+| —（Rust 侧符号） | `init_boot_pt_alloc` / `resume_boot_pt_alloc`：bump 游标初始化与跨镜像续接 | §3.4 / §4.6 |
+| —（Rust 侧符号） | `minix_plat::riscv64::early_console::write_str`：riscv64 早期控制台写串口（`\n` 前自动补 `\r`） | §6.1 |
+| —（Rust 侧符号） | 测试符号：`envelope_contains_no_sender_pointers`、`envelope_contains_no_static_slice_pointers`、`pairing_audit_detects_an_injected_violation`、`kernel_entries_store_before_any_page_allocation`、`protection_store_refresh_load_entry_base_order`、`test_validate_requiring_sources_rejects_an_empty_partition`、`reserved_projection_is_also_authority_filtered`、`the_source_audit_ignores_non_physical_records`、`uefi_projection_cannot_be_covered_by_a_dtb_memory_record` | §5.1 / §5.2 / §5.3 / §5.5 / §5.6 |
+| —（Rust 侧符号） | 常量/类型：`BOARD_ID_INTEL`、`BOOT_PT_BUMP_PAGES`、`PT_BUMP_PAGES`、`BUMP_NEXT`、`KinfoStruct`、`MEMMAP_REGION_STORE_LEN`、`NR_PROCS`、`NR_TASKS`、`USER_STACK_TOP`、`boot_image`（定义与用途见所列章节） | §1.1 / §2.1 / §3.2.1 / §4.1 / §4.4 / §4.5 / §4.6 |
 | —（Rust 侧符号） | `KernelInfo`：接收侧 `.bss` 副本，10 个字段；`BootReport<'_>`：发送侧九字段借用视图 | §3.2 / §4.4 / §4.5 |
 | —（Rust 侧符号） | `BootStorage`：发送侧定长载荷存储；`kern_stack_top()`：由 `kern_virt_base + kern_size` 派生 | §3.2 / §4.4 |
 | —（Rust 侧符号） | `arena`：三条 v1 路径的八页交接区；`VmBootAllocator`：VM 启动期的取页游标 | §3.2.3 / §4.6 / §4.7 |
