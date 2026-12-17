@@ -1,0 +1,18 @@
+{
+ "gate": "anchor-resolve",
+ "commit": "4138f12e476cbd9d2ce5a304bd6aaf5e1fbe2645",
+ "binding": {
+  "content": "eded24bb22d97db47f62bec988cfd5394ea58fa54912d0af7a9ff53bf8fcef7b",
+  "rules": "cfea16e1578182cf",
+  "input:body-ch34": "df717afb4555b481084b0381f4fe7978542386ace941cee404098023e1d28d2d",
+  "input:body-ch5": "19a2b48acdc298682433d12a0b3e863a42f7675393fcf33852fb46cc2815f6a0",
+  "input:body-ch6": "345ed43164812e23cfee751dbc6bcad41e99b81e98836e4f67723f584dd21c43",
+  "gate:doc-code-map": "3f60aa0a415b24b713cfd0f0f9a31dc7380c811f250740987abcaf819f4135fa",
+  "gate:notes-link": "9da2686fe02330174a59d034b6a72a4c5e872a505b0d8ee361ba62fb8ba77040",
+  "gate:anchor-resolve": "733a75652232dc1cc2364f7bc2684f6473687021909a28876543ad2576aca929"
+ },
+ "rc": 0,
+ "at_ns": 1797516607288868179,
+ "at": "2026-12-17T22:10:07+0800",
+ "log": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:4: minix3/minix/kernel/main.c:cstart → resolved @ minix3/minix/kernel/main.c:403（cstart (C)）\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:4: minix3/minix/kernel/arch/i386/pre_init.c:get_parameters → resolved @ minix3/minix/kernel/arch/i386/pre_init.c:94（get_parameters (C)）\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:4: minix3/minix/kernel/arch/i386/head.S:multiboot_init → resolved @ minix3/minix/kernel/arch/i386/head.S:68（multiboot_init (C)）\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:67: os/boot-shim/src/main.rs:fn main → resolved @ os/boot-shim/src/main.rs:34（fn main）\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:76: os/arch/src/arch/pt_alloc.rs:fn alloc_pt_page → resolved @ os/arch/src/arch/pt_alloc.rs:81（fn alloc_pt_page）\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__01-boot-shim-bootstrap/ch7-eded24bb.md:86: os/kernel/src/vm_handoff.rs:auto build_vm_handoff → resolved @ os/kernel/src/vm_handoff.rs:574（auto build_vm_handoff）\n----\nanchors=6 resolved=6 zero-def=0 multi-def=0\n"
+}
