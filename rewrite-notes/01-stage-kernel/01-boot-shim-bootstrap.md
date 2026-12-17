@@ -1544,6 +1544,13 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 | —（Rust 侧符号） | `minix_plat::riscv64::early_console::write_str`：riscv64 早期控制台写串口（`\n` 前自动补 `\r`） | §6.1 |
 | —（Rust 侧符号） | 测试符号：`envelope_contains_no_sender_pointers`、`envelope_contains_no_static_slice_pointers`、`pairing_audit_detects_an_injected_violation`、`kernel_entries_store_before_any_page_allocation`、`protection_store_refresh_load_entry_base_order`、`test_validate_requiring_sources_rejects_an_empty_partition`、`reserved_projection_is_also_authority_filtered`、`the_source_audit_ignores_non_physical_records`、`uefi_projection_cannot_be_covered_by_a_dtb_memory_record` | §5.1 / §5.2 / §5.3 / §5.5 / §5.6 |
 | —（Rust 侧符号） | 常量/类型：`BOARD_ID_INTEL`、`BOOT_PT_BUMP_PAGES`、`PT_BUMP_PAGES`、`BUMP_NEXT`、`KinfoStruct`、`MEMMAP_REGION_STORE_LEN`、`NR_PROCS`、`NR_TASKS`、`USER_STACK_TOP`、`boot_image`（定义与用途见所列章节） | §1.1 / §2.1 / §3.2.1 / §4.1 / §4.4 / §4.5 / §4.6 |
+| `cstart` | 不在本篇对照范围，内部归 [03 篇](03-kmain-cstart.md) | §2.1 / §4.7 |
+| `set_machine_id` / `setup_mbi` | earm 构造侧按 `board_name=` 定板号、把 bootargs 整形为 multiboot 形状 | §1.3 / §2.2 |
+| `machine` | `.usermapped` 的机器信息全局（板号映射的接收目标） | §2.1 |
+| —（Rust 侧符号） | `arch_boot`：直核入口（x86_64 测试内核的 `kernel: arch_boot entered` 路标） | §4.1 / §6.1 |
+| —（Rust 侧符号） | `fill_source_records`：来源记录族单次填充 | §3.2.1 / §3.7 / §4.3A |
+| —（Rust 侧符号） | `user_sp`：v10 删除字段，接收侧改读 `USER_STACK_TOP` | §3.2.1 / §4.4 |
+| —（Rust 侧符号） | `smp_init`：AP 启动路径的入口（SMP 主题） | §4.7 |
 | —（Rust 侧符号） | `KernelInfo`：接收侧 `.bss` 副本，10 个字段；`BootReport<'_>`：发送侧九字段借用视图 | §3.2 / §4.4 / §4.5 |
 | —（Rust 侧符号） | `BootStorage`：发送侧定长载荷存储；`kern_stack_top()`：由 `kern_virt_base + kern_size` 派生 | §3.2 / §4.4 |
 | —（Rust 侧符号） | `arena`：三条 v1 路径的八页交接区；`VmBootAllocator`：VM 启动期的取页游标 | §3.2.3 / §4.6 / §4.7 |
