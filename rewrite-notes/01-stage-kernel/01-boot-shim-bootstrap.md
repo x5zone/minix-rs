@@ -1435,7 +1435,7 @@ $ gdb-multiarch image.elf
 
 ### 7.1 前置与后续篇
 
-Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇 §4.8 只给启动期概念入口，[02 篇](02-higher-half-kernel.md) §3.6/§4.5 只确认它在跳转前完成。
+Direct Map 的完整建立机制不在本篇：本篇 §4.8 只给启动期概念入口，[02 篇](02-higher-half-kernel.md) §3.6/§4.5 只确认它在跳转前完成；完整机制见 [07 篇](07-cross-space-init.md) §4.4（`establish_boot_dm` 的安装次序、验证与调用点）。
 
 - [02-higher-half-kernel.md](02-higher-half-kernel.md)（链接布局、ELF 摆放、运行期映射、成对跳转、`k_initial_stktop`）
 - [03-kmain-cstart.md](03-kmain-cstart.md)（保护结构）
