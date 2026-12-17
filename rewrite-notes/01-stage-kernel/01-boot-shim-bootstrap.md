@@ -1337,7 +1337,8 @@ raw_serial_line("boot-shim panic: ");
 
 ```bash
 # EXPECT: 各脚本输出含 TEST_RESULT/路标行；关键行清单见 §6.4 正文
-# 第一层：串口捕获（最常用）。真机门链五条，成员与判据见 §5.4 的三类门表；
+# 第一层：串口捕获（最常用）。常用五条脚本（成员与判据按 §5.4 的三类门表核对；
+# `run_all.sh` 的测试内核矩阵不在五条内，`test-kernel-image-riscv64-bootface.sh` 是直核辅助面的常用脚本）；
 # aarch64 直核面不在五条内（由 test-smp-aps-aarch64.sh 间接驱动，判据是 SMP 交付）。
 # 用现成脚本，它会把串口写入日志文件并 grep 标记。
 $ bash os/qemu-tests/test-shim-bootmarks-x86.sh         # exit 0=PASS/1=FAIL/2=SKIP; x86_64 UEFI：shim→独立镜像交接门
@@ -1390,7 +1391,7 @@ $ gdb-multiarch image.elf
 
 预期：各脚本输出含判定标签或路标行（标签名按脚本不同，见下）；关键行清单见本节正文与 §5.4。
 
-**五条脚本的前置件、判定标签与退出状态**（退出码统一 0=PASS、1=FAIL、2=SKIP；SKIP 是前置件缺失或宿主兼容缺口，看原因，不当失败）：
+**常用五条脚本的前置件、判定标签与退出状态**（不等同于 §5.4 三类门表的全部成员：门①的 `run_all.sh` 矩阵另见 §7.4；退出码统一 0=PASS、1=FAIL、2=SKIP；SKIP 是前置件缺失或宿主兼容缺口，看原因，不当失败）：
 
 | 脚本 | 前置件 | 判定标签 | 退出状态 |
 |---|---|---|---|
