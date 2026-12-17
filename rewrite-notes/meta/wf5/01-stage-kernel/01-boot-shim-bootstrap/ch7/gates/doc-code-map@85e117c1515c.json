@@ -1,0 +1,18 @@
+{
+ "gate": "doc-code-map",
+ "commit": "85e117c1515cf9e9f83782aedc03741261f16f2c",
+ "binding": {
+  "content": "dd6ad99777808434ae08c79b65a71cc50564d5e1f095736b52cecd6222201708",
+  "rules": "cfea16e1578182cf",
+  "input:body-ch34": "df717afb4555b481084b0381f4fe7978542386ace941cee404098023e1d28d2d",
+  "input:body-ch5": "19a2b48acdc298682433d12a0b3e863a42f7675393fcf33852fb46cc2815f6a0",
+  "input:body-ch6": "015281d952974c1a1b7bf50f40aab3733c9b3be326c474d3aa25a46440a5985b",
+  "gate:doc-code-map": "3f60aa0a415b24b713cfd0f0f9a31dc7380c811f250740987abcaf819f4135fa",
+  "gate:notes-link": "9da2686fe02330174a59d034b6a72a4c5e872a505b0d8ee361ba62fb8ba77040",
+  "gate:anchor-resolve": "733a75652232dc1cc2364f7bc2684f6473687021909a28876543ad2576aca929"
+ },
+ "rc": 0,
+ "at_ns": 1797490907723283261,
+ "at": "2026-12-17T15:01:47+0800",
+ "log": "| 实现 | 是 |  |\n| os/kernel/src/proc_table.rs | 声明字段 | 实现 | 是 |  |\n| os/kernel/src/smp.rs | 声明字段 | 实现 | 是 |  |\n| os/kernel/src/vm_handoff.rs | 声明字段 | 实现 | 是 |  |\n| os/kernel/tests/init_protection_order_pin.rs | 声明字段 | 实现 | 是 |  |\n| os/kernel/tests/store_before_alloc_pin.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/boot_params.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/boot_prepare.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/boot_storage.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/bump.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/fdt_layout.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/handoff_v1.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/handoff_v1_read.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/handoff_v1_write.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/kernel_info.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/memmap_source.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-boot/src/platform.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-types/src/types/boot.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-types/src/types/kerninfo.rs | 声明字段 | 实现 | 是 |  |\n| os/libs/minix-types/src/types/kinfo.rs | 声明字段 | 实现 | 是 |  |\n| os/plat/src/early_console.rs | 声明字段 | 实现 | 是 |  |\n| os/plat/src/riscv64/early_console.rs | 声明字段 | 实现 | 是 |  |\n| os/servers/rs/src/trap_api.rs | 声明字段 | 实现 | 是 |  |\n| os/servers/vm/src/alloc_page.rs | 声明字段 | 实现 | 是 |  |\n| os/servers/vm/src/boot.rs | 声明字段 | 实现 | 是 |  |\n| os/servers/vm/src/vm_server.rs | 声明字段 | 实现 | 是 |  |\n（共 54 个文件；存在性 54/54 通过）\n"
+}
