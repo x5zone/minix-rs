@@ -1465,13 +1465,17 @@ Direct Map 的完整建立机制不在本系列任何已成篇文档中：本篇
 - `os/boot-shim/src/{main,lib,loader,uefi_helpers,opensbi_helpers,uboot_main,ebs_map,ebs_pair,dtb_copy,resv_claims}.rs`
 - `os/boot-shim/riscv64-uboot.ld`
 - `os/libs/minix-boot/src/{kernel_info,boot_prepare,boot_storage,bump,handoff_v1,handoff_v1_read,handoff_v1_write,platform,boot_params,memmap_source,fdt_layout}.rs`
-- `os/kernel/src/{lib,boot_alloc,globals,vm_handoff,misc,dm_coverage}.rs`
+- `os/kernel/src/{lib,boot_alloc,globals,vm_handoff,misc,dm_coverage,kmess,proc_table,smp}.rs`
 - `os/arch/src/arch/{pt_alloc,paging,paging_ext}.rs`
 - `os/arch/src/lib.rs`
 - `os/arch/src/{x86_64,arm64,riscv64}/paging.rs`
+- `os/arch/src/x86_64/ap_early_entry.rs`
 - `os/kernel-image/check-layout.sh`、`os/kernel-image/src/{main,bootface,bootface_a64,bootface_common}.rs`
-- `os/servers/vm/src/{vm_server,alloc_page}.rs`
-- `os/libs/minix-types/src/types/boot.rs`
+- `os/servers/vm/src/{vm_server,alloc_page,boot}.rs`
+- `os/servers/rs/src/trap_api.rs`
+- `os/libs/minix-types/src/types/{boot,kinfo,kerninfo}.rs`
+- `os/plat/src/early_console.rs`、`os/plat/src/riscv64/early_console.rs`
+- 测试源文件：`os/boot-shim/tests/ebs_boundary_audit.rs`、`os/kernel/tests/init_protection_order_pin.rs`、`os/kernel/tests/store_before_alloc_pin.rs`
 
 ### 7.4 构建与回归入口
 
