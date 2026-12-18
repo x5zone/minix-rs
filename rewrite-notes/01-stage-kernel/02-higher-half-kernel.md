@@ -124,7 +124,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 `AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”，而是“把装载地址设成该段虚拟地址减去同一个常量”。
 
-`AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 只在某一段虚拟地址恰好为 0xF0400000 时相等，而本脚本里没有这样的段：
+`AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 只在某段虚拟地址恰好为 0xF0400000 时相等，而本脚本里没有这样的段：
 
 - 低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000。
 - 接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
@@ -141,7 +141,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2 ELF 程序头与段装载
 
-`loadfile_elf32.c` 按 ELF 程序头装载段体，分三步（筛选、读入目标、对账）如下：
+`loadfile_elf32.c` 按 ELF 程序头装载段体，分三步（筛选、读入目标、对账）：
 
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
@@ -154,7 +154,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
-#### 2.2A.1 改名规则与对象落点说明
+#### 2.2A.1 改名规则与对象落点
 
 §2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
 
@@ -482,7 +482,7 @@ void vm_enable_paging(void)
 > 各位的位号、含义与一处头文件注释错误见 §2.4.1。
 
 
-**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 这一前提条件；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；可缓存安全性的前提见 §4.3。本节不展开的 Rust 侧差异统一见 §4.3。
+**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；可缓存安全性的前提见 §4.3。本节不展开的 Rust 侧差异统一见 §4.3。
 
 #### 2.4.1 建表位与常量
 
@@ -566,7 +566,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.7 ARM32 对照（入口与换栈）
 
-本节仅对照入口寄存器与换栈/跳转；`.startup` 段与 `k_initial_stack` 的段归属见 §2.2A/§2.5。两架构语义同一：先设栈、再跳转；实现差异见下表。
+本节对照入口寄存器与换栈/跳转；`.startup` 段与 `k_initial_stack` 的段归属见 §2.2A/§2.5。两架构语义同一：先设栈、再跳转；实现差异见下表。
 
 | 对照项 | x86-32 | ARM32 |
 |---|---|---|
