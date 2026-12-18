@@ -5,7 +5,7 @@
 
 ## 1. 概述
 
-同一份内核文件在磁盘上只是一个 ELF，但链接器、装载器、分页单元和入口代码分别看到它的不同侧面。本章先把这四个侧面拆开，让读者带着“它们靠什么保持一致”这个问题进入后续各章；本章只给四时刻模型与 J1–J4（含四条不变量定义）。
+同一份内核文件在磁盘上只是一个 ELF，但链接器、装载器、分页单元和入口代码分别看到它的不同侧面。本章先把这四个侧面拆开，让读者带着“它们靠什么保持一致”这个问题进入后续各章；本章只给四时刻模型与 J1–J4（四条不变量定义见 §1.2）。
 
 ### 1.0 本章导读
 
@@ -15,7 +15,7 @@
 
 同一份内核镜像要经过四个时刻，才会从“磁盘上的 ELF 文件”变成“高半地址上运行的 `kmain`”：
 
-判据列引用 §1.2 的 J1–J4；`PT_LOAD` 即可加载段；VMA 指虚拟地址、LMA 指装载地址（后文沿用），`vaddr`/`paddr` 即 VMA/LMA，`memsz` 是段的内存大小。
+判据列引用 §1.2 的 J1–J4；`PT_LOAD` 即“可加载段”；VMA 指虚拟地址、LMA 指装载地址（后文沿用），`vaddr`/`paddr` 即 VMA/LMA，`memsz` 是段的内存大小。
 
 | 时刻 | 谁决定 | 产物 | 判据（定义见 §1.2） |
 |---|---|---|---|
@@ -112,7 +112,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 - `. += _kern_offset;`：位置计数器加上 0xF0000000。此后创建的段，虚拟地址落在 0xF04xxxxx 一侧。
 - `.text : AT(ADDR(.text) - _kern_offset) { *(.text*) }`：这段**有** `AT()`。`ADDR(.text)` 是它的虚拟地址（位置计数器当前值，在高半），表达式把它减去 0xF0000000，得到装载地址。
 
-每个输出段有两个地址，下文按链接器术语沿用 VMA 和 LMA（`p_filesz` 为段文件字节数，`p_memsz` 为段内存字节数）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址各不相同：
+每个输出段有两个地址，下文按链接器术语沿用 VMA 和 LMA（`p_filesz` 为段文件字节数，`p_memsz` 为段内存字节数，单位字节）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址各不相同：
 
 | 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 |
 |---|---|---|---|
@@ -291,7 +291,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 **三条推演（按“缺哪一步”分：只换栈不跳；只跳不切；把换栈挪进 `kmain` 内部）**：
 
-其一，只换栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来“没坏”；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——内核停在兜底循环，连页错误都不会发生，直接症状是停机（而非页错误）。
+其一，只换栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来“没坏”；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——内核停在兜底循环，连页错误都不会发生，直接症状是停机，而非页错误。
 
 其二，只跳不切。`call` 会把返回地址压进当前栈——`load_stack`（`head.S` 自己 `.data` 段里的 4096 字节：`load_stack` 起、`load_stack_start` 止——设栈取的是后者）。`kmain` 的函数序言、参数保存、后续每次 `push`/`pop` 都发生在这个低地址栈上。低地址栈所在的物理页在引导结束后被交回空闲链、又分配给别的用途之后，第一次栈访问读到被改写的数据。映射还在（`pg_identity` 铺满 4 GiB），所以这里不是页错误，而是静默损坏；这一处与上一处的区别是：上一处是停在 hang 停机（内核不再前进），这一处坏在数据访问，而数据访问在中断发生时也会发生（中断处理要压栈）。
 
@@ -301,7 +301,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节逐个解码三个函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
+`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节依次解码三个函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -547,7 +547,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`；即 `bootstrap_start/len` 区间），引导结束后会被 `add_memmap` 交回空闲内存。
 
-第一重后果（页错误或静默损坏）——在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
+第一重后果（页错误或静默损坏）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
 
 第二重后果：`.unpaged_bss` 覆盖的那段物理内存会被交回空闲内存——`kernel/main.c` 的 [`kmain`](minix3/minix/kernel/main.c) 在 `system_init()` 之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)`，源码注释写明 `The bootstrap phase is over, so we can add the physical memory used for it to the free list.`。栈所在的页会进入空闲链，被下一次分配拿走；同时 `pg_mapkernel` 只映射 `[kern_vir_start, kern_vir_start + kern_kernlen)`，不覆盖低地址这一段。
 
