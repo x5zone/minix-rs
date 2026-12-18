@@ -77,7 +77,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码分析的小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）；§1.1 的四时刻语义次序仍为链接→摆放→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码分析的小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）；§1.1 的四时刻语义次序仍为链接→摆放→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -568,6 +568,12 @@ J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3（C 源落
 影响“进入”这一时刻的架构差异有三处：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
 
 以上 C 源事实交给 Ch3 设计对照。
+
+### 2.7 ARM32 对照
+
+ARM32 入口与换栈的完整对照见 §2.3 的 ARM32 段。x86-32 侧：入口 `%ebx`/`%eax` 压栈 → `call pre_init`，返回 `%eax` = `kinfo`，换栈后 `push $0`、`push %eax` → `call kmain`。ARM32 侧：`r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`，换栈 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。两者入口寄存器与换栈指令各异，语义同一（先设栈再跳转）。
+
+代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`。
 
 ## 3. Rust 设计决策
 
