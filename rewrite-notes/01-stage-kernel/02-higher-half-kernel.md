@@ -77,7 +77,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7，本章不设 §2.6）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -178,13 +178,13 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 逐段解码：
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
-- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`UNPAGED` 未定义时 `#define kmain __k_unpaged_kmain`，常规内核编译不定义 `UNPAGED`），与 objcopy 改过的引用同名。这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（在 `main.c` 的编译中 `UNPAGED` 未定义时应用 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名。这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
 
 #### 2.2A.2 名单与两套命名机制
 
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。
 
-名单里的库对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
+名单里的对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
 
 `mpx.S` 在这个名单里没有出现。它的对象（`mpx.o`）由另一条规则产出：`mpx.S` 只出现在同一个文件的普通源码清单里（`SRCS+= mpx.S arch_clock.c …` 一行），没有经过 `objcopy`。因此它的输出文件名是 `mpx.o`，链接脚本里 `unpaged_*.o(.text)` 这条通配匹配不到它——通配匹配的是**输入文件名**（`objcopy` 从不改段名，它只给符号加前缀），而 `mpx.o` 的文件名里没有 `unpaged_` 前缀。它落进普通的 `.text`/`.data`/`.bss`，也就是 §2.1 里位置计数器加过偏移之后的段。这一点在 §2.5 会被用到。
 
@@ -602,7 +602,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3/§2.7（C 源落点索引）。
 
-影响“进入”这一时刻的架构差异有三处：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
+除 §2.7 表列的入口寄存器、调用、返回与换栈差异外，“进入”这一时刻还有三处架构差异：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
 
 以上 C 源事实交给 Ch3 设计对照章。
 
