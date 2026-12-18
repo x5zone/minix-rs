@@ -36,7 +36,7 @@
 |---|---|---|---|
 | J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低半组与高半组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
 | J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
-| J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装根（把页目录基址写入 CR3 寄存器）→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
+| J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装载页目录（把页目录基址写入 CR3）→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回 | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
 J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，其失败只在真机上显形。第 5 章开头给出 J1–J4 到测试声明小节的映射；不把“宿主测试通过”当成“真机也通过”。
@@ -169,15 +169,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`UNPAGED` 未定义时 `#define kmain __k_unpaged_kmain`，常规内核编译不定义 `UNPAGED`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
-- 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。复算：
-
-```bash
-awk '/^MINC_OBJS_UNPAGED=/{f=1} f{print} f&&/udivdi3\.o/{exit}' minix3/minix/kernel/arch/i386/Makefile.inc | grep -oE '[A-Za-z0-9_]+\.o' | wc -l
-grep -E '^MINLIB_OBJS_UNPAGED=' minix3/minix/kernel/arch/i386/Makefile.inc | grep -oE '[A-Za-z0-9_]+\.o' | wc -l
-grep -E '^SYS_OBJS_UNPAGED=' minix3/minix/kernel/arch/i386/Makefile.inc | grep -oE '[A-Za-z0-9_]+\.o' | wc -l
-```
-
-三条命令分别输出 13、3、2；后两条 grep 只取 `=` 那一行，awk 那条从 `=` 行读到首个 `udivdi3.o` 处（`udivdi3.o` 的规则在清单后十余行，不能把范围扩大到文件其余部分）。
+- 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。
 
 名单里的库对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
 
@@ -543,19 +535,21 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（`k_initial_stack` 前后有 `.data`/`.bss`/`.data` 切换） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`；即 `bootstrap_start/len` 区间），引导结束后会被 `add_memmap` 交回空闲内存。
 
-第一重后果（页错误或静默损坏，切根即把页目录基址写入 CR3）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
+第一重后果（页错误或静默损坏）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切换页目录（把新页目录基址写入 CR3）后，若新页目录不保留恒等映射，第一次访问是页错误；若仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页目录。
 
 第二重后果：`.unpaged_bss` 覆盖的那段物理内存会被交回空闲内存——`kernel/main.c` 的 [`kmain`](minix3/minix/kernel/main.c) 在 `system_init()` 之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)`，源码注释写明 `The bootstrap phase is over, so we can add the physical memory used for it to the free list.`。栈所在的页会进入空闲链，被下一次分配拿走；同时 `pg_mapkernel` 只映射 `[kern_vir_start, kern_vir_start + kern_kernlen)`，不覆盖低地址这一段。
 
-合并结论：栈的可用性依赖恒等映射在切根前仍有效，又依赖这段物理内存不被复用；前者在换上的页根不保留该恒等映射时不再成立，后者在 `add_memmap` 后随时可能发生。
+合并结论：栈的可用性依赖恒等映射在切换页目录前仍有效，又依赖这段物理内存不被复用；前者在换上的页目录不保留该恒等映射时不再成立，后者在 `add_memmap` 后随时可能发生。
 
 Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由接收方从 `kern_virt_base + kern_size` 现算（访问器 `KernelInfo::kern_stack_top()`，决策见 §3.3）。
 
 ### 2.7 ARM32 对照
+
+两架构语义同一：先设栈、再跳转；实现差异见下表。
 
 | 对照项 | x86-32 | ARM32 |
 |---|---|---|
@@ -565,7 +559,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
 | 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
 
-两架构入口寄存器与换栈指令各异，语义同一：先设栈、再跳转。
+表中入口寄存器与换栈指令各异，语义同一。
 
 ### 2.8 本章小结：C 的“布局、摆放、映射、进入”四段
 
