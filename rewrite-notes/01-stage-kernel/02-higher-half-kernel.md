@@ -9,15 +9,15 @@
 
 ### 1.0 本章导读
 
-本章从链接、摆放、映射、进入四个时刻拆开同一份内核 ELF 的四个侧面。阅读前只需两样基础：ELF 程序头给出可加载段清单（`PT_LOAD` 即“可加载段”，后文详述）；分页的最小直觉是虚拟地址经页表才能访问物理页。路线：§1.1 四时刻 → §1.2 J1–J4 → §1.3 范围 → §1.4 小结（全章总览）。
+本章从链接、摆放、映射、进入四个时刻拆开同一份内核 ELF 的四个侧面。阅读前只需两样基础：ELF 程序头给出可加载段清单（`PT_LOAD` 即“可加载段”，后文详述）；分页的最小直觉是虚拟地址经页表才能访问物理页。路线：§1.1 四时刻 → §1.2 J1–J4 → §1.3 范围 → §1.4 小结（本章总览）。
 
 ### 1.1 镜像的四个时刻
 
 同一份内核镜像要经过四个时刻，才会从“磁盘上的 ELF 文件”变成“高半地址上运行的 `kmain`”：
 
-判据列引用 §1.2 的 J1–J4（详见 §1.2）；`PT_LOAD` 即可加载段；VMA 指虚拟地址、LMA 指装载地址（后文沿用这些缩略语）；恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间。
+判据列引用 §1.2 的 J1–J4（定义见 §1.2）；`PT_LOAD` 即可加载段；VMA 指虚拟地址、LMA 指装载地址（后文沿用这些缩略语）；恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间。
 
-| 时刻 | 谁决定 | 产物 | 判据（详见 §1.2） |
+| 时刻 | 谁决定 | 产物 | 判据（定义见 §1.2） |
 |---|---|---|---|
 | 链接 | 链接脚本与链接器 | 每个符号的 VMA、每个可加载段的 VMA/LMA | 同一组 `PT_LOAD` 的 `vaddr − paddr` 相同（J1） |
 | 摆放 | 外部装载器或树内自引导路径（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段 memsz 收口（J1/J2） |
@@ -49,7 +49,7 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 
 | `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | `03-kmain-cstart.md` |
 | 页表多级结构的完整定义 | `02-stage-vm/07-pagetable-struct.md` |
 | 平台描述符解析、时钟与中断控制器 | `04-platform-discovery.md`、`05-clock-interrupt-init.md` |
-| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不在本篇展开机制） |
+| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不展开完整机制） |
 
 **衔接**（与 01 篇的 1.3 节 同一套语义）：
 
@@ -62,7 +62,7 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 
 本篇反复出现“高地址”这个词，它在两处含义不同：链接期算出的符号值，与运行期可访问的地址。区分方法已经在上文给出：符号值在分页开启前就确定，可访问性在分页开启后才成立。下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始，讲保护结构的建立。
 
 
-### 1.4 小结（回顾）
+### 1.4 小结
 
 - 同一份镜像经过链接、摆放、映射、进入四个时刻，前一时刻的产物是后一时刻的输入。
 - J1 管平移一致，J2 管跨距与粒度，J3 管映射先于进入，J4 管换栈与跳转成对。
@@ -109,7 +109,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 - `. += _kern_offset;`：位置计数器加上 0xF0000000。此后创建的段，虚拟地址落在 0xF04xxxxx 一侧。
 - `.text : AT(ADDR(.text) - _kern_offset) { *(.text*) }`：这段**有** `AT()`。`ADDR(.text)` 是它的虚拟地址（位置计数器当前值，在高一侧），表达式把它减去 0xF0000000，得到装载地址。
 
-输出段有两个地址，下文按链接器术语写成 VMA（virtual memory address，链接器解析符号时用的地址）与 LMA（load memory address，装载器写段体时用的地址）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址互不相同：
+每个输出段有两个地址，下文按链接器术语写成 VMA（virtual memory address，链接器解析符号时用的地址）与 LMA（load memory address，装载器写段体时用的地址）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址互不相同：
 
 | 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 |
 |---|---|---|---|
@@ -141,7 +141,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
-§2.1 中 `.unpaged_text` 收 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
+§2.1 里 `.unpaged_text` 收 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
 
 ```make
 # 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
@@ -220,7 +220,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
 ### 2.3 `head.S`：一次跳转里的两种寻址
 
-入口约定（`head.S`）：`multiboot_init` 把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针。
+入口约定（`head.S` 的 `multiboot_init`）：把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针。
 
 `pre_init` 返回之后，`head.S` 的剩余四行完成交接（`i386/head.S` 的 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S:multiboot_init)，注释一并保留）：
 
@@ -286,7 +286,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（按下列顺序）。
+`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。
 
 ```c
 /*
@@ -537,7 +537,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.6 本章归纳：C 的“布局-摆放-映射-进入”四段
 
-| 四个时刻 | C 里的产物 | 本章结论汇总（C 四段） |
+| 四个时刻 | C 里的产物 | 本章结论汇总 |
 |---|---|---|
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高一侧、装载地址低一侧，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低侧 |
 | 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内 boot monitor 走 `LOADADDR(p_vaddr)` 的低 27 位，见 01 篇的 2.2 节） | 段体落在低一侧；哪些对象进低一侧由改名名单决定 |
