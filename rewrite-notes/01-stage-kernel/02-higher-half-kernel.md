@@ -149,7 +149,6 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
    - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`。
    - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码是恒等映射。
    - 例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
-   - `kmain` 的符号改名与 `UNPAGED` 的定义条件见 §2.2A：`main.c` 的编译中 `UNPAGED` 未定义，`i386/pre_init.c` 自行定义它只为取得同一原型。
 
 失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
 
@@ -179,7 +178,9 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 逐段解码：
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
-- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`main.c` 的编译中 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效；`i386/pre_init.c` 另自行定义 `UNPAGED` 只为取得同一原型，不影响 `main.c` 这一处），与 objcopy 改过的引用同名。这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`，再写出到目标文件。它把输入对象里**所有符号**加前缀，定义与引用都加：`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`。
+- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`main.c` 的编译中 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效；`i386/pre_init.c` 另自行定义 `UNPAGED` 只为取得同一原型，不影响 `main.c` 这一处），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- 这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。
 
 #### 2.2A.2 名单与两套命名机制
 
@@ -259,7 +260,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 逐行解码：
 
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
-2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是栈顶侧的哨兵槽；真正让回溯链终止的是 `%ebp`（帧指针寄存器）的保存槽为 0（本仓 C 侧与 Rust 侧的回溯器即栈回溯器，沿帧指针链逐帧走，链在保存槽的 0 处终止）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
+2. `push $0`：往新栈里压一个 0，源码注释 `Terminate stack`。0 是栈顶哨兵槽，不在帧指针链上；回溯链实际止于 `pre_init` 返回时仍为 0 的 `%ebp`（帧指针寄存器）保存槽（回溯器与防环终止见 §4.4）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转（`_C_LABEL` 是 C 符号名到汇编名的映射宏，ELF 构建下为恒等宏）。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标；位移计算见下。
 
@@ -312,7 +313,6 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm/mpx.S`](minix3/minix/kernel/arch/earm/mpx.S) 在 `.data` 段定义 `k_initial_stack`（其前有 `.data`→`.bss`→`.data` 切换）；`earm/kernel.lds` 的 `.unpaged_data` 只收 `unpaged_*.o`，故 `k_initial_stack` 落在高半 `.data`。
 
-关于 `push $0` 的终止槽：Rust 侧把清零放在换栈之后（见 §4.4）；压进栈的 0 槽不在帧指针链上，两侧回溯器都不读它；未启用帧指针时 Rust 侧不保证调用链深度可回溯，两侧另有防环终止（细节见 §4.4）。
 
 ### 2.4 建表五步与页表位定义
 
