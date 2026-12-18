@@ -52,7 +52,7 @@
 
 - 讲什么：`loadfile_elf32.c:loadfile` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；以 `p_vaddr` 为读入目标，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；`READ` 展开为 `LOADADDR(p_vaddr)`＝`(p_vaddr & 0x07ffffff) + offset`（正常路径 `offset=0`），掩码后的值等于 `p_paddr`，这一步正是与 §2.1 的 `AT()` 对账的桥（J1 的装载侧落点）。
 - 学会什么：能说出装载器筛选哪些段、用哪个字段做读入目标、`p_paddr` 与 `AT()` 如何对账。
-- 代码锚点：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr`
+- 代码锚点：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr`、`minix3/sys/arch/x86/include/loadfile_machdep.h:LOADADDR`
 - 教学要点：`PT_LOAD` 是唯一装载类型；用 `p_vaddr` 与 `p_paddr` 区分 VMA/LMA；失败形态是装载地址与链接 `AT()` 不一致。
 
 ### 2.3 pre_init 与高半
