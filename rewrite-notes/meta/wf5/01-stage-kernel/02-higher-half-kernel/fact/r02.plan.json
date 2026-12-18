@@ -1,0 +1,57 @@
+{
+ "round_id": "r02-e0dede5e",
+ "doc": "01-stage-kernel/02-higher-half-kernel",
+ "unit": "fact",
+ "head": "768668b64c057f9db137af6dc5d26cf64e69255e",
+ "content": "d2c07d25937f6d3ac21fb0692bf59a57d659a2c2ec0599aff0e41b061d186895",
+ "rules": "cfea16e1578182cf",
+ "model": "opencode-go/subq-savant-1.4-free#max",
+ "created_ms": 1797561772798,
+ "upstream": {
+  "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830"
+ },
+ "roles": {
+  "fact-auditor": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "fact",
+   "role": "fact-auditor",
+   "round_id": "r02-e0dede5e",
+   "dispatch": "ses_wf502highefact02facta931d7b4ddae1",
+   "head": "768668b64c057f9db137af6dc5d26cf64e69255e",
+   "rules": "cfea16e1578182cf",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/fact/r02-e0dede5e",
+   "upstream": {
+    "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/fact/r02-e0dede5e/fact-auditor.prompt.md": "3ca1a70eba76b93f7fed5e10c30df8c3263bab8bbe6036aae527cfd0e32b2de8",
+    "prompt/briefs/fact-auditor.md": "ec58c504c37694a555f4c4fa8f7bf6465cbf97fc0cacb3f09589e81f672e2b22",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": "d2c07d25937f6d3ac21fb0692bf59a57d659a2c2ec0599aff0e41b061d186895",
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/fact/r02-e0dede5e/fact-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/fact/r02-fact-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 fact-auditor，审「fact」。本轮 r02-e0dede5e；派发 ses_wf502highefact02facta931d7b4ddae1。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/fact/r02-e0dede5e/fact-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/fact/r02-fact-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/fact/r02-e0dede5e/fact-auditor.prompt.md": 1.0,
+    "prompt/briefs/fact-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": 1.0
+   },
+   "model": "opencode-go/subq-savant-1.4-free#max",
+   "positions": [
+    "pre",
+    "fact#F1",
+    "fact#F2",
+    "fact#F3",
+    "fact#F4"
+   ],
+   "last_rc": 0
+  }
+ }
+}
