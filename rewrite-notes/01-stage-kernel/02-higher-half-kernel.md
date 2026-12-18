@@ -84,7 +84,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 链接脚本的 `SECTIONS` 块从位置计数器（`.`）开始设置地址。x86-32 的做法是：先把位置计数器放到物理基址上，收完一批“分页开启前必须能执行”的段，加上偏移，再开始收普通段（`minix3/minix/kernel/arch/i386/kernel.lds`）：
 
 ```ld
-/* 节选（先给三个基址常量定义行，再保留位置计数器起点与各段头部；省略号处为段体、别名与 .text 之后的 .data/.bss/_end），minix3/minix/kernel/arch/i386/kernel.lds。 */
+/* 节选（先给三个基址常量定义行，再保留位置计数器起点与各段头部，节选到 .text 头为止），minix3/minix/kernel/arch/i386/kernel.lds。 */
 _kern_phys_base = 0x00400000;	/* phys 4MB aligned for convenient remapping */
 _kern_vir_base =  0xF0400000;	/* map kernel high for max. user vir space */
 _kern_offset = (_kern_vir_base - _kern_phys_base);
@@ -124,7 +124,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 `AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”，而是“把装载地址设成该段虚拟地址减去同一个常量”。
 
-`AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 这`AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 只在某段虚拟地址恰好为 0xF0400000 时相等，而本脚本里没有这样的段：
+`AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 只在某段虚拟地址恰好为 0xF0400000 时相等，而本脚本里没有这样的段：
 
 - 低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000。
 - 接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
@@ -154,7 +154,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
-#### 2.2A.1 改名规则与段落点
+#### 2.2A.1 改名规则与对象落点
 
 §2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
 
@@ -179,7 +179,8 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`UNPAGED` 未定义时 `#define kmain __k_unpaged_kmain`，常规内核编译不定义 `UNPAGED`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
-#### 2.2A.2 名单计数与 mpx.o 落点
+
+#### 2.2A.2 名单、命名机制与对象落点
 
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。
 
@@ -216,13 +217,13 @@ __k_unpaged__kern_vir_base = _kern_vir_base;
 __k_unpaged__kern_phys_base = _kern_phys_base;
 ```
 
-两套名字对两类读者：被改名的对象引用的是带前缀的那份（`pre_init.c` 里的 `extern char _kern_vir_base` 经 objcopy 变成 `__k_unpaged__kern_vir_base`），没有改名的对象引用不带前缀的那份（[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `extern char _kern_vir_base, _kern_phys_base; /* in kernel.lds */`）。两类都取到同一个值。C 代码读这些值的方式是取符号的地址：`static phys_bytes kern_vir_start = (phys_bytes) &_kern_vir_base;`（[`i386/pg_utils.c`](minix3/minix/kernel/arch/i386/pg_utils.c) 顶部的三行静态量），随后 `pg_mapkernel` 用它算出第一个页目录下标。`&symbol` 在这里读的是链接脚本给这个符号赋的**值**，不是某个变量的地址。
+两套名字对两类引用者：被改名的对象引用的是带前缀的那份（`pre_init.c` 里的 `extern char _kern_vir_base` 经 objcopy 变成 `__k_unpaged__kern_vir_base`），没有改名的对象引用不带前缀的那份（[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `extern char _kern_vir_base, _kern_phys_base; /* in kernel.lds */`）。两类都取到同一个值。C 代码读这些值的方式是取符号的地址：`static phys_bytes kern_vir_start = (phys_bytes) &_kern_vir_base;`（[`i386/pg_utils.c`](minix3/minix/kernel/arch/i386/pg_utils.c) 顶部的三行静态量），随后 `pg_mapkernel` 用它算出第一个页目录下标。`&symbol` 在这里读的是链接脚本给这个符号赋的**值**，不是某个变量的地址。
 
 `pg_mapkernel` 的下标 961 与 4MB 向上取整的推导见 §2.4。
 
 #### 2.2A.3 ARM32 差异对照
 
-ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（见下条）：
+ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（见下三条）：
 - 基址：三个常量的名字与用法相同，只有物理基址不同（`_kern_phys_base = 0x80200000`；它不对齐 4MB，ARM 侧的映射粒度与基址约束不同，不能直接套用 i386 的判据）。
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
 - 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多若干 `compiler_rt` 除法辅助对象。
@@ -481,7 +482,7 @@ void vm_enable_paging(void)
 > 各位的位号、含义与一处头文件注释错误见 §2.4.1。
 
 
-**Rust 侧对照**：恒等映射不置 USER，避免依赖上述前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；可缓存安全性的前提见 §4.3。本节不展开的 Rust 侧差异统一见 §4.3。
+**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 这一前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；可缓存安全性的前提见 §4.3。本节不展开的 Rust 侧差异统一见 §4.3。
 
 #### 2.4.1 建表位与常量
 
@@ -565,7 +566,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.7 ARM32 对照（入口与换栈）
 
-（编号按上游大纲：§2.6 留空。）本节只对照入口寄存器与换栈/跳转；`.startup` 段与 `k_initial_stack` 的段归属见 §2.2A/§2.5。两架构语义同一：先设栈、再跳转；实现差异见下表。
+本节只对照入口寄存器与换栈/跳转；`.startup` 段与 `k_initial_stack` 的段归属见 §2.2A/§2.5。两架构语义同一：先设栈、再跳转；实现差异见下表。
 
 | 对照项 | x86-32 | ARM32 |
 |---|---|---|
