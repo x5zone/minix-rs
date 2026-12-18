@@ -35,7 +35,7 @@
 | ID | 不变量 | 可观测判据 | 破坏后的第一现场 |
 |---|---|---|---|
 | J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低半组与高半组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
-| J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
+| J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射（镜像跨距推导见 §2.4）；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装载页目录（把页目录基址写入 CR3（页目录基址寄存器））→开分页的次序逐项核对（C 源落点见 §2.4） | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回（C 源落点见 §2.3 的换栈与跳转） | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
@@ -58,7 +58,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 - 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、装载、映射、进入”。
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
 - 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（属 01），第二次从高半初始栈进入 `kmain`（属 02）。
-- 布局检查的权威清单只在本篇 §5.2；五条生产通路的计数只在 01 篇。
+- 布局检查的权威清单只在本篇 §5.2；五条路径的计数只在 01 篇。
 - 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶归 02。
 
 下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始，讲保护结构的建立。
@@ -77,7 +77,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码分析的小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码分析的小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）→小结（§2.8）（§2.6 不在本篇，§2.7/§2.8 编号沿用上游大纲）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -180,7 +180,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`UNPAGED` 未定义时 `#define kmain __k_unpaged_kmain`，常规内核编译不定义 `UNPAGED`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
 
-#### 2.2A.2 名单、命名机制与对象落点说明
+#### 2.2A.2 名单与两套命名机制
 
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。
 
@@ -217,7 +217,7 @@ __k_unpaged__kern_vir_base = _kern_vir_base;
 __k_unpaged__kern_phys_base = _kern_phys_base;
 ```
 
-两套名字分别供两类引用者：被改名的对象引用的是带前缀的那份（`pre_init.c` 里的 `extern char _kern_vir_base` 经 objcopy 变成 `__k_unpaged__kern_vir_base`），没有改名的对象引用不带前缀的那份（[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `extern char _kern_vir_base, _kern_phys_base; /* in kernel.lds */`）。两类都取到同一个值。C 代码读这些值的方式是取符号的地址：`static phys_bytes kern_vir_start = (phys_bytes) &_kern_vir_base;`（[`i386/pg_utils.c`](minix3/minix/kernel/arch/i386/pg_utils.c) 顶部的三行静态量），随后 `pg_mapkernel` 用它算出第一个页目录下标。`&symbol` 在这里读的是链接脚本给这个符号赋的**值**，不是某个变量的地址。
+两套名字分别供两类引用者：被改名的对象引用的是带前缀的那份（`pre_init.c` 里的 `extern char _kern_vir_base` 经 objcopy 变成 `__k_unpaged__kern_vir_base`），没有改名的对象引用不带前缀的那份（[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `extern char _kern_vir_base, _kern_phys_base; /* in kernel.lds */`）。两类都取到同一个值。C 代码读这些值的方式是取符号的地址：`static phys_bytes kern_vir_start = (phys_bytes) &_kern_vir_base;`（[`i386/pg_utils.c`](minix3/minix/kernel/arch/i386/pg_utils.c) 顶部的三行静态量），随后 `pg_mapkernel` 用它算出第一个页目录下标。链接脚本定义的是符号的地址而不是变量；`&_kern_vir_base` 取到的数值就是脚本赋的值。
 
 `pg_mapkernel` 的下标 961 与 4MB 向上取整的推导见 §2.4。
 
