@@ -25,7 +25,7 @@
 
 `[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的低 4 GiB 全铺；Direct Map 在 Step 4 单独建立。三处标注：本文档、`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END`、`os/kernel/src/lib.rs` 的 Step 1–3 注释。
 
-`check-layout.sh` 的 L3c/L4/L5/L9 是手动检查，未接入 `os/qemu-tests/run_all.sh` 或 CI；J1/J2 表中引用这些断言时按手动证据口径记。
+`check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 都是手动检查，未接入 `os/qemu-tests/run_all.sh` 或 CI；J1/J2 表中引用这些断言时按手动证据口径记。
 
 ## Ch3. 决策清单
 
