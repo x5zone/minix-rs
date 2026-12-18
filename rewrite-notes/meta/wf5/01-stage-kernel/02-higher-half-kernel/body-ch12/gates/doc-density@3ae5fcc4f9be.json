@@ -1,0 +1,19 @@
+{
+ "gate": "doc-density",
+ "commit": "3ae5fcc4f9beccd824fc282cb3427dc42f84b8c4",
+ "binding": {
+  "content": "32d86e6ebcb7e710c047618f544fb8e9eed761eeb6575d4d6386cc057fea887a",
+  "rules": "cfea16e1578182cf",
+  "input:outline-ch12": "5c616150e7538acfd4ba414295667a67b7039a0ef4a0e1f222aef21dd35472c9",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1797604186866638231,
+ "at": "2026-12-18T22:29:46+0800",
+ "log": "== doc-code-density-check: /home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/body-ch12-32d86e6e.md  (模式：report)\n章                            承载 码 令 图 架 辨  短 豁免   判定\n1. 概述                         0   0   0   0   0   0    0    0 非承载章型(报告)\n2. C 源码分析                 1   9   0   0   0   0    0    0 OK 码(9)\n---\n分母：承载/诊断章(可判) 1 / 全部章 2；豁免 0。\n读数：三架构/调用图/源码辨析 = 读数项，缺失由 review 逐条判定或登记豁免（非自动阻断）。\n✅ 承载门阻断项通过（1 个可判章均有码/命令）\n"
+}
