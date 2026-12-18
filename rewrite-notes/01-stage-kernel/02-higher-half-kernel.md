@@ -81,7 +81,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
-链接脚本的 `SECTIONS` 块从位置计数器（`.`）开始设置地址。x86-32 的做法是：先把位置计数器放到物理基址上，收完一批"分页开启前必须能执行"的段，加上偏移，再开始收普通段（`minix3/minix/kernel/arch/i386/kernel.lds`）：
+链接脚本的 `SECTIONS` 块从位置计数器（`.`）开始设置地址。x86-32 的做法是：先把位置计数器放到物理基址上，收完一批“分页开启前必须能执行”的段，加上偏移，再开始收普通段（`minix3/minix/kernel/arch/i386/kernel.lds`）：
 
 ```ld
 /* 节选（先给三个基址常量定义行，再保留位置计数器起点与各段头部；省略号处为段体、别名与 .text 之后的 .data/.bss/_end），minix3/minix/kernel/arch/i386/kernel.lds。
@@ -126,11 +126,11 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 两者只在某个段的虚拟地址恰好是 0xF0400000 时才相等，而本脚本里没有这样的段：低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000；接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
 
-真正成立的是逐段关系：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是"虚拟地址 − 装载地址"对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
+真正成立的是逐段关系：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是“虚拟地址 − 装载地址”对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
 
-两段输入对象的来源是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S)（供 `.usermapped_glo`）与 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象及 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个对象（都带 `__section(".usermapped")`，一起供 `.usermapped`）。
+两段输入对象的来源是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S)（供 `.usermapped_glo`）与 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象及 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个对象（都带 `__section(“.usermapped”)`，一起供 `.usermapped`）。
 
-**把五处 `AT()` 都写成 `AT(_kern_phys_base)` 会怎样**：五个带 `AT()` 的输出段（`.usermapped_glo`、`.usermapped`、`.text`、`.data`、`.bss`）的装载地址都会是 0x00400000。装载器按每段的 `p_paddr` 与 `p_filesz` 逐个写字节，于是后写的段覆盖先写的段（`.bss` 是 `.data` 所在 RW 段的 NOBITS 尾段，不写文件字节；清零从 `.data` 文件字节之后开始，若 `.bss` 独立成段才从段首 0x00400000 起）。现行 GNU ld 对 LMA 重叠报错并拒绝产出 ELF；旧工具链若不检查 LMA 重叠，才会出现后写段覆盖前写段的镜像。症状是内核镜像里先写的那些段的字节被后写的段覆盖，`kmain` 的入口与 `minix_ipcvecs_*` 表的内容都落在被覆盖的字节上：取到的第一条"指令"是别人的数据。
+**把五处 `AT()` 都写成 `AT(_kern_phys_base)` 会怎样**：五个带 `AT()` 的输出段（`.usermapped_glo`、`.usermapped`、`.text`、`.data`、`.bss`）的装载地址都会是 0x00400000。装载器按每段的 `p_paddr` 与 `p_filesz` 逐个写字节，于是后写的段覆盖先写的段（`.bss` 是 `.data` 所在 RW 段的 NOBITS 尾段，不写文件字节；清零从 `.data` 文件字节之后开始，若 `.bss` 独立成段才从段首 0x00400000 起）。现行 GNU ld 对 LMA 重叠报错并拒绝产出 ELF；旧工具链若不检查 LMA 重叠，才会出现后写段覆盖前写段的镜像。症状是内核镜像里先写的那些段的字节被后写的段覆盖，`kmain` 的入口与 `minix_ipcvecs_*` 表的内容都落在被覆盖的字节上：取到的第一条“指令”是别人的数据。
 
 **只删掉 `AT()`、保留高地址的 VMA 会怎样（第二处）**：此时每段的 LMA 退化成 VMA，外部装载器会按 `p_paddr` 向 0xF04xxxxx 一段写段体（树内自引导路径（boot monitor）走 `LOADADDR(p_vaddr)` 掩回低 27 位，见 §2.2；这里只讨论外部装载器）。这一段地址区间远高于引导器报告的内存上界（`kinfo.mem_high_phys`），通常没有对应的 DRAM 支撑，写与读落到未分配的物理地址上；这种行为由平台决定（QEMU 丢弃写、读回 0，真机上可能命中 MMIO）。装载动作本身不报错（ELF 里 `p_paddr` 是合法数字），后果推迟到执行时——高地址窗口下的取指读到的是未被写入的内容（若读到 0，0x00 0x00 在 32 位下解码为 `add [eax], al`），CPU 在第一条指令上就偏离。
 
@@ -168,7 +168,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 逐段解码：
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
-- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 那一侧承担。
+- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 侧承担。
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。复算：
 
 ```bash
@@ -183,7 +183,7 @@ grep -E '^SYS_OBJS_UNPAGED=' minix3/minix/kernel/arch/i386/Makefile.inc | grep -
 
 `mpx.S` 在这个名单里没有出现。它的对象（`mpx.o`）由另一条规则产出：`mpx.S` 只出现在同一个文件的普通源码清单里（`SRCS+= mpx.S arch_clock.c …` 一行），没有经过 `objcopy`。因此它的输出文件名是 `mpx.o`，链接脚本里 `unpaged_*.o(.text)` 这条通配匹配不到它——通配匹配的是**输入文件名**（`objcopy` 从不改段名，它只给符号加前缀），而 `mpx.o` 的文件名里没有 `unpaged_` 前缀。它落进普通的 `.text`/`.data`/`.bss`，也就是 §2.1 里位置计数器加过偏移之后的段。这一点在 §2.5 会被用到。
 
-把"名字"这件事拆开看，这里有**两套互不相同**的机制，写法相似但作用对象不同：
+把“名字”这件事拆开看，这里有**两套互不相同**的机制，写法相似但作用对象不同：
 
 | 机制 | 作用对象 | 产物 | 谁消费它 |
 |---|---|---|---|
@@ -201,7 +201,7 @@ grep -E '^SYS_OBJS_UNPAGED=' minix3/minix/kernel/arch/i386/Makefile.inc | grep -
 | `memory.o`、`protect.o` 等 | 否 | `.text` | 高半 |
 | `usermapped_data_arch.o` 等 | 否 | `.usermapped*` | 高半（同样带 `AT()`） |
 
-这张表里"名单"是判据，段是结果；`mpx.o` 那一行是 §2.5 的入口。
+这张表里“名单”是判据，段是结果；`mpx.o` 那一行是 §2.5 的入口。
 
 链接脚本还给同样三个常量各写了两份名字：
 
@@ -248,7 +248,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
 逐行解码：
 
-1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与"当前 PC 在哪"无关。
+1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
 2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是初始栈底的终止槽；本仓 C 侧与 Rust 侧的回溯器都沿帧指针链走，链在保存帧指针槽里的 0 处终止。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标。位移是链接器按**两个链接地址**之差算出的：调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里。
@@ -257,7 +257,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
    32 位有符号位移的可表示范围是 −2^31..2^31−1；`0xF0000000` 按补码读作 `0xF0000000 − 0x1_0000_0000 = −0x1000_0000`（约 −256 MiB），位模式仍在范围内。CPU 在 32 位模式下把位移加到 EIP 后按 2^32 取模回绕：负位移加到低地址 `0x0040xxxx` 上会回绕到 `0xF040xxxx`，所以高半与低半之间的距离能塞进一条 32 位相对调用，不需要额外指令。
 
-于是这两条指令对"执行视图"的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数落点由 §2.5 判定，两者不依赖同一寻址前提。ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm/mpx.S`](minix3/minix/kernel/arch/earm/mpx.S) 在 `.data` 段定义 `k_initial_stack`（其前有 `.data`→`.bss`→`.data` 切换）；`earm/kernel.lds` 的 `.unpaged_data` 只收 `unpaged_*.o`，故 `k_initial_stack` 落在高半 `.data`。
+于是这两条指令对“执行视图”的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数落点由 §2.5 判定，两者不依赖同一寻址前提。ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm/mpx.S`](minix3/minix/kernel/arch/earm/mpx.S) 在 `.data` 段定义 `k_initial_stack`（其前有 `.data`→`.bss`→`.data` 切换）；`earm/kernel.lds` 的 `.unpaged_data` 只收 `unpaged_*.o`，故 `k_initial_stack` 落在高半 `.data`。
 
 这两条指令的成对与不返回就是 §1.2 的 J4 落点。
 
@@ -285,13 +285,13 @@ ARM32 侧 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）�
 	bx	r2
 ```
 
-ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠在一起：`bl` 的立即数范围是 ±32MB，而 `kmain` 与调用点相距 `0xF0400000 − 0x80200000 = 0x70200000`（注意这不是 x86-32 的 `0xF0000000`；ARM 的物理基址不同），远超范围；`ldr rX, =sym` 取的是符号的**值**（汇编器把常量放进字面量池，指令从池里读），`bx` 直接跳到这个值上。与 x86 的 `call` 相比，ARM 这条路径携带的是绝对值，不依赖"执行地址等于链接地址"这条前提。
+ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠在一起：`bl` 的立即数范围是 ±32MB，而 `kmain` 与调用点相距 `0xF0400000 − 0x80200000 = 0x70200000`（注意这不是 x86-32 的 `0xF0000000`；ARM 的物理基址不同），远超范围；`ldr rX, =sym` 取的是符号的**值**（汇编器把常量放进字面量池，指令从池里读），`bx` 直接跳到这个值上。与 x86 的 `call` 相比，ARM 这条路径携带的是绝对值，不依赖“执行地址等于链接地址”这条前提。
 
 两种架构的两个动作在这里分工相同：先设栈（绝对值），再跳转（x86 靠位移+PC，ARM 靠绝对值）。§1.1 四时刻表“进入”行的前提——栈指针指向的高半地址已经可访问——不是这两条指令建立的；可访问性由 `pre_init` 的五步建表在此之前完成（五步见 §2.4）。
 
-**三条推演（按"缺哪一步"分：只切栈不跳；只跳不切；把切栈挪进 `kmain` 内部）**：
+**三条推演（按“缺哪一步”分：只切栈不跳；只跳不切；把切栈挪进 `kmain` 内部）**：
 
-其一，只切栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来"没坏"；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——内核停在兜底循环，连页错误都不会发生，直接症状是停机而非页错误。
+其一，只切栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来“没坏”；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——内核停在兜底循环，连页错误都不会发生，直接症状是停机（不是页错误）。
 
 其二，只跳不切。`call` 会把返回地址压进当前栈——`load_stack`（`head.S` 自己 `.data` 段里的 4096 字节：`load_stack` 起、`load_stack_start` 止——设栈取的是后者）。`kmain` 的函数序言、参数保存、后续每次 `push`/`pop` 都发生在这个低地址栈上。低地址栈所在的物理页在引导结束后被交回空闲链、又分配给别的用途之后，第一次栈访问读到被改写的数据。映射还在（`pg_identity` 铺满 4 GiB），所以这里不是页错误，而是静默损坏；这一处与上一处的区别是：上一处是停在 hang 停机（内核不再前进），这一处坏在数据访问，而数据访问在中断发生时也会发生（中断处理要压栈）。
 
@@ -375,16 +375,16 @@ void pg_identity(kinfo_t *cbi)
 逐条解码：
 
 - 函数开头的 `assert(cbi->mem_high_phys)` 只能证明“至少一次 `add_memmap` 已产生非零上界”，不能证明“清单已切完”；完整的“清单先于建表（含切除）”由 `get_parameters` 内的调用序保证（清单切完指内存图条目收集完毕，切除指把已分配区间从可用区扣除），不由这条断言保证。它挡住的是“反排到 `add_memmap` 之前”这种更粗的错序——那时该值还是 `.bss` 的零初值。
-- `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算"该映射哪些"，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
+- `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算“该映射哪些”，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
 
   不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。Rust 侧的恒等窗口策略与 C 不同，见 §4.3。
 - C 行为：每个条目都置 `I386_VM_PRESENT | I386_VM_BIGPAGE | I386_VM_USER | I386_VM_WRITE`——存在、是大页（该条目直接指向 4MB 物理块而不是二级页表）、用户可访问、可写。`I386_VM_USER` 在 Ring 0 下不参与内核自己的数据访问判定；前提是 `CR4.SMAP = 0`（SMAP 禁止内核访问用户页数据，SMEP 只管取指、不拦数据访问）。`vm_enable_paging` 清 `CR0.PG` 与 `CR4.PGE|CR4.PSE`，随后重设 `CR4.PSE`/`CR0.PG`，并依 CPU 能力决定是否置 `CR4.PGE`。
 - Rust 对照：恒等映射不置 USER，避免依赖上述前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）；本节不展开的 Rust 侧差异见 §4.3。
-- 条件比较的是"内存上界截到 4MB 边界"与"本条目起始地址"：`(mem_high_phys & I386_VM_ADDR_MASK_4MB) <= (phys & I386_VM_ADDR_MASK_4MB)`。注意 `I386_VM_ADDR_MASK_4MB` 的值是 `0xFFC00000`，它是**清掉低 22 位、向下取整到 4MB**（不是向上），且右边的 `phys` 本来就是 4MB 的整数倍、那半边掩码是空操作；真正起作用的是把内存上界抹到边界上。成立时额外加 `I386_VM_PWT | I386_VM_PCD`。源码注释给了理由："We map memory that does not correspond to physical memory as non-cacheable."
-- 向下取整在边界上是**保守（多包一圈）**而不是漏包：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是"宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存"。
+- 条件比较的是“内存上界截到 4MB 边界”与“本条目起始地址”：`(mem_high_phys & I386_VM_ADDR_MASK_4MB) <= (phys & I386_VM_ADDR_MASK_4MB)`。注意 `I386_VM_ADDR_MASK_4MB` 的值是 `0xFFC00000`，它是**清掉低 22 位、向下取整到 4MB**（不是向上），且右边的 `phys` 本来就是 4MB 的整数倍、那半边掩码是空操作；真正起作用的是把内存上界抹到边界上。成立时额外加 `I386_VM_PWT | I386_VM_PCD`。源码注释给了理由：“We map memory that does not correspond to physical memory as non-cacheable.”
+- 向下取整在边界上是**保守（多包一圈）**而不是漏包：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是“宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存”。
 - C 行为：`PWT`/`PCD`（页写穿透 / 页禁缓存）用于地址后面不是 DRAM、而是设备寄存器或空洞的区间；设备读写的语义依赖“每次访问都真的到达设备”，若走缓存则读可能命中旧值、写可能停留在写缓冲区。`pg_identity` 对内存上界之上的一整圈置这两位；上界之下的空洞与保留区不在该条件内（细表按条目记录保留区，粗档按粗粒度区间记录；差异见 01 篇 §2.3 的推演）。
 - Rust 对照：未登记空洞走可缓存、窗口外未映射；可缓存安全性的前提同样统一见 §4.3。
-- 这个函数把 4 GiB 全部置为 PRESENT。所以"有没有映射"在这里不构成区分；缓存属性两位只在（4MB 对齐后的）内存上界及以上这一段参与区分"真实内存"与"设备/空洞"，上界之下的空洞与真实内存没有位级区分。
+- 这个函数把 4 GiB 全部置为 PRESENT。所以“有没有映射”在这里不构成区分；缓存属性两位只在（4MB 对齐后的）内存上界及以上这一段参与区分“真实内存”与“设备/空洞”，上界之下的空洞与真实内存没有位级区分。
 
 ```c
 /*
@@ -411,12 +411,12 @@ int pg_mapkernel(void)
 
 逐条解码：
 
-- `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 是文件顶部的静态量，初值来自链接脚本导出的 `_kern_vir_base`/`_kern_phys_base`/`_kern_size`：`_kern_vir_base = 0xF0400000`、`_kern_phys_base = 0x00400000`；`minix3/minix/kernel/arch/i386/kernel.lds` 的 `.bss` 段内写 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`（锚点 `minix3/minix/kernel/arch/i386/kernel.lds:_kern_size`、`minix3/minix/kernel/arch/i386/kernel.lds:_end`）。`pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。它们为什么这里要用文件级变量而不是参数：同一个文件里两个函数签名不同——`pg_identity` 收一个 `kinfo_t *`，而 `pg_mapkernel(void)` **不收参数**，它要拿到"内核在哪、多大"就只能读文件级静态量。拿不到参数也要能建表，这件事也印证了同一句话：**建表所需的布局信息不属于引导器给的数据**。
+- `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 是文件顶部的静态量，初值来自链接脚本导出的 `_kern_vir_base`/`_kern_phys_base`/`_kern_size`：`_kern_vir_base = 0xF0400000`、`_kern_phys_base = 0x00400000`；`minix3/minix/kernel/arch/i386/kernel.lds` 的 `.bss` 段内写 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`（锚点 `minix3/minix/kernel/arch/i386/kernel.lds:_kern_size`、`minix3/minix/kernel/arch/i386/kernel.lds:_end`）。`pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。它们为什么这里要用文件级变量而不是参数：同一个文件里两个函数签名不同——`pg_identity` 收一个 `kinfo_t *`，而 `pg_mapkernel(void)` **不收参数**，它要拿到“内核在哪、多大”就只能读文件级静态量。拿不到参数也要能建表，这件事也印证了同一句话：**建表所需的布局信息不属于引导器给的数据**。
 - 两条断言要求两个基址都按 4MB 对齐。索引从 `kern_vir_start / I386_BIG_PAGE_SIZE` 开始：`_kern_vir_base = 0xF0400000`（`minix3/minix/kernel/arch/i386/kernel.lds`），除以 4MB 得下标 `961`。
 - 循环把内核镜像按 4MB 一块地映射进高地址区。条目里**没有** `I386_VM_USER`——内核地址对用户态不可访问，这是与恒等映射故意相反的一处。
 - 返回值是循环结束后的 `pde`，也就是内核映射占完之后第一个未被占用的页目录下标。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
 
-**把 `pg_identity()` 排到 `pg_mapkernel()` 之后会怎样**：两个函数写同一个 `pagedir[]`，索引集合**重叠**：`pg_identity` 写 0..1023 全部 1024 个条目，`pg_mapkernel` 写从 961 开始的若干条目（`_kern_vir_base = 0xF0400000` 除以 4MB）。先写内核映射、后写恒等映射，961 号及之后的若干条目会被"恒等映射 + 4MB 大页"覆盖：`pagedir[961]` 从 `0x00400000 | …`（`_kern_phys_base`）变成 `0xF0400000 | …`（961 × 4MB），两者相差 `_kern_offset = 0xF0000000`，**不相等**。切换到高地址执行时，高半基址 `0xF0400000` 起的映射被 961 号条目解释成物理地址 `0xF0400000`——该物理块不含内核镜像；若它在内存上界之上（被 `pg_identity` 标了 `PWT|PCD`），取指不会产生页错误，若它仍在内存上界之内则是 DRAM、只取到非内核字节——两种都不报错，CPU 随后执行到非预期指令，失败方式不确定。`pg_identity` 覆写下标 0–1023（含 1023）；其中有害的是内核镜像占据的 961 到 `961 + ceil(kern_size/4MB) - 1`。次序错在这里不会报"映射冲突"，也不会在第一条指令上给出可定位的页错误。
+**把 `pg_identity()` 排到 `pg_mapkernel()` 之后会怎样**：两个函数写同一个 `pagedir[]`，索引集合**重叠**：`pg_identity` 写 0..1023 全部 1024 个条目，`pg_mapkernel` 写从 961 开始的若干条目（`_kern_vir_base = 0xF0400000` 除以 4MB）。先写内核映射、后写恒等映射，961 号及之后的若干条目会被“恒等映射 + 4MB 大页”覆盖：`pagedir[961]` 从 `0x00400000 | …`（`_kern_phys_base`）变成 `0xF0400000 | …`（961 × 4MB），两者相差 `_kern_offset = 0xF0000000`，**不相等**。切换到高地址执行时，高半基址 `0xF0400000` 起的映射被 961 号条目解释成物理地址 `0xF0400000`——该物理块不含内核镜像；若它在内存上界之上（被 `pg_identity` 标了 `PWT|PCD`），取指不会产生页错误，若它仍在内存上界之内则是 DRAM、只取到非内核字节——两种都不报错，CPU 随后执行到非预期指令，失败方式不确定。`pg_identity` 覆写下标 0–1023（含 1023）；其中有害的是内核镜像占据的 961 到 `961 + ceil(kern_size/4MB) - 1`。次序错在这里不会报“映射冲突”，也不会在第一条指令上给出可定位的页错误。
 
 三个被解码的函数里，`vm_enable_paging` 是唯一改 `CR0`/`CR4` 的；`CR3` 已由 `pg_load` 装好：
 
@@ -467,10 +467,10 @@ void vm_enable_paging(void)
 
 逐条解码：
 
-- 入口先读一次 `CR0`/`CR4`（把"当前值"读回来再按位改），断言保护模式位 `PE` 已置（引导器的责任）。
+- 入口先读一次 `CR0`/`CR4`（把“当前值”读回来再按位改），断言保护模式位 `PE` 已置（引导器的责任）。
 - **先清，再置**，而且清掉的位里有一个要等到最后才回来：先清 `PG`、清 `PGE|PSE`，随后只重设 `PSE`（4MB 大页成立的前提），再开 `PG`，最后才按 CPU 能力置 `PGE`。**这个先后不能倒**：`pg_identity` 与 `pg_mapkernel` 写的每一条表项都带 `I386_VM_BIGPAGE`（bit 7），而 `PSE = 0` 时这一位是保留位——先开 `PG` 就等于让 CPU 拿着一张每一位都非法的页目录去取指。
-- 注释给的两条理由分别是："PGE 必须在 PG 之后启用"与"Our page table contains 4MB entries"（PSE 必须为 1，4MB 大页才成立）。
-- `WP`（写保护）在开 `PG` 之后单独置一次。它的效果是"内核态也不能写只读页"，是 W^X 的基础。
+- 注释给的两条理由分别是：“PGE 必须在 PG 之后启用”与“Our page table contains 4MB entries”（PSE 必须为 1，4MB 大页才成立）。
+- `WP`（写保护）在开 `PG` 之后单独置一次。它的效果是“内核态也不能写只读页”，是 W^X 的基础。
 - `pgeok` 来自 CPU 能力检测（`_cpufeature(_CPUF_I386_PGE)`）。有能力的 CPU 才置 `PGE`：该位为 1 时，带 G 位的页表项在切换 `CR3` 后仍留在 TLB 里。
 
 > `CR0` 与 `CR4` 是 x86 控制寄存器（读回、改位、写回）；`CR3` 是页目录基址寄存器，`pg_load` 把页目录物理地址写入 `CR3`。各位的位号、含义与一处头文件注释错误见 §2.4.1。
@@ -538,11 +538,11 @@ LABEL(k_boot_stktop)
 
 | 证据 | 位置 | 排除了什么 |
 |---|---|---|
-| `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc`（`.for` 块逐项列出；同文件 `SRCS+=` 一行里 `mpx.S` 只进普通源码清单） | 排除"它会被 `unpaged_*.o(.text)` 这类通配收走"——通配匹配的是输入文件名，`mpx.o` 的名字里没有 `unpaged_` 前缀 |
+| `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc`（`.for` 块逐项列出；同文件 `SRCS+=` 一行里 `mpx.S` 只进普通源码清单） | 排除“它会被 `unpaged_*.o(.text)` 这类通配收走”——通配匹配的是输入文件名，`mpx.o` 的名字里没有 `unpaged_` 前缀 |
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（`k_initial_stack` 前后有 `.data`/`.bss`/`.data` 切换） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是"它进了 unpaged 段"的证据；把它当线索会得出相反的结论。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`；即 `bootstrap_start/len` 区间），引导结束后会被 `add_memmap` 交回空闲内存。
 
