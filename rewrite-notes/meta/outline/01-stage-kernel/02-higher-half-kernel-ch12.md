@@ -18,21 +18,21 @@
 
 ### 1.0 问题与范围
 
-- 讲什么：界定四时刻与 J1–J4 四条对账不变量：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等）、J2 跨距与粒度（镜像跨距 `_kern_size` 按 4MB 大页向上取整映射；引导栈 `k_initial_stktop` 落在被映射的末段，换栈后不缺页；二者的 C 落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
+- 讲什么：界定四时刻与 J1–J4 四条对账不变量：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等：高半组 = `_kern_offset`，unpaged 组 = 0，各自组内一致）、J2 跨距与粒度（镜像跨距 `_kern_size` 按 4MB 大页向上取整映射；引导栈 `k_initial_stktop` 落在被映射的末段，换栈后不缺页；二者的 C 落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
 - 学会什么：能复述四时刻与 J1–J4，并说出本篇不覆盖的 01/07 范围。
 - 代码锚点：无（理论章；J1–J4 的 C 落点见 §2.1–§2.4）
 - 教学要点：先界定问题与范围，不先列链接脚本细节。
 
 ### 1.1 镜像的四个时刻
 
-- 讲什么：链接器符号表、装载器物理段、页表后地址、kmain 入口四态；每态给一条可核对的身份与地址来源与展开位置：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.4）、§2.3 的恒等/高半映射（§2.3）、§2.3 的换栈跳转（§2.2/§2.3）。
+- 讲什么：链接器符号表、装载器物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.4）、恒等/高半映射（§2.3）、换栈跳转（入口寄存器见 §2.2、换栈见 §2.3）。
 - 学会什么：能为一枚 ELF 文件标出四个时刻各自的地址来源（VMA/LMA、映射后地址、入口 SP/PC）。
-- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：用“谁看见这份镜像”四问串起来；第三、四态怎么建立见 §2.3。
 
 ## Ch2 大纲（C 源码分析）
 
-（本章覆盖 §2.1–§2.4 与 §2.7；装载侧见 §2.4；各节点名 J1–J4 的 C 落点。）
+（本章覆盖 §2.1–§2.4 与 §2.7；节号沿用原大纲：§2.1 链接脚本、§2.2 入口寄存器、§2.3 pre_init、§2.4 ELF 程序头与段装载、§2.7 ARM32 对照，§2.5–§2.6 不设节；各节点名 J1–J4 的 C 落点。）
 
 ### 2.1 kernel.lds 双地址与 AT()
 
@@ -64,9 +64,9 @@
 
 ### 2.7 ARM32 对照
 
-（节号说明：§2.4 为 ELF 程序头与段装载；§2.5–§2.6 不设节，本章对照节沿用 §2.7；riscv64 仅作示意，不展开移植细节。）
+riscv64 仅作示意，不展开移植细节。
 
-- 讲什么：一对真实对照：x86-32 `head.S` 把 `%ebx`/`%eax` 压栈后 `call pre_init`，返回的 `kinfo` 指针在 `%eax`，随后 `push $0`、`push %eax`、`call kmain`；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0` 再传给 `kmain`；riscv64 只用于说明契约如何适用，不展开移植细节。
+- 讲什么：一对真实对照：x86-32 侧入口寄存器与换栈跳转见 §2.2/§2.3（`%ebx`/`%eax` 压栈、`%eax` 返 `kinfo`、`%esp` 换栈后 `call kmain`）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`push {r1}`、`bx r2` 进入 `kmain`；riscv64 只用于说明契约如何适用，不展开移植细节。
 - 学会什么：能并列说出 x86-32 与 ARM32 入口寄存器与换栈跳转的两处差异，并判定二者满足同一语义（实现各异、语义同一）。
 - 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；不展开 riscv64 移植。
@@ -75,4 +75,4 @@
 
 ## Ch3（不在本篇）
 
-失败对照在 Ch3 设计章；本大纲只写 Ch1&&Ch2，Ch1/Ch2 只做概念反例。
+失败对照在 Ch3 设计章；本大纲只写 Ch1&&Ch2，局部失败形态可作教学反例，失败对照只在 Ch3。
