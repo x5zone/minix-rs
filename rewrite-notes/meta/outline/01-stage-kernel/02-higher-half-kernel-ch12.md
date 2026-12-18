@@ -25,7 +25,7 @@
 
 ### 1.1 镜像的四个时刻
 
-- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（Multiboot 入口寄存器见 §2.4；kmain 入口与换栈见 §2.3④）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间（展开见 §2.3）。
+- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（Multiboot 入口寄存器见 §2.4，kmain 入口寄存器与换栈见 §2.3④）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间（展开见 §2.3）。
 - 学会什么：能为一枚 ELF 文件标出四个时刻各自的地址来源（VMA/LMA、映射后地址、入口 SP/PC）。
 - 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：用“谁看见这份镜像”四问串起来；第三、四态怎么建立见 §2.3。
@@ -39,7 +39,7 @@
 
 ## Ch2 大纲（C 源码分析）
 
-（本章按链接→装载→运行期映射→入口展开（§2.1→§2.2→§2.3→§2.4），§2.7 为 ARM32 对照、§2.8 为小结；§2.7/§2.8 沿用上游大纲编号；各节给出 J1–J4 的 C 落点。）
+（本章按链接→装载→运行期映射→入口展开（§2.1→§2.2→§2.3→§2.4），§2.7 为 ARM32 对照、§2.8 为小结；§2.7/§2.8 编号沿用上游大纲；各节给出 J1–J4 的 C 落点。）
 
 ### 2.1 kernel.lds 双地址与 AT()
 
@@ -71,7 +71,7 @@
 
 ### 2.7 ARM32 对照
 
-- 讲什么：一对真实对照：x86-32 入口：`%ebx`/`%eax` 压栈 → `pre_init`；返回：`%eax`=kinfo，换栈后 `push $0`/`push %eax` → `call kmain`（详见 §2.4/§2.3）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
+- 讲什么：一对真实对照：x86-32 侧：入口 `%ebx`/`%eax` 压栈 → `pre_init`；返回 `%eax`=kinfo，换栈后 `push $0`/`push %eax` → `call kmain`（详见 §2.4/§2.3）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
 - 学会什么：能并列说出 x86-32 与 ARM32 入口寄存器与换栈跳转的两处差异，并判定二者满足同一语义（实现各异、语义同一）。
 - 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
 - 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；riscv64 只作示意，不展开移植细节。
