@@ -9,13 +9,13 @@
 
 ### 1.0 本章导读
 
-本章从链接、摆放、映射、进入四个时刻拆开同一份内核 ELF 的四个侧面。阅读前只需两样基础：ELF 程序头给出可加载段清单（`PT_LOAD` 即“可加载段”，后文详述）；分页的最小直觉是虚拟地址经页表才能访问物理页。路线：§1.1 四时刻 → §1.2 J1–J4 → §1.3 范围 → §1.4 小结。
+本章从链接、摆放、映射、进入四个时刻拆开同一份内核 ELF 的四个侧面。阅读前只需两样基础：ELF 程序头给出可加载段清单（`PT_LOAD` 即“可加载段”，后文详述）；分页的最小直觉是虚拟地址经页表才能访问物理页。路线：§1.1 四时刻 → §1.2 J1–J4 → §1.3 范围 → §1.4 小结（总览）。
 
 ### 1.1 镜像的四个时刻
 
 同一份内核镜像要经过四个时刻，才会从“磁盘上的 ELF 文件”变成“高半地址上运行的 `kmain`”：
 
-判据列引用 §1.2 的 J1–J4（定义见 §1.2）；`PT_LOAD` 即可加载段；VMA 指虚拟地址、LMA 指装载地址（后文沿用这些缩略语）；恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间。
+判据列引用 §1.2 的 J1–J4（其定义见 §1.2）；`PT_LOAD` 即可加载段；VMA 指虚拟地址、LMA 指装载地址（后文沿用这些缩略语）；恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间。
 
 | 时刻 | 谁决定 | 产物 | 判据（详见 §1.2） |
 |---|---|---|---|
@@ -49,7 +49,7 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 
 | `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | `03-kmain-cstart.md` |
 | 页表多级结构的完整定义 | `02-stage-vm/07-pagetable-struct.md` |
 | 平台描述符解析、时钟与中断控制器 | `04-platform-discovery.md`、`05-clock-interrupt-init.md` |
-| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不在本篇展开） |
+| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不展开机制） |
 
 **衔接**（与 01 篇的 1.3 节 同一套语义）：
 
@@ -61,7 +61,8 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 
 
 本篇反复出现“高地址”这个词，它在两处含义不同：链接期算出的符号值，与运行期可访问的地址。区分方法已经在上文给出：符号值在分页开启前就确定，可访问性在分页开启后才成立。下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始，讲保护结构的建立。
 
-### 1.4 小结
+
+### 1.4 小结（总览）
 
 - 同一份镜像经过链接、摆放、映射、进入四个时刻，前一时刻的产物是后一时刻的输入。
 - J1 管平移一致，J2 管跨距与粒度，J3 管映射先于进入，J4 管换栈与跳转成对。
@@ -140,7 +141,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
-§2.1 里 `.unpaged_text` 收的是 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
+§2.1 中 `.unpaged_text` 收的是 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
 
 ```make
 # 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
@@ -208,7 +209,7 @@ __k_unpaged__kern_phys_base = _kern_phys_base;
 
 两套名字对两类读者：被改名的对象引用的是带前缀的那份（`pre_init.c` 里的 `extern char _kern_vir_base` 经 objcopy 变成 `__k_unpaged__kern_vir_base`），没有改名的对象引用不带前缀的那份（[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `extern char _kern_vir_base, _kern_phys_base; /* in kernel.lds */`）。两类都取到同一个值。C 代码读这些值的方式是取符号的地址：`static phys_bytes kern_vir_start = (phys_bytes) &_kern_vir_base;`（[`i386/pg_utils.c`](minix3/minix/kernel/arch/i386/pg_utils.c) 顶部的三行静态量），随后 `pg_mapkernel` 用它算出第一个页目录下标。`&symbol` 在这里读的是链接脚本给这个符号赋的**值**，不是某个变量的地址。
 
-`pg_mapkernel` 的下标 961 与 4MB 向上取整见 §2.4。
+`pg_mapkernel` 的下标 961 与 4MB 向上取整见 §2.4 的解码。
 
 ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel.lds`：
 - 基址：三个常量的名字与用法相同，只有物理基址不同（`_kern_phys_base = 0x80200000`；它不对齐 4MiB，ARM 侧的映射粒度与基址约束不同，不能直接套用 i386 的判据）。
@@ -219,7 +220,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
 ### 2.3 `head.S`：一次跳转里的两种寻址
 
-入口约定：`head.S` 的 `multiboot_init` 把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针。
+入口约定（`head.S`）：`multiboot_init` 把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针。
 
 `pre_init` 返回之后，`head.S` 的剩余四行完成交接（`i386/head.S` 的 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S:multiboot_init)，注释一并保留）：
 
@@ -285,7 +286,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回。
+`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序见下）。
 
 ```c
 /*
@@ -536,7 +537,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.6 本章归纳：C 的“布局-摆放-映射-进入”四段
 
-| 四个时刻 | C 里的产物 | 本章结论汇总 |
+| 四个时刻 | C 里的产物 | 本章结论汇总表 |
 |---|---|---|
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高一侧、装载地址低一侧，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低侧 |
 | 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内 boot monitor 走 `LOADADDR(p_vaddr)` 的低 27 位，见 01 篇的 2.2 节） | 段体落在低一侧；哪些对象进低一侧由改名名单决定 |
