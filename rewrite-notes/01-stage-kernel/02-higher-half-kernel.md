@@ -34,7 +34,7 @@
 
 | ID | 不变量 | 可观测判据 | 破坏后的第一现场 |
 |---|---|---|---|
-| J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低侧组与高侧组各自组内一致（分组边界见 §2.1 的两组平移） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
+| J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低侧组与高侧组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
 | J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨度与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装根→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回 | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
@@ -112,7 +112,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 - `. += _kern_offset;`：位置计数器加上 0xF0000000。此后创建的段，虚拟地址落在 0xF04xxxxx 一侧。
 - `.text : AT(ADDR(.text) - _kern_offset) { *(.text*) }`：这段**有** `AT()`。`ADDR(.text)` 是它的虚拟地址（位置计数器当前值，在高半），表达式把它减去 0xF0000000，得到装载地址。
 
-每个输出段有两个地址，下文按链接器术语沿用 VMA 和 LMA（`p_filesz` 是段在文件中的字节数，`p_memsz` 是段在内存中的字节数）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址各不相同：
+每个输出段有两个地址，下文按链接器术语沿用 VMA 和 LMA（`p_filesz` 为段文件字节数，`p_memsz` 为段内存字节数）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址各不相同：
 
 | 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 |
 |---|---|---|---|
@@ -136,7 +136,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2 ELF 程序头与段装载
 
-`loadfile_elf32.c` 按 ELF 程序头装载段体，分三步：
+`loadfile_elf32.c` 按 ELF 程序头装载段体，分三步（筛选、读入目标、对账）：
 
 1. 筛选：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile_elf32` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
@@ -216,7 +216,7 @@ __k_unpaged__kern_phys_base = _kern_phys_base;
 
 `pg_mapkernel` 的下标 961 与 4MB 向上取整的推导见 §2.4。
 
-ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同；对齐粒度与基址约束按各架构分别成立，见下：
+ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（见下）：
 - 基址：三个常量的名字与用法相同，只有物理基址不同（`_kern_phys_base = 0x80200000`；它不对齐 4MB，ARM 侧的映射粒度与基址约束不同，不能直接套用 i386 的判据）。
 - 段名：条目段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
 - 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多若干 `compiler_rt` 除法辅助对象，并追加 `${BSP_OBJS_UNPAGED}`。
@@ -251,7 +251,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与"当前 PC 在哪"无关。
 2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是初始栈底的终止槽；本仓 C 侧与 Rust 侧的回溯器都沿帧指针链走，链在保存帧指针槽里的 0 处终止。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
-4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用"当前 PC + 位移"得到目标。位移的值是链接器按**两个链接地址**之差算出来的（调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里），两个链接地址一低一高，差值在 0xF0000000 量级。把补码这笔账算一遍：`call` 的位移定义为"目标地址 − 下一条指令地址"，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节长）。代入布局：高侧的位置计数器在低侧三段之后才加 `_kern_offset`（`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后），所以 `kmain` 的虚拟地址是 `0xF0400000 + 低侧总长 + 高侧段内偏移`，而调用点在 `.unpaged_text` 里、地址是 `0x00400000 + 调用点偏移`。两者相减：位移 = `0xF0000000 + (低侧总长 + 高侧段内偏移 − 调用点偏移 − 5)`。低侧总长 + 高侧段内偏移 − 调用点偏移 − 5 是一个小量，所以位移的位模式在 `0xF0000000` 附近；精确位移取决于链接后的段长与 `kmain` 偏移（可能超过 64KiB），可用 `nm` 复核，这里只需要量级。
+4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用"当前 PC + 位移"得到目标。位移的值是链接器按**两个链接地址**之差算出来的（调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里），两个链接地址一低一高，差值在 0xF0000000 量级。把补码这笔账算一遍：`call` 的位移定义为"目标地址 − 下一条指令地址"，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节）。代入布局：高侧的位置计数器在低侧三段之后才加 `_kern_offset`（`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后），所以 `kmain` 的虚拟地址是 `0xF0400000 + 低侧总长 + 高侧段内偏移`，而调用点在 `.unpaged_text` 里、地址是 `0x00400000 + 调用点偏移`。两者相减：位移 = `0xF0000000 + (低侧总长 + 高侧段内偏移 − 调用点偏移 − 5)`。低侧总长 + 高侧段内偏移 − 调用点偏移 − 5 是一个小量，所以位移的位模式在 `0xF0000000` 附近；精确位移取决于链接后的段长与 `kmain` 偏移（可能超过 64KiB），可用 `nm` 复核，这里只需要量级。
 
   32 位有符号位移（含补码范围与回绕）的可表示范围是 −2^31..2^31−1；`0xF0000000` 按补码读作 `0xF0000000 − 0x1_0000_0000` = `−0x1000_0000`（约 −256 MiB），位模式仍在范围内。关键是 CPU 在 32 位模式下把位移加到 EIP 后按 2^32 取模回绕：负位移加到低地址 `0x0040xxxx` 上会回绕到 `0xF040xxxx`，所以高半与低半之间的距离能塞进一条 32 位相对调用，不需要额外指令。
 
@@ -300,7 +300,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。
+`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节逐个解码三个函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -545,7 +545,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（即 `bootstrap_start/len`），引导结束后会被 `add_memmap` 交回空闲内存。
 
-第一重后果（页错误或静默损坏）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
+第一重后果（页错误或静默损坏）——在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
 
 第二重后果：`.unpaged_bss` 覆盖的那段物理内存会被交回空闲内存——`kernel/main.c` 的 [`kmain`](minix3/minix/kernel/main.c) 在 `system_init()` 之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)`，源码注释写明 `The bootstrap phase is over, so we can add the physical memory used for it to the free list.`。栈所在的页会进入空闲链，被下一次分配拿走；同时 `pg_mapkernel` 只映射 `[kern_vir_start, kern_vir_start + kern_kernlen)`，不覆盖低地址这一段。
 
@@ -566,7 +566,7 @@ J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3（C 源落
 
 影响“进入”这一时刻的架构差异有三处：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
 
-以上 C 源事实交给 Ch3 设计对照章。
+以上 C 源事实交给 Ch3 设计对照。
 
 ## 3. Rust 设计决策
 
