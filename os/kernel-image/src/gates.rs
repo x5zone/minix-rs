@@ -84,6 +84,8 @@ pub struct ModuleCandidate<'a> {
 /// The bump-page gate (page exhaustion, destination overlapping the kernel)
 /// needs the allocator and stays in the caller; everything that can be
 /// decided from the candidate alone lives here so the host suite can pin it.
+/// Four variants are constructible; the entry-count gate is
+/// [`module_table_ok`] and is deliberately not reported through this enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModuleReject {
     /// Basename does not match the contract order at this slot.
