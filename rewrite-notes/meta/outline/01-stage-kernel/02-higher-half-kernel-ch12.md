@@ -9,7 +9,7 @@
 | Ch | 章首第一句 | 小结 | 术语候选 | 失败对照 |
 |---|---|---|---|---|
 | Ch1 | 本篇承接 01 篇的交接载荷，回到镜像自身的地址身份：同一份 ELF 在四个时刻如何不脱节。 | 需要 —— 镜像四时刻模型与 J1–J4 是后续实现章不重述的总纲（§1.2 小结回收）。 | PT_LOAD：装载器唯一处理的段类型；p_vaddr/p_paddr：链接与装载对账的两端；恒等映射：开分页前取指的前提；高半：内核最终运行的地址区间 | 无（失败对照归 Ch3 设计章） |
-| Ch2 | 从 C 侧链接脚本、入口汇编、pre_init 与 ELF 装载器读出四时刻的原始事实。 | 需要 —— 四条不变量在 C 源中的落点，为 Ch3 设计对照提供事实（§2.8 小结回收）。 | PT_LOAD：装载器唯一处理的段类型；p_vaddr/p_paddr：链接与装载对账的两端；恒等映射：开分页前取指的前提；高半：内核最终运行的地址区间（在 C 源中逐一定位） | 无（失败对照归 Ch3 设计章） |
+| Ch2 | Ch2 把 Ch1 的四时刻模型落到 C 源，逐项给出链接、装载、运行期映射与入口事实，为 Ch3 设计对照提供依据。 | 需要 —— 四条不变量在 C 源中的落点，为 Ch3 设计对照提供事实（§2.8 小结回收）。 | PT_LOAD：装载器唯一处理的段类型；p_vaddr/p_paddr：链接与装载对账的两端；恒等映射：开分页前取指的前提；高半：内核最终运行的地址区间（在 C 源中逐一定位） | 无（失败对照归 Ch3 设计章） |
 | Ch3 | 不在本篇，只作失败对照回指。 | 不需要 —— 本篇不写 Ch3，失败对照在 Ch3 设计章单独展开。 | 无 | 失败对照在 Ch3 设计章 |
 
 （构件声明按 Ch1/Ch2/Ch3 逐章列示；Ch1/Ch2 共用同一组术语但在 C 源中分别定位。）
@@ -18,14 +18,14 @@
 
 ### 1.0 问题与范围
 
-- 讲什么：界定四时刻与 J1–J4 四条对账不变量：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等；高半组与 unpaged 组各自组内一致，分组见 §2.1）、J2 跨距与粒度（镜像跨距按大页向上取整映射；引导栈落在被映射的末段，落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
+- 讲什么：界定问题与 J1–J4 四条对账不变量（四时刻在 §1.1 展开）：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等；高半组与 unpaged 组各自组内一致，分组见 §2.1）、J2 跨距与粒度（镜像跨距按大页向上取整映射；引导栈落在被映射的末段，落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
 - 学会什么：能复述四时刻与 J1–J4，并说出本篇不覆盖的 01/07 范围。
 - 代码锚点：无（理论章；J1–J4 的 C 落点见 §2.1–§2.4）
 - 教学要点：先界定问题与范围，不先列链接脚本细节。
 
 ### 1.1 镜像的四个时刻
 
-- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.4）、恒等/高半映射（§2.3）、换栈跳转（入口寄存器见 §2.2、换栈见 §2.3）。
+- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（入口寄存器见 §2.4、换栈见 §2.3）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间。
 - 学会什么：能为一枚 ELF 文件标出四个时刻各自的地址来源（VMA/LMA、映射后地址、入口 SP/PC）。
 - 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：用“谁看见这份镜像”四问串起来；第三、四态怎么建立见 §2.3。
@@ -34,12 +34,12 @@
 
 - 讲什么：回收四时刻与 J1–J4 的总纲，指出 Ch2 将逐项给出 C 落点。
 - 学会什么：能复述四时刻、J1–J4 与各态展开位置。
-- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：不新增事实，只回收总纲。
 
 ## Ch2 大纲（C 源码分析）
 
-（本章覆盖 §2.1–§2.4 与 §2.7；节号沿用原大纲：§2.1 链接脚本、§2.2 入口寄存器、§2.3 pre_init、§2.4 ELF 程序头与段装载、§2.7 ARM32 对照，§2.5–§2.6 不设节；各节点名 J1–J4 的 C 落点。）
+（本章按链接→装载→运行期映射→入口展开（§2.1→§2.2→§2.3→§2.4），§2.7 为 ARM32 对照；§2.5–§2.6 不设节；各节回指 J1–J4 的 C 落点。）
 
 ### 2.1 kernel.lds 双地址与 AT()
 
@@ -48,12 +48,12 @@
 - 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_offset`
 - 教学要点：先讲两个基址含义再讲 `AT()` 偏移；失败形态是漏写 `AT()` 时段被装到虚拟地址；`_kern_size`/`_end` 归 §2.3。
 
-### 2.2 head.S 入口寄存器
+### 2.2 ELF 程序头与段装载
 
-- 讲什么：`%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败。
-- 学会什么：能说出入口寄存器约定与失败形态。
-- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
-- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态是魔术值不符时 `pre_init` 断言失败（映射次序失败见 §2.3）。
+- 讲什么：`loadfile_elf32.c:loadfile` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；以 `p_vaddr` 为读入目标，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；`READ` 展开为 `LOADADDR(p_vaddr)`＝`(p_vaddr & 0x07ffffff) + offset`（正常路径 `offset=0`），掩码后的值等于 `p_paddr`，这一步正是与 §2.1 的 `AT()` 对账的桥（J1 的装载侧落点）。
+- 学会什么：能说出装载器筛选哪些段、用哪个字段做读入目标、`p_paddr` 与 `AT()` 如何对账。
+- 代码锚点：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr`
+- 教学要点：`PT_LOAD` 是唯一装载类型；用 `p_vaddr` 与 `p_paddr` 区分 VMA/LMA；失败形态是装载地址与链接 `AT()` 不一致。
 
 ### 2.3 pre_init 与高半
 
@@ -62,25 +62,25 @@
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序，最后换栈跳转；失败形态是映射未先于开分页。
 
-### 2.4 ELF 程序头与段装载
+### 2.4 head.S 入口寄存器
 
-- 讲什么：`loadfile_elf32.c:loadfile` 只处理 `p_type == PT_LOAD` 且带 `PF_W|PF_X` 的段；以 `p_vaddr` 为读入目标，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；`READ` 展开为 `LOADADDR(p_vaddr)`＝`(p_vaddr & 0x07ffffff) + offset`（正常路径 `offset=0`），掩码后的值等于 `p_paddr`，这一步正是与 §2.1 的 `AT()` 对账的桥（J1 的装载侧落点）。
-- 学会什么：能说出装载器筛选哪些段、用哪个字段做读入目标、`p_paddr` 与 `AT()` 如何对账。
-- 代码锚点：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr`
-- 教学要点：`PT_LOAD` 是唯一装载类型；用 `p_vaddr` 与 `p_paddr` 区分 VMA/LMA；失败形态是装载地址与链接 `AT()` 不一致。
+- 讲什么：`%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败。
+- 学会什么：能说出入口寄存器约定与失败形态。
+- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
+- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态是魔术值不符时 `pre_init` 断言失败（映射次序失败见 §2.3）。
 
 ### 2.7 ARM32 对照
 
-- 讲什么：一对真实对照：x86-32 侧入口寄存器与换栈跳转见 §2.2/§2.3（`%ebx`/`%eax` 压栈、`%eax` 返 `kinfo`、`%esp` 换栈后 `call kmain`）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
+- 讲什么：一对真实对照：x86-32 侧入口寄存器与换栈跳转见 §2.4/§2.3（`%ebx`/`%eax` 压栈、`%eax` 返 `kinfo`、`%esp` 换栈后 `call kmain`）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
 - 学会什么：能并列说出 x86-32 与 ARM32 入口寄存器与换栈跳转的两处差异，并判定二者满足同一语义（实现各异、语义同一）。
-- 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；riscv64 只作示意，不展开移植细节。
 
 ### 2.8 小结
 
 - 讲什么：回收 §2.1–§2.4 与 §2.7 的 C 事实与 J1–J4 落点，交给 Ch3 设计对照。
 - 学会什么：能按四时刻说出各自 C 源位置与不变量落点。
-- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：不引入新事实，只回收。
 
 三架构: §2.7 对照 x86-32 与 ARM32 的入口寄存器与栈（实现各异、语义同一）；链接与装载双基址、恒等映射到高半的控制流为 x86-32 事实（§2.1–§2.4），riscv64 只作示意。
