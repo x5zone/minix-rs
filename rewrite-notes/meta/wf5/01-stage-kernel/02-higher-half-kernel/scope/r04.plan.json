@@ -1,0 +1,52 @@
+{
+ "round_id": "r04-52ad6bdf",
+ "doc": "01-stage-kernel/02-higher-half-kernel",
+ "unit": "scope",
+ "head": "4738b4ac90273d24ddc241d25ef41c53e26bf646",
+ "content": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+ "rules": "cfea16e1578182cf",
+ "model": "opencode-go/subq-savant-1.4-free#max",
+ "created_ms": 1797554871812,
+ "upstream": {},
+ "roles": {
+  "scope-auditor": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "scope",
+   "role": "scope-auditor",
+   "round_id": "r04-52ad6bdf",
+   "dispatch": "ses_wf502highescope04scopeb541cc0e34ce",
+   "head": "4738b4ac90273d24ddc241d25ef41c53e26bf646",
+   "rules": "cfea16e1578182cf",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/scope/r04-52ad6bdf",
+   "upstream": {},
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/scope/r04-52ad6bdf/scope-auditor.prompt.md": "93984c6a28535fda619d59138c633df1bd2a3d3645ff62ecef0bb2590be7413b",
+    "prompt/briefs/scope-auditor.md": "e80bc31e9d58941ab46a94e556a98f23b44ba7676ebe986ded806c2646c41300",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/scope/r04-52ad6bdf/scope-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/scope/r04-scope-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 scope-auditor，审「scope」。本轮 r04-52ad6bdf；派发 ses_wf502highescope04scopeb541cc0e34ce。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/scope/r04-52ad6bdf/scope-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/scope/r04-scope-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/scope/r04-52ad6bdf/scope-auditor.prompt.md": 1.0,
+    "prompt/briefs/scope-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": 1.0
+   },
+   "model": "opencode-go/subq-savant-1.4-free#max",
+   "positions": [
+    "pre",
+    "scope#本篇主线",
+    "scope#rerank 来源",
+    "scope#纳入范围",
+    "scope#排除范围",
+    "scope#越界检查"
+   ],
+   "last_rc": 0
+  }
+ }
+}
