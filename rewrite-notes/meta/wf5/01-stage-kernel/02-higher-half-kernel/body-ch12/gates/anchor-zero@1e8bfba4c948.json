@@ -1,0 +1,19 @@
+{
+ "gate": "anchor-zero",
+ "commit": "1e8bfba4c94849a5b86444d0a295c22e30bc35e3",
+ "binding": {
+  "content": "020a00ab075ed6fa3e6d1724d52cdb998ffa848eb3c8655acefa84e36566cad0",
+  "rules": "cfea16e1578182cf",
+  "input:outline-ch12": "5c616150e7538acfd4ba414295667a67b7039a0ef4a0e1f222aef21dd35472c9",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1797577381805159270,
+ "at": "2026-12-18T15:03:01+0800",
+ "log": "[WARN] 2.1 kernel.lds：双地址与 `AT()`: 出现 6 个候选符号/路径但 0 个锚点（SECTIONS, i386/usermapped_data_arch.c, i386/usermapped_glo_ipc.S, kernel/usermapped_data.c, p_filesz）\n[WARN] 2.6 本章归纳：C 的“布局-摆放-映射-进入”四段: 出现 10 个候选符号/路径但 0 个锚点（_kern_offset, earm/mpx.S, head.S, k_initial_stack, p_paddr）\n[WARN] 5/14 个锚点不可解析\nanchor-zero-check: 17 节，候选 103，锚点 14，失败 0，WARN 3\n"
+}
