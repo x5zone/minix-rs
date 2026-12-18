@@ -209,7 +209,6 @@ where
         // Gates live in `kernel_image_gates::module_gate` (host-testable);
         // this loop only prints and allocates.
         let reject = kernel_image_gates::module_gate(
-            i,
             &NAME_POOL[i],
             kernel_image_gates::ModuleCandidate {
                 path: &entry.path,

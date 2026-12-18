@@ -105,6 +105,9 @@ static BUMP_NEXT: AtomicU64 = AtomicU64::new(BUMP_BASE);
 
 const _: () = assert!(BUMP_BASE % minix_boot::BUMP_PAGE_SIZE == 0);
 const _: () = assert!(BUMP_SIZE % minix_boot::BUMP_PAGE_SIZE == 0);
+// Literal pin: the board's module-pool budget is 32MiB. A drift here would
+// silently shrink the pool without any host test or link ASSERT seeing it.
+const _: () = assert!(BUMP_SIZE == 0x0200_0000, "BUMP_SIZE must stay at 32MiB");
 // The module pool must start after the 4 MiB kernel image; otherwise the
 // first module take lands inside the running image. The runtime check in
 // `place_modules` is the second gate.

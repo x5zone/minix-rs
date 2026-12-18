@@ -100,18 +100,15 @@ pub enum ModuleReject {
 
 /// Gate one module candidate.
 ///
-/// `slot` is the contract position (`0..NR_BOOT_MODULES`), `expected` is the
-/// name pool row for that slot, `memmap` is the live map, and
-/// `bump_start`/`bump_end` bound the caller's bump pool.
+/// `expected` is the name pool row for this slot, `memmap` is the live map,
+/// and `bump_start`/`bump_end` bound the caller's bump pool.
 pub fn module_gate<'a>(
-    slot: usize,
     expected: &[u8],
     candidate: ModuleCandidate<'a>,
     memmap: &[MemoryRegion],
     bump_start: u64,
     bump_end: u64,
 ) -> Option<ModuleReject> {
-    let _ = slot;
     let want_n = expected.iter().position(|&b| b == 0).unwrap_or(expected.len());
     let base = candidate
         .path
@@ -222,7 +219,7 @@ mod tests {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"kernel.elf\0", phys_addr: 0x2000, len: 0x100 };
         assert_eq!(
-            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            module_gate(b"ds\0", cand, &map, 0x9000, 0xa000),
             Some(ModuleReject::BasenameMismatch)
         );
     }
@@ -232,7 +229,7 @@ mod tests {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x2000, len: 0 };
         assert_eq!(
-            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            module_gate(b"ds\0", cand, &map, 0x9000, 0xa000),
             Some(ModuleReject::ZeroLength)
         );
     }
@@ -242,7 +239,7 @@ mod tests {
         let map = [region(0x1000, 0x1000)];
         let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x3000, len: 0x100 };
         assert_eq!(
-            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            module_gate(b"ds\0", cand, &map, 0x9000, 0xa000),
             Some(ModuleReject::SourceOutsideMemmap)
         );
     }
@@ -252,7 +249,7 @@ mod tests {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x9000, len: 0x100 };
         assert_eq!(
-            module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000),
+            module_gate(b"ds\0", cand, &map, 0x9000, 0xa000),
             Some(ModuleReject::SourceOverlapsBump)
         );
     }
@@ -261,7 +258,7 @@ mod tests {
     fn module_gate_accepts_a_clean_candidate() {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"/a/b/ds\0", phys_addr: 0x2000, len: 0x100 };
-        assert_eq!(module_gate(0, b"ds\0", cand, &map, 0x9000, 0xa000), None);
+        assert_eq!(module_gate(b"ds\0", cand, &map, 0x9000, 0xa000), None);
     }
 
     #[test]

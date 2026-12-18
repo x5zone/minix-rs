@@ -271,6 +271,20 @@ mod policy_tests {
     }
 
     #[test]
+    fn fails_when_fallback_is_supported_but_the_layout_is_unaligned() {
+        // Preferred is usable on the hardware but not for this layout; the
+        // fallback is supported but the kernel size is not a multiple of it.
+        // The planner must report NoKernelPageSize, not silently map a
+        // partial last page.
+        let err = plan_kernel_mapping::<MockBootArch>(
+            &support(true, true, 1 << 52),
+            layout(0xFFFF_8000_0000_0000, 0x200_000, 0x300_000),
+        )
+        .unwrap_err();
+        assert_eq!(err, KernelMapError::NoKernelPageSize);
+    }
+
+    #[test]
     fn physical_end_above_the_platform_bound_is_rejected() {
         let err = plan_kernel_mapping::<MockBootArch>(
             &support(true, true, 0x1000),

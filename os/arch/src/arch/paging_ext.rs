@@ -315,6 +315,19 @@ mod page_size_tests {
 
     #[cfg(feature = "runtime-window")]
     #[test]
+    fn detect_rejects_untrusted_phys_addr_limit() {
+        use super::{PageSupportError, detect_boot_page_support};
+        use crate::arch::boot_arch::MockBootArch;
+        use crate::arch::paging::mock::set_phys_addr_limit_failure;
+
+        set_phys_addr_limit_failure(true);
+        let result = detect_boot_page_support::<MockBootArch>();
+        set_phys_addr_limit_failure(false);
+        assert_eq!(result.err(), Some(PageSupportError::InvalidPhysAddrLimit));
+    }
+
+    #[cfg(feature = "runtime-window")]
+    #[test]
     fn validate_rejects_impossible_static_configurations() {
         use super::{BootPageSupport, PageSupport, PageSupportError};
         use crate::arch::boot_arch::MockBootArch;

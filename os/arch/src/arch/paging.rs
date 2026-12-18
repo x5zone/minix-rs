@@ -866,11 +866,28 @@ pub mod mock {
         }
     }
 
+    /// Test hook: make the next `phys_addr_limit` answer untrusted, so the
+    /// `detect_boot_page_support` error mapping is reachable in a host test
+    /// without inventing a second page-table implementation.
+    #[cfg(test)]
+    std::thread_local! {
+        static PHYS_ADDR_LIMIT_FAILS: core::cell::Cell<bool> = core::cell::Cell::new(false);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_phys_addr_limit_failure(on: bool) {
+        PHYS_ADDR_LIMIT_FAILS.with(|flag| flag.set(on));
+    }
+
     impl Paging for MockPaging {
         const PAGE_SIZE: usize = 4096;
 
         /// The mock models the x86-64 host's 4-level 52-bit encoding bound.
         fn phys_addr_limit() -> Result<u64, PageTableError> {
+            #[cfg(test)]
+            if PHYS_ADDR_LIMIT_FAILS.with(|flag| flag.get()) {
+                return Err(PageTableError::InvalidAddress);
+            }
             Ok(1u64 << 52)
         }
 

@@ -304,8 +304,8 @@ pub fn arch_boot(
 fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     kernel_info: &KernelInfo,
     root_page: PhysBytes,
-    stage_label: &str,
-    done_label: &str,
+    stage_label: Option<&str>,
+    done_label: Option<&str>,
 ) -> ! {
     // Validate KernelInfo + (idempotently) register the resumed bump allocator
     // and pt_alloc. This helper touches no page table — safe on a live root.
@@ -331,20 +331,20 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     // Step 4: add direct-map coverage to the *active* bootstrap root (additive;
     // `establish_boot_dm` wraps `root_page` and only writes new PTEs).
     // (`boot_stage!` is defined later in this file; use the same Console
-    //   print path here. An empty label means the leg has no pre-establish
+    //   print path here. `None` means the leg has no pre-establish
     //   landmark, so emit nothing.)
-    if !stage_label.is_empty() {
+    if let Some(label) = stage_label {
         use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        Console::write_str(stage_label);
+        Console::write_str(label);
         Console::write_str("\n");
     }
     // SAFETY: the boot-shim's bootstrap root is active, its identity window
     // covers the table pages, and this is the boot thread.
     unsafe { crate::dm_coverage::establish_boot_dm::<A>(kinfo, root_page, &dm) }
         .unwrap_or_else(|e| panic!("resume: DM coverage: {e}"));
-    if !done_label.is_empty() {
+    if let Some(label) = done_label {
         use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        Console::write_str(done_label);
+        Console::write_str(label);
         Console::write_str("\n");
     }
     // SAFETY: paging is live via the shim's bootstrap root; kinfo is this
@@ -364,8 +364,8 @@ pub fn arch_boot_resume_high_half(kernel_info: &KernelInfo, root_page: PhysBytes
     resume_additive::<CurrentBootArch, AArch64HigherHalf>(
         kernel_info,
         root_page,
-        "kernel-image: step4 DM coverage (additive on active root)",
-        "kernel-image: DM ok, jumping to kmain (high half)",
+        Some("kernel-image: step4 DM coverage (additive on active root)"),
+        Some("kernel-image: DM ok, jumping to kmain (high half)"),
     )
 }
 
@@ -769,9 +769,9 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
         kernel_info,
         PhysBytes(root_page),
         // The x86 leg has no establish pre/post landmark — keep no output;
-        // an empty string skips the print.
-        "",
-        "",
+        // `None` skips the print.
+        None,
+        None,
     )
 }
 
@@ -788,8 +788,8 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
     resume_additive::<minix_arch::arch::boot_arch::Riscv64BootArch, Riscv64HigherHalf>(
         kernel_info,
         PhysBytes(root_page),
-        "",
-        "",
+        None,
+        None,
     )
 }
 
@@ -1029,7 +1029,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: minimal boot identity window; cross-image paths map the high half only, not the low 4 GiB]
+    // [ARCH: minimal boot identity windows; cross-image paths do not blanket-map the low 4 GiB]
     let _built = build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
@@ -5828,33 +5828,30 @@ mod tests {
         assert!(!pc_in_kmain_image(0x20_1000, 0x20_0000, 0));
     }
 
-    /// M6 (partial, host-side): Step 1 emits 2 MiB pieces and device-window
-    /// pieces carry `DEVICE`; `IDENTITY_MAP_END` is a VA ceiling, not a
-    /// coverage promise. This checks the policy without a page-table page
-    /// allocator.
+    /// M6 (host-side): the production bootstrap builder maps the kernel
+    /// image at its high VA, and the device-piece predicate is exercised
+    /// directly instead of re-running Step 1's rounding loop in the test.
     #[test]
     fn boot_identity_windows_are_2mib_and_mark_device_pieces() {
-        let device = &[(0x0800_0000u64, 0x0200_0000u64)]; // 128 MiB + 32 MiB
-        let windows = &[
-            (0x0800_0000u64, 0x0a00_0000u64),
-            (0x0020_0000u64, 0x0060_0000u64),
-            (0x4020_0000u64, 0x4060_0000u64),
-        ];
-        let mut mapped_pieces = 0usize;
-        for &(raw_start, raw_end) in windows {
-            let start = raw_start & !(DEV_PIECE - 1);
-            let end = (raw_end + DEV_PIECE - 1) & !(DEV_PIECE - 1);
-            assert!(end <= IDENTITY_MAP_END);
-            let mut addr = start;
-            while addr < end {
-                let is_device = identity_piece_is_device(addr, DEV_PIECE, device);
-                let overlaps = addr < 0x0A00_0000 && addr + DEV_PIECE > 0x0800_0000;
-                assert_eq!(is_device, overlaps, "device flag mismatch at {addr:#x}");
-                addr += DEV_PIECE;
-                mapped_pieces += 1;
-            }
-        }
-        assert!(mapped_pieces > 0);
+        let paging = crate::build_bootstrap_root_mock(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x200_000),
+            0x200000,
+            PhysBytes(0x1000),
+        );
+        assert!(
+            paging.query(VirBytes(0xFFFF_8000_0000_0000)).is_some(),
+            "the production builder must install the kernel huge mapping"
+        );
+        assert_eq!(DEV_PIECE, 0x20_0000, "Step 1 pieces are 2 MiB");
+        assert_eq!(
+            IDENTITY_MAP_END % DEV_PIECE,
+            0,
+            "IDENTITY_MAP_END is a 2 MiB-aligned VA ceiling"
+        );
+        let device = &[(0x0800_0000u64, 0x0200_0000u64)];
+        assert!(identity_piece_is_device(0x0800_0000, DEV_PIECE, device));
+        assert!(!identity_piece_is_device(0x0A00_0000, DEV_PIECE, device));
         let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
         assert!(!id_flags.contains(PageFlags::USER_ACCESSIBLE));
         assert!(id_flags.contains(PageFlags::EXECUTABLE));
@@ -6135,48 +6132,25 @@ mod tests {
         store_kernel_info(&info);
     }
 
-    /// Verify empty memmap is handled gracefully (identity pass is a no-op).
+    /// Empty memmap must still build the production bootstrap root: the
+    /// kernel image window is mapped by the same builder production uses,
+    /// and the identity builder adds no phantom regions.
     #[test]
     fn test_boot_empty_memmap() {
-        let info = KernelInfo {
-            report: BootReport {
-                memmap: &[],
-                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-                kern_phys_base: PhysBytes(0x200_000),
-                kern_size: 0x200000,
-                boot_modules: &[],
-                platform_sources: &[],
-                param_buf: &[],
-                reserved_regions: &[],
-                source_records: &[],
-            },
-            authority: minix_boot::RamAuthority::DTB,
-        };
-        let mut paging =
-            MockPaging::new_from_page(PhysBytes(0x1000), minix_arch::paging::PteChannel::Identity);
-
-        // Identity pass should be a no-op with zero regions
-        for _region in info.report.memmap { /* empty */ }
-
-        // Kernel map should still work
-        let huge_size = MockPaging::FALLBACK_HUGE_PAGE_SIZE;
-        let mut offset = 0u64;
-        while offset < info.report.kern_size {
-            paging
-                .map_huge(
-                    VirBytes(info.report.kern_virt_base.0 + offset),
-                    PhysBytes(info.report.kern_phys_base.0 + offset),
-                    huge_size,
-                    PageFlags::kernel_read_write(),
-                )
-                .unwrap();
-            offset += huge_size.bytes();
-        }
-
-        // SAFETY: Test context — page tables were set up by the test above.
-        // enable() loads CR3 with the test page table root. No concurrent
-        // access since this is single-threaded test code.
-        unsafe { paging.enable() };
+        let paging = crate::build_bootstrap_root_mock(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x200_000),
+            0x200000,
+            PhysBytes(0x1000),
+        );
+        assert!(
+            paging.query(VirBytes(0xFFFF_8000_0000_0000)).is_some(),
+            "kernel image window must be mapped even with an empty memmap"
+        );
+        assert!(
+            paging.query(VirBytes(0xFFFF_8000_0020_0000)).is_none(),
+            "the builder must not invent a mapping past the kernel image"
+        );
     }
 
     // ── HigherHalf trait unit tests ──
@@ -6265,67 +6239,6 @@ mod tests {
         );
     }
 
-    // ── Three-architecture KernelInfo consistency tests ──
-
-    /// Verify x86_64 KernelInfo: kern_phys_base must be 2MB-aligned for huge pages.
-    #[test]
-    fn test_kernel_info_x86_64_alignment() {
-        let kern_phys_base: u64 = 0x200_000; // 2MB, as used in QEMU tests
-        let kern_virt_base: u64 = 0xFFFF_8000_0000_0000;
-        assert_eq!(
-            kern_phys_base % (1 << 21),
-            0,
-            "x86_64 kern_phys_base must be 2MB-aligned"
-        );
-        assert_eq!(
-            kern_virt_base % (1 << 30),
-            0,
-            "x86_64 kern_virt_base must be 1GB-aligned for 1GB huge pages"
-        );
-    }
-
-    /// Verify aarch64 KernelInfo: kern_phys_base must be in QEMU virt RAM range.
-    /// QEMU virt aarch64 RAM starts at 0x4000_0000.
-    #[test]
-    fn test_kernel_info_aarch64_phys_in_ram() {
-        let ram_start: u64 = 0x4000_0000; // QEMU virt aarch64 RAM base
-        let kern_phys_base: u64 = 0x4020_0000; // 2MB-aligned, within RAM
-        assert!(
-            kern_phys_base >= ram_start,
-            "aarch64 kern_phys_base must be >= QEMU RAM start (0x4000_0000)"
-        );
-        assert_eq!(
-            kern_phys_base % (1 << 21),
-            0,
-            "aarch64 kern_phys_base must be 2MB-aligned"
-        );
-    }
-
-    /// Verify riscv64 KernelInfo: kern_virt_base == kern_phys_base (identity mapping in Sv39).
-    /// QEMU virt riscv64 RAM starts at 0x8000_0000.
-    #[test]
-    fn test_kernel_info_riscv64_identity() {
-        // riscv64.ld: KERNEL_VIRT_BASE is the Sv39 canonical high half,
-        // KERNEL_PHYS_BASE is the QEMU virt DRAM load address. They are not
-        // equal; the real phys base (0x8020_0000) is not 1 GiB-aligned.
-        let kern_phys_base: u64 = 0x8020_0000;
-        let kern_virt_base: u64 = 0xFFFF_FFC0_0000_0000;
-        assert_ne!(
-            kern_virt_base, kern_phys_base,
-            "riscv64 image is high-half linked, not identity-mapped"
-        );
-        assert_eq!(
-            kern_phys_base % (1 << 21),
-            0,
-            "riscv64 kern_phys_base must be 2MiB-aligned for the fallback tier"
-        );
-        assert_eq!(
-            kern_virt_base % (1 << 30),
-            0,
-            "riscv64 kern_virt_base must be 1GiB-aligned for Sv39 huge pages"
-        );
-    }
-
     // ── Linker script constraint validation tests ──
     // These tests verify that the constants in the three *production*
     // linker scripts (`os/kernel-image/*.ld`) satisfy arch_boot_impl's
@@ -6364,29 +6277,51 @@ mod tests {
     /// alignment constraints.
     #[test]
     fn linker_scripts_satisfy_boot_alignment_constraints() {
-        let cases: [(&str, &str, &str, &str); 3] = [
+        // Each row pins the script's bases to the architecture constants and
+        // to the QEMU DRAM range; a base drift (including a "valid-looking"
+        // move outside RAM) turns this test red instead of staying green in
+        // a self-written literal test.
+        let cases: [(&str, &str, &str, &str, u64, u64, u64, u64); 3] = [
             (
                 "x86_64",
                 include_str!("../../kernel-image/x86_64.ld"),
                 "KERNEL_HIGH_BASE",
                 "KERNEL_PHYS_BASE",
+                0xFFFF_8000_0000_0000,
+                0x0020_0000,
+                0x0,
+                0x8000_0000,
             ),
             (
                 "aarch64",
                 include_str!("../../kernel-image/aarch64.ld"),
                 "KERNEL_VIRT_BASE",
                 "KERNEL_PHYS_BASE",
+                0xFFFF_8000_0000_0000,
+                0x4020_0000,
+                0x4000_0000,
+                0x8000_0000,
             ),
             (
                 "riscv64",
                 include_str!("../../kernel-image/riscv64.ld"),
                 "KERNEL_VIRT_BASE",
                 "KERNEL_PHYS_BASE",
+                0xFFFF_FFC0_0000_0000,
+                0x8020_0000,
+                0x8000_0000,
+                0xC000_0000,
             ),
         ];
-        for (arch, script, virt_name, phys_name) in cases {
+        for (arch, script, virt_name, phys_name, want_virt, want_phys, ram_lo, ram_hi) in cases {
             let virt_symbol = ld_const(script, virt_name);
             let phys = ld_const(script, phys_name);
+            assert_eq!(virt_symbol, want_virt, "{arch}: {virt_name} drifted");
+            assert_eq!(phys, want_phys, "{arch}: {phys_name} drifted");
+            assert!(
+                (ram_lo..ram_hi).contains(&phys),
+                "{arch}: phys base 0x{phys:x} outside DRAM range [0x{ram_lo:x}, 0x{ram_hi:x})"
+            );
             // x86_64's kernel-image link places `.text` at
             // KERNEL_HIGH_BASE + KERNEL_PHYS_BASE (the AT() delta); the
             // policy sees min(p_vaddr), not the raw symbol.
@@ -6395,6 +6330,7 @@ mod tests {
             } else {
                 virt_symbol
             };
+            assert_eq!(virt_symbol % (1 << 30), 0, "{arch}: {virt_name} 1GiB-aligned");
             assert_eq!(virt % 0x1000, 0, "{arch}: virt base page-aligned");
             assert_eq!(phys % 0x1000, 0, "{arch}: phys base page-aligned");
             assert_eq!(phys % (1 << 21), 0, "{arch}: phys base 2MiB-aligned");
