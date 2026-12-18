@@ -557,7 +557,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.7 ARM32 对照
 
-ARM32 入口与换栈的对照见 §2.3 的 ARM32 段：x86-32 入口 `%ebx`/`%eax` 压栈 → `call pre_init`，返回 `%eax` = `kinfo`，换栈后 `push $0`、`push %eax` → `call kmain`；ARM32 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`，换栈 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。两者入口寄存器与换栈指令各异，语义同一（先设栈再跳转）。
+ARM32 入口与换栈的对照见 §2.3 的 ARM32 段：x86-32 入口 `%ebx`/`%eax` 压栈 → `call pre_init`，返回 `%eax` = `kinfo`，换栈后 `push $0`、`push %eax` → `call kmain`；ARM32 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`，换栈 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。两者入口寄存器与换栈指令各异，语义同一：先设栈、再跳转。
 
 ### 2.6 本章小结：C 的“布局、摆放、映射、进入”四段
 
@@ -566,7 +566,7 @@ ARM32 入口与换栈的对照见 §2.3 的 ARM32 段：x86-32 入口 `%ebx`/`%e
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
 | 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.4） | 先恒等后内核高半，最后才开分页；把 `vm_enable_paging` 提前会取指/压栈落空，把 `pg_identity` 排到 `pg_mapkernel` 之后则内核条目被恒等条目覆盖、取指读到非内核字节（§2.4） |
-| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3 的换栈与跳转段；ARM 侧按 §2.3 的同构依据成立 |
+| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3 的换栈与跳转段；ARM 对照见 §2.7 |
 
 J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3（C 源落点索引表）。
 
