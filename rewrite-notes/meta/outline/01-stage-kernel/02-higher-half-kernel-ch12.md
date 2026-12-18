@@ -46,13 +46,13 @@
 - 讲什么：`%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败。
 - 学会什么：能说出入口寄存器约定与失败形态。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
-- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态见 §2.3。
+- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态是魔术值不符时 `pre_init` 断言失败（映射次序失败见 §2.3）。
 
 ### 2.3 pre_init 与高半
 
 - 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop` 并跳 `kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建进入高半的控制流并指出映射长度与换栈目标。
-- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
+- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序，最后换栈跳转；失败形态是映射未先于开分页。
 
 ### 2.4 ELF 程序头与段装载
@@ -66,7 +66,7 @@
 
 （节号说明：§2.4 为 ELF 程序头与段装载；§2.5–§2.6 不设节，本章对照节沿用 §2.7；riscv64 仅作示意，不展开移植细节。）
 
-- 讲什么：一对真实对照：x86-32 `head.S` 把 `%ebx`/`%eax` 压栈后 `call pre_init`；ARM32 `head.S` 以 `r0` 传入后 `bl pre_init`；riscv64 只用于说明契约如何适用，不展开移植细节。
+- 讲什么：一对真实对照：x86-32 `head.S` 把 `%ebx`/`%eax` 压栈后 `call pre_init`；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0` 再传给 `kmain`；riscv64 只用于说明契约如何适用，不展开移植细节。
 - 学会什么：能点明「实现各异、语义同一」。
 - 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；不展开 riscv64 移植。
