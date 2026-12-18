@@ -1,0 +1,189 @@
+{
+ "round_id": "r10-4a6e196c",
+ "doc": "01-stage-kernel/02-higher-half-kernel",
+ "unit": "outline-ch12",
+ "head": "c8a43c98d81128cdabf9c6334f46e007c81b2985",
+ "content": "d46304c609b03404135c9f99a031d9cc44b25fa4e549f7c8eae02c4fd9c49805",
+ "rules": "cfea16e1578182cf",
+ "model": "opencode-go/subq-savant-1.4-free#max",
+ "created_ms": 1797569860407,
+ "upstream": {
+  "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+  "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+ },
+ "roles": {
+  "instructional-outline": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "outline-ch12",
+   "role": "instructional-outline",
+   "round_id": "r10-4a6e196c",
+   "dispatch": "ses_wf502higheoutline10instru2490d58d1b3d",
+   "head": "c8a43c98d81128cdabf9c6334f46e007c81b2985",
+   "rules": "cfea16e1578182cf",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c",
+   "upstream": {
+    "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/instructional-outline.prompt.md": "efc500806f48a2f162eaa355fc58ed3eb7d39db14ec2f6bb2b88f10da082059d",
+    "prompt/briefs/instructional-outline.md": "ffad9c4faa3987173a5da7243f565884fdfbaed299124159da07854b6cdabd43",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": "d46304c609b03404135c9f99a031d9cc44b25fa4e549f7c8eae02c4fd9c49805",
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/instructional-outline.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-instructional-outline.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 instructional-outline，审「outline-ch12」。本轮 r10-4a6e196c；派发 ses_wf502higheoutline10instru2490d58d1b3d。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/instructional-outline.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-instructional-outline.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- F-e1399156117b 的 RESOLVED 引文不在 §2.4 的当前文本里，或不唯一（至少 8 个非空白字符）\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/instructional-outline.prompt.md": 1.0,
+    "prompt/briefs/instructional-outline.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0
+   },
+   "model": "opencode-go/subq-savant-1.4-free#max",
+   "positions": [
+    "§02-higher-half-kernel — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§Ch2 大纲（C 源码分析）",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§2.4",
+    "§2.7",
+    "§2.8",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  },
+  "editor-outline": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "outline-ch12",
+   "role": "editor-outline",
+   "round_id": "r10-4a6e196c",
+   "dispatch": "ses_wf502higheoutline10editor20e478b22753",
+   "head": "c8a43c98d81128cdabf9c6334f46e007c81b2985",
+   "rules": "cfea16e1578182cf",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c",
+   "upstream": {
+    "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/editor-outline.prompt.md": "b9798a6137691a804bf19dee1a26cdd7fb295efe41d598826357c2347e2c75bf",
+    "prompt/briefs/editor-outline.md": "72d53ea784a74e1c01c260e34124a3683452bce8556b56e73549e524cd826d89",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": "d46304c609b03404135c9f99a031d9cc44b25fa4e549f7c8eae02c4fd9c49805",
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/editor-outline.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-editor-outline.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 editor-outline，审「outline-ch12」。本轮 r10-4a6e196c；派发 ses_wf502higheoutline10editor20e478b22753。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/editor-outline.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-editor-outline.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/editor-outline.prompt.md": 1.0,
+    "prompt/briefs/editor-outline.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0
+   },
+   "model": "opencode-go/subq-savant-1.4-free#max",
+   "positions": [
+    "§02-higher-half-kernel — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§Ch2 大纲（C 源码分析）",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§2.4",
+    "§2.7",
+    "§2.8",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  },
+  "reader-b": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "outline-ch12",
+   "role": "reader-b",
+   "round_id": "r10-4a6e196c",
+   "dispatch": "ses_wf502higheoutline10reader06786f90bf84",
+   "head": "c8a43c98d81128cdabf9c6334f46e007c81b2985",
+   "rules": "cfea16e1578182cf",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c",
+   "upstream": {
+    "scope": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/reader-b.prompt.md": "0b9e0f063ead800d74c381814f1c4aae2aa5edb806ff20639934cf65b9c12636",
+    "prompt/briefs/reader-b.md": "8f6f933838fba507828a3ac7880855b7c0492e36647ef7d7a33c9048e306bc31",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/outline-review.md": "0ffe2ee53eda00e650009c635e98b375aeb15a293804721608bd42ba54b17539",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": "d46304c609b03404135c9f99a031d9cc44b25fa4e549f7c8eae02c4fd9c49805",
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": "e0471cbe76f0ad87414a5646fee9b91a51fe6f46e79bf4102a2f6f9e4b3ca830",
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/reader-b.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-reader-b.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 reader-b，审「outline-ch12」。本轮 r10-4a6e196c；派发 ses_wf502higheoutline10reader06786f90bf84。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/reader-b.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-reader-b.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/outline-ch12/r10-4a6e196c/reader-b.prompt.md": 1.0,
+    "prompt/briefs/reader-b.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/outline-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch12.md": 1.0,
+    "rewrite-notes/meta/scope/01-stage-kernel/02-higher-half-kernel.md": 1.0,
+    "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0
+   },
+   "model": "opencode-go/subq-savant-1.4-free#max",
+   "positions": [
+    "§02-higher-half-kernel — Ch1&&Ch2 大纲",
+    "§本质 / 大纲原则",
+    "§构件声明",
+    "§Ch1 大纲（理论）",
+    "§1.0",
+    "§1.1",
+    "§1.2",
+    "§Ch2 大纲（C 源码分析）",
+    "§2.1",
+    "§2.2",
+    "§2.3",
+    "§2.4",
+    "§2.7",
+    "§2.8",
+    "§Ch3（不在本篇）"
+   ],
+   "last_rc": 0
+  }
+ }
+}
