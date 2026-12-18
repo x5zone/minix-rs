@@ -57,7 +57,7 @@
 
 ### 2.3 pre_init 与高半
 
-- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`：该栈 `k_initial_stack` 定义在 `mpx.S` 的 `.bss`，位于 `_kern_size` 覆盖的末段，换栈后不缺页；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
+- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss`，位于 `_kern_size` 覆盖的末段，换栈后不缺页；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建进入高半的控制流并指出映射长度与换栈目标。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序，最后换栈跳转；失败形态是映射未先于开分页。
@@ -74,7 +74,7 @@
 - 讲什么：一对真实对照：x86-32 侧入口寄存器与换栈跳转见 §2.2/§2.3（`%ebx`/`%eax` 压栈、`%eax` 返 `kinfo`、`%esp` 换栈后 `call kmain`）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
 - 学会什么：能并列说出 x86-32 与 ARM32 入口寄存器与换栈跳转的两处差异，并判定二者满足同一语义（实现各异、语义同一）。
 - 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
-- 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；riscv64 仅作示意，不展开移植细节。
+- 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；riscv64 只作示意，不展开移植细节。
 
 ### 2.8 小结
 
