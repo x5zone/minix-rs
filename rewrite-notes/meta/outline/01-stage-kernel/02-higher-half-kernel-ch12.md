@@ -46,7 +46,7 @@
 - 讲什么：`%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败。
 - 学会什么：能说出入口寄存器约定与失败形态。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
-- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针。
+- 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态见 §2.3。
 
 ### 2.3 pre_init 与高半
 
