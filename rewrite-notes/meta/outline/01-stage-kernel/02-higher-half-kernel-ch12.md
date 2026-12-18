@@ -25,7 +25,7 @@
 
 ### 1.1 镜像的四个时刻
 
-- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（入口寄存器见 §2.4、换栈见 §2.3）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间（展开见 §2.3）。
+- 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、页表后地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（Multiboot 入口寄存器见 §2.4；kmain 入口与换栈见 §2.3④）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间（展开见 §2.3）。
 - 学会什么：能为一枚 ELF 文件标出四个时刻各自的地址来源（VMA/LMA、映射后地址、入口 SP/PC）。
 - 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
 - 教学要点：用“谁看见这份镜像”四问串起来；第三、四态怎么建立见 §2.3。
@@ -39,7 +39,7 @@
 
 ## Ch2 大纲（C 源码分析）
 
-（本章按链接→装载→运行期映射→入口展开（§2.1→§2.2→§2.3→§2.4），§2.7 为 ARM32 对照；§2.5–§2.6 不设节；各节给出 J1–J4 的 C 落点。）
+（本章按链接→装载→运行期映射→入口展开（§2.1→§2.2→§2.3→§2.4），§2.7 为 ARM32 对照、§2.8 为小结；§2.7/§2.8 沿用上游大纲编号；各节给出 J1–J4 的 C 落点。）
 
 ### 2.1 kernel.lds 双地址与 AT()
 
@@ -57,21 +57,21 @@
 
 ### 2.3 pre_init 与高半
 
-- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss`，位于 `_kern_size` 覆盖的末段，换栈后不缺页；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
+- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss`，位于 `_kern_size` 覆盖的末段，换栈后不缺页；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（入口寄存器约定见 §2.4；J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建进入高半的控制流并指出映射长度与换栈目标。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序，最后换栈跳转；失败形态是映射未先于开分页。
 
 ### 2.4 head.S 入口寄存器
 
-- 讲什么：`%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败。
+- 讲什么：入口 `%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败，返回时 `%eax`=kinfo（随后按 §2.3④ 换栈并 `call kmain`）。
 - 学会什么：能说出入口寄存器约定与失败形态。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
 - 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；失败形态是魔术值不符时 `pre_init` 断言失败（映射次序失败见 §2.3）。
 
 ### 2.7 ARM32 对照
 
-- 讲什么：一对真实对照：x86-32 侧入口寄存器与换栈跳转见 §2.4/§2.3（`%ebx`/`%eax` 压栈、`%eax` 返 `kinfo`、`%esp` 换栈后 `call kmain`）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
+- 讲什么：一对真实对照：x86-32 入口：`%ebx`/`%eax` 压栈 → `pre_init`；返回：`%eax`=kinfo，换栈后 `push $0`/`push %eax` → `call kmain`（详见 §2.4/§2.3）；ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回的 `kinfo` 指针在 `r0`，随后 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。
 - 学会什么：能并列说出 x86-32 与 ARM32 入口寄存器与换栈跳转的两处差异，并判定二者满足同一语义（实现各异、语义同一）。
 - 代码锚点：`minix3/minix/kernel/arch/earm/head.S:multiboot_init`、`minix3/minix/kernel/arch/earm/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
 - 教学要点：并列两架构入口，先讲共同语义再讲同一语义下的实现差异；riscv64 只作示意，不展开移植细节。
