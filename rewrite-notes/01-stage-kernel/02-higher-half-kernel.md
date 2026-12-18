@@ -193,7 +193,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 | 机制 | 作用对象 | 产物 | 谁消费它 |
 |---|---|---|---|
 | 输出文件名前缀 `unpaged_` | 对象文件本身 | `unpaged_head.o` 等 27 个文件 | 链接脚本的输入文件通配 `unpaged_*.o` |
-| 符号前缀 `__k_unpaged_` | 对象里的符号表 | `__k_unpaged_pre_init` 等符号 | `ENTRY(__k_unpaged_MINIX)`（`ENTRY` 指定改名后的入口符号 `__k_unpaged_MINIX`）、以及被改名对象之间的相互引用 |
+| 符号前缀 `__k_unpaged_` | 对象里的符号表 | `__k_unpaged_pre_init` 等符号 | `ENTRY(__k_unpaged_MINIX)`（`ENTRY` 指定改名后的入口符号为 `__k_unpaged_MINIX`）、以及被改名对象之间的相互引用 |
 
 下表把几个代表性对象与它们的落点对上（本节与 §2.5 共用）：
 
@@ -228,7 +228,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
 - 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多若干 `compiler_rt` 除法辅助对象。
 
-#### 2.2A.4 失败推演：pg_utils.o 离开名单
+#### 2.2A.4 失败推演：pg_utils.o 离开改名名单
 
 **把 `pg_utils.o` 从改名名单里去掉会怎样**：正面结论是链接期直接失败——`pre_init.o` 一侧的引用带 `__k_unpaged_` 前缀，普通 `pg_utils.o` 只有不带前缀的定义，于是 `__k_unpaged_pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging`（另有 `__k_unpaged_add_memmap`/`cut_memmap`）成为未定义符号。名单在 `.for unpaged_obj in …` 块里；函数在 `i386/pg_utils.c` 的 [`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c)，调用点在 `i386/pre_init.c` 的 [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) 的函数体中部，五个调用全在同一对象里。
 
@@ -262,7 +262,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转（`_C_LABEL` 是 C 符号名到汇编名的映射宏，ELF 构建下为恒等宏）。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标；位移计算见下。
 
-**`call` 位移计算**：调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里；`call` 的位移定义为“目标地址 − 下一条指令地址”，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节）。
+**`call` 位移计算**（相对调用）:调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里；`call` 的位移定义为“目标地址 − 下一条指令地址”，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节）。
 
 高半的位置计数器在低半三段之后才加 `_kern_offset`（`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后），所以 `kmain` 的虚拟地址是 `0xF0400000 + 低半总长 + usermapped 两段跨度 + kmain 在 .text 内的偏移`（`usermapped 两段跨度` 指 `.usermapped_glo` 与 `.usermapped` 两段）；调用点地址是 `0x00400000 + 调用点偏移`。两者相减得 `位移 = 0xF0000000 + (低半总长 + usermapped 两段跨度 + kmain 在 .text 内的偏移 − 调用点偏移 − 5)`；括号内是一个小量，所以位移的位模式在 `0xF0000000` 附近（该式忽略 4KiB 对齐填充，精确值以 `nm` 复核为准）。
 
@@ -315,7 +315,7 @@ ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm
 
 ### 2.4 建表五步与页表位定义
 
-`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给 `pre_init` 的语句序列，再解码其中三个建表函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
+`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给 `pre_init` 的语句序列，再解码三个建表函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -388,7 +388,7 @@ void pg_identity(kinfo_t *cbi)
 
 逐条解码：
 
-- 函数开头的 `assert(cbi->mem_high_phys)` 只能证明“至少一次 `add_memmap` 已产生非零上界”，不能证明“清单已切完”；完整的“清单先于建表（含切除）”由 `get_parameters` 内的调用序保证（见本节 `pre_init` 节选：`get_parameters` 在五步之前；清单切完指内存图条目收集完毕，切除指把已分配区间从可用区扣除），不由这条断言保证。它挡住的是“反排到 `add_memmap` 之前”这种更粗的错序——那时该值还是 `.bss` 的零初值。
+- 函数开头的 `assert(cbi->mem_high_phys)` 只能证明“至少一次 `add_memmap` 已产生非零上界”，不能证明“清单已切完”；完整的“清单先于建表（含切除）”由 `get_parameters` 内的调用序保证（见本节 `pre_init` 节选，`get_parameters` 在五步之前；清单切完指内存图条目收集完毕，切除指把已分配区间从可用区扣除），不由这条断言保证。它挡住的是“反排到 `add_memmap` 之前”这种更粗的错序——那时该值还是 `.bss` 的零初值。
 - `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算“该映射哪些”，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
 
   不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。Rust 侧的恒等窗口策略与 C 不同，见 §4.3。
@@ -493,7 +493,7 @@ void vm_enable_paging(void)
 > 各位的位号、含义与一处头文件注释错误见 §2.4.1。
 
 
-**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；本节不展开的 Rust 侧差异（含可缓存前提）统一见 §4.3。
+**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）。未登记空洞走可缓存、窗口外未映射；本节不展开的 Rust 侧差异（含可缓存前提）统一见 §4.3 的对照。
 
 #### 2.4.1 建表位与常量
 
@@ -565,9 +565,9 @@ LABEL(k_boot_stktop)
 
 i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。
 
-名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
+`__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
-**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `bootstrap_start/len` 区间，引导结束后会被 `add_memmap` 交回空闲内存。该区间的 C 符号是 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`。
+**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `bootstrap_start/len` 区间，引导结束后会被 `add_memmap` 交回空闲内存。该区间的 C 符号为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`。
 
 第一重后果（页错误或静默损坏）如下：在 `pg_identity` 生效期间首次访问不会立刻页错误。在 `kmain` 之后切换页目录（把换上的新页目录基址写入 CR3）后，若新页目录不保留恒等映射，第一次访问是页错误；若仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页目录。
 
