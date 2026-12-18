@@ -6,8 +6,9 @@
 
 - `minix3/minix/kernel/arch/i386/kernel.lds` 的 `_kern_phys_base`/`_kern_vir_base` 双基址与 `AT()` 装载地址给出镜像在链接与装载两个时刻的身份。
 - `minix3/minix/kernel/arch/i386/kernel.lds:SECTIONS` 的 `.text`/`.data` 段布局与 `_kern_vir_base` 偏移决定符号值与物理摆放的对账。
+- `minix3/minix/kernel/arch/i386/kernel.lds:SECTIONS` 的 `.bss` 段内 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`；`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel` 以 `&_kern_size` 作为 `kern_kernlen` 的映射长度来源。
 
-覆盖: ML-1
+覆盖: ML-1, ML-2
 
 ## F2 交接寄存器
 
@@ -23,6 +24,6 @@
 
 ## F4 ELF 程序头与段装载
 
-- `minix3/sys/lib/libsa/loadfile_elf32.c:loadfile` 遍历程序头：只处理 `p_type == PT_LOAD` 且带 `PF_W|PF_X` 的段，用 `p_vaddr` 作为读入目标并在数据段记录 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位 ELF 宽度拷贝 `p_vaddr` 与 `p_paddr`。
+- `minix3/sys/lib/libsa/loadfile_elf32.c:loadfile` 遍历程序头：只处理 `p_type == PT_LOAD` 且带 `PF_W|PF_X` 的段，用 `p_vaddr` 作为读入目标并在首个数据段（`marks[MARK_DATA] == 0` 时）记录 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位 ELF 宽度拷贝 `p_vaddr` 与 `p_paddr`。
 
 覆盖: ML-2
