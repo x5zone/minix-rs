@@ -17,7 +17,7 @@
 
 ## F3 运行期地址与高半控制流
 
-- `minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 的 `pg_identity`/`pg_mapkernel` 与 `minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging` 建立恒等映射与高半；`head.S` 末段换栈跳 `kmain` 完成控制流进入高半。
+- `minix3/minix/kernel/arch/i386/pre_init.c:pre_init` 的 `pg_identity`/`pg_mapkernel` 与 `minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging` 建立恒等映射与高半；`head.S` 末段换栈跳 `kmain` 完成控制流进入高半。Direct Map 的完整机制归 `07-cross-space-init`，不属本篇。
 
 覆盖: ML-3
 
@@ -26,9 +26,3 @@
 - `minix3/sys/lib/libsa/loadfile_elf32.c:loadfile` 遍历程序头：只处理 `p_type == PT_LOAD` 且带 `PF_W|PF_X` 的段，用 `p_vaddr` 作为读入目标并在数据段记录 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位 ELF 宽度拷贝 `p_vaddr` 与 `p_paddr`。
 
 覆盖: ML-2
-
-## F5 边界：Direct Map 不属本篇
-
-- Direct Map 的完整机制归 `07-cross-space-init`；本篇 F3 只覆盖恒等映射与高半控制流，不展开 Direct Map。
-
-覆盖: ML-3
