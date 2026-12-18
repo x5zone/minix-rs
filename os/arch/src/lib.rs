@@ -289,6 +289,12 @@ pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {
 #[cfg(target_arch = "riscv64")]
 pub const PLIC_MAX_HARTS: u64 = 32;
 
+#[cfg(target_arch = "riscv64")]
+const _: () = assert!(
+    PLIC_MAX_HARTS >= minix_types::MAX_CPUS as u64,
+    "PLIC window must cover the kernel's SMP limit"
+);
+
 /// Registers the kernel actually uses: `0x20_0000` of priority/pending/enable
 /// plus the M-mode and S-mode context of every supported hart.
 #[cfg(target_arch = "riscv64")]

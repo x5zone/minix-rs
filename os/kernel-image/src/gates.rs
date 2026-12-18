@@ -86,8 +86,6 @@ pub struct ModuleCandidate<'a> {
 /// decided from the candidate alone lives here so the host suite can pin it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModuleReject {
-    /// Entry count below the kernel contract.
-    TooFewEntries,
     /// Basename does not match the contract order at this slot.
     BasenameMismatch,
     /// Zero-length blob.

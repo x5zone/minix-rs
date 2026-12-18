@@ -54,14 +54,31 @@ pub fn authority_has_source_record(records: &[SourceRecord], authority: RamAutho
         .any(|record| record.input_object == authority.input_object())
 }
 
+/// Derive the image-tail stack top from the image span.
+///
+/// Both [`KernelInfo::kern_stack_top`] and the boot-side preflight
+/// (`minix_kernel::boot_validate_and_prepare`) call this one definition, so
+/// the accessor and the preflight cannot drift.
+pub fn derive_kern_stack_top(kern_virt_base: VirBytes, kern_size: u64) -> VirBytes {
+    VirBytes(
+        kern_virt_base
+            .0
+            .checked_add(kern_size)
+            .expect("kern_virt_base + kern_size overflows u64"),
+    )
+}
+
 impl KernelInfo {
     /// The kernel's initial stack top, derived from the image span.
     ///
     /// Neither the wire nor this struct carries `kern_stack_top`: every
-    /// producing leg computes it as `kern_virt_base + kern_size`
-    /// (the loader places the boot stack at the image tail; `bootface`'s `.ld`
-    /// pins `KERN_STACK_TOP` to the same expression), so carrying it across
-    /// the hop would restate an arithmetic identity on both ends.
+    /// producing leg computes it as `kern_virt_base + kern_size`, and the
+    /// kernel-side jump uses this accessor. The boot entry's own stack is a
+    /// different symbol: the link scripts pin `kernel_boot_stack_top` at
+    /// `__bss_end` (64 KiB above `kernel_boot_stack_bottom`), while the 2 MiB
+    /// `__image_end` rounding happens later, so the two tops are not the same
+    /// address. Carrying `kern_stack_top` across the hop would restate an
+    /// arithmetic identity on both ends.
     ///
     /// # Panics
     ///
@@ -69,13 +86,7 @@ impl KernelInfo {
     /// means the image span itself is corrupt, and every consumer below
     /// would otherwise work with a bogus stack pointer.
     pub fn kern_stack_top(&self) -> VirBytes {
-        VirBytes(
-            self.report
-                .kern_virt_base
-                .0
-                .checked_add(self.report.kern_size)
-                .expect("KernelInfo: kern_virt_base + kern_size overflows u64"),
-        )
+        derive_kern_stack_top(self.report.kern_virt_base, self.report.kern_size)
     }
 
     /// Production handoff gate: layout invariants (ordering, alignment,

@@ -238,9 +238,6 @@ where
                 kernel_image_gates::ModuleReject::SourceOverlapsBump => {
                     say(" source overlaps bump pool\n")
                 }
-                kernel_image_gates::ModuleReject::TooFewEntries => {
-                    say(" holds too few entries\n")
-                }
             }
             return None;
         }

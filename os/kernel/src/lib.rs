@@ -70,7 +70,7 @@ use minix_arch::arch::boot_arch::AArch64BootArch as BootArchImpl;
 use minix_arch::arch::boot_arch::X86_64BootArch as BootArchImpl;
 
 use minix_arch::paging::{PageFlags, PageTableError, Paging};
-use minix_boot::{KernelInfo, MemoryRegion};
+use minix_boot::{KernelInfo, MemoryRegion, derive_kern_stack_top};
 // `PhysAccess` is exercised only by the non-mock VM-loading path
 // (`access.frame_virt`, cfg'd out under `feature = "mock"`); a plain
 // import would be an unused-import error in mock builds.
@@ -875,14 +875,13 @@ fn boot_validate_and_prepare<A: BootArch>(
     let kv = kern_virt_base.0;
     let kp = kern_phys_base.0;
     let ks = kern_size;
-    // Derived, not received. `checked_add` because a
-    // wrapping `kern_virt_base + kern_size` means the image span itself is
-    // corrupt, and the alignment check below would then be applied to a
-    // bogus stack pointer.
-    let kern_stack_top = VirBytes(
-        kv.checked_add(ks)
-            .expect("arch_boot: kern_virt_base + kern_size overflows u64"),
-    );
+    // Derived, not received; the shared definition lives in `minix-boot`
+    // and is also what `KernelInfo::kern_stack_top` calls, so the accessor
+    // and this preflight cannot drift. `checked_add` because a wrapping
+    // `kern_virt_base + kern_size` means the image span itself is corrupt,
+    // and the alignment check below would then be applied to a bogus stack
+    // pointer.
+    let kern_stack_top = derive_kern_stack_top(kern_virt_base, ks);
 
     // kern_size must be positive
     assert!(ks > 0, "arch_boot: kern_size must be > 0");

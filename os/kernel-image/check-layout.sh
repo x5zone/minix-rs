@@ -11,7 +11,8 @@
 #      详见下方 arch_expect() 的注释）
 #   L1 ELF 类型 = EXEC（非 static-pie：内核 ELF 装载面无重定位处理器）
 #   L2 机器类型与预期三元组相符（防"拿 x86 工件当 aarch64 工件"）
-#   L3 首段 PT_LOAD 的 VMA/LMA = 该架构预期的基址
+#   L3 首段 PT_LOAD 的段数与基址，分三条：
+#      L3a PT_LOAD 段数 >= 1；L3b 首段 VMA；L3c 首段 LMA
 #      （x86_64 惯例 vaddr = 高半基址 + paddr ⇒ 首段 VMA 含物理基址；
 #       aarch64 惯例 vaddr = 高半基址 + (paddr - 物理基址) ⇒ 首段 VMA 就是
 #       高半基址。两条都满足 boot-shim 的 min(vaddr)/min(paddr) 契约，
@@ -24,6 +25,8 @@
 #   L7 引导栈符号存在、自顶向下 64 KiB、整体落在末段（PT_LOAD memsz 内）
 #   L8 内核启动图未被裁掉：`minix_kernel::arch_boot` 符号在镜像里
 #      （KERNEL_ENTRY_ANCHOR + 链接脚本 KEEP 的双重保险的可观测证据）
+#   L9 镜像跨距对 bootface 的 KERN_SIZE 对账（ELF 实测跨度 = 0x40_0000）
+#   L10 C 侧两段式段归属：mpx.o 不在 unpaged 名单，k_initial_stktop 落高半
 #
 # 用法：bash os/kernel-image/check-layout.sh [x86_64|aarch64|riscv64|all]
 #       SKIP_BUILD=1 复用已有工件（默认每个架构都重新构建）
