@@ -35,7 +35,7 @@
 | ID | 不变量 | 可观测判据 | 破坏后的第一现场 |
 |---|---|---|---|
 | J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低半组与高半组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
-| J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨度与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
+| J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装根（把页目录基址写入 CR3 寄存器）→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回 | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
@@ -168,7 +168,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 逐段解码：
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
-- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`UNPAGED` 未定义时 `#define kmain __k_unpaged_kmain`，常规内核编译不定义 `UNPAGED`），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。复算：
 
 ```bash
@@ -301,7 +301,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节依次解码三个函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
+`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节依次解码三个函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -547,7 +547,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`；即 `bootstrap_start/len` 区间），引导结束后会被 `add_memmap` 交回空闲内存。
 
-第一重后果（页错误或静默损坏）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
+第一重后果（页错误或静默损坏，切根即把页目录基址写入 CR3）：在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
 
 第二重后果：`.unpaged_bss` 覆盖的那段物理内存会被交回空闲内存——`kernel/main.c` 的 [`kmain`](minix3/minix/kernel/main.c) 在 `system_init()` 之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)`，源码注释写明 `The bootstrap phase is over, so we can add the physical memory used for it to the free list.`。栈所在的页会进入空闲链，被下一次分配拿走；同时 `pg_mapkernel` 只映射 `[kern_vir_start, kern_vir_start + kern_kernlen)`，不覆盖低地址这一段。
 
@@ -569,7 +569,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.6 本章小结：C 的“布局、摆放、映射、进入”四段
 
-| 四个时刻 | C 里的产物 | 本章结论汇总 |
+| 四个时刻 | C 里的产物 | 本章结论汇总表 |
 |---|---|---|
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
 | 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
@@ -580,7 +580,7 @@ J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3（C 源落
 
 影响“进入”这一时刻的架构差异有三处：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
 
-以上 C 源事实交给 Ch3 设计对照。
+以上 C 源事实交给 Ch3 设计对照章。
 
 
 ## 3. Rust 设计决策
