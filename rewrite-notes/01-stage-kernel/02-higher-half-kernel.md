@@ -557,7 +557,15 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.7 ARM32 对照
 
-ARM32 入口与换栈的对照见 §2.3 的 ARM32 段：x86-32 入口 `%ebx`/`%eax` 压栈 → `call pre_init`，返回 `%eax` = `kinfo`，换栈后 `push $0`、`push %eax` → `call kmain`；ARM32 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`，换栈 `ldr sp, =k_initial_stktop`、`mov r1, #0`、`push {r1}`、`bx r2` 进入 `kmain`。两者入口寄存器与换栈指令各异，语义同一：先设栈、再跳转。
+| 对照项 | x86-32 | ARM32 |
+|---|---|---|
+| 入口寄存器 | `%eax`=魔术值、`%ebx`=`multiboot_info`（压栈传参） | `r0`/`r1`=`argc`/`argv` |
+| 调用 | `call pre_init` | `bl pre_init` |
+| 返回 | `%eax`=`kinfo` | `r0`=`kinfo` |
+| 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
+| 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
+
+两架构入口寄存器与换栈指令各异，语义同一：先设栈、再跳转。
 
 ### 2.6 本章小结：C 的“布局、摆放、映射、进入”四段
 
