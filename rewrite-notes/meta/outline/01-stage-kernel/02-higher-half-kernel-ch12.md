@@ -18,7 +18,7 @@
 
 ### 1.0 问题与范围
 
-- 讲什么：界定四时刻与 J1–J4 四条对账不变量：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等：高半组 = `_kern_offset`，unpaged 组 = 0，各自组内一致）、J2 跨距与粒度（镜像跨距 `_kern_size` 按 4MB 大页向上取整映射；引导栈 `k_initial_stktop` 落在被映射的末段，换栈后不缺页；二者的 C 落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
+- 讲什么：界定四时刻与 J1–J4 四条对账不变量：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等；高半组与 unpaged 组各自组内一致，分组见 §2.1）、J2 跨距与粒度（镜像跨距按大页向上取整映射；引导栈落在被映射的末段，落点见 §2.3）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
 - 学会什么：能复述四时刻与 J1–J4，并说出本篇不覆盖的 01/07 范围。
 - 代码锚点：无（理论章；J1–J4 的 C 落点见 §2.1–§2.4）
 - 教学要点：先界定问题与范围，不先列链接脚本细节。
@@ -50,7 +50,7 @@
 
 ### 2.3 pre_init 与高半
 
-- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`，`push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
+- 讲什么：四步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射（J2 跨距与粒度）；③ 映射先于 `vm_enable_paging` 开分页（J3 映射先于进入）；④ `head.S` 末段换到 `k_initial_stktop`：该栈 `k_initial_stack` 定义在 `mpx.S` 的 `.bss`，位于 `_kern_size` 覆盖的末段，换栈后不缺页；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建进入高半的控制流并指出映射长度与换栈目标。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序，最后换栈跳转；失败形态是映射未先于开分页。
