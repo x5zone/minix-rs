@@ -21,7 +21,7 @@
 |---|---|---|---|
 | 链接 | 链接脚本与链接器 | 每个符号的 VMA、每个可加载段的 VMA/LMA | 同一组 `PT_LOAD` 的 `p_vaddr − p_paddr` 相同（`vaddr`/`paddr` 为简写）（J1） |
 | 摆放 | 外部装载器或树内自引导路径（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段内存大小（`memsz`）覆盖到镜像尾（J1/J2） |
-| 映射 | 建表代码 | 恒等映射、内核高半映射、设备窗口（设备寄存器或空洞区间） | 进入高半之前，取指、栈、数据都已可访问（J3） |
+| 映射 | 建表代码 | 恒等映射、内核高半映射、设备窗口（设备寄存器或空洞区间） | 进入高半之前，取指、栈、数据均已可访问（J3） |
 | 进入 | 换栈与跳转代码 | SP/PC 成对切换到高半入口 | 成对与不返回（J4） |
 
 恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间；低半/高半指地址高低两侧。展开位置见下：链接→§2.1、摆放→§2.2/§2.2A、映射→§2.4/§2.5、进入→§2.3。
@@ -124,7 +124,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 `AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”，而是“把装载地址设成该段虚拟地址减去同一个常量”。
 
-两个 `AT()` 表达式只在某段的虚拟地址恰好是 0xF0400000 时才相等，而本脚本里没有这样的段：
+两个 `AT()` 表达式只在某段虚拟地址恰好为 0xF0400000 时相等，而本脚本里没有这样的段：
 
 - 低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000。
 - 接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
@@ -145,7 +145,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
-3. 对账：[internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）；因为 `p_vaddr − p_paddr = 0xF0000000`（低 27 位全为 0），且 `p_paddr < 0x08000000`（减法保留低 28 位，掩码保留低 27 位），掩码后的值等于 `p_paddr`。例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
+3. 对账：[internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）；因为 `p_vaddr − p_paddr = 0xF0000000`（低 27 位全为 0）且 `p_paddr < 0x08000000`（减法保留低 28 位、掩码保留低 27 位），故掩码后等于 `p_paddr`。例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
 失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
 
@@ -185,7 +185,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 | 机制 | 作用对象 | 产物 | 谁消费它 |
 |---|---|---|---|
 | 输出文件名前缀 `unpaged_` | 对象文件本身 | `unpaged_head.o` 等 27 个文件 | 链接脚本的输入文件通配 `unpaged_*.o` |
-| 符号前缀 `__k_unpaged_` | 对象里的符号表 | `__k_unpaged_pre_init` 等符号 | `ENTRY(__k_unpaged_MINIX)`（`ENTRY` 指定入口符号 `MINIX`）、以及被改名对象之间的相互引用 |
+| 符号前缀 `__k_unpaged_` | 对象里的符号表 | `__k_unpaged_pre_init` 等符号 | `ENTRY(__k_unpaged_MINIX)`（`ENTRY` 指定入口符号为 `MINIX`）、以及被改名对象之间的相互引用 |
 
 下表把几个代表性对象与它们的落点对上（本节与 §2.5 共用）：
 
@@ -246,7 +246,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 逐行解码：
 
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
-2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是栈顶侧的哨兵槽；真正让回溯链终止的是 `%ebp = 0` 的保存槽（本仓 C 侧与 Rust 侧的回溯器沿帧指针链逐帧走，链在保存槽的 0 处终止）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
+2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是栈顶侧的哨兵槽；真正让回溯链终止的是 `%ebp = 0` 的保存槽（本仓 C 侧与 Rust 侧的回溯器（栈回溯器：沿帧指针链回溯调用栈的工具）沿帧指针链逐帧走，链在保存槽的 0 处终止）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标。位移是链接器按**两个链接地址**之差算出的：调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里。
 
@@ -288,7 +288,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 **三条推演（按“缺哪一步”分：只换栈不跳；只跳不切；把换栈挪进 `kmain` 内部）**：
 
-其一，只换栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来“没坏”；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，内核主流程（后续的 VM 初始化）不会运行，系统停住——内核停在兜底循环，连页错误都不会发生，直接症状是停机，而非页错误。
+其一，只换栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来“没坏”；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，内核主流程（后续的 VM 初始化）不会运行，系统停住——连页错误都不会发生，直接症状是停机而非页错误。
 
 其二，只跳不切。`call` 会把返回地址压进当前栈——`load_stack`（`head.S` 自己 `.data` 段里从栈底 `load_stack` 到栈顶 `load_stack_start` 的 4096 字节，设栈取 `load_stack_start`）。`kmain` 的函数序言、参数保存、后续每次 `push`/`pop` 都发生在这个低地址栈上。低地址栈所在的物理页在引导结束后被交回空闲链、又分配给别的用途之后，第一次栈访问读到被改写的数据。映射还在（`pg_identity` 铺满 4 GiB），所以这里不是页错误，而是静默损坏；这一处与上一处的区别是：上一处是停在 hang 停机（内核不再前进），这一处坏在数据访问，而数据访问在中断发生时也会发生（中断处理要压栈）。
 
@@ -408,7 +408,7 @@ int pg_mapkernel(void)
 
 逐条解码：
 
-- `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 是文件顶部的静态量，初值来自链接脚本导出的 `_kern_vir_base`/`_kern_phys_base`/`_kern_size`：`_kern_vir_base = 0xF0400000`、`_kern_phys_base = 0x00400000`。`minix3/minix/kernel/arch/i386/kernel.lds` 的 `.bss` 段内写 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`（源码位置 `minix3/minix/kernel/arch/i386/kernel.lds:_kern_size`、`minix3/minix/kernel/arch/i386/kernel.lds:_end` 两处）。
+- `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 是文件顶部的静态量，初值来自链接脚本导出的 `_kern_vir_base`/`_kern_phys_base`/`_kern_size`：`_kern_vir_base = 0xF0400000`、`_kern_phys_base = 0x00400000`。`minix3/minix/kernel/arch/i386/kernel.lds` 的 `.bss` 段内写 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`（源码位置为 `minix3/minix/kernel/arch/i386/kernel.lds:_kern_size`、`minix3/minix/kernel/arch/i386/kernel.lds:_end` 两处）。
 - `pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。这里为什么用文件级变量而不是参数：同一个文件里两个函数签名不同——`pg_identity` 收一个 `kinfo_t *`，而 `pg_mapkernel(void)` **不收参数**，它要拿到“内核在哪、多大”就只能读文件级静态量。拿不到参数也要能建表，这也说明：**建表所需的布局信息不属于引导器给的数据**。
 - 两条断言要求两个基址都按 4MB 对齐。索引从 `kern_vir_start / I386_BIG_PAGE_SIZE` 开始：`_kern_vir_base = 0xF0400000`（`minix3/minix/kernel/arch/i386/kernel.lds`），除以 4MB 得下标 `961`。
 - 循环把内核镜像按 4MB 一块地映射进高地址区。条目里**没有** `I386_VM_USER`——内核地址对用户态不可访问，这是与恒等映射故意相反的一处。
@@ -541,7 +541,7 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（`k_initial_stack` 前后有 `.data`/`.bss`/`.data` 切换） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
 **假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`；即 `bootstrap_start/len` 区间），引导结束后会被 `add_memmap` 交回空闲内存。
 
@@ -576,7 +576,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.4） | 先恒等后内核高半，最后才开分页；把 `vm_enable_paging` 提前会取指/压栈落空，把 `pg_identity` 排到 `pg_mapkernel` 之后则内核条目被恒等条目覆盖、取指读到非内核字节（§2.4） |
 | 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3 的换栈与跳转段；ARM 对照见 §2.7 |
 
-J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3/§2.7（C 源落点索引表）。
+J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3/§2.7（C 源落点索引）。
 
 影响“进入”这一时刻的架构差异有三处：入口段的段名（ARM 多一个 `.startup`）、跳转指令的写法（x86 用相对 `call`，ARM 用字面量池取值的 `bx`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧两个动作指向同一侧，ARM 侧按 §2.3 的同构依据成立。
 
