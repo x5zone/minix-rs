@@ -20,13 +20,13 @@
 | 时刻 | 谁决定 | 产物 | 判据（定义见 §1.2） |
 |---|---|---|---|
 | 链接 | 链接脚本与链接器 | 每个符号的 VMA、每个可加载段的 VMA/LMA | 同一组 `PT_LOAD` 的 `vaddr − paddr` 相同（J1） |
-| 摆放 | 外部装载器或树内自引导路径（boot monitor）（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段内存大小（`memsz`）覆盖到镜像尾（J1/J2） |
+| 摆放 | 外部装载器或树内自引导路径（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段内存大小（`memsz`）覆盖到镜像尾（J1/J2） |
 | 映射 | 建表代码 | 恒等映射、内核高半映射、设备窗口（设备寄存器或空洞区间） | 进入高半之前，取指与数据都已可访问（J3） |
 | 进入 | 换栈与跳转代码 | SP/PC 成对切换到高半入口 | 成对与不返回（J4） |
 
-恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间；低侧/高侧与低半/高半同义（均指地址高低两侧，全文统一）。展开位置：链接→§2.1、摆放→§2.2/§2.2A、映射→§2.4/§2.5、进入→§2.3。
+恒等映射是虚拟地址等于物理地址的映射；高半是内核链接后的高地址虚拟区间；低半/高半指地址高低两侧。展开位置：链接→§2.1、摆放→§2.2/§2.2A、映射→§2.4/§2.5、进入→§2.3。
 
-这四个时刻不是四个独立话题：前一个时刻的产物是后一个时刻的输入。链接脚本把高侧普通段的符号值写成高半 VMA、装载地址写成低半 LMA（低侧 unpaged 段的 VMA 与 LMA 同在低半）；装载器读 ELF 的 `p_paddr`，把字节放到 LMA；建表代码用 VMA 与 LMA 的平移量建立“高半虚拟地址 → 低半物理地址”的映射；最后一段汇编把 SP 切到高半栈、把 PC 跳到 `kmain` 的高半 VMA。任何一处单独正确、另一处错位，症状都出现在后一个时刻。
+这四个时刻不是四个独立话题：前一个时刻的产物是后一个时刻的输入。链接脚本把高半普通段的符号值写成高半 VMA、装载地址写成低半 LMA（低半 unpaged 段的 VMA 与 LMA 同在低半）；装载器读 ELF 的 `p_paddr`，把字节放到 LMA；建表代码用 VMA 与 LMA 的平移量建立“高半虚拟地址 → 低半物理地址”的映射；最后一段汇编把 SP 切到高半栈、把 PC 跳到 `kmain` 的高半 VMA。任何一处单独正确、另一处错位，症状都出现在后一个时刻。
 
 先看最容易被误读的一对概念：**符号值**与**可访问地址**。符号值在链接期就确定了，不需要页表；可访问性要等页表把它映射到物理内存才成立。分页开启之前，`kmain` 的符号值已经是高半 VMA，但 CPU 还不能从那里取指；分页开启之后，符号值没变，可访问性才成立。本篇文章反复用这条区分来判断“某个地址现在能不能用”。
 
@@ -34,9 +34,9 @@
 
 | ID | 不变量 | 可观测判据 | 破坏后的第一现场 |
 |---|---|---|---|
-| J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低侧组与高侧组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
+| J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低半组与高半组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
 | J2 | 跨距与粒度：镜像跨距按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨度与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
-| J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装根→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
+| J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装根（把页目录基址写进 CR3）→开分页的次序逐项核对 | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回 | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
 J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，其失败只在真机上显形。第 5 章开头给出 J1–J4 到测试声明小节的映射；不把“宿主测试通过”当成“真机也通过”。
@@ -57,9 +57,9 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 
 - 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、摆放、映射、进入”。
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
-- 入口汇编有两次跳转：第一次从低侧临时栈进入 `pre_init`（属 01），第二次从高侧初始栈进入 `kmain`（属 02）。
+- 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（属 01），第二次从高半初始栈进入 `kmain`（属 02）。
 - 布局检查的权威清单只在本篇 §5.2；五条生产通路的计数只在 01 篇。
-- 栈顶符号分属两篇：临时栈归 01，高侧初始栈与镜像尾派生的栈顶归 02。
+- 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶归 02。
 
 下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始，讲保护结构的建立。
 
@@ -124,9 +124,9 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 `AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”，而是“把装载地址设成该段虚拟地址减去同一个常量”。
 
-两者只在某个段的虚拟地址恰好是 0xF0400000 时才相等，而本脚本里没有这样的段：低侧 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000；接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
+两者只在某个段的虚拟地址恰好是 0xF0400000 时才相等，而本脚本里没有这样的段：低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000；接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
 
-真正成立的是逐段关系：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是"虚拟地址 − 装载地址"对**每个带 `AT()` 的段**都相等；低侧 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
+真正成立的是逐段关系：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是"虚拟地址 − 装载地址"对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
 
 两段输入对象的来源是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S)（供 `.usermapped_glo`）与 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象及 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个对象（都带 `__section(".usermapped")`，一起供 `.usermapped`）。
 
@@ -138,9 +138,9 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 `loadfile_elf32.c` 按 ELF 程序头装载段体，分三步（筛选、读入目标、对账）：
 
-1. 筛选：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile_elf32` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
+1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
-3. 对账：`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；x86 的 `LOADADDR(a)` 定义在 `minix3/sys/arch/x86/include/loadfile_machdep.h:LOADADDR`：`((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0），掩码后的值等于 `p_paddr`。例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
+3. 对账：[internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`；x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）；因为 `p_vaddr − p_paddr = 0xF0000000`（其低 27 位全为 0），掩码后的值等于 `p_paddr`。例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
 失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
 
@@ -168,7 +168,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 逐段解码：
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
-- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。前缀命名的两半合起来才闭合：`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名；`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 那一侧承担。
+- 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`。它把输入对象里**所有符号**加前缀（定义与引用都加——`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`），再写出到目标文件。前缀命名的两半合起来才闭合：`kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`），与 objcopy 改过的引用同名；objcopy 给输入对象里的所有符号加前缀。`kmain` 的**定义**由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`#ifndef UNPAGED` 下 `#define kmain __k_unpaged_kmain`）。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 那一侧承担。
 - 名单里显式列了 9 个对象，并从三个库的未分页清单取数：`${MINLIB_OBJS_UNPAGED}` 3 个、`${MINC_OBJS_UNPAGED}` 13 个、`${SYS_OBJS_UNPAGED}` 2 个，合计 27 个对象被改名。复算：
 
 ```bash
@@ -179,7 +179,7 @@ grep -E '^SYS_OBJS_UNPAGED=' minix3/minix/kernel/arch/i386/Makefile.inc | grep -
 
 三条命令分别输出 13、3、2；后两条 grep 只取 `=` 那一行，awk 那条从 `=` 行读到首个 `udivdi3.o` 处（`udivdi3.o` 的规则在清单后十余行，不能把范围扩大到文件其余部分）。
 
-名单里的库对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低侧，不意味着对象只有一份副本。
+名单里的库对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
 
 `mpx.S` 在这个名单里没有出现。它的对象（`mpx.o`）由另一条规则产出：`mpx.S` 只出现在同一个文件的普通源码清单里（`SRCS+= mpx.S arch_clock.c …` 一行），没有经过 `objcopy`。因此它的输出文件名是 `mpx.o`，链接脚本里 `unpaged_*.o(.text)` 这条通配匹配不到它——通配匹配的是**输入文件名**（`objcopy` 从不改段名，它只给符号加前缀），而 `mpx.o` 的文件名里没有 `unpaged_` 前缀。它落进普通的 `.text`/`.data`/`.bss`，也就是 §2.1 里位置计数器加过偏移之后的段。这一点在 §2.5 会被用到。
 
@@ -223,9 +223,9 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
 **把 `pg_utils.o` 从改名名单里去掉会怎样**：正面结论是链接期直接失败——`pre_init.o` 一侧的引用带 `__k_unpaged_` 前缀，普通 `pg_utils.o` 只有不带前缀的定义，于是 `__k_unpaged_pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging`（另有 `__k_unpaged_add_memmap`/`cut_memmap`）成为未定义符号。名单在 `.for unpaged_obj in …` 块里；函数在 `i386/pg_utils.c` 的 [`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c)，调用点在 `i386/pre_init.c` 的 [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) 的函数体中部，五个调用全在同一对象里。
 
-反方向不等价：`objcopy --prefix-symbols` 同时改定义名与引用名，引用与定义前缀不匹配时同样是链接期报未定义符号；所有引用一起改名时函数整体落低，需要在链接产物里核对符号值——这是可检查的错位，不是“低侧副本静默执行”。
+反方向不等价：`objcopy --prefix-symbols` 同时改定义名与引用名，引用与定义前缀不匹配时同样是链接期报未定义符号；所有引用一起改名时函数整体落低，需要在链接产物里核对符号值——这是可检查的错位，不是“低半副本静默执行”。
 
-`pre_init.o` 不能做同型替换：`pre_init.c` 不在任何 `SRCS` 里，去掉名单项会连唯一生成规则一起消失；要构造“函数落高半、分页前执行”的故障，必须同时把调用方也移出名单，是另一个更粗的错法。所以本节只保留“该在低侧的对象被留在高侧”这一方向的推演。
+`pre_init.o` 不能做同型替换：`pre_init.c` 不在任何 `SRCS` 里，去掉名单项会连唯一生成规则一起消失；要构造“函数落高半、分页前执行”的故障，必须同时把调用方也移出名单，是另一个更粗的错法。所以本节只保留“该在低半的对象被留在高半”这一方向的推演。
 
 ### 2.3 `head.S`：一次跳转里的两种寻址
 
@@ -251,12 +251,13 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与"当前 PC 在哪"无关。
 2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是初始栈底的终止槽；本仓 C 侧与 Rust 侧的回溯器都沿帧指针链走，链在保存帧指针槽里的 0 处终止。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
-4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用"当前 PC + 位移"得到目标。位移的值是链接器按**两个链接地址**之差算出来的（调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里），两个链接地址一低一高，差值在 0xF0000000 量级。把补码这笔账算一遍：`call` 的位移定义为"目标地址 − 下一条指令地址"，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节）。代入布局：高侧的位置计数器在低侧三段之后才加 `_kern_offset`（`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后），所以 `kmain` 的虚拟地址是 `0xF0400000 + 低侧总长 + 高侧段内偏移`，而调用点在 `.unpaged_text` 里、地址是 `0x00400000 + 调用点偏移`。两者相减：位移 = `0xF0000000 + (低侧总长 + 高侧段内偏移 − 调用点偏移 − 5)`。低侧总长 + 高侧段内偏移 − 调用点偏移 − 5 是一个小量，所以位移的位模式在 `0xF0000000` 附近；精确位移取决于链接后的段长与 `kmain` 偏移（可能超过 64KiB），可用 `nm` 复核，这里只需要量级。
+4. `call _C_LABEL(kmain)`：跳转。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标。位移是链接器按**两个链接地址**之差算出的：调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里。
 
-  32 位有符号位移（含补码范围与回绕）的可表示范围是 −2^31..2^31−1；`0xF0000000` 按补码读作 `0xF0000000 − 0x1_0000_0000` = `−0x1000_0000`（约 −256 MiB），位模式仍在范围内。关键是 CPU 在 32 位模式下把位移加到 EIP 后按 2^32 取模回绕：负位移加到低地址 `0x0040xxxx` 上会回绕到 `0xF040xxxx`，所以高半与低半之间的距离能塞进一条 32 位相对调用，不需要额外指令。
+   把补码这笔账拆开：`call` 的位移定义为“目标地址 − 下一条指令地址”，即 `S − (P + 5)`（`call` 是 E8 加 4 字节位移，共 5 字节）。高半的位置计数器在低半三段之后才加 `_kern_offset`（`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后），所以 `kmain` 的虚拟地址是 `0xF0400000 + 低半总长 + 高半段内偏移`（高半段内偏移指 `kmain` 在其输出段内的偏移），而调用点在 `.unpaged_text` 里、地址是 `0x00400000 + 调用点偏移`。两者相减得 `位移 = 0xF0000000 + (低半总长 + 高半段内偏移 − 调用点偏移 − 5)`；括号内是一个小量，所以位移的位模式在 `0xF0000000` 附近（精确值可用 `nm` 复核）。
 
+   32 位有符号位移的可表示范围是 −2^31..2^31−1；`0xF0000000` 按补码读作 `0xF0000000 − 0x1_0000_0000 = −0x1000_0000`（约 −256 MiB），位模式仍在范围内。CPU 在 32 位模式下把位移加到 EIP 后按 2^32 取模回绕：负位移加到低地址 `0x0040xxxx` 上会回绕到 `0xF040xxxx`，所以高半与低半之间的距离能塞进一条 32 位相对调用，不需要额外指令。
 
-于是这两条指令对"执行视图"的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。两条路径殊途同归，都停在 0xF04xxxxx 一侧（`k_initial_stktop` 是否在同一侧的判据见 §2.5）。ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`、[`earm/mpx.S`](minix3/minix/kernel/arch/earm/mpx.S) 的 `k_initial_stack` 在 `.bss` 后切回 `.data`、`earm/kernel.lds` 的 `.unpaged_data` 只收 `unpaged_*.o`，故 `k_initial_stack` 落在高半 `.data`。
+于是这两条指令对"执行视图"的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数是否在高半由 §2.5 判定，两者不依赖同一寻址前提。ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm/mpx.S`](minix3/minix/kernel/arch/earm/mpx.S) 在 `.bss` 段定义 `k_initial_stack` 后切回 `.data`；`earm/kernel.lds` 的 `.unpaged_data` 只收 `unpaged_*.o`，故 `k_initial_stack` 落在高半 `.data`。
 
 这两条指令的成对与不返回就是 §1.2 的 J4 落点。
 
@@ -290,7 +291,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 **三条推演（按"缺哪一步"分：只切栈不跳；只跳不切；把切栈挪进 `kmain` 内部）**：
 
-其一，只切栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来"没坏"；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——延迟页错误的后果不可达。直接症状是停机，不是页错误。
+其一，只切栈不跳。`%esp` 是 0xF04xxxxx 一侧的值，而 PC 停在 `.unpaged_text` 的下一行（`head.S` 里 `pre_init` 之后的兜底循环：`hang: jmp hang`，就在 `call kmain` 的下面）。此刻恒等映射还在，取指正常，看起来"没坏"；但 `jmp hang` 使内核停在这个兜底循环，主流程不再前进，VM 服务不会运行——内核停在兜底循环，连页错误都不会发生。直接症状是停机，不是页错误。
 
 其二，只跳不切。`call` 会把返回地址压进当前栈——`load_stack`（`head.S` 自己 `.data` 段里的 4096 字节：`load_stack` 起、`load_stack_start` 止——设栈取的是后者）。`kmain` 的函数序言、参数保存、后续每次 `push`/`pop` 都发生在这个低地址栈上。低地址栈所在的物理页在引导结束后被交回空闲链、又分配给别的用途之后，第一次栈访问读到被改写的数据。映射还在（`pg_identity` 铺满 4 GiB），所以这里不是页错误，而是静默损坏；这一处与上一处的区别是：上一处是停在 hang 停机（内核不再前进），这一处坏在数据访问，而数据访问在中断发生时也会发生（中断处理要压栈）。
 
@@ -377,7 +378,7 @@ void pg_identity(kinfo_t *cbi)
 - `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算"该映射哪些"，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
 
   不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。Rust 侧的恒等窗口策略与 C 不同，见 §4.3。
-- C 行为：每个条目都置 `I386_VM_PRESENT | I386_VM_BIGPAGE | I386_VM_USER | I386_VM_WRITE`——存在、是大页（该条目直接指向 4MB 物理块而不是二级页表）、用户可访问、可写。`I386_VM_USER` 在 Ring 0 下不参与内核自己的数据访问判定（前提是 `CR4.SMAP = 0`，其中 SMAP 禁止内核访问用户页数据、SMEP 禁止内核从用户页取指；`vm_enable_paging` 清 `PG`、`PGE|PSE`，随后重设 `PSE`/`PG`，按能力置 `PGE`（不碰 SMEP/SMAP 这两位））。
+- C 行为：每个条目都置 `I386_VM_PRESENT | I386_VM_BIGPAGE | I386_VM_USER | I386_VM_WRITE`——存在、是大页（该条目直接指向 4MB 物理块而不是二级页表）、用户可访问、可写。`I386_VM_USER` 在 Ring 0 下不参与内核自己的数据访问判定；前提是 `CR4.SMAP = 0`（SMAP 禁止内核访问用户页数据，SMEP 只管取指、不拦数据访问）。`vm_enable_paging` 清 `CR0.PG` 与 `CR4.PGE|CR4.PSE`，随后重设 `CR4.PSE`/`CR0.PG`，按能力置 `CR4.PGE`。
 - Rust 对照：恒等映射不置 USER，避免依赖上述前提；`pg_mapkernel` 也不置 USER（内核地址 supervisor-only）；本节不展开的 Rust 侧差异见 §4.3。
 - 条件比较的是"内存上界截到 4MB 边界"与"本条目起始地址"：`(mem_high_phys & I386_VM_ADDR_MASK_4MB) <= (phys & I386_VM_ADDR_MASK_4MB)`。注意 `I386_VM_ADDR_MASK_4MB` 的值是 `0xFFC00000`，它是**清掉低 22 位、向下取整到 4MB**（不是向上），且右边的 `phys` 本来就是 4MB 的整数倍、那半边掩码是空操作；真正起作用的是把内存上界抹到边界上。成立时额外加 `I386_VM_PWT | I386_VM_PCD`。源码注释给了理由："We map memory that does not correspond to physical memory as non-cacheable."
 - 向下取整在边界上是**保守（多包一圈）**而不是漏包：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是"宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存"。
@@ -543,7 +544,7 @@ LABEL(k_boot_stktop)
 
 i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。名字上带 `__k_unpaged_` 字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是"它进了 unpaged 段"的证据；把它当线索会得出相反的结论。
 
-**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（即 `bootstrap_start/len`），引导结束后会被 `add_memmap` 交回空闲内存。
+**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `_kern_unpaged_start..end`（C 侧名字为 `__k_unpaged__kern_unpaged_start/end`，经 objcopy 加前缀后即前者；即 `bootstrap_start/len`），引导结束后会被 `add_memmap` 交回空闲内存。
 
 第一重后果（页错误或静默损坏）——在 `pg_identity` 生效期间首次访问不会立刻页错误。切根（换页根，即重写 CR3）后，若新页根不保留恒等映射，第一次访问是页错误；若新页根仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页根。
 
@@ -557,10 +558,10 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 | 四个时刻 | C 里的产物 | 本章结论汇总 |
 |---|---|---|
-| 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低侧 |
-| 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内自引导路径（boot monitor） 走 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
+| 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
+| 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内自引导路径走 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.4） | 先恒等后内核高半，最后才开分页；把 `vm_enable_paging` 提前会取指/压栈落空，把 `pg_identity` 排到 `pg_mapkernel` 之后则内核条目被恒等条目覆盖、取指读到非内核字节（§2.4） |
-| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧已按 §2.5 证据落地，ARM 侧按 §2.3 的同构依据成立 |
+| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3；ARM 侧按 §2.3 的同构依据成立 |
 
 J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3（C 源落点索引表）。
 
