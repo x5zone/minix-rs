@@ -15,7 +15,7 @@
 
 同一份内核镜像要经过四个时刻，才会从“磁盘上的 ELF 文件”变成“高半地址上运行的 `kmain`”：
 
-判据列引用 §1.2 的 J1–J4；这里 VMA 指虚拟地址、LMA 指装载地址（后文沿用），恒等映射是虚拟地址等于物理地址的映射，高半是内核链接后的高地址虚拟区间。
+判据列引用 §1.2 的 J1–J4；这里 VMA 指虚拟地址、LMA 指装载地址（后文沿用这些缩略语），恒等映射是虚拟地址等于物理地址的映射，高半是内核链接后的高地址虚拟区间。
 
 | 时刻 | 谁决定 | 产物 | 判据（详见 §1.2） |
 |---|---|---|---|
@@ -37,7 +37,7 @@
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核映射→设备窗口→开分页的次序核对 | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口 SP/PC 成对切换、不返回 | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
-J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，只能在真机链上观测。第 5 章开头给一张 J1–J4 → 具体小节的映射表；不把“宿主测试通过”当成“真机也通过”。
+J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，只能在真机链上观测。第 5 章开头给出 J1–J4 到具体小节的映射表；不把“宿主测试通过”当成“真机也通过”。
 
 ### 1.3 范围与衔接
 
@@ -49,7 +49,7 @@ J1 与 J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 
 | `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | `03-kmain-cstart.md` |
 | 页表多级结构的完整定义 | `02-stage-vm/07-pagetable-struct.md` |
 | 平台描述符解析、时钟与中断控制器 | `04-platform-discovery.md`、`05-clock-interrupt-init.md` |
-| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不展开） |
+| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不在本篇展开） |
 
 **衔接**（与 01 篇的 1.3 节 同一套语义）：
 
@@ -117,7 +117,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 这条默认只适用于脚本显式写出的输出段。链接器自动生成的孤儿段不按这张表走：GNU ld 让它们继承相邻段的 LMA 平移，反例（`.lrodata.*`）与判据见 §4.1。
 
-`AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”——它是“把装载地址设成该段虚拟地址减去同一个常量”。
+`AT(ADDR(.text) - _kern_offset)` 不是“把装载地址设成物理基址”，而是“把装载地址设成该段虚拟地址减去同一个常量”。
 
 两者只在某个段的虚拟地址恰好是 0xF0400000 时才相等，而本脚本里没有这样的段：低侧 `.unpaged_*` 三段长度非零（对象清单与改名机制见 §2.2A），位置计数器加完偏移后已经大于 0xF0400000；接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB（来源是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 供 `.usermapped_glo`；[`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个对象都带 `__section(".usermapped")`，一起供 `.usermapped`）。`.text` 的虚拟地址因此严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
 
@@ -129,7 +129,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2 ELF 程序头与段装载
 
-`loadfile_elf32.c` 按 ELF 程序头装载段体（`PT_LOAD` 过滤与 `p_vaddr` 读入）：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；以 `p_vaddr` 为读入目标，首个数据段（`marks[MARK_DATA] == 0` 时）记录 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`。x86 的 `LOADADDR(a)` 定义在 `minix3/sys/arch/x86/include/loadfile_machdep.h:LOADADDR`：`((a) & 0x07ffffff) + offset`（正常路径 `offset=0`），掩码后的值等于 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
+`loadfile_elf32.c` 按 ELF 程序头装载段体（按 `PT_LOAD` 过滤并以 `p_vaddr` 读入）：`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile` 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；以 `p_vaddr` 为读入目标，首个数据段（`marks[MARK_DATA] == 0` 时）记录 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`；`minix3/sys/lib/libsa/loadfile_elf32.c:internalize_phdr` 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`。x86 的 `LOADADDR(a)` 定义在 `minix3/sys/arch/x86/include/loadfile_machdep.h:LOADADDR`：`((a) & 0x07ffffff) + offset`（正常路径 `offset=0`），掩码后的值等于 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
@@ -223,7 +223,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 
 ### 2.3 `head.S`：一次跳转里的两种寻址
 
-入口约定（`head.S` 的 `multiboot_init`） 把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 失败即断言失败；返回时 `%eax` = `kinfo` 指针。ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`。
+入口约定（来自 `head.S` 的 `multiboot_init`） 把 `%ebx`（`multiboot_info` 指针）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 失败即断言失败；返回时 `%eax` = `kinfo` 指针。ARM32 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`。
 
 `pre_init` 返回之后，`head.S` 的剩余四行完成交接（`i386/head.S` 的 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S:multiboot_init)，注释一并保留）：
 
@@ -289,7 +289,7 @@ ARM 这里用 `ldr r2, =sym` 加 `bx r2`，不用 `bl kmain`。两个原因叠�
 
 ### 2.4 建表五步与位表
 
-`pre_init()` 的函数体共八条语句（一条断言、一次收集、五步建表与开启、一条返回）：一条断言 + 一条收集调用 + 五步建表/开启 + 一条 `return`；下面说的"前一条收集、后五条建表与开启"指中间那六条。
+`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回：一条断言 + 一条收集调用 + 五步建表/开启 + 一条 `return`；下面说的"前一条收集、后五条建表与开启"指中间那六条。
 
 ```c
 /*
@@ -540,7 +540,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 ### 2.6 本章归纳：C 的“布局-摆放-映射-进入”四段
 
-| 四个时刻 | C 里的产物 | 本章结论（汇总） |
+| 四个时刻 | C 里的产物 | 本章结论汇总 |
 |---|---|---|
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高一侧、装载地址低一侧，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低侧 |
 | 装载摆放 | `Makefile.inc` 的改名规则 + 外部装载器（GRUB 等）按 `p_paddr` 写段体（树内 boot monitor 走 `LOADADDR(p_vaddr)` 的低 27 位，见 01 篇的 2.2 节） | 段体落在低一侧；哪些对象进低一侧由改名名单决定 |
