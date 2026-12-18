@@ -77,7 +77,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码分析的小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码小节顺序展开：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -228,7 +228,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
 - 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多若干 `compiler_rt` 除法辅助对象。
 
-#### 2.2A.4 失败推演：`pg_utils.o` 离开改名名单
+#### 2.2A.4 失败推演：`pg_utils.o` 移出改名名单
 
 **把 `pg_utils.o` 从改名名单里去掉会怎样**：正面结论是链接期直接失败——`pre_init.o` 一侧的引用带 `__k_unpaged_` 前缀，普通 `pg_utils.o` 只有不带前缀的定义，于是 `__k_unpaged_pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging`（另有 `__k_unpaged_add_memmap`/`cut_memmap`）成为未定义符号。名单在 `.for unpaged_obj in …` 块里；函数在 `i386/pg_utils.c` 的 [`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c)，调用点在 `i386/pre_init.c` 的 [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) 的函数体中部，五个调用全在同一对象里。
 
@@ -258,7 +258,7 @@ ARM32 一侧是同一形状，逐字对照 `minix3/minix/kernel/arch/earm/kernel
 逐行解码：
 
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
-2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是栈顶侧的哨兵槽；真正让回溯链终止的是 `%ebp = 0` 的保存槽（本仓 C 侧与 Rust 侧的回溯器（栈回溯器）沿帧指针链逐帧走；栈回溯器是沿帧指针链回溯调用栈的工具，链在保存槽的 0 处终止）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
+2. `push $0`：往新栈里压一个 0。源码注释写作 `Terminate stack`——它是栈顶侧的哨兵槽；真正让回溯链终止的是 `%ebp = 0` 的保存槽（本仓 C 侧与 Rust 侧的回溯器（栈回溯器）沿帧指针链逐帧走；栈回溯器即沿帧指针链回溯调用栈的工具，链在保存槽的 0 处终止）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零，`pre_init` 返回时 EBP 仍是 0，所以保存槽里是 0。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转（`_C_LABEL` 是 C 符号名到汇编名的映射宏，ELF 构建下为恒等宏）。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标；位移计算见下。
 
@@ -315,7 +315,7 @@ ARM 侧同一判据：`earm/Makefile.inc` 的改名名单不含 `mpx.o`；[`earm
 
 ### 2.4 建表五步与页表位定义
 
-`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给 `pre_init` 语句序列，再解码三个建表函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
+`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给出 `pre_init` 语句序列，再解码三个建表函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -567,7 +567,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
-**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `bootstrap_start/len` 区间，引导结束后会被 `add_memmap` 交回空闲内存。该区间 C 符号为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`。
+**假设栈定义落在 `.unpaged_bss`（低半）会怎样**：`head.S` 把 `%esp` 设成低地址值，`kmain` 在高地址执行而栈在低地址。在“栈定义落在 `.unpaged_bss`”这个假设下，栈所在的物理页属于 `bootstrap_start/len` 区间，引导结束后会被 `add_memmap` 交回空闲内存。该区间的 C 符号为 `_kern_unpaged_start/end`，经 objcopy 加前缀后为 `__k_unpaged__kern_unpaged_start/end`。
 
 第一重后果（页错误或静默损坏）如下：在 `pg_identity` 生效期间首次访问不会立刻页错误。在 `kmain` 之后切换页目录（把换上的新页目录基址写入 CR3）后，若新页目录不保留恒等映射，第一次访问是页错误；若仍保留该恒等映射而该物理页被复用，则是静默损坏。是否移除恒等映射取决于换上的页目录。
 
