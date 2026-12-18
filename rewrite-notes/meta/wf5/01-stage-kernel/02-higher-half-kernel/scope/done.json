@@ -1,0 +1,17 @@
+{
+ "commit": "cec696f1e3994d9aeb4d319cbebc1a0d482bea7e",
+ "unit": "scope",
+ "rounds": 4,
+ "counter": 2,
+ "rules": "cfea16e1578182cf",
+ "upstream": {},
+ "gates": {
+  "scope-check": 0,
+  "scope-no-facts": 0
+ },
+ "findings": {
+  "F-acfb5be9c9e1": "resolved",
+  "F-d0ad14bbc123": "resolved"
+ },
+ "at": "2026-12-18T08:55:54+0800"
+}
