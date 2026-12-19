@@ -194,9 +194,9 @@ core::arch::global_asm!(
         add x10, x8, #1              // store hartid+1: distinguishable from "not elected" 0
         adrp x9, BOOT_HART_ELECTED
         add x9, x9, :lo12:BOOT_HART_ELECTED
-    1:  ldaxr w11, [x9]
-        cbnz w11, park               // old value nonzero ⇒ a BSP exists ⇒ park as loser
-        stlxr w12, w10, [x9]
+    1:  ldaxr x11, [x9]
+        cbnz x11, park               // old value nonzero ⇒ a BSP exists ⇒ park as loser
+        stlxr w12, x10, [x9]
         cbnz w12, 1b
         b 4f
     park:

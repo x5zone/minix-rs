@@ -266,7 +266,7 @@ pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {
     &[]
 }
 
-/// riscv64: QEMU virt PLIC (2 MiB window) and the NS16550A UART page.
+/// riscv64: QEMU virt PLIC (4 MiB window: 2 MiB-piece envelope of 0x24_0000) and the NS16550A UART page.
 ///
 /// External-interrupt leg precondition: S-mode external-interrupt
 /// claim/complete must go through PLIC MMIO
@@ -331,9 +331,6 @@ const _: () = assert!(
 
 #[cfg(target_arch = "riscv64")]
 const UART_PAGE_BASE: u64 = 0x1000_0000;
-
-#[cfg(target_arch = "riscv64")]
-const _: () = assert!(UART_PAGE_BASE == 0x1000_0000);
 
 #[cfg(target_arch = "riscv64")]
 pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {

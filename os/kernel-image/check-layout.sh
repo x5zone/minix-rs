@@ -274,20 +274,22 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
     check "L6c" "entry $(printf 0x%x "$e_dec") is inside first segment [$(printf 0x%x "$fv_dec"), +$(printf 0x%x "$fs_dec"))" \
         "$([ "$e_dec" -ge "$fv_dec" ] && [ "$e_dec" -lt "$((fv_dec + fs_dec))" ] && echo 1 || echo 0)"
 
-    # L7: boot stack symbols (64 KiB, inside last segment)
-    local sb st
+    # L7: boot stack symbols (64 KiB, inside last segment, top at __bss_end)
+    local sb st bss_end
     sb="$(nm "$elf" | awk '$3=="kernel_boot_stack_bottom"{print $1}')"
     st="$(nm "$elf" | awk '$3=="kernel_boot_stack_top"{print $1}')"
-    if [ -z "$sb" ] || [ -z "$st" ]; then
-        check L7 "boot stack symbols exist (bottom=${sb:-none} top=${st:-none})" 0
+    bss_end="$(nm "$elf" | awk '$3=="__bss_end"{print $1}')"
+    if [ -z "$sb" ] || [ -z "$st" ] || [ -z "$bss_end" ]; then
+        check L7 "boot stack symbols exist (bottom=${sb:-none} top=${st:-none} bss_end=${bss_end:-none})" 0
     else
         local span_want last_lo last_hi ok7
         span_want=$(( $(hex2dec "$st") - $(hex2dec "$sb") ))
         last_lo=$(hex2dec "$last_vaddr"); last_hi=$((last_lo + $(hex2dec "$last_memsz")))
         ok7=0
         [ "$span_want" = "$((0x10000))" ] \
-            && [ $(hex2dec "$sb") -ge "$last_lo" ] && [ $(hex2dec "$st") -le "$last_hi" ] && ok7=1
-        check L7 "boot stack 64 KiB (got $span_want bytes) inside last segment [$(printf 0x%x "$last_lo"), +$(printf 0x%x "$last_hi")) (bottom=$(printf 0x%x "$(( $(hex2dec "$sb") ))") )" "$ok7"
+            && [ $(hex2dec "$sb") -ge "$last_lo" ] && [ $(hex2dec "$st") -le "$last_hi" ] \
+            && [ "${st,,}" = "${bss_end,,}" ] && ok7=1
+        check L7 "boot stack 64 KiB (got $span_want bytes), top == __bss_end, inside last segment [$(printf 0x%x "$last_lo"), +$(printf 0x%x "$last_hi")) (bottom=$(printf 0x%x "$(( $(hex2dec "$sb") ))") )" "$ok7"
     fi
 
     # L8: kernel bootstrap graph is present in the image
