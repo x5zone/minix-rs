@@ -1016,7 +1016,8 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: minimal boot identity windows and supervisor-only/DEVICE flags; no blanket low 4 GiB, no C USER/PWT/PCD inheritance]
+    // [ARCH: boot minimal identity windows; cross-image paths do not blanket-map the low 4 GiB]
+    // [ARCH: Step 1 supervisor-only, registered device windows only DEVICE; no C USER/PWT/PCD inheritance]
     let _built = build_bootstrap_root_and_enable::<A>(
         root_page,
         &policy.kernel(),

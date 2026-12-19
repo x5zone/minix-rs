@@ -92,12 +92,11 @@ impl HigherHalf for Riscv64HigherHalf {
         // rather than fault — `checked_sub` decouples the guard from the build
         // profile). The invariant always holds for the higher-half image
         // (virt ≫ phys), so this is behavior-preserving.
-        // (Declaring the asm's register writes (`sp`, `t0`, `t1`, `t2`, `t3`,
-        // and the intentionally-zeroed frame pointer `s0`) as outputs — is not
-        // expressible: rustc rejects "asm outputs are not allowed with the
-        // `noreturn` option". `options(noreturn)` (jump to kmain, never return
-        // to the caller) is itself the correctness argument that those writes
-        // are unobservable downstream, so they need no explicit clobber list.)
+        // (Declaring the asm's written registers (`sp`, `s0`, `t1`, `t3`) as
+        // outputs is not expressible: rustc rejects "asm outputs are not
+        // allowed with the `noreturn` option". `t2` and `t4` are explicit
+        // inputs. `options(noreturn)` is itself the correctness argument that
+        // the writes are unobservable downstream.)
         let delta = kinfo
             .report.kern_virt_base
             .0

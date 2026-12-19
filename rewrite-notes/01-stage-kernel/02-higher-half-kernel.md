@@ -822,13 +822,7 @@ C 侧的负担：`k_initial_stktop` 是一个链接符号，`head.S` 用一条�
 ```rust
 /* 节选（保留访问器体），os/libs/minix-boot/src/kernel_info.rs（`impl KernelInfo`）。 */
     pub fn kern_stack_top(&self) -> VirBytes {
-        VirBytes(
-            self.report
-                .kern_virt_base
-                .0
-                .checked_add(self.report.kern_size)
-                .expect("KernelInfo: kern_virt_base + kern_size overflows u64"),
-        )
+        derive_kern_stack_top(self.report.kern_virt_base, self.report.kern_size)
     }
 ```
 
@@ -1409,7 +1403,7 @@ Step 1 的注释与循环行为按六条交代：前两条是判据，其后四�
   - U-Boot shim 通路：shim 自身只加一个窗口 `[SHIM_LINK_BASE, UBOOT_SHIM_STACK_TOP)`；它是 ELF 物理链接产物，没有 UEFI `LoadedImage`，栈在 `.stack` 段（`__bss_end` 之后），窗口终点 `UBOOT_SHIM_STACK_TOP` 覆盖到栈顶。内核 LMA、root/bump/arena、模块、平台源与设备窗口仍由 `push_common_boot_windows` 另加，不在这个窗口里。
   - 两个直核通路：内核 LMA、root/bump、模块、平台源、设备窗口，以及**调用者栈窗口**（从当前 SP 向上取整、向下留 4 MiB、按 2 MiB 对齐）。最后一项不能省：直核通路的调用者栈是固件栈或固件给出的栈，不在内核 LMA 窗口内；缺它时 `enable()` 之后第一条栈访问就会在无 IDT/VBAR/stvec 的情况下静默停机。
   - x86_64 的跨镜像路径与测试内核的直核入口调用（`arch_boot_impl`）在各自窗口表末尾额外压入 `(0, 2 MiB)`，供 AP 实模式跳板使用（`AP_STARTUP_PA = 0x5000`）；aarch64/riscv64 走 PSCI/SBI，没有这个窗口。
-  每个窗口按 2 MiB 取整，窗口内的设备 piece 置 `DEVICE`。平台描述符窗口按 `PlatformDescSource.len` 扩到 blob 全长：DTB 生产者读 `totalsize`、ACPI 生产者读 RSDP 的 `length`，`push_platform_windows` 用这个跨度建窗口；RSDP source 还会在分页前由 `table_chain_windows` 把根表与到 MADT 为止的表追加为独立窗口，不再依赖 RSDP 所在 2 MiB 片的布局偶然。`len == 0`（旧生产者、测试，或新生产者读 blob 头失败）才回到“地址所在的那一个 2 MiB 片”。wire 的字段布局与信封版本见 01 篇的 3.4.3 节；本节只取窗口范围判据。是否在 Direct Map 之后才消费不影响窗口语义：窗口现在覆盖整段 blob，不再依赖“只读起始片”的假设。`BootWindows` 的容量是 180 个窗口，编译期 `BOOT_WINDOW_FLOOR` 保证至少容纳 shim/内核/root/bump/arena/模块/平台源（含 ACPI 链）/设备窗口/x86 低 2 MiB；`push` 对 `start >= end` 直接 panic，`push_2m` 用 `checked_add`，窗口表写错在组装点就停机，不会拖到 `enable()` 后取指。公共窗口类别（内核 LMA、root、可选 bump、模块、平台表、设备窗口）由 `push_common_boot_windows` 一处定义，v1 发送侧只额外加 shim/arena，直核侧不加；新增类别不会只落到一条通路。`BOOT_IDENTITY_MAP_END`（唯一权威在 [`minix-arch`](os/arch/src/lib.rs) 的 `BOOT_IDENTITY_MAP_END`）是**VA 上限**（窗口不得越过），不是“铺满 `[0, END)`”的覆盖承诺。`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：4 GiB 全铺是 C 32-bit `pg_identity` 的继承；Rust 只覆盖 boot 期间真正访问的窗口，Direct Map 仍由内核在 Step 4 建立。
+  每个窗口按 2 MiB 取整，窗口内的设备 piece 置 `DEVICE`。平台描述符窗口按 `PlatformDescSource.len` 扩到 blob 全长：DTB 生产者读 `totalsize`、ACPI 生产者读 RSDP 的 `length`，`push_platform_windows` 用这个跨度建窗口；RSDP source 还会在分页前由 `table_chain_windows` 把根表与到 MADT 为止的表追加为独立窗口，不再依赖 RSDP 所在 2 MiB 片的布局偶然。`len == 0`（旧生产者、测试，或新生产者读 blob 头失败）才回到“地址所在的那一个 2 MiB 片”。wire 的字段布局与信封版本见 01 篇的 3.4.3 节；本节只取窗口范围判据。是否在 Direct Map 之后才消费不影响窗口语义：窗口现在覆盖整段 blob，不再依赖“只读起始片”的假设。`BootWindows` 的容量是 180 个窗口，编译期 `BOOT_WINDOW_FLOOR` 保证至少容纳 shim/内核/root/bump/arena/模块/平台源（含 ACPI 链）/设备窗口/x86 低 2 MiB；`push` 对 `start >= end` 直接 panic，`push_2m` 用 `checked_add`，窗口表写错在组装点就停机，不会拖到 `enable()` 后取指。公共窗口类别（内核 LMA、root、可选 bump、模块、平台表、设备窗口）由 `push_common_boot_windows` 一处定义，v1 发送侧只额外加 shim/arena，直核侧不加；新增类别不会只落到一条通路。`BOOT_IDENTITY_MAP_END`（唯一权威在 [`minix-arch`](os/arch/src/lib.rs) 的 `BOOT_IDENTITY_MAP_END`）是**VA 上限**（窗口不得越过），不是“铺满 `[0, END)`”的覆盖承诺。`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：4 GiB 全铺是 C 32-bit `pg_identity` 的继承；Rust 只覆盖 boot 期间真正访问的窗口，Direct Map 仍由内核在 Step 4 建立。`[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的页表项使用 supervisor-only 标志，只对登记设备窗口置 `DEVICE`，不继承 C `pg_identity` 的 `USER` 与 `PWT/PCD` 划法。
 - 标志是 `kernel_read_write() | EXECUTABLE`（supervisor-only + 可执行），不是"用户可访问"。三个架构都选 supervisor-only；在 RISC-V Sv39 上这是强制条件：S 模式取指一条 `U=1` 的页被禁止，`sstatus.SUM` 只放宽 supervisor 对用户页的 load/store，取指不受它影响（ISA 语义按 RISC-V 特权规范陈述，不引用源码注释）。x86_64 与 aarch64 不置 USER 是同一设计选择（内核页不给用户态使用），不是取指硬约束：x86_64 的取指限制来自 SMEP，而 C 侧连 SMEP/SMAP 都依赖固件未置位（§2.4）；aarch64 的取指权限由 UXN/PXN 位控制，U/S 位本身不是取指禁令。C 侧口径见 §2.4（`pg_identity` 置 USER 位，`pg_mapkernel` 不置）；Rust 侧的差异是直接不置它。
 
 - 缓存属性是另一处与 C 的差异，两侧的划法不同：C 的 4 MB 上界规则与 `pg_identity` 逐项置 PRESENT 的细节见 §2.4；64 位侧按“登记窗口”划分——登记过的 MMIO 窗口在 Step 1 内按 2MiB 分片置 `DEVICE`（机制见下文“设备窗口分片”一条），未登记的空洞统一可缓存 `id_flags`。这个差异连同它的代价要交代清楚：其一，**前提：未登记空洞在运行期没有访问者**——物理访问只从账本分配的 DRAM 来，会真访问的 MMIO 全部进了登记窗口；这条前提当前没有运行期断言，靠代码审查与平台源登记维持（现行注释按 `map_huge` 的错误集陈述，见下条 `map_huge` 的两类结果）；其二，缓存兜底的削弱被接受——C 的 `PWT|PCD` 也不提供页错误，被不采用的只是“空洞访问不污染缓存”这一层；窗口**外**的地址现在直接未映射，访问会触发页错误，比 C 更早暴露，而窗口**内**未登记的空洞仍是可缓存映射。防线从映射属性换成账本纪律：分配只来自账本、MMIO 只来自登记窗口。
@@ -1538,8 +1532,6 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
         unsafe {
             core::arch::asm!(
                 "mv sp, {stktop}",
-                "li t0, -16",
-                "and sp, sp, t0",
                 "li s0, 0",
                 "fence.i",
                 "auipc t3, 0",

@@ -16,11 +16,12 @@
 | J3 | 映射 | 映射先于进入 | Step1 恒等/Step2 内核/Step2b（仅 aarch64；其余两架构无此步）/Step2c/Step3 enable | 开分页后取指 fault |
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
-`[ARCH: boot 最小恒等窗口与 Step 1 的 supervisor-only + DEVICE 标志]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`；Direct Map 在 Step 4 单独建立。本轮标注口径：设计（本段）+ 两处代码（`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END` 的 `[ARCH: minimal boot identity windows / supervisor-only / DEVICE flags]`、`os/kernel/src/lib.rs` Step 1–3 的 `[ARCH: minimal boot identity windows and supervisor-only/DEVICE flags; no blanket low 4 GiB, no C USER/PWT/PCD inheritance]`）；正文侧的 `[ARCH]` 标记随 Ch4 的 02 对照落。
+`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；Direct Map 在 Step 4 单独建立。
+
+`[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
 窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-`check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 由 CI 的 `kernel-layout-assertions` 腿执行（`bash os/kernel-image/check-layout.sh all`），不再只是手动检查；J1/J2 表中引用这些断言时以该 CI 腿为证据口径。
 
 ## Ch3. 决策清单
 

@@ -218,7 +218,8 @@ pub type CurrentProtection = crate::riscv64::protection::Riscv64Protection;
 // `[0, END)` mapping; C's 4 GiB `pg_identity` is the 32-bit analogue, not the
 // Rust contract. Bootstrap allocations that must stay identity-write-reachable
 // (the page-table root, the boot bump region) have to sit below this end.
-// [ARCH: minimal boot identity windows / supervisor-only / DEVICE flags]
+// [ARCH: boot minimal identity windows; cross-image paths do not blanket-map the low 4 GiB]
+// [ARCH: Step 1 supervisor-only, registered device windows only DEVICE; no C USER/PWT/PCD inheritance]
 pub const BOOT_IDENTITY_MAP_END: u64 = 0x1_0000_0000;
 
 /// Highest PA *end* any bootstrap-tree allocation (page-table root, boot
