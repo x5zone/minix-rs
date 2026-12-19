@@ -5,7 +5,7 @@
 
 ## Ch1. 核心抽象
 
-镜像有四个时刻：链接、摆放、映射、进入。每个时刻对应哪条不变量、用什么证据判，统一列在 Ch2 的 J1–J4 表（`时刻` 列），本章不重复一张按时刻切分的表。
+镜像有四个时刻：链接、摆放、映射、进入。每个时刻对应哪条不变量、用什么证据判，统一列在 Ch2 的 J1–J4 表（`时刻` 列）；本章只作索引，不重复按时刻切分的表。
 
 ## Ch2. 四条不变量
 
@@ -17,6 +17,8 @@
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
 `[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的低 4 GiB 全铺；Direct Map 在 Step 4 单独建立。本轮标注口径：设计（本段）+ 两处代码（`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END`、`os/kernel/src/lib.rs` 的 Step 1–3 注释，英文标记改为 “minimal boot identity windows”）；正文侧的 `[ARCH]` 标记随 Ch4 的 02 对照落。
+
+窗口校验不再用 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
 `check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 都是手动检查，未接入 `os/qemu-tests/run_all.sh` 或 CI；J1/J2 表中引用这些断言时按手动证据口径记。
 
@@ -45,5 +47,5 @@
 - `pre_init`：`pg_*` 五步在 02；`get_parameters` 在 01。
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
-- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 跨距对 `KERN_SIZE`；L10 为 C 段归属）；该脚本是手动检查，未被 `run_all.sh` 或 CI 调用，引用这些断言时按手动检查记证据口径。
+- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 跨距对 `KERN_SIZE`，x86_64 不判该行、由 `x86_64.ld` 的 ASSERT 上界覆盖；L10 为 C 段归属）；该脚本是手动检查，未被 `run_all.sh` 或 CI 调用，引用这些断言时按手动检查记证据口径。
 - `module_gate` 不收 `slot`（循环下标只用于 `NAME_POOL[i]`/`entries[i]`）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体。
