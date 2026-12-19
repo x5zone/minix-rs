@@ -71,6 +71,16 @@ check_c_unpaged() {
     for sec in '.unpaged_text' '.unpaged_data' '.unpaged_bss'; do
         grep -qF "$sec" "$lds" || { ok=0; why+=" missing ${sec}"; }
     done
+    grep -qE '\.unpaged_bss[[:space:]]+ALIGN\(4096\)[[:space:]]*:[[:space:]]*\{[[:space:]]*unpaged_\*\.o\(\.bss COMMON\)' "$lds" \
+        || { ok=0; why+=" .unpaged_bss collection"; }
+    local l_unpaged l_offset l_bss
+    l_unpaged="$(grep -n '^[[:space:]]*\.unpaged_bss' "$lds" | head -1 | cut -d: -f1)"
+    l_offset="$(grep -n '^[[:space:]]*\. += _kern_offset' "$lds" | head -1 | cut -d: -f1)"
+    l_bss="$(grep -n '^[[:space:]]*\.bss[[:space:]]' "$lds" | head -1 | cut -d: -f1)"
+    if [ -z "$l_unpaged" ] || [ -z "$l_offset" ] || [ -z "$l_bss" ] \
+        || [ "$l_unpaged" -ge "$l_offset" ] || [ "$l_offset" -ge "$l_bss" ]; then
+        ok=0; why+=" section order"
+    fi
     grep -qF 'LABEL(__k_unpaged_k_initial_stktop)' "$mpx" \
         || { ok=0; why+=" missing stack-top label"; }
     grep -qE 'mov[[:space:]]+\$k_initial_stktop,[[:space:]]*%esp' "$head" \

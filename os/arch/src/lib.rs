@@ -273,7 +273,7 @@ pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {
 /// (`0x0C00_0000 + PLIC_CLAIM(0x200004) + context*0x1000`), yet a user
 /// process root does not map this window, so reading the claim register
 /// inside the S trap leg is an immediate load fault (observed
-/// `stval=0xc201004`). The window enters the A2 classification through
+/// `stval=0xc201004`). The window enters the identity-device-window classification through
 /// `kernel_identity_mmio_regions`, hence is identity-mapped into user roots —
 /// the same mechanism as x86 IO-APIC/LAPIC.
 ///
@@ -415,10 +415,10 @@ pub fn syscall_entry_va() -> minix_types::VirBytes {
 }
 
 /// Persist an interrupted user register file into the per-process saved
-/// context (E1 trap bridge — design decision 3: single user-state truth).
+/// context (single user-state truth).
 /// Pure register-file copying (no IDT/MSR hardware), so the x86-64
 /// implementation stays live under `runtime-window` — hosted integration
-/// tests exercise the E1 arm against the real context layout; only gate
+/// tests exercise this arm against the real context layout; only gate
 /// *registration* is mocked there.
 #[cfg(target_arch = "x86_64")]
 pub fn save_frame_to_context(
@@ -481,12 +481,11 @@ pub fn sync_status_register_to_frame(
 pub fn sync_status_register_to_frame(_ctx: &CurrentCpuContext, _frame: &mut ()) {}
 
 /// Read back the saved IPC return register of a process's saved user
-/// context (E1 slice 2 test seam — the write side is kernel
+/// context (test seam; the write side is kernel
 /// `set_ipc_return_code`, which goes through the arch's
 /// `set_ipc_return_reg` trait method; the register file itself is
 /// arch-private). Routed through the same trait so the readback matches
-/// the write on every arch (the old x86-only `offset 80` reader returned 0
-/// on aarch64, masking the X0/X7 write mismatch).
+/// the write on every arch.
 pub fn ipc_return_code(ctx: &CurrentCpuContext) -> u64 {
     
     <CurrentCpuContextArch as CpuContextArch>::ipc_return_reg(ctx)

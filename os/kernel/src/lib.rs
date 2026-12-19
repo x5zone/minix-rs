@@ -3490,12 +3490,9 @@ fn kernel_panic_diagnostic(message: &str) {
     // C utility.c — "kernel on CPU %d: ". Single-CPU build: always
     // the BSP (per-CPU id lands with the pending todo item); SMP_STATE
     // uninitialized (panic before init_proc_and_boot) falls back to 0.
-    // Correction: the original implementation used
-    // smp_state_boot_unchecked() (which panics when uninitialized), directly
-    // contradicting this function's contract "the diagnostic must not become
-    // the second fault; no expect on the panic path" (comment above) — any
-    // panic before proc_init would recurse through the hook and panic again,
-    // flooding the serial port. Switched to the try form with a BSP fallback.
+    // The try form is required: smp_state_boot_unchecked() panics when
+    // uninitialized, which would recurse through the panic hook and flood
+    // the serial port; the try form falls back to BSP 0.
     let cpu = unsafe { try_smp_state() }
         .map(|smp| smp.bsp_cpu_id().raw() as u64)
         .unwrap_or(0);
@@ -4414,8 +4411,7 @@ fn requeue_if_preempted(table: &mut crate::proc_table::ProcessTable, nr: crate::
 ///    it is skipped, exactly like a C build without SMP.
 /// 3. `cpu_is_idle = 1` (C:192); on the multi-CPU build the AP branch masks
 ///    the local timer (`stop_local_timer()`, C:194-196) so a halted AP stays
-///    quiet until an interrupt wakes it — this was restored (it had
-///    been omitted alongside the adjacent proc.c step). The BSP branch
+///    quiet until an interrupt wakes it. The BSP branch
 ///    calls `restart_local_timer()` (C:198-204) — see that helper: on the
 ///    periodic PIT clock source it is a no-op in C too.
 /// 4. `context_stop(KERNEL)` (C:207) starts idle-time accounting: the
@@ -4923,9 +4919,8 @@ fn finish_and_restore(
         .get_mut(crate::proc::proc_nr::KERNEL)
         .expect("finish_and_restore: KERNEL pseudo-process slot must exist");
     let (_exhausted, tsc_delta) = crate::clock::decrement_quantum_in_with_delta(smp, kernel, tsc);
-    // Shared context_stop KERNEL-branch accounting (C:440 site — the earlier
-    // code here missed BOTH the per-state bucket and the p_cycles accumulation
-    // that the idle site had).
+    // Shared context_stop KERNEL-branch accounting (C:440 site; accumulates
+    // both the per-state bucket and p_cycles).
     account_process_stop(table, smp, crate::proc::proc_nr::KERNEL, tsc_delta, section);
     // C arch_clock.c — consume kbill_kcall with the same
     // whole-delta context_stop uses; must run before the BKL release
