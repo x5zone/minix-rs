@@ -1,0 +1,22 @@
+<!-- wf5 {"body_sha": "953e2aaab903671e57a6d384030e8d048d9704e6275561d13b1cb8fbfe51bb39", "commit": "db30924f7cc8f51ef32810798b48e2b676b3cb84", "dispatch": "ses_wf502highecode09codec188ac39cc3dd", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/arch/src/lib.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/code-correctness.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r09-ff0e8380/code-correctness.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r09-ff0e8380/inputs/body-ch12-978f71b7.md": 1.0}, "role": "code-correctness", "round": "r09", "rules": "cfea16e1578182cf", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P1] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — 代码集注释大量为中文且含台账编号与修复史（例如 os/kernel-image/Cargo.toml:30 的 D-61、os/kernel-image/aarch64.ld:2 的 NK4-B P3 M3.2、os/kernel-image/check-layout.sh:282 的 D-107 F-R34-01、os/kernel/src/lib.rs:1048 的 SD-42、os/libs/minix-elf/src/lib.rs:670 的 I-48 / D-084），违反代码注释英文与自包含自解释纪律 — 最小修法：把代码集注释统一改为英文自解释结论，删除台账编号与修复史，改引符号锚点 — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+- [P1] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — os/kernel-image/src/main.rs:551 的 IMAGE_HEAP 声明为 [u8; IMAGE_HEAP_LEN]（类型的对齐只有 1），而 ImageBump::alloc（main.rs:566-593）只对齐堆内偏移，请求 align>1 的 GlobalAlloc 分配（如 Layout::new::<u128>()）在 IMAGE_HEAP 基址不满足该对齐时返回未对齐指针，违反 GlobalAlloc 契约并导致调用方 UB — 最小修法：给 IMAGE_HEAP 加显式对齐包装（如 #[repr(align(4096))]）或在 alloc 内按基址绝对地址对齐并同步检查上界 — 依据: §Ch2. 四条不变量, §Ch4. 衔接声明
+- [P2] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — 状态行称代码轮 r06–r07 已清代码集陈旧痕迹，但代码集仍有失效指路：os/kernel-image/src/bootface.rs:85 与 :95 引用 check-layout.sh 的 A1 断言（脚本中没有 A1），os/kernel-image/riscv64.ld:20/:26/:27 与 os/kernel-image/aarch64.ld:22 的手写源码行号已漂移并指向无关代码，违反行号只由工具派生的锚点纪律 — 最小修法：删除手写行号与不存在的断言编号，改引脚本断言 ID 或符号锚点，或在状态行撤回「已清」表述 — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+- [P2] §Ch3. 决策清单 — M-3 只以输入无对齐保证与错误可测解释自建 ELF 解析器，未记录 Rust 的 segment_iter（os/libs/minix-elf/src/lib.rs:414）无条件 yield 所有 PT_LOAD 而 C 的 loadfile_elf32.c:311-313 跳过 (p_flags & (PF_W|PF_X))==0 段的语义偏离；触发条件是任何 PF_R-only 的 PT_LOAD（如独立 .rodata 段），C 侧跳过而 Rust 侧装载，该重设计在设计和代码注释中都无说明 — 最小修法：在 M-3 理由与 os/libs/minix-elf/src/lib.rs 模块注释补记这一偏离、理由（Rust 三脚本的 .rodata 是独立的 PF_R-only 段，必须装载）与影响 — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+反例: os/kernel-image/src/main.rs:551-588 — 若 IMAGE_HEAP 基址落在地址 8 mod 16，Layout size 8 align 16 的分配返回基址本身（8 mod 16），调用方解引用即产生未对齐访问 UB。
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OPEN — 依据: §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明
+- §Ch1. 核心抽象 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch2. 四条不变量
+- §Ch2. 四条不变量 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+- §Ch3. 决策清单 OPEN — 依据: §Ch2. 四条不变量, §Ch3. 决策清单
+- §Ch4. 衔接声明 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[], freeze_failures=[]，warnings=[CE-02, CE-05, CE-06, CE-08]
+- 核对范围: 通读 26 件必读材料，逐条对照设计 Ch1–Ch4 与 os/kernel-image/*.ld、build.rs、check-layout.sh、kernel-image/src/*.rs、paging_ext.rs、boot_alloc.rs、kernel/src/lib.rs、kernel_info.rs、minix-elf/src/lib.rs、CI workflow 与 C loadfile/pg_identity 源码。
+- 已核对一致项: BootWindows::check 首句与三调用点、CheckedWindows 已删、resume_additive 的 Option<&str> 参数、module_gate 无 slot 与四个 ModuleReject 变体、check-layout L0–L10 的 CI 腿及 run_all.sh 未调用它、derive_kern_stack_top 两处调用、三份 .ld 的 2MiB 收口与 AT() 平移一致。
+- 结构判定: 设计 Ch1–Ch4 与冻结代码集在 J1–J4 与 M-1..M-11 的主干锚点上可对账；阻断项集中在代码集自身契约与注释纪律，不在 J1–J4 定义本身。
+
+SUBAGENT WORK END
