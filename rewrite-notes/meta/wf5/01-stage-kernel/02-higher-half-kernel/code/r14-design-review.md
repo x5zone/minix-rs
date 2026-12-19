@@ -1,0 +1,22 @@
+<!-- wf5 {"body_sha": "a5cca9a8c98a350272489474096012d3436d7b64f7a8ac681427b364c60722a6", "commit": "6b8bf9b4ce08b7c9507e685b18d0a458616147e2", "dispatch": "ses_wf502highecode14design44e704bc2c0c", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/arch/src/lib.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r14-4cbdad99/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r14-4cbdad99/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-review", "round": "r14", "rules": "cfea16e1578182cf", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+（无）
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — §Ch2, §Ch3, §Ch4
+- §Ch1. 核心抽象 OK — §1.1, §Ch2
+- §Ch2. 四条不变量 OK — fact#F1, fact#F4, §2.3, §2.4, §2.5
+- §Ch3. 决策清单 OK — fact#F1, fact#F4, §2.2A, §2.4
+- §Ch4. 衔接声明 OK — §1.3, §2.3, §2.5
+
+## Probes
+- CE-01: PASS — evidence: 表：CE 机械层 failures=[]、freeze_failures=[]，CE-01 不在 warnings（CE-02/05/06/08）中；no_std 边界：[ImageBump](os/kernel-image/src/main.rs) 在 no_std bin 里用手写 bump 分配器（无 std 与 println!），[PageSize](os/arch/src/arch/paging_ext.rs) 只依赖 core/alloc，arch crate 以 cfg_attr 在非 runtime-window 下启用 no_std。
+- CE-02: PASS — evidence: 表：Error|errno|C anchor：本单元没有自造 Minix errno；[ElfError](os/libs/minix-elf/src/lib.rs) 是解析层错误枚举、不冒充 errno，[PageTableError](os/kernel/src/boot_alloc.rs) 直接引用 arch 层类型（AllocationFailed），boot 期失败以 assert/panic 收口，没有新增对外错误码映射。
+- CE-03: PASS — evidence: 表：CE 机械层 CE-03 无 failure；通用层接口只表达语义：[HigherHalf](os/kernel/src/boot/higher_half.rs) 只声明换栈并跳转，寄存器名（sp/ra/fp）留在 [Riscv64HigherHalf](os/kernel/src/arch/riscv64/higher_half.rs)；[BOOT_IDENTITY_MAP_END](os/arch/src/lib.rs) 是启动契约的 VA 上限，通用接口里没有 CR3/PTE 一类硬件名。
+- CE-04: PASS — evidence: 表：CE 机械层 CE-04 无 failure；Rc/RefCell 泛型用法对本单元 13 个文件 grep 0 命中；共享状态用原子：[BootAlloc](os/kernel/src/boot_alloc.rs) 以 AtomicU64 承载游标并注明仅 boot 单线程；BKL 区间表：[idle](os/kernel/src/lib.rs) 在 halt 前释放、唤醒后重取，临界区内无 sleep/schedule/IPC。
+- CE-05: PASS — evidence: 表：Ch3 的 M-1..M-11 每行都有档位（保留 1、重设计 9、ARCH 改进 1）、理由、C 源锚点（M-9 明写无 C 对应）、备选与否决、当前落点与 delta；M-11 的 delta 写明本轮扩写并回应 F-66dfbb80510e，其余行写明相对上轮无变化。
+- CE-06: PASS — evidence: 表：新增项|实现/调用点|封住的非法态或消除的重复|教学概念账：PageSize（try_from_bytes 拒非 2 的幂与小于 4KiB 的值，try_as_usize 不截断）、HugePages（三个 arch 实现与 MockPaging 测试替身，map_huge/split_huge 有真实调用点）、HigherHalf（三个 arch 实现与测试 Mock，arch_boot_finish 调用）、ModuleReject 四个变体（构造不出第五种）；无过渡实现、注释掉的代码或无主 TODO。
+- CE-07: PASS — evidence: 13 个文件都有模块级 //! 说明职责；[KernelInfo](os/libs/minix-boot/src/kernel_info.rs) 与 [run_self_boot](os/kernel-image/src/bootface_common.rs) 带齐 @semantic/@c-anchor/@owner/@failure/@test；unsafe 的 SAFETY 写明不变量由谁建立：[place_modules](os/kernel-image/src/bootface_common.rs) 指向 memmap 闸与 bump 独占，[alloc](os/kernel/src/boot_alloc.rs) 指向条带返回的 4KiB 对齐物理页与恒等映射。
+- CE-08: PASS — evidence: 表：test|mechanism|assertion|mutation：kernel_info::test_validate_requiring_sources_does_not_borrow_another_inputs_coverage（authority 过滤；删掉过滤则该测试变红）、kernel_info::kernel_stack_top_rejects_overflow（派生栈顶用 checked_add）、boot_alloc::test_resume_accepts_consistent_range 与 boot_alloc::test_alloc_fails_closed_on_corrupted_cursor（跨镜像游标；删一致性检查会发出坏页）、kernel_image_gates::dtb_bounded_rejects_an_overlap_at_the_kernel_boundary 与 kernel_image_gates::module_gate_rejects_source_overlapping_bump（边界谓词）、minix_elf::test_segment_iter_filesz_exceeds_memsz_is_err；TEST-DELTA: +0（本轮代码无改动）。
+
+SUBAGENT WORK END
