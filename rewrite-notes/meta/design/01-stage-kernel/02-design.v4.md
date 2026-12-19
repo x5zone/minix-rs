@@ -22,7 +22,7 @@
 
 窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`。
+Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。
 
 
 ## Ch3. 决策清单
