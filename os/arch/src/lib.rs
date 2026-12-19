@@ -330,8 +330,14 @@ const _: () = assert!(
 );
 
 #[cfg(target_arch = "riscv64")]
+const UART_PAGE_BASE: u64 = 0x1000_0000;
+
+#[cfg(target_arch = "riscv64")]
+const _: () = assert!(UART_PAGE_BASE == 0x1000_0000);
+
+#[cfg(target_arch = "riscv64")]
 pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {
-    &[(0x0C00_0000, PLIC_WINDOW_LEN), (0x1000_0000, 0x1000)]
+    &[(0x0C00_0000, PLIC_WINDOW_LEN), (UART_PAGE_BASE, 0x1000)]
 }
 
 /// aarch64: in this repository the aarch64 interrupt controller is accessed

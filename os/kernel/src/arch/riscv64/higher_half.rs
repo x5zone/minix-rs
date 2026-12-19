@@ -2,7 +2,7 @@
 //!
 //! Uses inline assembly to:
 //! 1. Load `stack_top` (high address) into SP
-//! 2. Align stack to 16 bytes (RISC-V calling convention)
+//! 2. Assert the stack top is 16-byte aligned (RISC-V ABI)
 //! 3. Jump to `kmain` at its high virtual address
 //!
 //! The `kinfo` pointer is passed in A0 (RISC-V ABI first argument).
@@ -29,9 +29,8 @@ impl HigherHalf for Riscv64HigherHalf {
         // `kmain`; keeping it out of the signature removes the second source
         // that could disagree with the image span.
         let stack_top = kinfo.kern_stack_top();
-        // ABI check: the RISC-V psABI requires SP
-        // to be 16-byte aligned at kmain entry; the asm's `and` keeps it
-        // aligned, and this asserts the value handed in.
+        // ABI check: the RISC-V psABI requires SP to be 16-byte aligned at
+        // kmain entry. SP is derived from kern_stack_top; this asserts it.
         assert_eq!(
             stack_top.0 & 0xF,
             0,
@@ -73,7 +72,6 @@ impl HigherHalf for Riscv64HigherHalf {
         // (`kern_virt_base ≫ kern_phys_base`, checked below) puts every
         // identity-window PC strictly below `kern_virt_base`.
         //   mv sp, stack_top        // switch stack to high address
-        //   and sp, sp, -16         // align to 16 bytes
         //   li s0, 0                // zero frame pointer
         //   fence.i                 // synchronize I-cache with writes
         //   auipc t3, 0             // t3 = current PC

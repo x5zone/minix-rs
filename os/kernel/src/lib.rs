@@ -5684,7 +5684,7 @@ mod tests {
         crate::boot_alloc::init_boot_pt_alloc(0x20_0000, 0x30_0000);
         let kern_virt = 0xFFFF_8000_0000_0000u64;
         let kern_phys = 0x20_0000u64;
-        let kern_size = 0x20_0000u64;
+        let kern_size = 0x40_0000u64;
         let root_page = PhysBytes(0x1000);
 
         // Run the PRODUCTION Steps 1–3 builder (mock arch). Asserting the
@@ -5718,6 +5718,8 @@ mod tests {
         let last_page = last & !0x1F_FFFF;
         let (pa_last, _) = query(last_page).expect("kernel tail not mapped");
         assert_eq!(pa_last.0, kern_phys + (last_page - kern_virt));
+        let (pa_second, _) = query(kern_virt + 0x20_0000).expect("second kernel page not mapped");
+        assert_eq!(pa_second.0, kern_phys + 0x20_0000);
 
         // Step 3: enable recorded the root page.
         assert_eq!(crate::current_root_phys(), Some(root_page));
@@ -7191,7 +7193,7 @@ mod tests {
     // ── idle (C: idle — proc.c) ──
 
     #[test]
-    fn test_idle_marks_cpu_idle_and_bills_idle_proc() {
+    fn test_idle_installs_idle_and_sets_cpu_is_idle() {
         // C: proc.c,192 — proc_ptr = idle_proc, bill_ptr = idle
         // when billable, cpu_is_idle = 1. The kernel-task billable check
         // needs a privilege slot; without one, bill_ptr keeps its old

@@ -367,6 +367,14 @@ mod tests {
     }
 
     #[test]
+    fn test_fresh_allocator_reports_uninitialized_and_zero() {
+        let a = BootAlloc::new();
+        assert_eq!(a.region(), None);
+        assert_eq!(a.next(), 0);
+        assert_eq!(a.used_bytes(), 0);
+    }
+
+    #[test]
     fn test_alloc_fails_closed_on_corrupted_cursor() {
         // A cross-image payload patch that leaves next > end must not hand out
         // a page (which would be used by the unsafe zero-fill in production).
