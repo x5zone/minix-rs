@@ -1,8 +1,8 @@
 # ruled: xzhao 2026-12-19
 minix-boot — KernelInfo / kern_stack_top helper and boot report types; host tests
 minix-types — VirBytes/PhysBytes and MAX_CPUS bounds used by PLIC assertions; host tests
-minix-kernel — features=mock; boot policy, boot allocator, higher-half transition, BootWindows; AGENTS.md requires mock for host tests
-minix-arch — features=runtime-window; Paging/HugePages, split_huge, PLIC window, MockPaging; host tests
+minix-kernel — boot policy, boot allocator, higher-half transition, BootWindows; host tests require features=mock
+minix-arch — Paging/HugePages, split_huge, PLIC window, MockPaging; host tests use features=runtime-window
 minix-vm — SimPaging HugePages implementation and VM bootstrap; host tests
 kernel-image — kernel_image_gates host tests (layout gates, dtb_bounded, module gates)
 minix-elf — ELF segment iterator and malformed-phdr error paths; host tests
