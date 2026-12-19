@@ -16,7 +16,7 @@
 | J3 | 映射 | 映射先于进入 | Step1 恒等/Step2 内核/Step2b（仅 aarch64；其余两架构无此步）/Step2c/Step3 enable | 开分页后取指 fault |
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
-`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；Direct Map 仍由内核在 Step 4 单独建立。
+`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；Direct Map 由内核在 Step 4 单独建立。
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
@@ -35,7 +35,7 @@
 | M-6 | 2 MiB 收口 + 链接期 ASSERT | 重设计 | 满足大页阶梯；L5/L9 | [`_kern_size`](minix3/minix/kernel/arch/i386/kernel.lds) | 不 2 MiB 收口：大页阶梯与栈顶对齐要求不成立，否决 | 三份 `.ld` | 相对上轮无变化 |
 | M-7 | 自举根 additive 恢复 | 重设计 | 接收侧不重建活动根 | [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) | 重建活动根：会丢已有映射，否决 | `os/kernel/src/lib.rs:fn resume_additive`（单个 `landmarks: Option<(&'static str, &'static str)>`，无 landmark 传 `None`） | 相对上轮无变化 |
 | M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs` | 相对上轮无变化 |
-| M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | 相对上轮无变化 |
+| M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同；实现注释列实际输出寄存器 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | 相对上轮无变化 |
 | M-10 | 分配器换手用 `init`/`resume` | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`init` 委托 `resume(base, base, end)`，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | 相对上轮无变化 |
 | M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
 
