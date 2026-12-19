@@ -1,0 +1,7 @@
+# ruled: xzhao 2026-12-19
+test-shim-bootmarks-aarch64.sh — aarch64 shim→kernel v1 receiver handoff
+test-shim-bootmarks-x86.sh — x86_64 shim→kernel v1 receiver handoff
+test-kernel-image-riscv64.sh — riscv64 direct-core image layout and entry
+test-kernel-image-riscv64-bootface.sh — riscv64 self-boot DTB handoff
+test-riscv64-uboot-shim.sh — riscv64 U-Boot receiver handoff
+test-d01-boot-matrix.sh — boot-chain matrix (kernel image load + higher-half entry)
