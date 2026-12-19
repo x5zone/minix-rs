@@ -2994,8 +2994,8 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 // maps heap pages there at runtime via vm_self_mappages →
                 // Paging::map, which structurally fails with AlreadyMapped
                 // while arch_boot_impl Step 1's supervisor identity huge
-                // leaves stand (walk_alloc refuses to clobber huge leaves,
-                // x86_64/paging.rs:383/399). Split + unmap at 4 KiB
+                // leaves stand (walk_alloc refuses to clobber huge leaves;
+                // see x86_64::paging::walk_alloc). Split + unmap at 4 KiB
                 // granularity. Placed AFTER `load_vm_elf` returned, so a
                 // module blob read through its identity mapping is never
                 // evicted mid-copy; the arena's backing PAs have no other
@@ -3678,7 +3678,7 @@ pub fn try_irq_manager_with(
 /// NOT called, so no hardware I/O is performed. The cleanup loops under
 /// test only read the (empty) hook table, so no controller method is
 /// ever invoked. This mirrors how `init_clock_and_interrupts` populates
-/// the global at boot (lib.rs:656-659), minus the hardware init.
+/// the global at boot (init_clock_and_interrupts), minus the hardware init.
 ///
 /// # Safety
 ///
