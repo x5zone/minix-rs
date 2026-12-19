@@ -138,6 +138,16 @@ pub fn module_table_ok(entries: usize, required: usize) -> bool {
     entries >= required
 }
 
+/// Whether a module source span overlaps the kernel image `[kern_start, kern_end)`.
+pub fn module_source_overlaps_kernel(
+    phys_addr: u64,
+    len: u64,
+    kern_start: u64,
+    kern_end: u64,
+) -> bool {
+    phys_addr < kern_end && phys_addr.saturating_add(len) > kern_start
+}
+
 /// The destination-page gate: the freshly allocated pages must be clear of
 /// the kernel image span.
 pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> bool {
@@ -262,6 +272,31 @@ mod tests {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"/a/b/ds\0", phys_addr: 0x2000, len: 0x100 };
         assert_eq!(module_gate(b"ds\0", cand, &map, 0x9000, 0xa000), None);
+    }
+
+    #[test]
+    fn in_memmap_range_accepts_second_disjoint_region_and_rejects_empty() {
+        let map = [region(0x1000, 0x1000), region(0x3000, 0x1000)];
+        assert!(in_memmap_range(&map, 0x3000, 0x100));
+        assert!(!in_memmap_range(&[], 0x3000, 0x100));
+    }
+
+    #[test]
+    fn module_gate_rejects_same_length_basename_and_allows_end_at_bump_start() {
+        let map = [region(0x1000, 0x10000)];
+        let bad = ModuleCandidate { path: b"pm\0", phys_addr: 0x2000, len: 0x100 };
+        assert_eq!(
+            module_gate(b"ds\0", bad, &map, 0x9000, 0xa000),
+            Some(ModuleReject::BasenameMismatch)
+        );
+        let edge = ModuleCandidate { path: b"ds\0", phys_addr: 0x8f00, len: 0x100 };
+        assert_eq!(module_gate(b"ds\0", edge, &map, 0x9000, 0xa000), None);
+    }
+
+    #[test]
+    fn module_source_overlap_kernel_is_detected() {
+        assert!(module_source_overlaps_kernel(0x1000, 0x100, 0x1080, 0x2000));
+        assert!(!module_source_overlaps_kernel(0x2000, 0x100, 0x1080, 0x2000));
     }
 
     #[test]

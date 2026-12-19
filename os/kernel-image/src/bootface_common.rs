@@ -225,6 +225,15 @@ where
         let entry = &entries[i];
         // Gates live in `kernel_image_gates::module_gate` (host-testable);
         // this loop only prints and allocates.
+        if kernel_image_gates::module_source_overlaps_kernel(
+            entry.phys_addr,
+            entry.len,
+            pool.kern_start,
+            pool.kern_end,
+        ) {
+            say("  module source overlaps kernel image\n");
+            return None;
+        }
         let reject = kernel_image_gates::module_gate(
             &NAME_POOL[i],
             kernel_image_gates::ModuleCandidate {

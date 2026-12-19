@@ -500,6 +500,7 @@ fn prepare_kernel_image_v1(
         &policy.kernel(),
         &windows,
         support.phys_addr_limit(),
+        identity_device_windows(),
     );
     let bump_next = boot_alloc::boot_alloc_next();
     // SAFETY: `arena_pa` is the `ARENA_CAP` arena the boot-shim allocated
@@ -1023,6 +1024,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
         &policy.kernel(),
         &windows,
         support.phys_addr_limit(),
+        identity_device_windows(),
     );
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
@@ -1290,6 +1292,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     policy: &KernelMapPolicy<A>,
     windows: &BootWindows,
     phys_addr_limit: u64,
+    device_windows: &[(u64, u64)],
 ) -> A::Paging {
     windows.check(phys_addr_limit);
     let kern_huge = policy.page_size();
@@ -1318,7 +1321,6 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     // returns `AlreadyMapped` only when a 1 GiB leaf already occupies the
     // slot, which cannot happen here because Step 1 never emits 1 GiB leaves.
     let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
-    let device_windows = identity_device_windows();
     for range in windows.as_slice() {
         let raw_start = range.start().0;
         let raw_end = range.end().0;
@@ -1520,6 +1522,23 @@ pub fn build_bootstrap_root_mock(
     kern_size: u64,
     root_page: PhysBytes,
 ) -> minix_arch::paging::mock::MockPaging {
+    build_bootstrap_root_mock_with_devices(
+        kern_virt_base,
+        kern_phys_base,
+        kern_size,
+        root_page,
+        &[],
+    )
+}
+
+#[cfg(feature = "mock")]
+pub fn build_bootstrap_root_mock_with_devices(
+    kern_virt_base: VirBytes,
+    kern_phys_base: PhysBytes,
+    kern_size: u64,
+    root_page: PhysBytes,
+    device_windows: &[(u64, u64)],
+) -> minix_arch::paging::mock::MockPaging {
     use minix_arch::arch::boot_arch::MockBootArch;
     let support =
         detect_boot_page_support::<MockBootArch>().unwrap_or_else(|e| panic!("boot support: {e}"));
@@ -1543,12 +1562,20 @@ pub fn build_bootstrap_root_mock(
     );
     #[cfg(target_arch = "x86_64")]
     windows.push(0, DEV_PIECE);
+    for &(base, len) in device_windows {
+        windows.push(
+            base,
+            base.checked_add(len)
+                .expect("boot window: device window overflows u64"),
+        );
+    }
     let kernel_policy = policy.kernel();
     build_bootstrap_root_and_enable::<MockBootArch>(
         root_page,
         &kernel_policy,
         &windows,
         support.phys_addr_limit(),
+        device_windows,
     )
 }
 
@@ -5743,6 +5770,22 @@ mod tests {
         assert_eq!(crate::current_root_phys(), Some(root_page));
     }
 
+    #[test]
+    fn boot_identity_device_window_piece_is_marked_device() {
+        let devices = [(0x0800_0000u64, 0x20_0000u64)];
+        let paging = crate::build_bootstrap_root_mock_with_devices(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x200_000),
+            0x200_000,
+            PhysBytes(0x1000),
+            &devices,
+        );
+        let (_, flags) = paging
+            .query(VirBytes(0x0800_0000))
+            .expect("device piece mapped");
+        assert!(flags.contains(PageFlags::DEVICE));
+    }
+
     /// A wild jump (PC outside the loaded image) must be distinguishable
     /// from a legitimate low-address entry in the x86_64/aarch64 carriers.
     #[test]
@@ -5858,7 +5901,7 @@ mod tests {
         let mut windows = BootWindows::new();
         windows.push(0x1000, 0x2001);
         let _ = crate::build_bootstrap_root_and_enable::<minix_arch::arch::boot_arch::MockBootArch>(
-            PhysBytes(0x1000), &policy, &windows, 0x2000);
+            PhysBytes(0x1000), &policy, &windows, 0x2000, &[]);
     }
 
     #[test]
