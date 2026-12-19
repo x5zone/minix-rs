@@ -499,6 +499,8 @@ READ_ONLY_PROGRAMS = {
     "cd", "pushd", "popd", "sh", "bash",
     # Device-tree inspectors: read a blob and print; no output-file flag.
     "fdtdump", "fdtget",
+    # Binary inspectors: read an ELF and print; no output-file flag.
+    "readelf", "nm", "objdump",
     # wf5 read-only gate scripts that reviewers may run during a round.
     "doc-style-lint.sh", "tutorial-rubric-check.py", "doc-citation-check.py",
     "doc-density-check.sh", "anchor-zero-check.py", "outline-contract-check.py",
