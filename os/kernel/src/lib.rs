@@ -5885,6 +5885,40 @@ mod tests {
         windows.check(0x2000);
     }
 
+    #[test]
+    #[should_panic(expected = "exceeds the platform physical-address bound")]
+    fn build_bootstrap_root_checks_window_limit_before_mapping() {
+        let support =
+            detect_boot_page_support::<minix_arch::arch::boot_arch::MockBootArch>().unwrap();
+        let layout = KernelLayout {
+            virtual_base: 0xFFFF_8000_0000_0000,
+            physical_base: 0x200_000,
+            size: 0x200_000,
+        };
+        let policy = crate::boot_policy::plan_kernel_mapping::<
+            minix_arch::arch::boot_arch::MockBootArch,
+        >(&support, layout)
+        .unwrap();
+        let mut windows = BootWindows::new();
+        windows.push(0x1000, 0x2001);
+        let _ = crate::build_bootstrap_root_and_enable::<minix_arch::arch::boot_arch::MockBootArch>(
+            PhysBytes(0x1000), &policy, &windows, 0x2000);
+    }
+
+    #[test]
+    fn build_bootstrap_root_accepts_identity_kernel_layout() {
+        let paging = crate::build_bootstrap_root_mock(
+            VirBytes(0x8000_0000),
+            PhysBytes(0x8000_0000),
+            0x200_000,
+            PhysBytes(0x1000),
+        );
+        assert!(
+            paging.query(VirBytes(0x8000_0000)).is_some(),
+            "identity kernel layout must map without a duplicate-mapping panic"
+        );
+    }
+
     /// Regression: `store_kernel_info` must deep-land the
     /// firmware payloads (`memmap`, `boot_modules`) into the kernel
     /// `.bss` pads — the published global copy may never keep pointing at

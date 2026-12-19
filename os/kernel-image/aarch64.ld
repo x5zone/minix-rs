@@ -86,11 +86,12 @@ SECTIONS
 
         __bss_end = .;
 
-        /* 2 MiB image-span closure: boot_validate_and_prepare selects the
-           huge-page tier (1 GiB -> 2 MiB) and panics if kern_size is not
-           2 MiB aligned; kern_stack_top (image tail) gets the same alignment.
-           The closure is part of the last segment's memsz; boot-shim BSS
-           zeroing and kern_size both use that endpoint. */
+        /* 2 MiB image-span closure: the boot page-size policy
+           (plan_boot_pages / plan_kernel_mapping) rejects a kern_size that
+           is not 2 MiB aligned with NoKernelPageSize; boot_validate_and_prepare
+           separately asserts that kern_stack_top (image tail) is 16-byte
+           aligned. The closure is part of the last segment's memsz; boot-shim
+           BSS zeroing and kern_size both use that endpoint. */
         . = ALIGN(0x200000);
         __image_end = .;
     }

@@ -191,9 +191,11 @@ impl<A: BootArch> BootPageSupport<A> {
     /// Check the static page-size configuration behind this snapshot.
     ///
     /// Planning calls this again even for injected snapshots, so a test
-    /// cannot smuggle an impossible ordering (fallback below the base page,
-    /// preferred below the fallback, a size outside the architecture's
-    /// declared set) into the policy layer.
+    /// cannot smuggle an impossible size into the policy layer. The exact
+    /// architecture-size conjuncts reject first; the ordering conjuncts
+    /// (`fallback.size() <= base`, `preferred.size() <= fallback.size()`)
+    /// are defensive cross-checks for an architecture whose constants might
+    /// overlap and are unreachable under the current constants.
     pub fn validate(&self) -> Result<(), PageSupportError> {
         let base = PageSize::try_from_usize(A::Paging::PAGE_SIZE)
             .ok_or(PageSupportError::InvalidBasePageSize)?;
