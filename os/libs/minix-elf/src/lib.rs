@@ -814,9 +814,7 @@ mod tests {
         assert_eq!(entry, 0xFFFFFFFF80001000);
     }
 
-    /// Simulate kernel loading with two PT_LOAD segments.
-    /// Verifies that kern_phys_base is the minimum paddr and
-    /// kern_size covers the full span.
+    /// Check `segment_iter` yields the two PT_LOAD segments in order.
     #[test]
     fn test_kernel_load_simulation_two_segments() {
         let mut image = [0u8; 0x4000];

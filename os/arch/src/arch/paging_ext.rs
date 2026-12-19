@@ -55,6 +55,8 @@ impl PageSize {
     }
 
     /// Convert back to `usize`, failing on targets where the value does not fit.
+    /// The `None` arm is reachable only on 32-bit targets; all supported 64-bit
+    /// targets can represent every valid `PageSize`.
     pub const fn try_as_usize(self) -> Option<usize> {
         if self.0 <= usize::MAX as u64 {
             Some(self.0 as usize)
@@ -287,6 +289,7 @@ pub fn detect_boot_page_support<A: BootArch>() -> Result<BootPageSupport<A>, Pag
         ),
         _arch: core::marker::PhantomData,
     };
+    // Defensive re-check; MockBootArch constants are legal, so tests validate() directly.
     support.validate()?;
     Ok(support)
 }

@@ -5494,6 +5494,23 @@ mod tests {
         assert_eq!(n, 1);
     }
 
+    #[test]
+    fn test_vm_boot_exclusions_fill_capacity() {
+        let modules = [minix_boot::BootModule {
+            name: "m",
+            start: PhysBytes(0x40_0000),
+            len: 0x1000,
+        }; 12];
+        let (_, n) = vm_boot_exclusions(
+            PhysBytes(0x10_0000),
+            0x20_0000,
+            &modules,
+            Some(PhysBytes(0x9000_0000)),
+            Some((0x8F00_0000, 0x8F20_0000)),
+        );
+        assert_eq!(n, 15);
+    }
+
     /// The candidate list is one thing; what the allocator actually hands out
     /// is another. Exhaust the allocator and prove no delivered frame comes
     /// from the bump region or the root page.
