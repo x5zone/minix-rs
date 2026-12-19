@@ -1,36 +1,36 @@
 #!/bin/bash
-# check-layout.sh — 生产内核镜像的布局断言（NK4-B P3 M3.2，宿主可测）
+# check-layout.sh — static layout assertions for production kernel images
 #
-# 判据来源：NK4B-TODO §3 M3.2「验证=宿主可测：产出 ELF + readelf 断言
-# （entry/段布局）」。真机装载要等 M3.3 的 boot-shim 接线，本脚本只在宿主
-# 校验镜像的静态布局——它是 boot-shim `compute_kernel_layout` /
-# `load_segments_into_phys_memory`（os/boot-shim/src/loader.rs）读的全部字段。
+# The script checks the fields the boot-shim's `compute_kernel_layout` /
+# `load_segments_into_phys_memory` (os/boot-shim/src/loader.rs) read:
+# ELF type, machine, segment layout, entry, boot stack, and C segment
+# attribution. It runs on the host against built images.
 #
-# 断言清单（每项都是一条会被违反的真实契约，不是装饰）：
-#   L0 本脚本预期表里的两个基址 = 链接脚本里声明的那两个（防两处手写漂移，
-#      详见下方 arch_expect() 的注释）
-#   L1 ELF 类型 = EXEC（非 static-pie：内核 ELF 装载面无重定位处理器）
-#   L2 机器类型与预期三元组相符（防"拿 x86 工件当 aarch64 工件"）
-#   L3 首段 PT_LOAD 的段数与基址，分三条：
-#      L3a PT_LOAD 段数 >= 1；L3b 首段 VMA；L3c 首段 LMA
-#      （x86_64 惯例 vaddr = 高半基址 + paddr ⇒ 首段 VMA 含物理基址；
-#       aarch64 惯例 vaddr = 高半基址 + (paddr - 物理基址) ⇒ 首段 VMA 就是
-#       高半基址。两条都满足 boot-shim 的 min(vaddr)/min(paddr) 契约，
-#       差别写在各自 .ld 头部）
-#   L4 所有 PT_LOAD 的 (vaddr - paddr) 同一个平移量
-#      —— 高半映射「一个 kern_virt_base ↔ kern_phys_base 平移」的前提
-#   L5 镜像跨距（末段 VMA+memsz 减首段 VMA）2MiB 对齐
-#      —— boot_validate_and_prepare 的大页阶梯（NK4-A 首亮实断）
-#   L6 入口 = 链接脚本 ENTRY(_start) = 符号 `_start` 的值，且落在首段内
-#   L7 引导栈符号存在、自顶向下 64 KiB、整体落在末段（PT_LOAD memsz 内）
-#   L8 内核启动图未被裁掉：`minix_kernel::arch_boot` 符号在镜像里
-#      （KERNEL_ENTRY_ANCHOR + 链接脚本 KEEP 的双重保险的可观测证据）
-#   L9 镜像跨距对 bootface 的 KERN_SIZE 对账（ELF 实测跨度 = 0x40_0000）
-#   L10 C 侧两段式段归属：mpx.o 不在 unpaged 名单，k_initial_stktop 落高半
+# Assertion list (each is a real contract, not decoration):
+#   L0  expected bases in this script's table == the bases declared in the
+#       linker script (prevents hand-copy drift; see arch_expect() below)
+#   L1  ELF type = EXEC (the kernel image has no relocation processor)
+#   L2  ELF machine matches the expected tuple (catches wrong-arch artifacts)
+#   L3  first PT_LOAD count and bases, split into three checks:
+#       L3a PT_LOAD count >= 1; L3b first VMA; L3c first LMA
+#       (x86_64: vaddr = high base + paddr; aarch64/riscv64: vaddr = high base
+#        + (paddr - physical base). Both satisfy the boot-shim's
+#        min(vaddr)/min(paddr) contract; see each .ld header.)
+#   L4  every PT_LOAD has the same (vaddr - paddr) translation
+#       (the premise of one kern_virt_base <-> kern_phys_base mapping)
+#   L5  image span (last VMA+memsz minus first VMA) is 2 MiB aligned
+#       (the huge-page tier in boot_validate_and_prepare)
+#   L6  entry == ENTRY(_start) == symbol `_start`, inside the first segment
+#   L7  boot stack symbols exist, span 64 KiB downward, inside last segment
+#   L8  kernel bootstrap graph was not garbage-collected:
+#       `minix_kernel::arch_boot` is present in the image
+#   L9  image span matches bootface's KERN_SIZE literal (0x40_0000)
+#   L10 C two-half segment attribution: mpx.o is not in the unpaged list and
+#       k_initial_stktop lands in the high half
 #
-# 用法：bash os/kernel-image/check-layout.sh [x86_64|aarch64|riscv64|all]
-#       SKIP_BUILD=1 复用已有工件（默认每个架构都重新构建）
-# 退出码：0 = 全部断言通过；1 = 任一断言失败；2 = 用法/环境错误
+# Usage: bash os/kernel-image/check-layout.sh [x86_64|aarch64|riscv64|all]
+#        SKIP_BUILD=1 reuses existing artifacts (default rebuilds each arch)
+# Exit: 0 = all assertions pass; 1 = any assertion fails; 2 = usage/env error
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,18 +40,19 @@ case "$WHICH" in
     x86_64|aarch64|riscv64|all) ;;
     *) echo "usage: $0 [x86_64|aarch64|riscv64|all]" >&2; exit 2 ;;
 esac
-command -v readelf >/dev/null || { echo "缺 readelf" >&2; exit 2; }
-command -v nm >/dev/null || { echo "缺 nm" >&2; exit 2; }
+command -v readelf >/dev/null || { echo "missing readelf" >&2; exit 2; }
+command -v nm >/dev/null || { echo "missing nm" >&2; exit 2; }
 
 FAIL=0
-hex2dec() { echo $((16#$1)); }   # bash 自带 64 位整数运算，不依赖 gawk
+hex2dec() { echo $((16#$1)); }   # bash 64-bit arithmetic, no gawk needed
 REPO_ROOT="$(dirname "$OS_ROOT")"
 
-# L10（R02-T01）：C 侧两段式布局的段归属。判据是 Makefile.inc 的
-# `.for unpaged_obj` 名单与 kernel.lds 的 `unpaged_*.o` 收段规则之间的
-# 机械对账：head.o/pre_init.o 在名单里，mpx.o 不在——后者因此落在高半
-# .text/.bss，`k_initial_stktop`（mpx.S 定义、head.S 立栈时引用）也就
-# 落在高半。`__k_unpaged_` 前缀在这里是手写标签，不作为归属证据。
+# L10: C two-half segment attribution. Checks the Makefile.inc
+# `.for unpaged_obj` list against kernel.lds's `unpaged_*.o` collection:
+# head.o/pre_init.o are in the list, mpx.o is not, so mpx.o lands in the
+# high-half .text/.bss and `k_initial_stktop` (defined in mpx.S, used by
+# head.S) lands in the high half. The `__k_unpaged_` prefix is a hand-written
+# label here and is not attribution evidence.
 check_c_unpaged() {
     local mk="$REPO_ROOT/minix3/minix/kernel/arch/i386/Makefile.inc"
     local lds="$REPO_ROOT/minix3/minix/kernel/arch/i386/kernel.lds"
@@ -59,25 +60,25 @@ check_c_unpaged() {
     local head="$REPO_ROOT/minix3/minix/kernel/arch/i386/head.S"
     local block ok=1 why=""
     block="$(sed -n '/^\.for unpaged_obj in /,/^$/p' "$mk")"
-    if [ -z "$block" ]; then ok=0; why+=" 名单缺失"; fi
+    if [ -z "$block" ]; then ok=0; why+=" missing list"; fi
     for obj in head.o pre_init.o pg_utils.o klib.o; do
         grep -qE "(^|[[:space:]\\\\])${obj//./\\.}([[:space:]\\\\]|$)" <<<"$block" \
-            || { ok=0; why+=" 缺${obj}"; }
+            || { ok=0; why+=" missing ${obj}"; }
     done
     if grep -qE '(^|[[:space:]\\])mpx\.o([[:space:]\\]|$)' <<<"$block"; then
-        ok=0; why+=" mpx.o误入名单"
+        ok=0; why+=" mpx.o wrongly in list"
     fi
     for sec in '.unpaged_text' '.unpaged_data' '.unpaged_bss'; do
-        grep -qF "$sec" "$lds" || { ok=0; why+=" 缺${sec}"; }
+        grep -qF "$sec" "$lds" || { ok=0; why+=" missing ${sec}"; }
     done
     grep -qF 'LABEL(__k_unpaged_k_initial_stktop)' "$mpx" \
-        || { ok=0; why+=" 缺栈顶标签"; }
+        || { ok=0; why+=" missing stack-top label"; }
     grep -qE 'mov[[:space:]]+\$k_initial_stktop,[[:space:]]*%esp' "$head" \
-        || { ok=0; why+=" head.S未引用栈顶"; }
-    check L10 "C 段归属：mpx.o 不在 unpaged 名单，k_initial_stktop 落高半（${why:-名单与收段规则一致}）" "$ok"
+        || { ok=0; why+=" head.S does not reference stack top"; }
+    check L10 "C segment attribution: mpx.o is not in the unpaged list; k_initial_stktop lands high (${why:-list and collection rules agree})" "$ok"
 }
 
-# check <编号> <说明> <条件 0/1>
+# check <id> <description> <condition 0/1>
 check() {
     local id="$1" desc="$2" ok="$3"
     if [ "$ok" = "1" ]; then
@@ -88,15 +89,17 @@ check() {
     fi
 }
 
-# 每架构一行（地址按十进制比较，故这里写十六进制字面量不受 readelf 补零宽度影响）：
-#   triple | 构建特性 | readelf Machine 字样 | 链接脚本名 | 脚本内高半基址符号 |
-#   脚本内物理基址符号 | 预期高半基址 | 预期物理基址 | 首段 VMA 惯例
-# 「首段 VMA 惯例」两取值：plus_phys = x86_64 的 `vaddr = 高半基址 + paddr`
-# （⇒ 首段 VMA 含物理基址）；virt = aarch64 与 riscv64 的
-# `vaddr = 高半基址 + (paddr - 物理基址)`（⇒ 首段 VMA 就是高半基址）。
-# 预期高半/物理基址两列与 .ld 里的声明由 L0 断言对账：三个架构的基址在
-# 「.ld」与「本表」各写一份，改一处忘改另一处时 L0 会直接报 FAIL（而不是
-# 让下面的段断言拿着旧预期值默默拒收）。
+# One row per architecture (addresses are compared in decimal, so the hex
+# literals here are unaffected by readelf zero-padding):
+#   triple | build feature | readelf Machine text | linker script name |
+#   high-base symbol in script | physical-base symbol in script |
+#   expected high base | expected physical base | first-VMA convention
+# First-VMA convention: plus_phys = x86_64 `vaddr = high base + paddr`
+# (first VMA includes physical base); virt = aarch64/riscv64
+# `vaddr = high base + (paddr - physical base)` (first VMA is the high base).
+# L0 reconciles the expected bases here with the .ld declarations: each base
+# is written in both .ld and this table, so a one-sided edit fails L0 loudly
+# instead of letting later segment checks compare against stale values.
 arch_expect() {
     case "$1" in
         x86_64)  echo "x86_64-unknown-none|fw-x86-none|Advanced Micro Devices X86-64|x86_64.ld|KERNEL_HIGH_BASE|KERNEL_PHYS_BASE|ffff800000000000|200000|plus_phys" ;;
@@ -105,17 +108,21 @@ arch_expect() {
     esac
 }
 
-# 从链接脚本里取 `SYM = 0x...;` 形式的**全部**命中（空格分隔，转小写以便与
-# 预期表同形对读；比较本身走 hex2dec，与大小写无关）。
+# Extract ALL matches of `SYM = 0x...;` from a linker script (space-separated,
+# lowercased for easy comparison with the expectation table; comparison uses
+# hex2dec and is case-insensitive).
 #
-# 为什么不“先删注释行”：抽取是行级的、不认块注释，而实测表明删含 `*` 的行
-# 既不得到保护（注释正文里 ` * SYM = 0x0;` 这种形式本来就被上面的行首锚定
-# 挡住了），还会误删合法写法（真声明带行尾注释 `SYM = 0x..;  /* 说明 */` 会
-# 被丢成「实得 无」→ 假失败）。所以换个能站住的做法：要求命中数恰好为 1。
-# 出现两处以上（包括顶格写在块注释里、单靠行文本辨不出的那种）时 L0 直接
-# 判失败并列出命中值，而不是拿“第一处”的运气值去比较。
-# 前提约定（三份 .ld 均遵守）：基址声明写在文件顶部、顶格、独占一行、
-# 行尾不拼另一个声明。
+# Why not "delete comment lines first": extraction is line-based and does not
+# understand block comments. Deleting lines containing `*` is neither safe
+# (a block-comment body ` * SYM = 0x0;` is already blocked by the line-start
+# anchor) nor reliable (a real declaration with a trailing comment
+# `SYM = 0x..;  /* ... */` would be dropped and cause a false failure). The
+# robust rule is: require exactly one match. Two or more matches (including a
+# declaration-looking line inside a block comment) fail L0 and list the values
+# instead of picking the first one by luck.
+# Assumption (all three .ld files follow it): base declarations sit at the top
+# of the file, at column 0, one per line, with no second declaration on the
+# same line.
 ld_values() {
     local file="$1" sym="$2"
     sed -n "s/^[[:space:]]*$sym[[:space:]]*=[[:space:]]*0x\([0-9a-fA-F]*\);.*/\1/p" "$file" \
@@ -127,9 +134,9 @@ check_arch() {
     local spec
     spec="$(arch_expect "$arch")"
     if [ -z "$spec" ]; then
-        # 扩展点：下面 case 加了新架构但忘了同步预期表 → 在此硬失败，
-        # 而不是拿着空 triple 去报「工件缺失」。
-        echo "  预期表里没有 $arch（先在 arch_expect() 里补一行）" >&2
+        # Extension point: a new arch added below without a row here fails
+        # hard instead of reporting a missing artifact with an empty triple.
+        echo "  no expectation row for $arch (add one in arch_expect())" >&2
         FAIL=1; return
     fi
     IFS='|' read -r triple feature machine ld ld_vsym ld_psym virt_base phys_base vma_mode <<< "$spec"
@@ -139,43 +146,43 @@ check_arch() {
         plus_phys) want_vma=$(( $(hex2dec "$virt_base") + $(hex2dec "$phys_base") )) ;;
         virt)      want_vma=$(hex2dec "$virt_base") ;;
         *)
-            # 不兼容的惯例取值当错误报：未知值默认走 `virt` 会把第三架构的
-            # L3b/L6a 预期算错而不告警（riscv64 已在 P4 M4.2 落地，实测两值
-            # 够用；再来一个惯例不同的架构必须新增取值而不是 reuse）。
-            echo "  未知的首段 VMA 惯例：$vma_mode（只认 plus_phys|virt）" >&2
+            # An unknown convention must fail: silently defaulting to `virt`
+            # would compute L3b/L6a expectations wrong without warning.
+            echo "  unknown first-VMA convention: $vma_mode (expected plus_phys|virt)" >&2
             FAIL=1; return ;;
     esac
     want_vma="$(printf '%x' "$want_vma")"
-    entry_want="$want_vma"   # 三个架构的入口都是镜像首字节（.text.boot 在 .text 首位）
+    entry_want="$want_vma"   # entry is the first image byte on all three arches (.text.boot is first)
 
-    echo "== $arch：$elf"
+    echo "== $arch: $elf"
 
-    # L0：预期基址与链接脚本声明对账（命中必须恰好一处且值相等）
+    # L0: reconcile expected bases with the linker-script declarations
+    # (exactly one match, value equal).
     local script="$SCRIPT_DIR/$ld" got_v got_p n_v n_p ok0
     if [ ! -f "$script" ]; then
-        check L0 "链接脚本存在：$ld" 0
+        check L0 "linker script exists: $ld" 0
     else
         got_v="$(ld_values "$script" "$ld_vsym")"
         got_p="$(ld_values "$script" "$ld_psym")"
         n_v=$(printf '%s\n' "$got_v" | wc -w); n_p=$(printf '%s\n' "$got_p" | wc -w)
         ok0=1
         if [ "$n_v" = 1 ] && [ "$n_p" = 1 ]; then
-            # 只在命中唯一时做数值比较（多处命中时拼接串进不了 hex2dec）
+            # Compare values only when the match is unique (a multi-hit string cannot enter hex2dec).
             [ "$(hex2dec "${got_v%% *}")" = "$(hex2dec "$virt_base")" ] || ok0=0
             [ "$(hex2dec "${got_p%% *}")" = "$(hex2dec "$phys_base")" ] || ok0=0
         else
-            ok0=0   # 零处或多处：声明本身不可辨，不能拿偶然的第一处去比对
+            ok0=0   # zero or multiple hits: declaration is ambiguous
         fi
-        check L0 "$ld 里 $ld_vsym/$ld_psym 各恰好一处声明且等于 \
-$(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")")（命中 $n_v/$n_p 处：${got_v:-无} | ${got_p:-无}）" "$ok0"
+        check L0 "$ld declares $ld_vsym/$ld_psym exactly once each and equals \
+$(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")") (hits $n_v/$n_p: ${got_v:-none} | ${got_p:-none})" "$ok0"
     fi
 
     if [ "${SKIP_BUILD:-0}" != "1" ]; then
-        # 与 xtask 装机同一条构建命令（换 target/feature）；ulimit 兜住
-        # 宿主内存上限（大链接在 CI 容器里会 OOM，见 NK4A-TODO §7）。
-        # 构建日志只在失败时回显，否则几百行既有警告会淹掉断言结果。
-        # aarch64 内核禁 NEON/FP（SD-23 懒 FPU 前提，xtask/src/image.rs
-        # 同款注入；main.rs 的 compile_error! 门要求旗标在场）。
+        # Same build command shape as the xtask image path (different
+        # target/feature); ulimit caps host memory because large links can
+        # OOM in CI. Build logs are echoed only on failure.
+        # aarch64 disables NEON/FP (lazy-FPU premise; main.rs's
+        # compile_error! gate requires the flags).
         local flags_env=()
         if [ "$arch" = "aarch64" ]; then
             flags_env=(env RUSTFLAGS="-C target-feature=-neon,-fp-armv8")
@@ -187,14 +194,14 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
         ( cd "$OS_ROOT" && (ulimit -v 3145728; \
             "${flags_env[@]}" cargo build -q -p kernel-image --target "$triple" \
                 --features "$feature" --release) ) > "$blog" 2>&1 || {
-            echo "  构建失败（$arch）：$blog" >&2; tail -40 "$blog" >&2; FAIL=1; return; }
+            echo "  build failed ($arch): $blog" >&2; tail -40 "$blog" >&2; FAIL=1; return; }
         rm -f "$blog"
     fi
-    [ -f "$elf" ] || { echo "  工件缺失：$elf" >&2; FAIL=1; return; }
-    # nm 能否解析该架构的 ELF：只能读宿主架构的 nm（未装 binutils-multiarch
-    # 或 llvm-nm）会把下面的 L6b/L7/L8 伪装成「布局不对」，实际是工具缺位。
+    [ -f "$elf" ] || { echo "  missing artifact: $elf" >&2; FAIL=1; return; }
+    # nm must parse the target ELF; otherwise L6b/L7/L8 look like layout
+    # failures when the tool is actually missing.
     if ! nm "$elf" >/dev/null 2>&1; then
-        echo "  nm 无法解析 $elf（需 binutils-multiarch 或 llvm-nm）" >&2
+        echo "  nm cannot parse $elf (need binutils-multiarch or llvm-nm)" >&2
         FAIL=1; return
     fi
 
@@ -203,28 +210,28 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
     hdr="$(readelf -h "$elf")"
     etype="$(echo "$hdr" | sed -n 's/^ *Type:  *\(.*\)$/\1/p' | sed 's/ .*//')"
     amachine="$(echo "$hdr" | sed -n 's/^ *Machine:  *\(.*\)$/\1/p')"
-    check L1 "ELF 类型 = EXEC（实得 $etype）" "$([ "$etype" = "EXEC" ] && echo 1 || echo 0)"
-    check L2 "机器类型含 \"$machine\"（实得 $amachine）" \
+    check L1 "ELF type = EXEC (got $etype)" "$([ "$etype" = "EXEC" ] && echo 1 || echo 0)"
+    check L2 "machine contains \"$machine\" (got $amachine)" \
         "$(echo "$amachine" | grep -qi -- "$machine" && echo 1 || echo 0)"
 
-    # PT_LOAD 表：vaddr paddr filesz memsz（readelf -lW 的第 3/4/5/6 列）
+    # PT_LOAD table: vaddr paddr filesz memsz (readelf -lW columns 3/4/5/6)
     local loads
     loads="$(readelf -lW "$elf" | awk '$1=="LOAD"{print $3,$4,$5,$6}')"
     local nload
     nload="$(echo "$loads" | grep -c . )"
-    check "L3a" "PT_LOAD 段数 >= 1（实得 $nload）" "$([ "$nload" -ge 1 ] && echo 1 || echo 0)"
+    check "L3a" "PT_LOAD count >= 1 (got $nload)" "$([ "$nload" -ge 1 ] && echo 1 || echo 0)"
 
     local first_vaddr first_paddr first_memsz
     first_vaddr="$(echo "$loads" | head -1 | awk '{print $1}')"
     first_paddr="$(echo "$loads" | head -1 | awk '{print $2}')"
     first_memsz="$(echo "$loads" | head -1 | awk '{print $4}')"
     first_vaddr="${first_vaddr#0x}"; first_paddr="${first_paddr#0x}"; first_memsz="${first_memsz#0x}"
-    check "L3b" "首段 VMA = 0x$want_vma（实得 0x$first_vaddr）" \
+    check "L3b" "first VMA = 0x$want_vma (got 0x$first_vaddr)" \
         "$([ "$(hex2dec "$first_vaddr")" = "$(hex2dec "$want_vma")" ] && echo 1 || echo 0)"
-    check "L3c" "首段 LMA = 0x$phys_base（实得 0x$first_paddr）" \
+    check "L3c" "first LMA = 0x$phys_base (got 0x$first_paddr)" \
         "$([ "$(hex2dec "$first_paddr")" = "$(hex2dec "$phys_base")" ] && echo 1 || echo 0)"
 
-    # L4：所有段的 vaddr-paddr 平移量与首段一致
+    # L4: every segment's vaddr-paddr translation matches the first
     local delta_want bad=0 line v p d
     delta_want=$(( $(hex2dec "$first_vaddr") - $(hex2dec "$first_paddr") ))
     while read -r v p _; do
@@ -233,36 +240,36 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
         d=$(( $(hex2dec "$v") - $(hex2dec "$p") ))
         [ "$d" -ne "$delta_want" ] && bad=$((bad + 1))
     done <<< "$loads"
-    check L4 "所有 PT_LOAD 的 vaddr-paddr 平移量一致（= $(printf 0x%x "$delta_want")，违例 $bad 段）" \
+    check L4 "all PT_LOAD vaddr-paddr translations equal ($(printf 0x%x "$delta_want"), $bad violations)" \
         "$([ "$bad" = 0 ] && echo 1 || echo 0)"
 
-    # L5：跨距 2MiB 对齐（末段 VMA+memsz 减首段 VMA）
+    # L5: span is 2 MiB aligned (last VMA+memsz minus first VMA)
     local last_vaddr last_memsz span
     last_vaddr="$(echo "$loads" | tail -1 | awk '{print $1}')"; last_vaddr="${last_vaddr#0x}"
     last_memsz="$(echo "$loads" | tail -1 | awk '{print $4}')"; last_memsz="${last_memsz#0x}"
     span=$(( $(hex2dec "$last_vaddr") + $(hex2dec "$last_memsz") - $(hex2dec "$first_vaddr") ))
-    check L5 "镜像跨距 $((span / 1024 / 1024)) MiB 且 2MiB 对齐（余 $((span % 0x200000)) 字节）" \
+    check L5 "image span $((span / 1024 / 1024)) MiB and 2 MiB aligned (remainder $((span % 0x200000)) bytes)" \
         "$([ $((span % 0x200000)) = 0 ] && echo 1 || echo 0)"
 
-    # L6：入口 = ENTRY(_start) = _start 符号，且落在首段内
+    # L6: entry == ENTRY(_start) == _start symbol, inside the first segment
     local entry got_start
     entry="$(echo "$hdr" | sed -n 's/^ *Entry point address:  *0x\([0-9a-fA-F]*\)$/\1/p')"
     got_start="$(nm "$elf" | awk '$3=="_start"{print $1}')"
-    check "L6a" "入口 = 0x$entry_want（实得 0x$entry）" \
+    check "L6a" "entry = 0x$entry_want (got 0x$entry)" \
         "$([ "$(hex2dec "$entry")" = "$(hex2dec "$entry_want")" ] && echo 1 || echo 0)"
-    check "L6b" "符号 _start = 入口（实得 ${got_start:-无}）" \
+    check "L6b" "symbol _start = entry (got ${got_start:-none})" \
         "$([ "${got_start,,}" = "$entry" ] && echo 1 || echo 0)"
     local e_dec fv_dec fs_dec
     e_dec=$(hex2dec "$entry"); fv_dec=$(hex2dec "$first_vaddr"); fs_dec=$(hex2dec "$first_memsz")
-    check "L6c" "入口 $(printf 0x%x "$e_dec") 落在首段 [$(printf 0x%x "$fv_dec"), +$(printf 0x%x "$fs_dec")) 内" \
+    check "L6c" "entry $(printf 0x%x "$e_dec") is inside first segment [$(printf 0x%x "$fv_dec"), +$(printf 0x%x "$fs_dec"))" \
         "$([ "$e_dec" -ge "$fv_dec" ] && [ "$e_dec" -lt "$((fv_dec + fs_dec))" ] && echo 1 || echo 0)"
 
-    # L7：引导栈符号（64 KiB，落在末段）
+    # L7: boot stack symbols (64 KiB, inside last segment)
     local sb st
     sb="$(nm "$elf" | awk '$3=="kernel_boot_stack_bottom"{print $1}')"
     st="$(nm "$elf" | awk '$3=="kernel_boot_stack_top"{print $1}')"
     if [ -z "$sb" ] || [ -z "$st" ]; then
-        check L7 "引导栈符号存在（bottom=${sb:-无} top=${st:-无}）" 0
+        check L7 "boot stack symbols exist (bottom=${sb:-none} top=${st:-none})" 0
     else
         local span_want last_lo last_hi ok7
         span_want=$(( $(hex2dec "$st") - $(hex2dec "$sb") ))
@@ -270,25 +277,24 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
         ok7=0
         [ "$span_want" = "$((0x10000))" ] \
             && [ $(hex2dec "$sb") -ge "$last_lo" ] && [ $(hex2dec "$st") -le "$last_hi" ] && ok7=1
-        check L7 "引导栈 64 KiB（实得 $span_want 字节）且落在末段 [$(printf 0x%x "$last_lo"), +$(printf 0x%x "$last_hi"))（bottom=$(printf 0x%x "$(( $(hex2dec "$sb") ))")）" "$ok7"
+        check L7 "boot stack 64 KiB (got $span_want bytes) inside last segment [$(printf 0x%x "$last_lo"), +$(printf 0x%x "$last_hi")) (bottom=$(printf 0x%x "$(( $(hex2dec "$sb") ))") )" "$ok7"
     fi
 
-    # L8：内核启动图在镜像里
+    # L8: kernel bootstrap graph is present in the image
     local n_anchor
     n_anchor="$(nm "$elf" | grep -c "minix_kernel9arch_boot" || true)"
-    check L8 "minix_kernel::arch_boot 在镜像里（命中 $n_anchor 个符号）" \
+    check L8 "minix_kernel::arch_boot is in the image ($n_anchor symbols)" \
         "$([ "$n_anchor" -ge 1 ] && echo 1 || echo 0)"
 
-    # L9（NK4-C 续-88，CodeReview BLOCKER-1；D-107 F-R34-01/D02-F11 扩到
-    # 三架构）：镜像跨距对账——本脚本 ELF 实测跨距（末段 VMA+memsz −
-    # 首段 VMA）↔ 对应 direct face 的 `KERN_SIZE` 字面量。riscv64 用
-    # bootface.rs，aarch64 用 bootface_a64.rs；x86_64 没有 direct face，
-    # 其跨距由 x86_64.ld 的 ASSERT 上界（≤0x400000）与 2MiB 对齐约束覆盖，
-    # 不判本行。`IMAGE_HEAP` 等段体增删会移动跨距，硬写常量需同步，没这条
-    # 闸就会静默漂移。
+    # L9: reconcile the measured ELF span (last VMA+memsz minus first VMA)
+    # with the direct face's KERN_SIZE literal. riscv64 uses bootface.rs,
+    # aarch64 uses bootface_a64.rs; x86_64 has no direct face, its span is
+    # covered by x86_64.ld's ASSERT upper bound (<=0x400000) and 2 MiB
+    # alignment, so this row is not checked there. Segment additions/removals
+    # move the span; a hard-coded constant must be updated with them.
     local face span_rs span_dec ok9
     if [ "$arch" = "x86_64" ]; then
-        check L9 "跨距对账（x86_64 无 direct-face KERN_SIZE；由 .ld ASSERT 覆盖）" 1
+        check L9 "span check (x86_64 has no direct-face KERN_SIZE; covered by .ld ASSERT)" 1
         return 0
     fi
     case "$arch" in
@@ -301,11 +307,11 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
     span_dec="$(printf '%x' "$span")"
     ok9=0
     if [ -n "$span_rs" ] && [ "$((16#$span_rs))" = "$((span))" ]; then ok9=1; fi
-    check L9 "跨距对账（$face）：ELF 实测 0x$span_dec = KERN_SIZE 0x${span_rs:-无}" "$ok9"
+    check L9 "span check ($face): measured 0x$span_dec = KERN_SIZE 0x${span_rs:-none}" "$ok9"
 }
 
-# L10 检的是 C 侧 x86-32 源码，与 WHICH 的 Rust 架构无关；只在跑 x86_64
-# 或 all 时输出，避免 aarch64/riscv64 单架构复跑出现无意义的重复行。
+# L10 checks C x86-32 source, independent of WHICH; run only for x86_64 or
+# all to avoid duplicate lines on single-arch aarch64/riscv64 runs.
 case "$WHICH" in
     x86_64)  check_c_unpaged; check_arch x86_64 ;;
     aarch64) check_arch aarch64 ;;
@@ -314,8 +320,8 @@ case "$WHICH" in
 esac
 
 if [ "$FAIL" = 0 ]; then
-    echo "CHECK-LAYOUT=PASS（$WHICH）"
+    echo "CHECK-LAYOUT=PASS ($WHICH)"
 else
-    echo "CHECK-LAYOUT=FAIL（$WHICH）" >&2
+    echo "CHECK-LAYOUT=FAIL ($WHICH)" >&2
 fi
 exit "$FAIL"

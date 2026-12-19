@@ -278,8 +278,8 @@ pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {
 /// the same mechanism as x86 IO-APIC/LAPIC.
 ///
 /// The UART page (`/soc/serial@10000000`, QEMU virt; `kernel/src/uart_irq.rs`
-/// dereferences it at VA == PA) joins for the same reason, and because SD-42
-/// requires that page to be **Device**-mapped: the kernel's Step-1 identity
+/// dereferences it at VA == PA) joins for the same reason, and because the
+/// page must be **Device**-mapped: the kernel's Step-1 identity
 /// map carves `kernel_identity_mmio_regions` as Device-nGnRnE so MMIO
 /// ordering survives real hardware (QEMU never shows the difference).
 /// Highest hart count the PLIC window is sized for. Keep this at least as
@@ -772,7 +772,7 @@ pub type CurrentTrapFrame = crate::riscv64::exception::Riscv64ExceptionFrame;
 // Selects the architecture-specific `SmpArch` implementor at compile time.
 // The kernel's SMP module (`os/kernel/src/smp.rs`) uses `CurrentSmpArch`
 // as the generic type parameter, so no `#[cfg(target_arch)]` leaks into
-// kernel code (D7 in 16-smp.md).
+// kernel code (see the SMP design).
 #[cfg(feature = "runtime-window")]
 pub type CurrentSmpArch = crate::arch::smp::MockSmpArch;
 #[cfg(all(not(feature = "runtime-window"), target_arch = "x86_64"))]

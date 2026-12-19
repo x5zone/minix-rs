@@ -1045,7 +1045,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
 }
 
 /// The low-VA device windows the Step-1 identity map must emit as
-/// Device-nGnRnE ([ARCH: mmio-device], SD-42).
+/// Device-nGnRnE ([ARCH: mmio-device]).
 ///
 /// - **aarch64**: the platform MMIO window (PL011 GICv3 registers). Both the
 ///   identity alias here and the high-half alias of Step 2b carry the same
@@ -1438,7 +1438,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
         }
     }
 
-    // Step 2c (PD-22 step 2): install the kernel device window into the
+    // Step 2c: install the kernel device window into the
     // bootstrap root — the same VAs `map_kernel` installs into process
     // roots (segment 5). Boot-phase MMIO consumers (PLIC init, LAPIC init)
     // run under THIS root and address devices through the same high-half
@@ -1516,7 +1516,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
 /// The unit and integration tests assert *these* mappings instead of
 /// re-implementing the Step 1/2 loops: a test that repeats the loops only
 /// proves the test's copy works, and a mutation in the production loop stays
-/// green (D02 code-review finding, 2026-12-06).
+/// green.
 #[cfg(feature = "mock")]
 pub fn build_bootstrap_root_mock(
     kern_virt_base: VirBytes,
@@ -1990,7 +1990,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     // the first instruction and `KernelInfo` has no bootstrap-span fields,
     // so there is nothing to reclaim and no field to validate.
 
-    // D7: bsp_finish_booting() -> ! — never returns.
+    // bsp_finish_booting() -> ! — never returns.
     // bsp_finish_booting takes &mut ProcessTable + &mut SmpState to
     // perform step 2 (bill_ptr = idle_proc), step 4 (RTS_PROC_STOP unset
     // for NR_BOOT_PROCS-NR_TASKS boot processes), and step 5/7
@@ -2597,7 +2597,7 @@ pub fn init_clock_and_interrupts() {
     // The instance is then moved into the global `IRQ_MANAGER` so that
     // trap entry points and `bsp_finish_booting` can reach it.
     let mut intr = CurrentInterruptController::new(pd.interrupt_controller());
-    // PD-22 step 2 check-and-reject + device-window VA injection (x86_64):
+    // Step 2c check-and-reject + device-window VA injection (x86_64):
     // BSP's IA32_APIC_BASE must equal the window's LAPIC page (per-CPU
     // checks re-run on every AP at its own first LAPIC MMIO — clock /
     // EOI paths); after validation the LAPIC driver's MMIO goes through
@@ -2641,7 +2641,7 @@ pub fn init_clock_and_interrupts() {
         minix_plat::x86_64_interrupt_set_ioapic_va(ioapic_va);
         minix_arch::arch::device_window::set_x86_window_live();
     }
-    // PD-22 step 2 check-and-reject + device-window VA injection (riscv64):
+    // Step 2c check-and-reject + device-window VA injection (riscv64):
     // the DTB-discovered PLIC base must equal the base the kernel device
     // window maps — a mismatch means the window and the driver would talk
     // to different devices. After validation the driver's MMIO goes through
@@ -2653,7 +2653,7 @@ pub fn init_clock_and_interrupts() {
         assert!(
             intr.plic_base() == plic_region.phys_base as usize,
             "PLIC base {:#x} != device-window base {:#x} — DTB/window drift, \
-             refusing (PD-22 check-and-reject)",
+             refusing (device-window check-and-reject)",
             intr.plic_base(),
             plic_region.phys_base
         );
@@ -3110,7 +3110,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                     DiagC::write_str("\n");
                 }
 
-                // A1 address-space identity hand-off: publish VM's bootstrap
+                // Address-space identity hand-off: publish VM's bootstrap
                 // root to VM itself. The kernel writes a `VmBootHandoff`
                 // page and maps it user read-only at `VM_BOOT_HANDOFF_VA`;
                 // VM reads it at startup and adopts the root as its own
@@ -3157,7 +3157,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 // install VM as the kernel-level ptproc
                 // (`set_current_ptproc_nr`). The bootstrap root IS VM's
                 // initial and permanent root: VM adopts it at startup
-                // (A1 hand-off via the VmBootHandoff page above), so there
+                // (handoff via the VmBootHandoff page above), so there
                 // is no later "VM installs its own page table" step —
                 // VMCTL SetAddrSpace only re-points *other* processes'
                 // page tables built by VM.
@@ -3877,7 +3877,7 @@ pub(crate) fn ipc_filter_pool_with(
 ///
 /// The C `kernel_may_alloc` gate has no Rust counterpart.
 ///
-/// Design decision D7 (08 §3): returns `!` to express never-returning in the type system.
+/// Returns `!` to express never-returning in the type system.
 /// Design decision D6 (08 §3): vm_running is CpuLocal for SMP correctness.
 ///
 /// `proc_table` is the `ProcessTable` built by `init_proc_and_boot` and
@@ -3939,7 +3939,7 @@ pub fn boot_init_timer() {
     // Hardware half (x86_64 asm IRQ stubs + IDT load + entry routing)
     // remains deferred — see todo.md.
     let clock_ep = Endpoint::from_generation_slot(0, crate::proc::proc_nr::CLOCK.0);
-    // A1: boot context — no BKL, no IRQs yet; boot_unchecked accessor.
+    // Boot context — no BKL, no IRQs yet; boot_unchecked accessor.
     unsafe { crate::irq_manager_boot_unchecked() }
         .register_hook(
             minix_plat::TIMER_IRQ,
@@ -5253,7 +5253,7 @@ pub fn finish_and_restore_addr() -> u64 {
 pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
     use crate::proc::proc_nr;
 
-    // A1: the BKL is held on entry (boot: acquired before smp_init per
+    // The BKL is held on entry (boot: acquired before smp_init per
     // C main.c; AP: acquired in smp_ap_tail after ap_finish_booting).
     // `assume_held` turns that convention into a debug-asserted witness;
     // everything below consumes `*_with(&section)` accessors, so a lost
@@ -5470,7 +5470,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
 
 #[cfg(test)]
 mod identity_device_map_tests {
-    //! SD-42: the Step-1 device carve-out, pinned through its pure helpers.
+    //! The Step-1 device carve-out, pinned through its pure helpers.
     //! The boot map itself only exists on real targets; what is testable here
     //! is the decision — which blocks split, and which pieces go Device.
 
@@ -5513,7 +5513,7 @@ mod tests {
     use minix_arch::paging::mock::MockPaging;
     use minix_types::USER_STACK_TOP;
 
-    /// Negative control for D-6: an entry that skipped allocator registration
+    /// Negative control: an entry that skipped allocator registration
     /// must stop instead of handing out guessed conventional-memory pages.
     #[test]
     #[should_panic(expected = "boot allocator not registered")]

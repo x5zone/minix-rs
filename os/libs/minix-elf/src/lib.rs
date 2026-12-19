@@ -23,6 +23,14 @@
 //! may use this parser early in boot before its own heap is ready. An iterator
 //! lets the caller process segments one-by-one without collecting them.
 //!
+//! # Deviation from Minix3 `loadfile`
+//!
+//! Minix3 `loadfile_elf32.c` skips `PT_LOAD` segments with
+//! `(p_flags & (PF_W|PF_X)) == 0`. `SegmentIter` yields every `PT_LOAD`
+//! segment: the three production linker scripts place `.rodata` in its own
+//! PF_R-only `PT_LOAD`, and it must be loaded. Consumers that need the C
+//! filter can inspect `LoadSegment::flags`.
+//!
 //! # Safety
 //!
 //! All parsing uses safe slice access with bounds checking.
@@ -414,6 +422,9 @@ impl<'a> Iterator for SegmentIter<'a> {
             if phdr.p_type != PT_LOAD {
                 continue;
             }
+            // Every PT_LOAD is yielded, including PF_R-only segments: the
+            // production linker scripts emit .rodata as a separate read-only
+            // PT_LOAD, whereas C loadfile skips segments without PF_W|PF_X.
 
             // Segment file bytes must fit within the image: an offset
             // overflow or an end past the image means truncation/corruption.
@@ -667,7 +678,7 @@ mod tests {
         assert_eq!(buf[1].vaddr, 0xFFFFFFFF80000000);
     }
 
-    // ── I-48 / D-084: malformed program headers surface as Err items ──
+    // ── malformed program headers surface as Err items ──
 
     /// Two PT_LOADs where the second's file bytes extend past the image
     /// end. The first segment must still come out as `Ok`, and the
@@ -1015,7 +1026,7 @@ mod tests {
         // Set p_filesz to a huge value so seg_end > image.len()
         // p_filesz is at phdr offset 32 (relative to phdr start at byte 64)
         image[64 + 32..64 + 40].copy_from_slice(&0xFFFF_FFFFu64.to_le_bytes());
-        // I-48 / D-084: a segment whose file bytes end past the image must
+        // A segment whose file bytes end past the image must
         // surface as an error, not be silently skipped. The old form made a
         // truncated image indistinguishable from "fewer segments", so every
         // consumer (boot layout, rs exec, VM bootstrap) silently loaded a
@@ -1028,7 +1039,7 @@ mod tests {
         assert!(iter.next().is_none());
     }
 
-    /// I-48 / D-084: `p_filesz > p_memsz` must surface as a precise error
+    /// `p_filesz > p_memsz` must surface as a precise error
     /// from the iterator itself, so every consumer (boot layout, rs exec,
     /// VM bootstrap) gets the overwrite guard without a per-caller check.
     /// Before this, only the boot path checked it and the other consumers

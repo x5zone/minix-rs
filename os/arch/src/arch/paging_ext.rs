@@ -360,6 +360,10 @@ mod page_size_tests {
         // `preferred <= fallback` ordering conjunct is unreachable for this
         // arch (its constants are GIB_1 > MIB_2), so this case pins
         // InvalidPreferred rather than that ordering check in isolation.
+        // The `fallback.size() <= base` ordering conjunct is likewise
+        // unreachable here because the `fallback.size() != FALLBACK_HUGE_PAGE_SIZE`
+        // check rejects any changed value first. Both ordering conjuncts are
+        // defensive cross-checks for an architecture with different constants.
         let swapped = BootPageSupport::<MockBootArch>::from_parts(
             base,
             1 << 52,

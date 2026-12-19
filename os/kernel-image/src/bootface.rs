@@ -82,7 +82,7 @@ const _: () = assert!(NR_BOOT_MODULES == 12);
 // `bootface_common`.
 
 // ── Layout contract constants (same source as riscv64.ld; check-layout.sh
-//    L0/L9/A1 reconcile them with the real board's `Domain0 Next Address`
+//    L0/L9 reconcile them with the real board's `Domain0 Next Address`
 //    to prevent drift) ──
 //
 // This group holds architecture truth (DRAM base / image physical base / pool
@@ -92,8 +92,8 @@ const _: () = assert!(NR_BOOT_MODULES == 12);
 
 /// QEMU virt DRAM base (lower bound of the DTB/table bound gates; same value
 /// as the `riscv64.ld` header note, and the base `opensbi_helpers`'s
-/// `MODULE_REGION_BASE` (0x8000_0000 + 32 MB) is derived from; L0/A1
-/// already protect the base from drifting).
+/// `MODULE_REGION_BASE` (0x8000_0000 + 32 MB) is derived from; L0
+/// already protects the base from drifting).
 const DRAM_BASE: u64 = 0x8000_0000;
 
 /// Image physical base (`riscv64.ld` `KERNEL_PHYS_BASE`: the loader places by

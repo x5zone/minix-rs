@@ -6,39 +6,37 @@ license = "MIT"
 
 [features]
 walk-hardening = ["minix-arch/walk-hardening"]
-# X-2/NK5 裸机隔离：本包 bin 是 no_std 裸机内核镜像（自带 panic_handler 与
-# global_allocator），宿主 `--workspace --bins` 必须跳过；真机构建成对传
-# `--target <triple> --features fw-<arch>-none`（与 test-kernels
-# 同一 fw-* 词汇表）。
+# Bare-metal isolation: this package's bin is a no_std kernel image (it
+# owns panic_handler and global_allocator), so host `--workspace --bins`
+# must skip it. Cross builds pass `--target <triple> --features
+# fw-<arch>-none` (the same fw-* vocabulary as test-kernels).
 #
-# `required-features` 是「全部必须开」的语义，没法让两个架构特性各自
-# 打开同一个 bin（NK4-B P3 M3.2）。做法：抽出架构无关的内部特性
-# `fw-none-image` 由 bin 要求，`fw-x86-none` / `fw-aarch64-none` /
-# `fw-riscv64-none` 都隐含它。对外零变化：`os/xtask/src/image.rs:212-222`
-# 仍只传 `--features fw-x86-none`；riscv64（P4 M4.2 同形接入）的镜像
-# 目前只由 `kernel-image/check-layout.sh riscv64` 取件，不经 xtask 装机
-# 面（riscv64 不是 UEFI 盘形，`os/xtask/src/image.rs:195-203` 的 honest
-# bail 保持）。链接脚本由
-# `--target` 选（见 build.rs），三个架构特性只标记「本架构已被要求
-# 产出」；fw-none-image 不单独对外使用，但它被直接打开时的行为与今天
-# 在宿主 triple 上传 `fw-x86-none` 同形（裸机 bin 在宿主缺
-# `eh_personality` 而编译失败），不构成隔离退化。
+# `required-features` means "all listed features required", so two arch
+# features cannot independently enable the same bin. An arch-neutral
+# internal feature `fw-none-image` is required by the bin; fw-x86-none /
+# fw-aarch64-none / fw-riscv64-none each imply it. External callers are
+# unchanged: os/xtask/src/image.rs still passes only `--features
+# fw-x86-none`; the riscv64 image is built by check-layout.sh and does not
+# go through the xtask disk-image path. The linker script is selected by
+# `--target` (see build.rs); the three arch features only mark "this arch
+# was requested". fw-none-image is not a public switch, and enabling it
+# directly behaves like fw-x86-none on the host triple (the bare-metal bin
+# fails on a missing `eh_personality`), so it does not weaken isolation.
 fw-none-image = ["minix-kernel/kernel-text-rx"]
 fw-x86-none = ["fw-none-image"]
 fw-aarch64-none = ["fw-none-image"]
 fw-riscv64-none = ["fw-none-image"]
-# D-61: the aarch64 UEFI receiver product. Same link script and LMA layout as
-# the direct product, but `rust_image_main` is the v1 handoff receiver
-# (`x0` = arena PA → `arch_boot_resume_v1`); the direct `-kernel` face
+# The aarch64 UEFI receiver product. Same link script and LMA layout as the
+# direct product, but `rust_image_main` is the v1 handoff receiver
+# (`x0` = arena PA -> `arch_boot_resume_v1`); the direct `-kernel` face
 # (`bootface_a64`) is not compiled in. Two cargo invocations = two build
-# products, mirroring `fw-riscv64-uboot` (D-73): the entry form must not be
-# guessed at run time from `x0 == 0`, which no firmware promises.
+# products, mirroring `fw-riscv64-uboot`: the entry form must not be guessed
+# at run time from `x0 == 0`, which no firmware promises.
 fw-aarch64-uefi-recv = ["fw-none-image"]
-# D-73: the U-Boot receiver product. Same link script and LMA layout as the
-# direct product, but the riscv64 `_start` is the v1 handoff receiver
-# (`a0` = arena PA → `arch_boot_resume_v1`); there is no bootface election
-# and no runtime fallback. Two cargo invocations = two build products, per
-# the D-73 frozen decision ("分道 = 两个构建产物，不做运行时分道猜测").
+# The U-Boot receiver product. Same link script and LMA layout as the direct
+# product, but the riscv64 `_start` is the v1 handoff receiver
+# (`a0` = arena PA -> `arch_boot_resume_v1`); there is no bootface election
+# and no runtime fallback. Two cargo invocations = two build products.
 fw-riscv64-uboot = ["fw-none-image"]
 
 [dependencies]
@@ -48,29 +46,31 @@ minix-plat = { path = "../plat" }
 minix-types = { path = "../libs/minix-types" }
 minix-boot = { path = "../libs/minix-boot" }
 
-# NK4-C 续-88 甲案：riscv64 自引导面复用 boot-shim 库的 U-Boot 取件车道
-# （BootFileTable/bump 池/BootStorage 装配——取页纪律单源，不在镜像侧
-# 复制第二份）与 fdt crate（a1 DTB 解 /memory、/chosen）。uefi feature
-# 不开：lib 侧 `uefi_helpers` 随之出局，bin 侧 UEFI 入口由
-# `required-features = ["fw-uefi-image"]` 门控，不消耗本依赖。只在
-# riscv64 target 注入（宿主/x86/aarch64 构建面零变化）。
+# The riscv64 self-boot face reuses boot-shim's U-Boot extraction path
+# (BootFileTable / bump pool / BootStorage assembly, one source for page
+# discipline) and the fdt crate (parse /memory and /chosen from a1). The
+# uefi feature stays off: the lib-side `uefi_helpers` is excluded, and the
+# bin-side UEFI entry is gated by `required-features = ["fw-uefi-image"]`.
+# Injected for the riscv64 target only.
 [target.'cfg(target_arch = "riscv64")'.dependencies]
 boot-shim = { path = "../boot-shim", default-features = false, features = ["opensbi"] }
 fdt = { workspace = true }
 
-# §续-406：aarch64 自引导面同车道（BootFileTable/magic/BootStorage 装配
-# 来自 opensbi_helpers 的架构无关半；bump 池本面自有——opensbi_helpers 的
-# 池基是 riscv DRAM）。uefi feature 不开，理由同 riscv64 块。
+# The aarch64 self-boot face uses the same path (BootFileTable / magic /
+# BootStorage assembly from opensbi_helpers' arch-neutral half; its bump
+# pool is local because opensbi_helpers' pool base is riscv DRAM). The uefi
+# feature stays off for the same reason as the riscv64 block.
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 boot-shim = { path = "../boot-shim", default-features = false, features = ["opensbi"] }
 fdt = { workspace = true }
 
-# 产出物就是取件契约位的文件名：cargo 对 none 目标产无扩展名工件
-# `target/<triple>/<profile>/kernel`，xtask image() 的取件
-# 缺省路径与之对齐（os/xtask/src/image.rs kernel_elf_path）。
-# 宿主可测的纯判据（DTB 边界、memmap 包含）。bin 是 no_std 裸机镜像
-# （panic_handler + global_allocator），`test = false`；这些门必须能变异测试，
-# 所以单独出一个 lib target。
+# The artifact keeps the filename expected by the extraction contract:
+# cargo produces `target/<triple>/<profile>/kernel` for none targets, and
+# xtask image()'s default path matches it (os/xtask/src/image.rs
+# kernel_elf_path). Host-testable pure predicates (DTB bounds, memmap
+# containment) live in a separate lib target because the bin is a no_std
+# image (panic_handler + global_allocator, `test = false`) and these gates
+# must be mutation-tested.
 [lib]
 name = "kernel_image_gates"
 path = "src/gates.rs"
