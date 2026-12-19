@@ -197,6 +197,61 @@ bad_sig_case() {
 }
 bad_sig_case
 
+# ── B5: `/memory` status 非 okay → DtbMemoryMap 拒绝（panic 臂）──
+bad_memory_case() {
+    local dtb="$WORK/bootface-bad-memory.dtb" log="$WORK/kimage-bad-memory.log"
+    cp "$BASE_DTB" "$dtb"
+    fdtput -p -t s "$dtb" /memory@80000000 status disabled >/dev/null 2>&1 \
+        || fail "fdtput bad-memory failed"
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "DTB memmap rejected" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "DTB memmap rejected" "$log"; then
+        echo "    PASS bad-memory"
+    else
+        fail "bad-memory did not hit the DTB memmap reject arm"
+    fi
+}
+echo "--- B5 坏 /memory status 负例："
+bad_memory_case
+
+# ── B6: chosen 表址落进 bump 池（magic 合法）→ BootFileTable overlap 断言 ──
+overlap_table_case() {
+    local dtb="$WORK/bootface-table-bump.dtb" log="$WORK/kimage-table-bump.log"
+    cp "$BASE_DTB" "$dtb"
+    fdtput -p -t x "$dtb" /chosen opensbi,boot-file-table 0x82000000 >/dev/null 2>&1 \
+        || fail "fdtput table-bump failed"
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -device "loader,addr=0x82000000,file=$TABLE_BIN" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "BootFileTable overlaps the bump pool" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "BootFileTable overlaps the bump pool" "$log"; then
+        echo "    PASS bad-table-bump"
+    else
+        fail "bad-table-bump did not hit the BootFileTable overlap assert"
+    fi
+}
+echo "--- B6 chosen 表址落 bump 池负例："
+overlap_table_case
+
 # QEMU rejects a bad DTB magic before the kernel sees it, so the
 # "DTB magic bad" halt arm is covered by the host dtb_magic_ok predicate
 # and code review, not by a -dtb negative case.

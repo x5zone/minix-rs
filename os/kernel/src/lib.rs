@@ -912,8 +912,8 @@ fn boot_validate_and_prepare<A: BootArch>(
     // Capability facts only: no page-size choice happens here. The window
     // table is assembled by the caller after this function returns, so the
     // physical-address bound is checked per window in
-    // `assert_boot_windows_addressable`; requiring the platform to cover the
-    // whole VA ceiling would make support depend on a blanket 4 GiB premise.
+    // `BootWindows::check(phys_addr_limit)`; requiring the platform to cover
+    // the whole VA ceiling would make support depend on a blanket 4 GiB premise.
     let support = detect_boot_page_support::<A>()
         .unwrap_or_else(|e| panic!("arch_boot: page-size capability facts: {e}"));
     boot_stage!("kernel: v4 capability facts ok\n");
@@ -4260,10 +4260,11 @@ pub fn current_root_phys() -> Option<minix_types::PhysBytes> {
 
 /// Record the bootstrap page-table root physical address.
 ///
-/// Called once from `arch_boot_impl` after `Paging::enable()` succeeds.
-/// The value remains valid until the bootstrap table is replaced (e.g.,
-/// by a VMCTL SetAddrSpace that installs VM's page table as the active
-/// root).
+/// Called from `arch_boot_impl` after `Paging::enable()` succeeds and from
+/// `resume_additive` for the cross-image resume leg (which records the
+/// already-live root). The value remains valid until the bootstrap table is
+/// replaced (e.g., by a VMCTL SetAddrSpace that installs VM's page table as
+/// the active root).
 ///
 /// # Concurrency
 ///
@@ -5766,6 +5767,10 @@ mod tests {
 
         // Step 3: enable recorded the root page.
         assert_eq!(crate::current_root_phys(), Some(root_page));
+        assert!(
+            query(0x4000_0000).is_none(),
+            "a low address outside the declared windows must stay unmapped"
+        );
     }
 
     #[test]
@@ -5900,6 +5905,13 @@ mod tests {
         windows.push(0x1000, 0x2001);
         let _ = crate::build_bootstrap_root_and_enable::<minix_arch::arch::boot_arch::MockBootArch>(
             PhysBytes(0x1000), &policy, &windows, 0x2000, &[]);
+    }
+
+    #[test]
+    #[should_panic(expected = "kern_virt_base must be page-aligned")]
+    fn test_boot_rejects_unaligned_kern_virt_base() {
+        let _ = crate::boot_validate_and_prepare::<minix_arch::arch::boot_arch::MockBootArch>(
+            VirBytes(0xFFFF_8000_0000_0008), PhysBytes(0x200_000), 0x8);
     }
 
     #[test]

@@ -483,40 +483,9 @@ fn halt() -> ! {
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     // The image-time panic surface cannot reach the formatting machinery (no
-    // heap dependency): write the panic message + location into the early
-    // console through a fixed-size stack buffer, then park (debugging need: a
-    // bare "PANIC" line cannot locate anything, the payload is mandatory).
+    // heap dependency): write the payload directly when it is a string.
     early_console::write_str("### minix-rs kernel image: PANIC — ");
-    struct StackWriter<'a> {
-        buf: &'a mut [u8],
-        pos: usize,
-    }
-    impl core::fmt::Write for StackWriter<'_> {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            for &b in s.as_bytes() {
-                if self.pos >= self.buf.len() {
-                    break;
-                }
-                self.buf[self.pos] = b;
-                self.pos += 1;
-            }
-            Ok(())
-        }
-    }
-    let mut buf = [0u8; 200];
-    let mut w = StackWriter { buf: &mut buf, pos: 0 };
-    // `write_fmt` on `PanicInfo` renders the message; append the location.
-    let _ = core::fmt::write(&mut w, format_args!("{info}"));
-    let n = w.pos;
-    // The 200-byte cap can truncate mid-`char`, so validate rather than
-    // assume ASCII: a non-UTF-8 tail falls back to a shorter valid prefix
-    // (`utf8::floor`-style loop) instead of UB via `from_utf8_unchecked`.
-    let mut end = n;
-    while end > 0 && core::str::from_utf8(&buf[..end]).is_err() {
-        end -= 1;
-    }
-    let text = core::str::from_utf8(&buf[..end]).unwrap_or("");
-    early_console::write_str(text);
+    early_console::write_str(info.message().as_str().unwrap_or("non-string panic"));
     early_console::write_str(" — halting\n");
     halt()
 }

@@ -12,157 +12,35 @@ use minix_types::{PhysBytes, USER_STACK_TOP, VirBytes};
 
 #[test]
 fn boot_simulation_full_flow() {
-    // ── Set up simulated hardware (what UEFI would provide) ──
-
-    let memmap: &'static [MemoryRegion] = &[MemoryRegion {
-        base: PhysBytes(0x200000), // 2MB, conventional RAM start
-        len: 0x2000000,            // 32MB
-    }];
-
-    let kernel_info = KernelInfo {
-        report: BootReport {
-            // x86-64 kernel half
-            kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
-            // loaded at 2MB
-            kern_phys_base: PhysBytes(0x200000),
-            // 4MB kernel
-            kern_size: 0x400000,
-            // no boot modules yet
-            boot_modules: &[],
-            platform_sources: &[],
-            param_buf: &[],
-            reserved_regions: &[],
-            source_records: &[],
-            memmap,
-        },
-        authority: minix_boot::RamAuthority::DTB,
-    };
-
-    let root_page = PhysBytes(0x1000); // physical page for PML4
-
-    // ── Print setup diagnostics ──
-
-    println!("╔══════════════════════════════════════════════════════╗");
-    println!("║     Minix-RS Kernel Boot Integration Test          ║");
-    println!("╚══════════════════════════════════════════════════════╝");
-    println!();
-    println!("── Simulated Hardware ──");
-    for (i, region) in kernel_info.report.memmap.iter().enumerate() {
-        println!(
-            "  memmap[{}]: base=0x{:016x} len=0x{:x} ({} MB)",
-            i,
-            region.base.0,
-            region.len,
-            region.len / (1024 * 1024)
-        );
-    }
-    println!(
-        "  kernel: phys=0x{:016x} virt=0x{:016x} size={} KB",
-        kernel_info.report.kern_phys_base.0,
-        kernel_info.report.kern_virt_base.0,
-        kernel_info.report.kern_size / 1024
-    );
-    println!("  root_page: phys=0x{:x}", root_page.0);
-    println!("  user_sp: 0x{:016x}", minix_types::USER_STACK_TOP);
-
-    // ── Run boot flow step-by-step (instrumented version of arch_boot_impl) ──
-
-    use minix_arch::paging::mock::MockPaging;
     use minix_arch::paging::{PageFlags, Paging};
-    use minix_arch::paging_ext::HugePages;
 
-    println!();
-    println!("── Step 1: Create empty page table root ──");
-    let mut paging = MockPaging::new_from_page(root_page, minix_arch::paging::PteChannel::Identity);
-
-    let huge_size = MockPaging::FALLBACK_HUGE_PAGE_SIZE;
-    println!(
-        "  PAGE_SIZE={} huge_granularity={} KB",
-        MockPaging::PAGE_SIZE,
-        huge_size.bytes() / 1024
+    let paging = minix_kernel::build_bootstrap_root_mock(
+        VirBytes(0xFFFF_8000_0000_0000),
+        PhysBytes(0x200_000),
+        0x400_000,
+        PhysBytes(0x1000),
     );
 
-    println!();
-    println!("── Step 2: Identity mapping (C: pg_identity) ──");
-    let mut identity_pages = 0u64;
-    for region in kernel_info.report.memmap {
-        let mut addr = region.base.0;
-        let end = addr + region.len as u64;
-        while addr < end {
-            paging
-                .map_huge(
-                    VirBytes(addr),
-                    PhysBytes(addr),
-                    huge_size,
-                    PageFlags::read_write(),
-                )
-                .unwrap();
-            addr += huge_size.bytes();
-            identity_pages += 1;
-        }
-    }
-    println!("  identity_pages: {}", identity_pages);
+    let (pa, flags) = paging
+        .query(VirBytes(0xFFFF_8000_0000_0000))
+        .expect("kernel high-half page must be mapped by the production builder");
+    assert_eq!(pa.0, 0x200_000);
+    assert!(flags.contains(PageFlags::EXECUTABLE));
 
-    // Verify mapping
-    let verify_addr = kernel_info.report.memmap[0].base.0;
-    match paging.query(VirBytes(verify_addr)) {
-        Some((phys, flags)) => {
-            println!(
-                "  verify: vaddr=0x{:x} → padddr=0x{:x} flags={:?}",
-                verify_addr, phys.0, flags
-            );
-        }
-        None => panic!("identity mapping verification failed"),
-    }
+    let (pa2, _) = paging
+        .query(VirBytes(0xFFFF_8000_0020_0000))
+        .expect("second kernel huge page must be mapped");
+    assert_eq!(pa2.0, 0x400_000);
 
-    println!();
-    println!("── Step 3: Kernel high-address mapping (C: pg_mapkernel) ──");
-    let mut kernel_pages = 0u64;
-    let mut offset = 0u64;
-    while offset < kernel_info.report.kern_size {
-        paging
-            .map_huge(
-                VirBytes(kernel_info.report.kern_virt_base.0 + offset),
-                PhysBytes(kernel_info.report.kern_phys_base.0 + offset),
-                huge_size,
-                PageFlags::kernel_read_write(),
-            )
-            .unwrap();
-        offset += huge_size.bytes();
-        kernel_pages += 1;
-    }
-    println!("  kernel_pages: {}", kernel_pages);
-
-    // Verify kernel mapping
-    match paging.query(VirBytes(kernel_info.report.kern_virt_base.0)) {
-        Some((phys, flags)) => {
-            println!(
-                "  verify: vaddr=0x{:x} → padddr=0x{:x} flags={:?}",
-                kernel_info.report.kern_virt_base.0, phys.0, flags
-            );
-        }
-        None => panic!("kernel mapping verification failed"),
-    }
-
-    println!();
-    println!("── Step 4: Enable paging (C: pg_load + vm_enable_paging) ──");
-    let root_phys = unsafe { paging.enable() };
-    println!("  root_phys: 0x{:x}", root_phys.0);
-
-    println!();
-    println!("── Summary ──");
-    println!("  identity_pages:  {}", identity_pages);
-    println!("  kernel_pages:    {}", kernel_pages);
-    println!(
-        "  total_mapped:    {} × {}KB = {} MB",
-        identity_pages + kernel_pages,
-        huge_size.bytes() / 1024,
-        (identity_pages + kernel_pages) * huge_size.bytes() / (1024 * 1024)
+    let (lma_pa, lma_flags) = paging
+        .query(VirBytes(0x200_000))
+        .expect("kernel LMA identity page must be mapped");
+    assert_eq!(lma_pa.0, 0x200_000);
+    assert!(lma_flags.contains(PageFlags::EXECUTABLE));
+    assert!(
+        paging.query(VirBytes(0x4000_0000)).is_none(),
+        "addresses outside the declared windows stay unmapped"
     );
-    println!("  arch:            x86-64 (mock, no real HW)");
-    println!();
-    println!("  Hello, World! 🎉");
-    println!();
 }
 
 #[test]

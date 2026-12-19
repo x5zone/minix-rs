@@ -990,6 +990,20 @@ mod tests {
     }
 
     #[test]
+    fn test_segment_offset_add_overflow_is_rejected() {
+        let mut image = build_test_elf();
+        // First PT_LOAD: p_offset = u64::MAX, p_filesz = 2 => checked_add wraps.
+        image[72..80].copy_from_slice(&u64::MAX.to_le_bytes());
+        image[96..104].copy_from_slice(&2u64.to_le_bytes());
+        image[104..112].copy_from_slice(&2u64.to_le_bytes());
+        let mut iter = segment_iter(&image).unwrap();
+        assert!(matches!(
+            iter.next(),
+            Some(Err(ElfError::SegmentOutOfBounds))
+        ));
+    }
+
+    #[test]
     fn test_segment_iter_phdr_offset_overflow_is_rejected() {
         let mut image = build_test_elf();
         // e_phoff near u64::MAX plus one 56-byte entry wraps; the checked

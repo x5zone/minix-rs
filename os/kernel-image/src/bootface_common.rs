@@ -427,9 +427,13 @@ where
     // Owned form — the arrays live on this face's stack and
     // are committed into `storage` after the fill stages below; the
     // collector's `'static` tables are not written.
-    let owned = DtbMemoryMap::new(&fdt, params.fw_end)
-        .collect_owned()
-        .expect("bootface: DTB memmap rejected (capacity or reservation shape) — halting");
+    let owned = match DtbMemoryMap::new(&fdt, params.fw_end).collect_owned() {
+        Ok(owned) => owned,
+        Err(_) => {
+            say("### minix-rs kernel image: DTB memmap rejected — halting\n");
+            crate::halt();
+        }
+    };
     let memmap = owned.free();
     let reserved = owned.reserved();
     let sources = owned.sources();
@@ -487,8 +491,16 @@ where
     write_hex(&say, pt_end);
     say("\n");
 
-    assert!(params.dtb_pa + fdt_total as u64 <= params.bump_start || params.dtb_pa >= params.bump_end, "bootface: DTB blob overlaps the bump pool — module copies would overwrite fdt data");
-    assert!(table_pa + core::mem::size_of::<BootFileTable>() as u64 <= params.bump_start || table_pa >= params.bump_end, "bootface: BootFileTable overlaps the bump pool — module copies would overwrite the table");
+    if !(params.dtb_pa + fdt_total as u64 <= params.bump_start || params.dtb_pa >= params.bump_end) {
+        say("### minix-rs kernel image: PANIC — bootface: DTB blob overlaps the bump pool\n");
+        crate::halt();
+    }
+    if !(table_pa + core::mem::size_of::<BootFileTable>() as u64 <= params.bump_start
+        || table_pa >= params.bump_end)
+    {
+        say("### minix-rs kernel image: PANIC — bootface: BootFileTable overlaps the bump pool — module copies would overwrite the table\n");
+        crate::halt();
+    }
     // 4. 12 modules: basename check, then copy straight into bump pages.
     storage.fill_modules(|module_table| {
         if place_modules(
