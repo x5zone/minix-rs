@@ -492,6 +492,7 @@ pub fn machine_type(image: &[u8]) -> Result<u16, ElfError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::vec::Vec;
 
     /// Maximum number of PT_LOAD segments we expect in test ELFs.
     const MAX_TEST_SEGMENTS: usize = 4;
@@ -795,23 +796,16 @@ mod tests {
         let image = build_test_elf();
         let mut iter = segment_iter(&image).unwrap();
         let entry = iter.ehdr().e_entry;
-
-        let mut kern_phys_base = u64::MAX;
-        let mut kern_virt_base = u64::MAX;
-        let mut kern_end_phys = 0u64;
-
-        while let Some(seg_result) = iter.next() {
-            let seg = seg_result.expect("fixture ELF segments must be well-formed");
-            kern_phys_base = kern_phys_base.min(seg.paddr);
-            kern_virt_base = kern_virt_base.min(seg.vaddr);
-            kern_end_phys = kern_end_phys.max(seg.paddr + seg.memsz);
-        }
-
-        assert_eq!(kern_phys_base, 0x200000);
-        assert_eq!(kern_virt_base, 0xFFFFFFFF80000000);
-        assert_eq!(kern_end_phys, 0x200000 + 0x2000); // paddr + memsz
-        assert_eq!(kern_end_phys - kern_phys_base, 0x2000); // kern_size
+        let segs: Vec<_> = iter
+            .map(|r| r.expect("fixture ELF segments must be well-formed"))
+            .collect();
+        assert_eq!(segs.len(), 1);
+        assert_eq!(
+            (segs[0].paddr, segs[0].vaddr, segs[0].memsz),
+            (0x200000, 0xFFFFFFFF80000000, 0x2000)
+        );
         assert_eq!(entry, 0xFFFFFFFF80001000);
+
     }
 
     /// Check `segment_iter` yields the two PT_LOAD segments in order.
@@ -859,25 +853,20 @@ mod tests {
 
         let mut iter = segment_iter(&image).unwrap();
         let entry = iter.ehdr().e_entry;
-
-        let mut kern_phys_base = u64::MAX;
-        let mut kern_virt_base = u64::MAX;
-        let mut kern_end_phys = 0u64;
-
-        while let Some(seg_result) = iter.next() {
-            let seg = seg_result.expect("fixture ELF segments must be well-formed");
-            kern_phys_base = kern_phys_base.min(seg.paddr);
-            kern_virt_base = kern_virt_base.min(seg.vaddr);
-            kern_end_phys = kern_end_phys.max(seg.paddr + seg.memsz);
-        }
-
-        assert_eq!(kern_phys_base, 0x200000);
-        assert_eq!(kern_virt_base, 0xFFFFFFFF80000000);
-        // kern_end_phys = max(0x200000+0x1000, 0x300000+0x2000) = 0x302000
-        assert_eq!(kern_end_phys, 0x302000);
-        // kern_size = 0x302000 - 0x200000 = 0x102000
-        assert_eq!(kern_end_phys - kern_phys_base, 0x102000);
+        let segs: Vec<_> = iter
+            .map(|r| r.expect("fixture ELF segments must be well-formed"))
+            .collect();
+        assert_eq!(segs.len(), 2);
+        assert_eq!(
+            (segs[0].paddr, segs[0].vaddr, segs[0].memsz),
+            (0x200000, 0xFFFFFFFF80000000, 0x1000)
+        );
+        assert_eq!(
+            (segs[1].paddr, segs[1].vaddr, segs[1].memsz),
+            (0x300000, 0xFFFFFFFF80100000, 0x2000)
+        );
         assert_eq!(entry, 0xFFFFFFFF80001000);
+
     }
 
     /// Simulate segment data copy and BSS zero-fill.
@@ -1218,24 +1207,22 @@ mod tests {
         ph3[48..56].copy_from_slice(&0x1000u64.to_le_bytes());
 
         let mut iter = segment_iter(&image).unwrap();
-        let mut kern_phys_base = u64::MAX;
-        let mut kern_virt_base = u64::MAX;
-        let mut kern_end_phys = 0u64;
-        let mut seg_count = 0;
+        let segs: Vec<_> = iter
+            .map(|r| r.expect("fixture ELF segments must be well-formed"))
+            .collect();
+        assert_eq!(segs.len(), 3);
+        assert_eq!(
+            (segs[0].paddr, segs[0].vaddr, segs[0].memsz),
+            (0x200000, 0xFFFFFFFF80000000, 0x1000)
+        );
+        assert_eq!(
+            (segs[1].paddr, segs[1].vaddr, segs[1].memsz),
+            (0x300000, 0xFFFFFFFF80100000, 0x2000)
+        );
+        assert_eq!(
+            (segs[2].paddr, segs[2].vaddr, segs[2].memsz),
+            (0x302000, 0xFFFFFFFF80102000, 0x1000)
+        );
 
-        while let Some(seg_result) = iter.next() {
-            let seg = seg_result.expect("fixture ELF segments must be well-formed");
-            seg_count += 1;
-            kern_phys_base = kern_phys_base.min(seg.paddr);
-            kern_virt_base = kern_virt_base.min(seg.vaddr);
-            kern_end_phys = kern_end_phys.max(seg.paddr + seg.memsz);
-        }
-
-        assert_eq!(seg_count, 3);
-        assert_eq!(kern_phys_base, 0x200000);
-        assert_eq!(kern_virt_base, 0xFFFFFFFF80000000);
-        // kern_end = max(0x200000+0x1000, 0x300000+0x2000, 0x302000+0x1000) = 0x303000
-        assert_eq!(kern_end_phys, 0x303000);
-        assert_eq!(kern_end_phys - kern_phys_base, 0x103000);
     }
 }
