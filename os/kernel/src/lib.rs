@@ -3911,7 +3911,7 @@ pub fn boot_init_timer() {
     // (gated by sie.STIE, no PLIC source); their clock gating is done by
     // enable_timer_irq() above and needs no PIC remapping (ground truth:
     // minix3 i8259.c belongs to arch/i386; per-arch TIMER_IRQ semantics are
-    // in plat/src/lib.rs:60-69).
+    // in the per-arch TIMER_IRQ definitions).
     #[cfg(target_arch = "x86_64")]
     minix_plat::pic_init();
 }
@@ -4007,7 +4007,7 @@ fn bsp_finish_booting(
     // C: fpu_init() — arch-specific (arch_system.c, i386/earm).
     // This is a global "is FPU present" probe that updates
     // `cpulocals.fpu_presence`. In Rust, `CpuLocal::fpu_presence` is
-    // already a `bool` field (see smp.rs:134). All three target
+    // already a `bool` field in `smp::CpuLocal`. All three target
     // architectures (x86-64, aarch64, riscv64) have FPUs, so we set
     // the BSP's fpu_presence to `true`. The per-process FPU init is
     // handled by `CpuContextArch::build_cpu_context` via the per-arch FPU
