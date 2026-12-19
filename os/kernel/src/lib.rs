@@ -1881,7 +1881,7 @@ pub fn kmain(kernel_info: &KernelInfo) -> ! {
     // afterwards; a future consumer must copy it or register it as a live
     // object. Boot module blobs, the kernel
     // image, the self root page and the boot bump region stay reserved for
-    // the whole run by the A2 deduction record.
+    // the whole run by the deduction record.
     // Phase A.5: Platform discovery — initialize PlatformContext from KernelInfo.
     // This MUST run before init_clock_and_interrupts() because the clock,
     // interrupt controller, and arch_init all read hardware parameters
@@ -2407,7 +2407,7 @@ pub fn init_protection(kernel_info: &KernelInfo) {
     // second instance.
     let prot = CurrentProtection::init(bsp_logical, kernel_info.kern_stack_top());
     store_protection(prot);
-    // E1: the instance's address changed when it moved into the global —
+    // The instance's address changed when it moved into the global —
     // the TSS descriptors embedded in the GDT still encode the pre-move
     // stack-local bases. Rebuild them from the final addresses before
     // ltr; otherwise the first CPL3→CPL0 transition (user-mode entry)
@@ -2492,7 +2492,7 @@ pub(crate) fn with_protection<R>(
 }
 
 /// Mutable variant for boot-time fixes that must run against the live
-/// tables (E1: the TSS descriptor rebuild after the instance moved into
+/// tables (the TSS descriptor rebuild after the instance moved into
 /// the global). Single-threaded boot only. x86-only: the live-image
 /// statics and the TSS fix-ups are x86 semantics (aarch64/riscv64 keep
 /// register-state protection — nothing mutable is stored).
@@ -2829,7 +2829,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
         let priv_id = priv_table
             .grant_capability(nr, template)
             .expect("grant_capability: kernel task priv slot occupied");
-        // E1 slice 5: link the priv slot back into the process — C's
+        // Link the priv slot back into the process — C's
         // `get_priv(rp, id)` sets rp->p_priv (proc.h); without this the
         // process's priv_id stays None and every kernel call is denied
         // ECALLDENIED (observed live in test-user-trap).
@@ -2889,7 +2889,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
             let priv_id = priv_table
                 .grant_capability(nr, template)
                 .expect("grant_capability: static priv slot occupied");
-            // E1 slice 5: same priv-link as the kernel-task loop — without
+            // Same priv-link as the kernel-task loop — without
             // it the schedulable services fail every kernel call with
             // ECALLDENIED (C: get_priv(rp, id) → rp->p_priv).
             proc.priv_id = Some(priv_id);
@@ -2921,59 +2921,6 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
 
         // VM ELF loading (§12.2: now returns Result, no silent failure).
         let entry = if is_vm {
-            #[cfg(feature = "mock")]
-            {
-                use minix_arch::DirectMapArch as _;
-                use minix_arch::MockDirectMap;
-                use minix_arch::arch::frame::{VmBootAllocator, VmBootRegion};
-                use minix_arch::paging::mock::MockPaging;
-
-                // VM image frames come from the VM Bootstrap Memory Handoff
-                // (frame.rs module doc-comment). PA is decoupled from the
-                // ELF VA. The boot-shim memmap reports all conventional RAM
-                // as free — including the kernel image and boot-module
-                // regions — so the occupied ranges must be excluded here
-                // (invariant 1: `VmBootRegion ∩ ReservedRegions = ∅`).
-                // Collect occupied ranges: kernel image + every boot module
-                // + the handoff root page + the boot bump region (bootstrap
-                // page tables live there) — all four are live at the first
-                // VM allocation, which runs before any deduction is published.
-                // (fixed array — boot is zero-heap, no Vec).
-                let (exclusions, n_excl) = vm_boot_exclusions(
-                    kernel_info.kern_phys_base,
-                    kernel_info.kern_size as usize,
-                    kernel_info.boot_modules,
-                    current_root_phys(),
-                    crate::boot_alloc::boot_alloc_region(),
-                );
-                let regions = VmBootRegion::select_multi(kernel_info.memmap, &exclusions[..n_excl])
-                    .expect("init_proc_and_boot: VM bootstrap region selection failed")
-                    .unwrap_or_else(|| {
-                        panic!(
-                            "init_proc_and_boot: no free memory for VM bootstrap region \
-                             (after excluding kernel, boot modules, root page and bump)"
-                        )
-                    });
-                let mut vm_alloc = VmBootAllocator::new(regions);
-                let mut paging = MockPaging::new_from_page(
-                    PhysBytes(0),
-                    minix_arch::paging::PteChannel::Identity,
-                );
-                let access = MockDirectMap;
-                let vm_result =
-                    load_vm_elf(module, kernel_info, &mut paging, &mut vm_alloc, &access)
-                        .unwrap_or_else(|e| {
-                            panic!("load_vm_elf: VM ELF is required at boot: {e:?}")
-                        });
-                // C: protect.c clears the module's mod_start/
-                // mod_end to hand its pages back to the boot allocator. The
-                // Rust port keeps every module blob reserved instead: the
-                // A2 deduction record covers it, and the kernel's boot-exec
-                // reads each blob while loading the servers, so reclaiming
-                // it would let the VM bootstrap allocator overwrite a blob
-                // that is still in use (gh53/58).
-                EntrySpec::loaded(vm_result.pc, vm_result.sp, vm_result.ps_strings)
-            }
             #[cfg(not(feature = "mock"))]
             {
                 // Real VM ELF loading at boot.
@@ -3039,7 +2986,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
 
                 // C: protect.c reclaims the module's pages; this
                 // port keeps the whole blob reserved (see the mock branch
-                // above and the A2 deduction record).
+                // above and the deduction record).
                 // Vacate the boot-identity leftovers under
                 // VM's runtime user VA layout. ELF segment VAs are handled
                 // inside `load_elf_into` (per-page eviction). The remaining
@@ -3112,7 +3059,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                 // page table (`VmSelfPageTable::adopt`, see
                 // 07-paging_init_design §4). The handoff frame is allocated
                 // from the VM bootstrap allocator, so it lands in the
-                // LiveBootstrap record that the A2 free-region
+                // LiveBootstrap record that the free-region
                 // classification deducts.
                 let handoff_frame = vm_alloc
                     .alloc_page()
@@ -3873,7 +3820,7 @@ pub(crate) fn ipc_filter_pool_with(
 /// The C `kernel_may_alloc` gate has no Rust counterpart.
 ///
 /// Returns `!` to express never-returning in the type system.
-/// Design decision D6 (08 §3): vm_running is CpuLocal for SMP correctness.
+/// vm_running is CpuLocal for SMP correctness.
 ///
 /// `proc_table` is the `ProcessTable` built by `init_proc_and_boot` and
 /// threaded through Phase D→F. Step 2 (bill_ptr/proc_ptr=IDLE) and
@@ -5063,7 +5010,7 @@ fn finish_and_restore(
         // Consume the record so the next dispatch cannot reuse this entry's
         // style (C:585 — p_kern_trap_style = KTS_NONE before branching).
         p.trap_style = TrapStyle::NoEntry;
-        // F2 minimal closure of the clear point for the kernel-assisted
+        // Clear point for the kernel-assisted
         // flush: when restoring after fault-fill, invlpg the faulting page
         // right now, with this process's CR3 active. INVLPG only shoots down
         // non-G entries tagged with the current CR3 — the clear point (VM's
@@ -5083,7 +5030,7 @@ fn finish_and_restore(
         // (see the SMP todo list) — until then no entry path records Syscall, so
         // this arm converts silent corruption into a loud stop.
         Some(ReturnSequence::FastSyscall) => {
-            panic!("restore_user_context: fast-syscall return sequence lands with S-8")
+            panic!("restore_user_context: fast-syscall return sequence has no clear point")
         }
         // C: arch_system.c — panic("no entry trap style known").
         None => panic!("no entry trap style known"),
@@ -5791,7 +5738,7 @@ mod tests {
         assert!(!pc_in_kmain_image(0x20_1000, 0x20_0000, 0));
     }
 
-    /// M6 (host-side): the production bootstrap builder maps the kernel
+    /// The production bootstrap builder maps the kernel
     /// image at its high VA, and the device-piece predicate is exercised
     /// directly instead of re-running Step 1's rounding loop in the test.
     #[test]
@@ -7343,7 +7290,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "fast-syscall return sequence lands with S-8")]
+    #[should_panic(expected = "fast-syscall return sequence has no clear point")]
     fn test_finish_and_restore_fast_syscall_style_is_loud_placeholder() {
         // A skinny-frame fast entry pairs a sysret-class return; taking the
         // full-context path with a mismatched frame would be silent

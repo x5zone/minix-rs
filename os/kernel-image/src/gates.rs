@@ -62,7 +62,7 @@ pub fn dtb_bounded(
     };
     dtb_pa >= dram_base
         && end <= dram_end
-        && end <= 0x1_0000_0000
+        && end <= minix_arch::BOOT_IDENTITY_MAP_END
         && (end <= kern_phys_base || dtb_pa >= kern_phys_base + kern_size)
 }
 
@@ -141,7 +141,10 @@ pub fn module_table_ok(entries: usize, required: usize) -> bool {
 /// The destination-page gate: the freshly allocated pages must be clear of
 /// the kernel image span.
 pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> bool {
-    let Some(dest_end) = dest.checked_add(pages * 4096) else {
+    let Some(len) = pages.checked_mul(4096) else {
+        return false;
+    };
+    let Some(dest_end) = dest.checked_add(len) else {
         return false;
     };
     dest_end <= kern_start || dest >= kern_end
@@ -267,6 +270,7 @@ mod tests {
         assert!(!module_dest_ok(0x1800, 1, 0x2000, 0x3000));
         assert!(module_dest_ok(0x3000, 1, 0x2000, 0x3000));
         assert!(!module_dest_ok(u64::MAX - 100, 1, 0x2000, 0x3000));
+        assert!(!module_dest_ok(0x1000, u64::MAX, 0x2000, 0x3000));
     }
 
     #[test]
