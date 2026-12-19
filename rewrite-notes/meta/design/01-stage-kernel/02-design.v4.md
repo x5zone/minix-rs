@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码轮 r06 已清代码集陈旧痕迹。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -16,7 +16,7 @@
 | J3 | 映射 | 映射先于进入 | Step1 恒等/Step2 内核/Step2b/2c/Step3 enable | 开分页后取指 fault |
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
-`[ARCH: boot 最小恒等窗口与 Step 1 的 supervisor-only、DEVICE 标志]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`；Direct Map 在 Step 4 单独建立。本轮标注口径：设计（本段）+ 两处代码（`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END`、`os/kernel/src/lib.rs` 的 Step 1–3 注释，英文标记改为 “minimal boot identity windows / supervisor-only flags”）；正文侧的 `[ARCH]` 标记随 Ch4 的 02 对照落。
+`[ARCH: boot 最小恒等窗口与 Step 1 的 supervisor-only + DEVICE 标志]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`；Direct Map 在 Step 4 单独建立。本轮标注口径：设计（本段）+ 两处代码（`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END`、`os/kernel/src/lib.rs` 的 Step 1–3 注释，英文标记改为 “minimal boot identity windows / supervisor-only flags”）；正文侧的 `[ARCH]` 标记随 Ch4 的 02 对照落。
 
 窗口校验不再用 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
@@ -24,7 +24,7 @@
 
 ## Ch3. 决策清单
 
-本轮为决策表第二轮评审：M-1..M-10 相对上轮无变化；M-11 新增，回应 F-82e25ab2255e（新增行）。
+本轮为决策表第二轮评审：M-1..M-10 相对上轮无变化；M-11 新增，回应 F-82e25ab2255e（本轮新增）。
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
 |---|---|---|---|---|---|---|---|
@@ -48,4 +48,4 @@
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
 - `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 跨距对 `KERN_SIZE`，x86_64 不判该行、由 `x86_64.ld` 的 ASSERT 上界覆盖；L10 为 C 段归属）；该脚本是手动检查，未被 `run_all.sh` 或 CI 调用，引用这些断言时按手动检查记证据口径。
-- `module_gate` 不收 `slot`（`place_modules` 的循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体。
+- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体。
