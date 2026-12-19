@@ -45,5 +45,5 @@
 - `pre_init`：`pg_*` 五步在 02；`get_parameters` 在 01。
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
-- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 只是链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
+- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 均为链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
 - `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体。
