@@ -289,6 +289,7 @@ mod page_size_tests {
     #[test]
     fn construction_rejects_non_powers_of_two_and_sub_page_sizes() {
         assert_eq!(PageSize::try_from_bytes(0), None);
+        assert_eq!(PageSize::try_from_bytes(2048), None);
         assert_eq!(PageSize::try_from_bytes(3000), None);
         assert_eq!(PageSize::try_from_bytes(4095), None);
         assert_eq!(PageSize::try_from_bytes(6144), None);
@@ -354,6 +355,11 @@ mod page_size_tests {
             Err(PageSupportError::InvalidBasePageSize)
         );
 
+        // Note: with MockBootArch, `preferred == fallback` is already rejected
+        // by the `preferred.size() != HUGE_PAGE_SIZE` conjunct; the
+        // `preferred <= fallback` ordering conjunct is unreachable for this
+        // arch (its constants are GIB_1 > MIB_2), so this case pins
+        // InvalidPreferred rather than that ordering check in isolation.
         let swapped = BootPageSupport::<MockBootArch>::from_parts(
             base,
             1 << 52,

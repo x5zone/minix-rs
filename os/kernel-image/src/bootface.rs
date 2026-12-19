@@ -190,5 +190,3 @@ fn say_hex(v: u64) {
     early_console::write_str(core::str::from_utf8(&buf).unwrap_or(""));
 }
 
-// ── .bss assembly cells (exclusive writes on the boot face, read-only
-//    afterwards) ──
