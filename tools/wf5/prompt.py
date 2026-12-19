@@ -88,7 +88,7 @@ def read_plan(doc: str, unit: table.Unit, brief: str, gv: GitView,
             out.append((x, "必读代码/材料", None))
     if unit.kind == "design":
         have = {p for p, _l, _t in out}
-        for q in codeset.code_set(gv, doc, unit):
+        for q in codeset.code_set(gv, doc, unit, head):
             if q not in have and (gv.root / q).is_file():
                 out.append((q, "必读代码（本篇代码集）", None))
     return out

@@ -97,7 +97,7 @@ def _expected_reads(plan: dict, unit: table.Unit, role: str,
         plan.get("doc", ""), unit, brief, gv, plan.get("head", ""), rdir, units)]
     out = [prompt_rel] + [x for x in paths if x]
     if unit.kind == "design":
-        out += codeset.code_set(gv, plan.get("doc", ""), unit)
+        out += codeset.code_set(gv, plan.get("doc", ""), unit, plan.get("head", "HEAD"))
     return list(dict.fromkeys(out))
 
 

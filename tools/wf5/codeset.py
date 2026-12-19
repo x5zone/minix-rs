@@ -124,12 +124,12 @@ def missing_symbols(root, symbols: dict[str, list[str]]) -> list[str]:
     return gaps
 
 
-def _ls(gv: GitView, rel: str) -> list[str]:
-    return [p for p in gv.list_files("HEAD", rel)]
+def _ls(gv: GitView, rel: str, rev: str = "HEAD") -> list[str]:
+    return [p for p in gv.list_files(rev, rel)]
 
 
-def code_set(gv: GitView, doc: str, unit: table.Unit) -> list[str]:
-    key = ("codeset", doc, unit.path)
+def code_set(gv: GitView, doc: str, unit: table.Unit, rev: str = "HEAD") -> list[str]:
+    key = ("codeset", doc, unit.path, rev)
     cache = getattr(gv, "_codeset", None)
     if cache is None:
         cache = {}
@@ -140,16 +140,16 @@ def code_set(gv: GitView, doc: str, unit: table.Unit) -> list[str]:
     for q in table._code_refs(doc):
         if (gv.root / q).is_file():
             files.add(q)
-    text = gv.show("HEAD", unit.path) or ""
+    text = gv.show(rev, unit.path) or ""
     for mm in re.finditer(r"os/[A-Za-z0-9_./-]*[A-Za-z0-9_]", text):
         q = mm.group(0)
         fp = gv.root / q
         if fp.is_file():
             files.add(q)
         elif fp.is_dir():
-            files.update(_ls(gv, q))
+            files.update(_ls(gv, q, rev))
     by_base: dict[str, list[str]] = {}
-    for q in _ls(gv, "os"):
+    for q in _ls(gv, "os", rev):
         if q.endswith(".rs"):
             by_base.setdefault(q.rsplit("/", 1)[-1], []).append(q)
     for mm in re.finditer(r"(?<![A-Za-z0-9_./-])([A-Za-z0-9_-]+\.rs)(?![A-Za-z0-9_])", text):
@@ -161,8 +161,8 @@ def code_set(gv: GitView, doc: str, unit: table.Unit) -> list[str]:
     return res
 
 
-def ce_files(gv: GitView, doc: str, unit: table.Unit) -> list[str]:
-    return [q for q in code_set(gv, doc, unit)
+def ce_files(gv: GitView, doc: str, unit: table.Unit, rev: str = "HEAD") -> list[str]:
+    return [q for q in code_set(gv, doc, unit, rev)
             if q.startswith("os/") and q.endswith(".rs")
             and not q.endswith("/build.rs")
             and "/tests/" not in q
