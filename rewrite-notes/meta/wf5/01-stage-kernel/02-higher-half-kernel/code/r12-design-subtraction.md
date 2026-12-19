@@ -1,0 +1,24 @@
+<!-- wf5 {"body_sha": "433f1bba7ab19faffe791fd2fa7a212bb12f77bc3db73b889608564f13ff144d", "commit": "05903c3e1e41bdda17ff188e7c9586d55e7157e3", "dispatch": "ses_wf502highecode12design31389b7880d7", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/arch/src/lib.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-subtraction.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r12-1fab3f49/design-subtraction.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r12-1fab3f49/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-subtraction", "round": "r12", "rules": "cfea16e1578182cf", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P2] §Ch4. 衔接声明 — 「L9 跨距对 KERN_SIZE，x86_64 不判该行、由 x86_64.ld 的 ASSERT 上界覆盖」与脚本不符：check-layout.sh 的 L9 在 check_arch 内没有架构分支，`all` 模式对 x86_64 同样计算 span 并要求等于 KERN_SIZE（x86_64.ld 的 ASSERT 只是另一道上界检查）。 — 最小修法：改为「L9 三架构同判；x86_64.ld 另有 ASSERT 上界」。 — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+- [P3] §Ch2. 四条不变量 — 本地跨度常量与 place_modules 说明移走后，两个 self-boot face 仍留着 doc 残块（os/kernel-image/src/bootface.rs:106-116、os/kernel-image/src/bootface_a64.rs:76-77），Rust 会把它们并进后续 DTB_PA/bootface 的文档，读者读到的是过时说明。 — 最小修法：删除这三段残块（内容已归 os/kernel-image/src/bootface_common.rs:26-29、177-184）。
+- [P3] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — 代码集里有一族只在部分 cfg 下被使用或完全未用的导入：os/kernel/src/boot/higher_half.rs:13 与 os/kernel/src/arch/riscv64/higher_half.rs:19 的 use minix_types::VirBytes 完全未用（同族 os/kernel/src/arch/x86_64/higher_half.rs:16、os/kernel/src/arch/aarch64/higher_half.rs:16）；os/kernel/src/lib.rs:42 的 CurrentBootArch 与 :44 的 plan_dm_policy 只在 not(mock) 函数里用；os/libs/minix-boot/src/kernel_info.rs:13 的 PlatformDescSource 只在 #[cfg(test)] 里用。 — 最小修法：四处 VirBytes 直接删除；CurrentBootArch/plan_dm_policy 移入对应 cfg 函数或改全限定路径；PlatformDescSource 加 #[cfg(test)]。
+- [P3] §Ch3. 决策清单 — os/kernel-image/src/bootface_common.rs:29-30 的 KERN_SIZE assert 与 os/kernel-image/src/bootface_a64.rs:108 的 BUMP_SIZE assert 都是字面量与自身比较；KERN_SIZE 另被 gates.rs 的 kern_size_literal_in_bootface_common_is_pinned 和 L9 钉住。 — 最小修法：删掉这两条自比较 assert（BUMP_SIZE 若要保留钉子，改成宿主测试）。
+- [P3] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — say_hex 作为第二个回调在 run_self_boot→place_modules 之间层层转发，两个 self-boot face 各抄一份 16 行实现（os/kernel-image/src/bootface.rs:176-186、os/kernel-image/src/bootface_a64.rs:165-174），而它只依赖 say、不依赖任何架构差异。 — 最小修法：在 bootface_common 里用 say 实现一次 write_hex，删掉 say_hex 参数与 H 泛型，两个 face 只传 say。
+删法: os/kernel-image/src/bootface_common.rs:run_self_boot/place_modules 的 say_hex 回调（及 H 泛型）整族删除，hex 由 say 派生；两个 face 的同名函数随之消失，输出字节不变。
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明
+- §Ch1. 核心抽象 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§1.1, fact:fact#F3
+- §Ch2. 四条不变量 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§1.2, body-ch12:§2.4, body-ch12:§2.5, fact:fact#F1, fact:fact#F2
+- §Ch3. 决策清单 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, fact:fact#F1, fact:fact#F2, fact:fact#F3, fact:fact#F4, body-ch12:§2.1, body-ch12:§2.8
+- §Ch4. 衔接声明 OPEN — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[]；warnings 仅 CE-02/CE-05/CE-06/CE-08；freeze_failures=[]
+- CE-03: PASS — evidence: 表：failures=[]；warnings 不含 CE-03
+- CE-04: PASS — evidence: 表：failures=[]；warnings 不含 CE-04
+- 三处一致: [ARCH] 已落设计（Ch2 段与 M-11）和代码两处（os/arch/src/lib.rs:221、os/kernel/src/lib.rs:1021）；正文侧按设计声明随 Ch4 对照落，当前缺一处，属已登记缺口，不另开 finding
+- 减法棘轮: decision 表 M-1..M-11 覆盖 HugePages/HigherHalf/三份 .ld/ELF 解析器/栈顶派生/boot_alloc/Step 1 等；代码集中 PageSize、PageSupport、BootPageSupport、BootWindows、PlacementPool、SelfBootParams、PreparedJump 没有对应决策行，本轮又未提供 SUBTRACTION-TABLE，无法按行数对账（CE-06 在 warnings 里，需要人工对账）
+
+SUBAGENT WORK END
