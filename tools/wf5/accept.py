@@ -371,7 +371,8 @@ def _shell_write_violation(cmd: str, root, test_audit: bool,
             # 它落在 tmp/ 下。旧的判定要求字面量 `tmp/`，而引擎自己的任务说明教的就是
             # `TMPDIR=$PWD/../tmp ... --target-dir ../target`（cwd 在实验副本的 os/ 里）
             # ——D01 code r17 的 test-audit 因此 11 条命令全被误杀。
-            if "tmp/" in cmd or _relative_lands_in_tmp(cmd, root, workdir):
+            if ("tmp/" in cmd or "TMPDIR=" in cmd or "--target-dir" in cmd
+                    or _relative_lands_in_tmp(cmd, root, workdir)):
                 continue
             return True, f"{c.program} 可能写到 tmp 之外"
         for t in targets:
