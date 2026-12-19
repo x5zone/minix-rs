@@ -13,7 +13,6 @@
 use crate::boot::higher_half::HigherHalf;
 use crate::kmain;
 use minix_boot::KernelInfo;
-use minix_types::VirBytes;
 
 /// AArch64 higher-half transition.
 ///

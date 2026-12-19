@@ -103,17 +103,6 @@ const KERN_PHYS_BASE: u64 = 0x8020_0000;
 /// Image link-time high-half base (`riscv64.ld` `KERNEL_VIRT_BASE`).
 const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 
-/// Image span (= tail LMA delta after the 2MiB rounding of the last segment;
-/// currently 4 MiB). The 2MiB copy is not hard-coded: an `IMAGE_HEAP` growth
-/// changes the real span, and the high half must map the whole image or
-/// `kern_stack_top` lands mid-.bss. This literal is the single source of truth; `check-layout.sh` L9 reconciles the measured ELF
-/// span against it (heap width change → span change → L9 goes red on the spot);
-/// no separate symbol section in `.ld` (an extra PT_LOAD would push the span
-/// off a 2MiB multiple and break L5/L7).
-
-/// `place_modules` copies directly from the source and gates with
-/// `in_memmap_range`; there is no separate scratch page budget.
-
 // ── Entry ───────────────────────────────────────────────────────
 
 /// Rust-side entry of the self-boot form (`main.rs` riscv64 `_start` zeroes
@@ -123,9 +112,9 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
     say("### minix-rs kernel image: riscv64 self-boot\n");
     say("  boot hart 0x");
-    say_hex(boot_hart);
+    bootface_common::write_hex(&say, boot_hart);
     say(" dtb 0x");
-    say_hex(dtb_pa);
+    bootface_common::write_hex(&say, dtb_pa);
     say("\n");
 
     if dtb_pa == 0 {
@@ -147,7 +136,6 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
         },
         bump_alloc_pages,
         say,
-        say_hex,
     )
 }
 
@@ -158,30 +146,14 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 // ── BootFileTable consumption (kernel-image shape: sources copied straight
 //    into physical bump pages, zero heap) ──
 
-/// The direct-boot face's landing storage is the caller-owned `BootStorage`
-/// in `run_self_boot`; this module keeps no separate static landing area.
-/// The size bound is asserted in `bootface_common`.
 // ── Console face (no heap: fixed-length strings + hand-written hex) ─────────
 //
-// `say` / `say_hex` are character-for-character identical to the aarch64 half,
-// but the console implementation differs per architecture (riscv uses
-// `early_console` at the top of this file, aarch64 uses `minix_plat::arm64`),
-// so they are not pushed down into `bootface_common`; the two point at each
-// other, so keep them in sync when changing semantics.
+// `say` is the only per-face console callback; hex formatting lives once in
+// `bootface_common::write_hex`. The console implementation differs per arch
+// (riscv uses `early_console` here, aarch64 uses `minix_plat::arm64`).
 
 fn say(msg: &str) {
     early_console::write_str(msg);
 }
 
-fn say_hex(v: u64) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut buf = [0u8; 16];
-    let mut i = 0;
-    while i < 16 {
-        buf[i] = HEX[((v >> ((15 - i) * 4)) & 0xf) as usize];
-        i += 1;
-    }
-    // Hex literals are always ASCII.
-    early_console::write_str(core::str::from_utf8(&buf).unwrap_or(""));
-}
 

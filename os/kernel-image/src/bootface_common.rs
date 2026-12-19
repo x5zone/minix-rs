@@ -3,8 +3,8 @@
 //! The functions below and the module-name pool are architecture-neutral and
 //! identical in both faces. The shared flow lives in [`run_self_boot`]; anything
 //! whose value is genuinely per-arch (DRAM base, kernel bases, DTB placement,
-//! bump pool bounds) arrives as [`SelfBootParams`], and the `say`/`say_hex`
-//! pair stays in each shell because its console implementation differs by arch.
+//! bump pool bounds) arrives as [`SelfBootParams`], and the `say` callback
+//! stays in each shell because its console implementation differs by arch.
 
 use minix_boot::{
     BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,
@@ -23,11 +23,24 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
+/// Write a 16-digit lowercase hex value through the face's `say` callback.
+/// The implementation is architecture-neutral and lives once for both faces.
+pub(crate) fn write_hex<S: Fn(&str)>(say: &S, v: u64) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut buf = [0u8; 16];
+    let mut i = 0;
+    while i < 16 {
+        buf[i] = HEX[((v >> ((15 - i) * 4)) & 0xf) as usize];
+        i += 1;
+    }
+    // Hex literals are always ASCII.
+    say(core::str::from_utf8(&buf).unwrap_or(""));
+}
+
 /// Image span shared by both self-boot faces (and checked by the linker
 /// scripts' 2 MiB closure ASSERT). Keeping one copy removes the drift surface
 /// between the riscv64 and aarch64 faces.
 pub(crate) const KERN_SIZE: u64 = 0x40_0000;
-const _: () = assert!(KERN_SIZE == 0x40_0000, "KERN_SIZE must stay at 4MiB");
 
 /// Fixed module-name slot width (16 B; the kernel's `store_kernel_info`
 /// truncates at the same 15-byte bound).
@@ -182,19 +195,17 @@ pub(crate) struct PlacementPool {
 /// pool addresses and console differ, so they arrive as a [`PlacementPool`]
 /// plus callbacks. `module_table` is the caller's exclusive
 /// landing array.
-pub(crate) fn place_modules<B, S, H>(
+pub(crate) fn place_modules<B, S>(
     table: &BootFileTable,
     memmap: &[MemoryRegion],
     pool: PlacementPool,
     module_table: &mut [BootModule],
     mut bump_alloc_pages: B,
     say: S,
-    say_hex: H,
 ) -> Option<()>
 where
     B: FnMut(usize) -> Option<u64>,
     S: Fn(&str),
-    H: Fn(u64),
 {
     assert!(
         module_table.len() >= NR_BOOT_MODULES,
@@ -204,9 +215,9 @@ where
     let entries = table.valid_entries();
     if !kernel_image_gates::module_table_ok(entries.len(), NR_BOOT_MODULES) {
         say("  table holds 0x");
-        say_hex(entries.len() as u64);
+        write_hex(&say, entries.len() as u64);
         say(" entries, kernel contract needs 0x");
-        say_hex(NR_BOOT_MODULES as u64);
+        write_hex(&say, NR_BOOT_MODULES as u64);
         say("\n");
         return None;
     }
@@ -227,7 +238,7 @@ where
         );
         if let Some(reason) = reject {
             say("  module slot 0x");
-            say_hex(i as u64);
+            write_hex(&say, i as u64);
             match reason {
                 kernel_image_gates::ModuleReject::BasenameMismatch => {
                     say(" path basename mismatches contract order\n")
@@ -235,9 +246,9 @@ where
                 kernel_image_gates::ModuleReject::ZeroLength => say(" length 0\n"),
                 kernel_image_gates::ModuleReject::SourceOutsideMemmap => {
                     say(" source 0x");
-                    say_hex(entry.phys_addr);
+                    write_hex(&say, entry.phys_addr);
                     say("+0x");
-                    say_hex(entry.len);
+                    write_hex(&say, entry.len);
                     say(" escapes memmap\n");
                 }
                 kernel_image_gates::ModuleReject::SourceOverlapsBump => {
@@ -326,16 +337,14 @@ pub(crate) struct SelfBootParams {
 /// @owner `kernel-image` bootface owns the flow; arch-specific face supplies bump/console callbacks.
 /// @failure Panics/halt on invalid DTB/table/layout/module/param state (fail-closed before handoff).
 /// @test `os/kernel-image` bootface/check-layout paths and QEMU boot smoke (`os/qemu-tests/`)
-pub(crate) fn run_self_boot<B, S, H>(
+pub(crate) fn run_self_boot<B, S>(
     params: SelfBootParams,
     mut bump_alloc_pages: B,
     say: S,
-    say_hex: H,
 ) -> !
 where
     B: FnMut(usize) -> Option<u64>,
     S: Fn(&str),
-    H: Fn(u64),
 {
     // Sender-side semantic storage. It lives on this `-> !` frame; the
     // receiver lands the slices into the kernel's `.bss` before any page
@@ -420,11 +429,11 @@ where
         crate::halt();
     }
     say("  memmap regions 0x");
-    say_hex(memmap.len() as u64);
+    write_hex(&say, memmap.len() as u64);
     say(" first 0x");
-    say_hex(memmap[0].base.0);
+    write_hex(&say, memmap[0].base.0);
     say("+0x");
-    say_hex(memmap[0].len as u64);
+    write_hex(&say, memmap[0].len as u64);
     say("\n");
 
     // 2. BootFileTable: the DTB /chosen channel must pass the DRAM bound and
@@ -437,7 +446,7 @@ where
         crate::halt();
     };
     say("  boot file table pa 0x");
-    say_hex(table_pa);
+    write_hex(&say, table_pa);
     say("\n");
     // SAFETY: the magic gate ran inside the memmap bound; the table lives in
     // boot-exclusive physical RAM and this face is its first and only reader.
@@ -462,11 +471,11 @@ where
     };
     minix_kernel::boot_alloc::init_boot_pt_alloc(pt_base, pt_end);
     say("  root 0x");
-    say_hex(root_page.0);
+    write_hex(&say, root_page.0);
     say(" pt bump 0x");
-    say_hex(pt_base);
+    write_hex(&say, pt_base);
     say("..0x");
-    say_hex(pt_end);
+    write_hex(&say, pt_end);
     say("\n");
 
     assert!(params.dtb_pa + fdt_total as u64 <= params.bump_start || params.dtb_pa >= params.bump_end, "bootface: DTB blob overlaps the bump pool — module copies would overwrite fdt data");
@@ -486,7 +495,6 @@ where
             module_table,
             &mut bump_alloc_pages,
             &say,
-            &say_hex,
         )
         .is_none()
         {
@@ -514,11 +522,11 @@ where
         let input = fdt_bootargs(&fdt).unwrap_or("");
         let stats = minix_boot::normalize_param_buf(input.as_bytes(), out);
         say("  param_buf bytes=");
-        say_hex(stats.bytes as u64);
+        write_hex(&say, stats.bytes as u64);
         say(" rejected=");
-        say_hex(stats.rejected as u64);
+        write_hex(&say, stats.rejected as u64);
         say(" dropped=");
-        say_hex(stats.dropped as u64);
+        write_hex(&say, stats.dropped as u64);
         if stats.bytes > 0 {
             let end = out[..stats.bytes]
                 .iter()

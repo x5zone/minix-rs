@@ -280,6 +280,15 @@ mod tests {
         assert!(!dtb_bounded(0x3fff_ffff, 0x10, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
         assert!(!dtb_bounded(0xffff_ffff_ffff_f000, 0x2000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
         assert!(!dtb_bounded(0x4000_0000, 0x1_0000_0000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        // End crosses 4 GiB while staying inside DRAM and clear of the kernel.
+        assert!(!dtb_bounded(
+            0xffff_fff0,
+            0x20,
+            0x4000_0000,
+            0x2_0000_0000,
+            0x2000_0000,
+            0x1000
+        ));
     }
 
     #[test]
@@ -296,11 +305,15 @@ mod tests {
     /// check-layout.sh L9. A drift here changes how much of the image the
     /// boot allocator deducts.
     #[test]
-    fn kern_size_literal_in_bootface_common_is_pinned() {
+    fn bootface_span_literals_are_pinned() {
         assert!(
             include_str!("bootface_common.rs")
                 .contains("pub(crate) const KERN_SIZE: u64 = 0x40_0000;"),
             "bootface_common.rs: KERN_SIZE literal drifted from 0x40_0000"
+        );
+        assert!(
+            include_str!("bootface_a64.rs").contains("const BUMP_SIZE: u64 = 0x0200_0000;"),
+            "bootface_a64.rs: BUMP_SIZE literal drifted from 0x0200_0000"
         );
     }
 }

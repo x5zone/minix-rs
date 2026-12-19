@@ -411,4 +411,18 @@ mod page_size_tests {
         }
         assert_eq!(PageSize::try_from_usize(0), None);
     }
+
+    #[cfg(feature = "runtime-window")]
+    #[test]
+    fn default_split_huge_reports_not_supported() {
+        use super::HugePages;
+        use crate::arch::paging::mock::MockPaging;
+        use crate::paging::{PageTableError, Paging, PteChannel};
+        use minix_types::{PhysBytes, VirBytes};
+        let mut p = MockPaging::new_from_page(PhysBytes(0x1000), PteChannel::Identity);
+        assert_eq!(
+            p.split_huge(VirBytes(0x2000)).err(),
+            Some(PageTableError::NotSupported)
+        );
+    }
 }

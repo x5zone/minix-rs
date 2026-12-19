@@ -16,7 +16,6 @@
 use crate::boot::higher_half::HigherHalf;
 use crate::kmain;
 use minix_boot::KernelInfo;
-use minix_types::VirBytes;
 
 /// RISC-V 64-bit higher-half transition.
 ///

@@ -73,9 +73,6 @@ const KERN_PHYS_BASE: u64 = 0x4020_0000;
 /// Image link-time high-half base (`aarch64.ld` `KERNEL_VIRT_BASE`).
 const KERN_VIRT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
-/// Image span (LMA tail difference after the last segment is clamped; the riscv
-/// half uses the same 4 MiB).
-
 /// Where QEMU `arm_load_dtb` places the DTB for an ELF `-kernel` = the RAM base
 /// (`info->dtb_start = info->loader_start`, hw/arm/boot.c ELF arm).
 const DTB_PA: u64 = DRAM_BASE;
@@ -105,7 +102,6 @@ const _: () = assert!(BUMP_BASE % minix_boot::BUMP_PAGE_SIZE == 0);
 const _: () = assert!(BUMP_SIZE % minix_boot::BUMP_PAGE_SIZE == 0);
 // Literal pin: the board's module-pool budget is 32MiB. A drift here would
 // silently shrink the pool without any host test or link ASSERT seeing it.
-const _: () = assert!(BUMP_SIZE == 0x0200_0000, "BUMP_SIZE must stay at 32MiB");
 // The module pool must start after the 4 MiB kernel image; otherwise the
 // first module take lands inside the running image. The runtime check in
 // `place_modules` is the second gate.
@@ -150,7 +146,6 @@ pub extern "C" fn bootface_a64() -> ! {
         },
         bump_alloc_pages,
         say,
-        say_hex,
     )
 }
 
@@ -162,13 +157,3 @@ fn say(msg: &str) {
     early_console::write_str(msg);
 }
 
-fn say_hex(v: u64) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut buf = [0u8; 16];
-    let mut i = 0;
-    while i < 16 {
-        buf[i] = HEX[((v >> ((15 - i) * 4)) & 0xf) as usize];
-        i += 1;
-    }
-    early_console::write_str(core::str::from_utf8(&buf).unwrap_or(""));
-}

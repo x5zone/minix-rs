@@ -39,9 +39,7 @@ extern crate alloc;
 extern crate std;
 
 use crate::boot_policy::{KernelLayout, KernelMapPolicy, plan_boot_pages};
-use minix_arch::CurrentBootArch;
 use minix_arch::arch::boot_arch::BootArch;
-use minix_arch::arch::boot_dm::plan_dm_policy;
 use minix_arch::arch::direct_map::DirectMapLayout;
 use minix_arch::paging_ext::{BootPageSupport, HugePages, PageSize, detect_boot_page_support};
 use minix_boot::BootReport;
@@ -314,7 +312,7 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
         kernel_info.report.kern_size,
     );
     let layout = DirectMapLayout::<A>::from_arch();
-    let dm = plan_dm_policy::<A>(&support, &layout)
+    let dm = minix_arch::arch::boot_dm::plan_dm_policy::<A>(&support, &layout)
         .unwrap_or_else(|e| panic!("resume: direct-map policy: {e}"));
     // Record the already-active bootstrap root in *this image's* global. The
     // inline boot records it inside `build_bootstrap_root_and_enable`, which we
@@ -359,7 +357,7 @@ pub fn arch_boot_resume_high_half(kernel_info: &KernelInfo, root_page: PhysBytes
     // emitted through `stage_label`; the done label after establish comes
     // from the common body. Keep both lines aligned with the gate script's
     // landmark list.
-    resume_additive::<CurrentBootArch, AArch64HigherHalf>(
+    resume_additive::<minix_arch::CurrentBootArch, AArch64HigherHalf>(
         kernel_info,
         root_page,
         Some((
@@ -768,7 +766,7 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
 #[cfg(all(not(feature = "mock"), target_arch = "x86_64"))]
 fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
     use crate::x86_64::higher_half::X86_64HigherHalf;
-    resume_additive::<CurrentBootArch, X86_64HigherHalf>(
+    resume_additive::<minix_arch::CurrentBootArch, X86_64HigherHalf>(
         kernel_info,
         PhysBytes(root_page),
         // The x86 leg has no establish pre/post landmark — keep no output.

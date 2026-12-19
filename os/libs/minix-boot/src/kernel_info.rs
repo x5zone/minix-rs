@@ -10,6 +10,7 @@ use crate::boot_storage::BootReport;
 #[cfg(test)]
 use crate::memmap_source::SourceAuditError;
 use crate::memmap_source::{RamAuthority, SourceRecord};
+#[cfg(test)]
 use crate::platform::PlatformDescSource;
 
 // ── Data structures ──

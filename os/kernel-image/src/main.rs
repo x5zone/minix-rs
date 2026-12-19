@@ -539,7 +539,7 @@ fn panic(info: &PanicInfo) -> ! {
 /// heap (see `bootface`). Note that heap width moves the image span:
 /// `check-layout.sh` L9 measures the ELF span with readelf (last segment
 /// VMA+memsz − first segment VMA) and reconciles it against the `KERN_SIZE`
-/// literal in `bootface.rs` (wider heap → wider span → L9 fails immediately);
+/// literal in `bootface_common.rs` (wider heap → wider span → L9 fails immediately);
 /// do not open a symbol section in `.ld` (one more PT_LOAD pushes the span off
 /// a 2 MiB multiple and breaks L5/L7).
 const IMAGE_HEAP_LEN: usize = 1024 * 1024;
