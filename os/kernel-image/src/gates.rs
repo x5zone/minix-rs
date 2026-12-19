@@ -290,4 +290,21 @@ mod tests {
         assert_eq!(select_boot_table(&map, 0x8000_0ff8, 16), None);
         assert_eq!(select_boot_table(&map, 0x9000_0000, 16), None);
     }
+
+    /// The self-boot faces compile as bins (`test = false`); the literal span
+    /// must still be pinned by a host test, not only by the manual
+    /// check-layout.sh L9. A drift here changes how much of the image the
+    /// boot allocator deducts.
+    #[test]
+    fn kern_size_literals_in_both_bootfaces_are_pinned() {
+        for (name, src) in [
+            ("bootface.rs", include_str!("bootface.rs")),
+            ("bootface_a64.rs", include_str!("bootface_a64.rs")),
+        ] {
+            assert!(
+                src.contains("const KERN_SIZE: u64 = 0x40_0000;"),
+                "{name}: KERN_SIZE literal drifted from 0x40_0000"
+            );
+        }
+    }
 }

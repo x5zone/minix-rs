@@ -1031,7 +1031,7 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
-    // [ARCH: minimal boot identity windows; cross-image paths do not blanket-map the low 4 GiB]
+    // [ARCH: minimal boot identity windows and supervisor-only/DEVICE flags; no blanket low 4 GiB, no C USER/PWT/PCD inheritance]
     let _built = build_bootstrap_root_and_enable::<A>(
         root_page,
         &policy.kernel(),
@@ -5493,12 +5493,15 @@ mod identity_device_map_tests {
         // The UART window is a single 4 KiB page; the piece that contains it
         // is Device (the surrounding 2 MiB is the QEMU virt device range, not
         // RAM), and the neighbouring pieces stay Normal.
-        let riscv = [(0x0C00_0000u64, 0x0020_0000u64), (0x1000_0000, 0x1000)];
+        let riscv = [(0x0C00_0000u64, 0x0040_0000u64), (0x1000_0000, 0x1000)];
         assert!(identity_piece_is_device(0x1000_0000, MIB_2, &riscv));
         assert!(!identity_piece_is_device(0x1020_0000, MIB_2, &riscv));
-        // PLIC: exactly one 2 MiB piece.
+        // PLIC: the production PLIC_WINDOW_LEN is 0x40_0000 (pinned by the
+        // const assertions in os/arch/src/lib.rs), so both 2 MiB pieces are
+        // Device; the first piece past the window is not.
         assert!(identity_piece_is_device(0x0C00_0000, MIB_2, &riscv));
-        assert!(!identity_piece_is_device(0x0C20_0000, MIB_2, &riscv));
+        assert!(identity_piece_is_device(0x0C20_0000, MIB_2, &riscv));
+        assert!(!identity_piece_is_device(0x0C40_0000, MIB_2, &riscv));
         // aarch64's window spans its pieces fully.
         let aarch64 = [(0x0800_0000u64, 0x0200_0000u64)];
         assert!(identity_piece_is_device(0x0800_0000, MIB_2, &aarch64));
@@ -6177,7 +6180,7 @@ mod tests {
             .unwrap();
         assert!(
             paging.query(VirBytes(0x200000)).is_some(),
-            "mapped page should be queryable at 0x100000"
+            "mapped page should be queryable at 0x200000"
         );
         assert!(
             paging.query(VirBytes(0x00_0001_0000_0000)).is_none(),
@@ -6618,12 +6621,18 @@ mod tests {
     /// `init_post_and_memory` has not run yet. This matches C behavior
     /// where `ptproc` is uninitialized until `arch_post_init()`.
     #[test]
-    #[test]
     fn test_account_process_stop_accumulates_p_cycles() {
         // The helper is the single KERNEL-branch accounting point —
         // both context_stop equivalents route through it; the delta lands
         // in KERNEL.p_cycles (GET_PROC observable) and the CP_INTR bucket.
         fresh_ptproc_state();
+        crate::smp::bkl_lock_reset_for_test();
+        // SAFETY: single-threaded test; install the clock state this test
+        // reads (the full suite used to rely on an earlier test leaving it
+        // behind, which broke standalone runs).
+        unsafe {
+            *crate::globals::CLOCK_STATE.get() = Some(crate::clock::ClockState::new());
+        }
         let mut table = crate::test_helpers::test_proc_table();
         let mut smp = crate::smp::SmpState::with_ncpus(1, crate::proc::CpuId::BSP);
         let section = crate::smp::bkl_lock_section();
@@ -6661,6 +6670,7 @@ mod tests {
     #[test]
     fn test_account_process_stop_zero_delta_is_noop() {
         fresh_ptproc_state();
+        crate::smp::bkl_lock_reset_for_test();
         let mut table = crate::test_helpers::test_proc_table();
         let mut smp = crate::smp::SmpState::with_ncpus(1, crate::proc::CpuId::BSP);
         let section = crate::smp::bkl_lock_section();

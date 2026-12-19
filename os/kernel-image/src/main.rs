@@ -232,7 +232,6 @@ core::arch::global_asm!(
     rust_image_main = sym rust_image_main,
 );
 
-#[cfg(target_arch = "riscv64")]
 #[cfg(all(target_arch = "riscv64", not(feature = "fw-riscv64-uboot")))]
 core::arch::global_asm!(
     r#"
