@@ -1,0 +1,22 @@
+{
+ "gate": "qemu-tests",
+ "commit": "b39bee0784df0d96721abd1ac1c6d568d7b70f70",
+ "binding": {
+  "content": "ad8b53c3b9e66afd590bac8e9f9375b2391d0452476864ae51c51144c5db3907",
+  "rules": "cfea16e1578182cf",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "input:body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142",
+  "os@HEAD": "8754989814747f8d994f3e6457224b1d20b088ec",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/02-test-scope.txt": "5946760292eb63cabc989eccb11e392b927272c2",
+  "rewrite-notes/meta/design/01-stage-kernel/02-qemu-scope.txt": "fe12e2deb25f9ea2d4d46adcfecd54de026771d3",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797687662226914390,
+ "at": "2026-12-19T21:41:02+0800",
+ "log": "qemu-tests markers: PASS (27 literals)\nqemu-tests test-shim-bootmarks-aarch64.sh: PASS rc=0 (13s)  aarch64 shim→kernel v1 receiver handoff  日志 tmp/workflow-wf/regress/qemu-test-shim-bootmarks-aarch64.log\nqemu-tests test-shim-bootmarks-x86.sh: PASS rc=0 (6s)  x86_64 shim→kernel v1 receiver handoff  日志 tmp/workflow-wf/regress/qemu-test-shim-bootmarks-x86.log\nqemu-tests test-kernel-image-riscv64.sh: PASS rc=0 (2s)  riscv64 direct-core image layout and entry  日志 tmp/workflow-wf/regress/qemu-test-kernel-image-riscv64.log\nqemu-tests test-kernel-image-riscv64-bootface.sh: PASS rc=0 (5s)  riscv64 self-boot DTB handoff  日志 tmp/workflow-wf/regress/qemu-test-kernel-image-riscv64-bootface.log\nqemu-tests test-riscv64-uboot-shim.sh: PASS rc=0 (5s)  riscv64 U-Boot receiver handoff  日志 tmp/workflow-wf/regress/qemu-test-riscv64-uboot-shim.log\nqemu-tests test-d01-boot-matrix.sh: PASS rc=0 (372s)  boot-chain matrix (kernel image load + higher-half entry)  日志 tmp/workflow-wf/regress/qemu-test-d01-boot-matrix.log\n"
+}
