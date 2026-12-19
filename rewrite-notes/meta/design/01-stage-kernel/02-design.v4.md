@@ -16,7 +16,7 @@
 | J3 | 映射 | 映射先于进入 | Step1 恒等/Step2 内核/Step2b（仅 aarch64；其余两架构无此步）/Step2c/Step3 enable | 开分页后取指 fault |
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
-`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；Direct Map 在 Step 4 单独建立。
+`[ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；Direct Map 仍由内核在 Step 4 单独建立。
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
