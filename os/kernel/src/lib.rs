@@ -497,9 +497,12 @@ fn prepare_kernel_image_v1(
     // low physical memory, so the window is x86-only.
     #[cfg(target_arch = "x86_64")]
     windows.push(0, DEV_PIECE);
-    let windows = windows.check(support.phys_addr_limit());
-    let _built =
-        build_bootstrap_root_and_enable::<BootArchImpl>(root_page, &policy.kernel(), windows);
+    let _built = build_bootstrap_root_and_enable::<BootArchImpl>(
+        root_page,
+        &policy.kernel(),
+        &windows,
+        support.phys_addr_limit(),
+    );
     let bump_next = boot_alloc::boot_alloc_next();
     // SAFETY: `arena_pa` is the `ARENA_CAP` arena the boot-shim allocated
     // below `boot_dm_admissible_end` (LOADER_DATA on UEFI legs, bump pages on
@@ -1024,13 +1027,17 @@ pub fn arch_boot_impl<A: BootArch>(kernel_info: &KernelInfo, root_page: PhysByte
         let top = sp.saturating_add(0xFFF) & !0xFFF;
         windows.push(top.saturating_sub(4 * 1024 * 1024) & !((1 << 21) - 1), top);
     }
-    let windows = windows.check(support.phys_addr_limit());
 
     // Steps 1-3: build the bootstrap root (minimal identity windows + kernel
     // high half + the aarch64 MMIO window), enable paging, and record the
     // active root.
     // [ARCH: minimal boot identity windows; cross-image paths do not blanket-map the low 4 GiB]
-    let _built = build_bootstrap_root_and_enable::<A>(root_page, &policy.kernel(), windows);
+    let _built = build_bootstrap_root_and_enable::<A>(
+        root_page,
+        &policy.kernel(),
+        &windows,
+        support.phys_addr_limit(),
+    );
 
     // Step 4: Establish Direct Map coverage on the bootstrap root.
     // 07-paging_init_design §6.1: every candidate is preflighted
@@ -1274,18 +1281,13 @@ fn push_common_boot_windows(
     push_device_windows(windows);
 }
 
-/// A window list that has passed the platform physical-address bound check.
-///
-/// The only constructor is [`BootWindows::check`]. Passing the checked type
-/// to [`build_bootstrap_root_and_enable`] makes "validate then build" the only
-/// expressible order; a caller cannot hand over an unchecked list.
-#[derive(Clone, Copy)]
-struct CheckedWindows<'a>(&'a [PhysRange]);
-
 impl BootWindows {
-    /// Validate every window against the platform physical-address limit and
-    /// return the token consumed by the page-table builder.
-    fn check(&self, phys_addr_limit: u64) -> CheckedWindows<'_> {
+    /// Validate every window against the platform physical-address limit.
+    ///
+    /// The builder calls this in its first line; there is no separate
+    /// "checked" token, so a caller cannot hand over an unchecked list and
+    /// the assert still runs exactly once per build.
+    fn check(&self, phys_addr_limit: u64) {
         for range in self.as_slice() {
             let start = range.start().0;
             let end = range.end().0;
@@ -1294,15 +1296,16 @@ impl BootWindows {
                 "boot identity window [0x{start:x},0x{end:x}) exceeds the platform physical-address bound 0x{phys_addr_limit:x}"
             );
         }
-        CheckedWindows(self.as_slice())
     }
 }
 
 fn build_bootstrap_root_and_enable<A: BootArch>(
     root_page: PhysBytes,
     policy: &KernelMapPolicy<A>,
-    windows: CheckedWindows<'_>,
+    windows: &BootWindows,
+    phys_addr_limit: u64,
 ) -> A::Paging {
+    windows.check(phys_addr_limit);
     let kern_huge = policy.page_size();
     let layout = policy.layout();
     // The bootstrap root is constructed BEFORE the Direct Map exists
@@ -1330,7 +1333,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     // slot, which cannot happen here because Step 1 never emits 1 GiB leaves.
     let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
     let device_windows = identity_device_windows();
-    for range in windows.0 {
+    for range in windows.as_slice() {
         let raw_start = range.start().0;
         let raw_end = range.end().0;
         let start = raw_start & !(DEV_PIECE - 1);
@@ -1554,9 +1557,13 @@ pub fn build_bootstrap_root_mock(
     );
     #[cfg(target_arch = "x86_64")]
     windows.push(0, DEV_PIECE);
-    let checked = windows.check(support.phys_addr_limit());
     let kernel_policy = policy.kernel();
-    build_bootstrap_root_and_enable::<MockBootArch>(root_page, &kernel_policy, checked)
+    build_bootstrap_root_and_enable::<MockBootArch>(
+        root_page,
+        &kernel_policy,
+        &windows,
+        support.phys_addr_limit(),
+    )
 }
 
 /// Land a boot-shim slice into a kernel `.bss` store.
@@ -5123,18 +5130,6 @@ fn finish_and_restore(
     // semantics are equivalent to x86 invlpg and broader.
     #[cfg(target_arch = "riscv64")]
     if fault_flush_va.is_some() {
-        // Discriminating probe (meant to be removed after use): confirm the
-        // sfence really executes in the refault loop — executed but still
-        // faulting = QEMU-level hard evidence; not executed = the fix is in
-        // the wrong place.
-        #[cfg(all(target_arch = "riscv64", not(feature = "mock")))]
-        {
-            use core::sync::atomic::{AtomicUsize, Ordering as SOrd};
-            static SF_N: AtomicUsize = AtomicUsize::new(0);
-            if SF_N.load(SOrd::Relaxed) < 8 {
-                SF_N.fetch_add(1, SOrd::Relaxed);
-            }
-        }
         // SAFETY: sfence.vma is a privileged instruction; the kernel is at
         // S-mode and the fence has no memory operand side effects.
         unsafe {
@@ -5448,25 +5443,6 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
                     }
                 }
                 crate::vm::VmCheckResult::Fault => {
-                    // Evidence probe P3a (riscv64, the SIGSEGV consuming leg,
-                    // stage 3a): confirm the resume-Fault is consumed from
-                    // stage 3a (not from proc_table.rs process_misc_flags'
-                    // fallback leg), and print the caller ep + p_delivermsg_vir
-                    // + the current page-table root on the spot, reconciling
-                    // with P2 (mrr) + P1 (sf-*): whether the Fault's requestor
-                    // sits on a console ecall and whether its delivermsg page
-                    // has been self-filled. Do not remove yet.
-                    #[cfg(all(not(feature = "mock"), target_arch = "riscv64"))]
-                    {
-                        use core::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
-                        static RFS: AtomicUsize = AtomicUsize::new(0);
-                        if RFS.fetch_add(1, AtomicOrd::Relaxed) < 16 {
-                            let (ep, pdmv) = table
-                                .get(picked)
-                                .map_or((0i32, 0u64), |q| (q.p_endpoint.0, q.p_delivermsg_vir.0));
-                            let root = crate::current_root_phys().map(|r| r.0).unwrap_or(0);
-                        }
-                    }
                     crate::syscall_signal::cause_signal(
                         picked,
                         crate::syscall_signal::SIGSEGV,
@@ -5905,7 +5881,7 @@ mod tests {
     fn boot_windows_accept_ranges_below_the_phys_limit() {
         let mut windows = BootWindows::new();
         windows.push(0x1000, 0x2000);
-        let _ = windows.check(0x2000);
+        windows.check(0x2000);
     }
 
     #[test]
@@ -5913,7 +5889,7 @@ mod tests {
     fn boot_windows_reject_ranges_above_the_phys_limit() {
         let mut windows = BootWindows::new();
         windows.push(0x1000, 0x2001);
-        let _ = windows.check(0x2000);
+        windows.check(0x2000);
     }
 
     /// Regression: `store_kernel_info` must deep-land the

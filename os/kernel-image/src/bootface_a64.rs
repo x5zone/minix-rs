@@ -77,6 +77,9 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_8000_0000_0000;
 /// Image span (LMA tail difference after the last segment is clamped; the riscv
 /// half uses the same 4 MiB).
 const KERN_SIZE: u64 = 0x40_0000;
+// Literal pin: the image span is a link-time contract; a silent edit here
+// must fail the production build even when check-layout.sh L9 is not run.
+const _: () = assert!(KERN_SIZE == 0x40_0000, "KERN_SIZE must stay at 4MiB");
 
 /// Where QEMU `arm_load_dtb` places the DTB for an ELF `-kernel` = the RAM base
 /// (`info->dtb_start = info->loader_start`, hw/arm/boot.c ELF arm).

@@ -281,10 +281,16 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
 
     # L9（NK4-C 续-88，CodeReview BLOCKER-1；D-107 F-R34-01/D02-F11 扩到
     # 三架构）：镜像跨距对账——本脚本 ELF 实测跨距（末段 VMA+memsz −
-    # 首段 VMA）↔ 对应 direct face 的 `KERN_SIZE` 字面量。x86_64/riscv64
-    # 用 bootface.rs，aarch64 用 bootface_a64.rs。`IMAGE_HEAP` 等段体增删
-    # 会移动跨距，硬写常量需同步，没这条闸就会静默漂移。
+    # 首段 VMA）↔ 对应 direct face 的 `KERN_SIZE` 字面量。riscv64 用
+    # bootface.rs，aarch64 用 bootface_a64.rs；x86_64 没有 direct face，
+    # 其跨距由 x86_64.ld 的 ASSERT 上界（≤0x400000）与 2MiB 对齐约束覆盖，
+    # 不判本行。`IMAGE_HEAP` 等段体增删会移动跨距，硬写常量需同步，没这条
+    # 闸就会静默漂移。
     local face span_rs span_dec ok9
+    if [ "$arch" = "x86_64" ]; then
+        check L9 "跨距对账（x86_64 无 direct-face KERN_SIZE；由 .ld ASSERT 覆盖）" 1
+        return 0
+    fi
     case "$arch" in
         aarch64) face="src/bootface_a64.rs" ;;
         *)       face="src/bootface.rs" ;;

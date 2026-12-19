@@ -291,14 +291,17 @@ pub const PLIC_MAX_HARTS: u64 = 32;
 
 #[cfg(target_arch = "riscv64")]
 const _: () = assert!(
-    PLIC_MAX_HARTS >= minix_types::MAX_CPUS as u64,
-    "PLIC window must cover the kernel's SMP limit"
+    PLIC_MAX_HARTS == minix_types::MAX_CPUS as u64,
+    "PLIC window must track the kernel's SMP limit"
 );
 
 /// Registers the kernel actually uses: `0x20_0000` of priority/pending/enable
 /// plus the M-mode and S-mode context of every supported hart.
 #[cfg(target_arch = "riscv64")]
 pub const PLIC_RESOURCE_LEN: u64 = 0x0020_0000 + 2 * PLIC_MAX_HARTS * 0x1000;
+
+#[cfg(target_arch = "riscv64")]
+const _: () = assert!(PLIC_RESOURCE_LEN == 0x24_0000);
 
 /// The Step-1 identity map emits device windows in 2 MiB pieces, so the
 /// authorized mapping range must be the 2 MiB envelope of the resource range —
@@ -313,6 +316,18 @@ const _: () = assert!(PLIC_WINDOW_LEN.is_multiple_of(0x20_0000));
 
 #[cfg(target_arch = "riscv64")]
 const _: () = assert!(PLIC_WINDOW_LEN <= 0x60_0000);
+
+#[cfg(target_arch = "riscv64")]
+const _: () = assert!(PLIC_WINDOW_LEN == 0x40_0000);
+
+// The last supported hart's S-mode context starts at
+// 0x20_0000 + (2*MAX_CPUS-1)*0x1000 and occupies one page; the window must
+// reach its end, not just the base of the PLIC aperture.
+#[cfg(target_arch = "riscv64")]
+const _: () = assert!(
+    PLIC_WINDOW_LEN
+        >= 0x20_0000 + (2 * minix_types::MAX_CPUS as u64 - 1) * 0x1000 + 0x1000
+);
 
 #[cfg(target_arch = "riscv64")]
 pub const fn kernel_identity_mmio_regions() -> &'static [(u64, u64)] {

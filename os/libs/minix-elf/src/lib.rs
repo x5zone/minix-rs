@@ -263,11 +263,14 @@ fn parse_phdr(image: &[u8], offset: usize, entsize: u16) -> Result<Elf64Phdr, El
     if (entsize as usize) < ELF64_PHDR_SIZE {
         return Err(ElfError::PhdrEntryTooSmall);
     }
-    if offset + (entsize as usize) > image.len() {
+    let end = offset
+        .checked_add(entsize as usize)
+        .ok_or(ElfError::PhdrOutOfBounds)?;
+    if end > image.len() {
         return Err(ElfError::PhdrOutOfBounds);
     }
 
-    let d = &image[offset..];
+    let d = image.get(offset..).ok_or(ElfError::PhdrOutOfBounds)?;
 
     // ELF64 Phdr layout (56 bytes):
     //   offset 0:  p_type   (u32)
@@ -343,10 +346,18 @@ impl<'a> SegmentIter<'a> {
             return Err(ElfError::PhdrEntryTooSmall);
         }
 
-        // Validate program header table fits within image
-        let phdr_end = ehdr.e_phoff as usize
-            + (ehdr.e_phnum as usize) * (ehdr.e_phentsize as usize);
-        if phdr_end > image.len() {
+        // Validate program header table fits within image. Do the arithmetic
+        // in u64 with checked operations: `e_phoff + e_phnum * e_phentsize`
+        // can wrap near u64::MAX and a wrapped sum would pass the bounds
+        // check, then panic in `parse_phdr`.
+        let phdr_span = (ehdr.e_phnum as u64)
+            .checked_mul(ehdr.e_phentsize as u64)
+            .ok_or(ElfError::PhdrOutOfBounds)?;
+        let phdr_end = ehdr
+            .e_phoff
+            .checked_add(phdr_span)
+            .ok_or(ElfError::PhdrOutOfBounds)?;
+        if phdr_end > image.len() as u64 {
             return Err(ElfError::PhdrOutOfBounds);
         }
 
@@ -977,6 +988,16 @@ mod tests {
         let mut image = build_test_elf();
         // Set e_phoff to point beyond image
         image[32..40].copy_from_slice(&0x3000u64.to_le_bytes());
+        assert!(matches!(segment_iter(&image), Err(ElfError::PhdrOutOfBounds)));
+    }
+
+    #[test]
+    fn test_segment_iter_phdr_offset_overflow_is_rejected() {
+        let mut image = build_test_elf();
+        // e_phoff near u64::MAX plus one 56-byte entry wraps; the checked
+        // arithmetic must reject it instead of panicking in parse_phdr.
+        image[32..40].copy_from_slice(&(u64::MAX - 15).to_le_bytes());
+        image[56..58].copy_from_slice(&1u16.to_le_bytes());
         assert!(matches!(segment_iter(&image), Err(ElfError::PhdrOutOfBounds)));
     }
 
