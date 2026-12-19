@@ -109,8 +109,6 @@ impl HigherHalf for Riscv64HigherHalf {
         unsafe {
             core::arch::asm!(
                 "mv sp, {stktop}",
-                "li t0, -16",
-                "and sp, sp, t0",
                 "li s0, 0",
                 "fence.i",
                 "auipc t3, 0",

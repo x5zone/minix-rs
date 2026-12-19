@@ -39,7 +39,8 @@ pub trait HigherHalf {
     ///
     /// Caller must ensure:
     /// - Paging is enabled with both identity and kernel high mappings
-    /// - `kinfo` pointer is valid and accessible at high address
+    /// - `kinfo` pointer is valid and accessible in the current execution view
+    ///   (high-half address, or the direct-core leg's identity-mapped alias)
     /// - This is called exactly once, from the boot CPU; the stack top is
     ///   derived from `kinfo.kern_stack_top()` inside the implementation
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> !;
