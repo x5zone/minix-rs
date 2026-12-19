@@ -20,7 +20,7 @@
 
 窗口校验不再用 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-`check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 都是手动检查，未接入 `os/qemu-tests/run_all.sh` 或 CI；J1/J2 表中引用这些断言时按手动证据口径记。
+`check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 由 CI 的 `kernel-layout-assertions` 腿执行（`bash os/kernel-image/check-layout.sh all`），不再只是手动检查；J1/J2 表中引用这些断言时以该 CI 腿为证据口径。
 
 ## Ch3. 决策清单
 
@@ -47,5 +47,5 @@
 - `pre_init`：`pg_*` 五步在 02；`get_parameters` 在 01。
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
-- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 跨距对 `KERN_SIZE`，x86_64 不判该行、由 `x86_64.ld` 的 ASSERT 上界覆盖；L10 为 C 段归属）；该脚本是手动检查，未被 `run_all.sh` 或 CI 调用，引用这些断言时按手动检查记证据口径。
+- `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 跨距对 `KERN_SIZE`，x86_64 不判该行、由 `x86_64.ld` 的 ASSERT 上界覆盖；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
 - `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体。

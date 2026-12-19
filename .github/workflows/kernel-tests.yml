@@ -101,6 +101,23 @@ jobs:
         # `runtime-window`; the default feature set would compile them out.
         run: cargo test -p minix-arch --lib --features runtime-window
 
+  # check-layout.sh was a manual-only script; its L0–L10 assertions (including
+  # L9 span vs KERN_SIZE) must run on every kernel-image change, not only when
+  # someone remembers to invoke it.
+  kernel-layout-assertions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-none, aarch64-unknown-none, riscv64gc-unknown-none-elf
+
+      - name: Run kernel-image layout assertions
+        run: bash os/kernel-image/check-layout.sh all
+
   # build (not check): inline-asm register/fixup validation happens at
   # codegen time — check silently passes what build rejects (mutated
   # proof recorded on the cross-arch-kernel-build job in qemu-tests.yml).
