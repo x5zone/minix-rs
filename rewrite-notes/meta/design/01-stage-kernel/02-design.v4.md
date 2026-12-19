@@ -1,11 +1,11 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码轮 r06 已清代码集陈旧痕迹。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码轮 r06–r07 已清代码集陈旧痕迹。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
 
-镜像有四个时刻：链接、装载、映射、进入。每个时刻对应哪条不变量、用什么证据判，统一列在 Ch2 的 J1–J4 表（`时刻` 列）；本章只作索引，不重复按时刻切分的表。
+镜像的四个时刻为链接、装载、映射、进入。每个时刻对应哪条不变量、用什么证据判，统一列在 Ch2 的 J1–J4 表（`时刻` 列）；本章只作索引，不重复按时刻切分的表。
 
 ## Ch2. 四条不变量
 
@@ -18,13 +18,13 @@
 
 `[ARCH: boot 最小恒等窗口与 Step 1 的 supervisor-only + DEVICE 标志]`：J3 的 Step 1 只铺实际窗口（`BootWindows`），不继承 C 的 4 GiB 全铺；PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`；Direct Map 在 Step 4 单独建立。本轮标注口径：设计（本段）+ 两处代码（`os/arch/src/lib.rs:BOOT_IDENTITY_MAP_END` 的 `[ARCH: minimal boot identity windows / supervisor-only / DEVICE flags]`、`os/kernel/src/lib.rs` Step 1–3 的 `[ARCH: minimal boot identity windows and supervisor-only/DEVICE flags; no blanket low 4 GiB, no C USER/PWT/PCD inheritance]`）；正文侧的 `[ARCH]` 标记随 Ch4 的 02 对照落。
 
-窗口校验不再用 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
+窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`，随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
 `check-layout.sh` 的 L3c/L4/L5/L7/L9/L10 由 CI 的 `kernel-layout-assertions` 腿执行（`bash os/kernel-image/check-layout.sh all`），不再只是手动检查；J1/J2 表中引用这些断言时以该 CI 腿为证据口径。
 
 ## Ch3. 决策清单
 
-本轮为决策表第二轮评审：M-1..M-10 相对上轮无变化；M-11 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e。
+本轮是决策表第二轮评审：M-1..M-10 相对上轮无变化；M-11 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e。
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
 |---|---|---|---|---|---|---|---|
