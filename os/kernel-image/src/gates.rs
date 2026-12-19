@@ -343,6 +343,28 @@ mod tests {
     /// must still be pinned by a host test, not only by the manual
     /// check-layout.sh L9. A drift here changes how much of the image the
     /// boot allocator deducts.
+    fn numeric(src: &str, key: &str) -> u64 {
+        let line = src
+            .lines()
+            .find(|l| l.trim_start().starts_with(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        let raw = line.split('=').nth(1).unwrap().split(';').next().unwrap().trim();
+        let hex = raw.trim_start_matches("0x").replace('_', "");
+        u64::from_str_radix(&hex, 16).unwrap_or_else(|_| panic!("bad hex for {key}: {raw}"))
+    }
+
+    #[test]
+    fn bootface_bases_match_linker_scripts() {
+        let pairs = [
+            (include_str!("bootface.rs"), include_str!("../riscv64.ld")),
+            (include_str!("bootface_a64.rs"), include_str!("../aarch64.ld")),
+        ];
+        for (face, ld) in pairs {
+            assert_eq!(numeric(face, "const KERN_PHYS_BASE"), numeric(ld, "KERNEL_PHYS_BASE ="));
+            assert_eq!(numeric(face, "const KERN_VIRT_BASE"), numeric(ld, "KERNEL_VIRT_BASE ="));
+        }
+    }
+
     #[test]
     fn bootface_span_literals_are_pinned() {
         assert!(
