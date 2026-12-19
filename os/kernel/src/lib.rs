@@ -1079,9 +1079,9 @@ const DEV_PIECE: u64 = 1 << 21;
 /// emitted with `PageFlags::DEVICE`. A window smaller than the piece widens
 /// to the whole piece: on riscv the UART's 4 KiB page sits inside the QEMU
 /// virt device range, where the surrounding 2 MiB block is not RAM either.
-fn identity_piece_is_device(piece: u64, piece_len: u64, windows: &[(u64, u64)]) -> bool {
+fn identity_piece_is_device(piece: u64, windows: &[(u64, u64)]) -> bool {
     windows.iter().any(|&(base, len)| {
-        base < piece.saturating_add(piece_len) && piece < base.saturating_add(len)
+        base < piece.saturating_add(DEV_PIECE) && piece < base.saturating_add(len)
     })
 }
 
@@ -1335,7 +1335,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
         );
         let mut addr = start;
         while addr < end {
-            let piece_flags = if identity_piece_is_device(addr, DEV_PIECE, device_windows) {
+            let piece_flags = if identity_piece_is_device(addr, device_windows) {
                 PageFlags::kernel_read_write() | PageFlags::DEVICE
             } else {
                 id_flags
@@ -5440,29 +5440,27 @@ mod identity_device_map_tests {
 
     use super::identity_piece_is_device;
 
-    const MIB_2: u64 = 1 << 21;
-
     #[test]
     fn the_uart_page_drives_its_whole_2mib_piece_to_device() {
         // The UART window is a single 4 KiB page; the piece that contains it
         // is Device (the surrounding 2 MiB is the QEMU virt device range, not
         // RAM), and the neighbouring pieces stay Normal.
         let riscv = [(0x0C00_0000u64, 0x0040_0000u64), (0x1000_0000, 0x1000)];
-        assert!(identity_piece_is_device(0x1000_0000, MIB_2, &riscv));
-        assert!(!identity_piece_is_device(0x1020_0000, MIB_2, &riscv));
+        assert!(identity_piece_is_device(0x1000_0000, &riscv));
+        assert!(!identity_piece_is_device(0x1020_0000, &riscv));
         // PLIC: the production PLIC_WINDOW_LEN is 0x40_0000 (pinned by the
         // const assertions in os/arch/src/lib.rs), so both 2 MiB pieces are
         // Device; the first piece past the window is not.
-        assert!(identity_piece_is_device(0x0C00_0000, MIB_2, &riscv));
-        assert!(identity_piece_is_device(0x0C20_0000, MIB_2, &riscv));
-        assert!(!identity_piece_is_device(0x0C40_0000, MIB_2, &riscv));
+        assert!(identity_piece_is_device(0x0C00_0000, &riscv));
+        assert!(identity_piece_is_device(0x0C20_0000, &riscv));
+        assert!(!identity_piece_is_device(0x0C40_0000, &riscv));
         // aarch64's window spans its pieces fully.
         let aarch64 = [(0x0800_0000u64, 0x0200_0000u64)];
-        assert!(identity_piece_is_device(0x0800_0000, MIB_2, &aarch64));
-        assert!(identity_piece_is_device(0x09E0_0000, MIB_2, &aarch64));
-        assert!(!identity_piece_is_device(0x0A00_0000, MIB_2, &aarch64));
+        assert!(identity_piece_is_device(0x0800_0000, &aarch64));
+        assert!(identity_piece_is_device(0x09E0_0000, &aarch64));
+        assert!(!identity_piece_is_device(0x0A00_0000, &aarch64));
         // No windows: no piece is Device.
-        assert!(!identity_piece_is_device(0x1000_0000, MIB_2, &[]));
+        assert!(!identity_piece_is_device(0x1000_0000, &[]));
     }
 }
 
@@ -5818,8 +5816,8 @@ mod tests {
             "IDENTITY_MAP_END is a 2 MiB-aligned VA ceiling"
         );
         let device = &[(0x0800_0000u64, 0x0200_0000u64)];
-        assert!(identity_piece_is_device(0x0800_0000, DEV_PIECE, device));
-        assert!(!identity_piece_is_device(0x0A00_0000, DEV_PIECE, device));
+        assert!(identity_piece_is_device(0x0800_0000, device));
+        assert!(!identity_piece_is_device(0x0A00_0000, device));
         let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
         assert!(!id_flags.contains(PageFlags::USER_ACCESSIBLE));
         assert!(id_flags.contains(PageFlags::EXECUTABLE));
