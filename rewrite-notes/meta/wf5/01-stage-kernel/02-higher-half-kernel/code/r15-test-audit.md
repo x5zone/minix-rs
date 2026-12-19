@@ -1,0 +1,102 @@
+<!-- wf5 {"body_sha": "a51c82aca2921f36f5228cca73ce0eefa615d633fc9b5a86e3a925adcf38da63", "commit": "277621cca12967eaa1333c8fd81a42ed9ad61ee3", "dispatch": "ses_wf502highecode15testa97a303a22e91", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/arch/src/lib.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r15-50ca918b/inputs/body-ch12-978f71b7.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r15-50ca918b/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r15", "rules": "cfea16e1578182cf", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+（无）
+变异: os/arch/src/arch/paging_ext.rs:111 — 把默认 split_huge 的 `Err(PageTableError::NotSupported)` 改为 `Ok(false)` 后 default_split_huge_reports_not_supported 变红（exit 101）；另对 R-014、R-007、R-068、R-062、R-078、R-063 做了变红实验，详见覆盖表。
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 对照: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, fact:fact#F1, body-ch12:§2.1
+- §Ch1. 核心抽象 OK — 对照: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象
+- §Ch2. 四条不变量 RESOLVED — F-9feb96d4f86b — "`*_stack_*` 符号（L10 对应正文 §2.5 的 C 段归属）"
+- §Ch3. 决策清单 OK — 对照: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch3. 决策清单, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+- §Ch4. 衔接声明 OK — 对照: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch4. 衔接声明
+
+## Probes
+- CE-01: PASS — evidence: 表：代码集 13 个 os/**/*.rs 文件，failures=[]
+- CE-02: REPORT — evidence: 表：warnings=["CE-02"]（test-audit 不判 errno 对位）
+- CE-05: REPORT — evidence: 表：warnings=["CE-05"]（design-review 裁定）
+- CE-06: REPORT — evidence: 表：warnings=["CE-06"]（design-review 裁定）
+- CE-08: REPORT — evidence: 表：warnings=["CE-08"]，本报告五维审查与 80 行覆盖表为其测试证据
+- 基线测试: cargo test -p minix-arch --features runtime-window --lib = 0（297 passed）；cargo test -p kernel-image --lib = 0（19 passed）；cargo test -p minix-boot --lib = 0（272 passed）；cargo test -p minix-elf --lib = 0（28 passed）；cargo test -p minix-kernel --features mock --lib = 0（875 passed/8 ignored）；riscv64/aarch64 cargo check -p kernel-image = 0
+- 修复复核: 在 audit/fake 树把 kernel.lds 的 `.unpaged_bss` 收集式改为 `*(.bss COMMON)` 后 `SKIP_BUILD=1 bash os/kernel-image/check-layout.sh x86_64` 输出 `[L10] FAIL ... (.unpaged_bss collection)`，exit 1；原 F-9feb96d4f86b 反例已闭合
+- 覆盖表: 条目=R-001；后果=B；可达=host；现有测试=test_mock_huge_pages_capability 断言 MockPaging::HUGE_PAGE_SIZES==[GIB_1,MIB_2] 与 supports_huge_page；变红改动=从 HUGE_PAGE_SIZES 删去 MIB_2；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-002；后果=B；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 preferred().size()==GIB_1；变红改动=把 MockPaging::HUGE_PAGE_SIZE 改为 MIB_2；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-003；后果=B；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 fallback().size()==MIB_2；变红改动=把 MockPaging::FALLBACK_HUGE_PAGE_SIZE 改为 KIB_4；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-004；后果=A；可达=host；现有测试=default_split_huge_reports_not_supported 断言默认 split_huge 返回 Err(NotSupported)；变红改动=默认体改为 Ok(false)；已执行=101（M1 变红）；verdict=OK
+- 覆盖表: 条目=R-005；后果=A；可达=host；现有测试=default_split_huge_reports_not_supported 断言 err()==Some(NotSupported)；变红改动=Err(NotSupported) 改为 Ok(false)；已执行=101（M1 变红）；verdict=OK
+- 覆盖表: 条目=R-006；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 的 wrong_base 断言 Err(InvalidBasePageSize)；变红改动=去掉 base_page_size!=base 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-007；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 的 zero_limit 断言 Err(InvalidPhysAddrLimit)；变红改动=phys_addr_limit==0 判据改为 false；已执行=101（M3 变红）；verdict=OK
+- 覆盖表: 条目=R-008；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 的 tiny_fallback 断言 Err(InvalidFallback)；变红改动=去掉 fallback!=FALLBACK_HUGE_PAGE_SIZE 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-009；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 的 swapped 断言 Err(InvalidPreferred)；变红改动=去掉 preferred!=HUGE_PAGE_SIZE 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-010；后果=A；可达=host；现有测试=named_sizes_have_their_byte_values 断言 KIB_4.bytes()==4096；变红改动=KIB_4 改 8192；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-011；后果=A；可达=host；现有测试=named_sizes_have_their_byte_values 断言 MIB_2.bytes()==1<<21；变红改动=MIB_2 改 1<<20；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-012；后果=A；可达=host；现有测试=named_sizes_have_their_byte_values 断言 GIB_1.bytes()==1<<30；变红改动=GIB_1 改 1<<31；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-013；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(0)==None；变红改动=允许 0 进入 Some；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-014；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(2048)==None；变红改动=下界 4096 改 2048；已执行=101（M2 变红）；verdict=OK
+- 覆盖表: 条目=R-015；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(3000)==None；变红改动=去掉 is_power_of_two 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-016；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(4095)==None；变红改动=下界 4096 改 4095；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-017；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(6144)==None；变红改动=允许非 2 次幂；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-018；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(4096)==Some(KIB_4)；变红改动=下界 4096 改 8192；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-019；后果=A；可达=host；现有测试=construction_rejects_non_powers_of_two_and_sub_page_sizes 断言 try_from_bytes(8192)==Some(PageSize(8192))；变红改动=把 8192 误拒；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-020；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 调 detect_boot_page_support::<MockBootArch>().unwrap() 并断言字段；变红改动=让 detect 返回 Err；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-021；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 base_page_size()==KIB_4；变红改动=base 改 MIB_2；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-022；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 phys_addr_limit()==1<<52；变红改动=limit 改 0；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-023；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 preferred().size()==GIB_1；变红改动=preferred 改 MIB_2；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-024；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 preferred().supported()；变红改动=supports_huge_page(GIB_1) 返回 false；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-025；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 fallback().size()==MIB_2；变红改动=fallback 改 GIB_1；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-026；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 fallback().supported()；变红改动=supports_huge_page(MIB_2) 返回 false；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-027；后果=A；可达=host；现有测试=detect_reports_the_mock_platform_facts 断言 support.validate()==Ok(()))；变红改动=让 validate 返回 Err；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-028；后果=A；可达=host；现有测试=detect_rejects_untrusted_phys_addr_limit 断言 result.err()==Some(InvalidPhysAddrLimit)；变红改动=map_err 改 InvalidFallback；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-029；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 构造 zero_limit 调 validate 断言；变红改动=zero_limit 不下发 0；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-030；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 断言 zero_limit.validate()==Err(InvalidPhysAddrLimit)；变红改动=零 limit 放行；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-031；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 构造 wrong_base 调 validate 断言；变红改动=wrong_base 用合法 base；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-032；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 断言 wrong_base.validate()==Err(InvalidBasePageSize)；变红改动=去掉 base!=base 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-033；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 断言 swapped.validate()==Err(InvalidPreferred)；变红改动=去掉 preferred 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-034；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 构造 tiny_fallback 调 validate 断言；变红改动=tiny_fallback 用合法 fallback；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-035；后果=A；可达=host；现有测试=validate_rejects_impossible_static_configurations 断言 tiny_fallback.validate()==Err(InvalidFallback)；变红改动=去掉 fallback 判据；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-036；后果=A；可达=host；现有测试=usize_round_trip_is_checked_not_truncating 断言 try_from_usize(size.bytes() as usize)==Some(size)；变红改动=try_from_usize 截断高位；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-037；后果=A；可达=host；现有测试=usize_round_trip_is_checked_not_truncating 断言 try_as_usize()==Some(size.bytes() as usize)；变红改动=try_as_usize 返回 None；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-038；后果=A；可达=host；现有测试=usize_round_trip_is_checked_not_truncating 断言 try_from_usize(0)==None；变红改动=允许 0；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-039；后果=A；可达=host；现有测试=default_split_huge_reports_not_supported 断言 split_huge(VirBytes(0x2000)).err()==Some(NotSupported)；变红改动=默认体改为 Ok(false)；已执行=101（M1 变红）；verdict=OK
+- 覆盖表: 条目=R-040；后果=B；可达=host；现有测试=signal_context tests 断言 SC_MAGIC==0xc0ffee1、MF_FPU_INITIALIZED==0x1000、MF_CONTEXT_SET==0x4000、X86_FLAGS_USER==0x0000_0CD7，arch_signal_audit 钉源码字面量；变红改动=改 SC_MAGIC 常量值；已执行=0（minix-arch 基线）；verdict=OK
+- 覆盖表: 条目=R-041；后果=B；可达=qemu；现有测试=arch/src/lib.rs:293 const assert PLIC_MAX_HARTS==MAX_CPUS（riscv 交叉编译期）且 MAX_CPUS 单源 minix_types::MAX_CPUS；变红改动=PLIC_MAX_HARTS 改 16；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-042；后果=A；可达=qemu；现有测试=const assert PLIC_MAX_HARTS==minix_types::MAX_CPUS；变红改动=PLIC_MAX_HARTS 改 16 触发 E0080；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-043；后果=B；可达=qemu；现有测试=const assert PLIC_RESOURCE_LEN==0x24_0000；变红改动=公式改 0x0020_0000+2*32*0x2000；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-044；后果=A；可达=qemu；现有测试=const assert PLIC_RESOURCE_LEN==0x24_0000；变红改动=改动公式值；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-045；后果=B；可达=qemu；现有测试=const assert PLIC_WINDOW_LEN==0x40_0000 与 is_multiple_of(0x20_0000)；变红改动=PLIC_MAX_HARTS 改大；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-046；后果=A；可达=qemu；现有测试=const assert PLIC_WINDOW_LEN.is_multiple_of(0x20_0000)；变红改动=取整公式改 & !0x1F_FFFF 为 & !0xFFF；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-047；后果=A；可达=qemu；现有测试=const assert PLIC_WINDOW_LEN<=0x60_0000；变红改动=加长窗口越界；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-048；后果=A；可达=qemu；现有测试=const assert PLIC_WINDOW_LEN==0x40_0000；变红改动=改资源长度；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-049；后果=A；可达=qemu；现有测试=const assert PLIC_WINDOW_LEN>=末 hart S-mode context 末尾；变红改动=缩小 PLIC_WINDOW_LEN；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-050；后果=A；可达=host；现有测试=runtime-window 分支 register_trap_dispatchers 签名随 minix-kernel mock 编译（trap_dispatch::register_current_arch 调用）；变红改动=把 TrapFrame 参数类型改错；已执行=0（minix-kernel mock 基线）；verdict=OK
+- 覆盖表: 条目=R-051；后果=A；可达=host；现有测试=同上 runtime-window 签名编译核对；变红改动=把 syscall 参数类型改错；已执行=0（minix-kernel mock 基线）；verdict=OK
+- 覆盖表: 条目=R-052；后果=A；可达=qemu；现有测试=x86 生产签名由 qemu 语料 test-paging-faultloop/test-timer-irq/test-proc-init 调 register_trap_dispatchers 编译核对；变红改动=改 trap 形参类型；已执行=0（宿主/交叉基线，qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-053；后果=A；可达=qemu；现有测试=同 R-052 x86 生产签名编译；变红改动=改 syscall 形参类型；已执行=0（宿主/交叉基线，qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-054；后果=A；可达=qemu；现有测试=aarch64 cargo check 编译 kernel-image（经 minix-kernel 调 register_trap_dispatchers），qemu 语料 test-timer-irq-aarch64；变红改动=改 AArch64TrapFrame 参数类型；已执行=0（aarch64 cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-055；后果=A；可达=qemu；现有测试=同 R-054 aarch64 签名编译；变红改动=改 syscall 参数类型；已执行=0（aarch64 cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-056；后果=A；可达=host；现有测试=runtime-window/其他架构 no-op register_resched_entry 参与宿主与目标编译；变红改动=改函数签名；已执行=0（基线与两目标 check）；verdict=OK
+- 覆盖表: 条目=R-057；后果=A；可达=qemu；现有测试=aarch64/riscv cargo check 编译 register_resched_entry 分支，trap_dispatch 调用；变红改动=删内部转发调用；已执行=0（aarch64/riscv 基线）；verdict=OK
+- 覆盖表: 条目=R-058；后果=A；可达=qemu；现有测试=riscv cargo check 编译 register_trap_dispatchers，trap_dispatch::register_current_arch 调用；变红改动=改 Riscv64TrapFrame 参数类型；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-059；后果=A；可达=qemu；现有测试=同 R-058 riscv 生产签名；变红改动=改 syscall 参数类型；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-060；后果=A；可达=qemu；现有测试=qemu test-smp-aps x86 的 AP 到达/超时断言（ap-arrived=1/ap-timeout=0）走 ap_enable_lapic；变红改动=删 enable_current_cpu_lapic 调用；已执行=0（宿主/交叉基线，qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-061；后果=A；可达=qemu；现有测试=bootface.rs const assert NR_BOOT_MODULES==12 随 riscv check 编译校验，minix-types test_init_proc_nr_matches_last_special 字面量钉 12；变红改动=改 NR_BOOT_MODULES 常量；已执行=0（riscv cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-062；后果=B；可达=host；现有测试=gates::bootface_span_literals_are_pinned 断言 bootface_a64.rs 含 BUMP_SIZE=0x0200_0000；变红改动=BUMP_SIZE 改 0x0300_0000；已执行=101（M5 变红）；verdict=OK
+- 覆盖表: 条目=R-063；后果=A；可达=qemu；现有测试=bootface_a64.rs const assert BUMP_BASE%BUMP_PAGE_SIZE==0（aarch64 编译期）；变红改动=BUMP_BASE 加 1；已执行=101（M7 变红）；verdict=OK
+- 覆盖表: 条目=R-064；后果=A；可达=qemu；现有测试=bootface_a64.rs const assert BUMP_SIZE%BUMP_PAGE_SIZE==0；变红改动=BUMP_SIZE 加 1；已执行=0（aarch64 cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-065；后果=A；可达=qemu；现有测试=bootface_a64.rs const assert KERN_PHYS_BASE+KERN_SIZE<=BUMP_BASE；变红改动=把 KERN_SIZE 加到越界；已执行=0（aarch64 cargo check 基线）；verdict=OK
+- 覆盖表: 条目=R-066；后果=A；可达=qemu；现有测试=bootface_common.rs const assert size_of::<BootStorage>()<=16*1024 随 riscv/aarch64 编译期校验；变红改动=加大 BootStorage 数组；已执行=0（两目标 check 基线）；verdict=OK
+- 覆盖表: 条目=R-067；后果=A；可达=qemu；现有测试=bootface_common.rs const assert WIRE_MODULE_CAP>=NR_BOOT_MODULES 随 riscv/aarch64 编译期校验；变红改动=缩小 WIRE_MODULE_CAP；已执行=0（两目标 check 基线）；verdict=OK
+- 覆盖表: 条目=R-068；后果=B；可达=host；现有测试=gates::bootface_span_literals_are_pinned 断言 KERN_SIZE=0x40_0000，check-layout L9 与实测跨度对账；变红改动=KERN_SIZE 改 0x41_0000；已执行=101（M4 变红）；verdict=OK
+- 覆盖表: 条目=R-069；后果=A；可达=qemu；现有测试=bootface_common.rs NAME_POOL const 断言 want.len()<NAME_SLOT 随 riscv/aarch64 编译期校验；变红改动=设 NAME_SLOT<最长模块名；已执行=0（两目标 check 基线）；verdict=OK
+- 覆盖表: 条目=R-070；后果=A；可达=qemu；现有测试=NAME_POOL const 断言 got[j]==want[j] 与 MODULE_NAMES 逐字节一致；变红改动=把 build_name_pool 索引偏移一位；已执行=0（两目标 check 基线）；verdict=OK
+- 覆盖表: 条目=R-071；后果=A；可达=qemu；现有测试=NAME_POOL const 断言 got[want.len()]==0 NUL 终止；变红改动=让 name_slot 不补零；已执行=0（两目标 check 基线）；verdict=OK
+- 覆盖表: 条目=R-072；后果=A；可达=qemu；现有测试=qemu test-kernel-image-riscv64-bootface.sh B1/B2 与 bad-sig 负例验证 table magic 闸，gates::boot_table_addr_requires_alignment_and_containment 覆盖前置对齐/范围；变红改动=table_magic_ok 恒 true；已执行=0（host gates 基线；qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-073；后果=A；可达=qemu；现有测试=place_modules 首断言经 qemu bootface/full boot 正例执行，NR 容量由 WIRE_MODULE_CAP 编译期断言固定；变红改动=把 module_table.len 判据改 >NR；已执行=0（基线；qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-074；后果=A；可达=qemu；现有测试=gates::module_dest_gate_rejects_kernel_overlap_and_overflow 断言重叠/溢出拒绝，qemu boot 正例执行 module_dest_ok 调用；变红改动=module_dest_ok 总返回 true；已执行=0（host gates 基线）；verdict=OK
+- 覆盖表: 条目=R-075；后果=A；可达=qemu；现有测试=qemu test-riscv64-boot-full/test-smp-aps-aarch64 装载 12 模块并调度，gates module_gate 测试覆盖源/落地界闸；变红改动=copy 长度改 len+1 越过分配页；已执行=0（基线；qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-076；后果=A；可达=qemu；现有测试=qemu bootface B2 与 boot-full 正例走名字池拷贝，NAME_POOL const 断言覆盖源数据；变红改动=名字槽偏移越出 192B；已执行=0（基线；qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-077；后果=A；可达=qemu；现有测试=NAME_POOL const 断言保证 ASCII 字面量与 NUL，qemu boot 正例构造 module.name；变红改动=把名字池写入非 UTF-8 字节；已执行=0（基线；qemu 语料在 scope）；verdict=OK
+- 覆盖表: 条目=R-078；后果=A；可达=host；现有测试=gates dtb_bounded tests 覆盖 header/DRAM 界与 4GiB 窗口（含越界/溢出），qemu bootface 正例执行首读；变红改动=去掉 end<=BOOT_IDENTITY_MAP_END 判据；已执行=101（M6 变红）；verdict=OK
+- 覆盖表: 条目=R-079；后果=A；可达=host；现有测试=gates dtb_bounded tests 断言整块越 DRAM/跨 4GiB/与 kernel 重叠拒绝，qemu bootface 正例执行整块读；变红改动=dtb_bounded 只查头部不查整块；已执行=0（host gates 基线）；verdict=OK
+- 覆盖表: 条目=R-080；后果=A；可达=qemu；现有测试=前置 minix_boot::fdt_layout::validate 已在所有畸形 DTB 形态上拒绝（其单测覆盖）使 Fdt::new Err 臂仅防御，qemu bootface 正例覆盖 Fdt::new 成功臂；变红改动=去掉 fdt_layout::validate 前置检查；已执行=0（host 基线）；verdict=不适用(前置 fdt_layout::validate 覆盖全部可解析失败形态且更严格，Err 臂无独立可达负例)
+
+SUBAGENT WORK END
