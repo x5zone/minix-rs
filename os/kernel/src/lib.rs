@@ -861,18 +861,8 @@ fn boot_validate_and_prepare<A: BootArch>(
     kern_phys_base: PhysBytes,
     kern_size: u64,
 ) -> BootPageSupport<A> {
-    // Per-assertion markers (boot-visibility diagnostics; same approach as
-    // the arch_boot entry).
-    macro_rules! vmark {
-        ($msg:expr) => {{
-            #[cfg(not(feature = "mock"))]
-            {
-                use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-                Console::write_str($msg);
-            }
-        }};
-    }
-    vmark!("kernel: v0 enter\n");
+    // Per-assertion markers (boot-visibility diagnostics).
+    boot_stage!("kernel: v0 enter\n");
     // `validate()` is called later in `kmain`; the assertions here are
     // defense-in-depth — they fail-fast before paging setup begins.
     let kv = kern_virt_base.0;
@@ -915,13 +905,13 @@ fn boot_validate_and_prepare<A: BootArch>(
     // can overlap the kernel image, the loaded modules or the arena and hand
     // out live pages. A missing registration means the caller skipped a
     // required step — fail closed.
-    vmark!("kernel: v1 asserts ok\n");
+    boot_stage!("kernel: v1 asserts ok\n");
     require_boot_region::<A>(boot_alloc::boot_alloc_region());
-    vmark!("kernel: v2 boot allocator registered\n");
+    boot_stage!("kernel: v2 boot allocator registered\n");
     if !pt_alloc::is_registered() {
         pt_alloc::register(boot_alloc::boot_pt_alloc);
     }
-    vmark!("kernel: v3 pt_alloc ok\n");
+    boot_stage!("kernel: v3 pt_alloc ok\n");
 
     // Capability facts only: no page-size choice happens here. The window
     // table is assembled by the caller after this function returns, so the
@@ -930,7 +920,7 @@ fn boot_validate_and_prepare<A: BootArch>(
     // whole VA ceiling would make support depend on a blanket 4 GiB premise.
     let support = detect_boot_page_support::<A>()
         .unwrap_or_else(|e| panic!("arch_boot: page-size capability facts: {e}"));
-    vmark!("kernel: v4 capability facts ok\n");
+    boot_stage!("kernel: v4 capability facts ok\n");
     support
 }
 
@@ -6368,6 +6358,14 @@ mod tests {
         };
         let root_page = PhysBytes(0x1000);
         let _ = arch_boot_impl::<minix_arch::arch::boot_arch::MockBootArch>(&info, root_page);
+    }
+
+    /// `kern_size` must make `kern_stack_top` 16-byte aligned.
+    #[test]
+    #[should_panic(expected = "kern_stack_top must be 16-byte aligned")]
+    fn test_boot_rejects_unaligned_kern_stack_top() {
+        let _ = crate::boot_validate_and_prepare::<minix_arch::arch::boot_arch::MockBootArch>(
+            VirBytes(0xFFFF_8000_0000_0000), PhysBytes(0x200_000), 0x1001);
     }
 
     /// Verify the bsp_finish_booting Step 5/7 side effects: cycles accounting

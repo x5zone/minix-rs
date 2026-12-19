@@ -364,6 +364,14 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "BootAlloc::region")]
+    fn test_region_rejects_cursor_past_end() {
+        let a = BootAlloc::new(); a.init(0xA000_0000, 0xA000_2000);
+        a.next.store(0xA000_3000, Ordering::Relaxed);
+        let _ = a.region();
+    }
+
+    #[test]
     fn test_alloc_fails_closed_on_corrupted_cursor() {
         // A cross-image payload patch that leaves next > end must not hand out
         // a page (which would be used by the unsafe zero-fill in production).
