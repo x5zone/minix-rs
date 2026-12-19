@@ -33,6 +33,7 @@
 //! See `06-proc-init-boot-proc.md` §3.6.
 
 use crate::paging::PteChannel;
+use crate::paging_ext::HugePages;
 use minix_boot::{BootModule, BootReport, KernelInfo};
 use minix_types::{PhysBytes, PhysFrame, VirBytes};
 
@@ -379,7 +380,7 @@ pub trait CpuContextArch {
 /// Design: VM Bootstrap Memory Handoff in [`frame.rs`](frame.rs). Per page
 /// the loader does `alloc → zero → copy → map`: the frame is fully constructed
 /// before it enters the VM address space.
-pub fn load_vm_elf<P: Paging, A: PhysAccess>(
+pub fn load_vm_elf<P: Paging + HugePages, A: PhysAccess>(
     module: &BootModule,
     kernel_info: &KernelInfo,
     paging: &mut P,
@@ -408,7 +409,7 @@ pub fn load_vm_elf<P: Paging, A: PhysAccess>(
 /// identity dependency is stated here instead of being abstracted into a
 /// trait (three architectures behave identically, so a trait would only move
 /// the same `unsafe` assumption to every call site).
-fn load_elf_into<P: Paging, A: PhysAccess>(
+fn load_elf_into<P: Paging + HugePages, A: PhysAccess>(
     module: &BootModule,
     _kernel_info: &KernelInfo,
     paging: &mut P,
@@ -538,7 +539,7 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
                 // it would bind an arbitrary boot frame as the VM's
                 // segment page AND leave user instruction fetches
                 // hitting a supervisor mapping (x86-64 first-light
-                // #PF err=0x15 forensics, 2026-09-21). Evict this
+                // #PF err=0x15 forensics). Evict this
                 // page: split the huge leaf to 4 KiB granularity,
                 // unmap, then fall through to the fresh-map path.
                 // The identity-covered PA is still tracked by the
@@ -709,7 +710,7 @@ fn load_elf_into<P: Paging, A: PhysAccess>(
     // The internal relations are unchanged (`ps_strings == sp + 24`, the
     // startup code reads the descriptor via its register, not via SP), so
     // this only shifts the frame down by 8 bytes. Ruling: C-board
-    // C8/SD-21 external review, c-board-rulings-brief.md §11.4-11.5.
+    // external review ruling.
     let sp = VirBytes((stack_high - PS_STRINGS_SIZE - ARGC_ARGV_ENVP) & !15);
     let ps_strings = VirBytes(sp.0 + ARGC_ARGV_ENVP);
 
@@ -809,7 +810,7 @@ pub struct ProcessLoad {
 /// `VmLoadError::OutOfMemory` when the allocator cannot supply the root
 /// page (or any image page); `InvalidElf` / `MappingFailed` as in
 /// [`load_vm_elf`].
-pub fn load_process_elf<P: Paging, A: PhysAccess>(
+pub fn load_process_elf<P: Paging + HugePages, A: PhysAccess>(
     module: &BootModule,
     kernel_info: &KernelInfo,
     bootstrap_root: PhysBytes,
@@ -1026,7 +1027,7 @@ mod tests {
             .expect("test: single region is descending & disjoint");
         let mut vm_alloc = VmBootAllocator::new(regions);
 
-        // v10 (D-062): `user_sp` is no longer a `KernelInfo` field; the loader
+        // `user_sp` is no longer a `KernelInfo` field; the loader
         // reads `minix_types::USER_STACK_TOP` directly.
         let user_sp = VirBytes(minix_types::USER_STACK_TOP);
 
@@ -1141,7 +1142,7 @@ mod tests {
             .expect("test: single region is descending & disjoint");
         let mut vm_alloc = VmBootAllocator::new(regions);
 
-        // v10 (D-062): the loader reads `USER_STACK_TOP` directly; the old
+        // the loader reads `USER_STACK_TOP` directly; the old
         // `KernelInfo.user_sp` tripwire value (0x5_0000) is gone with the field.
         let user_sp = VirBytes(minix_types::USER_STACK_TOP);
         let kinfo = KernelInfo {

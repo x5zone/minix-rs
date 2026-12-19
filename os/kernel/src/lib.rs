@@ -304,8 +304,7 @@ pub fn arch_boot(
 fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     kernel_info: &KernelInfo,
     root_page: PhysBytes,
-    stage_label: Option<&str>,
-    done_label: Option<&str>,
+    landmarks: Option<(&'static str, &'static str)>,
 ) -> ! {
     // Validate KernelInfo + (idempotently) register the resumed bump allocator
     // and pt_alloc. This helper touches no page table — safe on a live root.
@@ -331,20 +330,19 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     // Step 4: add direct-map coverage to the *active* bootstrap root (additive;
     // `establish_boot_dm` wraps `root_page` and only writes new PTEs).
     // (`boot_stage!` is defined later in this file; use the same Console
-    //   print path here. `None` means the leg has no pre-establish
-    //   landmark, so emit nothing.)
-    if let Some(label) = stage_label {
+    //   print path here. `None` means the leg has no landmarks.)
+    if let Some((stage, _)) = landmarks {
         use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        Console::write_str(label);
+        Console::write_str(stage);
         Console::write_str("\n");
     }
     // SAFETY: the boot-shim's bootstrap root is active, its identity window
     // covers the table pages, and this is the boot thread.
     unsafe { crate::dm_coverage::establish_boot_dm::<A>(kinfo, root_page, &dm) }
         .unwrap_or_else(|e| panic!("resume: DM coverage: {e}"));
-    if let Some(label) = done_label {
+    if let Some((_, done)) = landmarks {
         use crate::kmess::{EarlyConsole as _, KernelConsole as Console};
-        Console::write_str(label);
+        Console::write_str(done);
         Console::write_str("\n");
     }
     // SAFETY: paging is live via the shim's bootstrap root; kinfo is this
@@ -364,8 +362,10 @@ pub fn arch_boot_resume_high_half(kernel_info: &KernelInfo, root_page: PhysBytes
     resume_additive::<CurrentBootArch, AArch64HigherHalf>(
         kernel_info,
         root_page,
-        Some("kernel-image: step4 DM coverage (additive on active root)"),
-        Some("kernel-image: DM ok, jumping to kmain (high half)"),
+        Some((
+            "kernel-image: step4 DM coverage (additive on active root)",
+            "kernel-image: DM ok, jumping to kmain (high half)",
+        )),
     )
 }
 
@@ -771,9 +771,7 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
     resume_additive::<CurrentBootArch, X86_64HigherHalf>(
         kernel_info,
         PhysBytes(root_page),
-        // The x86 leg has no establish pre/post landmark — keep no output;
-        // `None` skips the print.
-        None,
+        // The x86 leg has no establish pre/post landmark — keep no output.
         None,
     )
 }
@@ -791,7 +789,6 @@ fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
     resume_additive::<minix_arch::arch::boot_arch::Riscv64BootArch, Riscv64HigherHalf>(
         kernel_info,
         PhysBytes(root_page),
-        None,
         None,
     )
 }
@@ -2272,14 +2269,14 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     // Ensure early console is initialized for test kernel output.
     Console::init();
 
-    // B-X: per-arch banner strings come from minix-platform::test_support
+    // Per-arch banner strings come from minix-platform::test_support
     // (arch-dispatched re-export) — the kernel carries no
     // `#[cfg(target_arch)]` for output selection.
     Console::write_str(minix_platform::test_support::REACHED_BANNER);
 
     let kern_high = kernel_info.report.kern_virt_base.0;
 
-    // B-X: banner labels are arch-dispatched from
+    // Banner labels are arch-dispatched from
     // minix_platform::test_support (ARCH_NAME/SP_LABEL/PC_LABEL/FP_LABEL).
 
     // ── Print captured register values ──
@@ -2634,7 +2631,7 @@ pub fn init_clock_and_interrupts() {
             .expect("LAPIC page inside its own window") as usize;
         minix_plat::x86_64_interrupt_set_lapic_va(lapic_va);
         // The IO-APIC page is slot 0; runtime re-mask/unmask goes through
-        // the same window (process roots carry no identity after PD22S2E).
+        // the same window (process roots carry no identity mapping).
         let ioapic_va =
             minix_arch::arch::device_window::device_va_for(regions, 0, regions[0].phys_base)
                 .expect("IO-APIC page inside its own window") as usize;
@@ -2662,7 +2659,7 @@ pub fn init_clock_and_interrupts() {
                 .expect("PLIC base inside its own window") as usize;
         intr.set_plic_va_base(plic_va);
         crate::irq_manager::set_injected_plic_va(plic_va);
-        // PD22S2H diag: confirm the injected base round-trips.
+        // Diagnostic: confirm the injected base round-trips.
         minix_plat::riscv64_early_console_write_str("  [inject-diag] plic_va set\n");
     }
     intr.init(); // mask_all() called internally
@@ -2676,8 +2673,8 @@ pub fn init_clock_and_interrupts() {
 
     // aarch64: `init()` masks every SGI in the BSP's redistributor. Open the
     // scheduler SGI gate on the BSP now; an AP opens its own gate in its
-    // bring-up path (when that path enters the kernel scheduler — see
-    // C2D-A64SGI on the C board). The clamp keeps all processes on the BSP,
+    // bring-up path when that path enters the kernel scheduler. The clamp
+    // keeps all processes on the BSP,
     // so this is the only CPU that can currently receive one.
     #[cfg(target_arch = "aarch64")]
     {
@@ -3031,7 +3028,7 @@ pub fn init_proc_and_boot(kernel_info: &KernelInfo) {
                     root_phys,
                     minix_arch::paging::PteChannel::KernelDm,
                 );
-                // B-X (2026-09-09): the per-arch ZST selection moved to the
+                // The per-arch ZST selection moved to the
                 // sanctioned `CurrentDirectMap` alias in minix-arch
                 // (mirrors each `Arch` bundle's `type Dm`) — kernel code
                 // carries no behavior-selection cfg.
@@ -3759,7 +3756,7 @@ pub(crate) unsafe fn init_irq_manager_for_test() {
 /// Construct a `CurrentInterruptController` for unit tests without
 /// touching hardware.
 ///
-/// B-X: the per-arch descriptor construction lives in
+/// The per-arch descriptor construction lives in
 /// `minix_platform::test_support` (arch-dispatched re-export, one
 /// `unit_test_irq_desc()` per arch submodule) — the kernel carries no
 /// `#[cfg(target_arch)]` arms for behavior selection.
@@ -4556,11 +4553,11 @@ fn idle(
         // C pairs this AP timer mask with `context_stop_idle`
         // (arch_clock.c): the wake entries call
         // `context_stop_idle_current`, which clears `cpu_is_idle` and runs
-        // `restart_local_timer` (C2D-WAKETIMER), so a woken AP resumes
-        // ticking. The C2D prerequisites are all in place (AP tails in
-        // `scheduler_loop`, SGI/SWI flag application, riscv RFENCE, bounded
-        // ack/READY), and C2E removed the BSP affinity clamp on
-        // x86_64/aarch64: the caller's cpu lands on an AP, and
+        // `restart_local_timer`, so a woken AP resumes ticking. The wake
+        // prerequisites are all in place (AP tails in `scheduler_loop`,
+        // SGI/SWI flag application, riscv RFENCE, bounded ack/READY), and
+        // the BSP affinity clamp was removed on x86_64/aarch64: the
+        // caller's cpu lands on an AP, and
         // `sched_enqueue_with` sends the C `proc.c` SCHED IPI to a
         // different idle CPU. riscv64 keeps a narrow clamp (in `sched_proc`)
         // because its default firmware does not deliver a cross-hart SSIP;
@@ -4882,7 +4879,7 @@ fn account_process_stop(
     // C's condition is `while (tpt > 0 && p->p_tick_cycles >= tpt)` — the
     // **`tpt > 0` guard must not be dropped**: in host tests `TSC_PER_MS` is
     // 0 so `tpt == 0`, and `tick_cycles -= 0` never decreases, making an
-    // infinite loop (hit in this batch; see FIXLOG #115).
+    // infinite loop (the `tpt > 0` guard is load-bearing).
     while tpt > 0 && tick_cycles >= tpt {
         tick_cycles -= tpt;
         minix_types::cpuavg::increment(&mut snapshot, uptime, hz);
@@ -5020,8 +5017,7 @@ fn finish_and_restore(
     // still its own); non-owner → **FS=Off(0b00)**, so its first FP
     // instruction traps into the rotation leg (`riscv64_fpu_trap_body`: save
     // the old owner, restore itself, hand over ownership).
-    // Old bug (P0, pinned by the retrospective audit of 2026-10-01): the
-    // non-owner path wrongly wrote FS=Initial (0b01). But this crate's gating
+    // The non-owner path must not write FS=Initial (0b01): this crate's gating
     // predicate `riscv64_illegal_insn_is_fpu_trap` (trap_dispatch.rs) requires
     // `sstatus.FS==Off(0b00)` to classify an FP gating trap; with FS=Initial
     // "FPU available, no trap" (fpu.rs header doc + RISC-V Priv ISA FS field
@@ -5074,9 +5070,9 @@ fn finish_and_restore(
         // right now, with this process's CR3 active. INVLPG only shoots down
         // non-G entries tagged with the current CR3 — the clear point (VM's
         // CR3) cannot kill this process's stale entry, so it must happen in
-        // the original context before iretq (real-hardware evidence from
-        // 2026-09-22: RS at the same 0x2246c0 addr err=0x15 kept recurring
-        // permanently while the memory PTE was already P|U|X).
+        // the original context before iretq (real-hardware evidence: the
+        // same fault address kept recurring while the memory PTE was already
+        // P|U|X).
         let fault_flush_va = p.p_fault_addr;
         p.p_fault_addr = None;
         (p.cpu_context, style.return_sequence(), fault_flush_va)
@@ -5387,7 +5383,7 @@ pub(crate) fn scheduler_loop(cpu: crate::proc::CpuId) -> ! {
                     // (system.c) — it performs the completion half's
                     // reply copy / VmSuspend re-suspension bookkeeping /
                     // NoReply dequeue.
-                    // Review fix (P1): the door ownership read from the
+                    // The door ownership read from the
                     // suspended context drives finish — a call suspended on
                     // the IPC leg does not eagerly write its completion
                     // directly; when the re-dispatch suspends again

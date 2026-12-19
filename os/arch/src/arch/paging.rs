@@ -427,26 +427,6 @@ pub trait Paging {
 
     fn query(&self, vaddr: VirBytes) -> Option<(PhysBytes, PageFlags)>;
 
-    /// Split the huge-page leaf covering `vaddr` into 4 KiB leaves,
-    /// preserving every translation inside it (same frames, same per-leaf
-    /// flags), so individual pages become available to page-granular
-    /// `unmap`/`remap`.
-    ///
-    /// Returns `Ok(true)` when a huge leaf was split, `Ok(false)` when
-    /// `vaddr` is already backed by a 4 KiB leaf or by a hole (no change).
-    /// Errors only on intermediate-table allocation failure.
-    ///
-    /// The default is `Err(NotSupported)` — an architecture must not
-    /// silently pretend a split happened when a real huge leaf is
-    /// present. Production consumer: the boot ELF loader evicting
-    /// supervisor identity leftovers underneath user VAs on the adopted
-    /// bootstrap root (x86-64 first-light, #PF err=0x15 forensics
-    /// 2026-09-21; see `load_elf_into`); arm64/riscv64 must mirror the
-    /// x86-64 implementation when their boot reaches the same eviction.
-    fn split_huge(&mut self, _vaddr: VirBytes) -> Result<bool, PageTableError> {
-        Err(PageTableError::NotSupported)
-    }
-
     /// Set the user-walkable bit on every EXISTING intermediate table
     /// entry on the walk path to `vaddr` (never on the leaf, never
     /// creating entries). Effective permission is the AND of all levels,
@@ -753,7 +733,7 @@ pub fn map_kernel<P: Paging + HugePages>(
     // 655,360 for a 2.5 GiB span, and the boot chain spent minutes per boot
     // process inside this loop (the first root finished, the second started
     // from zero, so the gate saw no progress). The kernel's own boot-time
-    // DM coverage already installs huge leaves (D-59); the per-root replay
+    // DM coverage already installs huge leaves; the per-root replay
     // must use the same geometry. `dm_len` is the contiguous superset
     // documented above — unbacked holes stay supervisor-only translations
     // nobody touches, exactly as at 4 KiB.
@@ -1095,7 +1075,7 @@ pub mod mock {
     mod tests {
         use super::*;
 
-    /// D-081 / I-44 §5.4 item 3: `destroy` on an externally managed handle
+    /// `destroy` on an externally managed handle
     /// must panic — the ownership assertion runs before any mutation.
     #[test]
     fn destroy_external_panics() {

@@ -23,6 +23,12 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
+/// Image span shared by both self-boot faces (and checked by the linker
+/// scripts' 2 MiB closure ASSERT). Keeping one copy removes the drift surface
+/// between the riscv64 and aarch64 faces.
+pub(crate) const KERN_SIZE: u64 = 0x40_0000;
+const _: () = assert!(KERN_SIZE == 0x40_0000, "KERN_SIZE must stay at 4MiB");
+
 /// Fixed module-name slot width (16 B; the kernel's `store_kernel_info`
 /// truncates at the same 15-byte bound).
 pub(crate) const NAME_SLOT: usize = 16;

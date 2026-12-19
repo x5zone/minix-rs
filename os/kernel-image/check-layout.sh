@@ -24,7 +24,7 @@
 #   L7  boot stack symbols exist, span 64 KiB downward, inside last segment
 #   L8  kernel bootstrap graph was not garbage-collected:
 #       `minix_kernel::arch_boot` is present in the image
-#   L9  image span matches bootface's KERN_SIZE literal (0x40_0000)
+#   L9  image span matches bootface_common's KERN_SIZE literal (0x40_0000)
 #   L10 C two-half segment attribution: mpx.o is not in the unpaged list and
 #       k_initial_stktop lands in the high half
 #
@@ -287,20 +287,11 @@ $(printf 0x%x "$(hex2dec "$virt_base")")/$(printf 0x%x "$(hex2dec "$phys_base")"
         "$([ "$n_anchor" -ge 1 ] && echo 1 || echo 0)"
 
     # L9: reconcile the measured ELF span (last VMA+memsz minus first VMA)
-    # with the direct face's KERN_SIZE literal. riscv64 uses bootface.rs,
-    # aarch64 uses bootface_a64.rs; x86_64 has no direct face, its span is
-    # covered by x86_64.ld's ASSERT upper bound (<=0x400000) and 2 MiB
-    # alignment, so this row is not checked there. Segment additions/removals
-    # move the span; a hard-coded constant must be updated with them.
-    local face span_rs span_dec ok9
-    if [ "$arch" = "x86_64" ]; then
-        check L9 "span check (x86_64 has no direct-face KERN_SIZE; covered by .ld ASSERT)" 1
-        return 0
-    fi
-    case "$arch" in
-        aarch64) face="src/bootface_a64.rs" ;;
-        *)       face="src/bootface.rs" ;;
-    esac
+    # with the shared KERN_SIZE literal in bootface_common.rs. The 2 MiB
+    # closure is architecture-neutral: all three .ld files assert the same
+    # upper bound. Segment additions/removals move the span; a hard-coded
+    # constant must be updated with them.
+    local face="src/bootface_common.rs" span_rs span_dec ok9
     span_rs="$(grep -oE 'const KERN_SIZE: u64 = 0x[0-9a-fA-F_]+;' \
         "$SCRIPT_DIR/$face" 2>/dev/null | head -1 | \
         sed 's/.*= 0x\(.*\);$/\1/' | tr -d '_')"

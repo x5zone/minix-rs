@@ -109,6 +109,6 @@ SECTIONS
    The check uses the closed __image_end; x86_64's first-segment VMA is
    KERNEL_HIGH_BASE + KERNEL_PHYS_BASE, so subtract that sum. */
 ASSERT(__image_end - (KERNEL_HIGH_BASE + KERNEL_PHYS_BASE) <= 0x400000,
-       "kernel-image memsz exceeds KERN_SIZE (0x400000) — update KERN_SIZE in src/bootface.rs")
+       "kernel-image memsz exceeds KERN_SIZE (0x400000) — update KERN_SIZE in src/bootface_common.rs")
 ASSERT((__image_end - (KERNEL_HIGH_BASE + KERNEL_PHYS_BASE)) % 0x200000 == 0,
        "kernel image span is not 2 MiB aligned — the .bss ALIGN(0x200000) closure is missing")

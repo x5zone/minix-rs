@@ -58,13 +58,16 @@ impl BootAlloc {
     ///
     /// Must be called before the first [`Self::alloc`].
     pub fn init(&self, base: u64, end: u64) {
-        assert!(
-            BumpRegion::resumed(base, base, end).is_consistent(),
-            "BootAlloc::init: inconsistent region base={base:#x} end={end:#x}"
-        );
-        self.base.store(base, Ordering::Release);
-        self.next.store(base, Ordering::Release);
-        self.end.store(end, Ordering::Release);
+        self.resume(base, base, end);
+    }
+
+    /// Snapshot the three atomics as a [`BumpRegion`].
+    fn snapshot(&self) -> BumpRegion {
+        BumpRegion::resumed(
+            self.base.load(Ordering::Acquire),
+            self.next.load(Ordering::Acquire),
+            self.end.load(Ordering::Acquire),
+        )
     }
 
     /// Resume a bump allocator whose region was already partly consumed by a
@@ -98,17 +101,18 @@ impl BootAlloc {
     /// in a conventional memmap), so the DM establishment path needs its
     /// bounds (`07-paging_init_design` §6.1 two-source union).
     pub fn region(&self) -> Option<(u64, u64)> {
-        let end = self.end.load(Ordering::Acquire);
-        if end == 0 {
+        let region = self.snapshot();
+        if region.end() == 0 {
             return None;
         }
-        let base = self.base.load(Ordering::Acquire);
-        let next = self.next.load(Ordering::Acquire);
         assert!(
-            BumpRegion::resumed(base, next, end).is_consistent(),
-            "BootAlloc::region: inconsistent region base={base:#x} next={next:#x} end={end:#x}"
+            region.is_consistent(),
+            "BootAlloc::region: inconsistent region base={:#x} next={:#x} end={:#x}",
+            region.start(),
+            region.next(),
+            region.end()
         );
-        Some((base, end))
+        Some((region.start(), region.end()))
     }
 
     /// Raw `next` cursor (physical address of the next free page); zero
@@ -124,12 +128,7 @@ impl BootAlloc {
     /// (C: `cbi->n_dynamic`, pg_utils.c — every boot page-table page
     /// the kernel allocated while mapping itself).
     pub fn used_bytes(&self) -> u64 {
-        BumpRegion::resumed(
-            self.base.load(Ordering::Acquire),
-            self.next.load(Ordering::Acquire),
-            self.end.load(Ordering::Acquire),
-        )
-        .used_bytes()
+        self.snapshot().used_bytes()
     }
 
     /// Allocate a zero-filled 4 KiB page with identity mapping (VA = PA).
@@ -140,11 +139,7 @@ impl BootAlloc {
         // state, run the common arithmetic, and store the cursor back. Boot
         // is single-threaded, so the load/check/store sequence is equivalent
         // to the allocation's atomic step.
-        let mut region = BumpRegion::resumed(
-            self.base.load(Ordering::Acquire),
-            self.next.load(Ordering::Acquire),
-            self.end.load(Ordering::Acquire),
-        );
+        let mut region = self.snapshot();
         // Fail-closed: init/resume/region all validate consistency, but alloc
         // rebuilt the region from atomics and could otherwise hand out a page
         // from a corrupted cross-image cursor before the unsafe zero-fill.
@@ -353,11 +348,11 @@ mod tests {
         alloc.resume(0x8000_0000, 0x8000_2000, 0x8000_1000);
     }
 
-    /// `region()` validates the same predicate: an inconsistent range that
-    /// `init` validates the same consistency contract as `resume`, so an
-    /// inverted range fails at the call site instead of deferring to `region`.
+    /// `region()` validates the same predicate: `init` delegates to `resume`,
+    /// so an inverted range fails at the call site instead of deferring to
+    /// `region`.
     #[test]
-    #[should_panic(expected = "BootAlloc::init")]
+    #[should_panic(expected = "BootAlloc::resume")]
     fn test_region_rejects_inverted_init() {
         let alloc = BootAlloc::new();
         alloc.init(0x9000_0000, 0x8000_0000);

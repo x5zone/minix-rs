@@ -96,6 +96,20 @@ pub trait HugePages: Paging {
     /// so every implementation answers for itself (x86-64 additionally probes
     /// CPUID.80000001H:EDX.GBPAGES).
     fn supports_huge_page(size: PageSize) -> bool;
+
+    /// Split the huge-page leaf covering `vaddr` into 4 KiB leaves,
+    /// preserving every translation inside it (same frames, same per-leaf
+    /// flags), so individual pages become available to page-granular
+    /// `unmap`/`remap`.
+    ///
+    /// Returns `Ok(true)` when a huge leaf was split, `Ok(false)` when
+    /// `vaddr` is already backed by a 4 KiB leaf or by a hole (no change).
+    /// Errors only on intermediate-table allocation failure. The default is
+    /// `Err(NotSupported)`; the boot ELF loader evicts identity leftovers
+    /// underneath user VAs on the adopted bootstrap root.
+    fn split_huge(&mut self, _vaddr: VirBytes) -> Result<bool, PageTableError> {
+        Err(PageTableError::NotSupported)
+    }
 }
 
 /// One page-size capability answer: the size plus whether this platform can

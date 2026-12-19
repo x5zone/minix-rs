@@ -296,15 +296,11 @@ mod tests {
     /// check-layout.sh L9. A drift here changes how much of the image the
     /// boot allocator deducts.
     #[test]
-    fn kern_size_literals_in_both_bootfaces_are_pinned() {
-        for (name, src) in [
-            ("bootface.rs", include_str!("bootface.rs")),
-            ("bootface_a64.rs", include_str!("bootface_a64.rs")),
-        ] {
-            assert!(
-                src.contains("const KERN_SIZE: u64 = 0x40_0000;"),
-                "{name}: KERN_SIZE literal drifted from 0x40_0000"
-            );
-        }
+    fn kern_size_literal_in_bootface_common_is_pinned() {
+        assert!(
+            include_str!("bootface_common.rs")
+                .contains("pub(crate) const KERN_SIZE: u64 = 0x40_0000;"),
+            "bootface_common.rs: KERN_SIZE literal drifted from 0x40_0000"
+        );
     }
 }

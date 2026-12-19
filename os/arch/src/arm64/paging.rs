@@ -922,166 +922,6 @@ impl Paging for AArch64Paging {
         }
     }
 
-    /// Split the huge leaf covering `vaddr` into 4 KiB leaves, preserving
-    /// every translation inside it (same frames, same per-leaf flags).
-    /// Mirrors `x86_64::paging::split_huge` (see trait contract, `arch/
-    /// paging.rs::split_huge`, which explicitly calls out arm64 as the
-    /// future consumer of the boot ELF eviction path).
-    ///
-    /// Arm64 has two huge levels — a 1 GiB Block at L1 and a 2 MiB Block
-    /// at L2 — so the split runs the same two passes as x86-64:
-    /// - L1 Block: allocate an L2 table page, fill all 512 slots with 2 MiB
-    ///   Block descriptors carrying the parent's flag bits and PA
-    ///   `leaf_pa + i*2 MiB`, then convert the L1 slot into a Table
-    ///   descriptor.
-    /// - L2 Block: allocate an L3 table page, fill all 512 slots with 4 KiB
-    ///   Page descriptors carrying the parent's flag bits ORed with the
-    ///   PAGE type bit and PA `leaf_pa + i*4 KiB`, then convert the L2 slot
-    ///   into a Table descriptor.
-    ///
-    /// After any split, we take the equivalent of x86's CR3 reload: a
-    /// broadcast `tlbi vmalle1is`. A huge leaf can populate TLB entries for
-    /// many VAs inside its range, so per-VA `tlbi vae1is` on the caller's
-    /// `vaddr` alone is not enough — stale entries for neighbours would
-    /// keep the caller's later `unmap`/`map` pair non-coherent.
-    fn split_huge(&mut self, vaddr: VirBytes) -> Result<bool, PageTableError> {
-        self.ensure_writable_range(vaddr, Self::PAGE_SIZE as u64);
-        let ch = self.channel;
-        // The broadcast `tlbi vmalle1is` below is an EL1 privileged
-        // instruction, so a `VmDm` (EL0) handle would fault exactly like
-        // `write_pte_dm`'s flush does (§1.111). Every current caller is a
-        // kernel-context handle (`kernel/src/lib.rs` boot eviction,
-        // `arch::boot`); assert the invariant here rather than only in
-        // prose so a future VmDm caller is caught in debug builds.
-        debug_assert!(
-            matches!(ch, PteChannel::KernelDm),
-            "split_huge requires a KernelDm (EL1) handle; VmDm would fault at tlbi"
-        );
-        // Table-descriptor encoding for slots installed by this split.
-        // Same bits as `walk_alloc`/`map_huge` intermediates (`VALID |
-        // AF | TABLE`); no APTable/UXNTable/PXNTable restriction bits —
-        // boot intermediates never impose those and this split must not
-        // introduce them.
-        const TABLE_ENTRY: u64 =
-            Arm64PteFlags::VALID.bits() | Arm64PteFlags::AF.bits() | Arm64PteFlags::TABLE.bits();
-        let valid = Arm64PteFlags::VALID.bits();
-        let table = Arm64PteFlags::TABLE.bits();
-        let mut split = false;
-
-        let i0 = l0_index(vaddr.0);
-        // SAFETY: the caller's channel Direct Map is active (walk_read
-        // precondition); the L0 slot lives inside the root page.
-        let l0e = unsafe { read_pte_dm(self.root_paddr + (i0 as u64) * 8, ch) };
-        if l0e & valid == 0 {
-            return Ok(false);
-        }
-        // L0 has no Block encoding on arm64 (bit 1 must be 1) — an
-        // absent-table L0 slot would have to be a translation fault
-        // already, so treat `!TABLE` here as “nothing to split”.
-        if l0e & table == 0 {
-            return Ok(false);
-        }
-        let l1_pa = l0e & ADDR_MASK;
-
-        let i1 = l1_index(vaddr.0);
-        // SAFETY: channel DM active; L1 slot inside the L1 page.
-        let mut l1e = unsafe { read_pte_dm(l1_pa + (i1 as u64) * 8, ch) };
-        if l1e & valid != 0 && l1e & table == 0 {
-            // 1 GiB Block leaf → build an L2 of 2 MiB Blocks and descend.
-            let leaf_pa = l1e & ADDR_MASK;
-            let leaf_bits = l1e & !ADDR_MASK;
-            let (l2_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
-            for i in 0..512usize {
-                // SAFETY: fresh page-table frame reachable through the
-                // active Direct Map; slot 8-byte aligned.
-                //
-                // Parenthesised on purpose: Rust's `+` binds tighter than
-                // `<<`, so a bare `leaf_pa + i << 21` parses as
-                // `(leaf_pa+i) << 21` and writes a bogus PA for any
-                // non-zero leaf_pa (mirrors the x86 F7 lesson).
-                unsafe {
-                    write_pte_dm(
-                        l2_phys.0 + (i as u64) * 8,
-                        leaf_pa + ((i as u64) << L2_SHIFT) | leaf_bits,
-                        0,
-                        ch,
-                    )
-                };
-            }
-            let new_l1e = l2_phys.0 | TABLE_ENTRY;
-            // SAFETY: L1 slot address is within the live L1 page.
-            unsafe { write_pte_dm(l1_pa + (i1 as u64) * 8, new_l1e, vaddr.0, ch) };
-            split = true;
-            l1e = new_l1e;
-        }
-        if l1e & valid == 0 {
-            return Ok(split);
-        }
-        if l1e & table == 0 {
-            // Shouldn't reach here (handled by the branch above), but
-            // guard against the caller racing us with a still-block L1.
-            return Ok(split);
-        }
-        let l2_pa = l1e & ADDR_MASK;
-
-        let i2 = l2_index(vaddr.0);
-        // SAFETY: channel DM active; L2 slot inside the live L2 page (the
-        // pre-existing one or the one just installed above).
-        let l2e = unsafe { read_pte_dm(l2_pa + (i2 as u64) * 8, ch) };
-        if l2e & valid != 0 && l2e & table == 0 {
-            // 2 MiB Block leaf → build an L3 of 4 KiB Pages and rewrite
-            // the L2 slot as a Table descriptor. Children differ from
-            // their parent by the PAGE type bit (bit 1): the parent was
-            // `VALID | flagbits` (bit 1 = 0), children must be
-            // `VALID | PAGE | flagbits` (bit 1 = 1). Not clearing this
-            // is the arm64 sibling of the x86 "PS bit is reserved at
-            // PT level" hazard — 0b01 is a reserved encoding at L3.
-            let leaf_pa = l2e & ADDR_MASK;
-            let leaf_bits = (l2e & !ADDR_MASK) | Arm64PteFlags::PAGE.bits();
-            let (l3_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
-            for i in 0..512usize {
-                // SAFETY: fresh page-table frame reachable through the
-                // active Direct Map; slot 8-byte aligned. Explicit
-                // parenthesisation for the same reason as the L1 pass.
-                unsafe {
-                    write_pte_dm(
-                        l3_phys.0 + (i as u64) * 8,
-                        leaf_pa + ((i as u64) << 12) | leaf_bits,
-                        0,
-                        ch,
-                    )
-                };
-            }
-            // SAFETY: L2 slot address is within the live L2 page.
-            unsafe {
-                write_pte_dm(
-                    l2_pa + (i2 as u64) * 8,
-                    l3_phys.0 | TABLE_ENTRY,
-                    vaddr.0,
-                    ch,
-                )
-            };
-            split = true;
-        }
-
-        if split {
-            // Broadcast flush (inner-shareable, all priv levels for this
-            // VMID/ASID): equivalent to x86's CR3 reload. The just-split
-            // huge leaf may have populated TLB entries for any VA in its
-            // 2 MiB / 1 GiB range; per-VA invalidation on `vaddr` alone
-            // would leave neighbours pointing at the old Block.
-            // SAFETY: boot context (single CPU up to AP bringup); the
-            // instruction is architecturally an inner-shareable
-            // broadcast and requires no EL privileges beyond EL1.
-            unsafe {
-                asm!("dsb sy");
-                asm!("tlbi vmalle1is");
-                asm!("dsb sy");
-                asm!("isb");
-            }
-        }
-        Ok(split)
-    }
 
     /// Ensure the intermediates on the walk to `vaddr` do not veto EL0
     /// access, so a user leaf installed by the caller after this returns
@@ -1261,6 +1101,166 @@ impl HugePages for AArch64Paging {
     /// AArch64 with the 4 KiB granule always supports 2 MiB and 1 GiB blocks.
     fn supports_huge_page(size: PageSize) -> bool {
         Self::HUGE_PAGE_SIZES.contains(&size)
+    }
+    /// Split the huge leaf covering `vaddr` into 4 KiB leaves, preserving
+    /// every translation inside it (same frames, same per-leaf flags).
+    /// Mirrors `x86_64::paging::split_huge` (see trait contract, `arch/
+    /// paging.rs::split_huge`, which explicitly calls out arm64 as the
+    /// future consumer of the boot ELF eviction path).
+    ///
+    /// Arm64 has two huge levels — a 1 GiB Block at L1 and a 2 MiB Block
+    /// at L2 — so the split runs the same two passes as x86-64:
+    /// - L1 Block: allocate an L2 table page, fill all 512 slots with 2 MiB
+    ///   Block descriptors carrying the parent's flag bits and PA
+    ///   `leaf_pa + i*2 MiB`, then convert the L1 slot into a Table
+    ///   descriptor.
+    /// - L2 Block: allocate an L3 table page, fill all 512 slots with 4 KiB
+    ///   Page descriptors carrying the parent's flag bits ORed with the
+    ///   PAGE type bit and PA `leaf_pa + i*4 KiB`, then convert the L2 slot
+    ///   into a Table descriptor.
+    ///
+    /// After any split, we take the equivalent of x86's CR3 reload: a
+    /// broadcast `tlbi vmalle1is`. A huge leaf can populate TLB entries for
+    /// many VAs inside its range, so per-VA `tlbi vae1is` on the caller's
+    /// `vaddr` alone is not enough — stale entries for neighbours would
+    /// keep the caller's later `unmap`/`map` pair non-coherent.
+    fn split_huge(&mut self, vaddr: VirBytes) -> Result<bool, PageTableError> {
+        self.ensure_writable_range(vaddr, Self::PAGE_SIZE as u64);
+        let ch = self.channel;
+        // The broadcast `tlbi vmalle1is` below is an EL1 privileged
+        // instruction, so a `VmDm` (EL0) handle would fault exactly like
+        // `write_pte_dm`'s flush does (§1.111). Every current caller is a
+        // kernel-context handle (`kernel/src/lib.rs` boot eviction,
+        // `arch::boot`); assert the invariant here rather than only in
+        // prose so a future VmDm caller is caught in debug builds.
+        debug_assert!(
+            matches!(ch, PteChannel::KernelDm),
+            "split_huge requires a KernelDm (EL1) handle; VmDm would fault at tlbi"
+        );
+        // Table-descriptor encoding for slots installed by this split.
+        // Same bits as `walk_alloc`/`map_huge` intermediates (`VALID |
+        // AF | TABLE`); no APTable/UXNTable/PXNTable restriction bits —
+        // boot intermediates never impose those and this split must not
+        // introduce them.
+        const TABLE_ENTRY: u64 =
+            Arm64PteFlags::VALID.bits() | Arm64PteFlags::AF.bits() | Arm64PteFlags::TABLE.bits();
+        let valid = Arm64PteFlags::VALID.bits();
+        let table = Arm64PteFlags::TABLE.bits();
+        let mut split = false;
+
+        let i0 = l0_index(vaddr.0);
+        // SAFETY: the caller's channel Direct Map is active (walk_read
+        // precondition); the L0 slot lives inside the root page.
+        let l0e = unsafe { read_pte_dm(self.root_paddr + (i0 as u64) * 8, ch) };
+        if l0e & valid == 0 {
+            return Ok(false);
+        }
+        // L0 has no Block encoding on arm64 (bit 1 must be 1) — an
+        // absent-table L0 slot would have to be a translation fault
+        // already, so treat `!TABLE` here as “nothing to split”.
+        if l0e & table == 0 {
+            return Ok(false);
+        }
+        let l1_pa = l0e & ADDR_MASK;
+
+        let i1 = l1_index(vaddr.0);
+        // SAFETY: channel DM active; L1 slot inside the L1 page.
+        let mut l1e = unsafe { read_pte_dm(l1_pa + (i1 as u64) * 8, ch) };
+        if l1e & valid != 0 && l1e & table == 0 {
+            // 1 GiB Block leaf → build an L2 of 2 MiB Blocks and descend.
+            let leaf_pa = l1e & ADDR_MASK;
+            let leaf_bits = l1e & !ADDR_MASK;
+            let (l2_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
+            for i in 0..512usize {
+                // SAFETY: fresh page-table frame reachable through the
+                // active Direct Map; slot 8-byte aligned.
+                //
+                // Parenthesised on purpose: Rust's `+` binds tighter than
+                // `<<`, so a bare `leaf_pa + i << 21` parses as
+                // `(leaf_pa+i) << 21` and writes a bogus PA for any
+                // non-zero leaf_pa (mirrors the x86 F7 lesson).
+                unsafe {
+                    write_pte_dm(
+                        l2_phys.0 + (i as u64) * 8,
+                        leaf_pa + ((i as u64) << L2_SHIFT) | leaf_bits,
+                        0,
+                        ch,
+                    )
+                };
+            }
+            let new_l1e = l2_phys.0 | TABLE_ENTRY;
+            // SAFETY: L1 slot address is within the live L1 page.
+            unsafe { write_pte_dm(l1_pa + (i1 as u64) * 8, new_l1e, vaddr.0, ch) };
+            split = true;
+            l1e = new_l1e;
+        }
+        if l1e & valid == 0 {
+            return Ok(split);
+        }
+        if l1e & table == 0 {
+            // Shouldn't reach here (handled by the branch above), but
+            // guard against the caller racing us with a still-block L1.
+            return Ok(split);
+        }
+        let l2_pa = l1e & ADDR_MASK;
+
+        let i2 = l2_index(vaddr.0);
+        // SAFETY: channel DM active; L2 slot inside the live L2 page (the
+        // pre-existing one or the one just installed above).
+        let l2e = unsafe { read_pte_dm(l2_pa + (i2 as u64) * 8, ch) };
+        if l2e & valid != 0 && l2e & table == 0 {
+            // 2 MiB Block leaf → build an L3 of 4 KiB Pages and rewrite
+            // the L2 slot as a Table descriptor. Children differ from
+            // their parent by the PAGE type bit (bit 1): the parent was
+            // `VALID | flagbits` (bit 1 = 0), children must be
+            // `VALID | PAGE | flagbits` (bit 1 = 1). Not clearing this
+            // is the arm64 sibling of the x86 "PS bit is reserved at
+            // PT level" hazard — 0b01 is a reserved encoding at L3.
+            let leaf_pa = l2e & ADDR_MASK;
+            let leaf_bits = (l2e & !ADDR_MASK) | Arm64PteFlags::PAGE.bits();
+            let (l3_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
+            for i in 0..512usize {
+                // SAFETY: fresh page-table frame reachable through the
+                // active Direct Map; slot 8-byte aligned. Explicit
+                // parenthesisation for the same reason as the L1 pass.
+                unsafe {
+                    write_pte_dm(
+                        l3_phys.0 + (i as u64) * 8,
+                        leaf_pa + ((i as u64) << 12) | leaf_bits,
+                        0,
+                        ch,
+                    )
+                };
+            }
+            // SAFETY: L2 slot address is within the live L2 page.
+            unsafe {
+                write_pte_dm(
+                    l2_pa + (i2 as u64) * 8,
+                    l3_phys.0 | TABLE_ENTRY,
+                    vaddr.0,
+                    ch,
+                )
+            };
+            split = true;
+        }
+
+        if split {
+            // Broadcast flush (inner-shareable, all priv levels for this
+            // VMID/ASID): equivalent to x86's CR3 reload. The just-split
+            // huge leaf may have populated TLB entries for any VA in its
+            // 2 MiB / 1 GiB range; per-VA invalidation on `vaddr` alone
+            // would leave neighbours pointing at the old Block.
+            // SAFETY: boot context (single CPU up to AP bringup); the
+            // instruction is architecturally an inner-shareable
+            // broadcast and requires no EL privileges beyond EL1.
+            unsafe {
+                asm!("dsb sy");
+                asm!("tlbi vmalle1is");
+                asm!("dsb sy");
+                asm!("isb");
+            }
+        }
+        Ok(split)
     }
 }
 

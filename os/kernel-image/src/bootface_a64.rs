@@ -17,8 +17,7 @@
 //! through QEMU's built-in PSCI CPU_ON (conduit per DTB `/psci/method`, hvc on
 //! the direct-kernel chain) — the gate reading decides it:
 //! `test-smp-aps-aarch64` reports `ap-arrived=1 / ap-timeout=0` with `AP_GO`
-//! never written (`2026-10-18` baseline, the proof that the delivery channel is
-//! PSCI). Therefore:
+//! never written (the proof that the delivery channel is PSCI). Therefore:
 //!
 //! - The BSP is recorded by `_start`'s early election cell (MPIDR+1 stored into
 //!   [`BOOT_HART_ELECTED`], same cell and same name as the riscv half); losers
@@ -76,10 +75,6 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_8000_0000_0000;
 
 /// Image span (LMA tail difference after the last segment is clamped; the riscv
 /// half uses the same 4 MiB).
-const KERN_SIZE: u64 = 0x40_0000;
-// Literal pin: the image span is a link-time contract; a silent edit here
-// must fail the production build even when check-layout.sh L9 is not run.
-const _: () = assert!(KERN_SIZE == 0x40_0000, "KERN_SIZE must stay at 4MiB");
 
 /// Where QEMU `arm_load_dtb` places the DTB for an ELF `-kernel` = the RAM base
 /// (`info->dtb_start = info->loader_start`, hw/arm/boot.c ELF arm).
@@ -114,7 +109,7 @@ const _: () = assert!(BUMP_SIZE == 0x0200_0000, "BUMP_SIZE must stay at 32MiB");
 // The module pool must start after the 4 MiB kernel image; otherwise the
 // first module take lands inside the running image. The runtime check in
 // `place_modules` is the second gate.
-const _: () = assert!(KERN_PHYS_BASE + KERN_SIZE <= BUMP_BASE);
+const _: () = assert!(KERN_PHYS_BASE + bootface_common::KERN_SIZE <= BUMP_BASE);
 
 /// Allocate `num_pages` pages; a zero-page request is refused by
 /// `BumpRegion::alloc_pages` (it would hand out duplicate addresses and break
@@ -149,7 +144,7 @@ pub extern "C" fn bootface_a64() -> ! {
             fw_end: 0,
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
-            kern_size: KERN_SIZE,
+            kern_size: bootface_common::KERN_SIZE,
             bump_start: BUMP_BASE,
             bump_end: BUMP_BASE + BUMP_SIZE,
         },

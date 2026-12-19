@@ -110,11 +110,6 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 /// span against it (heap width change → span change → L9 goes red on the spot);
 /// no separate symbol section in `.ld` (an extra PT_LOAD would push the span
 /// off a 2MiB multiple and break L5/L7).
-const KERN_SIZE: u64 = 0x40_0000;
-// Literal pin: the image span is a link-time contract; check-layout.sh L9
-// reconciles the measured ELF against it, but a silent edit here must also
-// fail the production build even when the manual script is not run.
-const _: () = assert!(KERN_SIZE == 0x40_0000, "KERN_SIZE must stay at 4MiB");
 
 /// `place_modules` copies directly from the source and gates with
 /// `in_memmap_range`; there is no separate scratch page budget.
@@ -146,7 +141,7 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             fw_end: KERN_PHYS_BASE,
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
-            kern_size: KERN_SIZE,
+            kern_size: bootface_common::KERN_SIZE,
             bump_start: bump_pool_base(),
             bump_end: bump_end_bound(),
         },

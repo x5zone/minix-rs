@@ -231,7 +231,7 @@ unsafe fn read_pte_dm(paddr: u64, channel: PteChannel) -> u64 { unsafe {
 /// - `KernelDm` handles run at CPL0, so a conservative `invlpg` is
 ///   always legal and kept for present→X transitions defense-in-depth.
 /// - `VmDm` handles are exercised by VM at CPL3, where `invlpg` is a
-///   privileged instruction (#GP(0) -- first-light forensics on 2026-09-21:
+///   privileged instruction (#GP(0) -- first-light forensics:
 ///   `user exception: vector 0xd rip <map+578>`). No flush
 ///   is needed there: the only writes such a handle performs are
 ///   not-present → present (`map` refuses `AlreadyMapped`, and
@@ -746,7 +746,7 @@ impl Paging for X86_64Paging {
             let pat0: u64 = ((hi as u64) << 32 | lo as u64) & 0xFF; // PA0 = bits 7:0
             assert!(
                 pat0 == PAT0_WB,
-                "I-29-16: IA32_PAT PA0 = 0x{pat0:x} is not Write-Back (0x6) — \
+                "IA32_PAT PA0 = 0x{pat0:x} is not Write-Back (0x6) — \
                  every RAM leaf's 'WB' mapping would silently degrade; halting"
             );
         }
@@ -989,122 +989,6 @@ impl Paging for X86_64Paging {
         }
     }
 
-    /// Split the huge leaf covering `vaddr` into 4 KiB leaves (see
-    /// `Paging::split_huge` contract). Both the 1 GiB (PDPT PS) and the
-    /// 2 MiB (PD PS) shapes are handled; translations inside the split
-    /// range are preserved bit-for-bit (frame bits + leaf flags, PS
-    /// included, so `pte_to_flags` still reports HUGE_PAGE-equivalent
-    /// geometry for sibling pages). Intermediate table entries carry
-    /// PRESENT|WRITABLE|USER copied from the parent leaf — USER must
-    /// propagate at every level (see `walk_alloc` note on #PF(err=5)).
-    ///
-    /// Pages are NOT assumed zero-initialized: all 512 new entries are
-    /// written explicitly, so a reused frame cannot leak stale
-    /// translations. After any split, CR3 is reloaded for a full TLB
-    /// flush — boot-context single-CPU (mirrors `flush_tlb`), and it
-    /// covers speculative huge-leaf entries for addresses other than
-    /// `vaddr`. Subsequent `unmap` of the evicted page flushes precisely.
-    fn split_huge(&mut self, vaddr: VirBytes) -> Result<bool, PageTableError> {
-        self.ensure_writable_range(vaddr, Self::PAGE_SIZE as u64);
-        let ch = self.channel;
-        let table_flags_mask =
-            (X64PteFlags::PRESENT | X64PteFlags::WRITABLE | X64PteFlags::USER).bits();
-        let mut split = false;
-
-        let i4 = pml4_index(vaddr.0);
-        // SAFETY: channel's Direct Map active (walk_read precondition);
-        // the PML4 slot address is within the root page.
-        let pml4e = unsafe { read_pte_dm(self.root_paddr + (i4 as u64) * 8, ch) };
-        if pml4e & X64PteFlags::PRESENT.bits() == 0 {
-            return Ok(false);
-        }
-        let pdpt_pa = pml4e & ADDR_MASK;
-
-        let i3 = pdpt_index(vaddr.0);
-        // SAFETY: see above; PDPT slot address is within the PDPT page.
-        let mut e3 = unsafe { read_pte_dm(pdpt_pa + (i3 as u64) * 8, ch) };
-        if e3 & X64PteFlags::PRESENT.bits() != 0 && e3 & X64PteFlags::PS.bits() != 0 {
-            // 1 GiB leaf → build a PD of 2 MiB leaves, then descend.
-            let leaf_pa = e3 & ADDR_MASK;
-            let leaf_bits = e3 & !ADDR_MASK;
-            let (pd_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
-            for i in 0..512usize {
-                // SAFETY: `pd_phys` is a fresh page-table frame reachable
-                // through the active Direct Map channel; entry is aligned.
-                unsafe {
-                    write_pte_dm(
-                        pd_phys.0 + (i as u64) * 8,
-                        // In Rust `+` binds tighter than `<<`, so the bare
-                        // `leaf_pa + i << PD_SHIFT` parses as `(leaf_pa+i)<<21`
-                        // -- for a non-zero 1 GiB aligned leaf_pa that writes an
-                        // out-of-bounds PA (it coincidentally matched only when
-                        // leaf_pa==0). Explicit parentheses pin the intended
-                        // semantics: target PA = leaf base + i x 2 MiB.
-                        (leaf_pa + ((i as u64) << PD_SHIFT)) | leaf_bits,
-                        0,
-                        ch,
-                    )
-                };
-            }
-            let table_bits = pd_phys.0 | (e3 & table_flags_mask);
-            // SAFETY: PDPT slot address is within the live PDPT page.
-            unsafe { write_pte_dm(pdpt_pa + (i3 as u64) * 8, table_bits, vaddr.0, ch) };
-            split = true;
-            e3 = table_bits;
-        }
-        if e3 & X64PteFlags::PRESENT.bits() == 0 {
-            return Ok(split);
-        }
-        let pd_pa = e3 & ADDR_MASK;
-
-        let i2 = pd_index(vaddr.0);
-        // SAFETY: see above; PD slot address is within the live PD page
-        // (either the pre-existing one or the PD just installed above).
-        let e2 = unsafe { read_pte_dm(pd_pa + (i2 as u64) * 8, ch) };
-        if e2 & X64PteFlags::PRESENT.bits() != 0 && e2 & X64PteFlags::PS.bits() != 0 {
-            // 2 MiB leaf → build a PT of 4 KiB leaves. PS is cleared in
-            // the children: at PT level bit 7 is reserved (the 1 GiB
-            // pass above keeps it — there the children ARE 2 MiB leaves).
-            let leaf_pa = e2 & ADDR_MASK;
-            let leaf_bits = e2 & !ADDR_MASK & !X64PteFlags::PS.bits();
-            let (pt_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
-            for i in 0..512usize {
-                // SAFETY: `pt_phys` is a fresh page-table frame reachable
-                // through the active Direct Map channel; entry is aligned.
-                unsafe {
-                    write_pte_dm(
-                        pt_phys.0 + (i as u64) * 8,
-                        // Same as above: pin "leaf base + i x 4 KiB" with explicit parentheses.
-                        (leaf_pa + ((i as u64) << 12)) | leaf_bits,
-                        0,
-                        ch,
-                    )
-                };
-            }
-            // SAFETY: PD slot address is within the live PD page.
-            unsafe {
-                write_pte_dm(
-                    pd_pa + (i2 as u64) * 8,
-                    pt_phys.0 | (e2 & table_flags_mask),
-                    vaddr.0,
-                    ch,
-                )
-            };
-            split = true;
-        }
-
-        if split {
-            // SAFETY: CPL0, boot context; CR3 reload with the same root
-            // flushes all non-global TLB entries (same effect as
-            // `flush_tlb`). Intel syntax (asm!'s default): with
-            // `att_syntax` the bare `cr3` token is not a register name
-            // and assembles to an external symbol reference instead.
-            unsafe {
-                asm!("mov cr3, {}", in(reg) self.root_paddr, options(nostack));
-            }
-        }
-        Ok(split)
-    }
 
     /// OR the USER bit into PML4E / PDPTE / PDE on the path to `vaddr`
     /// (see `Paging::grant_user_walk` contract). Absent intermediate →
@@ -1346,6 +1230,122 @@ impl HugePages for X86_64Paging {
         if size == PageSize::GIB_1 {
             probe_1gb_page_support()
         } else { size == PageSize::MIB_2 }
+    }
+    /// Split the huge leaf covering `vaddr` into 4 KiB leaves (see
+    /// `HugePages::split_huge` contract). Both the 1 GiB (PDPT PS) and the
+    /// 2 MiB (PD PS) shapes are handled; translations inside the split
+    /// range are preserved bit-for-bit (frame bits + leaf flags, PS
+    /// included, so `pte_to_flags` still reports HUGE_PAGE-equivalent
+    /// geometry for sibling pages). Intermediate table entries carry
+    /// PRESENT|WRITABLE|USER copied from the parent leaf — USER must
+    /// propagate at every level (see `walk_alloc` note on #PF(err=5)).
+    ///
+    /// Pages are NOT assumed zero-initialized: all 512 new entries are
+    /// written explicitly, so a reused frame cannot leak stale
+    /// translations. After any split, CR3 is reloaded for a full TLB
+    /// flush — boot-context single-CPU (mirrors `flush_tlb`), and it
+    /// covers speculative huge-leaf entries for addresses other than
+    /// `vaddr`. Subsequent `unmap` of the evicted page flushes precisely.
+    fn split_huge(&mut self, vaddr: VirBytes) -> Result<bool, PageTableError> {
+        self.ensure_writable_range(vaddr, Self::PAGE_SIZE as u64);
+        let ch = self.channel;
+        let table_flags_mask =
+            (X64PteFlags::PRESENT | X64PteFlags::WRITABLE | X64PteFlags::USER).bits();
+        let mut split = false;
+
+        let i4 = pml4_index(vaddr.0);
+        // SAFETY: channel's Direct Map active (walk_read precondition);
+        // the PML4 slot address is within the root page.
+        let pml4e = unsafe { read_pte_dm(self.root_paddr + (i4 as u64) * 8, ch) };
+        if pml4e & X64PteFlags::PRESENT.bits() == 0 {
+            return Ok(false);
+        }
+        let pdpt_pa = pml4e & ADDR_MASK;
+
+        let i3 = pdpt_index(vaddr.0);
+        // SAFETY: see above; PDPT slot address is within the PDPT page.
+        let mut e3 = unsafe { read_pte_dm(pdpt_pa + (i3 as u64) * 8, ch) };
+        if e3 & X64PteFlags::PRESENT.bits() != 0 && e3 & X64PteFlags::PS.bits() != 0 {
+            // 1 GiB leaf → build a PD of 2 MiB leaves, then descend.
+            let leaf_pa = e3 & ADDR_MASK;
+            let leaf_bits = e3 & !ADDR_MASK;
+            let (pd_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
+            for i in 0..512usize {
+                // SAFETY: `pd_phys` is a fresh page-table frame reachable
+                // through the active Direct Map channel; entry is aligned.
+                unsafe {
+                    write_pte_dm(
+                        pd_phys.0 + (i as u64) * 8,
+                        // In Rust `+` binds tighter than `<<`, so the bare
+                        // `leaf_pa + i << PD_SHIFT` parses as `(leaf_pa+i)<<21`
+                        // -- for a non-zero 1 GiB aligned leaf_pa that writes an
+                        // out-of-bounds PA (it coincidentally matched only when
+                        // leaf_pa==0). Explicit parentheses pin the intended
+                        // semantics: target PA = leaf base + i x 2 MiB.
+                        (leaf_pa + ((i as u64) << PD_SHIFT)) | leaf_bits,
+                        0,
+                        ch,
+                    )
+                };
+            }
+            let table_bits = pd_phys.0 | (e3 & table_flags_mask);
+            // SAFETY: PDPT slot address is within the live PDPT page.
+            unsafe { write_pte_dm(pdpt_pa + (i3 as u64) * 8, table_bits, vaddr.0, ch) };
+            split = true;
+            e3 = table_bits;
+        }
+        if e3 & X64PteFlags::PRESENT.bits() == 0 {
+            return Ok(split);
+        }
+        let pd_pa = e3 & ADDR_MASK;
+
+        let i2 = pd_index(vaddr.0);
+        // SAFETY: see above; PD slot address is within the live PD page
+        // (either the pre-existing one or the PD just installed above).
+        let e2 = unsafe { read_pte_dm(pd_pa + (i2 as u64) * 8, ch) };
+        if e2 & X64PteFlags::PRESENT.bits() != 0 && e2 & X64PteFlags::PS.bits() != 0 {
+            // 2 MiB leaf → build a PT of 4 KiB leaves. PS is cleared in
+            // the children: at PT level bit 7 is reserved (the 1 GiB
+            // pass above keeps it — there the children ARE 2 MiB leaves).
+            let leaf_pa = e2 & ADDR_MASK;
+            let leaf_bits = e2 & !ADDR_MASK & !X64PteFlags::PS.bits();
+            let (pt_phys, _v) = crate::pt_alloc::alloc_pt_page()?;
+            for i in 0..512usize {
+                // SAFETY: `pt_phys` is a fresh page-table frame reachable
+                // through the active Direct Map channel; entry is aligned.
+                unsafe {
+                    write_pte_dm(
+                        pt_phys.0 + (i as u64) * 8,
+                        // Same as above: pin "leaf base + i x 4 KiB" with explicit parentheses.
+                        (leaf_pa + ((i as u64) << 12)) | leaf_bits,
+                        0,
+                        ch,
+                    )
+                };
+            }
+            // SAFETY: PD slot address is within the live PD page.
+            unsafe {
+                write_pte_dm(
+                    pd_pa + (i2 as u64) * 8,
+                    pt_phys.0 | (e2 & table_flags_mask),
+                    vaddr.0,
+                    ch,
+                )
+            };
+            split = true;
+        }
+
+        if split {
+            // SAFETY: CPL0, boot context; CR3 reload with the same root
+            // flushes all non-global TLB entries (same effect as
+            // `flush_tlb`). Intel syntax (asm!'s default): with
+            // `att_syntax` the bare `cr3` token is not a register name
+            // and assembles to an external symbol reference instead.
+            unsafe {
+                asm!("mov cr3, {}", in(reg) self.root_paddr, options(nostack));
+            }
+        }
+        Ok(split)
     }
 }
 
@@ -1641,7 +1641,7 @@ mod tests {
     use super::*;
     use alloc::string::String;
 
-    /// D-081 / I-44 §5.4 item 3 + the "assertion before mutation" proof:
+    /// the "assertion before mutation" proof:
     /// destroying an External handle whose root_paddr points at *unmapped*
     /// host memory must panic from the ownership assertion. If the
     /// assertion ever moved after the zeroing loop, this test would
@@ -1658,7 +1658,7 @@ mod tests {
         assert!(result.is_err(), "External destroy must panic");
     }
 
-    /// D-081 / I-44 §5.4 item 4: an Inherited handle must refuse to write
+    /// an Inherited handle must refuse to write
     /// the shared supervisor half. `map` targets the high half directly —
     /// the guard fires before any PTE write (the root here is unmapped
     /// host memory, so any real write would segfault instead of panicking).
@@ -1975,7 +1975,7 @@ mod tests {
     /// Regression guard: a `VmDm` handle's `map()` must reach the leaf
     /// PTE write without executing `invlpg` -- VM exercises this channel
     /// at CPL3 where the flush is a privileged instruction (#GP(0)
-    /// serial forensics 2026-09-21, rip = leaf write + 4 inside `map`).
+    /// serial forensics, rip = leaf write + 4 inside `map`).
     /// On the host the same instruction SIGSEGVs the test process, so
     /// this test passing end-to-end IS the no-flush proof.
     ///

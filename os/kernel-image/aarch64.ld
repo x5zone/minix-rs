@@ -112,6 +112,6 @@ SECTIONS
    those pages out. Fail at link time. The check compares the closed
    __image_end directly with KERN_SIZE. */
 ASSERT(__image_end - KERNEL_VIRT_BASE <= 0x400000,
-       "kernel-image memsz exceeds KERN_SIZE (0x400000) — update KERN_SIZE in src/bootface.rs / bootface_a64.rs")
+       "kernel-image memsz exceeds KERN_SIZE (0x400000) — update KERN_SIZE in src/bootface_common.rs")
 ASSERT((__image_end - KERNEL_VIRT_BASE) % 0x200000 == 0,
        "kernel image span is not 2 MiB aligned — the .bss ALIGN(0x200000) closure is missing")
