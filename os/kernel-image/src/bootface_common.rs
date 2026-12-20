@@ -23,7 +23,8 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
-pub(crate) use kernel_image_gates::{be_cell, trim_trailing_nuls, write_hex};
+use kernel_image_gates::{be_cell, trim_trailing_nuls};
+pub(crate) use kernel_image_gates::write_hex;
 
 /// Image span shared by both self-boot faces (and checked by the linker
 /// scripts' 2 MiB closure ASSERT). Keeping one copy removes the drift surface
@@ -73,7 +74,7 @@ pub(crate) const NAME_POOL: [[u8; NAME_SLOT]; NR_BOOT_MODULES] = build_name_pool
 
 /// The DTB `/chosen` table address is accepted only after the host-tested
 /// alignment/range gate; the bin itself is `test = false`.
-pub(crate) use kernel_image_gates::select_boot_table;
+use kernel_image_gates::select_boot_table;
 
 /// Magic gate: read one `u64` at `pa` and compare it with the
 /// `BootFileTable` signature. `select_boot_table` already rejected a
@@ -119,7 +120,7 @@ pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
 ///
 /// Implemented in the `kernel_image_gates` lib target so the host test suite
 /// can mutation-test it (this bin is `test = false`).
-pub(crate) use kernel_image_gates::dtb_bounded;
+use kernel_image_gates::dtb_bounded;
 
 /// Typed placement inputs `place_modules` needs from the caller.
 ///

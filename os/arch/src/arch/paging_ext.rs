@@ -384,6 +384,12 @@ mod page_size_tests {
     #[test]
     fn huge_page_layout_checks_all_three_static_conditions() {
         use super::{huge_page_layout_is_static, PageSize};
+        // Fallback missing from the declared list.
+        assert!(!huge_page_layout_is_static(
+            &[PageSize::GIB_1],
+            PageSize::GIB_1,
+            PageSize::MIB_2
+        ));
         // Preferred missing from the declared list.
         assert!(!huge_page_layout_is_static(
             &[PageSize::MIB_2, PageSize::KIB_4],
