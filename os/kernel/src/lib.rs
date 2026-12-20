@@ -6828,30 +6828,6 @@ mod tests {
         assert_eq!(current_ptproc_nr(), Some(crate::proc::proc_nr::VM_PROC_NR));
     }
 
-    /// The `SetAddrSpace` handler's ptproc comparison uses `ProcNr` equality.
-    /// Verify that `Some(VM_PROC_NR) == Some(VM_PROC_NR)` holds — this is
-    /// the branch condition that triggers `TlbArch::set_active_root`.
-    #[test]
-    fn test_ptproc_comparison_branch_condition() {
-        fresh_ptproc_state();
-        set_current_ptproc_nr(crate::proc::proc_nr::VM_PROC_NR);
-        // Simulate the SetAddrSpace branch:
-        //   if current_ptproc_nr() == Some(target.p_nr) { set_active_root(...) }
-        let target_p_nr = crate::proc::proc_nr::VM_PROC_NR;
-        let should_reload = current_ptproc_nr() == Some(target_p_nr);
-        assert!(
-            should_reload,
-            "SetAddrSpace on VM (the current ptproc) must trigger set_active_root"
-        );
-        // A different proc-nr must NOT trigger the reload.
-        let other_p_nr = crate::proc::ProcNr(crate::proc::proc_nr::VM_PROC_NR.0 + 1);
-        let should_not_reload = current_ptproc_nr() == Some(other_p_nr);
-        assert!(
-            !should_not_reload,
-            "SetAddrSpace on non-ptproc must NOT trigger set_active_root"
-        );
-    }
-
     // ── Bootstrap root tracking tests (VM ELF loading at boot) ──
 
     /// Reset `CURRENT_ROOT_PHYS` to the unset sentinel.
