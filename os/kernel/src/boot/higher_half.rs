@@ -59,3 +59,30 @@ pub trait HigherHalf {
     ///   derived from `kinfo.kern_stack_top()` inside the implementation
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> !;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::checked_kern_stack_top;
+    use minix_boot::{BootReport, KernelInfo, RamAuthority};
+    use minix_types::{PhysBytes, VirBytes};
+
+    #[test]
+    #[should_panic(expected = "16-byte aligned")]
+    fn checked_stack_top_rejects_unaligned_derived_value() {
+        let info = KernelInfo {
+            report: BootReport {
+                memmap: &[],
+                reserved_regions: &[],
+                source_records: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0001),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: &[],
+                platform_sources: &[],
+                param_buf: &[],
+            },
+            authority: RamAuthority::DTB,
+        };
+        let _ = checked_kern_stack_top(&info);
+    }
+}

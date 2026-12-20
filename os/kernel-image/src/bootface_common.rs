@@ -87,30 +87,30 @@ pub(crate) fn table_magic_ok(pa: u64) -> bool {
     }
 }
 
-/// `/chosen`'s `opensbi,boot-file-table` property as a physical address
-/// (big-endian 4/8-byte cell). Lookup walks `all_nodes` instead of
-/// `find_node`: fdt 0.1.5's `find_node` misses the node in blobs rebuilt by
-/// the QEMU `-kernel` path, while `all_nodes` sees it.
-pub(crate) fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
+/// Read a `/chosen` property through one shared lookup. `all_nodes` is used
+/// instead of `find_node`: fdt 0.1.5's `find_node` misses the node in blobs
+/// rebuilt by the QEMU `-kernel` path, while `all_nodes` sees it.
+fn chosen_property<'a>(fdt: &fdt::Fdt<'a>, name: &str) -> Option<&'a [u8]> {
     let chosen = fdt
         .all_nodes()
         .find(|n| n.name.split('@').next() == Some("chosen"))?;
-    let prop = chosen.property("opensbi,boot-file-table")?;
-    be_cell(prop.value)
+    Some(chosen.property(name)?.value)
+}
+
+/// `/chosen`'s `opensbi,boot-file-table` property as a physical address
+/// (big-endian 4/8-byte cell).
+pub(crate) fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
+    be_cell(chosen_property(fdt, "opensbi,boot-file-table")?)
 }
 
 /// Trim all trailing NUL padding from a DTB string property cell.
 /// `/chosen`'s `bootargs` string, via `all_nodes` for the same reason
 /// (the crate's `chosen()` helper panics when `find_node` misses the node).
 pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
-    let chosen = fdt
-        .all_nodes()
-        .find(|n| n.name.split('@').next() == Some("chosen"))?;
-    let prop = chosen.property("bootargs")?;
     // DTB strings are NUL-terminated; a property cell may carry trailing NUL
     // padding. Trim every trailing NUL so the boot-args view never exposes one
     // to the parameter parser (a lone trailing NUL would survive strip_suffix).
-    let value = trim_trailing_nuls(prop.value);
+    let value = trim_trailing_nuls(chosen_property(fdt, "bootargs")?);
     core::str::from_utf8(value).ok()
 }
 

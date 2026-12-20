@@ -292,6 +292,16 @@ mod tests {
     }
 
     #[test]
+    fn module_gate_rejects_longer_shared_prefix_basename() {
+        let map = [region(0x1000, 0x10000)];
+        let cand = ModuleCandidate { path: b"dsx\0", phys_addr: 0x2000, len: 0x100 };
+        assert_eq!(
+            module_gate(b"ds\0", cand, &map, 0x9000, 0xa000),
+            Some(ModuleReject::BasenameMismatch)
+        );
+    }
+
+    #[test]
     fn module_gate_rejects_zero_length() {
         let map = [region(0x1000, 0x10000)];
         let cand = ModuleCandidate { path: b"ds\0", phys_addr: 0x2000, len: 0 };

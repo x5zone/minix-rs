@@ -1122,19 +1122,18 @@ impl BootWindows {
     }
 
     fn push(&mut self, start: u64, end: u64) {
-        assert!(
-            start < end,
-            "boot identity window is empty or reversed: [0x{start:x},0x{end:x})"
-        );
+        let Some(range) = (start < end)
+            .then(|| PhysRange::new(PhysBytes(start), PhysBytes(end)))
+            .flatten()
+        else {
+            panic!("boot identity window is empty or reversed: [0x{start:x},0x{end:x})");
+        };
         assert!(
             self.len < MAX_BOOT_WINDOWS,
             "boot identity windows exceed capacity: len={}, cap={MAX_BOOT_WINDOWS}",
             self.len
         );
-        self.ranges[self.len] = Some(
-            PhysRange::new(PhysBytes(start), PhysBytes(end))
-                .expect("boot identity window: reversed range rejected by the assertion above"),
-        );
+        self.ranges[self.len] = Some(range);
         self.len += 1;
     }
 

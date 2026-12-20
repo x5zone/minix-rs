@@ -99,6 +99,7 @@ const DRAM_BASE: u64 = 0x8000_0000;
 /// Image physical base (`riscv64.ld` `KERNEL_PHYS_BASE`: the loader places by
 /// PT_LOAD LMA; the span is rounded to 2MiB by the same script).
 const KERN_PHYS_BASE: u64 = 0x8020_0000;
+const FW_END: Option<core::num::NonZeroU64> = core::num::NonZeroU64::new(KERN_PHYS_BASE);
 
 /// Image link-time high-half base (`riscv64.ld` `KERNEL_VIRT_BASE`).
 const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
@@ -127,7 +128,7 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             dtb_pa,
             dram_base: DRAM_BASE,
             dram_end: DRAM_BASE + 0x1000_0000,
-            fw_end: Some(core::num::NonZeroU64::new(KERN_PHYS_BASE).expect("kernel image: phys base must be nonzero")),
+            fw_end: FW_END,
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
             bump_start: bump_pool_base(),

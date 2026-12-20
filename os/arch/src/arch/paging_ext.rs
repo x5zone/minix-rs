@@ -253,8 +253,7 @@ impl<A: BootArch> BootPageSupport<A> {
 /// self-consistent; they carry no mapping-planning semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageSupportError {
-    /// `Paging::PAGE_SIZE` is not a legal `PageSize`, or disagrees with the
-    /// snapshot.
+    /// `Paging::PAGE_SIZE` is not a legal `PageSize` for the target.
     InvalidBasePageSize,
     /// No trustworthy platform physical-address bound, or the bound is zero.
     InvalidPhysAddrLimit,
@@ -367,6 +366,46 @@ mod page_size_tests {
 
     #[cfg(feature = "runtime-window")]
     #[test]
+    fn validate_rejects_zero_phys_addr_limit() {
+        use super::{BootPageSupport, PageSize, PageSupport, PageSupportError};
+        use crate::arch::boot_arch::MockBootArch;
+        let support = BootPageSupport::<MockBootArch>::from_parts(
+            PageSize::KIB_4,
+            0,
+            PageSupport::new(PageSize::GIB_1, true),
+            PageSupport::new(PageSize::MIB_2, true),
+        );
+        assert_eq!(
+            support.validate(),
+            Err(PageSupportError::InvalidPhysAddrLimit)
+        );
+    }
+
+    #[test]
+    fn huge_page_layout_checks_all_three_static_conditions() {
+        use super::{huge_page_layout_is_static, PageSize};
+        // Preferred missing from the declared list.
+        assert!(!huge_page_layout_is_static(
+            &[PageSize::MIB_2, PageSize::KIB_4],
+            PageSize::GIB_1,
+            PageSize::MIB_2
+        ));
+        // Fallback equal to the base page is not a huge page.
+        assert!(!huge_page_layout_is_static(
+            &[PageSize::GIB_1, PageSize::KIB_4],
+            PageSize::GIB_1,
+            PageSize::KIB_4
+        ));
+        // Preferred smaller than fallback (reversed ordering).
+        assert!(!huge_page_layout_is_static(
+            &[PageSize::GIB_1, PageSize::MIB_2],
+            PageSize::MIB_2,
+            PageSize::GIB_1
+        ));
+    }
+
+    #[cfg(feature = "runtime-window")]
+    #[test]
     fn default_split_huge_reports_not_supported() {
         use super::HugePages;
         use crate::arch::paging::mock::MockPaging;
@@ -379,4 +418,115 @@ mod page_size_tests {
         );
     }
 
+
+    #[cfg(feature = "runtime-window")]
+    mod bad_base_arch {
+        use super::super::{detect_boot_page_support, BootPageSupport, HugePages, PageSize, PageSupportError};
+        use super::PageSize as TestPageSize;
+        use crate::arch::boot_arch::BootArch;
+        use crate::arch::boot_dm::mock::MockBootDmInstaller;
+        use crate::arch::direct_map::MockDirectMap;
+        use crate::arch::paging::mock::MockPaging;
+        use crate::paging::{PageFlags, PageTableError, Paging, PteChannel};
+        use minix_types::{PhysBytes, VirBytes};
+
+        struct BadBasePaging(MockPaging);
+
+        impl Paging for BadBasePaging {
+            const PAGE_SIZE: usize = 3000;
+
+            fn phys_addr_limit() -> Result<u64, PageTableError> {
+                MockPaging::phys_addr_limit()
+            }
+            fn validate_virtual_range(base: u64, len: u64) -> Result<(), PageTableError> {
+                MockPaging::validate_virtual_range(base, len)
+            }
+            fn new() -> Result<Self, PageTableError> {
+                Ok(Self(MockPaging::new()?))
+            }
+            fn new_from_page(root_page: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::new_from_page(root_page, channel))
+            }
+            fn from_active_root(root_phys: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::from_active_root(root_phys, channel))
+            }
+            unsafe fn enable(&self) -> PhysBytes {
+                self.0.enable()
+            }
+            unsafe fn destroy(self) {
+                self.0.destroy()
+            }
+            fn is_supervisor_va(&self, va: VirBytes) -> bool {
+                self.0.is_supervisor_va(va)
+            }
+            fn is_inherited(&self) -> bool {
+                self.0.is_inherited()
+            }
+            fn map(&mut self, v: VirBytes, p: PhysBytes, f: PageFlags) -> Result<(), PageTableError> {
+                self.0.map(v, p, f)
+            }
+            fn remap(
+                &mut self,
+                v: VirBytes,
+                p: PhysBytes,
+                f: PageFlags,
+            ) -> Result<Option<(PhysBytes, PageFlags)>, PageTableError> {
+                self.0.remap(v, p, f)
+            }
+            fn unmap(&mut self, v: VirBytes) -> Result<PhysBytes, PageTableError> {
+                self.0.unmap(v)
+            }
+            fn update_flags(&mut self, v: VirBytes, f: PageFlags) -> Result<(), PageTableError> {
+                self.0.update_flags(v, f)
+            }
+            fn query(&self, v: VirBytes) -> Option<(PhysBytes, PageFlags)> {
+                self.0.query(v)
+            }
+            fn root_paddr(&self) -> PhysBytes {
+                self.0.root_paddr()
+            }
+            unsafe fn flush_tlb(&self) {
+                self.0.flush_tlb()
+            }
+            unsafe fn flush_tlb_addr(&self, v: VirBytes) {
+                self.0.flush_tlb_addr(v)
+            }
+        }
+
+        impl HugePages for BadBasePaging {
+            const HUGE_PAGE_SIZES: &'static [PageSize] =
+                &[PageSize::GIB_1, PageSize::MIB_2];
+            const HUGE_PAGE_SIZE: PageSize = PageSize::GIB_1;
+            const FALLBACK_HUGE_PAGE_SIZE: PageSize = PageSize::MIB_2;
+            fn map_huge(
+                &mut self,
+                v: VirBytes,
+                p: PhysBytes,
+                s: PageSize,
+                f: PageFlags,
+            ) -> Result<(), PageTableError> {
+                self.0.map_huge(v, p, s, f)
+            }
+            fn supports_huge_page(size: PageSize) -> bool {
+                MockPaging::supports_huge_page(size)
+            }
+        }
+
+        struct BadBaseArch;
+        impl BootArch for BadBaseArch {
+            type Paging = BadBasePaging;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        #[test]
+        fn detect_rejects_non_page_size_base() {
+            let _ = TestPageSize::KIB_4;
+            let _: Result<BootPageSupport<BadBaseArch>, _> = detect_boot_page_support();
+            assert_eq!(
+                detect_boot_page_support::<BadBaseArch>().err(),
+                Some(PageSupportError::InvalidBasePageSize)
+            );
+        }
+    }
 }
