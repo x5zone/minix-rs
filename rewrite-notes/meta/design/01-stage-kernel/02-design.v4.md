@@ -2,6 +2,7 @@
 
 > 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
+> r43 清理已并入：小工具归库、视图由身份表派生、测试负例去重。
 
 ## Ch1. 核心抽象
 
@@ -25,6 +26,9 @@
 Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 反序布局 panic 是静态不变量守卫。 自举入口的缺 `/memory` 与坏 `status` 负例由 QEMU 自举脚本覆盖。 `SelfBootParams` 不再携带 `kern_size`，统一引用 `KERN_SIZE`；`ImageBump` 用单次 CAS 循环计算对齐区间。 `bump_start` 的文档只描述 bump 池基址，不再残留已删字段说明。
 
 
+宿主侧 DTB 地址格、hex 输出与尾部 NUL 裁剪归入 `kernel_image_gates` 并纳入宿主测试；模块名/进程号视图由 `BOOT_MODULE_IDENTITIES` 经 const 循环派生；`resume` 零长区间负例只注册一次测试，注释与 panic 语义一致。
+
+
 ## Ch3. 决策清单
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
@@ -42,6 +46,9 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 | M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界（向下取整到 4MB）及以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
 
 `arch_boot_resume_high_half` 单调用转发已并入 `resume_after_v1_decode`；bootface 布局常量由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账。
+
+M-4/M-10 的派生视图与零长负例按上述落点收敛；空占位小节标题已删除，纯解析辅助的可测落点改为 gates 库。
+
 
 ## Ch4. 衔接声明
 
