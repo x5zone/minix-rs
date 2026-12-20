@@ -1,0 +1,22 @@
+{
+ "gate": "cargo-check",
+ "commit": "6d3563d927a7a955bf89de3f487e06919417b9d6",
+ "binding": {
+  "content": "9072233cfbfd1137850a678d1d0ac137f8837d083d614f59b541fe0594444f1e",
+  "rules": "96a31eba71f10e3f",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "input:body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142",
+  "os@HEAD": "318091eccc733f26c2bc740c7715f17683dbd9ac",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/02-test-scope.txt": "5946760292eb63cabc989eccb11e392b927272c2",
+  "rewrite-notes/meta/design/01-stage-kernel/02-qemu-scope.txt": "fe12e2deb25f9ea2d4d46adcfecd54de026771d3",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797740982989505261,
+ "at": "2026-12-20T12:29:42+0800",
+ "log": " (part of `#[warn(unused)]`) on by default\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:113:5\n    |\n113 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n    |\n    = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:129:5\n    |\n129 |     unsafe { matches!(*PHASE.get(), Phase::Noted(_)) }\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/dtb_copy.rs:215:5\n    |\n215 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/opensbi_helpers.rs:472:5\n    |\n460 | pub unsafe fn install_boot_file_table(addr: u64) { unsafe {\n    |                                                    ------ because it's nested under this `unsafe` block\n...\n472 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: unnecessary `unsafe` block\n   --> boot-shim/src/opensbi_helpers.rs:518:5\n    |\n513 | pub unsafe fn install_dtb_ptr(addr: u64) { unsafe {\n    |                                            ------ because it's nested under this `unsafe` block\n...\n518 |     unsafe {\n    |     ^^^^^^ unnecessary `unsafe` block\n\nwarning: constant `ZERO_MODULE` is never used\n   --> boot-shim/src/loader.rs:560:7\n    |\n560 | const ZERO_MODULE: BootModule = BootModule {\n    |       ^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\n"
+}
