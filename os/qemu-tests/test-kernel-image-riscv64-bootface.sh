@@ -252,6 +252,33 @@ overlap_table_case() {
 echo "--- B6 chosen 表址落 bump 池负例："
 overlap_table_case
 
+# ── B7: 缺 /memory 节点 → no usable /memory reg halt ──
+missing_memory_case() {
+    local dtb="$WORK/bootface-no-memory.dtb" log="$WORK/kimage-no-memory.log"
+    cp "$BASE_DTB" "$dtb"
+    fdtput -r "$dtb" /memory@80000000 >/dev/null 2>&1 \
+        || fail "fdtput remove /memory failed"
+    rm -f "$log"
+    timeout "$TIMEOUT_BOOT" qemu-system-riscv64 -machine virt -smp 1 -m 256M \
+        -bios default -kernel "$KERNEL" -dtb "$dtb" \
+        -serial "file:$log" -display none -no-reboot &
+    local pid=$!
+    for _ in $(seq 1 "$TIMEOUT_BOOT"); do
+        [ -f "$log" ] && grep -qaF "no usable /memory reg in DTB" "$log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    if [ -f "$log" ] && grep -qaF "no usable /memory reg in DTB" "$log"; then
+        echo "    PASS no-memory"
+    else
+        fail "no-memory did not hit the no usable /memory halt"
+    fi
+}
+echo "--- B7 缺 /memory 节点负例："
+missing_memory_case
+
 # QEMU rejects a bad DTB magic before the kernel sees it, so the
 # "DTB magic bad" halt arm is covered by the host dtb_magic_ok predicate
 # and code review, not by a -dtb negative case.

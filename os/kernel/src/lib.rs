@@ -6166,6 +6166,13 @@ mod tests {
     /// The production builder maps the kernel image window and no phantom
     /// page past it.
     #[test]
+    #[should_panic(expected = "kern_virt_base + kern_size overflows u64")]
+    fn test_boot_rejects_kern_stack_top_overflow() {
+        let _ = crate::boot_validate_and_prepare::<minix_arch::arch::boot_arch::MockBootArch>(
+            VirBytes(u64::MAX - 0xFFF), PhysBytes(0x200_000), 0x1010);
+    }
+
+    #[test]
     fn builder_maps_kernel_window_without_phantom_page() {
         let paging = crate::build_bootstrap_root_mock(
             VirBytes(0xFFFF_8000_0000_0000),
