@@ -2,8 +2,6 @@
 
 > 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
-> r43 清理已并入：小工具归库、视图由身份表派生、测试负例去重。
-> r45 清理：BootWindows 空槽改 Option，name_slot 冗余合取与 gates 注释已收口。
 
 ## Ch1. 核心抽象
 
@@ -22,7 +20,7 @@
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
-窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `windows()`；三个调用点各传一次平台上限。
+窗口校验：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `windows()`；三个调用点各传一次平台上限。
 
 Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 `jump_to_kmain` 的 `checked_sub(...).expect(...)` 反序布局 panic 臂是已接受的静态守卫：合法镜像恒有 `kern_virt_base > kern_phys_base`，测试无法构造该臂，代码注释与本节口径一致。 自举入口的缺 `/memory` 与坏 `status` 负例由 QEMU 自举脚本覆盖。 `SelfBootParams` 统一引用 `KERN_SIZE`；`ImageBump` 用单次 CAS 循环计算对齐区间。 `bump_start` 描述 bump 池基址。
 
@@ -56,6 +54,8 @@ M-4/M-10 的派生视图与零长负例按上述落点收敛；纯解析辅助�
 
 
 ## Ch4. 衔接声明
+
+单调用入口收敛：`jump_kernel_image_v1` 与 `boot_table_addr_ok` 已并入各自唯一调用者；`init_boot_pt_alloc` 作为 fresh 语义别名保留。
 
 M-8 的测试口径收口：Mock 验证签名，入口 SP/PC/FP 由 QEMU `kmain_verify` 验证，`-> !` 使时序不可观察。
 
