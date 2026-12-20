@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；bootface 门面只对外暴露 `write_hex`。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -26,7 +26,7 @@ check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负�
 
 `BootPageSupport::validate` 只保留运行期物理地址上界检查，静态尺寸关系改由各架构 `HugePages` 实现旁的 const 断言钉住（测试专用 `from_parts` 仅注入运行期回答）。
 
-`BootWindows::push` 用单次 `PhysRange` 构造判空/倒序；`validate` 零上界臂、huge 布局三条件、非法基页与栈顶对齐均有宿主负例，`InvalidBasePageSize` 文档只保留运行期含义。
+`BootWindows::push` 用单次 `PhysRange` 构造判空/倒序；`validate` 零上界臂、huge 布局四条件、非法基页与栈顶对齐均有宿主负例，`InvalidBasePageSize` 文档只保留运行期含义。
 
 ## Ch3. 决策清单
 
