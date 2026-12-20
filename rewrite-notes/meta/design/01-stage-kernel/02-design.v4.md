@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -56,6 +56,8 @@ M-4/M-10 的派生视图与零长负例按上述落点收敛；纯解析辅助�
 
 
 aarch64.ld 头注把 `KERN_VIRT_BASE` 标为 kernel image window（slot 256），并注明 Direct Map 在 `0xFFFF_8080_0000_0000`（slot 257）；`bootface_span_literals_are_pinned` 与数值 pin 重复，已删除。
+
+M-10 的 `region()` 倒序负例改为 valid resume 后 corruption，独立钉住读取侧守卫而非重复 `resume` 的拒绝。
 
 ## Ch4. 衔接声明
 
