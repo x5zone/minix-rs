@@ -22,15 +22,7 @@
 
 窗口校验：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `windows()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 `jump_to_kmain` 的 `checked_sub(...).expect(...)` 反序布局 panic 臂是已接受的静态守卫：合法镜像恒有 `kern_virt_base > kern_phys_base`，测试无法构造该臂，代码注释与本节口径一致。 自举入口的缺 `/memory` 与坏 `status` 负例由 QEMU 自举脚本覆盖。 `SelfBootParams` 统一引用 `KERN_SIZE`；`ImageBump` 用单次 CAS 循环计算对齐区间。 `bump_start` 描述 bump 池基址。
-
-
-宿主侧 DTB 地址格、hex 输出与尾部 NUL 裁剪归入 `kernel_image_gates` 并纳入宿主测试；模块名/进程号视图由 `BOOT_MODULE_IDENTITIES` 经 const 循环派生；`resume` 零长区间负例只注册一次测试，注释与 panic 语义一致。
-
-
-BootWindows 未初始化槽改由 `None` 表达，`windows()` 以 `iter().flatten()` 只暴露已登记窗口；`name_slot` 的冗余上界合取项删除，长度断言仍是唯一入口。
-
-2 MiB 粒度以 `DEV_PIECE = PageSize::MIB_2.bytes()` 为唯一来源，Step 2c 与 aarch64 MMIO 步进复用它；`try_as_usize` 的 `None` 臂仅 32 位可达（把条件改恒真后宿主测试仍绿，列为已知限制）；`validate` 的两条次序合取由常量故意重叠的测试 `BootArch` 覆盖；`check_boot_postconditions` 现在拒绝 `kern_virt_base <= kern_phys_base`，宿主负例已钉住。
+check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负例已钉住），riscv64 跳转里的 `checked_sub(...).expect(...)` 因此只是静态守卫；`PageSize::try_as_usize` 的 `None` 臂仅 32 位可达，宿主测试不覆盖，登记为已知限制。
 
 ## Ch3. 决策清单
 
@@ -71,4 +63,4 @@ M-8 的测试口径收口：Mock 验证签名，入口 SP/PC/FP 由 QEMU `kmain_
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
 - `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 均为链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
-- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
+- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。`PlacementPool` 只靠命名字段自解释，五个 `u64` 对调并非类型错误。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
