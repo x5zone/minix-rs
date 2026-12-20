@@ -533,44 +533,29 @@ impl ImageBump {
 
 unsafe impl GlobalAlloc for ImageBump {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: image-time single-threaded phase with no prior concurrency
-        // contract (the boot CPU is exclusive); the atomic cursor only
-        // satisfies GlobalAlloc's &self contract; all bounds are checked
-        // explicitly.
         let base = (&raw mut IMAGE_HEAP).cast::<u8>() as usize;
-        let old = self
-            .cursor
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-                kernel_image_gates::image_bump_alloc(
-                    base,
-                    cur,
-                    layout.size(),
-                    layout.align(),
-                    IMAGE_HEAP_LEN,
-                )
-                .map(|(_, end)| end)
-            });
-        match old {
-            // SAFETY: `IMAGE_HEAP` is the exclusive image-time heap region,
-            // written only by this allocator through address arithmetic (no
-            // concurrent references); the offset is explicitly bounded by
-            // `end <= IMAGE_HEAP_LEN` inside `image_bump_alloc`.
-            //
-            // `fetch_update` returns the PREVIOUS cursor, not the new end.
-            Ok(prev) => {
-                let (aligned, _) = kernel_image_gates::image_bump_alloc(
-                    base,
-                    prev,
-                    layout.size(),
-                    layout.align(),
-                    IMAGE_HEAP_LEN,
-                )
-                .expect("image_bump_alloc: committed cursor must be valid");
-                unsafe { (&raw mut IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8 }
+        let mut cur = self.cursor.load(Ordering::Relaxed);
+        loop {
+            let Some((aligned, end)) = kernel_image_gates::image_bump_alloc(
+                base,
+                cur,
+                layout.size(),
+                layout.align(),
+                IMAGE_HEAP_LEN,
+            ) else {
+                return core::ptr::null_mut();
+            };
+            match self
+                .cursor
+                .compare_exchange_weak(cur, end, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => {
+                    // SAFETY: `IMAGE_HEAP` is the exclusive image-time heap
+                    // region; `aligned..end` is bounded by `image_bump_alloc`.
+                    return unsafe { (&raw mut IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8 };
+                }
+                Err(actual) => cur = actual,
             }
-            // Arena exhausted: hand back null, which the `GlobalAlloc` contract
-            // turns into the caller's allocation failure.
-            Err(_) => core::ptr::null_mut(),
         }
     }
 

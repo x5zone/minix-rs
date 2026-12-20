@@ -307,7 +307,6 @@ pub(crate) struct SelfBootParams {
     /// Link-time high-half base of the kernel image.
     pub kern_virt_base: u64,
     /// Kernel image span (the constant reconciled by check-layout L9).
-    pub kern_size: u64,
     /// First byte of the caller's bump pool.
     pub bump_start: u64,
     /// One past the last byte of the caller's bump pool.
@@ -360,7 +359,7 @@ where
         params.dram_base,
         params.dram_end,
         params.kern_phys_base,
-        params.kern_size,
+        KERN_SIZE,
     ) {
         say("### minix-rs kernel image: DTB header escapes DRAM bound — halting\n");
         crate::halt();
@@ -383,7 +382,7 @@ where
             params.dram_base,
             params.dram_end,
             params.kern_phys_base,
-            params.kern_size,
+            KERN_SIZE,
         )
     {
         say("### minix-rs kernel image: DTB blob escapes DRAM bound — halting\n");
@@ -493,7 +492,7 @@ where
                 bump_start: params.bump_start,
                 bump_end: params.bump_end,
                 kern_start: params.kern_phys_base,
-                kern_end: params.kern_phys_base + params.kern_size,
+                kern_end: params.kern_phys_base + KERN_SIZE,
             },
             module_table,
             &mut bump_alloc_pages,
@@ -565,7 +564,7 @@ where
     let report = storage.report(
         VirBytes(params.kern_virt_base),
         PhysBytes(params.kern_phys_base),
-        params.kern_size,
+        KERN_SIZE,
     );
     report.validate_requiring_sources(minix_boot::RamAuthority::DTB);
     say("  calling arch_boot (validate gate)\n");

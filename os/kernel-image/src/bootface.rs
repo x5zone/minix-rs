@@ -130,7 +130,6 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             fw_end: KERN_PHYS_BASE,
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
-            kern_size: bootface_common::KERN_SIZE,
             bump_start: bump_pool_base(),
             bump_end: bump_end_bound(),
         },
