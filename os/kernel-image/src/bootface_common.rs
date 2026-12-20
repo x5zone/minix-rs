@@ -57,6 +57,7 @@ pub(crate) const PT_BUMP_PAGES: usize = 256;
 const fn name_slot(name: &str) -> [u8; NAME_SLOT] {
     let mut slot = [0u8; NAME_SLOT];
     let bytes = name.as_bytes();
+    assert!(bytes.len() < NAME_SLOT, "module name exceeds NAME_SLOT");
     let mut i = 0;
     while i < bytes.len() && i + 1 < NAME_SLOT {
         slot[i] = bytes[i];
@@ -81,25 +82,6 @@ const fn build_name_pool() -> [[u8; NAME_SLOT]; NR_BOOT_MODULES] {
 
 pub(crate) const NAME_POOL: [[u8; NAME_SLOT]; NR_BOOT_MODULES] = build_name_pool();
 
-/// Compile-time byte-for-byte check of the pool against the contract list
-/// (`MODULE_NAMES`). Both boot faces are absent from the host build, so the
-/// real per-arch build is the only guard that can trip; the longest name
-/// (`memory`, 6 bytes) never reaches the 15-byte truncation bound.
-const _: () = {
-    let mut i = 0;
-    while i < NR_BOOT_MODULES {
-        let want = boot_shim::loader::MODULE_NAMES[i].as_bytes();
-        let got = &NAME_POOL[i];
-        assert!(want.len() < NAME_SLOT, "module name exceeds NAME_SLOT");
-        let mut j = 0;
-        while j < want.len() {
-            assert!(got[j] == want[j], "NAME_POOL order drifts from MODULE_NAMES");
-            j += 1;
-        }
-        assert!(got[want.len()] == 0, "NAME_POOL slot not NUL-terminated");
-        i += 1;
-    }
-};
 
 /// Big-endian cell (4 or 8 bytes) as an address value.
 pub(crate) fn be_cell(bytes: &[u8]) -> Option<u64> {

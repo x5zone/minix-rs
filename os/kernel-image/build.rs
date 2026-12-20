@@ -5,8 +5,8 @@
 //! `riscv64gc-unknown-none-elf` uses `riscv64.ld`. All three have the same
 //! shape (high VMA + low physical LMA, with `vaddr - paddr` consistent
 //! across segments); differences are the base constants and VMA convention,
-//! section collection/discard lists, and `OUTPUT_ARCH` (each script's head
-//! documents its list). Host targets get no extra link arguments — this package has no
+//! section collection/discard lists, and `OUTPUT_ARCH` (`riscv64.ld`'s head
+//! documents the full list). Host targets get no extra link arguments — this package has no
 //! buildable target on the host anyway (the bin is isolated by the
 //! fw-none-image required-features gate).
 
