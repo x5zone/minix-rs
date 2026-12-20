@@ -5,7 +5,8 @@
 //! mechanism to switch the stack pointer and jump to the kernel's
 //! high virtual address entry point (kmain).
 //!
-//! Corresponds to Minix3 head.S:78-87 (x86) / head.S:34-40 (ARM).
+//! Corresponds to Minix3 `head.S` `multiboot_init` (i386) and `earm/Makefile`
+//! `mpx.S`/`head.S` entry transition.
 //!
 //! See 02-higher-half-kernel.md §3.4 and §4.3 for design rationale.
 

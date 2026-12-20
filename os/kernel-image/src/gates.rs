@@ -138,6 +138,24 @@ pub fn module_table_ok(entries: usize, required: usize) -> bool {
     entries >= required
 }
 
+/// Compute one bump allocation inside the image heap.
+///
+/// Returns `(aligned_offset, new_cursor)` when the aligned span fits within
+/// `heap_len`; `None` on invalid alignment, overflow, or exhaustion.
+pub fn image_bump_alloc(
+    cursor: usize,
+    size: usize,
+    align: usize,
+    heap_len: usize,
+) -> Option<(usize, usize)> {
+    if align == 0 || !align.is_power_of_two() {
+        return None;
+    }
+    let aligned = cursor.checked_add(align - 1)? & !(align - 1);
+    let end = aligned.checked_add(size)?;
+    (end <= heap_len).then_some((aligned, end))
+}
+
 /// Whether a module source span overlaps the kernel image `[kern_start, kern_end)`.
 pub fn module_source_overlaps_kernel(
     phys_addr: u64,
@@ -366,6 +384,14 @@ mod tests {
     }
 
     #[test]
+    fn image_bump_alloc_handles_alignment_exhaustion_overflow_and_zero() {
+        assert_eq!(image_bump_alloc(1, 8, 4, 64), Some((4, 12)));
+        assert_eq!(image_bump_alloc(0, 100, 1, 99), None);
+        assert_eq!(image_bump_alloc(usize::MAX, 1, 1, usize::MAX), None);
+        assert_eq!(image_bump_alloc(3, 0, 4, 64), Some((4, 4)));
+    }
+
+    #[test]
     fn bootface_layout_constants_are_pinned() {
         let a64 = include_str!("bootface_a64.rs");
         let riscv = include_str!("bootface.rs");
@@ -384,6 +410,8 @@ mod tests {
         assert!(bump_base + bump_size <= dram + 0x2000_0000);
     }
 
+    // This test covers only the literal-format/presence shape (`0x40_0000`);
+    // numeric value pinning lives in `bootface_layout_constants_are_pinned`.
     #[test]
     fn bootface_span_literals_are_pinned() {
         assert!(

@@ -540,21 +540,31 @@ unsafe impl GlobalAlloc for ImageBump {
         let old = self
             .cursor
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-                let aligned = cur.checked_add(layout.align() - 1)? & !(layout.align() - 1);
-                let end = aligned.checked_add(layout.size())?;
-                (end <= IMAGE_HEAP_LEN).then_some(end)
+                kernel_image_gates::image_bump_alloc(
+                    cur,
+                    layout.size(),
+                    layout.align(),
+                    IMAGE_HEAP_LEN,
+                )
+                .map(|(_, end)| end)
             });
         match old {
             // SAFETY: `IMAGE_HEAP` is the exclusive image-time heap region,
             // written only by this allocator through address arithmetic (no
             // concurrent references); the offset is explicitly bounded by
-            // `end <= IMAGE_HEAP_LEN` above.
+            // `end <= IMAGE_HEAP_LEN` inside `image_bump_alloc`.
             //
             // `fetch_update` returns the PREVIOUS cursor, not the new end.
-            Ok(prev) => unsafe {
-                let aligned = (prev + layout.align() - 1) & !(layout.align() - 1);
-                (&raw const IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8
-            },
+            Ok(prev) => {
+                let (aligned, _) = kernel_image_gates::image_bump_alloc(
+                    prev,
+                    layout.size(),
+                    layout.align(),
+                    IMAGE_HEAP_LEN,
+                )
+                .expect("image_bump_alloc: committed cursor must be valid");
+                unsafe { (&raw const IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8 }
+            }
             // Arena exhausted: hand back null, which the `GlobalAlloc` contract
             // turns into the caller's allocation failure.
             Err(_) => core::ptr::null_mut(),

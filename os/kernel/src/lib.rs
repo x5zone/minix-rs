@@ -5902,9 +5902,11 @@ mod tests {
         >(&support, layout)
         .unwrap();
         let mut windows = BootWindows::new();
-        windows.push(0x1000, 0x2001);
+        // Also beyond the VA ceiling: only the physical-limit check running
+        // before Step 1 produces this panic instead of the ceiling assert.
+        windows.push(0x1_0000_0000, 0x1_0000_1000);
         let _ = crate::build_bootstrap_root_and_enable::<minix_arch::arch::boot_arch::MockBootArch>(
-            PhysBytes(0x1000), &policy, &windows, 0x2000, &[]);
+            PhysBytes(0x1000), &policy, &windows, 0x1_0000_0800, &[]);
     }
 
     #[test]
