@@ -25,9 +25,9 @@ use minix_boot::KernelInfo;
 ///    riscv64 uses `mv sp + jalr`). The trait encapsulates these differences.
 /// 2. **Uniform call site**: the boot tail (`arch_boot_finish`) calls
 ///    `HigherHalf::jump_to_kmain()` without `#[cfg]` conditionals.
-/// 3. **Testability**: Mock implementations can verify the signature and the
-///    call contract; the `-> !` return means sequencing itself is not
-///    observable at runtime.
+/// 3. **Testability**: Mock implementations verify the signature only; the
+///    `-> !` return makes call sequencing unobservable. Entry SP/PC/FP
+///    contracts are verified by the QEMU carrier's `kmain_verify`.
 pub trait HigherHalf {
     /// Perform the higher-half transition: switch stack to high address
     /// and jump to kmain.

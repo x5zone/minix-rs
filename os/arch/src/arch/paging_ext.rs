@@ -375,6 +375,29 @@ mod page_size_tests {
             Err(PageSupportError::InvalidBasePageSize)
         );
 
+        // Pin the named error variants: without these cases, changing either
+        // arm to the other error would leave every host test green.
+        let bad_fallback = BootPageSupport::<MockBootArch>::from_parts(
+            base,
+            1 << 52,
+            preferred,
+            PageSupport::new(PageSize::GIB_1, true),
+        );
+        assert_eq!(
+            bad_fallback.validate(),
+            Err(PageSupportError::InvalidFallback)
+        );
+        let bad_preferred = BootPageSupport::<MockBootArch>::from_parts(
+            base,
+            1 << 52,
+            PageSupport::new(PageSize::MIB_2, true),
+            fallback,
+        );
+        assert_eq!(
+            bad_preferred.validate(),
+            Err(PageSupportError::InvalidPreferred)
+        );
+
         // The two ordering conjuncts in `validate` are static cross-checks
         // for architectures with different constants; they are unreachable
         // under MockBootArch and documented in `validate`, not asserted here.

@@ -258,13 +258,15 @@ mod tests {
         assert!(dtb_bounded(0x6000_0000, 0x1000, 0x4000_0000, 0x7000_0000, 0x5000_0000, 0x1000));
     }
 
-    /// The DTB ending exactly at `kern_phys_base` is fine; one byte later is
-    /// an overlap and must be refused (the projections would land in `.bss`).
+    /// The span ends at the DRAM bound; one byte later leaves the memmap and
+    /// must be refused (the kernel span in this case is disjoint).
     #[test]
     fn dtb_bounded_rejects_a_span_past_dram_end() {
         assert!(!dtb_bounded(0x5fff_f000, 0x2000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
     }
 
+    /// The DTB ending exactly at `kern_phys_base` is fine; one byte later is
+    /// an overlap and must be refused (the projections would land in `.bss`).
     #[test]
     fn dtb_bounded_rejects_an_overlap_at_the_kernel_boundary() {
         assert!(dtb_bounded(0x4fff_f000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));

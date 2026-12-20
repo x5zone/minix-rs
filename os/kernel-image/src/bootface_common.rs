@@ -47,7 +47,7 @@ const fn name_slot(name: &str) -> [u8; NAME_SLOT] {
     let bytes = name.as_bytes();
     assert!(bytes.len() < NAME_SLOT, "module name exceeds NAME_SLOT");
     let mut i = 0;
-    while i < bytes.len() && i + 1 < NAME_SLOT {
+    while i < bytes.len() {
         slot[i] = bytes[i];
         i += 1;
     }

@@ -1116,29 +1116,23 @@ const ACPI_CHAIN_WINDOWS: usize =
 const ACPI_CHAIN_WINDOWS: usize = 0;
 const _: () = assert!(MAX_BOOT_WINDOWS >= BOOT_WINDOW_FLOOR);
 
-const EMPTY_PHYS_RANGE: PhysRange = match PhysRange::new(PhysBytes(0), PhysBytes(0)) {
-    Some(range) => range,
-    None => panic!("empty phys range"),
-};
-
 /// A tiny fixed-capacity list of physical windows that must be identity-mapped
 /// while the boot path is still running below the Direct Map.
 ///
 /// The element is [`PhysRange`], not a bare `(start, end)` pair: the
 /// constructor rejects a reversed range at the type boundary, so a caller
 /// cannot swap the endpoints into an inverted window. `PhysRange` still admits
-/// an empty range (`start == end`), so `push` rejects it explicitly; the
-/// `EMPTY_PHYS_RANGE` fill value below is a sentinel for uninitialized slots
-/// and is never exposed by `as_slice`.
+/// an empty range (`start == end`), so `push` rejects it explicitly; unused
+/// slots are `None` and are never exposed by `windows`.
 struct BootWindows {
-    ranges: [PhysRange; MAX_BOOT_WINDOWS],
+    ranges: [Option<PhysRange>; MAX_BOOT_WINDOWS],
     len: usize,
 }
 
 impl BootWindows {
     const fn new() -> Self {
         Self {
-            ranges: [EMPTY_PHYS_RANGE; MAX_BOOT_WINDOWS],
+            ranges: [None; MAX_BOOT_WINDOWS],
             len: 0,
         }
     }
@@ -1153,8 +1147,10 @@ impl BootWindows {
             "boot identity windows exceed capacity: len={}, cap={MAX_BOOT_WINDOWS}",
             self.len
         );
-        self.ranges[self.len] = PhysRange::new(PhysBytes(start), PhysBytes(end))
-            .expect("boot identity window: reversed range rejected by the assertion above");
+        self.ranges[self.len] = Some(
+            PhysRange::new(PhysBytes(start), PhysBytes(end))
+                .expect("boot identity window: reversed range rejected by the assertion above"),
+        );
         self.len += 1;
     }
 
@@ -1167,8 +1163,8 @@ impl BootWindows {
         self.push(base, end);
     }
 
-    fn as_slice(&self) -> &[PhysRange] {
-        &self.ranges[..self.len]
+    fn windows(&self) -> impl Iterator<Item = &PhysRange> {
+        self.ranges[..self.len].iter().flatten()
     }
 }
 
@@ -1269,7 +1265,7 @@ impl BootWindows {
     /// "checked" token, so a caller cannot hand over an unchecked list and
     /// the assert still runs exactly once per build.
     fn check(&self, phys_addr_limit: u64) {
-        for range in self.as_slice() {
+        for range in self.windows() {
             let start = range.start().0;
             let end = range.end().0;
             assert!(
@@ -1314,7 +1310,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     // returns `AlreadyMapped` only when a 1 GiB leaf already occupies the
     // slot, which cannot happen here because Step 1 never emits 1 GiB leaves.
     let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
-    for range in windows.as_slice() {
+    for range in windows.windows() {
         let raw_start = range.start().0;
         let raw_end = range.end().0;
         let start = raw_start & !(DEV_PIECE - 1);
@@ -5799,10 +5795,12 @@ mod tests {
     fn boot_window_push_2m_covers_the_descriptor_start_piece() {
         let mut windows = BootWindows::new();
         windows.push_2m(0x0800_1234);
+        let mut windows_iter = windows.windows();
         assert_eq!(
-            windows.as_slice(),
-            &[PhysRange::new(PhysBytes(0x0800_0000), PhysBytes(0x0800_0000 + DEV_PIECE)).unwrap()]
+            windows_iter.next().copied(),
+            Some(PhysRange::new(PhysBytes(0x0800_0000), PhysBytes(0x0800_0000 + DEV_PIECE)).unwrap())
         );
+        assert!(windows_iter.next().is_none());
     }
 
     /// A platform source with an explicit length gets a window over
@@ -5816,10 +5814,12 @@ mod tests {
         );
         let mut windows = BootWindows::new();
         push_platform_windows(&mut windows, &[source]);
+        let mut windows_iter = windows.windows();
         assert_eq!(
-            windows.as_slice(),
-            &[PhysRange::new(PhysBytes(0x0800_1234), PhysBytes(0x0800_5234)).unwrap()]
+            windows_iter.next().copied(),
+            Some(PhysRange::new(PhysBytes(0x0800_1234), PhysBytes(0x0800_5234)).unwrap())
         );
+        assert!(windows_iter.next().is_none());
     }
 
     #[test]
