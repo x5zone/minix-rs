@@ -24,7 +24,7 @@
 
 窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `windows()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 `jump_to_kmain` 的 `checked_sub(...).expect(...)` 反序布局 panic 臂是已接受的静态守卫：合法镜像恒有 `kern_virt_base > kern_phys_base`，测试无法构造该臂，代码注释与本节口径一致。 自举入口的缺 `/memory` 与坏 `status` 负例由 QEMU 自举脚本覆盖。 `SelfBootParams` 不再携带 `kern_size`，统一引用 `KERN_SIZE`；`ImageBump` 用单次 CAS 循环计算对齐区间。 `bump_start` 的文档只描述 bump 池基址，不再残留已删字段说明。
+Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 `jump_to_kmain` 的 `checked_sub(...).expect(...)` 反序布局 panic 臂是已接受的静态守卫：合法镜像恒有 `kern_virt_base > kern_phys_base`，测试无法构造该臂，代码注释与本节口径一致。 自举入口的缺 `/memory` 与坏 `status` 负例由 QEMU 自举脚本覆盖。 `SelfBootParams` 统一引用 `KERN_SIZE`；`ImageBump` 用单次 CAS 循环计算对齐区间。 `bump_start` 描述 bump 池基址。
 
 
 宿主侧 DTB 地址格、hex 输出与尾部 NUL 裁剪归入 `kernel_image_gates` 并纳入宿主测试；模块名/进程号视图由 `BOOT_MODULE_IDENTITIES` 经 const 循环派生；`resume` 零长区间负例只注册一次测试，注释与 panic 语义一致。
@@ -36,21 +36,23 @@ BootWindows 未初始化槽改由 `None` 表达，`windows()` 以 `iter().flatte
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
 |---|---|---|---|---|---|---|---|
-| M-1 | 生产脚本保留 `AT()` | 保留 | 装载器按 `p_paddr` 写入；删 `AT()` 会把段体写到 VMA | [`_kern_offset`](minix3/minix/kernel/arch/i386/kernel.lds) | 固定物理基址：多段 LMA 重叠，否决 | `os/kernel-image/*.ld` | 相对上轮无变化 |
-| M-2 | 三形态链接脚本 | 重设计 | 三份脚本的差异只在基址常量及其 VMA 约定（bootface 基址、DRAM/BUMP 边界与链接脚本由宿主测试逐值对账）（x86_64 首段 VMA 含物理基址，aarch64/riscv64 不含）、收段/丢弃清单与 `OUTPUT_ARCH`（`riscv64.ld` 头注列出完整清单，`build.rs` 同此口径） | [`kernel.lds`](minix3/minix/kernel/arch/i386/kernel.lds)、[`kernel.lds`](minix3/minix/kernel/arch/earm/kernel.lds) | 合并模板 + `build.rs --defsym`：可行，但新增生成层并须同步 `check-layout.sh` 的 L0 预期表、`linker_scripts_satisfy_boot_alignment_constraints` 与 `test-kernel-image-riscv64.sh` 的符号解析；当前选三份明文脚本，否决模板生成 | `x86_64.ld`/`aarch64.ld`/`riscv64.ld` | 相对上轮无变化 |
-| M-3 | ELF 解析器自建 | 重设计 | 输入字节无对齐保证，错误变体可测；Rust 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出，C `loadfile` 跳过 `(p_flags & (PF_W\|PF_X)) == 0` 的段；三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载 | [`loadfile`](minix3/sys/lib/libsa/loadfile_elf32.c) | 复用 C `loadfile`：无对齐保证、错误不可测，否决 | `os/libs/minix-elf/src/lib.rs` | 相对上轮无变化 |
-| M-4 | 栈顶由 `kern_virt_base+kern_size` 派生 | 重设计 | 符号值随形态变；测试载体无符号 | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)、[`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | wire 携带栈顶：重复算术恒等式、载体无符号，否决 | `os/libs/minix-boot/src/kernel_info.rs:fn derive_kern_stack_top`（`fn kern_stack_top` 与 `boot_validate_and_prepare` 都调用它） | 相对上轮无变化 |
-| M-5 | `HugePages` 扩展 trait | 重设计 | 大页是能力，策略与机制分离；`split_huge` 也在 `HugePages`，大页机制只放在 `HugePages` 一个 trait | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c)、[`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 各架构直接写大页分支：策略与机制耦合，否决 | `os/arch/src/arch/paging_ext.rs:trait HugePages` | 相对上轮无变化 |
-| M-6 | 2 MiB 收口 + 链接期 ASSERT | 重设计 | 满足大页阶梯；L5/L9 | [`_kern_size`](minix3/minix/kernel/arch/i386/kernel.lds) | 不 2 MiB 收口：大页阶梯与栈顶对齐要求不成立，否决 | 三份 `.ld` | 相对上轮无变化 |
-| M-7 | 自举根 additive 恢复 | 重设计 | 接收侧不重建活动根 | [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) | 重建活动根：会丢已有映射，否决 | `os/kernel/src/lib.rs:fn resume_additive`（单个 `landmarks: Option<(&'static str, &'static str)>`，无 landmark 传 `None`） | 相对上轮无变化 |
-| M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs`（Mock 只验签名；调用契约由 QEMU `kmain_verify` 验证，`-> !` 使时序不可观察） | 相对上轮无变化 |
-| M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同；实现注释列实际输出寄存器 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | 相对上轮无变化 |
-| M-10 | 分配器换手用 `resume` 单一入口 | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`resume(base, next, end)` 是唯一初始化/续游标入口，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | 相对上轮无变化 |
+| M-1 | 生产脚本保留 `AT()` | 保留 | 装载器按 `p_paddr` 写入；删 `AT()` 会把段体写到 VMA | [`_kern_offset`](minix3/minix/kernel/arch/i386/kernel.lds) | 固定物理基址：多段 LMA 重叠，否决 | `os/kernel-image/*.ld` | — |
+| M-2 | 三形态链接脚本 | 重设计 | 三份脚本的差异只在基址常量及其 VMA 约定（bootface 基址、DRAM/BUMP 边界与链接脚本由宿主测试逐值对账）（x86_64 首段 VMA 含物理基址，aarch64/riscv64 不含）、收段/丢弃清单与 `OUTPUT_ARCH`（`riscv64.ld` 头注列出完整清单，`build.rs` 同此口径） | [`kernel.lds`](minix3/minix/kernel/arch/i386/kernel.lds)、[`kernel.lds`](minix3/minix/kernel/arch/earm/kernel.lds) | 合并模板 + `build.rs --defsym`：可行，但新增生成层并须同步 `check-layout.sh` 的 L0 预期表、`linker_scripts_satisfy_boot_alignment_constraints` 与 `test-kernel-image-riscv64.sh` 的符号解析；当前选三份明文脚本，否决模板生成 | `x86_64.ld`/`aarch64.ld`/`riscv64.ld` | — |
+| M-3 | ELF 解析器自建 | 重设计 | 输入字节无对齐保证，错误变体可测；Rust 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出，C `loadfile` 跳过 `(p_flags & (PF_W\|PF_X)) == 0` 的段；三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载 | [`loadfile`](minix3/sys/lib/libsa/loadfile_elf32.c) | 复用 C `loadfile`：无对齐保证、错误不可测，否决 | `os/libs/minix-elf/src/lib.rs` | — |
+| M-4 | 栈顶由 `kern_virt_base+kern_size` 派生 | 重设计 | 符号值随形态变；测试载体无符号 | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)、[`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | wire 携带栈顶：重复算术恒等式、载体无符号，否决 | `os/libs/minix-boot/src/kernel_info.rs:fn derive_kern_stack_top`（`fn kern_stack_top` 与 `boot_validate_and_prepare` 都调用它） | — |
+| M-5 | `HugePages` 扩展 trait | 重设计 | 大页是能力，策略与机制分离；`split_huge` 也在 `HugePages`，大页机制只放在 `HugePages` 一个 trait | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c)、[`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 各架构直接写大页分支：策略与机制耦合，否决 | `os/arch/src/arch/paging_ext.rs:trait HugePages` | — |
+| M-6 | 2 MiB 收口 + 链接期 ASSERT | 重设计 | 满足大页阶梯；L5/L9 | [`_kern_size`](minix3/minix/kernel/arch/i386/kernel.lds) | 不 2 MiB 收口：大页阶梯与栈顶对齐要求不成立，否决 | 三份 `.ld` | — |
+| M-7 | 自举根 additive 恢复 | 重设计 | 接收侧不重建活动根 | [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) | 重建活动根：会丢已有映射，否决 | `os/kernel/src/lib.rs:fn resume_additive`（单个 `landmarks: Option<(&'static str, &'static str)>`，无 landmark 传 `None`） | — |
+| M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs`（Mock 只验签名；调用契约由 QEMU `kmain_verify` 验证，`-> !` 使时序不可观察） | — |
+| M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同；实现注释列实际输出寄存器 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | — |
+| M-10 | 分配器换手用 `resume` 单一入口 | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`resume(base, next, end)` 是唯一初始化/续游标入口，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | — |
 | M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界（向下取整到 4MB）及以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
 
-`arch_boot_resume_high_half` 单调用转发已并入 `resume_after_v1_decode`；bootface 布局常量由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账。
+除 M-11 外，本轮决策相对上轮无变化。
 
-M-4/M-10 的派生视图与零长负例按上述落点收敛；空占位小节标题已删除，纯解析辅助的可测落点改为 gates 库。
+bootface 布局常量由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账。
+
+M-4/M-10 的派生视图与零长负例按上述落点收敛；纯解析辅助的可测落点改为 gates 库。
 
 
 ## Ch4. 衔接声明
