@@ -603,6 +603,14 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
         if any(tok in code for tok in _CODE_WRITE_TOKENS) or _OPEN_WRITE_RE.search(code):
             return True, [], f"{prog} 内联代码里有写 API"
         return False, [], ""
+    if prog == "rustup":
+        # Read-only rustup queries (version/show/target list/toolchain list).
+        args = [a for a in cmd.argv[1:] if not a.startswith("-")]
+        if (not args or args[0] == "show"
+                or (len(args) > 1 and args[0] in ("target", "toolchain")
+                    and args[1] in ("list", "active"))):
+            return False, [], ""
+        return True, [], f"rustup {args[0] if args else ''}"
     if prog == "rustc":
         # rustc 只有在显式给了输出参数时才写文件；输出目标交给调用方按可落地集合判。
         args = list(cmd.argv[1:])
