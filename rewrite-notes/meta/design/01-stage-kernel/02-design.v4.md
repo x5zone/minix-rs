@@ -20,9 +20,9 @@
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
-窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（唯一上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
+窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（唯一平台物理地址上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。
+Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。
 
 
 ## Ch3. 决策清单
