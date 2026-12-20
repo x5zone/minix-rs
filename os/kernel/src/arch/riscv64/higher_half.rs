@@ -97,6 +97,9 @@ impl HigherHalf for Riscv64HigherHalf {
         // allowed with the `noreturn` option". `t2` and `t4` are explicit
         // inputs. `options(noreturn)` is itself the correctness argument that
         // the writes are unobservable downstream.)
+        // Defensive only: the link scripts guarantee kern_virt_base >
+        // kern_phys_base, so this panic arm is a static-invariant guard and
+        // is not exercised by tests.
         let delta = kinfo
             .report.kern_virt_base
             .0

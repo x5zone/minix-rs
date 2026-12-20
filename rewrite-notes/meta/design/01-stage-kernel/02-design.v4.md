@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（对齐各 `.ld` 头注）。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注对齐）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -20,7 +20,7 @@
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
-窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（唯一平台物理地址上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
+窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
 Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。
 
@@ -39,7 +39,7 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 | M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs` | 相对上轮无变化 |
 | M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同；实现注释列实际输出寄存器 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | 相对上轮无变化 |
 | M-10 | 分配器换手用 `init`/`resume` | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`init` 委托 `resume(base, base, end)`，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | 相对上轮无变化 |
-| M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
+| M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界（向下取整到 4MB）及以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
 
 ## Ch4. 衔接声明
 

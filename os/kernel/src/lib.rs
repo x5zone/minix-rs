@@ -6165,11 +6165,10 @@ mod tests {
         store_kernel_info(&info);
     }
 
-    /// Empty memmap must still build the production bootstrap root: the
-    /// kernel image window is mapped by the same builder production uses,
-    /// and the identity builder adds no phantom regions.
+    /// The production builder maps the kernel image window and no phantom
+    /// page past it.
     #[test]
-    fn test_boot_empty_memmap() {
+    fn builder_maps_kernel_window_without_phantom_page() {
         let paging = crate::build_bootstrap_root_mock(
             VirBytes(0xFFFF_8000_0000_0000),
             PhysBytes(0x200_000),
