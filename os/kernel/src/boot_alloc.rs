@@ -54,13 +54,6 @@ impl BootAlloc {
         }
     }
 
-    /// Initialize (or reset) the bump allocator range `[base, end)`.
-    ///
-    /// Must be called before the first [`Self::alloc`].
-    pub fn init(&self, base: u64, end: u64) {
-        self.resume(base, base, end);
-    }
-
     /// Snapshot the three atomics as a [`BumpRegion`].
     fn snapshot(&self) -> BumpRegion {
         BumpRegion::resumed(
@@ -182,7 +175,7 @@ pub fn boot_pt_alloc() -> Result<(PhysBytes, VirBytes), PageTableError> {
 /// The caller provides a contiguous physical range that is free
 /// and identity-mapped (typically a region from `KernelInfo.memmap`).
 pub fn init_boot_pt_alloc(base: u64, end: u64) {
-    BOOT_ALLOC.init(base, end);
+    BOOT_ALLOC.resume(base, base, end);
 }
 
 /// The configured boot bump region `[base, end)` (source-2 DM candidate).
@@ -226,7 +219,7 @@ mod tests {
     #[test]
     fn test_sequential_allocation() {
         let alloc = BootAlloc::new();
-        alloc.init(0x1000_0000, 0x1000_0000 + 0x3000); // 3 pages
+        alloc.resume(0x1000_0000, 0x1000_0000, 0x1000_0000 + 0x3000); // 3 pages
 
         let (pa0, va0) = alloc.alloc().unwrap();
         assert_eq!(pa0.0, 0x1000_0000, "first page at base");
@@ -245,7 +238,7 @@ mod tests {
     #[test]
     fn test_allocation_exhaustion() {
         let alloc = BootAlloc::new();
-        alloc.init(0x2000_0000, 0x2000_0000 + 0x2000); // 2 pages
+        alloc.resume(0x2000_0000, 0x2000_0000, 0x2000_0000 + 0x2000); // 2 pages
 
         let _ = alloc.alloc().unwrap();
         let _ = alloc.alloc().unwrap();
@@ -259,23 +252,22 @@ mod tests {
 
     /// Verify that allocation fails immediately when the region has zero size.
     #[test]
+    #[test]
+    #[should_panic(expected = "BootAlloc::resume")]
     fn test_zero_size_region() {
         let alloc = BootAlloc::new();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            alloc.init(0x3000_0000, 0x3000_0000); // zero size
-        }));
-        assert!(result.is_err(), "zero-size region must be rejected at init");
+        alloc.resume(0x3000_0000, 0x3000_0000, 0x3000_0000); // zero size
     }
 
     /// Verify that re-initialization resets the allocator state.
     #[test]
     fn test_reinitialization() {
         let alloc = BootAlloc::new();
-        alloc.init(0x4000_0000, 0x4000_0000 + 0x1000); // 1 page
+        alloc.resume(0x4000_0000, 0x4000_0000, 0x4000_0000 + 0x1000); // 1 page
         let _ = alloc.alloc().unwrap();
 
         // Re-init with a new range
-        alloc.init(0x5000_0000, 0x5000_0000 + 0x1000); // 1 page
+        alloc.resume(0x5000_0000, 0x5000_0000, 0x5000_0000 + 0x1000); // 1 page
         let (pa, va) = alloc.alloc().unwrap();
         assert_eq!(
             pa.0, 0x5000_0000,
@@ -288,7 +280,7 @@ mod tests {
     #[test]
     fn test_page_size_alignment() {
         let alloc = BootAlloc::new();
-        alloc.init(0x6000_0000, 0x6000_0000 + 0x5000); // 5 pages
+        alloc.resume(0x6000_0000, 0x6000_0000, 0x6000_0000 + 0x5000); // 5 pages
 
         let mut prev = 0u64;
         for i in 0..5 {
@@ -355,13 +347,13 @@ mod tests {
     #[should_panic(expected = "BootAlloc::resume")]
     fn test_region_rejects_inverted_init() {
         let alloc = BootAlloc::new();
-        alloc.init(0x9000_0000, 0x8000_0000);
+        alloc.resume(0x9000_0000, 0x9000_0000, 0x8000_0000);
     }
 
     #[test]
     #[should_panic(expected = "BootAlloc::region")]
     fn test_region_rejects_cursor_past_end() {
-        let a = BootAlloc::new(); a.init(0xA000_0000, 0xA000_2000);
+        let a = BootAlloc::new(); a.resume(0xA000_0000, 0xA000_0000, 0xA000_2000);
         a.next.store(0xA000_3000, Ordering::Relaxed);
         let _ = a.region();
     }
@@ -380,7 +372,7 @@ mod tests {
         // rejected by the consistency guard (alloc_pages alone would hand it
         // to the unsafe zero-fill).
         let alloc = BootAlloc::new();
-        alloc.init(0xA000_0000, 0xA000_2000);
+        alloc.resume(0xA000_0000, 0xA000_0000, 0xA000_2000);
         alloc.next.store(0xA000_0800, core::sync::atomic::Ordering::Relaxed);
         assert!(alloc.alloc().is_err());
         // Fail-closed must not advance the cursor: a rejected allocation

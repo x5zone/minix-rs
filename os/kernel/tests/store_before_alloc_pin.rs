@@ -48,7 +48,7 @@ fn kernel_entries_store_before_any_page_allocation() {
         // The three delegates must not regain their own store calls: the
         // ordering contract lives in `resume_additive` alone.
         (
-            "#[cfg(all(not(feature = \"mock\"), target_arch = \"aarch64\"))]\npub fn arch_boot_resume_high_half",
+            "#[cfg(all(not(feature = \"mock\"), target_arch = \"aarch64\"))]\nfn resume_after_v1_decode",
             "resume_additive::<",
         ),
         (
