@@ -63,7 +63,9 @@ pub fn dtb_bounded(
     dtb_pa >= dram_base
         && end <= dram_end
         && end <= minix_arch::BOOT_IDENTITY_MAP_END
-        && (end <= kern_phys_base || dtb_pa >= kern_phys_base + kern_size)
+        && kern_phys_base
+            .checked_add(kern_size)
+            .is_some_and(|kend| end <= kern_phys_base || dtb_pa >= kend)
 }
 
 /// One module-table entry as the gate sees it (no `boot-shim` dependency, so

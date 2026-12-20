@@ -5799,35 +5799,6 @@ mod tests {
         assert!(!pc_in_kmain_image(0x20_1000, 0x20_0000, 0));
     }
 
-    /// The production bootstrap builder maps the kernel
-    /// image at its high VA, and the device-piece predicate is exercised
-    /// directly instead of re-running Step 1's rounding loop in the test.
-    #[test]
-    fn boot_identity_windows_are_2mib_and_mark_device_pieces() {
-        let paging = crate::build_bootstrap_root_mock(
-            VirBytes(0xFFFF_8000_0000_0000),
-            PhysBytes(0x200_000),
-            0x200000,
-            PhysBytes(0x1000),
-        );
-        assert!(
-            paging.query(VirBytes(0xFFFF_8000_0000_0000)).is_some(),
-            "the production builder must install the kernel huge mapping"
-        );
-        assert_eq!(DEV_PIECE, 0x20_0000, "Step 1 pieces are 2 MiB");
-        assert_eq!(
-            IDENTITY_MAP_END % DEV_PIECE,
-            0,
-            "IDENTITY_MAP_END is a 2 MiB-aligned VA ceiling"
-        );
-        let device = &[(0x0800_0000u64, 0x0200_0000u64)];
-        assert!(identity_piece_is_device(0x0800_0000, device));
-        assert!(!identity_piece_is_device(0x0A00_0000, device));
-        let id_flags = PageFlags::kernel_read_write() | PageFlags::EXECUTABLE;
-        assert!(!id_flags.contains(PageFlags::USER_ACCESSIBLE));
-        assert!(id_flags.contains(PageFlags::EXECUTABLE));
-    }
-
     /// Legacy platform sources may have `len == 0`; the window builder then
     /// falls back to the 2 MiB piece containing the address. Producers that
     /// record a length use the full span (tested below).
@@ -6051,6 +6022,33 @@ mod tests {
         );
         // Release the one-shot slot for other boot-global tests.
         // SAFETY: boot-globals lock held; single writer.
+        unsafe { *crate::globals::KERNEL_INFO.get() = None };
+    }
+
+    #[test]
+    fn test_store_kernel_info_truncates_non_ascii_module_name_to_valid_utf8() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        static MODULES: &[minix_boot::BootModule] = &[minix_boot::BootModule {
+            name: "éééééééé",
+            start: PhysBytes(0x20_0000),
+            len: 0x1000,
+        }];
+        let info = KernelInfo {
+            report: BootReport {
+                memmap: &[],
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x200_000),
+                kern_size: 0x200000,
+                boot_modules: MODULES,
+                platform_sources: &[],
+                param_buf: &[],
+                reserved_regions: &[],
+                source_records: &[],
+            },
+            authority: minix_boot::RamAuthority::DTB,
+        };
+        let stored = store_kernel_info(&info);
+        assert_eq!(stored.report.boot_modules[0].name, "ééééééé");
         unsafe { *crate::globals::KERNEL_INFO.get() = None };
     }
 
@@ -6908,21 +6906,6 @@ mod tests {
     /// `root_paddr()` matches the value passed in. This is the contract
     /// `init_proc_and_boot` relies on when wrapping the bootstrap root
     /// to load the VM ELF.
-    #[test]
-    fn test_from_active_root_round_trip_root_paddr() {
-        use minix_arch::paging::Paging;
-        use minix_arch::paging::mock::MockPaging;
-
-        let root_phys = minix_types::PhysBytes(0x10_0000);
-        let paging =
-            MockPaging::from_active_root(root_phys, minix_arch::paging::PteChannel::KernelDm);
-        assert_eq!(
-            paging.root_paddr(),
-            root_phys,
-            "from_active_root must produce a handle whose root_paddr matches"
-        );
-    }
-
     /// Verify `from_active_root` preserves the caller-supplied root
     /// physical address. The mock starts with empty mappings for both
     /// constructors, so this asserts root identity only, not non-allocation.

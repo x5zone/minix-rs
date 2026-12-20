@@ -376,14 +376,15 @@ mod tests {
 
     #[test]
     fn test_alloc_fails_closed_on_corrupted_cursor() {
-        // A cross-image payload patch that leaves next > end must not hand out
-        // a page (which would be used by the unsafe zero-fill in production).
+        // A corrupted cursor inside the range but not 4 KiB aligned must be
+        // rejected by the consistency guard (alloc_pages alone would hand it
+        // to the unsafe zero-fill).
         let alloc = BootAlloc::new();
         alloc.init(0xA000_0000, 0xA000_2000);
-        alloc.next.store(0xA000_3000, core::sync::atomic::Ordering::Relaxed);
+        alloc.next.store(0xA000_0800, core::sync::atomic::Ordering::Relaxed);
         assert!(alloc.alloc().is_err());
         // Fail-closed must not advance the cursor: a rejected allocation
         // leaves the allocator state untouched for a later successful call.
-        assert_eq!(alloc.next(), 0xA000_3000);
+        assert_eq!(alloc.next(), 0xA000_0800);
     }
 }

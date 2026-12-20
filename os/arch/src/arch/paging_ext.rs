@@ -55,8 +55,9 @@ impl PageSize {
     }
 
     /// Convert back to `usize`, failing on targets where the value does not fit.
-    /// The `None` arm is reachable only on 32-bit targets; all supported 64-bit
-    /// targets can represent every valid `PageSize`.
+    /// Known limitation: the `None` arm is reachable only on 32-bit targets;
+    /// all supported 64-bit targets can represent every valid `PageSize` and
+    /// there is no 32-bit test leg in this repository.
     pub const fn try_as_usize(self) -> Option<usize> {
         if self.0 <= usize::MAX as u64 {
             Some(self.0 as usize)
