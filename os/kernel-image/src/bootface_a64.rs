@@ -134,7 +134,7 @@ pub extern "C" fn bootface_a64() -> ! {
             dtb_pa: DTB_PA,
             dram_base: DRAM_BASE,
             dram_end: DRAM_BASE + 0x2000_0000,
-            fw_end: 0,
+            fw_end: None,
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
             bump_start: BUMP_BASE,

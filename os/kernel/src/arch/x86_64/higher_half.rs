@@ -23,23 +23,8 @@ pub struct X86_64HigherHalf;
 impl HigherHalf for X86_64HigherHalf {
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> ! {
         // The stack top is derived from the same `kinfo` the jump hands to
-        // `kmain`; keeping it out of the signature removes the second source
-        // that could disagree with the image span.
-        let stack_top = kinfo.kern_stack_top();
-        // ABI check: the qemu_test carrier checks
-        // the entry SP after the jump; this is the same invariant on the
-        // production path, before the asm runs. stack_top is 16-aligned and
-        // the asm's `and`/`push`/`sub` sequence makes entry RSP 8 mod 16.
-        assert_eq!(
-            stack_top.0 & 0xF,
-            0,
-            "jump_to_kmain: kern_stack_top must be 16-byte aligned"
-        );
-        assert_eq!(
-            stack_top.0.wrapping_sub(24) & 0xF,
-            8,
-            "jump_to_kmain: x86-64 kmain entry RSP must be 8 mod 16"
-        );
+        // `kmain`; the shared helper keeps the alignment guard in one place.
+        let stack_top = crate::boot::higher_half::checked_kern_stack_top(kinfo);
         // SAFETY: Caller guarantees paging is enabled with both identity
         // and kernel high mappings, and that `kinfo` is valid and accessible
         // in the current address view at the jump (v1 receive passes a high

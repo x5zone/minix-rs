@@ -127,7 +127,7 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             dtb_pa,
             dram_base: DRAM_BASE,
             dram_end: DRAM_BASE + 0x1000_0000,
-            fw_end: KERN_PHYS_BASE,
+            fw_end: Some(core::num::NonZeroU64::new(KERN_PHYS_BASE).expect("kernel image: phys base must be nonzero")),
             kern_phys_base: KERN_PHYS_BASE,
             kern_virt_base: KERN_VIRT_BASE,
             bump_start: bump_pool_base(),

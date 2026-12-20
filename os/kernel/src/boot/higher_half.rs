@@ -11,6 +11,7 @@
 //! See 02-higher-half-kernel.md §3.4 and §4.3 for design rationale.
 
 use minix_boot::KernelInfo;
+use minix_types::VirBytes;
 
 /// Abstraction for the higher-half kernel transition.
 ///
@@ -28,6 +29,18 @@ use minix_boot::KernelInfo;
 /// 3. **Testability**: Mock implementations verify the signature only; the
 ///    `-> !` return makes call sequencing unobservable. Entry SP/PC/FP
 ///    contracts are verified by the QEMU carrier's `kmain_verify`.
+/// Derive and validate the high kernel stack top once for all three
+/// architectures. The `-> !` jump is arch-specific; this guard is not.
+pub(crate) fn checked_kern_stack_top(kinfo: &KernelInfo) -> VirBytes {
+    let stack_top = kinfo.kern_stack_top();
+    assert_eq!(
+        stack_top.0 & 0xF,
+        0,
+        "jump_to_kmain: kern_stack_top must be 16-byte aligned"
+    );
+    stack_top
+}
+
 pub trait HigherHalf {
     /// Perform the higher-half transition: switch stack to high address
     /// and jump to kmain.

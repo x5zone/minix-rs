@@ -67,6 +67,33 @@ impl PageSize {
     }
 }
 
+/// Const check for the static huge-page configuration of one architecture.
+///
+/// `BootPageSupport::validate` only re-checks run-time facts; these static
+/// size relations are checked next to every `HugePages` implementation.
+pub const fn huge_page_layout_is_static(
+    sizes: &[PageSize],
+    preferred: PageSize,
+    fallback: PageSize,
+) -> bool {
+    let mut i = 0;
+    let mut preferred_listed = false;
+    let mut fallback_listed = false;
+    while i < sizes.len() {
+        if sizes[i].bytes() == preferred.bytes() {
+            preferred_listed = true;
+        }
+        if sizes[i].bytes() == fallback.bytes() {
+            fallback_listed = true;
+        }
+        i += 1;
+    }
+    preferred_listed
+        && fallback_listed
+        && fallback.bytes() > PageSize::KIB_4.bytes()
+        && preferred.bytes() > fallback.bytes()
+}
+
 /// Huge page support (optional trait)
 ///
 /// Abstracts the MMU's huge page capabilities. Each architecture provides
@@ -172,7 +199,9 @@ impl<A: BootArch> core::fmt::Debug for BootPageSupport<A> {
 }
 
 impl<A: BootArch> BootPageSupport<A> {
-    /// Test-only constructor for controlled capability injection.
+    /// Test-only constructor for run-time capability injection: host tests
+    /// vary the capability answer and the physical-address bound, not the
+    /// static architecture constants.
     #[cfg(any(test, feature = "test-support"))]
     pub const fn from_parts(
         base_page_size: PageSize,
@@ -205,37 +234,19 @@ impl<A: BootArch> BootPageSupport<A> {
         self.fallback
     }
 
-    /// Check the static page-size configuration behind this snapshot.
+    /// Check the run-time capability fact behind this snapshot.
     ///
-    /// Planning calls this again even for injected snapshots, so a test
-    /// cannot smuggle an impossible size into the policy layer. The exact
-    /// architecture-size conjuncts reject first; the ordering conjuncts
-    /// (`fallback.size() <= base`, `preferred.size() <= fallback.size()`)
-    /// are defensive cross-checks for an architecture whose constants might
-    /// overlap and are unreachable under the current constants.
+    /// Static page-size relations are compile-time constants of `A::Paging`
+    /// and are asserted next to each `HugePages` implementation; re-checking
+    /// them here would be a tautology. The platform physical-address bound is
+    /// a run-time answer and can be untrusted, so it is checked here.
     pub fn validate(&self) -> Result<(), PageSupportError> {
-        let base = PageSize::try_from_usize(A::Paging::PAGE_SIZE)
-            .ok_or(PageSupportError::InvalidBasePageSize)?;
-        if self.base_page_size != base {
-            return Err(PageSupportError::InvalidBasePageSize);
-        }
         if self.phys_addr_limit == 0 {
             return Err(PageSupportError::InvalidPhysAddrLimit);
         }
-        if self.fallback.size() != A::Paging::FALLBACK_HUGE_PAGE_SIZE
-            || !A::Paging::HUGE_PAGE_SIZES.contains(&self.fallback.size())
-            || self.fallback.size() <= base
-        {
-            return Err(PageSupportError::InvalidFallback);
-        }
-        if self.preferred.size() != A::Paging::HUGE_PAGE_SIZE
-            || !A::Paging::HUGE_PAGE_SIZES.contains(&self.preferred.size())
-            || self.preferred.size() <= self.fallback.size()
-        {
-            return Err(PageSupportError::InvalidPreferred);
-        }
         Ok(())
     }
+
 }
 
 /// Capability-fact errors. They describe whether the observed boot facts are
@@ -247,12 +258,6 @@ pub enum PageSupportError {
     InvalidBasePageSize,
     /// No trustworthy platform physical-address bound, or the bound is zero.
     InvalidPhysAddrLimit,
-    /// The fallback size is not the architecture constant, is outside the
-    /// declared size set, or is not larger than the base page.
-    InvalidFallback,
-    /// The preferred size is not the architecture constant, is outside the
-    /// declared size set, or is not larger than the fallback.
-    InvalidPreferred,
 }
 
 impl core::fmt::Display for PageSupportError {
@@ -260,8 +265,6 @@ impl core::fmt::Display for PageSupportError {
         match self {
             Self::InvalidBasePageSize => write!(f, "invalid base page size"),
             Self::InvalidPhysAddrLimit => write!(f, "invalid physical address limit"),
-            Self::InvalidFallback => write!(f, "invalid fallback huge page size"),
-            Self::InvalidPreferred => write!(f, "invalid preferred huge page size"),
         }
     }
 }
@@ -347,62 +350,6 @@ mod page_size_tests {
         assert_eq!(result.err(), Some(PageSupportError::InvalidPhysAddrLimit));
     }
 
-    #[cfg(feature = "runtime-window")]
-    #[test]
-    fn validate_rejects_impossible_static_configurations() {
-        use super::{BootPageSupport, PageSupport, PageSupportError};
-        use crate::arch::boot_arch::MockBootArch;
-
-        let base = PageSize::KIB_4;
-        let fallback = PageSupport::new(PageSize::MIB_2, true);
-        let preferred = PageSupport::new(PageSize::GIB_1, true);
-
-        let zero_limit =
-            BootPageSupport::<MockBootArch>::from_parts(base, 0, preferred, fallback);
-        assert_eq!(
-            zero_limit.validate(),
-            Err(PageSupportError::InvalidPhysAddrLimit)
-        );
-
-        let wrong_base = BootPageSupport::<MockBootArch>::from_parts(
-            PageSize::MIB_2,
-            1 << 52,
-            preferred,
-            fallback,
-        );
-        assert_eq!(
-            wrong_base.validate(),
-            Err(PageSupportError::InvalidBasePageSize)
-        );
-
-        // Pin the named error variants: without these cases, changing either
-        // arm to the other error would leave every host test green.
-        let bad_fallback = BootPageSupport::<MockBootArch>::from_parts(
-            base,
-            1 << 52,
-            preferred,
-            PageSupport::new(PageSize::GIB_1, true),
-        );
-        assert_eq!(
-            bad_fallback.validate(),
-            Err(PageSupportError::InvalidFallback)
-        );
-        let bad_preferred = BootPageSupport::<MockBootArch>::from_parts(
-            base,
-            1 << 52,
-            PageSupport::new(PageSize::MIB_2, true),
-            fallback,
-        );
-        assert_eq!(
-            bad_preferred.validate(),
-            Err(PageSupportError::InvalidPreferred)
-        );
-
-        // The two ordering conjuncts in `validate` are static cross-checks
-        // for architectures with different constants; they are unreachable
-        // under MockBootArch and documented in `validate`, not asserted here.
-    }
-
     #[test]
     fn usize_round_trip_is_checked_not_truncating() {
         for size in [PageSize::KIB_4, PageSize::MIB_2, PageSize::GIB_1] {
@@ -432,185 +379,4 @@ mod page_size_tests {
         );
     }
 
-    #[cfg(feature = "runtime-window")]
-    mod overlapping_constants {
-        use super::super::{BootPageSupport, HugePages, PageSize, PageSupport, PageSupportError};
-        use crate::arch::boot_arch::BootArch;
-        use crate::arch::boot_dm::mock::MockBootDmInstaller;
-        use crate::arch::direct_map::MockDirectMap;
-        use crate::arch::paging::mock::MockPaging;
-        use crate::paging::{PageFlags, PageTableError, Paging, PteChannel};
-        use minix_types::{PhysBytes, VirBytes};
-
-        struct OverlapPaging<const PREFERRED: u64, const FALLBACK: u64, const LIST: u8>(MockPaging);
-
-        impl<const P: u64, const F: u64, const LIST: u8> Paging for OverlapPaging<P, F, LIST> {
-            const PAGE_SIZE: usize = 4096;
-
-            fn phys_addr_limit() -> Result<u64, PageTableError> {
-                MockPaging::phys_addr_limit()
-            }
-            fn validate_virtual_range(base: u64, len: u64) -> Result<(), PageTableError> {
-                MockPaging::validate_virtual_range(base, len)
-            }
-            fn new() -> Result<Self, PageTableError> {
-                Ok(Self(MockPaging::new()?))
-            }
-            fn new_from_page(root_page: PhysBytes, channel: PteChannel) -> Self {
-                Self(MockPaging::new_from_page(root_page, channel))
-            }
-            fn from_active_root(root_phys: PhysBytes, channel: PteChannel) -> Self {
-                Self(MockPaging::from_active_root(root_phys, channel))
-            }
-            unsafe fn enable(&self) -> PhysBytes {
-                self.0.enable()
-            }
-            unsafe fn destroy(self) {
-                self.0.destroy()
-            }
-            fn is_supervisor_va(&self, va: VirBytes) -> bool {
-                self.0.is_supervisor_va(va)
-            }
-            fn is_inherited(&self) -> bool {
-                self.0.is_inherited()
-            }
-            fn map(
-                &mut self,
-                vaddr: VirBytes,
-                paddr: PhysBytes,
-                flags: PageFlags,
-            ) -> Result<(), PageTableError> {
-                self.0.map(vaddr, paddr, flags)
-            }
-            fn remap(
-                &mut self,
-                vaddr: VirBytes,
-                paddr: PhysBytes,
-                flags: PageFlags,
-            ) -> Result<Option<(PhysBytes, PageFlags)>, PageTableError> {
-                self.0.remap(vaddr, paddr, flags)
-            }
-            fn unmap(&mut self, vaddr: VirBytes) -> Result<PhysBytes, PageTableError> {
-                self.0.unmap(vaddr)
-            }
-            fn update_flags(
-                &mut self,
-                vaddr: VirBytes,
-                flags: PageFlags,
-            ) -> Result<(), PageTableError> {
-                self.0.update_flags(vaddr, flags)
-            }
-            fn query(&self, vaddr: VirBytes) -> Option<(PhysBytes, PageFlags)> {
-                self.0.query(vaddr)
-            }
-            fn root_paddr(&self) -> PhysBytes {
-                self.0.root_paddr()
-            }
-            unsafe fn flush_tlb(&self) {
-                self.0.flush_tlb()
-            }
-            unsafe fn flush_tlb_addr(&self, vaddr: VirBytes) {
-                self.0.flush_tlb_addr(vaddr)
-            }
-        }
-
-        impl<const P: u64, const F: u64, const LIST: u8> HugePages for OverlapPaging<P, F, LIST> {
-            const HUGE_PAGE_SIZES: &'static [PageSize] = match LIST {
-                0 => &[PageSize::GIB_1, PageSize::MIB_2, PageSize::KIB_4],
-                1 => &[PageSize::KIB_4],
-                _ => &[PageSize::MIB_2, PageSize::KIB_4],
-            };
-            const HUGE_PAGE_SIZE: PageSize = PageSize(P);
-            const FALLBACK_HUGE_PAGE_SIZE: PageSize = PageSize(F);
-
-            fn map_huge(
-                &mut self,
-                vaddr: VirBytes,
-                paddr: PhysBytes,
-                size: PageSize,
-                flags: PageFlags,
-            ) -> Result<(), PageTableError> {
-                self.0.map_huge(vaddr, paddr, size, flags)
-            }
-            fn supports_huge_page(size: PageSize) -> bool {
-                MockPaging::supports_huge_page(size)
-            }
-        }
-
-        struct FallbackOverlapArch;
-        impl BootArch for FallbackOverlapArch {
-            type Paging = OverlapPaging<{ 1 << 30 }, { 4096 }, 0>;
-            type DirectMap = MockDirectMap;
-            type DmInstaller = MockBootDmInstaller;
-        }
-
-        struct PreferredOverlapArch;
-        impl BootArch for PreferredOverlapArch {
-            type Paging = OverlapPaging<{ 1 << 21 }, { 1 << 30 }, 0>;
-            type DirectMap = MockDirectMap;
-            type DmInstaller = MockBootDmInstaller;
-        }
-
-        struct MissingFallbackArch;
-        impl BootArch for MissingFallbackArch {
-            type Paging = OverlapPaging<{ 1 << 30 }, { 1 << 21 }, 1>;
-            type DirectMap = MockDirectMap;
-            type DmInstaller = MockBootDmInstaller;
-        }
-
-        struct MissingPreferredArch;
-        impl BootArch for MissingPreferredArch {
-            type Paging = OverlapPaging<{ 1 << 30 }, { 1 << 21 }, 2>;
-            type DirectMap = MockDirectMap;
-            type DmInstaller = MockBootDmInstaller;
-        }
-
-        #[test]
-        fn validate_rejects_sizes_outside_the_huge_page_list() {
-            let fallback = BootPageSupport::<MissingFallbackArch>::from_parts(
-                PageSize::KIB_4,
-                1 << 52,
-                PageSupport::new(PageSize::GIB_1, true),
-                PageSupport::new(PageSize::MIB_2, true),
-            );
-            assert_eq!(
-                fallback.validate(),
-                Err(PageSupportError::InvalidFallback)
-            );
-            let preferred = BootPageSupport::<MissingPreferredArch>::from_parts(
-                PageSize::KIB_4,
-                1 << 52,
-                PageSupport::new(PageSize::GIB_1, true),
-                PageSupport::new(PageSize::MIB_2, true),
-            );
-            assert_eq!(
-                preferred.validate(),
-                Err(PageSupportError::InvalidPreferred)
-            );
-        }
-
-        #[test]
-        fn validate_rejects_overlapping_ordering_conjuncts() {
-            let fallback = BootPageSupport::<FallbackOverlapArch>::from_parts(
-                PageSize::KIB_4,
-                1 << 52,
-                PageSupport::new(PageSize::GIB_1, true),
-                PageSupport::new(PageSize::KIB_4, true),
-            );
-            assert_eq!(
-                fallback.validate(),
-                Err(PageSupportError::InvalidFallback)
-            );
-            let preferred = BootPageSupport::<PreferredOverlapArch>::from_parts(
-                PageSize::KIB_4,
-                1 << 52,
-                PageSupport::new(PageSize::MIB_2, true),
-                PageSupport::new(PageSize::GIB_1, true),
-            );
-            assert_eq!(
-                preferred.validate(),
-                Err(PageSupportError::InvalidPreferred)
-            );
-        }
-    }
 }

@@ -96,8 +96,6 @@ const ELF64_PHDR_SIZE: usize = 56;
 pub struct Elf64Ehdr {
     /// e_type — object file type (must be ET_EXEC)
     pub e_type: u16,
-    /// e_machine — architecture (EM_X86_64=62, EM_AARCH64=183, EM_RISCV=243)
-    pub e_machine: u16,
     /// e_entry — virtual address of entry point
     pub e_entry: u64,
     /// e_phoff — program header table file offset
@@ -232,9 +230,6 @@ pub fn parse_ehdr(image: &[u8]) -> Result<Elf64Ehdr, ElfError> {
         return Err(ElfError::NotExecutable);
     }
 
-    // e_machine at offset 18
-    let e_machine = u16::from_le_bytes([image[18], image[19]]);
-
     // e_entry at offset 24
     let e_entry = u64::from_le_bytes([
         image[24], image[25], image[26], image[27],
@@ -255,7 +250,6 @@ pub fn parse_ehdr(image: &[u8]) -> Result<Elf64Ehdr, ElfError> {
 
     Ok(Elf64Ehdr {
         e_type,
-        e_machine,
         e_entry,
         e_phoff,
         e_phentsize,
@@ -481,14 +475,6 @@ pub fn entry_point(image: &[u8]) -> Result<u64, ElfError> {
     Ok(ehdr.e_entry)
 }
 
-/// Get the architecture machine type from an ELF64 image.
-///
-/// Returns the `e_machine` field (EM_X86_64=62, EM_AARCH64=183, EM_RISCV=243).
-pub fn machine_type(image: &[u8]) -> Result<u16, ElfError> {
-    let ehdr = parse_ehdr(image)?;
-    Ok(ehdr.e_machine)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -559,7 +545,6 @@ mod tests {
         let image = build_test_elf();
         let ehdr = parse_ehdr(&image).unwrap();
         assert_eq!(ehdr.e_type, ET_EXEC);
-        assert_eq!(ehdr.e_machine, 62);
         assert_eq!(ehdr.e_entry, 0xFFFFFFFF80001000);
         assert_eq!(ehdr.e_phoff, 64);
         assert_eq!(ehdr.e_phentsize, 56);
@@ -620,12 +605,6 @@ mod tests {
     fn test_entry_point() {
         let image = build_test_elf();
         assert_eq!(entry_point(&image).unwrap(), 0xFFFFFFFF80001000);
-    }
-
-    #[test]
-    fn test_machine_type() {
-        let image = build_test_elf();
-        assert_eq!(machine_type(&image).unwrap(), 62);
     }
 
     #[test]

@@ -9,7 +9,7 @@
 use minix_boot::{
     BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,
 };
-use minix_types::{PhysBytes, VirBytes};
+use minix_types::{PhysBytes, PhysRange, VirBytes};
 
 /// The direct-boot face keeps its sender-side `BootStorage` on the boot
 /// stack; keep the footprint bounded so a capacity increase does not silently
@@ -121,25 +121,18 @@ pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
 /// can mutation-test it (this bin is `test = false`).
 pub(crate) use kernel_image_gates::dtb_bounded;
 
-/// The three physical addresses `place_modules` needs from the caller.
+/// Typed placement inputs `place_modules` needs from the caller.
 ///
-/// Five named fields make call sites self-describing, but the compiler does
-/// not distinguish these `u64`s: swapping the name-pool address with a bump
-/// bound still compiles. The struct keeps `place_modules` short; real
-/// coordinate typing is carried by `PreparedJump`'s `VirBytes`/`PhysBytes`.
+/// Named `PhysBytes`/`PhysRange` fields keep the parameters typed and prevent
+/// a raw `u64` bump/kernel swap; the struct still keeps `place_modules` short.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlacementPool {
     /// Physical base of the 12 × 16 B module-name landing pool.
-    pub names: u64,
-    /// First byte of the caller's bump region.
-    pub bump_start: u64,
-    /// One past the last byte of the caller's bump region.
-    pub bump_end: u64,
-    /// Kernel image physical span `[kern_start, kern_end)`. Module pages must
-    /// stay outside it; without this relation a too-low pool base could hand
-    /// out a page inside a running image.
-    pub kern_start: u64,
-    pub kern_end: u64,
+    pub names: PhysBytes,
+    /// The caller's bump region `[start, end)`.
+    pub bump: PhysRange,
+    /// Kernel image physical span. Module pages must stay outside it.
+    pub kern: PhysRange,
 }
 
 /// Consume the first `NR_BOOT_MODULES` table entries at their contract
@@ -183,8 +176,8 @@ where
         if kernel_image_gates::module_source_overlaps_kernel(
             entry.phys_addr,
             entry.len,
-            pool.kern_start,
-            pool.kern_end,
+            pool.kern.start().0,
+            pool.kern.end().0,
         ) {
             say("  module source overlaps kernel image\n");
             return None;
@@ -197,8 +190,8 @@ where
                 len: entry.len,
             },
             memmap,
-            pool.bump_start,
-            pool.bump_end,
+            pool.bump.start().0,
+            pool.bump.end().0,
         );
         if let Some(reason) = reject {
             say("  module slot 0x");
@@ -227,10 +220,10 @@ where
         // The pool was supposed to sit clear of the kernel image; assert it
         // on every take rather than trusting the constant relation alone.
         assert!(
-            kernel_image_gates::module_dest_ok(dest, pages as u64, pool.kern_start, pool.kern_end),
+            kernel_image_gates::module_dest_ok(dest, pages as u64, pool.kern.start().0, pool.kern.end().0),
             "place_modules: module page overlaps the kernel image (dest=0x{dest:x}, pages={pages}, kernel=[0x{:x}, 0x{:x}))",
-            pool.kern_start,
-            pool.kern_end
+            pool.kern.start().0,
+            pool.kern.end().0
         );
         // SAFETY: the source passed the full-width memmap gate and does not
         // overlap the bump pool; `dest` is exclusive bump space and the copy
@@ -239,7 +232,7 @@ where
             core::ptr::copy_nonoverlapping(entry.phys_addr as *const u8, dest as *mut u8, len);
             core::ptr::write_bytes((dest as *mut u8).add(len), 0, pages * 4096 - len);
         }
-        let slot = pool.names + (i as u64) * NAME_SLOT as u64;
+        let slot = pool.names.0 + (i as u64) * NAME_SLOT as u64;
         // SAFETY: source = the NAME_POOL byte cells; destination = slot i
         // inside the exclusive name pool (i < 12 => offset < 192).
         unsafe {
@@ -271,10 +264,10 @@ pub(crate) struct SelfBootParams {
     pub dram_base: u64,
     /// Upper bound of DRAM for the board this face boots on.
     pub dram_end: u64,
-    /// Reserved-area trim passed to `DtbMemoryMap` (`KERN_PHYS_BASE` on the
-    /// riscv leg; `0` on the aarch64 leg, where the firmware has no resident
-    /// region).
-    pub fw_end: u64,
+    /// Reserved-area trim passed to `DtbMemoryMap` (`Some(KERN_PHYS_BASE)` on
+    /// the riscv leg; `None` on the aarch64 leg, where the firmware has no
+    /// resident region).
+    pub fw_end: Option<core::num::NonZeroU64>,
     /// Physical base of the kernel image.
     pub kern_phys_base: u64,
     /// Link-time high-half base of the kernel image.
@@ -380,7 +373,7 @@ where
     // Owned form — the arrays live on this face's stack and
     // are committed into `storage` after the fill stages below; the
     // collector's `'static` tables are not written.
-    let owned = match DtbMemoryMap::new(&fdt, params.fw_end).collect_owned() {
+    let owned = match DtbMemoryMap::new(&fdt, params.fw_end.map_or(0, |v| v.get())).collect_owned() {
         Ok(owned) => owned,
         Err(_) => {
             say("### minix-rs kernel image: DTB memmap rejected — halting\n");
@@ -460,11 +453,14 @@ where
             table,
             memmap,
             PlacementPool {
-                names: names_pool,
-                bump_start: params.bump_start,
-                bump_end: params.bump_end,
-                kern_start: params.kern_phys_base,
-                kern_end: params.kern_phys_base + KERN_SIZE,
+                names: PhysBytes(names_pool),
+                bump: PhysRange::new(PhysBytes(params.bump_start), PhysBytes(params.bump_end))
+                    .expect("placement pool: bump region must not be inverted"),
+                kern: PhysRange::new(
+                    PhysBytes(params.kern_phys_base),
+                    PhysBytes(params.kern_phys_base + KERN_SIZE),
+                )
+                .expect("placement pool: kernel span must not be inverted"),
             },
             module_table,
             &mut bump_alloc_pages,

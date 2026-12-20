@@ -1085,6 +1085,14 @@ pub mod mock {
             Self::HUGE_PAGE_SIZES.contains(&size)
         }
     }
+        const _: () = assert!(
+            crate::paging_ext::huge_page_layout_is_static(
+                MockPaging::HUGE_PAGE_SIZES,
+                MockPaging::HUGE_PAGE_SIZE,
+                MockPaging::FALLBACK_HUGE_PAGE_SIZE,
+            ),
+            "MockPaging: huge page constants must be listed and strictly ordered"
+        );
 
 
 

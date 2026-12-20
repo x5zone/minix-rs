@@ -1348,6 +1348,14 @@ impl HugePages for X86_64Paging {
         Ok(split)
     }
 }
+const _: () = assert!(
+    crate::paging_ext::huge_page_layout_is_static(
+        X86_64Paging::HUGE_PAGE_SIZES,
+        X86_64Paging::HUGE_PAGE_SIZE,
+        X86_64Paging::FALLBACK_HUGE_PAGE_SIZE,
+    ),
+    "X86_64Paging: huge page constants must be listed and strictly ordered"
+);
 
 // ── DM coverage establishment (boot identity write channel) ────────────────
 
