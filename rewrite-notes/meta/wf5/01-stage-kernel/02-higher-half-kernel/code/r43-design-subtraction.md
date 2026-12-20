@@ -1,0 +1,21 @@
+<!-- wf5 {"body_sha": "3ef3a543fdc7a0e2c56e06bd0b9e42992dcb48cb8246229a4182f883802cfd05", "commit": "0b5ce85470c22e00f543f1c390f43608fdefe75c", "dispatch": "ses_wf502highecode43designfbc89df4d07a", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-subtraction.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r43-872a9e3b/design-subtraction.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r43-872a9e3b/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-subtraction", "round": "r43", "rules": "96a31eba71f10e3f", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P3] §Ch3. 决策清单 — M-10 的落点 os/kernel/src/boot_alloc.rs:254-255 上，test_zero_size_region 的 #[test] 写了两次（rustc 报 duplicate_macro_attributes 警告），是同一属性的一层冗余残留 — 删掉重复的那一行 #[test]，保留 #[should_panic]；测试语义不变 — 依据: §02-design.v4
+- [P3] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — M-4 落点 os/libs/minix-boot/src/kernel_info.rs:562-594 里 BOOT_MODULE_IDENTITIES 已是唯一权威表，MODULE_NAMES 与 BOOT_MODULE_PROC_NRS 仍是两个逐项手抄的 12 项派生视图（注释自认「Kept as a separate const so existing consumers do not change」），手抄索引错位不会被长度检查发现 — 两个视图改用 const 循环从 BOOT_MODULE_IDENTITIES 生成，或迁移消费点后删除视图、改索引身份表的 name/proc_nr，语义覆盖不减 — 依据: §Ch3. 决策清单
+- [P3] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — os/kernel-image/src/bootface_common.rs:115-143 的 fdt_table_pa 与 fdt_bootargs 各自重复同一段 chosen 节点查找（all_nodes().find 加 name.split('@')），两份查找将来只改一处就会分叉 — 抽一个 fn chosen_node(fdt) -> Option<Node> 供两处共用，删掉第二份查找代码 — 依据: §Ch2. 四条不变量
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch4. 衔接声明
+- §Ch1. 核心抽象 OK — 依据: §02-design.v4
+- §Ch2. 四条不变量 OK — 依据: §02-design.v4, §Ch3. 决策清单
+- §Ch3. 决策清单 OK — 依据: §02-design.v4, §Ch2. 四条不变量
+- §Ch4. 衔接声明 OK — 依据: §02-design.v4, body-ch12:§2.5
+
+## Probes
+- CE-01: PASS — evidence: 表：failures 为空；warnings 仅 CE-02、CE-05、CE-06、CE-08（不含 CE-01），freeze_failures 为空
+- 删法: os/arch/src/arch/paging_ext.rs:trait HugePages::split_huge 的默认实现 Err(NotSupported) 只被默认实现自己的测试使用（riscv64/arm64/x86_64 三个生产架构都显式实现）；改成必填能让漏实现从运行期 panic 变编译错误，但 MockPaging 要补一行显式实现、净代码不降，故只记 note 不报 finding
+- 已核范围: 12 个 os/**/*.rs 代码集全部读完（paging_ext、bootface、bootface_a64、bootface_common、gates、main、riscv64/higher_half、boot/higher_half、boot_alloc、lib.rs、kernel_info、minix-elf）加三份 .ld、build.rs、check-layout.sh、Cargo.toml；对 HugePages/PageSize/PageSupport/BootPageSupport、BootAlloc 的 init/resume/region/next/used_bytes/alloc/snapshot、BOOT_MODULE_IDENTITIES/MODULE_NAMES/BOOT_MODULE_PROC_NRS、bootface 两壳与 run_self_boot、gates 的纯函数族、HigherHalf、ImageBump 逐项问过「整块删」，并用全仓 grep 核了调用点
+- 范围疑问: os/kernel/src/lib.rs 的 harden_kernel_text（代码里标 [ARCH: kernel-text-rx]，另见 os/kernel-image/Cargo.toml 的 fw-none-image 与 os/kernel/src/vm_handoff.rs）在 01-stage-kernel 的任一设计文档里都没有对应条目，三处一致只剩代码一处；它算本单元「运行期映射」还是别的单元需要裁决，若属本单元则设计 Ch3 缺一行
+- SUBTRACTION-TABLE: 本轮材料（02-design.v4 与派发提示）里没有这张表，无法按「数据行数 = 新增抽象数」对账；代码集中可见的抽象有 PageSize、HugePages、PageSupport、BootPageSupport、PageSupportError、PlacementPool、SelfBootParams、BootWindows、PreparedJump、ImageBump、BootAlloc，其中哪些是本轮新增需要 diff 才能判定，本轮拿不到 diff
+
+SUBAGENT WORK END

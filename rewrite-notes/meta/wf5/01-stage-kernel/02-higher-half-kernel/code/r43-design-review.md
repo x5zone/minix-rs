@@ -1,0 +1,28 @@
+<!-- wf5 {"body_sha": "a5ad9ae5f8826296853989a47cf7186c23c946e77d0f0d3aa64f97bbe89fd2ba", "commit": "0b5ce85470c22e00f543f1c390f43608fdefe75c", "dispatch": "ses_wf502highecode43designab3857f8c8ac", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r43-872a9e3b/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r43-872a9e3b/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-review", "round": "r43", "rules": "96a31eba71f10e3f", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P3] §Ch3. 决策清单 — os/kernel/src/boot_alloc.rs 的 `test_zero_size_region` 上叠了两个 `#[test]` 属性，测试构建报 `duplicate_macro_attributes` 告警 — 删掉多余的一行 `#[test]`，保留 `#[should_panic(expected = "BootAlloc::resume")]`。
+- [P3] §Ch3. 决策清单 — os/kernel-image/src/bootface_a64.rs 的「boot-time static slots」小节标题与 os/kernel-image/src/bootface.rs 的「BootFileTable consumption」小节标题下没有任何条目，是删代码后残留的占位标题 — 删掉这两个标题（需要时再加回）。
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象
+- §Ch1. 核心抽象 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象
+- §Ch2. 四条不变量 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象
+- §Ch3. 决策清单 RESOLVED — F-73a33008c2b4 — "`arch_boot_resume_high_half` 单调用转发已并入 `resume_after_v1_decode`"
+- §Ch4. 衔接声明 OK — §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象
+
+## Probes
+- CE-01: PASS — evidence: [no_std](os/kernel/src/lib.rs)、[no_std](os/kernel-image/src/main.rs)、[no_std](os/kernel-image/src/gates.rs)、[no_std](os/libs/minix-elf/src/lib.rs)；`os/kernel/src/lib.rs` 的 `extern crate alloc` 与 `#[cfg(test)] extern crate std` 把例外显式隔离，gates/minix-elf 的 `std` 只在 `#[cfg(test)]`；`build.rs` 是宿主构建脚本，按判据豁免；机械表 failures=[]。
+- CE-02: PASS — evidence: 表：`ElfError | 不映射 errno（内部解析错误） | [ElfError](os/libs/minix-elf/src/lib.rs)`；`ModuleReject | 不映射 errno（内部拒收原因） | [ModuleReject](os/kernel-image/src/gates.rs)`；`PageTableError::AllocationFailed | 不映射 errno（页表分配错误） | [BootAlloc](os/kernel/src/boot_alloc.rs)`；本单元没有对外的 Minix errno 面，未自造错误码。
+- CE-03: PASS — evidence: rg 命中都在启动契约或架构层：[build_bootstrap_root_and_enable](os/kernel/src/lib.rs) 的 Step 1/2/2b/2c 是启动期建表（硬件名只出现在映射建立处），[HugePages](os/arch/src/arch/paging_ext.rs) 本身在 `os/arch/**`；通用接口面（`Paging`/`HugePages`/`BootArch` 的调用者）没有泄漏 CR3/PTE/CSR 一类硬件名。
+- CE-04: PASS — evidence: `rg 'Rc<|RefCell<'` 在本单元代码集零命中；[BootAlloc](os/kernel/src/boot_alloc.rs) 用 `AtomicU64`，[resume_additive](os/kernel/src/lib.rs) 与调度循环用共享静态 + BKL。BKL 区间表：[idle](os/kernel/src/lib.rs) 在 halt 前 `bkl_unlock()`、[finish_and_restore](os/kernel/src/lib.rs) 在 restore 前释放，两个临界区内都没有 sleep/schedule/IPC。
+- CE-05: PASS — evidence: 设计 Ch3 的 M-1..M-11 每行都有档位/理由/C 锚点/备选与否决/当前落点/delta；表：`[HugePages](os/arch/src/arch/paging_ext.rs) | pg_identity/pg_mapkernel | 重设计 | 大页是能力，策略与机制分离 | 否决各架构写分支 | PASS | 相对上轮无变化`；`[resume](os/kernel/src/boot_alloc.rs) | kmain add_memmap | 重设计 | 跨镜像续游标、不重发页 | 否决单一 init | PASS | 相对上轮无变化`；`[build_bootstrap_root_and_enable](os/kernel/src/lib.rs) | pg_identity | [ARCH] | 只铺登记窗口、supervisor-only | 否决继承全铺+USER+PWT/PCD | PASS | M-11 扩写`。
+- CE-06: PASS — evidence: 表：`PageSize | 三架构 paging + boot 规划 | 封住非 2 的幂/小于 4KiB 的页大小 | 大页阶梯 | PASS`；`HugePages | 4 个实现（x86_64/aarch64/riscv64/MockPaging） | 大页机制单点，无转发层 | 大页与 DM 策略 | PASS`；`BootAlloc | kernel 与 kernel-image bootface 的真实调用点 | 用原子状态封住 static mut | 启动页表分配 | PASS`；设计减法表数据行与这三条抽象一一对应，无占位行；空占位标题已作 P3 记录，不构成抽象层。
+- CE-07: PASS — evidence: [run_self_boot](os/kernel-image/src/bootface_common.rs) 带 @semantic/@c-anchor/@owner/@failure/@test 五标签；[KernelInfo](os/libs/minix-boot/src/kernel_info.rs) 同样五标签；[BootAlloc](os/kernel/src/boot_alloc.rs) 的零填 SAFETY 写明「pa 由 bump 分配器返回、4KB 对齐、恒等映射、无别名」；[table_magic_ok](os/kernel-image/src/bootface_common.rs) 的 SAFETY 写明前提由 `select_boot_table` 建立。
+- CE-08: PASS — evidence: 表：`dtb_bounded_rejects_an_overlap_at_the_kernel_boundary | DTB/内核重叠门 | 边界两侧的接受与拒绝断言 | 把 <= 改成 < 即红 | PASS`；`test_resume_accepts_consistent_range | 跨镜像游标续用 | 断言 region/used_bytes/首次分配地址 | 让 resume 重置 next 即红 | PASS`；`bootface_bases_match_linker_scripts | 布局常量与 .ld 对账 | 从源码取常量与 .ld 比较 | 改任一基址即红 | PASS`；此前 pin 的 aarch64 标记已与 [resume_after_v1_decode](os/kernel/src/lib.rs) 一致；机械表：CE-08=REPORT，failures=[]。
+- 结构判定: 设计四章的 J1–J4 与 M-1..M-11 都能在代码集里找到落点，本轮未发现 P0/P1/P2 新问题。
+- 回读: 必读文件全部读完（含 lib.rs 7515 行分四段、kernel_info.rs 1594 行、minix-elf 1223 行）。
+- 可删句: bootface 两个空占位小节标题（已在 Findings 记为 P3）。
+- 未读懂处: 无。
+- 回归门: 本轮运行目录没有提供 test-scope/qemu-scope 裁决文件，未据回归范围下结论。
+
+SUBAGENT WORK END
