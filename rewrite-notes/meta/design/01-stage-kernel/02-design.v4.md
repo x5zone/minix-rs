@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注对齐）。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致对齐）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -22,7 +22,7 @@
 
 窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（窗口的唯一平台物理地址上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。
+Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。 `image_bump_alloc` 按堆基址 skew 对齐绝对地址，容量在 `IMAGE_HEAP_LEN` 内扣除。 `dtb_bounded` 在内核区间加法溢出时拒绝；`PageSize::try_as_usize` 的 `None` 臂只在 32 位目标可达（已知限制）；riscv64 反序布局 panic 是静态不变量守卫。
 
 
 ## Ch3. 决策清单
@@ -49,4 +49,4 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
 - `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 均为链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
-- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。
+- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。
