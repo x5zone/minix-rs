@@ -3,6 +3,7 @@
 > 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 > r43 清理已并入：小工具归库、视图由身份表派生、测试负例去重。
+> r45 清理：BootWindows 空槽改 Option，name_slot 冗余合取与 gates 注释已收口。
 
 ## Ch1. 核心抽象
 
@@ -29,6 +30,8 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 宿主侧 DTB 地址格、hex 输出与尾部 NUL 裁剪归入 `kernel_image_gates` 并纳入宿主测试；模块名/进程号视图由 `BOOT_MODULE_IDENTITIES` 经 const 循环派生；`resume` 零长区间负例只注册一次测试，注释与 panic 语义一致。
 
 
+BootWindows 未初始化槽改由 `None` 表达，`windows()` 以 `iter().flatten()` 只暴露已登记窗口；`name_slot` 的冗余上界合取项删除，长度断言仍是唯一入口。
+
 ## Ch3. 决策清单
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
@@ -40,7 +43,7 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 | M-5 | `HugePages` 扩展 trait | 重设计 | 大页是能力，策略与机制分离；`split_huge` 也在 `HugePages`，大页机制只放在 `HugePages` 一个 trait | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c)、[`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 各架构直接写大页分支：策略与机制耦合，否决 | `os/arch/src/arch/paging_ext.rs:trait HugePages` | 相对上轮无变化 |
 | M-6 | 2 MiB 收口 + 链接期 ASSERT | 重设计 | 满足大页阶梯；L5/L9 | [`_kern_size`](minix3/minix/kernel/arch/i386/kernel.lds) | 不 2 MiB 收口：大页阶梯与栈顶对齐要求不成立，否决 | 三份 `.ld` | 相对上轮无变化 |
 | M-7 | 自举根 additive 恢复 | 重设计 | 接收侧不重建活动根 | [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) | 重建活动根：会丢已有映射，否决 | `os/kernel/src/lib.rs:fn resume_additive`（单个 `landmarks: Option<(&'static str, &'static str)>`，无 landmark 传 `None`） | 相对上轮无变化 |
-| M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs` | 相对上轮无变化 |
+| M-8 | 换栈+跳转 trait | 重设计 | 契约单一落点；`-> !` | [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | 各架构各写跳转：契约分裂，否决 | `os/kernel/src/boot/higher_half.rs`（Mock 只验签名；调用契约由 QEMU `kmain_verify` 验证，`-> !` 使时序不可观察） | 相对上轮无变化 |
 | M-9 | riscv64 条件 `delta` | 重设计 | direct/resume 两条路径 PC 视图不同；实现注释列实际输出寄存器 | 无（C 只有 i386/earm） | 统一 `delta` 处理：两条路径 PC 视图不同，否决 | `os/kernel/src/arch/riscv64/higher_half.rs` | 相对上轮无变化 |
 | M-10 | 分配器换手用 `resume` 单一入口 | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`resume(base, next, end)` 是唯一初始化/续游标入口，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | 相对上轮无变化 |
 | M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界（向下取整到 4MB）及以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
@@ -51,6 +54,8 @@ M-4/M-10 的派生视图与零长负例按上述落点收敛；空占位小节�
 
 
 ## Ch4. 衔接声明
+
+M-8 的测试口径收口：Mock 验证签名，入口 SP/PC/FP 由 QEMU `kmain_verify` 验证，`-> !` 使时序不可观察。
 
 - 02 管：链接布局、ELF 装载、运行期映射、换栈进入。
 - 01 管：wire 字段、内存账来源、bootstrap 资源、发送侧。
