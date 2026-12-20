@@ -12,7 +12,7 @@
 | ID | 时刻 | 不变量 | 判据 | 失败落点 |
 |---|---|---|---|---|
 | J1 | 链接/装载 | 同一组 `PT_LOAD` 的 `vaddr−paddr` 相等（C 两组；Rust 生产镜像一组） | L3c、L4；`kernel.lds`/`*.ld` 的 `AT()` 一致 | 段拷贝到错误物理地址 |
-| J2 | 装载/映射 | Rust 生产镜像跨距 2 MiB 对齐，栈在末段（C 侧 `pg_mapkernel` 按 4MB 大页向上取整；`_kern_size` 本身不要求 2 MiB 对齐）；Rust 侧跨度字面量以 `bootface_common::KERN_SIZE` 为准；三份 `.ld` 的 ASSERT 另有同值链接期上界兜底 | L5/L7/L9/L10；L7 要求栈在 `.bss` 尾部（`kernel_boot_stack_top == __bss_end`），栈上方是 2 MiB 对齐填充；L10 对应正文 §2.5 的 C 段归属 | `NoKernelPageSize`；栈落 `.bss` 中间 |
+| J2 | 装载/映射 | Rust 生产镜像跨距 2 MiB 对齐，栈在末段（i386 的 `pg_mapkernel` 按 4MB 大页向上取整（earm 按 1MB section）；`_kern_size` 本身不要求 2 MiB 对齐）；Rust 侧跨度字面量以 `bootface_common::KERN_SIZE` 为准；三份 `.ld` 的 ASSERT 另有同值链接期上界兜底 | L5/L7/L9/L10；L7 要求栈在 `.bss` 尾部（`kernel_boot_stack_top == __bss_end`），栈上方是 2 MiB 对齐填充；L10 对应正文 §2.5 的 C 段归属 | `NoKernelPageSize`；栈落 `.bss` 中间 |
 | J3 | 映射 | 映射先于进入 | Step1 恒等/Step2 内核/Step2b（仅 aarch64；其余两架构无此步）/Step2c/Step3 enable | 开分页后取指 fault |
 | J4 | 进入 | 换栈与跳转成对且不返回 | 三份 asm；`-> !`；SP/PC/FP 断言 | 返回地址留在旧栈；SP 低半 |
 
@@ -30,7 +30,7 @@ check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负�
 
 ## Ch3. 决策清单
 
-M-8 的栈顶对齐断言由 `checked_kern_stack_top` 提供宿主负例，三个架构的 jump 只保留各自 asm。
+M-8 的栈顶对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `kmain_verify` 检查；三个架构的 jump 只保留各自 asm。
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
 |---|---|---|---|---|---|---|---|
@@ -57,7 +57,7 @@ aarch64.ld 头注把 `KERN_VIRT_BASE` 标为 kernel image window（slot 256）�
 
 M-10 的 `region()` 倒序负例改为 valid resume 后 corruption，独立钉住读取侧守卫而非重复 `resume` 的拒绝。
 
-M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派生与 16 字节对齐断言由 `checked_kern_stack_top` 统一，x86 的恒真二次断言已删除。
+M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派生保持算术唯一来源，16 字节对齐只在 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `kmain_verify` 检查；x86 的恒真二次断言已删除。
 
 ## Ch4. 衔接声明
 
