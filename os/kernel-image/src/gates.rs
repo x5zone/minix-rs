@@ -208,6 +208,8 @@ mod tests {
     fn in_memmap_range_rejects_overflowing_span() {
         let map = [region(0x0, u64::MAX)];
         assert!(!in_memmap_range(&map, u64::MAX - 3, 8));
+        let wrap = [region(u64::MAX - 1, 4)];
+        assert!(!in_memmap_range(&wrap, u64::MAX - 1, 1));
     }
 
     #[test]
@@ -389,6 +391,8 @@ mod tests {
         assert_eq!(image_bump_alloc(0, 100, 1, 99), None);
         assert_eq!(image_bump_alloc(usize::MAX, 1, 1, usize::MAX), None);
         assert_eq!(image_bump_alloc(3, 0, 4, 64), Some((4, 4)));
+        assert_eq!(image_bump_alloc(0, 8, 3, 64), None);
+        assert_eq!(image_bump_alloc(0, 8, 0, 64), None);
     }
 
     #[test]

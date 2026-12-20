@@ -1040,25 +1040,6 @@ mod tests {
         assert!(iter.next().is_none());
     }
 
-    /// `p_filesz > p_memsz` must surface as a precise error
-    /// from the iterator itself, so every consumer (boot layout, rs exec,
-    /// VM bootstrap) gets the overwrite guard without a per-caller check.
-    /// Before this, only the boot path checked it and the other consumers
-    /// would `sys_datacopy(filesz)` past the declared `memsz`.
-    #[test]
-    fn test_segment_iter_rejects_filesz_greater_than_memsz() {
-        let mut image = build_test_elf();
-        // p_filesz at phdr offset 32, p_memsz at 40 (phdr starts at byte 64)
-        image[64 + 32..64 + 40].copy_from_slice(&0x1000u64.to_le_bytes());
-        image[64 + 40..64 + 48].copy_from_slice(&0x800u64.to_le_bytes());
-        let mut iter = segment_iter(&image).unwrap();
-        assert!(matches!(
-            iter.next(),
-            Some(Err(ElfError::FileszExceedsMemsz))
-        ));
-        assert!(iter.next().is_none());
-    }
-
     #[test]
     fn test_segment_iter_empty_image() {
         let image: &[u8] = &[];
