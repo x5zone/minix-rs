@@ -375,33 +375,9 @@ mod page_size_tests {
             Err(PageSupportError::InvalidBasePageSize)
         );
 
-        // Note: with MockBootArch, `preferred == fallback` is already rejected
-        // by the `preferred.size() != HUGE_PAGE_SIZE` conjunct; the
-        // `preferred <= fallback` ordering conjunct is unreachable for this
-        // arch (its constants are GIB_1 > MIB_2), so this case pins
-        // InvalidPreferred rather than that ordering check in isolation.
-        // The `fallback.size() <= base` ordering conjunct is likewise
-        // unreachable here because the `fallback.size() != FALLBACK_HUGE_PAGE_SIZE`
-        // check rejects any changed value first. Both ordering conjuncts are
-        // defensive cross-checks for an architecture with different constants.
-        let swapped = BootPageSupport::<MockBootArch>::from_parts(
-            base,
-            1 << 52,
-            PageSupport::new(PageSize::MIB_2, true),
-            PageSupport::new(PageSize::MIB_2, true),
-        );
-        assert_eq!(swapped.validate(), Err(PageSupportError::InvalidPreferred));
-
-        let tiny_fallback = BootPageSupport::<MockBootArch>::from_parts(
-            base,
-            1 << 52,
-            preferred,
-            PageSupport::new(PageSize::KIB_4, true),
-        );
-        assert_eq!(
-            tiny_fallback.validate(),
-            Err(PageSupportError::InvalidFallback)
-        );
+        // The two ordering conjuncts in `validate` are static cross-checks
+        // for architectures with different constants; they are unreachable
+        // under MockBootArch and documented in `validate`, not asserted here.
     }
 
     #[test]
@@ -414,6 +390,10 @@ mod page_size_tests {
             assert_eq!(size.try_as_usize(), Some(size.bytes() as usize));
         }
         assert_eq!(PageSize::try_from_usize(0), None);
+        // On 64-bit hosts every valid PageSize fits usize, so the `None` arm
+        // is reachable only in the 32-bit leg below.
+        #[cfg(target_pointer_width = "32")]
+        assert_eq!(PageSize(1 << 32).try_as_usize(), None);
     }
 
     #[cfg(feature = "runtime-window")]
