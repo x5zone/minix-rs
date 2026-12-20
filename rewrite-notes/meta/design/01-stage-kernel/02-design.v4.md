@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；bootface 门面只对外暴露 `write_hex`。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；bootface 门面只对外暴露 `write_hex`；测试模块不保留未使用导入或多余 `mut`。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -57,9 +57,11 @@ aarch64.ld 头注把 `KERN_VIRT_BASE` 标为 kernel image window（slot 256）�
 
 M-10 的 `region()` 倒序负例改为 valid resume 后 corruption，独立钉住读取侧守卫而非重复 `resume` 的拒绝。
 
-M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派生保持算术唯一来源，16 字节对齐只在 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `kmain_verify` 检查；x86 的恒真二次断言已删除。
+M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派生保持算术唯一来源，16 字节对齐只在 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `kmain_verify` 检查；x86 的恒真二次断言已删除。跳转准备改为返回带类型的二元组，无调用者的 mock 启动助手已删；panic 诊断钩子由三条启动腿幂等注册。
 
 ## Ch4. 衔接声明
+
+M-3 的 `e_type` 只作局部校验、不再存进 `Elf64Ehdr`（错误臂由独立测试钉住）。
 
 单调用入口收敛：`jump_kernel_image_v1` 与 `boot_table_addr_ok` 已并入各自唯一调用者；`init_boot_pt_alloc` 作为 fresh 语义别名保留。
 
