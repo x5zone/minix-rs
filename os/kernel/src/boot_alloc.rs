@@ -339,14 +339,15 @@ mod tests {
         alloc.resume(0x8000_0000, 0x8000_2000, 0x8000_1000);
     }
 
-    /// `region()` validates the same predicate: `init` delegates to `resume`,
-    /// so an inverted range fails at the call site instead of deferring to
-    /// `region`.
+    /// `region()` re-checks consistency: a corrupted end below the base after
+    /// a valid resume fails at the read site, not only at `resume`.
     #[test]
-    #[should_panic(expected = "BootAlloc::resume")]
-    fn test_region_rejects_inverted_init() {
+    #[should_panic(expected = "BootAlloc::region")]
+    fn test_region_rejects_corrupted_inverted_range() {
         let alloc = BootAlloc::new();
-        alloc.resume(0x9000_0000, 0x9000_0000, 0x8000_0000);
+        alloc.resume(0x9000_0000, 0x9000_0000, 0x9000_1000);
+        alloc.end.store(0x8000_0000, Ordering::Relaxed);
+        let _ = alloc.region();
     }
 
     #[test]

@@ -1498,6 +1498,17 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "must exceed kern_phys_base")]
+    fn test_boot_postconditions_reject_equal_base_pair() {
+        // `>` vs `>=`: an equal pair must fail, otherwise the higher-half
+        // delta becomes zero and the jump lands in the identity window.
+        let mut info = make_valid_info();
+        info.report.kern_virt_base = VirBytes(0x1_0000_0000);
+        info.report.kern_phys_base = PhysBytes(0x1_0000_0000);
+        info.report.check_boot_postconditions();
+    }
+
+    #[test]
     fn test_boot_postconditions_accept_virtual_base_just_above_u32_max() {
         // Positive control at the exact boundary: u32::MAX + 1 is the
         // smallest admitted virtual base.

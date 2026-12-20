@@ -81,7 +81,7 @@ fn kernel_maps_device_window_addr_window_as_device() {
     // riscv64 leg reuses it for PLIC/UART), so the pin also requires the two
     // decision helpers — the split must stay a *decision*, not inline text.
     assert!(
-        c.contains("const DEV_PIECE: u64 = 1 << 21;"),
+        c.contains("const DEV_PIECE: u64 = PageSize::MIB_2.bytes();"),
         "恒等映射的设备分片粒度常量丢失（2 MiB 分片是实现设备窗口属性的前提）"
     );
     assert!(
