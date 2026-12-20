@@ -24,19 +24,14 @@ pub fn in_memmap_range(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
     })
 }
 
-/// Gate a `/chosen` boot-file-table address before it is dereferenced.
+/// Accept a DTB-provided boot-file-table address only when it passes the
+/// alignment/range gate; the caller then reads the magic word.
 ///
 /// The alignment half is load-bearing: `read_volatile::<u64>` may trap on
-/// RISC-V when misaligned, so it must reject before any read. This lives in
-/// the host-tested lib so deleting either half turns a test red.
-pub fn boot_table_addr_ok(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
-    pa.is_multiple_of(8) && in_memmap_range(memmap, pa, len)
-}
-
-/// The wiring step: accept a DTB-provided table address only when it passes
-/// the alignment/range gate; the caller then reads the magic word.
+/// RISC-V when misaligned, so it must reject before any read. Both halves
+/// live in this host-tested lib so deleting either one turns a test red.
 pub fn select_boot_table(memmap: &[MemoryRegion], pa: u64, len: u64) -> Option<u64> {
-    boot_table_addr_ok(memmap, pa, len).then_some(pa)
+    (pa.is_multiple_of(8) && in_memmap_range(memmap, pa, len)).then_some(pa)
 }
 
 /// DTB header magic predicate, shared by the self-boot face and host tests.

@@ -123,7 +123,7 @@ pub(crate) use kernel_image_gates::dtb_bounded;
 
 /// The three physical addresses `place_modules` needs from the caller.
 ///
-/// A struct rather than three adjacent bare `u64` parameters keeps the
+/// A struct rather than five adjacent bare `u64` parameters keeps the
 /// roles explicit: swapping the name-pool address with a bump bound is a
 /// type error instead of a plausible-but-wrong placement.
 #[derive(Debug, Clone, Copy)]

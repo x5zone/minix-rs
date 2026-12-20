@@ -363,8 +363,8 @@ macro_rules! boot_stage {
 /// space.
 ///
 /// The two values travel as one struct so a positional swap cannot compile.
-/// Two adjacent bare `u64`s (`-> (u64, u64)` and
-/// `jump_kernel_image_v1(entry: u64, arena_pa: u64)`) would allow the swap,
+/// Two adjacent bare `u64`s (`-> (u64, u64)` and a two-argument jump
+/// helper) would allow the swap,
 /// and that swap is close to the worst possible boot failure: the branch
 /// target becomes the arena's *physical* address, so the first instruction
 /// fetch after paging comes up faults, and `scause`/`CR2` report an address
@@ -372,10 +372,9 @@ macro_rules! boot_stage {
 /// (`kernel-image/src/bootface_common.rs`) and `MapCounts`.
 ///
 /// Visibility follows the single public entry: only `enter_kernel_image_v1`
-/// is `pub`; `PreparedJump`, `prepare_kernel_image_v1` and
-/// `jump_kernel_image_v1` stay private to this crate. This is not a wire type
-/// — it never crosses an image boundary, it only carries the two locals
-/// between two adjacent calls.
+/// is `pub`; `PreparedJump` and `prepare_kernel_image_v1` stay private to
+/// this crate. This is not a wire type — it never crosses an image boundary,
+/// it only carries the two locals between preparation and the jump.
 #[cfg(all(
     not(feature = "mock"),
     any(
@@ -530,22 +529,6 @@ pub fn enter_kernel_image_v1(
     shim_windows: &[PhysRange],
 ) -> ! {
     let jump = prepare_kernel_image_v1(arena_pa, report, root_page, shim_windows);
-    jump_kernel_image_v1(jump)
-}
-
-/// Absolute jump into the standalone image's high-half entry.
-///
-/// Split from [`prepare_kernel_image_v1`] so `enter_kernel_image_v1` can
-/// keep preparation and the absolute jump as two internal steps.
-#[cfg(all(
-    not(feature = "mock"),
-    any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "riscv64"
-    )
-))]
-fn jump_kernel_image_v1(jump: PreparedJump) -> ! {
     // Destructure into the two bare `u64`s the asm arms need. The names stay
     // in one place so a future reader cannot reorder them by accident.
     let PreparedJump {
