@@ -143,6 +143,7 @@ pub fn module_table_ok(entries: usize, required: usize) -> bool {
 /// Returns `(aligned_offset, new_cursor)` when the aligned span fits within
 /// `heap_len`; `None` on invalid alignment, overflow, or exhaustion.
 pub fn image_bump_alloc(
+    base: usize,
     cursor: usize,
     size: usize,
     align: usize,
@@ -151,7 +152,9 @@ pub fn image_bump_alloc(
     if align == 0 || !align.is_power_of_two() {
         return None;
     }
-    let aligned = cursor.checked_add(align - 1)? & !(align - 1);
+    let skew = base & (align - 1);
+    let aligned = cursor.checked_add(skew)?.checked_add(align - 1)? & !(align - 1);
+    let aligned = aligned.checked_sub(skew)?;
     let end = aligned.checked_add(size)?;
     (end <= heap_len).then_some((aligned, end))
 }
@@ -196,6 +199,7 @@ mod tests {
         assert!(in_memmap_range(&map, 0x1000, 0x1000));
         assert!(in_memmap_range(&map, 0x1800, 0x800));
         assert!(!in_memmap_range(&map, 0x1800, 0x801));
+        assert!(!in_memmap_range(&map, 0x1f00, 0x101));
     }
 
     #[test]
@@ -313,12 +317,15 @@ mod tests {
         );
         let edge = ModuleCandidate { path: b"ds\0", phys_addr: 0x8f00, len: 0x100 };
         assert_eq!(module_gate(b"ds\0", edge, &map, 0x9000, 0xa000), None);
+        let at_end = ModuleCandidate { path: b"ds\0", phys_addr: 0xa000, len: 0x100 };
+        assert_eq!(module_gate(b"ds\0", at_end, &map, 0x9000, 0xa000), None);
     }
 
     #[test]
     fn module_source_overlap_kernel_is_detected() {
         assert!(module_source_overlaps_kernel(0x1000, 0x100, 0x1080, 0x2000));
         assert!(!module_source_overlaps_kernel(0x2000, 0x100, 0x1080, 0x2000));
+        assert!(!module_source_overlaps_kernel(0x1000, 0x80, 0x1080, 0x2000));
     }
 
     #[test]
@@ -350,6 +357,10 @@ mod tests {
             0x2000_0000,
             0x1000
         ));
+        assert!(dtb_bounded(0x5fff_f000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0x5fff_f000, 0x1001, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
+        assert!(dtb_bounded(0xffff_fff0, 0x10, 0x4000_0000, 0x2_0000_0000, 0x5000_0000, 0x1000));
+        assert!(!dtb_bounded(0xffff_fff0, 0x11, 0x4000_0000, 0x2_0000_0000, 0x5000_0000, 0x1000));
     }
 
     #[test]
@@ -389,12 +400,14 @@ mod tests {
 
     #[test]
     fn image_bump_alloc_handles_alignment_exhaustion_overflow_and_zero() {
-        assert_eq!(image_bump_alloc(1, 8, 4, 64), Some((4, 12)));
-        assert_eq!(image_bump_alloc(0, 100, 1, 99), None);
-        assert_eq!(image_bump_alloc(usize::MAX, 1, 1, usize::MAX), None);
-        assert_eq!(image_bump_alloc(3, 0, 4, 64), Some((4, 4)));
-        assert_eq!(image_bump_alloc(0, 8, 3, 64), None);
-        assert_eq!(image_bump_alloc(0, 8, 0, 64), None);
+        assert_eq!(image_bump_alloc(0, 1, 8, 4, 64), Some((4, 12)));
+        assert_eq!(image_bump_alloc(0, 0, 100, 1, 99), None);
+        assert_eq!(image_bump_alloc(0, usize::MAX, 1, 1, usize::MAX), None);
+        assert_eq!(image_bump_alloc(0, 3, 0, 4, 64), Some((4, 4)));
+        assert_eq!(image_bump_alloc(0, 0, 8, 3, 64), None);
+        assert_eq!(image_bump_alloc(0, 0, 8, 0, 64), None);
+        assert_eq!(image_bump_alloc(0, 0, 8, 1, 8), Some((0, 8)));
+        assert_eq!(image_bump_alloc(3, 0, 4, 4, 16), Some((1, 5)));
     }
 
     #[test]

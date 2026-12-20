@@ -537,10 +537,12 @@ unsafe impl GlobalAlloc for ImageBump {
         // contract (the boot CPU is exclusive); the atomic cursor only
         // satisfies GlobalAlloc's &self contract; all bounds are checked
         // explicitly.
+        let base = (&raw mut IMAGE_HEAP).cast::<u8>() as usize;
         let old = self
             .cursor
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
                 kernel_image_gates::image_bump_alloc(
+                    base,
                     cur,
                     layout.size(),
                     layout.align(),
@@ -557,6 +559,7 @@ unsafe impl GlobalAlloc for ImageBump {
             // `fetch_update` returns the PREVIOUS cursor, not the new end.
             Ok(prev) => {
                 let (aligned, _) = kernel_image_gates::image_bump_alloc(
+                    base,
                     prev,
                     layout.size(),
                     layout.align(),
