@@ -94,8 +94,6 @@ const ELF64_PHDR_SIZE: usize = 56;
 /// Source: ELF-64 Object File Format, System V ABI, Figure 4-2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Elf64Ehdr {
-    /// e_type — object file type (must be ET_EXEC)
-    pub e_type: u16,
     /// e_entry — virtual address of entry point
     pub e_entry: u64,
     /// e_phoff — program header table file offset
@@ -249,7 +247,6 @@ pub fn parse_ehdr(image: &[u8]) -> Result<Elf64Ehdr, ElfError> {
     let e_phnum = u16::from_le_bytes([image[56], image[57]]);
 
     Ok(Elf64Ehdr {
-        e_type,
         e_entry,
         e_phoff,
         e_phentsize,
@@ -478,7 +475,6 @@ pub fn entry_point(image: &[u8]) -> Result<u64, ElfError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::vec::Vec;
 
     /// Maximum number of PT_LOAD segments we expect in test ELFs.
     const MAX_TEST_SEGMENTS: usize = 4;
@@ -544,7 +540,6 @@ mod tests {
     fn test_parse_ehdr_valid() {
         let image = build_test_elf();
         let ehdr = parse_ehdr(&image).unwrap();
-        assert_eq!(ehdr.e_type, ET_EXEC);
         assert_eq!(ehdr.e_entry, 0xFFFFFFFF80001000);
         assert_eq!(ehdr.e_phoff, 64);
         assert_eq!(ehdr.e_phentsize, 56);

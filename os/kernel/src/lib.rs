@@ -359,38 +359,8 @@ macro_rules! boot_stage {
     }};
 }
 
-/// The two values that cross the shim→image jump, each in its own coordinate
-/// space.
-///
-/// The two values travel as one struct so a positional swap cannot compile.
-/// Two adjacent bare `u64`s (`-> (u64, u64)` and a two-argument jump
-/// helper) would allow the swap,
-/// and that swap is close to the worst possible boot failure: the branch
-/// target becomes the arena's *physical* address, so the first instruction
-/// fetch after paging comes up faults, and `scause`/`CR2` report an address
-/// unrelated to the real cause. Same pattern as `PlacementPool`
-/// (`kernel-image/src/bootface_common.rs`) and `MapCounts`.
-///
-/// Visibility follows the single public entry: only `enter_kernel_image_v1`
-/// is `pub`; `PreparedJump` and `prepare_kernel_image_v1` stay private to
-/// this crate. This is not a wire type — it never crosses an image boundary,
-/// it only carries the two locals between preparation and the jump.
-#[cfg(all(
-    not(feature = "mock"),
-    any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "riscv64"
-    )
-))]
-#[derive(Debug, Clone, Copy)]
-struct PreparedJump {
-    /// Virtual entry of the standalone image's `_start`.
-    pub entry: VirBytes,
-    /// Physical base of the handoff arena (the `x0`/`rbx`/`a0` handoff value).
-    pub arena_pa: PhysBytes,
-}
-
+/// Sender-side preparation returns the image entry and the handoff arena in
+/// typed coordinates; `VirBytes`/`PhysBytes` already make a swap a type error.
 /// Sender-side entry: build the bootstrap root, patch the runtime
 /// fields into the already-serialized arena, then absolute-jump into the
 /// standalone image.
@@ -415,7 +385,7 @@ fn prepare_kernel_image_v1(
     report: &minix_boot::BootReport<'_>,
     root_page: PhysBytes,
     shim_windows: &[PhysRange],
-) -> PreparedJump {
+) -> (VirBytes, PhysBytes) {
     let arena_pa = arena_pa.0;
     // riscv64 has no `BootArchImpl` alias at module scope (its direct boot
     // face names the type explicitly); the v1 sender names it here instead.
@@ -507,10 +477,7 @@ fn prepare_kernel_image_v1(
     // would break the inline-asm `in(reg)` constraint below. Keep it on the
     // inner `u64` and wrap after.
     let entry = VirBytes(core::hint::black_box(report.kern_virt_base.0));
-    PreparedJump {
-        entry,
-        arena_pa: PhysBytes(arena_pa),
-    }
+    (entry, PhysBytes(arena_pa))
 }
 
 /// Build the root, then jump into the standalone image (stable public entry).
@@ -528,13 +495,9 @@ pub fn enter_kernel_image_v1(
     root_page: PhysBytes,
     shim_windows: &[PhysRange],
 ) -> ! {
-    let jump = prepare_kernel_image_v1(arena_pa, report, root_page, shim_windows);
-    // Destructure into the two bare `u64`s the asm arms need. The names stay
-    // in one place so a future reader cannot reorder them by accident.
-    let PreparedJump {
-        entry: VirBytes(entry),
-        arena_pa: PhysBytes(arena_pa),
-    } = jump;
+    // Destructuring the typed pair keeps the asm operands named in one place.
+    let (VirBytes(entry), PhysBytes(arena_pa)) =
+        prepare_kernel_image_v1(arena_pa, report, root_page, shim_windows);
     // SAFETY: paging is enabled and `entry` maps the executable kernel-image
     // `_start`; the arena is a valid physical address below the identity end.
     // The handoff register is bound to a fixed operand so LLVM cannot
@@ -778,26 +741,6 @@ pub fn arch_boot(
     arch_boot_finish::<minix_arch::arch::boot_arch::Riscv64BootArch, Riscv64HigherHalf>(
         report, authority, root_page,
     )
-}
-
-#[cfg(all(test, feature = "mock"))]
-pub fn arch_boot_test(kernel_info: &KernelInfo, root_page: PhysBytes) -> ! {
-    use minix_arch::paging::mock::MockPaging;
-    let _info = arch_boot_impl::<minix_arch::arch::boot_arch::MockBootArch>(kernel_info, root_page);
-    // In mock context, just verify we reach here without panic — that
-    // confirms identity + kernel mapping + paging enable all succeeded.
-    mock_kmain_ok()
-}
-
-/// Minimal kmain for mock/test context: verifies basic higher-half invariants.
-#[cfg(all(test, feature = "mock"))]
-fn mock_kmain_ok() -> ! {
-    // `arch_boot_impl` already verified the boot flow. We just need to
-    // return `!` to satisfy the caller contract. In tests, the caller
-    // expects this function to diverge.
-    loop {
-        core::hint::spin_loop();
-    }
 }
 
 /// Fail closed when the boot-stage page-table allocator was not registered.
@@ -3511,9 +3454,10 @@ fn kernel_panic_diagnostic(message: &str) {
 }
 
 /// Register [`kernel_panic_diagnostic`] as the minix-rt panic handler's
-/// diagnostic hook. Called once from `bsp_finish_booting` (the earliest
-/// point where EarlyConsole and SMP_STATE are usable); panics before
-/// registration fall back to minix-rt's stage-1 sink path.
+/// diagnostic hook. It is idempotent and called from `arch_boot_finish`,
+/// `resume_additive` and `bsp_finish_booting` (the earliest point where
+/// EarlyConsole and SMP_STATE are usable), each covering its own boot leg;
+/// panics before registration fall back to minix-rt's stage-1 sink path.
 pub fn register_panic_diagnostic() {
     minix_types::set_panic_diagnostic_hook(Some(kernel_panic_diagnostic));
 }
@@ -3704,7 +3648,7 @@ pub(crate) unsafe fn init_irq_manager_for_test() {
 /// `#[cfg(target_arch)]` arms for behavior selection.
 #[cfg(test)]
 fn new_test_interrupt_controller() -> minix_plat::CurrentInterruptController {
-    use minix_plat::{InterruptRouter, PerCpuInterruptUnit};
+    use minix_plat::InterruptRouter;
     minix_plat::CurrentInterruptController::new(&minix_platform::test_support::unit_test_irq_desc())
 }
 /// Get a reference to the global SMP state.
@@ -5446,7 +5390,6 @@ mod tests {
     // would flag it unused).
     use minix_arch::paging::Paging;
     use minix_arch::paging::mock::MockPaging;
-    use minix_types::USER_STACK_TOP;
 
     /// Negative control: an entry that skipped allocator registration
     /// must stop instead of handing out guessed conventional-memory pages.
@@ -5891,7 +5834,7 @@ mod tests {
 
     #[test]
     fn builder_enables_paging_last_and_rejects_later_maps() {
-        use minix_arch::paging::{PageFlags, PageTableError, Paging};
+        use minix_arch::paging::{PageFlags, PageTableError};
         let mut paging = crate::build_bootstrap_root_mock(
             VirBytes(0xFFFF_8000_0000_0000),
             PhysBytes(0x200_000),
@@ -7399,7 +7342,7 @@ mod tests {
     /// another process, the refresh belongs to that CPU's scheduling point.
     #[test]
     fn test_needs_tlb_refresh_requires_flag_and_ptproc() {
-        let mut p = crate::proc::KProcess::new(ProcNr(3), minix_types::Endpoint(3));
+        let p = crate::proc::KProcess::new(ProcNr(3), minix_types::Endpoint(3));
         p.p_misc_flags.set(crate::proc::MiscFlagsBits::FLUSH_TLB);
 
         assert!(
