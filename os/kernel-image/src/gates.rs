@@ -366,6 +366,25 @@ mod tests {
     }
 
     #[test]
+    fn bootface_layout_constants_are_pinned() {
+        let a64 = include_str!("bootface_a64.rs");
+        let riscv = include_str!("bootface.rs");
+        let common = include_str!("bootface_common.rs");
+        assert_eq!(numeric(riscv, "const DRAM_BASE"), 0x8000_0000);
+        assert_eq!(numeric(a64, "const DRAM_BASE"), 0x4000_0000);
+        assert_eq!(numeric(a64, "const KERN_PHYS_BASE"), 0x4020_0000);
+        assert_eq!(numeric(a64, "const KERN_VIRT_BASE"), 0xFFFF_8000_0000_0000);
+        assert_eq!(numeric(a64, "const BUMP_SIZE"), 0x0200_0000);
+        assert_eq!(numeric(common, "pub(crate) const KERN_SIZE"), 0x40_0000);
+        assert!(a64.contains("const DTB_PA: u64 = DRAM_BASE;"));
+        assert!(a64.contains("const BUMP_BASE: u64 = DRAM_BASE + 0x0400_0000;"));
+        let dram = numeric(a64, "const DRAM_BASE");
+        let bump_base = dram + 0x0400_0000;
+        let bump_size = numeric(a64, "const BUMP_SIZE");
+        assert!(bump_base + bump_size <= dram + 0x2000_0000);
+    }
+
+    #[test]
     fn bootface_span_literals_are_pinned() {
         assert!(
             include_str!("bootface_common.rs")

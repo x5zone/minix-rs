@@ -6709,6 +6709,30 @@ mod tests {
     }
 
     #[test]
+    fn account_process_stop_advances_cpuavg_when_tick_crossed() {
+        fresh_ptproc_state();
+        crate::smp::bkl_lock_reset_for_test();
+        unsafe {
+            *crate::globals::CLOCK_STATE.get() = Some(crate::clock::ClockState::with_hz(100));
+        }
+        let prev = crate::globals::TSC_PER_MS
+            .swap(1, core::sync::atomic::Ordering::AcqRel);
+        let mut table = crate::test_helpers::test_proc_table();
+        let mut smp = crate::smp::SmpState::with_ncpus(1, crate::proc::CpuId::BSP);
+        let section = crate::smp::bkl_lock_section();
+        super::account_process_stop(
+            &mut table, &mut smp, crate::proc::proc_nr::KERNEL, 1000, &section,
+        );
+        crate::smp::bkl_unlock();
+        crate::globals::TSC_PER_MS.store(prev, core::sync::atomic::Ordering::Release);
+        let p = table.get(crate::proc::proc_nr::KERNEL).unwrap();
+        assert!(
+            p.p_cpuavg.ca_run.load(core::sync::atomic::Ordering::Acquire) > 0,
+            "crossing a tick must store the cpuavg snapshot"
+        );
+    }
+
+    #[test]
     fn test_account_process_stop_zero_delta_is_noop() {
         fresh_ptproc_state();
         crate::smp::bkl_lock_reset_for_test();
