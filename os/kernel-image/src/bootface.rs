@@ -81,9 +81,9 @@ const _: () = assert!(NR_BOOT_MODULES == 12);
 // The name pool, the pure-function gates and the shared boot flow live in
 // `bootface_common`.
 
-// ── Layout contract constants (same source as riscv64.ld; check-layout.sh
-//    L0/L9 reconcile them with the real board's `Domain0 Next Address`
-//    to prevent drift) ──
+// ── Layout contract constants (same values as riscv64.ld; check-layout.sh
+//    L0/L9 reconcile the .ld declarations and ELF span, and the host test
+//    `bootface_bases_match_linker_scripts` pins this copy to the .ld) ──
 //
 // This group holds architecture truth (DRAM base / image physical base / pool
 // base) and does not share a source with the aarch64 half, so each keeps its

@@ -306,7 +306,6 @@ pub(crate) struct SelfBootParams {
     pub kern_phys_base: u64,
     /// Link-time high-half base of the kernel image.
     pub kern_virt_base: u64,
-    /// Kernel image span (the constant reconciled by check-layout L9).
     /// First byte of the caller's bump pool.
     pub bump_start: u64,
     /// One past the last byte of the caller's bump pool.

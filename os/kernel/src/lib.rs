@@ -349,24 +349,6 @@ fn resume_additive<A: BootArch, H: crate::boot::HigherHalf>(
     unsafe { H::jump_to_kmain(kinfo) }
 }
 
-#[cfg(all(not(feature = "mock"), target_arch = "aarch64"))]
-pub fn arch_boot_resume_high_half(kernel_info: &KernelInfo, root_page: PhysBytes) -> ! {
-    use crate::aarch64::higher_half::AArch64HigherHalf;
-    use crate::boot::HigherHalf;
-    // The aarch64 pre-establish landmark (the gate script greps for it) is
-    // emitted through `stage_label`; the done label after establish comes
-    // from the common body. Keep both lines aligned with the gate script's
-    // landmark list.
-    resume_additive::<minix_arch::CurrentBootArch, AArch64HigherHalf>(
-        kernel_info,
-        root_page,
-        Some((
-            "kernel-image: step4 DM coverage (additive on active root)",
-            "kernel-image: DM ok, jumping to kmain (high half)",
-        )),
-    )
-}
-
 macro_rules! boot_stage {
     ($msg:expr) => {{
         #[cfg(not(feature = "mock"))]
@@ -758,7 +740,18 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
 /// only the additive phases may run.
 #[cfg(all(not(feature = "mock"), target_arch = "aarch64"))]
 fn resume_after_v1_decode(kernel_info: &KernelInfo, root_page: u64) -> ! {
-    arch_boot_resume_high_half(kernel_info, PhysBytes(root_page))
+    use crate::aarch64::higher_half::AArch64HigherHalf;
+    use crate::boot::HigherHalf;
+    // The aarch64 pre-establish landmark (the gate script greps for it) is
+    // emitted through `landmarks`; the done label comes from the common body.
+    resume_additive::<minix_arch::CurrentBootArch, AArch64HigherHalf>(
+        kernel_info,
+        PhysBytes(root_page),
+        Some((
+            "kernel-image: step4 DM coverage (additive on active root)",
+            "kernel-image: DM ok, jumping to kmain (high half)",
+        )),
+    )
 }
 
 /// Finish the v1 handoff on x86-64: validate/register the allocators, record
