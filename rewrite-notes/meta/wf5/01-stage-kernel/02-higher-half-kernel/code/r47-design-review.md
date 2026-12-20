@@ -1,0 +1,27 @@
+<!-- wf5 {"body_sha": "7b67123982fc5c157507a442efe5aec255fe022d0c7d5c062ca5e88c5fb16615", "commit": "b3d380ddde68525266acb21f722f463e6a771363", "dispatch": "ses_wf502highecode47design1a9892b4ae36", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r47-5a1db738/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r47-5a1db738/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-review", "round": "r47", "rules": "96a31eba71f10e3f", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- CE-01: PASS — evidence: 代码集 12 个文件的非 test 代码没有 `std::`/`println!`/未走 alloc 的 `String`/`Vec`；crate 根为 no_std：[halt](os/kernel-image/src/main.rs) 所在 bin 以 `#![no_std]` 开头、[in_memmap_range](os/kernel-image/src/gates.rs) 所在 lib 以 `#![no_std]` 开头、[parse_ehdr](os/libs/minix-elf/src/lib.rs) 所在 crate 以 `#![no_std]` 开头、[BootWindows](os/kernel/src/lib.rs) 所在 crate 以 `#![no_std]` 开头；`extern crate std` 只在 `#[cfg(test)]` 下出现。
+- CE-02: PASS — evidence: 本单元只定义内部事实错误，不定义也不重映射 Minix errno：[PageSupportError](os/arch/src/arch/paging_ext.rs)（4 个能力事实变体）、[ElfError](os/libs/minix-elf/src/lib.rs)（ELF 解析错误）、[ModuleReject](os/kernel-image/src/gates.rs)（诊断分类）；`PageTableError` 仍由 minix-arch 拥有，没有新增 errno 值，也没有需要 C 锚点的新映射。
+- CE-03: PASS — evidence: 通用层接口没有硬件机制，硬件名只留在豁免处：[HugePages](os/arch/src/arch/paging_ext.rs) 属 os/arch 的 arch trait，[HigherHalf](os/kernel/src/boot/higher_half.rs) 是启动契约；[lib.rs](os/kernel/src/lib.rs) 里的 CR3/TTBR/satp 出现在启动契约的实现本身，不在通用接口上。
+- CE-04: PASS — evidence: 内核共享状态用原子量而不是 `Rc`/`RefCell`：[BootAlloc](os/kernel/src/boot_alloc.rs) 用 `AtomicU64`，[ImageBump](os/kernel-image/src/main.rs) 用 `AtomicUsize` 的 CAS 循环；代码集里的 `Rc`/`RefCell` 只出现在 `#[cfg(test)]`（[dtb_helpers_cover_cell_widths_and_nul_trimming](os/kernel-image/src/gates.rs) 的测试），BKL 区在 [lib.rs](os/kernel/src/lib.rs) 的 idle/restore 之前释放，区内没有 sleep/schedule/IPC。
+- CE-05: PASS — evidence: Ch3 表 M-1..M-11 逐行带档位/理由/C 锚点/备选与否决/当前落点/delta，并写明「除 M-11 外，本轮决策相对上轮无变化」；例如 [SegmentIter](os/libs/minix-elf/src/lib.rs)（M-3）是重设计，C 锚点为 §2.2 的 `loadfile`，备选「复用 C loadfile」因无对齐保证、错误不可测被否决。
+- CE-06: PASS — evidence: 新增抽象都有多实现或封住非法态：[HugePages](os/arch/src/arch/paging_ext.rs) 有 x86_64/arm64/riscv64 三个架构实现加 MockPaging；[PageSize](os/arch/src/arch/paging_ext.rs) 只接受 ≥4KiB 的 2 的幂；[BootWindows](os/kernel/src/lib.rs) 固定容量并拒绝空/反向窗口；[BootAlloc](os/kernel/src/boot_alloc.rs) 的 resume 拒绝不一致游标；代码集没有注释掉的代码或无主 TODO。
+- CE-07: PASS — evidence: 模块 `//!` 首句讲职责；新的跨架构机制带五元组，如 [run_self_boot](os/kernel-image/src/bootface_common.rs) 与 [KernelInfo](os/libs/minix-boot/src/kernel_info.rs) 的 `@semantic/@c-anchor/@owner/@failure/@test`；SAFETY 写明不变量的建立者（[table_magic_ok](os/kernel-image/src/bootface_common.rs)、[BootAlloc](os/kernel/src/boot_alloc.rs) 的 alloc）。
+- CE-08: PASS — evidence: 具名测试都真正断言且有可指出的变异：[module_gate_rejects_zero_length](os/kernel-image/src/gates.rs)（删掉 `len == 0` 分支会返回 None → 红）、[boot_windows_reject_reversed_ranges](os/kernel/src/lib.rs)（去掉 `PhysRange::new` 的构造检查 → 红）、[test_store_kernel_info_lands_firmware_slices](os/kernel/src/lib.rs)（跳过 landing 拷贝会保留发送方指针 → 红）、[test_validate_requiring_sources_does_not_borrow_another_inputs_coverage](os/libs/minix-boot/src/kernel_info.rs)（把 authority 过滤改成 None → 红）；J1/J2 的布局不变量由 check-layout.sh 的 L4/L5/L7/L9 在 kernel-layout-assertions CI 腿执行。
+（无）
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 依据: fact:fact#F1, fact:fact#F3, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+- §Ch1. 核心抽象 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§1.1
+- §Ch2. 四条不变量 RESOLVED — F-c3cf5e4481f1 — "随后直接读 `windows()`"
+- §Ch3. 决策清单 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, fact:fact#F4
+- §Ch4. 衔接声明 OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§1.3
+
+## Probes
+- 未读懂处: 无；27 个必读文件全部读完，设计里的活锚点都能在代码集或 C 源中找到对应。
+- 可读性: Ch1 只作索引、Ch2 表带时刻列、Ch3/Ch4 分决策与衔接，各章没有重复同一张表。
+- 回读: §Ch2 的窗口校验句与 [BootWindows](os/kernel/src/lib.rs) 的 `check`/`windows` 实现逐句对齐，修复后已重读。
+- 数值复核: KERN_SIZE 0x40_0000 与三份 `.ld` 的 `<= 0x400000` ASSERT、check-layout.sh 的 L9 等值判据一致。
+- SUBTRACTION-TABLE: HugePages | 3 个架构实现 + MockPaging | 封住能力划分 | 大页能力概念 | PASS；PageSize | [HugePages](os/arch/src/arch/paging_ext.rs) 同文件的 PageSize | 封住非 2 的幂/过小尺寸 | 页尺寸概念 | PASS；BootWindows | [lib.rs](os/kernel/src/lib.rs) | 封住容量与空/反向区间 | 启动窗口概念 | PASS。
+
+SUBAGENT WORK END
