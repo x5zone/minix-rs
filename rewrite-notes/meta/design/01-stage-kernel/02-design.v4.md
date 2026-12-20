@@ -30,6 +30,8 @@ Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_wi
 
 BootWindows 未初始化槽改由 `None` 表达，`windows()` 以 `iter().flatten()` 只暴露已登记窗口；`name_slot` 的冗余上界合取项删除，长度断言仍是唯一入口。
 
+2 MiB 粒度以 `DEV_PIECE = PageSize::MIB_2.bytes()` 为唯一来源，Step 2c 与 aarch64 MMIO 步进复用它；`try_as_usize` 的 `None` 臂仅 32 位可达（把条件改恒真后宿主测试仍绿，列为已知限制）；`validate` 的两条次序合取由常量故意重叠的测试 `BootArch` 覆盖；`check_boot_postconditions` 现在拒绝 `kern_virt_base <= kern_phys_base`，宿主负例已钉住。
+
 ## Ch3. 决策清单
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
@@ -52,6 +54,8 @@ bootface 布局常量由宿主测试 `bootface_bases_match_linker_scripts` 与 `
 
 M-4/M-10 的派生视图与零长负例按上述落点收敛；纯解析辅助的可测落点改为 gates 库。
 
+
+aarch64.ld 头注把 `KERN_VIRT_BASE` 标为 kernel image window（slot 256），并注明 Direct Map 在 `0xFFFF_8080_0000_0000`（slot 257）；`bootface_span_literals_are_pinned` 与数值 pin 重复，已删除。
 
 ## Ch4. 衔接声明
 
