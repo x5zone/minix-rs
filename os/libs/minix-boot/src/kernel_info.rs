@@ -559,39 +559,35 @@ pub const BOOT_MODULE_IDENTITIES: [BootModuleIdentity; NR_BOOT_MODULES] = [
     },
 ];
 
-/// Derived name view of [`BOOT_MODULE_IDENTITIES`]. Kept as a separate const
-/// so existing consumers do not change.
-pub const MODULE_NAMES: [&str; NR_BOOT_MODULES] = [
-    BOOT_MODULE_IDENTITIES[0].name,
-    BOOT_MODULE_IDENTITIES[1].name,
-    BOOT_MODULE_IDENTITIES[2].name,
-    BOOT_MODULE_IDENTITIES[3].name,
-    BOOT_MODULE_IDENTITIES[4].name,
-    BOOT_MODULE_IDENTITIES[5].name,
-    BOOT_MODULE_IDENTITIES[6].name,
-    BOOT_MODULE_IDENTITIES[7].name,
-    BOOT_MODULE_IDENTITIES[8].name,
-    BOOT_MODULE_IDENTITIES[9].name,
-    BOOT_MODULE_IDENTITIES[10].name,
-    BOOT_MODULE_IDENTITIES[11].name,
-];
+/// Derived name view of [`BOOT_MODULE_IDENTITIES`], built by a const loop so
+/// index drift cannot slip past the length check.
+const fn derive_module_names() -> [&'static str; NR_BOOT_MODULES] {
+    let mut out = [""; NR_BOOT_MODULES];
+    let mut i = 0;
+    while i < NR_BOOT_MODULES {
+        out[i] = BOOT_MODULE_IDENTITIES[i].name;
+        i += 1;
+    }
+    out
+}
 
-/// Derived process-number view of [`BOOT_MODULE_IDENTITIES`]. The kernel
-/// re-exports this table; no second copy of the numbers exists.
-pub const BOOT_MODULE_PROC_NRS: [ProcNr; NR_BOOT_MODULES] = [
-    BOOT_MODULE_IDENTITIES[0].proc_nr,
-    BOOT_MODULE_IDENTITIES[1].proc_nr,
-    BOOT_MODULE_IDENTITIES[2].proc_nr,
-    BOOT_MODULE_IDENTITIES[3].proc_nr,
-    BOOT_MODULE_IDENTITIES[4].proc_nr,
-    BOOT_MODULE_IDENTITIES[5].proc_nr,
-    BOOT_MODULE_IDENTITIES[6].proc_nr,
-    BOOT_MODULE_IDENTITIES[7].proc_nr,
-    BOOT_MODULE_IDENTITIES[8].proc_nr,
-    BOOT_MODULE_IDENTITIES[9].proc_nr,
-    BOOT_MODULE_IDENTITIES[10].proc_nr,
-    BOOT_MODULE_IDENTITIES[11].proc_nr,
-];
+/// Derived process-number view of [`BOOT_MODULE_IDENTITIES`], built by a
+/// const loop so index drift cannot slip past the length check.
+const fn derive_module_proc_nrs() -> [ProcNr; NR_BOOT_MODULES] {
+    let mut out = [ProcNr(0); NR_BOOT_MODULES];
+    let mut i = 0;
+    while i < NR_BOOT_MODULES {
+        out[i] = BOOT_MODULE_IDENTITIES[i].proc_nr;
+        i += 1;
+    }
+    out
+}
+
+/// Name view of the canonical module identities.
+pub const MODULE_NAMES: [&str; NR_BOOT_MODULES] = derive_module_names();
+
+/// Process-number view of the canonical module identities.
+pub const BOOT_MODULE_PROC_NRS: [ProcNr; NR_BOOT_MODULES] = derive_module_proc_nrs();
 
 #[derive(Debug, Clone, Copy)]
 pub struct BootModule {

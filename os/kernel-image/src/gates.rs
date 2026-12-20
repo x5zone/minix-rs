@@ -140,6 +140,35 @@ pub fn module_table_ok(entries: usize, required: usize) -> bool {
     entries >= required
 }
 
+/// Write a 16-digit lowercase hex value through a caller-supplied `say` callback.
+pub fn write_hex<S: Fn(&str)>(say: &S, v: u64) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut buf = [0u8; 16];
+    let mut i = 0;
+    while i < 16 {
+        buf[i] = HEX[((v >> ((15 - i) * 4)) & 0xf) as usize];
+        i += 1;
+    }
+    say(core::str::from_utf8(&buf).unwrap_or(""));
+}
+
+/// Big-endian cell (4 or 8 bytes) as an address value.
+pub fn be_cell(bytes: &[u8]) -> Option<u64> {
+    match bytes.len() {
+        4 => Some(u32::from_be_bytes(bytes.try_into().ok()?) as u64),
+        8 => Some(u64::from_be_bytes(bytes.try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// Strip trailing NUL bytes from a DTB string property.
+pub fn trim_trailing_nuls(mut value: &[u8]) -> &[u8] {
+    while value.last() == Some(&0) {
+        value = &value[..value.len() - 1];
+    }
+    value
+}
+
 /// Compute one bump allocation inside the image heap.
 ///
 /// Returns `(aligned_offset, new_cursor)` when the aligned span fits within
@@ -399,6 +428,18 @@ mod tests {
             assert_eq!(numeric(face, "const KERN_PHYS_BASE"), numeric(ld, "KERNEL_PHYS_BASE ="));
             assert_eq!(numeric(face, "const KERN_VIRT_BASE"), numeric(ld, "KERNEL_VIRT_BASE ="));
         }
+    }
+
+    #[test]
+    fn dtb_helpers_cover_cell_widths_and_nul_trimming() {
+        assert_eq!(be_cell(&[0, 0, 0, 1]), Some(1));
+        assert_eq!(be_cell(&[0, 0, 0, 0, 0, 0, 0, 2]), Some(2));
+        assert_eq!(be_cell(&[1, 2, 3]), None);
+        assert_eq!(trim_trailing_nuls(b"abc\0\0"), b"abc");
+        assert_eq!(trim_trailing_nuls(b"abc"), b"abc");
+        let out = std::cell::RefCell::new(std::string::String::new());
+        write_hex(&|s: &str| out.borrow_mut().push_str(s), 0x1a2b);
+        assert_eq!(out.into_inner(), "0000000000001a2b");
     }
 
     #[test]

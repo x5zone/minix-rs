@@ -23,19 +23,7 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
-/// Write a 16-digit lowercase hex value through the face's `say` callback.
-/// The implementation is architecture-neutral and lives once for both faces.
-pub(crate) fn write_hex<S: Fn(&str)>(say: &S, v: u64) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut buf = [0u8; 16];
-    let mut i = 0;
-    while i < 16 {
-        buf[i] = HEX[((v >> ((15 - i) * 4)) & 0xf) as usize];
-        i += 1;
-    }
-    // Hex literals are always ASCII.
-    say(core::str::from_utf8(&buf).unwrap_or(""));
-}
+pub(crate) use kernel_image_gates::{be_cell, trim_trailing_nuls, write_hex};
 
 /// Image span shared by both self-boot faces (and checked by the linker
 /// scripts' 2 MiB closure ASSERT). Keeping one copy removes the drift surface
@@ -83,15 +71,6 @@ const fn build_name_pool() -> [[u8; NAME_SLOT]; NR_BOOT_MODULES] {
 pub(crate) const NAME_POOL: [[u8; NAME_SLOT]; NR_BOOT_MODULES] = build_name_pool();
 
 
-/// Big-endian cell (4 or 8 bytes) as an address value.
-pub(crate) fn be_cell(bytes: &[u8]) -> Option<u64> {
-    match bytes.len() {
-        4 => Some(u32::from_be_bytes(bytes.try_into().ok()?) as u64),
-        8 => Some(u64::from_be_bytes(bytes.try_into().ok()?)),
-        _ => None,
-    }
-}
-
 /// The DTB `/chosen` table address is accepted only after the host-tested
 /// alignment/range gate; the bin itself is `test = false`.
 pub(crate) use kernel_image_gates::select_boot_table;
@@ -121,13 +100,6 @@ pub(crate) fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
 }
 
 /// Trim all trailing NUL padding from a DTB string property cell.
-fn trim_trailing_nuls(mut value: &[u8]) -> &[u8] {
-    while value.last() == Some(&0) {
-        value = &value[..value.len() - 1];
-    }
-    value
-}
-
 /// `/chosen`'s `bootargs` string, via `all_nodes` for the same reason
 /// (the crate's `chosen()` helper panics when `find_node` misses the node).
 pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {

@@ -142,9 +142,6 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 
 // Memory-table projection and bound clipping live in minix-boot
 // (`DtbMemoryMap` / `clip_reserved`), together with their compile-time guards.
-// ── BootFileTable consumption (kernel-image shape: sources copied straight
-//    into physical bump pages, zero heap) ──
-
 // ── Console face (no heap: fixed-length strings + hand-written hex) ─────────
 //
 // `say` is the only per-face console callback; hex formatting lives once in

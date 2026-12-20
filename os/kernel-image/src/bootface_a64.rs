@@ -121,9 +121,6 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
     Some(addr)
 }
 
-// ── boot-time static slots (the boot face writes them exclusively, then read-only) ──
-
-
 // ── Entry ──────────────────────────────────────────────────────
 
 /// aarch64 self-boot face entry (the aarch64 `_start` in `main.rs` zeroes

@@ -250,8 +250,7 @@ mod tests {
         }
     }
 
-    /// Verify that allocation fails immediately when the region has zero size.
-    #[test]
+    /// Verify that `resume` rejects a zero-size region.
     #[test]
     #[should_panic(expected = "BootAlloc::resume")]
     fn test_zero_size_region() {
