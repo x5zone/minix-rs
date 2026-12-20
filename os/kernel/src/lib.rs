@@ -6411,12 +6411,11 @@ mod tests {
             VirBytes(0xFFFF_8000_0000_0000), PhysBytes(0x200_000), 0x1001);
     }
 
-    /// Verify the bsp_finish_booting Step 5/7 side effects: cycles accounting
-    /// init and fpu_presence are set on the BSP's CpuLocal. Since
-    /// bsp_finish_booting is divergent (-> !, calls switch_to_user), we test
-    /// the side-effect operations directly.
+    /// Verify the Step 5/7 side-effect operations used by bsp_finish_booting:
+    /// note_context_switch sets cycle timestamps and fpu_presence is set on
+    /// the BSP's CpuLocal (bsp_finish_booting itself is divergent).
     #[test]
-    fn test_bsp_finish_booting_step_5_7_side_effects() {
+    fn test_context_switch_and_fpu_presence_side_effects() {
         use crate::clock::read_tsc;
         use crate::smp::SmpState;
 
@@ -6928,15 +6927,11 @@ mod tests {
         );
     }
 
-    /// Verify `from_active_root` does NOT zero the root (unlike
-    /// `new_from_page`). For the mock this is observable via the
-    /// `mappings` map being empty in both cases, but the *intent*
-    /// difference is documented: `from_active_root` assumes the root
-    /// is already initialized. The test asserts the contract by
-    /// checking that `from_active_root` returns a usable handle
-    /// without calling any allocator.
+    /// Verify `from_active_root` preserves the caller-supplied root
+    /// physical address. The mock starts with empty mappings for both
+    /// constructors, so this asserts root identity only, not non-allocation.
     #[test]
-    fn test_from_active_root_does_not_allocate_via_new_mock_path() {
+    fn test_from_active_root_preserves_root_paddr() {
         use minix_arch::paging::Paging;
         use minix_arch::paging::mock::MockPaging;
 
