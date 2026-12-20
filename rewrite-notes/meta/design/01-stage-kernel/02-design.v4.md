@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 .ld 头注一致）。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -22,7 +22,7 @@
 
 窗口校验不再保留 `CheckedWindows` token：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（唯一上界校验），随后直接读 `as_slice()`；三个调用点各传一次平台上限。
 
-Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。
+Step 1 的 `DEVICE` 标志路径在宿主上通过 `build_bootstrap_root_mock_with_devices` 注入设备窗口，并断言对应 2 MiB 片带 `PageFlags::DEVICE`；`identity_piece_is_device` 固定使用 `DEV_PIECE`（2 MiB）粒度。 `image_bump_alloc` 拒绝非 2 的幂对齐，`in_memmap_range` 拒绝区间端点溢出。 宿主 `MockPaging` 记录 `enable` 状态并在启用后拒绝映射，J3 次序由生产 builder 测试钉住。
 
 
 ## Ch3. 决策清单
