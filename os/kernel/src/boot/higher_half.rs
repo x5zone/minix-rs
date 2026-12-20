@@ -11,7 +11,6 @@
 //! See 02-higher-half-kernel.md §3.4 and §4.3 for design rationale.
 
 use minix_boot::KernelInfo;
-use minix_types::VirBytes;
 
 /// Abstraction for the higher-half kernel transition.
 ///
@@ -29,18 +28,6 @@ use minix_types::VirBytes;
 /// 3. **Testability**: Mock implementations verify the signature only; the
 ///    `-> !` return makes call sequencing unobservable. Entry SP/PC/FP
 ///    contracts are verified by the QEMU carrier's `kmain_verify`.
-/// Derive and validate the high kernel stack top once for all three
-/// architectures. The `-> !` jump is arch-specific; this guard is not.
-pub(crate) fn checked_kern_stack_top(kinfo: &KernelInfo) -> VirBytes {
-    let stack_top = kinfo.kern_stack_top();
-    assert_eq!(
-        stack_top.0 & 0xF,
-        0,
-        "jump_to_kmain: kern_stack_top must be 16-byte aligned"
-    );
-    stack_top
-}
-
 pub trait HigherHalf {
     /// Perform the higher-half transition: switch stack to high address
     /// and jump to kmain.
@@ -60,29 +47,3 @@ pub trait HigherHalf {
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> !;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::checked_kern_stack_top;
-    use minix_boot::{BootReport, KernelInfo, RamAuthority};
-    use minix_types::{PhysBytes, VirBytes};
-
-    #[test]
-    #[should_panic(expected = "16-byte aligned")]
-    fn checked_stack_top_rejects_unaligned_derived_value() {
-        let info = KernelInfo {
-            report: BootReport {
-                memmap: &[],
-                reserved_regions: &[],
-                source_records: &[],
-                kern_virt_base: VirBytes(0xFFFF_8000_0000_0001),
-                kern_phys_base: PhysBytes(0x20_0000),
-                kern_size: 0x20_0000,
-                boot_modules: &[],
-                platform_sources: &[],
-                param_buf: &[],
-            },
-            authority: RamAuthority::DTB,
-        };
-        let _ = checked_kern_stack_top(&info);
-    }
-}

@@ -382,7 +382,7 @@ mod page_size_tests {
     }
 
     #[test]
-    fn huge_page_layout_checks_all_three_static_conditions() {
+    fn huge_page_layout_checks_all_four_static_conditions() {
         use super::{huge_page_layout_is_static, PageSize};
         // Fallback missing from the declared list.
         assert!(!huge_page_layout_is_static(
@@ -401,6 +401,12 @@ mod page_size_tests {
             &[PageSize::GIB_1, PageSize::KIB_4],
             PageSize::GIB_1,
             PageSize::KIB_4
+        ));
+        // Preferred equal to fallback is not a strictly ordered pair.
+        assert!(!huge_page_layout_is_static(
+            &[PageSize::GIB_1],
+            PageSize::GIB_1,
+            PageSize::GIB_1
         ));
         // Preferred smaller than fallback (reversed ordering).
         assert!(!huge_page_layout_is_static(

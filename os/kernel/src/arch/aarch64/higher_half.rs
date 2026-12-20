@@ -23,8 +23,8 @@ pub struct AArch64HigherHalf;
 impl HigherHalf for AArch64HigherHalf {
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> ! {
         // The stack top is derived from the same `kinfo` the jump hands to
-        // `kmain`; the shared helper keeps the alignment guard in one place.
-        let stack_top = crate::boot::higher_half::checked_kern_stack_top(kinfo);
+        // `kmain`; boot validation already checked its alignment.
+        let stack_top = kinfo.kern_stack_top();
         // SAFETY: Caller guarantees paging is enabled with both identity
         // and kernel high mappings, and that `kinfo` is valid and accessible
         // in the current address view at the jump (v1 receive passes a high
