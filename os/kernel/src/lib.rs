@@ -5917,6 +5917,25 @@ mod tests {
     }
 
     #[test]
+    fn builder_enables_paging_last_and_rejects_later_maps() {
+        use minix_arch::paging::{PageFlags, PageTableError, Paging};
+        let mut paging = crate::build_bootstrap_root_mock(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x200_000),
+            0x200_000,
+            PhysBytes(0x1000),
+        );
+        assert!(paging.is_enabled(), "builder must call enable()");
+        let err = paging.map_huge(
+            VirBytes(0x5000_0000),
+            PhysBytes(0x5000_0000),
+            minix_arch::paging_ext::PageSize::MIB_2,
+            PageFlags::kernel_read_write(),
+        );
+        assert_eq!(err, Err(PageTableError::PermissionDenied));
+    }
+
+    #[test]
     fn build_bootstrap_root_accepts_identity_kernel_layout() {
         let paging = crate::build_bootstrap_root_mock(
             VirBytes(0x8000_0000),

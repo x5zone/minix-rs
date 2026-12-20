@@ -195,6 +195,7 @@ mod tests {
         let map = [region(0x1000, 0x1000)];
         assert!(in_memmap_range(&map, 0x1000, 0x1000));
         assert!(in_memmap_range(&map, 0x1800, 0x800));
+        assert!(!in_memmap_range(&map, 0x1800, 0x801));
     }
 
     #[test]
@@ -244,6 +245,7 @@ mod tests {
     #[test]
     fn module_table_gate_rejects_short_tables() {
         assert!(module_table_ok(12, 12));
+        assert!(module_table_ok(13, 12));
         assert!(!module_table_ok(11, 12));
     }
 

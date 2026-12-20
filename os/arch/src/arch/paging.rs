@@ -801,7 +801,7 @@ pub mod mock {
     use crate::paging_ext::PageSize;
     use alloc::format;
     use alloc::collections::BTreeMap;
-    use core::sync::atomic::{AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     /// Ownership state, same semantics as the production arches:
     /// `new`/`new_mock` own their (simulated) tree; the wrapping
@@ -819,6 +819,7 @@ pub mod mock {
         mappings: BTreeMap<u64, (u64, PageFlags)>,
         root_phys: u64,
         state: PagingState,
+        enabled: AtomicBool,
     }
 
     static MOCK_ID_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -834,11 +835,16 @@ pub mod mock {
                 mappings: BTreeMap::new(),
                 root_phys: 0x1000 + (id as u64 * 0x1000),
                 state: PagingState::Owned,
+                enabled: AtomicBool::new(false),
             })
         }
 
         pub fn id(&self) -> usize {
             self.id
+        }
+
+        pub fn is_enabled(&self) -> bool {
+            self.enabled.load(Ordering::Acquire)
         }
 
         pub fn mappings(&self) -> &BTreeMap<u64, (u64, PageFlags)> {
@@ -923,11 +929,13 @@ pub mod mock {
                 mappings: BTreeMap::new(),
                 root_phys: root_phys.0,
                 state: PagingState::External,
+                enabled: AtomicBool::new(false),
             }
         }
 
         unsafe fn enable(&self) -> PhysBytes {
-            // Mock: no real MMU operation.
+            // Mock: record that paging is live; later maps are rejected.
+            self.enabled.store(true, Ordering::Release);
             PhysBytes(0)
         }
 
@@ -956,6 +964,9 @@ pub mod mock {
         fn map(&mut self, vaddr: VirBytes, paddr: PhysBytes, flags: PageFlags)
             -> Result<(), PageTableError>
         {
+            if self.is_enabled() {
+                return Err(PageTableError::PermissionDenied);
+            }
             let v = vaddr.0;
             let p = paddr.0;
 
@@ -974,6 +985,9 @@ pub mod mock {
         fn remap(&mut self, vaddr: VirBytes, paddr: PhysBytes, flags: PageFlags)
             -> Result<Option<(PhysBytes, PageFlags)>, PageTableError>
         {
+            if self.is_enabled() {
+                return Err(PageTableError::PermissionDenied);
+            }
             let v = vaddr.0;
             let p = paddr.0;
 
@@ -1037,6 +1051,9 @@ pub mod mock {
             size: PageSize,
             flags: PageFlags,
         ) -> Result<(), PageTableError> {
+            if self.is_enabled() {
+                return Err(PageTableError::PermissionDenied);
+            }
             if !Self::supports_huge_page(size) {
                 return Err(PageTableError::NotSupported);
             }

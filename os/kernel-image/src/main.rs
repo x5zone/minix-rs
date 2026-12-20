@@ -563,7 +563,7 @@ unsafe impl GlobalAlloc for ImageBump {
                     IMAGE_HEAP_LEN,
                 )
                 .expect("image_bump_alloc: committed cursor must be valid");
-                unsafe { (&raw const IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8 }
+                unsafe { (&raw mut IMAGE_HEAP).cast::<u8>().add(aligned) as *mut u8 }
             }
             // Arena exhausted: hand back null, which the `GlobalAlloc` contract
             // turns into the caller's allocation failure.
