@@ -432,4 +432,145 @@ mod page_size_tests {
             Some(PageTableError::NotSupported)
         );
     }
+
+    #[cfg(feature = "runtime-window")]
+    mod overlapping_constants {
+        use super::super::{BootPageSupport, HugePages, PageSize, PageSupport, PageSupportError};
+        use crate::arch::boot_arch::BootArch;
+        use crate::arch::boot_dm::mock::MockBootDmInstaller;
+        use crate::arch::direct_map::MockDirectMap;
+        use crate::arch::paging::mock::MockPaging;
+        use crate::paging::{PageFlags, PageTableError, Paging, PteChannel};
+        use minix_types::{PhysBytes, VirBytes};
+
+        struct OverlapPaging<const PREFERRED: u64, const FALLBACK: u64>(MockPaging);
+
+        impl<const P: u64, const F: u64> Paging for OverlapPaging<P, F> {
+            const PAGE_SIZE: usize = 4096;
+
+            fn phys_addr_limit() -> Result<u64, PageTableError> {
+                MockPaging::phys_addr_limit()
+            }
+            fn validate_virtual_range(base: u64, len: u64) -> Result<(), PageTableError> {
+                MockPaging::validate_virtual_range(base, len)
+            }
+            fn new() -> Result<Self, PageTableError> {
+                Ok(Self(MockPaging::new()?))
+            }
+            fn new_from_page(root_page: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::new_from_page(root_page, channel))
+            }
+            fn from_active_root(root_phys: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::from_active_root(root_phys, channel))
+            }
+            unsafe fn enable(&self) -> PhysBytes {
+                self.0.enable()
+            }
+            unsafe fn destroy(self) {
+                self.0.destroy()
+            }
+            fn is_supervisor_va(&self, va: VirBytes) -> bool {
+                self.0.is_supervisor_va(va)
+            }
+            fn is_inherited(&self) -> bool {
+                self.0.is_inherited()
+            }
+            fn map(
+                &mut self,
+                vaddr: VirBytes,
+                paddr: PhysBytes,
+                flags: PageFlags,
+            ) -> Result<(), PageTableError> {
+                self.0.map(vaddr, paddr, flags)
+            }
+            fn remap(
+                &mut self,
+                vaddr: VirBytes,
+                paddr: PhysBytes,
+                flags: PageFlags,
+            ) -> Result<Option<(PhysBytes, PageFlags)>, PageTableError> {
+                self.0.remap(vaddr, paddr, flags)
+            }
+            fn unmap(&mut self, vaddr: VirBytes) -> Result<PhysBytes, PageTableError> {
+                self.0.unmap(vaddr)
+            }
+            fn update_flags(
+                &mut self,
+                vaddr: VirBytes,
+                flags: PageFlags,
+            ) -> Result<(), PageTableError> {
+                self.0.update_flags(vaddr, flags)
+            }
+            fn query(&self, vaddr: VirBytes) -> Option<(PhysBytes, PageFlags)> {
+                self.0.query(vaddr)
+            }
+            fn root_paddr(&self) -> PhysBytes {
+                self.0.root_paddr()
+            }
+            unsafe fn flush_tlb(&self) {
+                self.0.flush_tlb()
+            }
+            unsafe fn flush_tlb_addr(&self, vaddr: VirBytes) {
+                self.0.flush_tlb_addr(vaddr)
+            }
+        }
+
+        impl<const P: u64, const F: u64> HugePages for OverlapPaging<P, F> {
+            const HUGE_PAGE_SIZES: &'static [PageSize] =
+                &[PageSize::GIB_1, PageSize::MIB_2, PageSize::KIB_4];
+            const HUGE_PAGE_SIZE: PageSize = PageSize(P);
+            const FALLBACK_HUGE_PAGE_SIZE: PageSize = PageSize(F);
+
+            fn map_huge(
+                &mut self,
+                vaddr: VirBytes,
+                paddr: PhysBytes,
+                size: PageSize,
+                flags: PageFlags,
+            ) -> Result<(), PageTableError> {
+                self.0.map_huge(vaddr, paddr, size, flags)
+            }
+            fn supports_huge_page(size: PageSize) -> bool {
+                MockPaging::supports_huge_page(size)
+            }
+        }
+
+        struct FallbackOverlapArch;
+        impl BootArch for FallbackOverlapArch {
+            type Paging = OverlapPaging<{ 1 << 30 }, { 4096 }>;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        struct PreferredOverlapArch;
+        impl BootArch for PreferredOverlapArch {
+            type Paging = OverlapPaging<{ 1 << 21 }, { 1 << 30 }>;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        #[test]
+        fn validate_rejects_overlapping_ordering_conjuncts() {
+            let fallback = BootPageSupport::<FallbackOverlapArch>::from_parts(
+                PageSize::KIB_4,
+                1 << 52,
+                PageSupport::new(PageSize::GIB_1, true),
+                PageSupport::new(PageSize::KIB_4, true),
+            );
+            assert_eq!(
+                fallback.validate(),
+                Err(PageSupportError::InvalidFallback)
+            );
+            let preferred = BootPageSupport::<PreferredOverlapArch>::from_parts(
+                PageSize::KIB_4,
+                1 << 52,
+                PageSupport::new(PageSize::MIB_2, true),
+                PageSupport::new(PageSize::GIB_1, true),
+            );
+            assert_eq!(
+                preferred.validate(),
+                Err(PageSupportError::InvalidPreferred)
+            );
+        }
+    }
 }

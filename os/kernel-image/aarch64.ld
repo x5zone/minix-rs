@@ -16,8 +16,9 @@
  * Bases come from existing aarch64 constants:
  *   - KERN_VIRT_BASE = 0xFFFF800000000000: os/arch/src/arm64/paging.rs pins
  *     TTBR0/TTBR1 to one 512-entry L0 root; T1SZ=16 puts the high half at L0
- *     slots 256..512, and the kernel direct-map window starts at
- *     0xFFFF800000000000 (L0 slot 256).
+ *     slots 256..512, and the kernel image window starts at
+ *     0xFFFF800000000000 (L0 slot 256). The kernel Direct Map starts
+ *     separately at 0xFFFF808000000000 (L0 slot 257).
  *   - KERN_PHYS_BASE = 0x40200000: QEMU virt DRAM starts at 0x40000000;
  *     +2 MiB and 2 MiB aligned. Same value as the aarch64 link scripts and
  *     carriers in the tree. x86_64's 0x200000 is not RAM on QEMU virt arm64.

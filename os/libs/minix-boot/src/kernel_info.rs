@@ -457,6 +457,12 @@ impl BootReport<'_> {
         "KernelInfo postcond: kern_virt_base (0x{:x}) is not above u32::MAX (the 4 GiB floor)",
         self.kern_virt_base.0
     );
+    assert!(
+        self.kern_virt_base.0 > self.kern_phys_base.0,
+        "KernelInfo postcond: kern_virt_base (0x{:x}) must exceed kern_phys_base (0x{:x})",
+        self.kern_virt_base.0,
+        self.kern_phys_base.0
+    );
     }
 }
 
@@ -1477,6 +1483,17 @@ mod tests {
         // 0x1000_0000 negative control stays green.
         let mut info = make_valid_info();
         info.report.kern_virt_base = VirBytes(u64::from(u32::MAX));
+        info.report.check_boot_postconditions();
+    }
+
+    #[test]
+    #[should_panic(expected = "must exceed kern_phys_base")]
+    fn test_boot_postconditions_reject_inverted_base_pair() {
+        // The higher-half jump subtracts phys from virt; a fabricated report
+        // with the order reversed must fail here, not panic inside the jump.
+        let mut info = make_valid_info();
+        info.report.kern_virt_base = VirBytes(0x1_0000_0000);
+        info.report.kern_phys_base = PhysBytes(0x1_0000_1000);
         info.report.check_boot_postconditions();
     }
 

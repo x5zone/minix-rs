@@ -1048,8 +1048,9 @@ fn identity_device_windows() -> &'static [(u64, u64)] {
     &[]
 }
 
-/// Device-window piece size used by Step 1 (2 MiB).
-const DEV_PIECE: u64 = 1 << 21;
+/// Device-window piece size used by Step 1 (2 MiB), shared with Step 2c
+/// and the aarch64 MMIO block stepping so `map_huge` cannot drift from them.
+const DEV_PIECE: u64 = PageSize::MIB_2.bytes();
 
 /// Whether one identity piece intersects a device window — those pieces are
 /// emitted with `PageFlags::DEVICE`. A window smaller than the piece widens
@@ -1383,15 +1384,15 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
     #[cfg(target_arch = "aarch64")]
     {
         use minix_platform::arch::aarch64::{MMIO_PA_BASE, MMIO_VA_BASE, MMIO_WINDOW_LEN};
-        const MMIO_BLOCK: u64 = 1 << 21; // 2 MiB — map_huge() block for size < 1 GiB
+        let mmio_block = DEV_PIECE; // map_huge() block for size < 1 GiB
         // The while loop below steps `off` by MMIO_BLOCK over MMIO_WINDOW_LEN
         // and calls map_huge with 2 MiB-aligned VA/PA. Pin the preconditions so
         // a future window-size / base change that would silently leave a tail
         // unmapped or break block alignment fails at compile time.
         const _: () = assert!(
-            MMIO_WINDOW_LEN % MMIO_BLOCK == 0
-                && MMIO_PA_BASE % MMIO_BLOCK == 0
-                && MMIO_VA_BASE % MMIO_BLOCK == 0
+            MMIO_WINDOW_LEN % DEV_PIECE == 0
+                && MMIO_PA_BASE % DEV_PIECE == 0
+                && MMIO_VA_BASE % DEV_PIECE == 0
         );
         let mmio_flags = PageFlags::kernel_read_write() | PageFlags::DEVICE;
         let mut off = 0u64;
@@ -1404,7 +1405,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
                     mmio_flags,
                 )
                 .expect("kernel map: MMIO high-half window map_huge failed");
-            off += MMIO_BLOCK;
+            off += mmio_block;
         }
     }
 
@@ -1445,7 +1446,7 @@ fn build_bootstrap_root_and_enable<A: BootArch>(
                             minix_arch::arch::device_window::device_window_flags(),
                         )
                         .expect("device window map into bootstrap root failed");
-                    off += 2 << 20;
+                    off += DEV_PIECE;
                 }
             }
         }

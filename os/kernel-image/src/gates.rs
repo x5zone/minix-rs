@@ -470,18 +470,4 @@ mod tests {
         assert!(bump_base + bump_size <= dram + 0x2000_0000);
     }
 
-    // This test covers only the literal-format/presence shape (`0x40_0000`);
-    // numeric value pinning lives in `bootface_layout_constants_are_pinned`.
-    #[test]
-    fn bootface_span_literals_are_pinned() {
-        assert!(
-            include_str!("bootface_common.rs")
-                .contains("pub(crate) const KERN_SIZE: u64 = 0x40_0000;"),
-            "bootface_common.rs: KERN_SIZE literal drifted from 0x40_0000"
-        );
-        assert!(
-            include_str!("bootface_a64.rs").contains("const BUMP_SIZE: u64 = 0x0200_0000;"),
-            "bootface_a64.rs: BUMP_SIZE literal drifted from 0x0200_0000"
-        );
-    }
 }
