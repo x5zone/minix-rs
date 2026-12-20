@@ -5747,6 +5747,32 @@ mod tests {
     }
 
     #[test]
+    fn bootstrap_root_installs_step2c_device_windows_as_device() {
+        use minix_arch::arch::device_window::{device_window_regions, slot_va_base};
+        let paging = crate::build_bootstrap_root_mock(
+            VirBytes(0xFFFF_8000_0000_0000),
+            PhysBytes(0x200_000),
+            0x200_000,
+            PhysBytes(0x1000),
+        );
+        let regions = device_window_regions();
+        #[cfg(target_arch = "x86_64")]
+        assert!(!regions.is_empty(), "x86 mock device table must not be empty");
+        for region in regions.iter().filter(|r| r.bootstrap) {
+            let va_base = slot_va_base(regions, region.slot);
+            let mut off = 0u64;
+            while off < region.size {
+                let (pa, flags) = paging
+                    .query(VirBytes(va_base + off))
+                    .expect("step2c: bootstrap device VA must be mapped");
+                assert_eq!(pa.0, region.phys_base + off);
+                assert!(flags.contains(PageFlags::DEVICE));
+                off += DEV_PIECE;
+            }
+        }
+    }
+
+    #[test]
     fn boot_identity_device_window_piece_is_marked_device() {
         let devices = [(0x0800_0000u64, 0x20_0000u64)];
         let paging = crate::build_bootstrap_root_mock_with_devices(

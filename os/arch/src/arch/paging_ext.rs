@@ -442,9 +442,9 @@ mod page_size_tests {
         use crate::paging::{PageFlags, PageTableError, Paging, PteChannel};
         use minix_types::{PhysBytes, VirBytes};
 
-        struct OverlapPaging<const PREFERRED: u64, const FALLBACK: u64>(MockPaging);
+        struct OverlapPaging<const PREFERRED: u64, const FALLBACK: u64, const LIST: u8>(MockPaging);
 
-        impl<const P: u64, const F: u64> Paging for OverlapPaging<P, F> {
+        impl<const P: u64, const F: u64, const LIST: u8> Paging for OverlapPaging<P, F, LIST> {
             const PAGE_SIZE: usize = 4096;
 
             fn phys_addr_limit() -> Result<u64, PageTableError> {
@@ -514,9 +514,12 @@ mod page_size_tests {
             }
         }
 
-        impl<const P: u64, const F: u64> HugePages for OverlapPaging<P, F> {
-            const HUGE_PAGE_SIZES: &'static [PageSize] =
-                &[PageSize::GIB_1, PageSize::MIB_2, PageSize::KIB_4];
+        impl<const P: u64, const F: u64, const LIST: u8> HugePages for OverlapPaging<P, F, LIST> {
+            const HUGE_PAGE_SIZES: &'static [PageSize] = match LIST {
+                0 => &[PageSize::GIB_1, PageSize::MIB_2, PageSize::KIB_4],
+                1 => &[PageSize::KIB_4],
+                _ => &[PageSize::MIB_2, PageSize::KIB_4],
+            };
             const HUGE_PAGE_SIZE: PageSize = PageSize(P);
             const FALLBACK_HUGE_PAGE_SIZE: PageSize = PageSize(F);
 
@@ -536,16 +539,54 @@ mod page_size_tests {
 
         struct FallbackOverlapArch;
         impl BootArch for FallbackOverlapArch {
-            type Paging = OverlapPaging<{ 1 << 30 }, { 4096 }>;
+            type Paging = OverlapPaging<{ 1 << 30 }, { 4096 }, 0>;
             type DirectMap = MockDirectMap;
             type DmInstaller = MockBootDmInstaller;
         }
 
         struct PreferredOverlapArch;
         impl BootArch for PreferredOverlapArch {
-            type Paging = OverlapPaging<{ 1 << 21 }, { 1 << 30 }>;
+            type Paging = OverlapPaging<{ 1 << 21 }, { 1 << 30 }, 0>;
             type DirectMap = MockDirectMap;
             type DmInstaller = MockBootDmInstaller;
+        }
+
+        struct MissingFallbackArch;
+        impl BootArch for MissingFallbackArch {
+            type Paging = OverlapPaging<{ 1 << 30 }, { 1 << 21 }, 1>;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        struct MissingPreferredArch;
+        impl BootArch for MissingPreferredArch {
+            type Paging = OverlapPaging<{ 1 << 30 }, { 1 << 21 }, 2>;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        #[test]
+        fn validate_rejects_sizes_outside_the_huge_page_list() {
+            let fallback = BootPageSupport::<MissingFallbackArch>::from_parts(
+                PageSize::KIB_4,
+                1 << 52,
+                PageSupport::new(PageSize::GIB_1, true),
+                PageSupport::new(PageSize::MIB_2, true),
+            );
+            assert_eq!(
+                fallback.validate(),
+                Err(PageSupportError::InvalidFallback)
+            );
+            let preferred = BootPageSupport::<MissingPreferredArch>::from_parts(
+                PageSize::KIB_4,
+                1 << 52,
+                PageSupport::new(PageSize::GIB_1, true),
+                PageSupport::new(PageSize::MIB_2, true),
+            );
+            assert_eq!(
+                preferred.validate(),
+                Err(PageSupportError::InvalidPreferred)
+            );
         }
 
         #[test]

@@ -123,9 +123,10 @@ pub(crate) use kernel_image_gates::dtb_bounded;
 
 /// The three physical addresses `place_modules` needs from the caller.
 ///
-/// A struct rather than five adjacent bare `u64` parameters keeps the
-/// roles explicit: swapping the name-pool address with a bump bound is a
-/// type error instead of a plausible-but-wrong placement.
+/// Five named fields make call sites self-describing, but the compiler does
+/// not distinguish these `u64`s: swapping the name-pool address with a bump
+/// bound still compiles. The struct keeps `place_modules` short; real
+/// coordinate typing is carried by `PreparedJump`'s `VirBytes`/`PhysBytes`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlacementPool {
     /// Physical base of the 12 × 16 B module-name landing pool.
