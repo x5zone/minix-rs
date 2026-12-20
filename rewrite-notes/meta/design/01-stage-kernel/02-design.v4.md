@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -26,7 +26,11 @@ check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负�
 
 `BootPageSupport::validate` 只保留运行期物理地址上界检查，静态尺寸关系改由各架构 `HugePages` 实现旁的 const 断言钉住（测试专用 `from_parts` 仅注入运行期回答）。
 
+`BootWindows::push` 用单次 `PhysRange` 构造判空/倒序；`validate` 零上界臂、huge 布局三条件、非法基页与栈顶对齐均有宿主负例，`InvalidBasePageSize` 文档只保留运行期含义。
+
 ## Ch3. 决策清单
+
+M-8 的栈顶对齐断言由 `checked_kern_stack_top` 提供宿主负例，三个架构的 jump 只保留各自 asm。
 
 | # | 决策 | 档位 | 理由 | C 源锚点 | 备选与否决 | 当前落点 | delta |
 |---|---|---|---|---|---|---|---|
@@ -67,4 +71,4 @@ M-8 的测试口径收口：Mock 验证签名，入口 SP/PC/FP 由 QEMU `kmain_
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
 - `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 均为链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
-- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。`PlacementPool` 改为 `names: PhysBytes` + `bump/kern: PhysRange` 三个有类型字段，`kern.end` 由 `start + KERN_SIZE` 在构造处派生；`/chosen` 查找收敛到单一 `chosen_property`；`fw_end` 改为 `Option<NonZeroU64>`，不再用 0 作哨兵。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
+- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数由 `module_table_ok` 单独判，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `module_source_overlaps_kernel` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。`PlacementPool` 改为 `names: PhysBytes` + `bump/kern: PhysRange` 三个有类型字段，`kern.end` 由 `start + KERN_SIZE` 在构造处派生；`/chosen` 查找收敛到单一 `chosen_property`；`fw_end` 参数改为 `Option<NonZeroU64>`（riscv 侧为 const），仅在调用上游 `DtbMemoryMap` 边界映射为 0。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
