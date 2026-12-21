@@ -5782,6 +5782,17 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "exceed capacity")]
+    fn boot_windows_reject_over_capacity() {
+        let mut windows = BootWindows::new();
+        for i in 0..MAX_BOOT_WINDOWS {
+            let base = 0x1000_0000 + (i as u64) * 0x1000;
+            windows.push(base, base + 0x1000);
+        }
+        windows.push(0x9000_0000, 0x9000_1000);
+    }
+
+    #[test]
     #[should_panic(expected = "empty or reversed")]
     fn boot_windows_reject_empty_ranges() {
         let mut windows = BootWindows::new();

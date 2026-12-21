@@ -461,6 +461,21 @@ mod tests {
         assert_eq!(image_bump_alloc(3, 0, 4, 4, 16), Some((1, 5)));
     }
 
+    fn linker_assert_upper_bound(text: &str) -> u64 {
+        let line = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("ASSERT(") && l.contains("<= 0x"))
+            .expect("linker script must pin the image span with an ASSERT");
+        let hex = line
+            .split("<= 0x")
+            .nth(1)
+            .expect("ASSERT upper bound")
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .next()
+            .expect("hex upper bound");
+        u64::from_str_radix(hex, 16).expect("ASSERT upper bound is hex")
+    }
+
     #[test]
     fn bootface_layout_constants_are_pinned() {
         let a64 = include_str!("bootface_a64.rs");
@@ -471,7 +486,15 @@ mod tests {
         assert_eq!(numeric(a64, "const KERN_PHYS_BASE"), 0x4020_0000);
         assert_eq!(numeric(a64, "const KERN_VIRT_BASE"), 0xFFFF_8000_0000_0000);
         assert_eq!(numeric(a64, "const BUMP_SIZE"), 0x0200_0000);
-        assert_eq!(numeric(common, "pub(crate) const KERN_SIZE"), 0x40_0000);
+        let kern_size = numeric(common, "pub(crate) const KERN_SIZE");
+        assert_eq!(kern_size, 0x40_0000);
+        for ld in [
+            include_str!("../x86_64.ld"),
+            include_str!("../aarch64.ld"),
+            include_str!("../riscv64.ld"),
+        ] {
+            assert_eq!(linker_assert_upper_bound(ld), kern_size);
+        }
         assert!(a64.contains("const DTB_PA: u64 = DRAM_BASE;"));
         assert!(a64.contains("const BUMP_BASE: u64 = DRAM_BASE + 0x0400_0000;"));
         let dram = numeric(a64, "const DRAM_BASE");
