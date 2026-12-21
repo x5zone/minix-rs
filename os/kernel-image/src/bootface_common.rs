@@ -129,11 +129,11 @@ use kernel_image_gates::dtb_bounded;
 #[derive(Debug, Clone, Copy)]
 struct PlacementPool {
     /// Physical base of the 12 × 16 B module-name landing pool.
-    pub names: PhysBytes,
+    names: PhysBytes,
     /// The caller's bump region `[start, end)`.
-    pub bump: PhysRange,
+    bump: PhysRange,
     /// Kernel image physical span. Module pages must stay outside it.
-    pub kern: PhysRange,
+    kern: PhysRange,
 }
 
 /// Consume the first `NR_BOOT_MODULES` table entries at their contract

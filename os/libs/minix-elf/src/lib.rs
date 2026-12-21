@@ -111,19 +111,19 @@ pub struct Elf64Ehdr {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Elf64Phdr {
     /// p_type — segment type (PT_LOAD for loadable segments)
-    pub p_type: u32,
+    p_type: u32,
     /// p_flags — segment flags (PF_R=4, PF_W=2, PF_X=1)
-    pub p_flags: u32,
+    p_flags: u32,
     /// p_offset — segment file offset
-    pub p_offset: u64,
+    p_offset: u64,
     /// p_vaddr — segment virtual address
-    pub p_vaddr: u64,
+    p_vaddr: u64,
     /// p_paddr — segment physical address (relevant for boot loading)
-    pub p_paddr: u64,
+    p_paddr: u64,
     /// p_filesz — segment size in file
-    pub p_filesz: u64,
+    p_filesz: u64,
     /// p_memsz — segment size in memory (≥ p_filesz; BSS = memsz - filesz)
-    pub p_memsz: u64,
+    p_memsz: u64,
 }
 
 /// A loadable segment extracted from an ELF binary.
