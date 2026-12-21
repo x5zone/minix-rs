@@ -4,6 +4,8 @@
 
 Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建 ELF 解析 + 派生栈顶 + 成对跳转”，三架构入口各异但守住同一组不变量 J1–J4。
 
+三架构: Ch4 §4.3/§4.4 对照 x86_64、aarch64、riscv64 的建根与成对跳转（实现各异、语义同一）。
+
 ## 构件声明
 
 - 章首第一句：本篇从“C 靠链接脚本与汇编约定表达镜像语义”出发，追问 Rust 侧如何重新组织这些环节。
@@ -17,7 +19,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 - 讲什么：按谁按装载地址摆放分三类脚本形态。
 - 学会什么：能判断某形态由谁负责 LMA。
-- 代码锚点：`os/kernel-image/aarch64.ld:_kern_phys_base`
+- 代码锚点：`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`
 - 教学要点：先给分类维度，再列三形态。
 
 ### 3.2 ELF 解析器自建
@@ -31,7 +33,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 - 讲什么：栈顶从链接符号变为 `kern_virt_base + kern_size` 派生、跨距 2MiB 对齐。
 - 学会什么：能推导栈顶并说明收口理由。
-- 代码锚点：`os/kernel/src/lib.rs:fn compute_kernel_layout`
+- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:derive_kern_stack_top`
 - 教学要点：失败对照在 Ch3.5 展开。
 
 ### 3.6/3.7/3.8 映射与跳转契约
@@ -47,14 +49,14 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 - 讲什么：三份 .ld 的 AT() 写法、解析与摆放实现。
 - 学会什么：能把链接符号对应到运行时读值。
-- 代码锚点：`os/boot-shim/src/loader.rs:fn compute_kernel_layout`
+- 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`
 - 教学要点：按装载路径分记，不堆机制细节。
 
 ### 4.3/4.4 建根与成对跳转
 
 - 讲什么：自举根建立、开分页、三架构跳转实现。
 - 学会什么：能重建从低地址到高半的控制流。
-- 代码锚点：`os/kernel/src/lib.rs:fn arch_boot_resume_high_half`
+- 代码锚点：`os/kernel/src/lib.rs:resume_additive`
 - 教学要点：先讲顺序约束再讲架构差异。
 
 ### 4.5/4.6 完整路径与 C 对照
