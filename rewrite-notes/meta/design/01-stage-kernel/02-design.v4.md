@@ -61,6 +61,8 @@ M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派�
 
 ## Ch4. 衔接声明
 
+跨模块可见面只保留 `KERN_SIZE`、`SelfBootParams`、`run_self_boot` 与 `write_hex`；同文件内的 bootface 辅助与 `Elf64Phdr` 收为私有。
+
 M-3 的 `e_type` 只作局部校验、不再存进 `Elf64Ehdr`（错误臂由独立测试钉住）。
 
 单调用入口收敛：`jump_kernel_image_v1` 与 `boot_table_addr_ok` 已并入各自唯一调用者；`init_boot_pt_alloc` 作为 fresh 语义别名保留。
