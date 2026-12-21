@@ -1,7 +1,7 @@
 {
- "commit": "093c1fa34821c97facd016bb7be387b0c8e0745b",
+ "commit": "411c11dee7423afc927d581090235b6ecebc546c",
  "unit": "outline-ch34",
- "rounds": 11,
+ "rounds": 14,
  "counter": 2,
  "rules": "96a31eba71f10e3f",
  "upstream": {
@@ -77,7 +77,8 @@
   "F-77215a3c29fc": "waive",
   "F-fbdf4e67d954": "waive",
   "F-70fabd57c294": "waive",
-  "F-d87e5e71859d": "waive"
+  "F-d87e5e71859d": "waive",
+  "F-b303299fd8d7": "waive"
  },
- "at": "2026-12-21T22:00:45+0800"
+ "at": "2026-12-22T05:34:06+0800"
 }
