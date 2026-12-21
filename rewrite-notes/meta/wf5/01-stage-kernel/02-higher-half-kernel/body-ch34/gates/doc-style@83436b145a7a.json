@@ -1,0 +1,20 @@
+{
+ "gate": "doc-style",
+ "commit": "83436b145a7a6cf8b93c67a46b692ee9ca333965",
+ "binding": {
+  "content": "d5cd97bda62b25084492cc3be9571658a661300adea268564634718de2f888bd",
+  "rules": "96a31eba71f10e3f",
+  "input:outline-ch34": "df744ef5ad3eed17d13eb2edfb86a4a16939ec2f1c3871287a61d73c6ad045a6",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1797868434940588836,
+ "at": "2026-12-21T23:53:54+0800",
+ "log": "命中汇总：| error级=0\n"
+}
