@@ -19,7 +19,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.1 链接脚本三种形态
 
-- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 在 VMA/AT() 形态上相同，仅基址常量不同）：`x86_64.ld` 首段 VMA 含物理基址；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址。具体 `AT()` 算式归 §4.1。失败形态：LMA 责任判错会让段体落到 VMA 或错误物理地址（J1）。
+- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 在 VMA/AT() 形态上相同，仅基址常量不同）：`x86_64.ld` 首段 VMA 含物理基址；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址。保留 `AT()`（M-1）：装载器按 `p_paddr` 写入，删 `AT()` 会把段体写到 VMA；具体 `AT()` 算式归 §4.1。失败形态：LMA 责任判错会让段体落到 VMA 或错误物理地址（J1）。
 - 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本在 VMA/AT() 形态与基址常量上的差异。
 - 代码锚点：`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`、`os/kernel-image/riscv64.ld:KERNEL_PHYS_BASE`
 - 教学要点：先给分类标准再列三形态；J1 的落点。
@@ -70,7 +70,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 4.3/4.4 建根与成对跳转
 
-- 讲什么：三架构 `HigherHalf` 落地：换栈与跳 kmain 成对，QEMU 测试载体的 `kmain_verify` 验证入口 SP/PC/FP；resume 路径只做建根恢复与分配器换手。
+- 讲什么：三架构 `HigherHalf` 落地：换栈与跳 kmain 成对，QEMU 测试载体的 `kmain_verify` 验证入口 SP/PC/FP；resume 路径不重建活动根：记录已有根、登记分配器、落 KernelInfo、在活动根上补 Direct Map，最后换栈跳 kmain。
 - 学会什么：能重建三架构从低地址/高半入口到 kmain 的控制流。
 - 代码锚点：`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/arch/x86_64/higher_half.rs:jump_to_kmain`、`os/kernel/src/lib.rs:kmain_verify`
 - 教学要点：先讲共同语义再讲架构差异；顺序约束与失败形态见 §3.6/3.7/3.8。
