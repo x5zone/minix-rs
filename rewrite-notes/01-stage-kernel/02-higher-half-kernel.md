@@ -1112,7 +1112,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - **成对跳转**：换栈与跳 PC 必须一起完成，且不返回。
 ## 4. 实现详解
 
-设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。本章的失败对照在各实现节内联（§4.1–§4.6），与 Ch3 的设计取舍一一对应；大纲「构件声明」按此口径登记。
+设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。本章只给当前实现与判据，失败形态回指第 3 章的设计取舍；大纲「构件声明」据此登记（失败对照只在设计章）。
 
 ### 4.0 本章导读
 
@@ -1229,9 +1229,9 @@ VPN[2] = (vaddr >> 30) & 0x1FF
 
 这类"把下级页表指针写到已有叶子条目上"的动作，映射接口本身会拦一次：各架构的 `map_huge` 命中叶子就返回 `PageTableError::AlreadyMapped`，而不是把叶子降级成表指针。页表多级结构与叶子判定的完整定义在 [`rewrite-notes/02-stage-vm/07-pagetable-struct.md`](../02-stage-vm/07-pagetable-struct.md)（该文已存在）；本节只用到基址选择的结论：riscv64 基址取 `0xFFFFFFC000000000`（VPN[2]=256），`0xFFFFFC…`/`0xFFFFC…` 因 VPN[2]=0 会与恒等映射共用槽位。
 
-**把基址写成 `0xFFFFFC0000000000` 会怎样**：内核高半映射要写的是 VPN[2] = 0 那个槽，而引导期的恒等映射已经在那一槽落下 2 MiB 叶子（Step 1 固定用 2 MiB，不产生 1 GiB 叶）。两个方向的冲突都会在建表时被 `map_huge` 的 `AlreadyMapped` 拦住：往这个槽写 1 GiB 叶时，槽里已是表指针（指向装了 2 MiB 项的下一级表），`map_huge` 报 `AlreadyMapped`；反过来若上层已是 1 GiB 叶、这里写 2 MiB，x86_64 与 riscv64 的 `map_huge` 同样以 `AlreadyMapped` 拒绝降级（见 `os/arch/src/x86_64/paging.rs` 与 `os/arch/src/riscv64/paging.rs`）。假如没有这道检查，1 GiB 分支会直接改写该槽，后写条目把整槽的 2 MiB 项一并顶掉，恒等映射的覆盖范围从「若干 2 MiB 片」缩成一块；CPU 此刻正在低半执行，取指一离开这 2MiB 就失败——故障地址是低半的一条指令地址，而根因写在链接脚本的基址常量上。
+基址常量写错会让内核高半映射的顶层槽与恒等窗口冲突，`AlreadyMapped` 在建表点拦住，现场落在低半取指失败；判据与失败形态见 §3.1/§3.5。
 
-**把 `.lbss` 从 `.bss` 的通配里去掉会怎样**：`--gc-sections` 之外，`.lbss` 节会被链接器当作孤儿节处理：放在它遇到的位置之后（通常是 `.bss` 之后、`ALIGN(0x200000)` 之前或之后取决于链接器版本），跨距随之变化——最坏情况是跨距不再是 2MiB 整数倍，链接期 `ASSERT` 直接失败（要看到 L5 红或规划层 `plan_kernel_mapping` 在 `arch_boot` 里 panic，得连 `ASSERT` 一起删；`boot_validate_and_prepare` 只采集能力事实）。把 `KEEP(*(.text.boot))` 从 `.text` 首位挪走：`_start` 不再落在首段开头，L6a 红（它比的是 `e_entry` 与按脚本常量算出的预期首段 VMA）；L6b 仍绿——它比的是 `nm` 出来的 `_start` 符号与 `e_entry`，两者由 `ENTRY(_start)` 绑在一起、同时移动。装载方（或固件）从 `ENTRY` 得到入口后仍然能跳，但 §4.4 里"链接地址与执行地址的关系"这一前提要重新论证。把 `. = ALIGN(0x200000)` 删掉：链接期 `ASSERT` 先失败；要看到 L5 与 L9 红，必须连 `ASSERT` 一起删（§3.5）。
+脚本的收段与对齐语句先由链接期 `ASSERT` 守住：`_start` 必须在首段开头、跨距必须是 2 MiB 整数倍；对应断言与失败形态见 §3.5。
 
 ### 4.2 ELF 解析与按装载地址摆放
 
@@ -1348,9 +1348,9 @@ pub unsafe fn load_segments_into_phys_memory(
 
 可测的孪生是 `loader.rs` 的 [`fn load_segments_into_buffer`](os/boot-shim/src/loader.rs:fn load_segments_into_buffer)：同构的遍历与同样的两条动作，但目标是内存缓冲区、偏移按 `seg.paddr - buf_base_paddr` 折算。UEFI（x86-64/aarch64）与 OpenSBI U-Boot shim（riscv64）两条路径在生产代码里调用前者（直接写物理地址；"OpenSBI" 指 boot-shim 的 `opensbi_helpers.rs` 通路，不是 §4.5 路径 B 的直核 bootface——后者不重拷自己的段），宿主测试调用后者（写一块可检查的缓冲区）。两版不是同一份循环的薄包装：缓冲区版有目标长度上界（`mem_end <= buf.len()`），物理地址版有重叠检测而缓冲区版没有；这段差异是本篇承认的可测试性缺口，见 §5.1 的装载器测试族与下一段的覆盖边界。`filesz > memsz` 已由迭代器拒绝；`paddr + filesz`、`paddr + memsz` 与源区间 `offset + filesz` 的溢出由两版共用的 `segment_spans` 拒绝，不再只靠调用者先跑 `compute_kernel_layout`。缓冲区版是两循环（先验后写，超界返回 `TargetBufferTooSmall`），物理地址版是“解析成 `KernelImage`、`validate` 后只接受 `ValidatedKernelImage`、再写”；两者共享段形校验、区间推导与 BSS 清零，不共享目标边界策略。宿主测试 `test_buffer_and_phys_loaders_share_segment_spans` 用同一份 ELF 分别走两版，逐字节比对拷贝区与清零区。直接调用这个 `pub unsafe fn` 的读者仍必须先校验布局（覆盖边界见 §5.1 末段）。
 
-**把 BSS 清零这一步从两个环节里都去掉会怎样**（装载方只拷 `filesz` 不写 NOBITS 区，入口汇编也不清）：内核镜像的 `.bss` 里住着镜像堆 `static mut IMAGE_HEAP`（[`main.rs`](os/kernel-image/src/main.rs)）以及内核侧的启动全局；这些格子里会是上一位使用者的字节。两个自引导面共用的 `bootface_common::run_self_boot` 把 `BootStorage` 放在调用方栈上，不产生 `.data` 静态；`bootface_a64.rs` 的 bump 游标 `static BUMP_NEXT: AtomicU64` 初值为 `BUMP_BASE`（非零），落在 `.data`，所以它不属于这个例子。这正是把两个环节都拆掉之后才会出现的形态：[`riscv64.ld`](os/kernel-image/riscv64.ld) 的注释记录过 OpenSBI 只按 `filesz` 写段体、不写 NOBITS 区这一实证，所以三份脚本都让入口汇编自己再清一遍（[`main.rs`](os/kernel-image/src/main.rs) 的注释把它写作"入口自持"）。两个环节各自都能单独成立，叠起来才是三架构一致的保证。
+BSS 清零的两个环节各自都能单独成立，叠起来才保证三架构一致：装载方按 `filesz`/`memsz` 写段体，入口汇编再清一遍；分工与失败形态见 §3.2。
 
-**去掉重叠检测会怎样**：一个 `p_paddr` 区间交叠的 ELF（链接脚本写错、或工具链改布局）会让后一个段覆盖前一个段的字节，没有任何报错；后一个段覆盖前一个段的字节是数据损坏，不是 `copy_from_nonoverlapping` 的 UB——该函数的契约是单次调用的 `src`/`dest` 不相交；源/目标重叠另由 `first_source_destination_overlap` panic 拦住。段间重叠检测把前者变成 `ElfError::InvalidSegment`，与 §3.2 的 12 个变体里 loader 侧那三道之一对上。
+段间重叠以 `ElfError::InvalidSegment` 拒绝，源/目标重叠另由 `first_source_destination_overlap` panic 拦住；两条守卫的取舍与失败形态见 §3.2。
 
 ### 4.3 自举根的建立与开启
 
@@ -1429,7 +1429,7 @@ Step 1 的注释与循环行为按六条交代：前两条是判据，其后四�
   **语义补充**：`AlreadyMapped` 指目标槽已有叶（任意尺寸），不是“重复映射”。
 - 设备窗口分片对 aarch64 与 riscv64 都适用。Step 1 的**每个 piece 都是 2 MiB**，`identity_piece_is_device(addr, ...)` 决定该 piece 是否置 `DEVICE`；同一窗口表里不存在 1 GiB 叶与 2 MiB 分片混排，因此"先写 1 GiB 后写 2 MiB 覆盖"的互斥问题不成立。Step 2c 是另一条通路（把会从高半访问的固定 MMIO 页装进自举根的窗口集合 `device_window_regions()`），与 Step 1 的窗口表不共享槽位判定。`identity_device_windows()` 返回两类窗口——aarch64 的 MMIO 物理窗口，以及 riscv64 的 PLIC/UART 固定窗口（`minix_arch::kernel_identity_mmio_regions()`）。MMIO 寄存器要求强序访问（不投机、不合并、不重排），普通可缓存映射在 QEMU 上能过、真机上不行；注释同时要求 Step 1 的恒等别名与 Step 2b 的高半别名对同一物理页使用同一套属性（ARM 手册：同一物理页用两种属性映射，结果不可预测）。
 
-Step 2 的守卫 `if kern_virt != kern_phys` 记录在注释里：两基址相等时，Step 1 的窗口已经覆盖内核 LMA 段（Step 2 是它的子集），跳过 Step 2 可以避免同一个 VPN[2] 槽位被二次写入。为什么 `kern_virt == kern_phys` 时不能照做 Step 2，见本节末“两处反例：恒等映射只覆盖可用内存；`kern_virt == kern_phys` 时照做 Step 2”的推演；这里只留守卫本身，不重复那段因果。
+Step 2 的守卫 `if kern_virt != kern_phys` 记录在注释里：两基址相等时，Step 1 的窗口已经覆盖内核 LMA 段（Step 2 是它的子集），跳过 Step 2 可以避免同一个 VPN[2] 槽位被二次写入。为什么 `kern_virt == kern_phys` 时不能照做 Step 2，见本节后面的“两处实现约束（失败形态见 §3.6）”；这里只留守卫本身，不重复那段因果。
 
 aarch64 上还有一段 Step 2b：把设备 MMIO 窗口按 2 MiB 映射到内核高半（`MMIO_VA_BASE`）。低半那份恒等映射会随第一次 `switch_address_space` 换掉 TTBR0 而消失，而 TTBR1 钉在自举根上、不参与切换——串口与 GIC（ARM 的通用中断控制器）需要一个高半别名才能在切换之后继续可用（Step 3 末尾的 `use_high_mmio_window()` 配套它；属性与 Step 1 的恒等别名一致，理由同上一条）。
 
@@ -1470,11 +1470,7 @@ Step 3 的 `enable()` 在 x86-64 上做四件事：
 
 五步与 C 的一一对应及差异，见 01 篇 §4.7 的函数落点对照表（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五行），这里不重复。表外还有 Step 2b（aarch64 设备 MMIO 窗口的高半别名）与 Step 2c（x86/riscv 设备窗口装入自举根）——C 没有对应物：x86 的串口是端口 I/O，ARM 侧是纯 MMIO、必须走内存映射；LAPIC/IO-APIC 与 PLIC/UART 在启动期就要经固定高半 VA 访问。
 
-**两处反例：恒等映射只覆盖可用内存；`kern_virt == kern_phys` 时照做 Step 2**：
-
-其一，恒等映射只覆盖 `memmap` 里报告的可用内存。UEFI 的加载器代码与数据可以落在 `LOADER_CODE`/`LOADER_DATA` 这类非 conventional 内存里；`enable()` 写完 `CR3` 的下一条取指就在这类内存中，而页表里没有它——页错误发生在 `enable()` 内部，此时页错误处理程序（IDT 与异常向量要到 `kmain` 才建立）还不存在；`EarlyConsole` 虽然已经能打印建表路标（01 篇的 6.1 节 的 `step1+2`/`step4`），但没有能接住缺页的异常路径，现场仍是"开启分页后立刻静默停止"。
-
-其二，`kern_virt == kern_phys` 时照做 Step 2。Step 1 已经用 **2 MiB piece** 把这个地址范围建好；Step 2 的 `map_huge` 在目标槽已有叶时直接返回 `AlreadyMapped`（1 GiB 档与 2 MiB 档都先检查 present），而 `build_bootstrap_root_and_enable` 对 Step 2 用 `.expect("kernel map: map_huge failed — kernel image mismatch")`。所以删掉守卫的后果不是“静默覆盖、只改缓存属性”，而是**建表点当场 panic**，失败现场带 `map_huge failed` 文字；这是 fail-closed，不是属性漂移。
+**两处实现约束（失败形态见 §3.6）**：恒等窗口不得只按可用内存收窄（loader 代码与栈所在页必须覆盖），`kern_virt == kern_phys` 时照做 Step 2 会在建表点 panic；下面只说明当前守卫怎样避开它们。
 
 
 
@@ -1596,13 +1592,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 
 除上面两条通路外，还有一种执行形态：x86_64/aarch64 的内联测试载体——内核代码与垫片一起在低地址执行，符号值与执行地址之间没有平移差，相对取址与绝对取值都落在同一个视图里；"PC 在高半"不是这条形态的判据。riscv64 测试载体不是这种：它直接调 `arch_boot`，低装高进，仍按 direct leg 加 `delta`（§5.3）。
 
-**三条推演（riscv64 direct leg 去掉条件 `add t1, t1, t2`；aarch64 去掉 `isb`；x86_64 去掉 `xor rbp, rbp`）**：
-
-其一，riscv64 去掉 `add t1, t1, t2`。`jalr` 的目标落在符号的物理地址上，PC 留在低半（`0x8020…`）；启动能走完（低半此时仍有恒等映射），坏点在首次地址空间切换之后——内核按高半 VMA 建了进程根表，切换后取指落在没有映射的低半地址，`scause` 记下取指错误。源码注释（[`higher_half.rs`](os/kernel/src/arch/riscv64/higher_half.rs:fn jump_to_kmain)）对这一形态的表述是：direct leg 的代码仍在 `kern_virt_base` 之下执行，只有跳转目标被抬到高半——即"PC 仍留在低地址"，而不是"内核从未迁到高半 VMA"。
-
-其二，aarch64 去掉 `isb`。`enable()` 在写完 `ttbr0_el1`/`ttbr1_el1` 之后已经执行 `dsb sy; isb`，写完 `sctlr_el1`（置 M=1）之后又执行一次 `isb`；三条 aarch64 路径都经过 `enable()`，`establish_boot_dm` 之后到跳转之间不再写 TTBR/SCTLR。所以删掉 `jump_to_kmain` 里的 `isb` 不会产生“按旧映射取指”的失败；这条屏障是防御性保留，不是正确性前提。
-
-其三，x86_64 去掉 `xor rbp, rbp`（或 aarch64 去掉 `mov x29, #0`、riscv64 去掉 `li s0, 0`——三个架构都靠这一步把回溯起点置 0）。清帧指针缺席时，`kmain` 内 `get_bp()` 读到的是换栈前留下的值，回溯链沿着与调用关系无关的地址走，走到一片合法映射里才停下——症状是 panic 打印的调用栈里出现无关地址。生产 `kmain` 不保存 `%rbp`（未启用 `-C force-frame-pointers`），所以这里没有“第一个带序言的帧把旧帧指针压进保存槽”这一步；链的终止点就是清零后的寄存器本身。（x86_64 序列里的 `push 0` 终止槽不在这条链上；去掉它改变的是入口栈的对齐，`sp_aligned` 断言会当场失败。）
+**三条实现约束（失败形态见 §3.7/§3.8）**：riscv64 direct leg 的条件 `add t1, t1, t2` 把目标抬到高半；aarch64 的 `isb` 是防御性保留、不是正确性前提；三架构都清零帧指针以给回溯一个确定的终点。下面只列实现现状，不重演失败路径。
 
 ### 4.5 从装载到 `kmain` 的完整路径
 
@@ -1661,7 +1651,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 
 两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step1 恒等 → Step2 高半 → Step2b/2c 设备窗口 → Step3 开分页 → Step4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——`reserved_regions`/`memmap`/`boot_modules` 原本指向 boot-shim 堆上的字节，高半切换后那块内存在活动根里没有映射，再读是页错误；历史真机上还出现过读回全零（01 篇的 3.2.4 节），两种结局都不能消费（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
 
-**让自引导镜像照搬 v1 的做法、先把自己的段重新拷一遍会怎样**：目标区间就是它正在执行的代码与栈所在的物理内存：拷贝完成之前，正在执行的这段代码的字节已被改掉，下一条取指拿到的是新内容（或者被清零的 BSS）。这条分界在 [`bootface.rs`](os/kernel-image/src/bootface.rs) 的模块文档里点明。
+自引导面不重拷自己的段：目标区间正是正在执行的代码与栈；这条分界与代价见 §3.8。
 
 跳转完成时系统处在什么状态、下一件必须做的事是什么，可以用一张状态表收束（下表描述的是当前 Rust 实现的状态，C 时代的对照见 §4.6）：
 
@@ -1765,7 +1755,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
   复算命令：`grep -n 'KERNEL_VIRT_BASE\|KERNEL_PHYS_BASE\|ENTRY' os/kernel-image/*.ld`（三份脚本各命中若干行；这里只摘 riscv64 的三个值：`KERNEL_VIRT_BASE = 0xFFFFFFC000000000`、`KERNEL_PHYS_BASE = 0x80200000`、`ENTRY(_start)`）。
 
-**让 riscv64 照搬 x86_64 的「一个镜像 + 空指针诚实失败」形态会怎样**（问题不在“建表/跳转次序”——两者都先建根再跳；差别在入口参数通道）。三个架构现在都按**交付形态分构建产物**：aarch64 的盘面产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，盘面产物里的 `arena_pa == 0` 只作诚实失败；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实失败），直核产物只编 `bootface`。x86_64 没有直核面，`0` 只作诚实失败。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"这个入参——直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取；若照搬 x86_64 的「一个镜像承载两种形态」而不补一条分道，空指针解引用会发生在 `early_console` 初始化之前（主语限定为**非 U-Boot 特性**的 riscv64 直核入口——`fw-riscv64-uboot` 构建的接收臂有 `arena_pa` 入参，这个反事实只适用于直核形态，串口上没有任何输出）。反过来，若 aarch64 退回内联执行，撞的是 01 篇的 3.6 节 第一处另一做法已经推演过的同一个问题（TTBR0 被换掉、取指映射作废），现场证据（`elr`/`vbar` 钉在同一低地址）也在那里。
+三个架构按**交付形态分构建产物**：aarch64 的盘面产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，盘面产物里的 `arena_pa == 0` 只作诚实失败；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实失败），直核产物只编 `bootface`。x86_64 没有直核面，`0` 只作诚实失败。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"入参：直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取。构建形态的取舍见 §3.7；aarch64 退回内联执行的问题在 01 篇的 3.6 节。
 
 ### 4.6 与 Minix3 C 的对照
 
@@ -1791,7 +1781,7 @@ C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) �
 
 三行"改型/新增"的共同点：把 C 里靠"位置相邻、文档说明、读者经验"维持的约束，换成一种可以被工具或类型系统检查的形式——脚本不变量进断言脚本，栈顶值进派生访问器，跳转前提进 `unsafe` 契约。
 
-**把 C 的两段式布局照搬进 Rust 会怎样**（给内核镜像也加一个低地址的 unpaged 段，把"分页开启前要执行的代码"放进去）：Rust 侧已经没有"由同一个装载器把整个镜像放到物理地址上、再从低地址开始执行"的形态。v1 路径的 boot-shim 已经建好根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面的入口汇编在低物理地址执行、自己建根。把一段"分页前代码"放进按高 VMA 链接的低地址段，在 v1 会把取指引到高 VMA（映射已建，但段体在低地址，语义错位）；在 direct 面则与入口汇编的 PC 相对寻址冲突。C 的两段式能成立，是因为 GRUB 按 LMA 把整个镜像放到物理地址、低地址段与建表代码在同一个镜像里；Rust 侧这两件事被拆给了 boot-shim 与入口汇编（`01-boot-shim-bootstrap.md` §3.7 的交接形态）。
+Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由入口汇编在低地址执行并自己建根。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.7 节。
 
 #### 小结
 
