@@ -10,8 +10,9 @@
  *     [kern_virt_base, +kern_size) to [kern_phys_base, +kern_size).
  *
  * Segment order, KEEP list, boot-stack reservation and 2 MiB closure follow
- * aarch64.ld; the RISC-V base constants, VMA convention, section
- * collection/discard lists, and `OUTPUT_ARCH` are the differences.
+ * aarch64.ld; the RISC-V base constants, section collection/discard lists and
+ * `OUTPUT_ARCH` differ. The VMA convention matches aarch64 (no physical base
+ * in the first segment VMA), unlike x86_64.
  *
  * Bases:
  *   - KERNEL_VIRT_BASE = 0xFFFFFFC000000000: Sv39 canonical high-half start

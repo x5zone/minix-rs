@@ -44,7 +44,9 @@ pub trait HigherHalf {
     /// - `kinfo` pointer is valid and accessible in the current execution view
     ///   (high-half address, or the direct-core leg's identity-mapped alias)
     /// - This is called exactly once, from the boot CPU; the stack top is
-    ///   derived from `kinfo.kern_stack_top()` inside the implementation
+    ///   derived from `kinfo.kern_stack_top()` inside the implementation and
+    ///   must already have passed `boot_validate_and_prepare`'s 16-byte
+    ///   alignment check
     unsafe fn jump_to_kmain(kinfo: &KernelInfo) -> !;
 }
 

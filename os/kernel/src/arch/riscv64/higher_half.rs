@@ -2,7 +2,7 @@
 //!
 //! Uses inline assembly to:
 //! 1. Load `stack_top` (high address) into SP
-//! 2. Assert the stack top is 16-byte aligned (RISC-V ABI)
+//! 2. Use the stack top already prevalidated as 16-byte aligned (RISC-V ABI)
 //! 3. Jump to `kmain` at its high virtual address
 //!
 //! The `kinfo` pointer is passed in A0 (RISC-V ABI first argument).

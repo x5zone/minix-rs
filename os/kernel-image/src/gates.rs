@@ -15,7 +15,7 @@ use minix_boot::{BUMP_PAGE_SIZE, MemoryRegion};
 /// `saturating_add` makes a wrapped span cover the remaining address space,
 /// which is the conservative answer for a gate.
 pub fn span_overlaps(pa: u64, len: u64, lo: u64, hi: u64) -> bool {
-    pa < hi && pa.saturating_add(len) > lo
+    len > 0 && pa < hi && pa.saturating_add(len) > lo
 }
 
 /// Is the whole `[pa, pa + len)` inside one memmap range? `checked_add` keeps
@@ -213,10 +213,12 @@ pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> 
     let Some(len) = pages.checked_mul(BUMP_PAGE_SIZE) else {
         return false;
     };
-    let Some(dest_end) = dest.checked_add(len) else {
+    // Keep the checked end for overflow: `span_overlaps` saturates and would
+    // otherwise treat a wrapped span as a low-address overlap.
+    let Some(_dest_end) = dest.checked_add(len) else {
         return false;
     };
-    dest_end <= kern_start || dest >= kern_end
+    !span_overlaps(dest, len, kern_start, kern_end)
 }
 
 #[cfg(test)]
@@ -359,6 +361,7 @@ mod tests {
 
     #[test]
     fn span_overlaps_uses_half_open_boundaries_and_overflow() {
+        assert!(!span_overlaps(0x1500, 0, 0x1000, 0x2000));
         assert!(!span_overlaps(0x1000, 0x100, 0x1100, 0x2000));
         assert!(!span_overlaps(0x2000, 0x100, 0x1000, 0x2000));
         assert!(span_overlaps(0x10ff, 0x100, 0x1100, 0x2000));

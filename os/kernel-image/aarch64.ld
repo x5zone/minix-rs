@@ -9,9 +9,11 @@
  *     min(vaddr)/min(paddr), and the kernel page table maps
  *     [kern_virt_base, +kern_size) to [kern_phys_base, +kern_size).
  *
- * The only substantive difference from x86_64 is the physical base:
- * vaddr - paddr is KERNEL_VIRT_BASE - KERNEL_PHYS_BASE, and AT() uses that
- * expression so every segment keeps the same translation.
+ * Differences from x86_64.ld: base constants, VMA convention (x86_64's first
+ * segment VMA includes the physical base; aarch64/riscv64 do not), section
+ * collection/discard lists, and `OUTPUT_ARCH`. vaddr - paddr is
+ * KERNEL_VIRT_BASE - KERNEL_PHYS_BASE, and AT() uses that expression so every
+ * segment keeps the same translation.
  *
  * Bases come from existing aarch64 constants:
  *   - KERN_VIRT_BASE = 0xFFFF800000000000: os/arch/src/arm64/paging.rs pins
