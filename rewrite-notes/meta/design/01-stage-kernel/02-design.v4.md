@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；bootface 门面只对外暴露 `write_hex`；测试模块不保留未使用导入或多余 `mut`。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；`kernel_image_gates` 经 `bootface_common` 只再导出 `write_hex`；测试模块不保留未使用导入或多余 `mut`。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -58,6 +58,8 @@ aarch64.ld 头注把 `KERN_VIRT_BASE` 标为 kernel image window（slot 256）�
 M-10 的 `region()` 倒序负例改为 valid resume 后 corruption，独立钉住读取侧守卫而非重复 `resume` 的拒绝。
 
 M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派生保持算术唯一来源，16 字节对齐只在 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `kmain_verify` 检查；x86 的恒真二次断言已删除。跳转准备改为返回带类型的二元组，无调用者的 mock 启动助手已删；panic 诊断钩子由三条启动腿幂等注册。
+
+M-10 的空分配器直接由 `BootAlloc::new()` 构造，无调用点的 `Default` 转发已删；`BootWindows` 容量上限有宿主 `should_panic` 负例。
 
 ## Ch4. 衔接声明
 
