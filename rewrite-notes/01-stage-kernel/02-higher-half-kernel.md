@@ -664,7 +664,7 @@ SECTIONS
 
 三种形态的判据归结为一件事：**有谁按 `p_paddr` 摆放到与符号地址不同的位置，才需要低地址的 LMA；摆放位置与符号地址一致（或没有读者）时，一套地址就够。**
 
-**生产交接形态（v1 handoff）**：UEFI（x86_64/aarch64）与 riscv64 U-Boot 通路走 `prepare_and_enter_kernel_image`/`prepare_boot` → `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1`；接收侧把六块载荷（memmap/reserved/modules/platform/param/sources）落进 `.bss`、记录活动根、建 DM 后跳 `kmain`，不重建活动根。direct 面（riscv64 自引导、aarch64 direct-core）走 `bootface`/`bootface_a64` → `arch_boot` → `arch_boot_impl`，在物理视图里建根、开分页、建 DM 后跳 `kmain`。测试载体分两类：x86_64/aarch64 走 inline `arch_boot`、留在低地址视图；riscv64 载体直接调 `arch_boot`、低装高进（`delta`），跳转后 PC 落在高半 VMA（下表第 3 行）。两类都不是生产路径；细节见 §3.7/§4.4。
+**生产交接形态（v1 handoff）**：UEFI（x86_64/aarch64）与 riscv64 U-Boot 通路走 `prepare_and_enter_kernel_image`/`prepare_boot` → `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1`；接收侧先记录活动根、再把六块载荷（memmap/reserved/modules/platform/param/sources）落进 `.bss`、建 DM 后跳 `kmain`，不重建活动根。direct 面（riscv64 自引导、aarch64 direct-core）走 `bootface`/`bootface_a64` → `arch_boot` → `arch_boot_impl`，在物理视图里建根、开分页、建 DM 后跳 `kmain`。测试载体分两类：x86_64/aarch64 走 inline `arch_boot`、留在低地址视图；riscv64 载体直接调 `arch_boot`、低装高进（`delta`），跳转后 PC 落在高半 VMA（下表第 3 行）。两类都不是生产路径；细节见 §3.7/§4.4。
 
 三套分类不是同一件事，后面的表按这张登记表换算：
 
