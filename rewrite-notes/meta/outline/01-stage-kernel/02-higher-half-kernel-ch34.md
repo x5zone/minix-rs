@@ -63,7 +63,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 4.1/4.2 脚本落地与 ELF 摆放
 
-- 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。失败形态是符号与读值错配（栈顶不在 `.bss` 尾或跨距越界）。
+- 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。
 - 学会什么：能把 2–3 个链接符号对应到运行时读值，并写出三份脚本的 `AT()` 算式。
 - 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
 - 教学要点：按装载路径分记，不堆机制细节；失败形态落在符号对账。
@@ -77,7 +77,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 4.5/4.6 完整路径与 C 对照
 
-- 讲什么：按阶段列路径：装载→建根→开分页→换栈跳转→kmain；C 对照给语义点：`head.S` `multiboot_init` 的第二跳、`pre_init` 的映射先于开分页、J1–J4 同一语义。失败形态：把 `cstart` 误当入口或跳过映射顺序。
+- 讲什么：按阶段列路径：装载→建根→开分页→换栈跳转→kmain；C 对照给语义点：`head.S` `multiboot_init` 的第二跳、`pre_init` 的映射先于开分页、J1–J4 同一语义。C 侧顺序为 `multiboot_init`→`pre_init`→`kmain`，映射先于开分页。
 - 学会什么：能点明三架构实现各异、语义同一，并列出 J1–J4 作为“同一”的语义清单。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
 - 教学要点：用对照表收束，不重复 Ch3 设计理由。
