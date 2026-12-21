@@ -989,7 +989,7 @@ RISC-V 自引导面把跨距写成了常量 `0x40_0000`（4 MiB，`bootface_comm
 本节只讲建根次序（J3）；接收侧“根已由谁建好、由谁只做 additive”的分工见 §3.8。
 
 
-J3 的要求只有一句：**在 CPU 从高半取指之前，取指地址、栈地址和即将读取的数据都必须已经有映射**。把这句话拆成建表次序，就是四步：
+J3 的要求只有一句：**在 CPU 从高半取指之前，取指地址、栈地址和即将读取的数据都必须已经有映射**。把这句话拆成建表次序，就是四步（表中 Step 2b/2c 合在一行；§4.3 按 Step 1/2/2b/2c/3 分别编号）：
 
 | 步骤 | 建什么 | 为什么必须在这个位置 |
 |---|---|---|
@@ -998,14 +998,14 @@ J3 的要求只有一句：**在 CPU 从高半取指之前，取指地址、栈�
 | Step 2b/2c | 设备窗口的高半别名（LAPIC/IO-APIC、GIC/PLIC/UART） | 设备寄存器按物理地址访问；用户根或内核根缺窗口时，第一次中断写入就 fault |
 | Step 3 | `enable`：写 CR3/satp/TTBR + SCTLR，执行屏障 | 前三步只改内存里的表；这一步才让 CPU 开始用新根 |
 
-次序不是实现偏好，而是“当前指令在哪、下一步要访问哪”的直接结果。C 侧的建表次序见 §2.4（`pg_identity` 全铺 4 GiB，因此 C 不存在“低半无条目”这一场景）；Rust 侧的反序后果见 §4.3：先映射高半再开分页，开分页的瞬间 PC 还在低半，取指 fault；只映射可用内存、不映射 loader 代码与栈，切换后的第一条指令或第一次压栈同样 fault。
+次序不是实现偏好，而是“当前指令在哪、下一步要访问哪”的直接结果。C 侧的建表次序见 §2.4（`pg_identity` 全铺 4 GiB，因此 C 不存在“低半无条目”这一场景）。Rust 侧反序的直接后果在这里就说清：先映射高半再开分页，开分页的瞬间 PC 还在低半，取指 fault。另一个例子（恒等映射只覆盖可用内存、不映射 loader 代码与栈，切换后的第一条指令或第一次压栈同样 fault）见 §4.3。
 
 设计上还要回答“谁来建根”。生产路径有两类：
 
 - **v1 发送/接收通路**：boot-shim 在 `ExitBootServices` 之后、跳转之前建 bootstrap 根并开启分页（U-Boot shim 通路没有 EBS，在建表分类之后做同一件事），然后把独立镜像跳到高半 `_start`；接收侧只做 additive 阶段（记录活动根、落 `.bss`、建 Direct Map、跳 `kmain`），**不重建根**。重建会 `new_from_page` 清零正在使用的活动根，下一次取指立即 fault。
 - **直核自引导通路**：镜像自己就是引导体，`arch_boot` → `arch_boot_impl` 在物理视图里建根、开分页、建 DM，再跳 `kmain`。此时 Step 1 的恒等窗口必须覆盖镜像正在执行的物理地址与入口栈。
 
-设计上还有两条交接约束：M-10 分配器换手用单一 `resume(base, next, end)`，跨镜像续游标、不重发页；M-11 Step 1 只铺最小恒等窗口 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的 4 GiB 全铺 + USER/PWT/PCD 为否决备选）。实现见 [`fn build_bootstrap_root_and_enable`](os/kernel/src/lib.rs:fn build_bootstrap_root_and_enable) 与 [`fn resume_boot_pt_alloc`](os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc)。
+设计上还有两条交接约束：分配器换手用单一 `resume(base, next, end)`，跨镜像续游标、不重发页；Step 1 只铺最小恒等窗口 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的 4 GiB 全铺 + USER/PWT/PCD 为否决备选）。实现见 [`fn build_bootstrap_root_and_enable`](os/kernel/src/lib.rs:fn build_bootstrap_root_and_enable) 与 [`fn resume_boot_pt_alloc`](os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc)。
 
 `AlreadyMapped` 是这条设计里的安全阀：建表接口在目标槽已有映射时拒绝覆盖，而不是静默改写。它挡住两类错误：同一虚拟地址被两个来源映射到不同物理页；以及 1 GiB 叶与已有 2 MiB 子项冲突时把整槽顶掉。冲突要在建表时停下，不能等到取指。
 
