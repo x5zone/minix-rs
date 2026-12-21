@@ -433,7 +433,7 @@ mod page_size_tests {
 
     #[cfg(feature = "runtime-window")]
     mod bad_base_arch {
-        use super::super::{detect_boot_page_support, BootPageSupport, HugePages, PageSize, PageSupportError};
+        use super::super::{detect_boot_page_support, HugePages, PageSize, PageSupportError};
         use crate::arch::boot_arch::BootArch;
         use crate::arch::boot_dm::mock::MockBootDmInstaller;
         use crate::arch::direct_map::MockDirectMap;

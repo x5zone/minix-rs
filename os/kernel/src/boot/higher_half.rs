@@ -1,7 +1,8 @@
 //! Higher-half kernel transition abstraction.
 //!
-//! After paging is enabled, the CPU still executes at low addresses
-//! (identity-mapped). This trait provides the architecture-specific
+//! After paging is enabled, the direct-core leg still executes at low
+//! addresses (identity-mapped), while the v1 resume leg already runs at the
+//! high-half `_start`. This trait provides the architecture-specific
 //! mechanism to switch the stack pointer and jump to the kernel's
 //! high virtual address entry point (kmain).
 //!

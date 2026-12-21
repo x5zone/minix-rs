@@ -8,7 +8,7 @@
 
 #![no_std]
 
-use minix_boot::MemoryRegion;
+use minix_boot::{BUMP_PAGE_SIZE, MemoryRegion};
 
 /// Is the whole `[pa, pa + len)` inside one memmap range? `checked_add` keeps
 /// the guard total for any input: overflow is rejected as out of range.
@@ -198,7 +198,7 @@ pub fn module_source_overlaps_kernel(
 /// The destination-page gate: the freshly allocated pages must be clear of
 /// the kernel image span.
 pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> bool {
-    let Some(len) = pages.checked_mul(4096) else {
+    let Some(len) = pages.checked_mul(BUMP_PAGE_SIZE) else {
         return false;
     };
     let Some(dest_end) = dest.checked_add(len) else {
@@ -368,7 +368,9 @@ mod tests {
 
     #[test]
     fn module_dest_gate_rejects_kernel_overlap_and_overflow() {
-        assert!(module_dest_ok(0x1000, 1, 0x2000, 0x3000));
+        let page = BUMP_PAGE_SIZE;
+        assert!(module_dest_ok(0x1000, 1, 0x1000 + page, 0x3000));
+        assert!(!module_dest_ok(0x1000, 1, 0x1000 + page - 1, 0x3000));
         assert!(!module_dest_ok(0x1800, 1, 0x2000, 0x3000));
         assert!(module_dest_ok(0x3000, 1, 0x2000, 0x3000));
         assert!(!module_dest_ok(u64::MAX - 100, 1, 0x2000, 0x3000));

@@ -432,21 +432,23 @@ impl BootReport<'_> {
     ///
     /// Complementary to [`BootReport::validate_before_tables`]: that gate
     /// checks non-address invariants (kern_size/alignment/non-empty/param_buf
-    /// bound), while this method checks the image's address lower bound, so
-    /// every form's construction site calls both in order.
+    /// bound), while this method checks the image's address lower bound and
+    /// `kern_virt_base > kern_phys_base` (the higher-half delta), so every
+    /// form's construction site calls both in order.
     ///
     /// # Panics
     ///
     /// Any failing postcondition fails fast (there is no recovery surface
     /// during boot; same weight as `validate`).
     pub fn check_boot_postconditions(&self) {
-    // Only the lower bound is checked here (the method doc has the rationale). A check on
+    // Two address checks live here (the method doc has the rationale). A check on
     // `kern_virt_base + kern_size` would recompute the same expression as
     // a tautology, and a `USER_STACK_TOP` check would compare a
     // compile-time constant with itself. The kernel image must sit above
     // 4 GiB (u32::MAX): a coarse lower bound, not the
-    // per-architecture user/kernel split (the layout constants carry
-    // the latter).
+    // per-architecture user/kernel split (the layout constants carry the
+    // latter). The second check rejects an inverted base pair so the
+    // higher-half delta cannot be zero or wrap.
     //
     // The syscall-entry placement check has one authority:
     // `syscall_entry_va()`.

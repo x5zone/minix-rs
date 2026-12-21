@@ -89,7 +89,10 @@ impl BootAlloc {
     /// bounds (`07-paging_init_design` §6.1 two-source union).
     pub fn region(&self) -> Option<(u64, u64)> {
         let region = self.snapshot();
-        if region.end() == 0 {
+        // Only a completely untouched instance is uninitialized. A corrupted
+        // resume must not slip past the consistency assert just because its
+        // end happens to be zero.
+        if region.start() == 0 && region.next() == 0 && region.end() == 0 {
             return None;
         }
         assert!(
@@ -341,6 +344,15 @@ mod tests {
         let alloc = BootAlloc::new();
         alloc.resume(0x9000_0000, 0x9000_0000, 0x9000_1000);
         alloc.end.store(0x8000_0000, Ordering::Relaxed);
+        let _ = alloc.region();
+    }
+
+    #[test]
+    #[should_panic(expected = "BootAlloc::region")]
+    fn test_region_rejects_corrupted_zero_end() {
+        let alloc = BootAlloc::new();
+        alloc.resume(0x9000_0000, 0x9000_0000, 0x9000_1000);
+        alloc.end.store(0, Ordering::Relaxed);
         let _ = alloc.region();
     }
 
