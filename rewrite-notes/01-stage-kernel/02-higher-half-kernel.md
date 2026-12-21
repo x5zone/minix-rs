@@ -1606,7 +1606,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 
 ### 4.5 从装载到 `kmain` 的完整路径
 
-把 §4.2 的装载与 §4.4 的跳转接起来，四条路径（v1 send/receive、riscv64 自引导、aarch64 direct-core、inline 测试载体）的分岔点在"谁执行装载、谁建根"：
+把 §4.2 的装载与 §4.4 的跳转接起来，四条路径（v1 send/receive、riscv64 自引导、inline 测试载体、aarch64 direct-core）的分岔点在"谁执行装载、谁建根"：
 
 ```text
 生产路径 A（v1 send/receive：UEFI x86_64/aarch64、riscv64 U-Boot）
@@ -1668,10 +1668,10 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 | 项 | 跳转完成时的值 | 依据 |
 |---|---|---|
 | 程序计数器 | v1 send/receive 与 aarch64 跨镜像：`kmain` 的高半 VMA；aarch64 direct-core：高半 VMA（`ldr` 取绝对值跳）；riscv64 自引导 direct leg：加 `delta` 后的高半 VMA；测试载体：x86_64/aarch64 低地址、riscv64 高半 VMA（§4.4/§4.5） | [`trait HigherHalf`](os/kernel/src/boot/higher_half.rs:trait HigherHalf) 的三份实现 |
-| 栈指针 | x86_64：入口 RSP = stack_top − 24（8 mod 16，System V）；aarch64/riscv64：入口 SP = stack_top（16 字节对齐，AAPCS64/RISC-V ABI）；帧指针为 0 | 载体侧行为判据的唯一权威是 [`fn kmain_verify`](os/kernel/src/lib.rs:fn kmain_verify) 的三条断言（见 §5.3）；生产路径由 `boot_validate_and_prepare` 预检 |
+| 栈指针 | x86_64：入口 RSP = stack_top − 24（8 mod 16，System V）；aarch64/riscv64：入口 SP = stack_top（16 字节对齐，AAPCS64/RISC-V ABI）；帧指针为 0 | 载体侧行为判据的唯一权威是 [`fn kmain_verify`](os/kernel/src/lib.rs:fn kmain_verify) 的入口 SP/PC/FP 检查（见 §5.3）；生产路径由 `boot_validate_and_prepare` 预检 |
 | 分页 | 已启用；恒等映射与内核高半映射并存；Direct Map 覆盖已建立；设备窗口（Step 2b aarch64 高半别名、Step 2c 设备窗口）已建立 | v1：shim 的 `build_bootstrap_root_and_enable` + 接收侧 `establish_boot_dm`；direct：`arch_boot_impl` 的 Step 1–4 与 2b/2c |
 | 保护结构 | **未建立**：`kmain` 的早期阶段（即 03 篇阶段 A／校验与信息收存段）只做校验与信息收存，不安装保护结构；保护结构 `init_protection`（GDT/TSS 或 VBAR_EL1/stvec）是保护结构安装段的第一条动作——在那之前任何异常都无法处理 | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的文档注释（`without valid GDT/TSS … any exception will cause an unrecoverable triple fault`；同一注释里的 `very first` 指安装动作的次序，不是 `kmain` 的第一条语句） |
-| 中断 | 未接管；时钟与中断控制器在保护结构之后初始化（`kmain` 的早期（03 篇阶段 A）里 `init_protection` 在前、`init_clock_and_interrupts` 在后） | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection)、`:fn init_clock_and_interrupts`；细节属 `03-kmain-cstart.md` 的范围 |
+| 中断 | 未接管；时钟与中断控制器在保护结构之后初始化（`kmain` 的早期（03 篇阶段 A）里 `init_protection` 在前、`init_clock_and_interrupts` 在后） | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection)、[`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)；细节属 `03-kmain-cstart.md` 的范围 |
 
 也就是说，这一篇结束时 CPU 已经站在内核自己的地址空间与自己的栈上，但还没有任何"出事能被接住"的设施。**本篇主线的终点在这里——验证与诊断见 §5、§6**（下一篇从 `kmain` 的第一条指令开始，先把保护结构装上；范围归属见 §1.3）。
 
@@ -1758,7 +1758,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
   | 部分 QEMU 直核测试内核（如 `test-paging-enable-riscv64`） | 单地址脚本 VMA=LMA 平铺 | 相等 | 相等即跳过 Step 2 |
   | riscv64 `test-higher-half` 载体 | 单地址脚本低装高进（§5.3） | 不等，`delta` 非零 | 不走相等守卫 |
   | 生产 riscv64 直核镜像 | `riscv64.ld` 高半 VMA | 不等 | 走正常分支 |
-  | U-Boot 接收镜像（`fw-riscv64-uboot`） | `riscv64.ld` 高半 VMA | 不等 | 走正常分支 |
+  | U-Boot 接收镜像（`fw-riscv64-uboot`） | `riscv64.ld` 高半 VMA | 不等 | shim 为它建根时走正常分支（镜像自身不执行 Step 2） |
   | riscv64 U-Boot shim | `os/boot-shim/riscv64-uboot.ld` 的 VMA=LMA | 相等 | shim 建根，不属于内核 Step 2 守卫 |
 
   U-Boot 链的接收镜像与直核镜像共用同一份 `riscv64.ld`，差别只在入口分道特性与交给它的第一个参数。
