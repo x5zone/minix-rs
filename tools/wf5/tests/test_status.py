@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from tools.wf5 import artifact, config, report, status
+from tools.wf5 import artifact, config, report, status, table
 from tools.wf5.gitview import GitView
 from tools.wf5.tests import fixture
 
@@ -147,6 +147,59 @@ class T8P3CommitDoesNotReset(Base):
         self.assertEqual(st.findings[fid].state, "closed")
         self.assertEqual(st.counter, 1)
         self.body_round(2)
+        st = self.st()
+        self.assertEqual(st.counter, 2)
+        self.assertEqual(st.next["action"], "done")
+
+
+class T8bDesignP3CodeCommitDoesNotReset(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = fixture.Repo()
+        self.addCleanup(self.repo.close)
+        fixture.seed(self.repo)
+        self.units = fixture.units()
+        role = table.Role("editor", "prompt/briefs/editor.md")
+        self.u = table.Unit("design", 5, "rewrite-notes/meta/design/t.md",
+                            "design", (), (role,), ())
+        self.units["design"] = self.u
+        self.repo.write("rewrite-notes/meta/design/t.md",
+                        "# Design\n\n## Ch1. 核心抽象\n\n正文甲。\n")
+        self.repo.write("os/a.rs", "pub fn a() {}\n")
+        self.repo.commit("design seed")
+        self.gv = GitView(self.repo.root)
+
+    def st(self):
+        return status.unit_state(DOC, "design", root=self.repo.root,
+                                 units=self.units, gv=self.gv)
+
+    def _verdicts(self, loc: str) -> list[str]:
+        head = GitView(self.repo.root).head()
+        art = artifact.at(self.gv, DOC, self.u, head)
+        ids = [p.id for p in art.positions]
+        return [f"- {p} OK — {ids[0]}" if p != loc else f"- {p} OPEN — {{fid}}"
+                for p in ids]
+
+    def test_design_p3_code_commit_keeps_counter(self):
+        head = GitView(self.repo.root).head()
+        loc = "§Ch1. 核心抽象"
+        claim = "措辞"
+        fid = report.finding_id(DOC, "design", 1, "editor", loc, claim, "P3")
+        verdicts = [v.replace("{fid}", fid) for v in self._verdicts(loc)]
+        self.repo.write_report(DOC, self.u, 1, "editor", head,
+                               findings=[("P3", loc, claim, loc)],
+                               verdicts=verdicts)
+        self.repo.commit("r01 report")
+        self.repo.write("os/a.rs", "pub fn a() { let _ = 1; }\n")
+        self.repo.commit(f"P3: {fid}")
+        st = self.st()
+        self.assertEqual(st.findings[fid].state, "closed")
+        self.assertEqual(st.counter, 1)
+        self.assertEqual(st.next["action"], "round")
+        head = GitView(self.repo.root).head()
+        self.repo.write_report(DOC, self.u, 2, "editor", head,
+                               verdicts=[f"- {p} OK — §Design" for p in
+                                         [x.id for x in artifact.at(self.gv, DOC, self.u, head).positions]])
+        self.repo.commit("r02 report")
         st = self.st()
         self.assertEqual(st.counter, 2)
         self.assertEqual(st.next["action"], "done")
