@@ -2,66 +2,80 @@
 
 ## 本质 / 大纲原则
 
-Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建 ELF 解析 + 派生栈顶 + 成对跳转”，三架构入口各异但守住同一组不变量 J1–J4。
+Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建 ELF 解析 + 派生栈顶 + 成对跳转”，三架构入口各异但守住同一组不变量 J1–J4：J1 落 §3.1，J2 落 §3.3/§3.5，J3/J4 落 §3.6/§3.7/§3.8；Ch4 只讲实现与 C 对照。
 
 三架构: Ch4 §4.3/§4.4 对照 x86_64、aarch64、riscv64 的建根与成对跳转（实现各异、语义同一）。
 
 ## 构件声明
 
-- 章首第一句：本篇从“C 靠链接脚本与汇编约定表达镜像语义”出发，追问 Rust 侧如何重新组织这些环节。
-- 小结声明：需要 —— 三条设计线（脚本形态分类/解析器自建/栈顶派生）是 Ch4 实现的总纲。
-- 术语候选：装载地址 LMA；自举根；成对跳转（换栈与跳 kmain）；跨距收口
-- 失败对照位置：Ch3.5
+| Ch | 章首第一句 | 小结 | 术语候选 | 失败对照 |
+|---|---|---|---|---|
+| Ch3 | Ch3 把 C 的链接布局语义转成 Rust 设计决策：脚本形态、解析器自建、栈顶派生、大页能力与映射跳转契约。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.6/3.7/3.8 回收）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.5 |
+| Ch4 | Ch4 沿 Ch3 决策落到实现：三份脚本、ELF 摆放、建根开分页与三架构成对跳转。 | 需要 —— 把 J1–J4 落到实现顺序与三架构差异（§4.5/4.6 回收）。 | AT()：装载地址与 VMA 的偏移表达式；Step 1/Step 3：映射先于开分页；kmain_verify：入口 SP/PC/FP 检查；C 对照：同一语义在三架构与 C 中的落点 | 无（失败对照归 Ch3 设计章） |
 
 ## Ch3 大纲（Rust 设计决策）
 
 ### 3.1 链接脚本三种形态
 
-- 讲什么：按谁按装载地址摆放分三类脚本形态。
-- 学会什么：能判断某形态由谁负责 LMA。
-- 代码锚点：`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`
-- 教学要点：先给分类维度，再列三形态。
+- 讲什么：按装载地址（LMA）由谁负责来分三类：`x86_64.ld` 首段 VMA 含物理基址、`AT()` 减 `KERNEL_HIGH_BASE`；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址、`AT()` 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`。失败形态：漏写 `AT()` 或基址常量与脚本不一致，段体会落到 VMA 或错误物理地址（J1）。
+- 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本的差异。
+- 代码锚点：`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`、`os/kernel-image/riscv64.ld:KERNEL_PHYS_BASE`
+- 教学要点：先给分类标准再列三形态；J1 的落点。
 
 ### 3.2 ELF 解析器自建
 
-- 讲什么：为什么不依赖外部 ELF 库、如何解析 PT_LOAD。
-- 学会什么：能说出自建解析器的边界。
-- 代码锚点：`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`
-- 教学要点：先讲动机再讲结构。
+- 讲什么：决策理由只有两条：输入字节无对齐保证；错误变体可测。`PT_LOAD` 遍历与摆放细节归 §4.2。失败形态：把未对齐字节当结构体直接解引用会 UB，解析器必须用字节切片并返回错误。
+- 学会什么：能说出自建解析器的边界（无对齐保证、错误变体可测）并指出解析入口归属。
+- 代码锚点：`os/libs/minix-elf/src/lib.rs:segment_iter`、`os/libs/minix-elf/src/lib.rs:parse_ehdr`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`
+- 教学要点：先讲动机再讲边界；解析器本体与消费方分开。
 
-### 3.3/3.5 栈顶派生与跨距收口
+### 3.3 栈顶派生
 
-- 讲什么：栈顶从链接符号变为 `kern_virt_base + kern_size` 派生、跨距 2MiB 对齐。
-- 学会什么：能推导栈顶并说明收口理由。
-- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:derive_kern_stack_top`
-- 教学要点：失败对照在 Ch3.5 展开。
+- 讲什么：栈顶从链接符号改为 `kern_virt_base + kern_size` 派生；失败形态：栈不落 `.bss` 尾或跨距不对齐会导致 `NoKernelPageSize` 或映射错位（§3.5 展开，J2）。
+- 学会什么：能推导栈顶并说明为何不能依赖符号值。
+- 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:derive_kern_stack_top`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
+- 教学要点：先推公式，再用未对齐反例说明 2 MiB 收口。
+
+### 3.4 大页能力与 HugePages
+
+- 讲什么：大页是可选能力，策略与机制分离；`split_huge` 也归 `HugePages`，大页机制只放在 `HugePages` 一个 trait。
+- 学会什么：能说明为何 `split_huge` 也归 `HugePages`，并区分基础分页与可选大页能力。
+- 代码锚点：`os/arch/src/arch/paging_ext.rs:HugePages`
+- 教学要点：先给「能力 vs 基础分页」的边界。
+
+### 3.5 跨距收口与 ASSERT
+
+- 讲什么：Rust 镜像跨距按 2 MiB 收口，跨度字面量以 `KERN_SIZE` 为准，三份 `.ld` 的 ASSERT 为链接期上界兜底；失败形态是栈不落 `.bss` 尾、跨距不 2 MiB 对齐（`NoKernelPageSize` 或映射错位，J2）。
+- 学会什么：能说明 2 MiB 收口与链接期 ASSERT 各自兜住什么。
+- 代码锚点：`os/kernel-image/aarch64.ld:__image_end`、`os/kernel-image/riscv64.ld:__image_end`
+- 教学要点：先推公式，再用未对齐反例说明收口。
 
 ### 3.6/3.7/3.8 映射与跳转契约
 
-- 讲什么：自举根与映射建立、成对换栈跳转收进 trait、接收侧两条路径。
-- 学会什么：能说明 J3/J4 如何落地。
-- 代码锚点：`os/kernel/src/lib.rs:fn arch_boot_resume_v1`
-- 教学要点：先讲共同语义再讲三架构差异。
+- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64、Step2c 设备窗口、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志；跳转按 J4 换栈与跳 kmain 成对。
+- 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半。
+- 代码锚点：`os/kernel/src/lib.rs:build_bootstrap_root_and_enable`、`os/kernel/src/boot_alloc.rs:BootAlloc`、`os/kernel/src/boot/higher_half.rs:HigherHalf`
+- 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点；三架构差异留 §4.3/4.4。
 
 ## Ch4 大纲（实现详解）
 
 ### 4.1/4.2 脚本落地与 ELF 摆放
 
-- 讲什么：三份 .ld 的 AT() 写法、解析与摆放实现。
-- 学会什么：能把链接符号对应到运行时读值。
-- 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`
-- 教学要点：按装载路径分记，不堆机制细节。
+- 讲什么：三份 `.ld` 的 `AT()` 写法；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。失败形态是符号与读值错配（栈顶不在 `.bss` 尾或跨距越界）。
+- 学会什么：能把 2–3 个链接符号对应到运行时读值。
+- 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
+- 教学要点：按装载路径分记，不堆机制细节；失败形态落在符号对账。
 
 ### 4.3/4.4 建根与成对跳转
 
-- 讲什么：自举根建立、开分页、三架构跳转实现。
-- 学会什么：能重建从低地址到高半的控制流。
-- 代码锚点：`os/kernel/src/lib.rs:resume_additive`
-- 教学要点：先讲顺序约束再讲架构差异。
+- 讲什么：自举根建立、开分页 Step1→Step3 的顺序约束与失败（开分页后取指 fault）；三架构 `HigherHalf` 换栈加跳 kmain 成对，入口 SP/PC/FP 由 `kmain_verify` 验证。
+- 学会什么：能重建从低地址到高半的控制流，并指出 Step1→Step3 顺序与失败。
+- 代码锚点：`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/arch/x86_64/higher_half.rs:jump_to_kmain`
+- 教学要点：先讲顺序约束再讲架构差异；J3/J4 落地。
 
 ### 4.5/4.6 完整路径与 C 对照
 
-- 讲什么：从装载到 kmain 的完整调用链、与 Minix3 C 的语义对照。
-- 学会什么：能点明“实现各异、语义同一”。
-- 代码锚点：`minix3/minix/kernel/main.c:cstart`
-- 教学要点：用对照表收束，不重复 Ch3 的设计理由。
+- 讲什么：按阶段列路径：装载→建根→开分页→换栈跳转→kmain；C 对照给语义点：`head.S` `multiboot_init` 的第二跳、`pre_init` 的映射先于开分页、J1–J4 同一语义。失败形态：把 `cstart` 误当入口或跳过映射顺序。
+- 学会什么：能点明三架构实现各异、语义同一，并列出 J1–J4 作为“同一”的语义清单。
+- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
+- 教学要点：用对照表收束，不重复 Ch3 设计理由。
