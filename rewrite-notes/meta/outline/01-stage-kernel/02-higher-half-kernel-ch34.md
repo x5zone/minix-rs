@@ -10,7 +10,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 | Ch | 章首第一句 | 小结 | 术语候选 | 失败对照 |
 |---|---|---|---|---|
-| Ch3 | Ch3 把 C 的链接布局语义转成 Rust 设计决策，每个决策都给出保留或重设计的理由与失败对照。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.1–§3.8 逐节回收，其中 M-7–M-11 见 §3.6/§3.7/§3.8）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.5 |
+| Ch3 | Ch3 把内核镜像的链接布局、自举映射与进入高半转成 Rust 设计决策，每个决策都给出保留或重设计的理由与失败对照。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.1–§3.8 逐节回收，其中 M-7–M-11 见 §3.6/§3.7/§3.8）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.5 |
 | Ch4 | Ch4 沿 Ch3 决策落到实现，逐层重建从装载到 kmain 的控制流，最后回到 C 的启动顺序做对照。 | 需要 —— 把 J1–J4 落到实现顺序与三架构差异（§4.5/4.6 回收）。 | AT()：装载地址与 VMA 的偏移表达式；Step 1/Step 3：映射先于开分页；kmain_verify：入口 SP/PC/FP 检查；C 对照：同一语义在三架构与 C 中的落点 | 无（失败对照归 Ch3 设计章） |
 
 ## Ch3 大纲（Rust 设计决策）
@@ -54,7 +54,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.6/3.7/3.8 映射与跳转契约
 
-- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64、Step2c 设备窗口、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志 [ARCH: 最小恒等窗口 + supervisor-only，不继承 C 的 4 GiB 全铺与 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选）；跳转按 J4 换栈与跳 kmain 成对。
+- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64、Step2c 设备窗口、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选）；跳转按 J4 换栈与跳 kmain 成对。
 - 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半。
 - 代码锚点：`os/kernel/src/lib.rs:build_bootstrap_root_and_enable`、`os/kernel/src/boot_alloc.rs:BootAlloc`、`os/kernel/src/boot/higher_half.rs:HigherHalf`
 - 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点；三架构差异留 §4.3/4.4。
