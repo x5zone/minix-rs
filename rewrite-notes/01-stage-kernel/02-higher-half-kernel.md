@@ -1228,7 +1228,7 @@ VPN[2] = (vaddr >> 30) & 0x1FF
 
 这类"把下级页表指针写到已有叶子条目上"的动作，映射接口本身会拦一次：各架构的 `map_huge` 命中叶子就返回 `PageTableError::AlreadyMapped`，而不是把叶子降级成表指针。页表多级结构与叶子判定的完整定义在 [`rewrite-notes/02-stage-vm/07-pagetable-struct.md`](../02-stage-vm/07-pagetable-struct.md)（该文已存在）；本节只用到基址选择的结论：riscv64 基址取 `0xFFFFFFC000000000`（VPN[2]=256），`0xFFFFFC…`/`0xFFFFC…` 因 VPN[2]=0 会与恒等映射共用槽位。
 
-基址常量的取值以高半映射槽位不与恒等窗口冲突为前提；`AlreadyMapped` 在建表点拦住，判据见 §3.1/§3.5。
+基址常量的取值以高半映射槽位不与恒等窗口冲突为前提；`AlreadyMapped` 在建表点拦住，若绕过守卫，高半第一次取指才 fault。判据见 §3.1/§3.5。
 
 脚本的收段与对齐语句先由链接期 `ASSERT` 守住：`_start` 必须在首段开头、跨距必须是 2 MiB 整数倍；对应断言见 §3.5。
 
