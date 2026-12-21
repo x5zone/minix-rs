@@ -23,7 +23,7 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
-use kernel_image_gates::{be_cell, trim_trailing_nuls};
+use kernel_image_gates::{be_cell, span_overlaps, trim_trailing_nuls};
 pub(crate) use kernel_image_gates::write_hex;
 
 /// Image span shared by both self-boot faces (and checked by the linker
@@ -442,13 +442,21 @@ where
     write_hex(&say, pt_end);
     say("\n");
 
-    if !(params.dtb_pa + fdt_total as u64 <= params.bump_start || params.dtb_pa >= params.bump_end) {
+    if span_overlaps(
+        params.dtb_pa,
+        fdt_total as u64,
+        params.bump_start,
+        params.bump_end,
+    ) {
         say("### minix-rs kernel image: PANIC — bootface: DTB blob overlaps the bump pool\n");
         crate::halt();
     }
-    if !(table_pa + core::mem::size_of::<BootFileTable>() as u64 <= params.bump_start
-        || table_pa >= params.bump_end)
-    {
+    if span_overlaps(
+        table_pa,
+        core::mem::size_of::<BootFileTable>() as u64,
+        params.bump_start,
+        params.bump_end,
+    ) {
         say("### minix-rs kernel image: PANIC — bootface: BootFileTable overlaps the bump pool — module copies would overwrite the table\n");
         crate::halt();
     }

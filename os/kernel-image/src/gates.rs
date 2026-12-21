@@ -10,6 +10,14 @@
 
 use minix_boot::{BUMP_PAGE_SIZE, MemoryRegion};
 
+/// Whether `[pa, pa + len)` overlaps the half-open window `[lo, hi)`.
+///
+/// `saturating_add` makes a wrapped span cover the remaining address space,
+/// which is the conservative answer for a gate.
+pub fn span_overlaps(pa: u64, len: u64, lo: u64, hi: u64) -> bool {
+    pa < hi && pa.saturating_add(len) > lo
+}
+
 /// Is the whole `[pa, pa + len)` inside one memmap range? `checked_add` keeps
 /// the guard total for any input: overflow is rejected as out of range.
 pub fn in_memmap_range(memmap: &[MemoryRegion], pa: u64, len: u64) -> bool {
@@ -123,8 +131,12 @@ pub fn module_gate<'a>(
     if !in_memmap_range(memmap, candidate.phys_addr, candidate.len) {
         return Some(ModuleReject::SourceOutsideMemmap);
     }
-    let src_end = candidate.phys_addr.saturating_add(candidate.len);
-    if candidate.phys_addr < bump_end && src_end > bump_start {
+    if span_overlaps(
+        candidate.phys_addr,
+        candidate.len,
+        bump_start,
+        bump_end,
+    ) {
         return Some(ModuleReject::SourceOverlapsBump);
     }
     None
@@ -192,7 +204,7 @@ pub fn module_source_overlaps_kernel(
     kern_start: u64,
     kern_end: u64,
 ) -> bool {
-    phys_addr < kern_end && phys_addr.saturating_add(len) > kern_start
+    span_overlaps(phys_addr, len, kern_start, kern_end)
 }
 
 /// The destination-page gate: the freshly allocated pages must be clear of
@@ -343,6 +355,19 @@ mod tests {
         let map = [region(0x1000, 0x1000), region(0x3000, 0x1000)];
         assert!(in_memmap_range(&map, 0x3000, 0x100));
         assert!(!in_memmap_range(&[], 0x3000, 0x100));
+    }
+
+    #[test]
+    fn span_overlaps_uses_half_open_boundaries_and_overflow() {
+        assert!(!span_overlaps(0x1000, 0x100, 0x1100, 0x2000));
+        assert!(!span_overlaps(0x2000, 0x100, 0x1000, 0x2000));
+        assert!(span_overlaps(0x10ff, 0x100, 0x1100, 0x2000));
+        assert!(span_overlaps(
+            u64::MAX - 0x10,
+            0x100,
+            u64::MAX - 0x20,
+            u64::MAX,
+        ));
     }
 
     #[test]
