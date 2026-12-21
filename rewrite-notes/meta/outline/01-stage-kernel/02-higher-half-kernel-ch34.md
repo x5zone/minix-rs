@@ -11,7 +11,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 | Ch | 章首第一句 | 小结 | 术语候选 | 失败对照 |
 |---|---|---|---|---|
 | Ch3 | Ch3 把内核镜像的链接布局、自举映射与进入高半转成 Rust 设计决策，每个决策都给出保留或重设计的理由与失败对照。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.1–§3.8 逐节回收，其中 M-7–M-11 见 §3.6/§3.7/§3.8）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.1/§3.2/§3.3/§3.5/§3.6–3.8 各节内联，J2 集中在 §3.5 |
-| Ch4 | Ch4 沿 Ch3 决策落到实现，逐层重建从装载到 kmain 的控制流，最后回到 C 的启动顺序做对照。 | 需要 —— 把 J1–J4 落到实现顺序与三架构差异（§4.5/4.6 回收）。 | AT()：装载地址与 VMA 的偏移表达式；开分页：映射先于 enable（Step 1 建窗口、Step 3 打开）；kmain_verify：入口 SP/PC/FP 检查；C 对照：同一语义在三架构与 C 中的落点 | 无（失败对照归 Ch3 设计章） |
+| Ch4 | Ch4 沿 Ch3 决策落到实现，逐层重建从装载到 kmain 的控制流，最后回到 C 的启动顺序做对照。 | 需要 —— 把 J1–J4 落到实现顺序与三架构差异（§4.5/4.6 回收）。 | AT()：装载地址与 VMA 的偏移表达式；开分页：映射先于 enable（Step 1 建窗口、Step 3 打开）；kmain_verify：入口 SP/PC/FP 检查；C 对照：同一语义在三架构与 C 中的落点 | 需要 —— §4.1/§4.2/§4.3/§4.4/§4.5/§4.6 各节内联；作为 Ch3 决策的可执行复核，不是重复设计章 |
 
 ## Ch3 大纲（Rust 设计决策）
 
@@ -66,14 +66,14 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 - 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。
 - 学会什么：能把 2–3 个链接符号对应到运行时读值，并写出三份脚本的 `AT()` 算式。
 - 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_VIRT_BASE`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
-- 教学要点：按装载路径分记，不堆机制细节；符号对账的判据见本节，失败形态归 §3.5。
+- 教学要点：按装载路径分记，不堆机制细节；符号对账的判据见本节，失败形态在本节内联并回指 §3.5。
 
 ### 4.3/4.4 建根与成对跳转
 
 - 讲什么：三架构 `HigherHalf` 落地：换栈与跳 kmain 成对，QEMU 测试载体的 `kmain_verify` 验证入口 SP/PC/FP；resume 路径不重建活动根：记录已有根、登记分配器、落 KernelInfo、在活动根上补 Direct Map，最后换栈跳 kmain。
 - 学会什么：能重建三架构从低地址/高半入口到 kmain 的控制流。
 - 代码锚点：`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/arch/x86_64/higher_half.rs:jump_to_kmain`、`os/kernel/src/lib.rs:kmain_verify`
-- 教学要点：先讲共同语义再讲架构差异；顺序约束与失败形态见 §3.6/3.7/3.8。
+- 教学要点：先讲共同语义再讲架构差异；顺序约束见 §3.6/3.7/3.8，失败形态在本节内联。
 
 ### 4.5/4.6 完整路径与 C 对照
 

@@ -888,7 +888,7 @@ pub trait HugePages: Paging {
 （1）`HugePages: Paging` 是**超集**关系：boot 阶段用 `A: BootArch` 一个 bound 就能同时取到 `A::Paging`（`new_from_page`/`enable`）、`A::DirectMap` 的窗口常量与 `A::DmInstaller` 的装叶实现（`arch_boot_impl<A: BootArch>` 就是这么写的；大页入口经 `HugePages` 另取）。运行时只用 `P: Paging` 的消费者不必携带大页负担。
 （2）标识方式因架构而异，但标识位不进入 trait。x86-64 靠条目的 PS 位（bit 7）区分大页与"指向下一级表"，`map_huge` 在实现内用局部 `huge_flag` 取它；ARM64 与 RISC-V 没有这一位。把标识位提成"三个架构都要提供、其中两个恒为 0"的 trait 常量，等于把架构差异写进共有接口，所以它留在实现里。
 （3）大页是**可选能力**而不是基础能力。x86-64 的首选是 1 GiB、回退 2MB；把 `map_huge` 放进 `Paging` 会让所有 `Paging` 实现都必须实现它，包括那些不打算支持大页的实现。
-（4）大页能力不塞进 `Paging`：`Paging` 本身已有 23 个成员（`const PAGE_SIZE` 与 22 个方法：`phys_addr_limit`、`validate_virtual_range`、`new`、`new_from_page`、`from_active_root`、`inherit_supervisor_half`、`enable`、`destroy`、`is_supervisor_va`、`is_inherited`、`ensure_writable_range`、`map`、`remap`、`unmap`、`update_flags`、`query`、`grant_user_walk`、`root_paddr`、`flush_tlb`、`flush_tlb_addr`、`map_range`、`unmap_range`），职责面并不窄；这里列出的 `new_from_page`/`from_active_root`/`map`/`unmap`/`query`/`enable` 只是与本节论证直接相关的六项。基础 trait 已经承担页表生命周期与范围操作，不应再把可选的块尺寸策略压进去；`split_huge` 不在 `Paging` 而在 `HugePages`（带默认实现），正是这条边界的正面例证。
+（4）大页能力不塞进 `Paging`：`Paging` 本身已有 23 个成员（`const PAGE_SIZE` 与 22 个方法），职责面并不窄：覆盖页表生命周期与范围操作；这里列出的 `new_from_page`/`from_active_root`/`map`/`unmap`/`query`/`enable` 只是与本节论证直接相关的六项。基础 trait 已经承担页表生命周期与范围操作，不应再把可选的块尺寸策略压进去；`split_huge` 不在 `Paging` 而在 `HugePages`（带默认实现），正是这条边界的正面例证。
 
 被否决的方案：
 
@@ -1095,6 +1095,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - 三种链接形态分别对应外部装载、载体自执行与工具链默认布局；选择依据是“谁读 `p_paddr`”。
 - 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与三个消费者共用同一套错误集。
 - 栈顶是派生值，镜像跨距要满足映射粒度，自举根在活动根上追加，跳转与换栈成对收进 trait。
+- 大页是可选能力，收进 `HugePages` 扩展 trait，`split_huge` 带默认实现；基础 `Paging` 不背块尺寸策略。
 
 #### 术语
 
@@ -1105,7 +1106,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - **成对跳转**：换栈与跳 PC 必须一起完成，且不返回。
 ## 4. 实现详解
 
-设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。
+设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。本章的失败对照在各实现节内联（§4.1–§4.6），与 Ch3 的设计取舍一一对应；大纲「构件声明」按此口径登记。
 
 ### 4.0 本章导读
 
@@ -1218,7 +1219,7 @@ riscv64 的基址常量不是自由选择。Sv39 的虚拟地址是 39 位再按
 VPN[2] = (vaddr >> 30) & 0x1FF
 ```
 
-复算：`printf '0x%x\n' $(( (0xFFFFFFC000000000 >> 30) & 0x1FF ))` 输出 `0x100`（256）；把基址换成 `0xFFFFFC0000000000` 或 `0xFFFFC00000000000`，同一条命令输出 `0x0`。后两个地址看起来像高地址，但 bit 38 是 0，符号扩展后落在低半——它们的 VPN[2] 与恒等映射（覆盖低 4GiB，即 VPN[2] = 0..3）共用同一个顶层槽位。[`riscv64.ld`](os/kernel-image/riscv64.ld) 的头注释把这两个地址列为"不是合法的 Sv39 canonical high"的实例；[`direct_map.rs`](os/arch/src/arch/direct_map.rs) 把内核 direct map 放在 VPN[2] = 257 也是同一个理由（不与镜像自己占的 256 号槽共用）。
+复算：`printf '0x%x\n' $(( (0xFFFFFFC000000000 >> 30) & 0x1FF ))` 输出 `0x100`（256）；把基址换成 `0xFFFFFC0000000000` 或 `0xFFFFC00000000000`，同一条命令输出 `0x0`。后两个地址看起来像高地址，但 bit 38 是 0，符号扩展后落在低半——它们的 VPN[2] 与恒等映射所在的低 4 GiB 地址范围（VPN[2] = 0..3）共用同一个顶层槽位。[`riscv64.ld`](os/kernel-image/riscv64.ld) 的头注释把这两个地址列为"不是合法的 Sv39 canonical high"的实例；[`direct_map.rs`](os/arch/src/arch/direct_map.rs) 把内核 direct map 放在 VPN[2] = 257 也是同一个理由（不与镜像自己占的 256 号槽共用）。
 
 这类"把下级页表指针写到已有叶子条目上"的动作，映射接口本身会拦一次：各架构的 `map_huge` 命中叶子就返回 `PageTableError::AlreadyMapped`，而不是把叶子降级成表指针。页表多级结构与叶子判定的完整定义在 [`rewrite-notes/02-stage-vm/07-pagetable-struct.md`](../02-stage-vm/07-pagetable-struct.md)（该文已存在）；本节只用到基址选择的结论：riscv64 基址取 `0xFFFFFFC000000000`（VPN[2]=256），`0xFFFFFC…`/`0xFFFFC…` 因 VPN[2]=0 会与恒等映射共用槽位。
 
@@ -1670,7 +1671,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 
 #### 4.5.1 跨镜像交接与直核自引导
 
-三架构按“架构 × 链”五行并列。分道代码在 `os/kernel-image/src/main.rs` 的 `rust_image_main`——注意不是 boot-shim 的 `main.rs`（那个文件的入口骨架在 01 篇的 4.1 节 引过，分道臂不在其中）——本节按架构逐臂给出；先从 aarch64 的接收面看起：
+三架构按“架构 × 链”五行并列。分道代码在 `os/kernel-image/src/main.rs` 的 `rust_image_main`——注意不是 boot-shim 的 `main.rs`（那个文件的入口骨架在 01 篇的 4.1 节 引过，分道臂不在其中）——本节给出 aarch64 与 riscv64 的分道代码；x86_64 的入口臂见末段与 01 篇。先从 aarch64 的接收面看起：
 
 ```rust
 // 代码引用（保留两个 cfg 臂的完整分道；注释节选），os/kernel-image/src/main.rs:fn rust_image_main（aarch64，按交付形态分特性）。
@@ -1762,7 +1763,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 ### 4.6 与 Minix3 C 的对照
 
-C 侧启动顺序为 `multiboot_init` → `pre_init` → `kmain`；`pre_init` 里映射先于开分页。
+C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) → [`pre_init`](minix3/minix/kernel/arch/i386/pre_init.c) → `kmain`；`pre_init` 里映射先于开分页。
 
 按阶段对照（装载→建根→开分页→换栈跳转→kmain）：
 
