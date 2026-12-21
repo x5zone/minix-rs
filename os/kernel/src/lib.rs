@@ -5744,6 +5744,7 @@ mod tests {
     #[test]
     fn pc_in_image_rejects_wild_jumps() {
         assert!(pc_in_kmain_image(0x20_1000, 0x20_0000, 0x20_0000));
+        assert!(!pc_in_kmain_image(0x40_0000, 0x20_0000, 0x20_0000));
         assert!(!pc_in_kmain_image(0x10_0000, 0x20_0000, 0x20_0000));
         assert!(!pc_in_kmain_image(0x0, 0x20_0000, 0x20_0000));
         assert!(!pc_in_kmain_image(0x20_1000, 0x20_0000, 0));

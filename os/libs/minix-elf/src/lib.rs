@@ -75,9 +75,6 @@ pub const PF_X: u32 = 1;
 /// Segment flag: write
 pub const PF_W: u32 = 2;
 
-/// Segment flag: read
-pub const PF_R: u32 = 4;
-
 // ── ELF64 header sizes ──
 
 /// ELF64 Ehdr size: 64 bytes

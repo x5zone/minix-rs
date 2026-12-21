@@ -2,16 +2,6 @@
 //!
 //! Optional page table feature extensions, not supported by all architectures:
 //! - `HugePages`: huge page support
-//!
-//! # Future extensions
-//!
-//! The following features will be added to this module when actual demand arises:
-//!
-//! - **`clear_dirty()`**: Page replacement algorithms (Clock/LRU) need to periodically
-//!   clear the dirty bit to detect pages that have been re-written. Currently this can
-//!   be done via `update_flags()`, but a dedicated method could use atomic RMW
-//!   operations on x86-64 (e.g., `LOCK CMPXCHG16B`), avoiding loss of hardware
-//!   updates during the read-modify-write cycle.
 
 use crate::arch::boot_arch::BootArch;
 use crate::paging::{PageFlags, PageTableError, Paging};
@@ -387,6 +377,11 @@ mod page_size_tests {
         // Fallback missing from the declared list.
         assert!(!huge_page_layout_is_static(
             &[PageSize::GIB_1],
+            PageSize::GIB_1,
+            PageSize::MIB_2
+        ));
+        assert!(huge_page_layout_is_static(
+            &[PageSize::GIB_1, PageSize::MIB_2],
             PageSize::GIB_1,
             PageSize::MIB_2
         ));
