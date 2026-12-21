@@ -67,6 +67,8 @@ M-10 的空分配器直接由 `BootAlloc::new()` 构造，无调用点的 `Defau
 
 ## Ch4. 衔接声明
 
+半开区间相交判据统一为 `kernel_image_gates::span_overlaps`，模块源/落点与两个自举保留区共用；溢出采取保守覆盖。
+
 `HigherHalf` 模块文档区分 direct-core 腿（低地址）与 v1 resume 腿（已在高半 `_start`）；`BootAlloc::region` 仅在三值全零时返回未初始化。
 
 qemu_test 载体的 SP 判据为 x86 `sp + 24 == kern_stack_top`、aarch64/riscv64 `sp == kern_stack_top`；方向与对齐检查保留。
