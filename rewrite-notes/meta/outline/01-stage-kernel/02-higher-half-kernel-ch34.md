@@ -10,7 +10,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 | Ch | 章首第一句 | 小结 | 术语候选 | 失败对照 |
 |---|---|---|---|---|
-| Ch3 | Ch3 把 C 的链接布局语义转成 Rust 设计决策：脚本形态、解析器自建、栈顶派生、大页能力与映射跳转契约。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.6/3.7/3.8 回收）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.5 |
+| Ch3 | Ch3 把 C 的链接布局语义转成 Rust 设计决策：脚本形态、解析器自建、栈顶派生、大页能力与映射跳转契约。 | 需要 —— M-1–M-11 的取舍为 Ch4 实现提供总纲（§3.6/§3.7/§3.8 回收）。 | 装载地址 LMA：区分 VMA 与 LMA 才能读 AT()；自举根：开分页前建立的根页表；成对跳转：换栈与跳 kmain 必须同时成立；跨距收口：2 MiB 对齐使大页阶梯与栈顶对齐成立 | §3.5 |
 | Ch4 | Ch4 沿 Ch3 决策落到实现：三份脚本、ELF 摆放、建根开分页与三架构成对跳转。 | 需要 —— 把 J1–J4 落到实现顺序与三架构差异（§4.5/4.6 回收）。 | AT()：装载地址与 VMA 的偏移表达式；Step 1/Step 3：映射先于开分页；kmain_verify：入口 SP/PC/FP 检查；C 对照：同一语义在三架构与 C 中的落点 | 无（失败对照归 Ch3 设计章） |
 
 ## Ch3 大纲（Rust 设计决策）
@@ -19,7 +19,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.1 链接脚本三种形态
 
-- 讲什么：按装载地址（LMA）由谁负责来分三类：`x86_64.ld` 首段 VMA 含物理基址、`AT()` 减 `KERNEL_HIGH_BASE`；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址、`AT()` 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`。失败形态：漏写 `AT()` 或基址常量与脚本不一致，段体会落到 VMA 或错误物理地址（J1）。
+- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 只在基址常量上不同）：`x86_64.ld` 首段 VMA 含物理基址、`AT()` 减 `KERNEL_HIGH_BASE`；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址、`AT()` 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`。失败形态：漏写 `AT()` 或基址常量与脚本不一致，段体会落到 VMA 或错误物理地址（J1）。
 - 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本的差异。
 - 代码锚点：`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`、`os/kernel-image/riscv64.ld:KERNEL_PHYS_BASE`
 - 教学要点：先给分类标准再列三形态；J1 的落点。
@@ -70,10 +70,10 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 4.3/4.4 建根与成对跳转
 
-- 讲什么：自举根建立、开分页 Step1→Step3 的顺序约束与失败（开分页后取指 fault）；三架构 `HigherHalf` 换栈加跳 kmain 成对，入口 SP/PC/FP 由 `kmain_verify` 验证。
-- 学会什么：能重建从低地址到高半的控制流，并指出 Step1→Step3 顺序与失败。
+- 讲什么：三架构 `HigherHalf` 落地：换栈与跳 kmain 成对，入口 SP/PC/FP 由 `kmain_verify` 验证；resume 路径只做建根恢复与分配器换手。
+- 学会什么：能重建三架构从低地址/高半入口到 kmain 的控制流。
 - 代码锚点：`os/kernel/src/lib.rs:resume_additive`、`os/kernel/src/lib.rs:arch_boot_resume_v1`、`os/kernel/src/arch/x86_64/higher_half.rs:jump_to_kmain`
-- 教学要点：先讲顺序约束再讲架构差异；J3/J4 落地。
+- 教学要点：先讲共同语义再讲架构差异；顺序约束与失败形态见 §3.6/3.7/3.8。
 
 ### 4.5/4.6 完整路径与 C 对照
 
