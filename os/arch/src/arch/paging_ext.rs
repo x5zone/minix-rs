@@ -434,7 +434,6 @@ mod page_size_tests {
     #[cfg(feature = "runtime-window")]
     mod bad_base_arch {
         use super::super::{detect_boot_page_support, BootPageSupport, HugePages, PageSize, PageSupportError};
-        use super::PageSize as TestPageSize;
         use crate::arch::boot_arch::BootArch;
         use crate::arch::boot_dm::mock::MockBootDmInstaller;
         use crate::arch::direct_map::MockDirectMap;
@@ -533,7 +532,6 @@ mod page_size_tests {
 
         #[test]
         fn detect_rejects_non_page_size_base() {
-            let _ = TestPageSize::KIB_4;
             let _: Result<BootPageSupport<BadBaseArch>, _> = detect_boot_page_support();
             assert_eq!(
                 detect_boot_page_support::<BadBaseArch>().err(),
