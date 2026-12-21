@@ -1526,7 +1526,7 @@ aarch64 的对齐与跳转（`higher_half.rs` 的 [`struct AArch64HigherHalf`](o
 ```
 
 - 对齐用了四条指令：aarch64 不允许 SP 作为 `and` 的目的寄存器，所以经 `x2` 中转。这是"同一个语义在不同指令集里的指令条数不同"的一个实例。
-- `isb` 的位置在 `br` 之前，作为防御性屏障；`enable()` 内部已经对 TTBR/SCTLR 的写入执行过 `dsb sy; isb`，所以它不是这些写入可见性的唯一来源。删除它不会产生“按旧映射取指”的失败（§4.4 其二）。
+- `isb` 的位置在 `br` 之前，作为防御性屏障；`enable()` 内部已经对 TTBR/SCTLR 的写入执行过 `dsb sy; isb`，所以它不是这些写入可见性的唯一来源；它在跳转序列里是防御性保留（见本节末三条实现约束的第二条）。
 - `ldr x1, ={kmain}` 加 `br x1`：相对分支不能改变执行视图，低地址执行时 `b`/`bl` 会落到镜像的低地址副本，所以必须从字面量池取链接期绝对值再寄存器跳转；`ldr` 读出的值绝对、literal 的读取位置 PC 相对，这在低地址视图里仍然给出正确的高半目标（逐项对照见下表“取入口地址”行，与 §2.3 的 ARM32 `ldr`+`bx` 同一手法）。
 
 riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kernel/src/arch/riscv64/higher_half.rs:struct Riscv64HigherHalf)）：
@@ -1574,7 +1574,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 | resume leg（v1 接收，shim 已建根并跳到高半） | PA = VMA − delta | 高地址（VMA） | 符号的高半地址，不能再加 `delta` |
 | aarch64 跨镜像/高半视图 | PA = VMA − delta | 高地址（VMA） | 符号的高半地址（`ldr` 的 literal 值） |
 
-direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在低半；内核后续按高半 VMA 建进程根表，首次切换地址空间后取指就落到没有映射的低半地址上。resume leg 里 shim 已经跳到高半，`la` 取到的就是真值，再 `add delta` 会把目标推过头。`checked_sub` 与 `expect` 是给这条算式加的前提检查：`kern_virt_base >= kern_phys_base` 不成立时在启动期报错，而不是在 release 构建下静默回绕成一个错的 `delta`。
+若直接 `jalr` 到 `la` 取到的地址，PC 会留在低半；direct leg 在标号 3 先加 `delta` 再 `jalr`，所以 PC 落在高半。resume leg 里 shim 已经跳到高半，`la` 取到的就是真值，不能再加 `delta`。`checked_sub` 与 `expect` 是给这条算式加的前提检查：`kern_virt_base >= kern_phys_base` 不成立时在启动期报错，而不是在 release 构建下静默回绕成一个错的 `delta`。
 
 | 步骤 | x86_64 | aarch64 | riscv64 |
 |---|---|---|---|
@@ -1591,7 +1591,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
 
 除上面两条通路外，还有一种执行形态：x86_64/aarch64 的内联测试载体——内核代码与垫片一起在低地址执行，符号值与执行地址之间没有平移差，相对取址与绝对取值都落在同一个视图里；"PC 在高半"不是这条形态的判据。riscv64 测试载体不是这种：它直接调 `arch_boot`，低装高进，仍按 direct leg 加 `delta`（§5.3）。
 
-**三条实现约束**：riscv64 direct leg 在标号 3 先 `add delta` 再 `jalr`；aarch64 的 `isb` 是防御性屏障；三架构都清零帧指针以给回溯一个确定的终点。这里只列实现现状。
+**三条实现约束**：riscv64 direct leg 在标号 3 先 `add delta` 再 `jalr`；aarch64 的 `isb` 是防御性屏障；三架构都清零帧指针以给回溯一个确定的终点。以上按实现现状列出。
 
 ### 4.5 从装载到 `kmain` 的完整路径
 
