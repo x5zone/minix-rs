@@ -54,7 +54,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.6/3.7/3.8 映射与跳转契约
 
-- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64、Step2c 设备窗口、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志；跳转按 J4 换栈与跳 kmain 成对。
+- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64、Step2c 设备窗口、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志 [ARCH: 最小恒等窗口 + supervisor-only，不继承 C 的 4 GiB 全铺与 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选）；跳转按 J4 换栈与跳 kmain 成对。
 - 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半。
 - 代码锚点：`os/kernel/src/lib.rs:build_bootstrap_root_and_enable`、`os/kernel/src/boot_alloc.rs:BootAlloc`、`os/kernel/src/boot/higher_half.rs:HigherHalf`
 - 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点；三架构差异留 §4.3/4.4。
@@ -66,7 +66,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 - 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。
 - 学会什么：能把 2–3 个链接符号对应到运行时读值，并写出三份脚本的 `AT()` 算式。
 - 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
-- 教学要点：按装载路径分记，不堆机制细节；失败形态落在符号对账。
+- 教学要点：按装载路径分记，不堆机制细节；符号对账的判据见本节。
 
 ### 4.3/4.4 建根与成对跳转
 
