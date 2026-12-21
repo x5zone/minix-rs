@@ -23,7 +23,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use minix_arch::paging::PageTableError;
-use minix_boot::BumpRegion;
+use minix_boot::{BUMP_PAGE_SIZE, BumpRegion};
 use minix_types::{PhysBytes, VirBytes};
 
 /// Boot-stage bump allocator state.
@@ -143,7 +143,7 @@ impl BootAlloc {
         // bump allocator. Under identity mapping (boot stage), VA=PA, so the
         // pointer is valid. The page is not aliased by any other live reference.
         unsafe {
-            core::ptr::write_bytes(pa as *mut u64, 0, 512)
+            core::ptr::write_bytes(pa as *mut u8, 0, BUMP_PAGE_SIZE as usize)
         };
         Ok((PhysBytes(pa), VirBytes(pa)))
     }

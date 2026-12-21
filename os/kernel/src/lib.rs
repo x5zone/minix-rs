@@ -2248,6 +2248,12 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     let sp_aligned = sp & 0xF == 8;
     #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
     let sp_aligned = sp & 0xF == 0;
+    // Exact entry SP: x86's `push 0` + `sub rsp,8` + `call` leaves SP at
+    // `stack_top - 24`; the other two architectures enter at `stack_top`.
+    #[cfg(target_arch = "x86_64")]
+    let sp_exact = sp + 24 == kernel_info.kern_stack_top().0;
+    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+    let sp_exact = sp == kernel_info.kern_stack_top().0;
     // Frame pointer must be zero (set by HigherHalf transition)
     let fp_zero = fp == 0;
 
@@ -2266,11 +2272,14 @@ fn kmain_verify(kernel_info: &KernelInfo, sp: u64, pc: u64, fp: u64) -> ! {
     #[cfg(not(target_arch = "riscv64"))]
     let pc_ok = pc_in_image;
 
-    if sp_ok && sp_aligned && fp_zero && pc_ok {
+    if sp_ok && sp_aligned && sp_exact && fp_zero && pc_ok {
         Console::write_str("### TEST_RESULT: PASS test-higher-half ###\n");
     } else {
         if !sp_ok {
             Console::write_str("  FAIL: SP not at high address\n");
+        }
+        if !sp_exact {
+            Console::write_str("  FAIL: SP not at the derived kernel stack top\n");
         }
         #[cfg(target_arch = "riscv64")]
         if !pc_at_high {

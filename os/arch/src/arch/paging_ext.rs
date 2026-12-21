@@ -532,7 +532,6 @@ mod page_size_tests {
 
         #[test]
         fn detect_rejects_non_page_size_base() {
-            let _: Result<BootPageSupport<BadBaseArch>, _> = detect_boot_page_support();
             assert_eq!(
                 detect_boot_page_support::<BadBaseArch>().err(),
                 Some(PageSupportError::InvalidBasePageSize)

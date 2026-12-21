@@ -7,7 +7,7 @@
 //! stays in each shell because its console implementation differs by arch.
 
 use minix_boot::{
-    BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,
+    BUMP_PAGE_SIZE, BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,
 };
 use minix_types::{PhysBytes, PhysRange, VirBytes};
 
@@ -216,7 +216,7 @@ where
             return None;
         }
         let len = entry.len as usize;
-        let pages = len.div_ceil(4096);
+        let pages = len.div_ceil(BUMP_PAGE_SIZE as usize);
         let dest = bump_alloc_pages(pages)?;
         // The pool was supposed to sit clear of the kernel image; assert it
         // on every take rather than trusting the constant relation alone.
@@ -231,7 +231,11 @@ where
         // length is within both ranges.
         unsafe {
             core::ptr::copy_nonoverlapping(entry.phys_addr as *const u8, dest as *mut u8, len);
-            core::ptr::write_bytes((dest as *mut u8).add(len), 0, pages * 4096 - len);
+            core::ptr::write_bytes(
+                (dest as *mut u8).add(len),
+                0,
+                pages * BUMP_PAGE_SIZE as usize - len,
+            );
         }
         let slot = pool.names.0 + (i as u64) * NAME_SLOT as u64;
         // SAFETY: source = the NAME_POOL byte cells; destination = slot i
@@ -424,7 +428,7 @@ where
         say(pool_exhaust);
         crate::halt()
     };
-    let pt_end = pt_base + (PT_BUMP_PAGES as u64) * 4096;
+    let pt_end = pt_base + (PT_BUMP_PAGES as u64) * BUMP_PAGE_SIZE;
     let Some(names_pool) = bump_alloc_pages(1) else {
         say(pool_exhaust);
         crate::halt()
