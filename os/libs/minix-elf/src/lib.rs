@@ -109,7 +109,7 @@ pub struct Elf64Ehdr {
 /// Only contains fields needed by Minix-RS.
 /// Source: ELF-64 Object File Format, System V ABI, Figure 4-5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Elf64Phdr {
+struct Elf64Phdr {
     /// p_type — segment type (PT_LOAD for loadable segments)
     pub p_type: u32,
     /// p_flags — segment flags (PF_R=4, PF_W=2, PF_X=1)

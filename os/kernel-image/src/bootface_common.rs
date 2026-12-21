@@ -33,11 +33,11 @@ pub(crate) const KERN_SIZE: u64 = 0x40_0000;
 
 /// Fixed module-name slot width (16 B; the kernel's `store_kernel_info`
 /// truncates at the same 15-byte bound).
-pub(crate) const NAME_SLOT: usize = 16;
+const NAME_SLOT: usize = 16;
 
 /// Page-table bump area width (1 MiB, 256 pages); both faces use the same
 /// order of magnitude and take an explicit halt arm on exhaustion.
-pub(crate) const PT_BUMP_PAGES: usize = 256;
+const PT_BUMP_PAGES: usize = 256;
 
 /// One NUL-padded name slot. Const-evaluated so the final table is pure
 /// bytes: under the satp=0 physical view only literals materialised at the
@@ -69,7 +69,7 @@ const fn build_name_pool() -> [[u8; NAME_SLOT]; NR_BOOT_MODULES] {
     pool
 }
 
-pub(crate) const NAME_POOL: [[u8; NAME_SLOT]; NR_BOOT_MODULES] = build_name_pool();
+const NAME_POOL: [[u8; NAME_SLOT]; NR_BOOT_MODULES] = build_name_pool();
 
 
 /// The DTB `/chosen` table address is accepted only after the host-tested
@@ -79,7 +79,7 @@ use kernel_image_gates::select_boot_table;
 /// Magic gate: read one `u64` at `pa` and compare it with the
 /// `BootFileTable` signature. `select_boot_table` already rejected a
 /// misaligned or out-of-DRAM address, so this read cannot trap.
-pub(crate) fn table_magic_ok(pa: u64) -> bool {
+fn table_magic_ok(pa: u64) -> bool {
     // SAFETY: `select_boot_table` guarantees the whole `BootFileTable`
     // (including this u64) is 8-byte aligned and inside DTB-reported DRAM;
     // boot is single-hart.
@@ -100,14 +100,14 @@ fn chosen_property<'a>(fdt: &fdt::Fdt<'a>, name: &str) -> Option<&'a [u8]> {
 
 /// `/chosen`'s `opensbi,boot-file-table` property as a physical address
 /// (big-endian 4/8-byte cell).
-pub(crate) fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
+fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
     be_cell(chosen_property(fdt, "opensbi,boot-file-table")?)
 }
 
 /// Trim all trailing NUL padding from a DTB string property cell.
 /// `/chosen`'s `bootargs` string, via `all_nodes` for the same reason
 /// (the crate's `chosen()` helper panics when `find_node` misses the node).
-pub(crate) fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
+fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
     // DTB strings are NUL-terminated; a property cell may carry trailing NUL
     // padding. Trim every trailing NUL so the boot-args view never exposes one
     // to the parameter parser (a lone trailing NUL would survive strip_suffix).
@@ -127,7 +127,7 @@ use kernel_image_gates::dtb_bounded;
 /// Named `PhysBytes`/`PhysRange` fields keep the parameters typed and prevent
 /// a raw `u64` bump/kernel swap; the struct still keeps `place_modules` short.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PlacementPool {
+struct PlacementPool {
     /// Physical base of the 12 × 16 B module-name landing pool.
     pub names: PhysBytes,
     /// The caller's bump region `[start, end)`.
@@ -144,7 +144,7 @@ pub(crate) struct PlacementPool {
 /// pool addresses and console differ, so they arrive as a [`PlacementPool`]
 /// plus callbacks. `module_table` is the caller's exclusive
 /// landing array.
-pub(crate) fn place_modules<B, S>(
+fn place_modules<B, S>(
     table: &BootFileTable,
     memmap: &[MemoryRegion],
     pool: PlacementPool,
