@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；`kernel_image_gates` 经 `bootface_common` 只再导出 `write_hex`；测试模块不保留未使用导入、别名假用或多余 `mut`。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；`kernel_image_gates` 经 `bootface_common` 只再导出 `write_hex`；测试模块不保留未使用导入、别名假用、假用型标注或多余 `mut`。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -27,6 +27,8 @@ check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负�
 `BootPageSupport::validate` 只保留运行期物理地址上界检查，静态尺寸关系改由各架构 `HugePages` 实现旁的 const 断言钉住（测试专用 `from_parts` 仅注入运行期回答）。
 
 `BootWindows::push` 用单次 `PhysRange` 构造判空/倒序；`validate` 零上界臂、huge 布局四条件、非法基页与栈顶对齐均有宿主负例，`InvalidBasePageSize` 文档只保留运行期含义。
+
+页大小文字量统一读 `minix_boot::BUMP_PAGE_SIZE`（PT 清零、模块页取整、bump 池尾计算）；`kmain_verify` 按架构精确校验入口 SP，不再只验高地址与对齐。
 
 ## Ch3. 决策清单
 
@@ -62,6 +64,8 @@ M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派�
 M-10 的空分配器直接由 `BootAlloc::new()` 构造，无调用点的 `Default` 转发已删；`BootWindows` 容量上限有宿主 `should_panic` 负例。
 
 ## Ch4. 衔接声明
+
+qemu_test 载体的 SP 判据为 x86 `sp + 24 == kern_stack_top`、aarch64/riscv64 `sp == kern_stack_top`；方向与对齐检查保留。
 
 跨模块可见面只保留 `KERN_SIZE`、`SelfBootParams`、`run_self_boot` 与 `write_hex`；同文件内的 bootface 辅助与 `Elf64Phdr` 收为私有。
 
