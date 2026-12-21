@@ -19,8 +19,8 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.1 链接脚本三种形态
 
-- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 仅在基址常量上不同）：`x86_64.ld` 首段 VMA 含物理基址、`AT()` 减 `KERNEL_HIGH_BASE`；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址、`AT()` 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`。失败形态：漏写 `AT()` 或基址常量与脚本不一致，段体会落到 VMA 或错误物理地址（J1）。
-- 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本的差异。
+- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 在 VMA/AT() 形态上相同，仅基址常量不同）：`x86_64.ld` 首段 VMA 含物理基址；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址。具体 `AT()` 算式归 §4.1。失败形态：LMA 责任判错会让段体落到 VMA 或错误物理地址（J1）。
+- 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本在 VMA/AT() 形态与基址常量上的差异。
 - 代码锚点：`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`、`os/kernel-image/riscv64.ld:KERNEL_PHYS_BASE`
 - 教学要点：先给分类标准再列三形态；J1 的落点。
 
@@ -63,8 +63,8 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 4.1/4.2 脚本落地与 ELF 摆放
 
-- 讲什么：三份 `.ld` 的 `AT()` 写法；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。失败形态是符号与读值错配（栈顶不在 `.bss` 尾或跨距越界）。
-- 学会什么：能把 2–3 个链接符号对应到运行时读值。
+- 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。失败形态是符号与读值错配（栈顶不在 `.bss` 尾或跨距越界）。
+- 学会什么：能把 2–3 个链接符号对应到运行时读值，并写出三份脚本的 `AT()` 算式。
 - 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
 - 教学要点：按装载路径分记，不堆机制细节；失败形态落在符号对账。
 
