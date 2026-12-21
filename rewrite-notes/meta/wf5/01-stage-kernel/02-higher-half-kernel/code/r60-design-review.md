@@ -1,0 +1,28 @@
+<!-- wf5 {"body_sha": "9a097583d94097d246463d5458952cde2032cd0f9416f84904072aa308341f3f", "commit": "415fb4cfb7ba8d70612778524e1a0622540a8117", "dispatch": "ses_wf502highecode60designad63710bf588", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-review.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r60-d50df63d/design-review.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r60-d50df63d/inputs/body-ch12-978f71b7.md": 1.0}, "role": "design-review", "round": "r60", "rules": "96a31eba71f10e3f", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- CE-01: PASS — evidence: 表：机械层 failures=[]（CE-01 由 code-excellence-check 判过）；[segment_iter](os/libs/minix-elf/src/lib.rs) 所在 crate 与 [KERN_SIZE](os/kernel-image/src/bootface_common.rs) 所在 bin 都是 `#![no_std]`（`gates.rs`/`main.rs` 文件头各有 `#![no_std]`；`build.rs` 是宿主构建脚本，按判据豁免）
+- CE-02: PASS — evidence: 表：`ElfError | 非用户 errno（装载器内部错误，调用者映射） | minix3/sys/lib/libsa/loadfile_elf32.c 同样用内部返回码` `PageTableError::AllocationFailed | 内核启动期错误（arch 层） | minix3/minix/kernel/arch/i386/pg_utils.c 启动路径无 errno 返回` `PageSupportError / ModuleReject | 启动能力/拒收诊断 | 仅启动期 fail-closed，不进入用户可见 errno`；结论：本单元不新增用户可见 errno 映射，也没有自造 Minix 错误码
+- CE-03: PASS — evidence: 表：机械层 failures=[]；边界说明：arch trait 自身与启动契约豁免，[HigherHalf](os/kernel/src/boot/higher_half.rs) 的接口只有 `jump_to_kmain(&KernelInfo)`，不带硬件寄存器或编码；硬件名只出现在启动契约注释与 `os/arch/**` 实现里
+- CE-04: PASS — evidence: 表：机械层 failures=[]；`grep -nE 'Rc<|RefCell<'` 扫 12 个代码集文件无命中（`gates.rs` 测试模块里的 `std::cell::RefCell` 属 `#[cfg(test)]`）；BKL 区间表：`scheduler_loop` 持锁 → `idle` 在 `idle_halt` 前 `bkl_unlock`、唤醒后 `bkl_lock` → `finish_and_restore` 在 `restore_to_user` 前 `bkl_unlock`；`BootAlloc` 用 `AtomicU64`（boot 单线程，不跨 CPU 共享）
+- CE-05: PASS — evidence: 表：§Ch3 M-1..M-11 逐行有档位（保留 1 / 重设计 9 / [ARCH] 1）、C 源锚点、理由、备选与否决、当前落点与 delta；M-9 的 C 锚点显式写「无（C 只有 i386/earm）」；delta 列 M-11 写「扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e」，其余为「—」且 §Ch3 末行说明「相对上轮无变化」；与上轮 delta 另见 Probes
+- CE-06: PASS — evidence: 表：`HigherHalf`（3 arch 实现 + Mock；调用 `arch_boot_finish`/`resume_additive`）| `HugePages`（3 arch 实现 + MockPaging；调用 `map_huge`/`split_huge`）| `PageSize`（newtype，封住字节数/页数/位移混淆）| `BootPageSupport`（能力快照，1 构造点 + 1 校验点）| `BootWindows`（定长表，封住空窗口/倒序窗口）| `BootAlloc`（生产单例 + 测试实例）；SUBTRACTION-TABLE：6 行数据 = 6 个新增/扩展抽象，无占位行；无单实现 + 单导入者的 trait；`grep -nE 'TODO|FIXME|XXX'` 12 个文件无命中，无注释掉的代码
+- CE-07: PASS — evidence: 表：五标签覆盖 2 个机制（[run_self_boot](os/kernel-image/src/bootface_common.rs)、[KernelInfo](os/libs/minix-boot/src/kernel_info.rs)）；全仓 `@semantic` 仅 4 个文件（本代码集 2 个），其余 pub 项以 `//!` 模块职责 + `///` 为什么 覆盖，属仓库既有口径；SAFETY 均写不变量来源，例 [place_modules](os/kernel-image/src/bootface_common.rs)、[BootAlloc](os/kernel/src/boot_alloc.rs)；各文件 `//!` 首句可读
+- CE-08: PASS — evidence: 表：`test | mechanism | assertion | mutation | verdict`：`test_resume_accepts_consistent_range`（续游标）| 断言 `region()` 报 (0x7000_0000,0x7000_8000)、`used_bytes()=0x3000`、下次分配从 0x7000_3000 起 | 删 `resume` 的 next 存储或 init 用 base 代替 next → 红 | PASS；`test_region_rejects_corrupted_inverted_range`（读侧守卫）| valid resume 后改 end 触发 panic | 删 `region` 的 `is_consistent` → 不 panic | PASS；`dtb_bounded_rejects_an_overlap_at_the_kernel_boundary`（半开区间）| 边界一侧接受、一侧拒绝 | 把 `end <= kern_phys_base` 改成 `<` → 红 | PASS；`test_validate_requiring_sources_does_not_borrow_another_inputs_coverage`（权威过滤）| 他源记录覆盖也不被借用 | strict 分支传 `None` → 通过（红）| PASS；`test_segment_iter_filesz_exceeds_memsz_is_err`（写越界守卫）| 返回 `Err` 而非可装载段 | 删 `p_filesz > p_memsz` 检查 → 红 | PASS；TEST-DELTA: 0（本轮无测试改动；代码集共 208 个 `#[test]`）
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 依据: body-ch12:§1, body-ch12:§2.8, fact:fact#F1
+- §Ch1. 核心抽象 OK — 依据: body-ch12:§1.1, body-ch12:§1.2
+- §Ch2. 四条不变量 OK — 依据: fact:fact#F1, fact:fact#F3, body-ch12:§2.4, body-ch12:§2.5
+- §Ch3. 决策清单 OK — 依据: fact:fact#F4, body-ch12:§2.1, body-ch12:§2.2A
+- §Ch4. 衔接声明 OK — 依据: body-ch12:§1.3, fact:fact#F2
+
+## Probes
+- CE 机械层: failures=[]；warnings=CE-02/CE-05/CE-06/CE-08，已按 AI 判据逐条核对，无 FAIL。
+- 与上轮 delta: 设计侧仅 M-11 扩写（并入 Step 1 的 PDE 标志偏离），其余决策相对上轮无变化（§Ch3 末行）；本轮全量复审未发现新的 P0/P1/P2。
+- 未读懂处: 无；27 项必读全部读到尾（含 os/kernel/src/lib.rs 的 7487 行分段读完）。
+- 可删句: 无；Ch2 每条判据都能对到代码或宿主测试。
+- 回读: J1/J2 回读三份 .ld 的 AT()/ALIGN(0x200000)/ASSERT 与 check-layout 的 L4/L5/L9，数值一致。
+- 结构判定: 5 个位置全 OK；无阻断 finding；CE-08 的 TEST-DELTA 为 0，不给正向代理量。
+- 金样本: os/kernel/src/boot_alloc.rs::region 的守卫注释「Only a completely untouched instance is uninitialized. A corrupted resume must not slip past the consistency assert just because its end happens to be zero.」
+
+SUBAGENT WORK END
