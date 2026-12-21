@@ -65,7 +65,11 @@ M-3 的 `e_machine` 与 `machine_type` 因无读者已删除；M-8 的栈顶派�
 
 M-10 的空分配器直接由 `BootAlloc::new()` 构造，无调用点的 `Default` 转发已删；`BootWindows` 容量上限有宿主 `should_panic` 负例。
 
+M-2 的两份非 x86 链接脚本头注按同一口径列差异；`HigherHalf::jump_to_kmain` 的 Safety 前置条件包含栈顶 16 字节预检。
+
 ## Ch4. 衔接声明
+
+`span_overlaps` 对空区间返回假；模块落点在 checked 算术后也转调该谓词，溢出仍由 checked 端拒绝。
 
 半开区间相交判据统一为 `kernel_image_gates::span_overlaps`，模块源/落点与两个自举保留区共用；溢出采取保守覆盖。
 
