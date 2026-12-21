@@ -1630,7 +1630,7 @@ direct leg 里 `la` 算出的是符号的物理地址，`jalr` 会把 PC 留在�
     let report = storage.report(
         VirBytes(params.kern_virt_base),
         PhysBytes(params.kern_phys_base),
-        params.kern_size,
+        KERN_SIZE,
     );
     report.validate_requiring_sources(minix_boot::RamAuthority::DTB);
     ...
