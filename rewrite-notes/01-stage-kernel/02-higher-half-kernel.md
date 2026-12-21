@@ -707,7 +707,7 @@ C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清
 
 | 方案 | 选/否 | 代价 |
 |---|---|---|
-| 自建只读解析器，零堆分配（返回迭代器而不是 `Vec`） | 选 | 自己维护边界检查与错误分类；换来的是"读字节数组"这一种接口，两侧（boot-shim 与内核早期）都不依赖分配器 |
+| 自建只读解析器，解析器接口零堆分配（返回迭代器）；调用方按需收集段表（boot-shim 收进 `Vec`） | 选 | 自己维护边界检查与错误分类；换来的是"读字节数组"这一种接口 |
 | 引入通用 ELF 库 | 否 | 通用库覆盖符号表、section、重定位等本路径不读的部分；两侧环境的分配能力不同（boot-shim 早期只有页粒度的固件分配，内核早期堆未初始化），共用的最小面反而更难对齐 |
 | 用 `#[repr(C)]` 结构体加 `transmute` 直接解释字节 | 否 | 输入是文件字节切片，其对齐不可控；逐字段 `from_le_bytes` 与对齐无关，也不需要假设结构体无填充 |
 
@@ -1469,7 +1469,7 @@ Step 3 的 `enable()` 在 x86-64 上做四件事：
 
 
 
-**入口栈对齐与 SSE（承接 01 篇的 2.2 节）**：Rust 侧不继承这个问题：三个内核镜像的引导栈顶由链接脚本的 `. = ALIGN(16)` 保证 16 字节对齐；x86_64 的入口 asm 另显式 `and rsp, -16`；`jump_to_kmain` 三架构均再对齐一次，x86_64 另按 psABI 做 `sub rsp, 8` 调整。x86_64 内核镜像以 `x86_64-unknown-none` 构建，该目标默认不启用 SSE/SSE2（`rustc --print cfg` 只给出 `fxsr`）；boot-shim 的 `x86_64-unknown-uefi` 目标另在 `os/.cargo/config.toml` 显式加了 `-C target-feature=-sse,-sse2,-mmx`，两条通路的取舍分开记。
+**入口栈对齐与 SSE（承接 01 篇的 2.2 节）**：Rust 侧不继承这个问题：三个内核镜像的引导栈顶由链接脚本的 `. = ALIGN(16)` 保证 16 字节对齐；x86_64 的入口 asm 另显式 `and rsp, -16`；`jump_to_kmain` 的 asm 内，x86_64 与 aarch64 再对齐一次（x86_64 另按 psABI 做 `sub rsp, 8` 调整），riscv64 没有对齐指令、依赖 `kern_stack_top` 已由 `boot_validate_and_prepare` 预检保证对齐。x86_64 内核镜像以 `x86_64-unknown-none` 构建，该目标默认不启用 SSE/SSE2（`rustc --print cfg` 只给出 `fxsr`）；boot-shim 的 `x86_64-unknown-uefi` 目标另在 `os/.cargo/config.toml` 显式加了 `-C target-feature=-sse,-sse2,-mmx`，两条通路的取舍分开记。
 
 ### 4.4 三架构的成对跳转
 
