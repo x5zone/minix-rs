@@ -1040,7 +1040,7 @@ pub trait HigherHalf {
 
 栈顶的 16 字节对齐不再是调用者要传对的值：`boot_validate_and_prepare` 的断言覆盖现算的 `kern_stack_top`，三份实现拿到的就是同一个值（`kinfo.kern_stack_top()`），形参与断言可能各说各话的那条缝已经消掉。实现不再本地断言：对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU 载体 `kmain_verify` 检查，两处职责不同。删除形参的动机是“第二来源”：只要它还以参数形式存在，一个与 `kinfo` 不一致的值在类型上完全合法，编译器和测试都不会拦住。
 
-三架构的实现各自放在自己的模块里（`higher_half.rs` 的 [`struct X86_64HigherHalf`](os/kernel/src/arch/x86_64/higher_half.rs:struct X86_64HigherHalf)、`higher_half.rs` 的 [`struct AArch64HigherHalf`](os/kernel/src/arch/aarch64/higher_half.rs:struct AArch64HigherHalf)、`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kernel/src/arch/riscv64/higher_half.rs:struct Riscv64HigherHalf)）：两个生产调用点（`arch_boot_finish`、`resume_additive`）各自按所在通路选中本架构实现：直核家族经 `arch_boot` 的三份 `#[cfg]` 分支，v1 接收家族经 `resume_after_v1_decode` 的泛型体（aarch64 壳即该函数）；所以“两个调用点”与“三份实现分支”不是同一个计数；§4.4 逐条对照。
+三架构的实现各自放在自己的模块里（`higher_half.rs` 的 [`struct X86_64HigherHalf`](os/kernel/src/arch/x86_64/higher_half.rs:struct X86_64HigherHalf)、`higher_half.rs` 的 [`struct AArch64HigherHalf`](os/kernel/src/arch/aarch64/higher_half.rs:struct AArch64HigherHalf)、`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kernel/src/arch/riscv64/higher_half.rs:struct Riscv64HigherHalf)）：两个生产调用点（`arch_boot_finish`、`resume_additive`）各自按所在通路选中本架构实现：直核家族经 `arch_boot` 的三份 `#[cfg]` 分支，v1 接收家族经三份同名的 `resume_after_v1_decode` 壳转调泛型体 `resume_additive`（aarch64 那份壳带两行路标）；所以“两个调用点”与“三份实现分支”不是同一个计数；§4.4 逐条对照。
 
 取舍表：
 
