@@ -1037,7 +1037,7 @@ pub trait HigherHalf {
 | 分页已启用、两套映射已建立 | 调用者（direct 面是 `arch_boot_finish` 里 `arch_boot_impl` 的返回点；v1 面是 `resume_after_v1_decode`（三架构同名壳，公共体 `resume_additive`）） | 取指或压栈落在无映射地址 |
 | 跳转传入的指针与 `kmain` 消费的副本 | 调用者保证传入地址可读；生产 `kmain` 第一条语句即遮蔽为 `.bss` 副本，形参只做交接、不解引用；测试载体若直接解引用则需自行保证 | 生产路径解引用副本时页错误；载体解引用形参时页错误 |
 | 不返回 | 类型：`-> !` 让"返回"在编译期不成立 | 无法表达（不返回是签名的一部分） |
-| 栈顶 16 字节对齐 | `boot_validate_and_prepare` 断言来源值；实现不再本地断言，QEMU 载体由 `kmain_verify` 检查入口 SP | 未对齐时 `call`/`ret` 的 psABI/AAPCS64 前提破坏 |
+| 栈顶 16 字节对齐 | `boot_validate_and_prepare` 断言来源值；实现不再本地断言，QEMU 载体由 `kmain_verify` 检查入口 SP | 未对齐时 `call`/`ret` 的 psABI/AAPCS64/RISC-V psABI 前提破坏 |
 | 只调用一次 | 调用者（Safety 段的第三条写明；类型系统不区分调用次数） | 第二次调用会在已经切换的栈上再切一次，落点不可预期 |
 
 栈顶的 16 字节对齐不再是调用者要传对的值：`boot_validate_and_prepare` 的断言覆盖现算的 `kern_stack_top`，三份实现拿到的就是同一个值（`kinfo.kern_stack_top()`），形参与断言可能各说各话的那条缝已经消掉。实现不再本地断言：对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU 载体 `kmain_verify` 检查，两处职责不同。删除形参的动机是“第二来源”：只要它还以参数形式存在，一个与 `kinfo` 不一致的值在类型上完全合法，编译器和测试都不会拦住。
