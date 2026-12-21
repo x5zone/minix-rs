@@ -885,11 +885,11 @@ pub trait HugePages: Paging {
 }
 ```
 
-`map_huge`/`supports_huge_page` 没有默认实现；`split_huge` 在 trait 内带默认 `Err(NotSupported)`，因此“大页机制只放在 `HugePages`”仍只有一个入口：每个架构必须显式回答自己的页大小能力（x86-64 在 `supports_huge_page` 内查 `CPUID.80000001H:EDX.GBPAGES`，ARM64/RISC-V 按自己的翻译模式回答）。能力事实由 `BootPageSupport` 快照收集，内核镜像的选页由纯规划函数完成，`map_huge` 对这段映射只执行已经验证过的写入。Step 1 的恒等窗口是另一条路：它按文件级常量 `PageSize::MIB_2` 分片，不经 `BootPageSupport`/`supports_huge_page`；当前三架构的 4 KiB 翻译模式都支持 2 MiB 块，所以这条硬编码成立，但它不是“策略层已验证”的一部分。
+`map_huge`/`supports_huge_page` 没有默认实现；`split_huge` 在 trait 内带默认 `Err(NotSupported)`，因此“大页机制只放在 `HugePages`”仍只有一个入口：每个架构必须显式回答自己的页大小能力（x86-64 在 `supports_huge_page` 内查 `CPUID.80000001H:EDX.GBPAGES`，ARM64/RISC-V 按自己的翻译模式回答）。能力事实由 `BootPageSupport` 快照收集，内核镜像的选页由纯规划函数完成，`map_huge` 对这段映射只执行已经验证过的写入。Step 1 的恒等窗口是另一条路：它按文件级常量 `PageSize::MIB_2` 分片，不经 `BootPageSupport` 的策略选择（`map_huge` 内部仍校验 `supports_huge_page`）；当前三架构的 4 KiB 翻译模式都支持 2 MiB 块，所以这条硬编码成立，但尺寸不来自策略快照。
 
 四条理由（1）–（4），逐条对应可检查的事实：
 
-（1）`HugePages: Paging` 是**超集**关系：boot 阶段用 `A: BootArch` 一个 bound 就能同时取到 `A::Paging`（`new_from_page`/`enable`）、`A::DirectMap` 的窗口常量与 `A::DmInstaller` 的装叶实现（`arch_boot_impl<A: BootArch>` 就是这么写的；大页入口经 `HugePages` 另取）。运行时只用 `P: Paging` 的消费者不必携带大页负担。
+（1）`HugePages: Paging` 是**超集**关系：boot 阶段用 `A: BootArch` 一个 bound 就能取到本架构的页表实现与 Direct Map 窗口常量、装叶实现（`arch_boot_impl<A: BootArch>` 就是这么写的；大页入口经 `HugePages` 另取）。运行时只用 `P: Paging` 的消费者不必携带大页负担。
 （2）标识方式因架构而异，但标识位不进入 trait。x86-64 靠条目的 PS 位（bit 7）区分大页与"指向下一级表"，`map_huge` 在实现内用局部 `huge_flag` 取它；ARM64 与 RISC-V 没有这一位。把标识位提成"三个架构都要提供、其中两个恒为 0"的 trait 常量，等于把架构差异写进共有接口，所以它留在实现里。
 （3）大页是**可选能力**而不是基础能力。x86-64 的首选是 1 GiB、回退 2MB；把 `map_huge` 放进 `Paging` 会让所有 `Paging` 实现都必须实现它，包括那些不打算支持大页的实现。
 （4）大页能力不塞进 `Paging`：`Paging` 本身已有 23 个成员（`const PAGE_SIZE` 与 22 个方法），职责面并不窄：覆盖页表生命周期与范围操作；这里列出的 `new_from_page`/`from_active_root`/`map`/`unmap`/`query`/`enable` 只是与本节论证直接相关的六项。基础 trait 已经承担页表生命周期与范围操作，不应再把可选的块尺寸策略压进去；`split_huge` 不在 `Paging` 而在 `HugePages`（带默认实现），正是这条边界的正面例证。
@@ -898,7 +898,7 @@ pub trait HugePages: Paging {
 
 | 方案 | 否决理由（对应上面哪条） |
 |---|---|
-| 把 `HugePages` 的常量面（`HUGE_PAGE_SIZES`/`HUGE_PAGE_SIZE`/`FALLBACK_HUGE_PAGE_SIZE`）移入 `Paging` | 违反第 2、3 条：尺寸阶梯是可选能力，放进基础 trait 等于让所有 `Paging` 实现都声明自己支持大页；标识位留在实现内，正因为它不是三架构共有的常量（`map_huge` 方法本身不在这次搬移范围内） |
+| 把 `HugePages` 的常量面（`HUGE_PAGE_SIZES`/`HUGE_PAGE_SIZE`/`FALLBACK_HUGE_PAGE_SIZE`）移入 `Paging` | 违反第 3、4 条：尺寸阶梯是可选能力，放进基础 trait 等于让所有 `Paging` 实现都声明自己支持大页；标识位仍留在实现内（第 2 条）（`map_huge` 方法本身不在这次搬移范围内） |
 | 另立一个只服务 boot 的 `PageTableBoot` trait | 与 `Paging::map/query` 重复——同一套硬件操作出现两个 trait，调用方要同时满足两个 bound |
 | 不定义 trait，直接把 `map_huge` 写成具体类型的方法 | boot 路径无法用泛型统一三种架构；`arch_boot_impl<A>` 的 `A::Paging` 会退化成三个 `#[cfg]` 分支 |
 
