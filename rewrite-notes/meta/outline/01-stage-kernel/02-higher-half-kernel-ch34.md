@@ -80,4 +80,4 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 - 讲什么：按阶段列路径：装载→建根→开分页→换栈跳转→kmain；C 对照给语义点：`head.S` `multiboot_init` 的第二跳、`pre_init` 的映射先于开分页、J1–J4 同一语义。C 侧顺序为 `multiboot_init`→`pre_init`→`kmain`，映射先于开分页。
 - 学会什么：能点明三架构实现各异、语义同一，并列出 J1–J4 作为“同一”的语义清单。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
-- 教学要点：用对照表收束，不重复 Ch3 设计理由。
+- 教学要点：对照表按阶段（装载→建根→开分页→换栈跳转→kmain）行、三架构与 C 列，J1–J4 标在对应格；机制细节回指 §4.3/4.4。
