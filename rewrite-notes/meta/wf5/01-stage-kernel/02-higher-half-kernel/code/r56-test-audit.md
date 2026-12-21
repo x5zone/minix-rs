@@ -1,0 +1,101 @@
+<!-- wf5 {"body_sha": "56e679ae70777da3344510d663ee653e7ed9ea40dbc919eb6e54175919c1f2ed", "commit": "6e4c985f3170fce64065a20201120b00675f105f", "dispatch": "ses_wf502highecode56testa381c045296f9", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r56-285e11c0/inputs/body-ch12-978f71b7.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r56-285e11c0/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r56", "rules": "96a31eba71f10e3f", "unit": "code", "upstream": {"body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P2] §Ch3. 决策清单 — 三份链接脚本的 ASSERT 上界字面量（[x86_64.ld](os/kernel-image/x86_64.ld) 第 111 行、[aarch64.ld](os/kernel-image/aarch64.ld) 第 115 行、[riscv64.ld](os/kernel-image/riscv64.ld) 第 122 行的 `0x400000`）是 `bootface_common::KERN_SIZE` 的第二份拷贝，没有任何宿主测试把两者对账：`check-layout.sh` L9 只比较实测 ELF 跨距与 KERN_SIZE，把 ASSERT 放宽到 `0x800000` 而镜像仍是 `0x400000` 时全部宿主测试与 L9 仍绿，随后镜像长到 `0x500000` 链接照样通过而 KERN_SIZE 仍是 `0x400000`，分类与 DM 覆盖只扣 4 MiB，`.bss` 尾部落在保留窗口之外，VM 启动分配器可能把它当空闲页发出。 — 最小修法：在 [bootface_layout_constants_are_pinned](os/kernel-image/src/gates.rs) 里解析三份 `.ld` 的 ASSERT 上界，并断言等于同测试从 `bootface_common.rs` 取出的 KERN_SIZE。 — 依据: §Ch3. 决策清单, §Ch4. 衔接声明
+- [P3] §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） — [BootWindows::push](os/kernel/src/lib.rs) 的容量 panic 臂没有测试抵达：`MAX_BOOT_WINDOWS = 180` 只由 `BOOT_WINDOW_FLOOR` 的编译期下界断言保护，超容仍是运行期 panic。 — 最小修法：在 `os/kernel/src/lib.rs` 的 mock 测试里填满 `MAX_BOOT_WINDOWS` 个窗口后，用 `should_panic` 断言下一次 push。 — 依据: §Ch2. 四条不变量
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 对照 §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明, fact:fact#F1, body-ch12:§1.1
+- §Ch1. 核心抽象 OK — 对照 §02-design.v4, §Ch2. 四条不变量, body-ch12:§1.1
+- §Ch2. 四条不变量 OK — 对照 §02-design.v4, §Ch3. 决策清单, fact:fact#F1, fact:fact#F3, body-ch12:§1.2, body-ch12:§2.4, body-ch12:§2.5
+- §Ch3. 决策清单 OPEN — 依据: §Ch3. 决策清单, §Ch4. 衔接声明（M-6 的链接期 ASSERT 上界未与 KERN_SIZE 对账，见 Findings 的 [P2]）
+- §Ch4. 衔接声明 OK — 对照 §Ch3. 决策清单, §02-design.v4, body-ch12:§1.3
+
+## Probes
+- CE-01: PASS — evidence: 表：代码集 12 个 os/**/*.rs；failures=[]；warnings=CE-02/CE-05/CE-06/CE-08（机械层无失败）
+- 变异: os/kernel-image/src/gates.rs:dtb_bounded — 把内核区间判定 `end <= kern_phys_base` 改成 `end < kern_phys_base`：结束于内核装载基址的 DTB 被误拒，两条测试变红（M13，exit 101）。
+- 基线: `cargo test -p minix-arch --lib --features runtime-window` = 299 passed；`cargo test -p kernel-image --lib` = 26 passed；`cargo test -p minix-boot -p minix-elf` = 274 + 23 passed；`cargo test -p minix-kernel --features mock --lib boot_alloc|higher_half` = 15 + 1 passed。
+- 变异预算: 本轮实际执行变红改动 13 次（M1–M13，均在运行目录的 audit/os 副本上做，含 1 次等价变异 M3b exit 0）；A/B 行下限 min(5, A/B 行数)=5，已超出。未单跑的行在覆盖表「已执行」列如实标注。
+- qemu: 本轮未执行真机门；qemu 可达行在「现有测试」列给出对应测试名（os/qemu-tests/）。
+- 回归门范围: 运行目录内没有 test-scope/qemu-scope 裁决文件；qemu 可达性按 os/qemu-tests/README.md 与 run_all.sh 的清单判定。
+- 覆盖表: 条目=R-001；后果=B；可达=host；现有测试=MockPaging 与三架构 HugePages 实现旁的 const assert `huge_page_layout_is_static`（列出且严格有序）；变红改动=MockPaging `HUGE_PAGE_SIZE` GIB_1→MIB_2；已执行=M1 exit 101；verdict=OK
+- 覆盖表: 条目=R-002；后果=B；可达=host；现有测试=同上的 const assert（preferred 必须在列表且严格大于 fallback）；变红改动=同 M1（改的正是 HUGE_PAGE_SIZE）；已执行=M1 exit 101；verdict=OK
+- 覆盖表: 条目=R-003；后果=B；可达=host；现有测试=同上的 const assert（fallback 必须在列表且大于基页）；变红改动=MockPaging `FALLBACK_HUGE_PAGE_SIZE` MIB_2→KIB_4；已执行=未单跑（同一 const assert，M1 已证该断言非恒真）；verdict=OK
+- 覆盖表: 条目=R-004；后果=D；可达=qemu；现有测试=无（纯注释行，行为由 R-005 承载）；变红改动=无（注释不产生行为）；已执行=不适用；verdict=不适用(注释行)
+- 覆盖表: 条目=R-005；后果=A；可达=host；现有测试=`default_split_huge_reports_not_supported` 断言 `err()==Some(NotSupported)`；变红改动=默认臂 `Err(NotSupported)`→`Ok(false)`；已执行=M2 exit 101；verdict=OK
+- 覆盖表: 条目=R-006；后果=A；可达=host；现有测试=`validate_rejects_zero_phys_addr_limit` 断言 `Err(InvalidPhysAddrLimit)`；变红改动=删掉 `phys_addr_limit == 0` 检查；已执行=M3 exit 101；verdict=OK
+- 覆盖表: 条目=R-007；后果=A；可达=host；现有测试=`named_sizes_have_their_byte_values` 断言 `KIB_4.bytes()==4096`；变红改动=`KIB_4`→`Self(4097)`；已执行=未单跑（M4 已证同测试的 MIB_2 行非恒真）；verdict=OK
+- 覆盖表: 条目=R-008；后果=A；可达=host；现有测试=同上断言 `MIB_2.bytes()==1<<21`；变红改动=`MIB_2`→`Self(1<<20)`；已执行=M4 exit 101；verdict=OK
+- 覆盖表: 条目=R-009；后果=A；可达=host；现有测试=同上断言 `GIB_1.bytes()==1<<30`；变红改动=`GIB_1`→`Self(1<<29)`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-010；后果=A；可达=host；现有测试=`construction_rejects_non_powers_of_two_and_sub_page_sizes` 断言 `try_from_bytes(0)==None`；变红改动=去掉 `bytes>=4096` 下界；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-011；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(2048)==None`；变红改动=下界改为 `>=2048`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-012；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(3000)==None`；变红改动=去掉 `is_power_of_two` 检查；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-013；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(4095)==None`；变红改动=下界改为 `>4095`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-014；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(6144)==None`；变红改动=去掉 `is_power_of_two` 检查；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-015；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(4096)==Some(KIB_4)`；变红改动=`KIB_4`→`Self(4097)`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-016；后果=A；可达=host；现有测试=同上断言 `try_from_bytes(8192)==Some(PageSize(8192))`；变红改动=构造改成掩码到位图；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-017；后果=A；可达=host；现有测试=`detect_reports_the_mock_platform_facts`（runtime-window；CI arch-tests 腿带该特性）`.unwrap()`；变红改动=`phys_addr_limit` 返回 Err 而 detect 改成默认值；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-018；后果=A；可达=host；现有测试=同上断言 `base_page_size()==KIB_4`；变红改动=MockPaging PAGE_SIZE→8192；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-019；后果=A；可达=host；现有测试=同上断言 `phys_addr_limit()==1<<52`；变红改动=MockBootArch 上限改值；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-020；后果=A；可达=host；现有测试=同上断言 `preferred().size()==GIB_1`；变红改动=MockPaging HUGE_PAGE_SIZE→MIB_2；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-021；后果=A；可达=host；现有测试=同上断言 `preferred().supported()`；变红改动=`supports_huge_page` 恒 false；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-022；后果=A；可达=host；现有测试=同上断言 `fallback().size()==MIB_2`；变红改动=MockPaging FALLBACK→GIB_1；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-023；后果=A；可达=host；现有测试=同上断言 `fallback().supported()`；变红改动=`supports_huge_page` 恒 false；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-024；后果=A；可达=host；现有测试=同上断言 `validate()==Ok(())`；变红改动=validate 对非零上限也报错；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-025；后果=A；可达=host；现有测试=`detect_rejects_untrusted_phys_addr_limit` 断言 `err()==Some(InvalidPhysAddrLimit)`；变红改动=map_err 臂忽略错误；已执行=M3b exit 0（等价变异：validate 的零检查仍在，说明本行不能单独区分两条守卫）；verdict=OK
+- 覆盖表: 条目=R-026；后果=A；可达=host；现有测试=`usize_round_trip_is_checked_not_truncating` 断言 `try_from_usize(bytes as usize)==Some(size)`；变红改动=丢掉 u64 转换；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-027；后果=A；可达=host；现有测试=同上断言 `try_as_usize()==Some(bytes as usize)`；变红改动=Some 分支返回错值；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-028；后果=A；可达=host；现有测试=同上断言 `try_from_usize(0)==None`；变红改动=下界判断放宽；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-029；后果=A；可达=host；现有测试=`validate_rejects_zero_phys_addr_limit` 断言 `validate()==Err(InvalidPhysAddrLimit)`；变红改动=删零检查；已执行=M3 exit 101；verdict=OK
+- 覆盖表: 条目=R-030；后果=A；可达=host；现有测试=同上的 Err 字面行；变红改动=换错误变体；已执行=M3 exit 101；verdict=OK
+- 覆盖表: 条目=R-031；后果=A；可达=host；现有测试=`huge_page_layout_checks_all_four_static_conditions` 断言 fallback 不在列表时为 false；变红改动=去掉 fallback_listed 条件；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-032；后果=A；可达=host；现有测试=同上断言 preferred 不在列表时为 false；变红改动=去掉 preferred_listed 条件；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-033；后果=A；可达=host；现有测试=同上断言 fallback==基页时为 false；变红改动=`>` 改 `>=`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-034；后果=A；可达=host；现有测试=同上断言 preferred==fallback 时为 false；变红改动=`>` 改 `>=`；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-035；后果=A；可达=host；现有测试=同上断言反向序时为 false；变红改动=去掉顺序条件；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-036；后果=A；可达=host；现有测试=同上断言反向序（两者都在列表）时为 false；变红改动=只查列表不查顺序；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-037；后果=B；可达=host；现有测试=`detect_rejects_non_page_size_base` 的 `BadBasePaging::PAGE_SIZE=3000`；变红改动=3000→4096；已执行=M5 exit 101；verdict=OK
+- 覆盖表: 条目=R-038；后果=D；可达=host；现有测试=无（转发方法在测试里从不调用）；变红改动=无；已执行=不适用；verdict=不适用(仅为满足 trait 的转发样板，无读者)
+- 覆盖表: 条目=R-039；后果=D；可达=host；现有测试=无；变红改动=无；已执行=不适用；verdict=不适用(同上)
+- 覆盖表: 条目=R-040；后果=D；可达=host；现有测试=无；变红改动=无；已执行=不适用；verdict=不适用(同上)
+- 覆盖表: 条目=R-041；后果=D；可达=host；现有测试=无；变红改动=无；已执行=不适用；verdict=不适用(同上)
+- 覆盖表: 条目=R-042；后果=D；可达=host；现有测试=无（detect 在 base page size 处即返回，常量不被读）；变红改动=无；已执行=不适用；verdict=不适用(测试夹具里无读者的常量)
+- 覆盖表: 条目=R-043；后果=D；可达=host；现有测试=无（同上，detect 未走到 huge 常量）；变红改动=无；已执行=不适用；verdict=不适用(同上)
+- 覆盖表: 条目=R-044；后果=D；可达=host；现有测试=无（同上）；变红改动=无；已执行=不适用；verdict=不适用(同上)
+- 覆盖表: 条目=R-045；后果=A；可达=host；现有测试=`detect_rejects_non_page_size_base` 断言 `Some(InvalidBasePageSize)`；变红改动=PAGE_SIZE 3000→4096；已执行=M5 exit 101；verdict=OK
+- 覆盖表: 条目=R-046；后果=B；可达=qemu；现有测试=交叉构建编译期断言（CI kernel-image-cross-build 构建 riscv64 bin）+ `test-kernel-image-riscv64-bootface` 消费该镜像；变红改动=12→11：riscv64 构建 E0080，bootface 镜像无法产出，qemu 腿全红；已执行=未执行（宿主 x86_64 不编译该 cfg）；verdict=OK
+- 覆盖表: 条目=R-047；后果=B；可达=host+qemu；现有测试=`bootface_layout_constants_are_pinned` 断言 `BUMP_SIZE==0x0200_0000`；变红改动=0x0100_0000；已执行=M9 exit 101；verdict=OK
+- 覆盖表: 条目=R-048；后果=B；可达=qemu；现有测试=交叉构建 const assert + 宿主对 `BUMP_BASE` 字面量表达式的钉（`contains`）；变红改动=`BUMP_BASE` 改成非页对齐值；已执行=未单跑（字面量钉隐含对齐）；verdict=OK
+- 覆盖表: 条目=R-049；后果=B；可达=qemu；现有测试=交叉构建 const assert + 宿主字面量钉；变红改动=`BUMP_SIZE` 改成非页对齐值；已执行=M9 exit 101（字面量行；const assert 本身未跑）；verdict=OK
+- 覆盖表: 条目=R-050；后果=A；可达=qemu；现有测试=交叉构建 const assert；三个字面量分别由宿主测试钉住（KERN_PHYS_BASE、KERN_SIZE、BUMP_BASE）；变红改动=`BUMP_BASE` 改到 0x4030_0000；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-051；后果=B；可达=qemu；现有测试=交叉构建 const assert `size_of::<BootStorage>()<=16KiB`；变红改动=BootStorage 增长超过 16KiB；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-052；后果=B；可达=qemu；现有测试=交叉构建 const assert `WIRE_MODULE_CAP>=NR_BOOT_MODULES` + `BootStorage` 容量测试；变红改动=`WIRE_MODULE_CAP`→11；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-053；后果=B；可达=host；现有测试=`bootface_layout_constants_are_pinned` 断言 KERN_SIZE==0x40_0000，check-layout L9 另与实测跨距对账；变红改动=0x40_1000；已执行=M8 exit 101；verdict=OK
+- 覆盖表: 条目=R-054；后果=B；可达=qemu；现有测试=交叉构建对 `NAME_POOL` 的 const 求值（12 个名字都短于 16B）；变红改动=某个 MODULE_NAMES 超过 15 字节；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-055；后果=A；可达=qemu；现有测试=`test-kernel-image-riscv64-bootface` B1/B2（合法表）与 B4（坏表址 halt）；变红改动=magic 比较取反；已执行=未执行（qemu 本轮未跑）；verdict=OK
+- 覆盖表: 条目=R-056；后果=B；可达=qemu；现有测试=无（防御断言：module_table 宽度由 BootStorage 类型固定为 WIRE_MODULE_CAP=12）；变红改动=无输入可违反；已执行=不适用；verdict=不适用(类型保证的防御断言)
+- 覆盖表: 条目=R-057；后果=A；可达=host+qemu；现有测试=`module_dest_gate_rejects_kernel_overlap_and_overflow`（谓词）+ B1/B2 调用点；变红改动=`module_dest_ok` 恒 true；已执行=未单跑（谓词已有宿主测试）；verdict=OK
+- 覆盖表: 条目=R-058；后果=A；可达=qemu；现有测试=B1/B2/B6；变红改动=拷贝长度用 len+1；已执行=未执行（qemu 本轮未跑）；verdict=OK
+- 覆盖表: 条目=R-059；后果=A；可达=qemu；现有测试=B1/B2/B6；变红改动=名字槽偏移错一；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-060；后果=A；可达=qemu；现有测试=B1/B2/B6；变红改动=长度用 NAME_SLOT 而非 n；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-061；后果=A；可达=qemu；现有测试=B1/B2 正例 + B5（坏 status）+ B7（缺 /memory）；变红改动=先读后检边界；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-062；后果=A；可达=qemu；现有测试=B5/B7 + `fdt_layout::validate`；变红改动=用未校验的 totalsize 建切片；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-063；后果=A；可达=qemu；现有测试=无（设计登记为已知限制：QEMU 递入前拒绝坏容器）；变红改动=Err 臂改 unwrap；已执行=不适用；verdict=不适用(已登记已知限制)
+- 覆盖表: 条目=R-064；后果=A；可达=qemu；现有测试=B5 坏 status 命中 “DTB memmap rejected”；变红改动=Err 臂继续执行；已执行=未执行（qemu 本轮未跑）；verdict=OK
+- 覆盖表: 条目=R-065；后果=A；可达=qemu；现有测试=B1/B2；变红改动=表指针未过 magic 门就解引用；已执行=未执行；verdict=OK
+- 覆盖表: 条目=R-066；后果=D；可达=qemu；现有测试=无；变红改动=无（`bump_start<bump_end` 由常量保证）；已执行=不适用；verdict=不适用(不可达的防御 expect)
+- 覆盖表: 条目=R-067；后果=D；可达=qemu；现有测试=无；变红改动=无（KERN_SIZE>0）；已执行=不适用；verdict=不适用(不可达的防御 expect)
+- 覆盖表: 条目=R-068；后果=D；可达=qemu；现有测试=无（注释行）；变红改动=无；已执行=不适用；verdict=不适用(注释)
+- 覆盖表: 条目=R-069；后果=A；可达=host；现有测试=`in_memmap_range_accepts_contained_span` 断言 `(0x1000,0x1000)` 为真；变红改动=`end<=r_end`→`end<r_end`；已执行=M6 exit 101；verdict=OK
+- 覆盖表: 条目=R-070；后果=A；可达=host；现有测试=同上断言 `(0x1800,0x800)` 为真；变红改动=同 M6；已执行=M6 exit 101（同测试首断言先红，该行同条件）；verdict=OK
+- 覆盖表: 条目=R-071；后果=A；可达=host；现有测试=`in_memmap_range_rejects_past_the_end` 断言 `(0x1800,0x801)` 为假；变红改动=去掉上界检查；已执行=M10 exit 101；verdict=OK
+- 覆盖表: 条目=R-072；后果=A；可达=host；现有测试=同上断言 `(0x1f00,0x101)` 为假；变红改动=去掉上界检查；已执行=M10 exit 101；verdict=OK
+- 覆盖表: 条目=R-073；后果=A；可达=host；现有测试=同上断言 `(0x1f00,0x200)` 为假；变红改动=去掉上界检查；已执行=M10 exit 101；verdict=OK
+- 覆盖表: 条目=R-074；后果=A；可达=host；现有测试=同上断言 `(0x0f00,0x200)` 为假；变红改动=去掉下界检查；已执行=M10 exit 101；verdict=OK
+- 覆盖表: 条目=R-075；后果=A；可达=host；现有测试=`in_memmap_range_rejects_overflowing_span` 断言 `(u64::MAX-3,8)` 为假；变红改动=checked_add→saturating_add；已执行=M11 exit 101；verdict=OK
+- 覆盖表: 条目=R-076；后果=A；可达=host；现有测试=同上断言回绕区间的 `(u64::MAX-1,1)` 为假；变红改动=checked_add→saturating_add；已执行=M11 exit 101；verdict=OK
+- 覆盖表: 条目=R-077；后果=A；可达=host；现有测试=`dtb_bounded_accepts_a_span_below_the_kernel`；变红改动=`dtb_pa>=dram_base`→`>`；已执行=M7 exit 101；verdict=OK
+- 覆盖表: 条目=R-078；后果=A；可达=host；现有测试=`dtb_bounded_accepts_a_span_above_the_kernel`；变红改动=kern 相交条件改严；已执行=未单跑（M13 已证同族边界非恒真）；verdict=OK
+- 覆盖表: 条目=R-079；后果=A；可达=host；现有测试=`dtb_bounded_rejects_a_span_past_dram_end`；变红改动=去掉 dram_end 上界；已执行=未单跑；verdict=OK
+- 覆盖表: 条目=R-080；后果=A；可达=host；现有测试=`dtb_bounded_accepts_a_span_starting_at_the_kernel_end`；变红改动=`end<=kern_phys_base`→`<`；已执行=M13 exit 101；verdict=OK
+
+SUBAGENT WORK END
