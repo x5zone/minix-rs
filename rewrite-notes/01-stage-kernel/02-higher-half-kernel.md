@@ -739,7 +739,7 @@ pub struct LoadSegment {
 
 字段只保留本仓要读的：`Elf64Ehdr` 不存 `e_type`（`parse_ehdr` 在偏移 16 局部校验 `ET_EXEC`）、不存 `e_machine`（已删除）；它还丢了 `e_ident`、`e_version`、`e_flags`、`e_shoff`、`e_shentsize`、`e_shnum`、`e_shstrndx`、`e_ehsize`（`e_ident` 的前 6 个字节由 `parse_ehdr` 单独检查，不放进结构体）；`Elf64Phdr` 与 `LoadSegment` 也不保留 `p_align`：本仓没有消费者，多存一份只会让读者以为有对齐契约。
 
-这些字段在文件里的字节位置写在解析函数里，`lib.rs` 的 [`fn parse_ehdr`](os/libs/minix-elf/src/lib.rs:fn parse_ehdr) 与 `:fn parse_phdr` 逐字段用 `from_le_bytes` 读：
+这些字段在文件里的字节位置写在解析函数里，`lib.rs` 的 [`fn parse_ehdr`](os/libs/minix-elf/src/lib.rs:fn parse_ehdr) 与 [`fn parse_phdr`](os/libs/minix-elf/src/lib.rs:fn parse_phdr) 逐字段用 `from_le_bytes` 读：
 
 | 字段 | 头部内偏移 | 读它的代码 |
 |---|---|---|
@@ -748,7 +748,7 @@ pub struct LoadSegment {
 | `e_phoff` / `e_phentsize` / `e_phnum` | 32 / 54 / 56 | `SegmentIter::new` 的表范围检查与步进 |
 | `p_type` / `p_flags` / `p_offset` / `p_vaddr` / `p_paddr` / `p_filesz` / `p_memsz` | 0 / 4 / 8 / 16 / 24 / 32 / 40 | `parse_phdr` 逐字段读取（`p_align` 在偏移 48，无读者，不读） |
 
-迭代器在 `next()` 里做类型过滤与范围检查：只有非 `PT_LOAD` 类型过滤走 `continue`（正常过滤），其余表项范围与段形失败都以 `Some(Err(..))` 浮出。`SegmentIter::new` 与 `parse_phdr` 的表范围算式用 `checked_mul`/`checked_add` 并以 `PhdrOutOfBounds` 拒绝，`SegmentIter::new` 还做整表边界检查（`lib.rs` 的 [`fn next`](os/libs/minix-elf/src/lib.rs:fn next)）：
+迭代器在 `next()` 里做类型过滤与范围检查：只有非 `PT_LOAD` 类型过滤走 `continue`（正常过滤），其余表项范围与段形失败都以 `Some(Err(..))` 浮出。`SegmentIter::new` 与 `parse_phdr` 的表范围算式用 `checked_mul`/`checked_add` 并以 `PhdrOutOfBounds` 拒绝，`SegmentIter::new` 还做整表边界检查（`lib.rs` 的 [`fn new`](os/libs/minix-elf/src/lib.rs:fn new)）；`fn next` 只做逐项 checked 运算。
 
 ```rust
 /* 节选（保留 next() 的类型过滤与四类 Err 返回；注释有改写；省略号处为返回值构造），os/libs/minix-elf/src/lib.rs:fn next。 */
@@ -766,7 +766,7 @@ pub struct LoadSegment {
             };
             self.index += 1;
 
-            // 表项越界/太小是畸形，不是过滤：以 Err 项浮出（I-48/D-084）
+            // 表项越界/太小是畸形，不是过滤：以 Err 项浮出
             let phdr = match parse_phdr(self.image, offset, self.ehdr.e_phentsize) {
                 Ok(p) => p,
                 Err(e) => return Some(Err(e)),
@@ -793,13 +793,13 @@ pub struct LoadSegment {
     }
 ```
 
-迭代器只把**非 `PT_LOAD` 类型**当作正常过滤（`continue`）；其余畸形一律以 `Some(Err(..))` 浮出：表项偏移溢出/越界是 `PhdrOutOfBounds`，`parse_phdr` 失败按具体变体返回，段文件字节越界是 `SegmentOutOfBounds`，`filesz > memsz` 是 `FileszExceedsMemsz`。调用方必须在第一个 `Err` 上短路：`compute_kernel_layout` 以 `seg_result?` 短路并把段表收进 `KernelImage`；`load_segments_into_phys_memory` 只接受 `ValidatedKernelImage`，构造这个类型的 `validate` 已经跑过段形检查。表项偏移与表范围均为 checked 运算（越界以 `PhdrOutOfBounds` 拒绝），“畸形段被静默跳过”这个旧缺口已经关闭；仍然开着的是“消费者若忽略 `Err` 项会继续遍历坏镜像”，所以每个调用点都必须短路。
+迭代器只把**非 `PT_LOAD` 类型**当作正常过滤（`continue`）；其余畸形一律以 `Some(Err(..))` 浮出：表项偏移溢出/越界是 `PhdrOutOfBounds`，`parse_phdr` 失败按具体变体返回，段文件字节越界是 `SegmentOutOfBounds`，`filesz > memsz` 是 `FileszExceedsMemsz`。调用方必须在第一个 `Err` 上短路：`compute_kernel_layout` 以 `seg_result?` 短路并把段表收进 `KernelImage`；`load_segments_into_phys_memory` 只接受 `ValidatedKernelImage`，构造这个类型的 `validate` 已经跑过段形检查。表项偏移与表范围均为 checked 运算（越界以 `PhdrOutOfBounds` 拒绝）；畸形段以 `Err` 浮出，调用方须在第一个 `Err` 短路，否则仍会继续遍历坏镜像。
 
-错误分类是枚举而不是整数（`lib.rs` 的 [`enum ElfError`](os/libs/minix-elf/src/lib.rs:enum ElfError)），共 **12 个变体**，按产生层分四组：文件头五道 → `TooShort`、`BadMagic`、`Not64Bit`、`NotLittleEndian`、`NotExecutable`；程序头表两道 → `PhdrOutOfBounds`、`PhdrEntryTooSmall`；迭代器段形两道 → `SegmentOutOfBounds`、`FileszExceedsMemsz`；loader 三道 → `NoLoadSegments`、`InvalidSegment`、`TargetBufferTooSmall { needed_end, buf_len }`。`filesz > memsz` 由迭代器返回 `FileszExceedsMemsz`，不再走 `InvalidSegment`；`InvalidSegment` 的返回点不止三个：`compute_kernel_layout` 的 `paddr + memsz` 的 `checked_add`、`kern_end_phys - kern_phys_base` 的 `checked_sub`、段间物理重叠三处之外，`segment_spans` 以 checked 运算拒绝 `paddr + memsz` 与源区间溢出，并对 offset/filesz 做 `usize::try_from`，`load_segments_into_buffer` 路径另有边界检查（见 §4.2）；因此不能把 loader 侧的“三道”读成 `InvalidSegment` 的返回点只有三处。源/目标重叠仍走 panic（与段间重叠的 `InvalidSegment` 不对称，是故意选择）。`TargetBufferTooSmall` 由缓冲区装载器的两循环产生（先验后写，不半装载）。`InvalidSegment` 的归一化仍会丢失“哪一段/哪个地址”的现场；把解析错误与装载错误进一步分层属于后续分层设计。
+错误分类是枚举而不是整数（`lib.rs` 的 [`enum ElfError`](os/libs/minix-elf/src/lib.rs:enum ElfError)），共 **12 个变体**，按产生层分四组：文件头五道 → `TooShort`、`BadMagic`、`Not64Bit`、`NotLittleEndian`、`NotExecutable`；程序头表两道 → `PhdrOutOfBounds`、`PhdrEntryTooSmall`；迭代器段形两道 → `SegmentOutOfBounds`、`FileszExceedsMemsz`；loader 三道 → `NoLoadSegments`、`InvalidSegment`、`TargetBufferTooSmall { needed_end, buf_len }`。`filesz > memsz` 由迭代器返回 `FileszExceedsMemsz`；`InvalidSegment` 的返回点不止 loader 侧三处：`compute_kernel_layout` 的 `paddr + memsz` 的 `checked_add`、`kern_end_phys - kern_phys_base` 的 `checked_sub`、段间物理重叠三处之外，`segment_spans` 以 checked 运算拒绝 `paddr + memsz` 与源区间溢出，并对 offset/filesz 做 `usize::try_from`，`load_segments_into_buffer` 路径另有边界检查（见 §4.2）；因此不能把 loader 侧的“三道”读成 `InvalidSegment` 的返回点只有三处。源/目标重叠仍走 panic（与段间重叠的 `InvalidSegment` 不对称，是故意选择）。`TargetBufferTooSmall` 由缓冲区装载器的两循环产生（先验后写，不半装载）。`InvalidSegment` 的归一化仍会丢失“哪一段/哪个地址”的现场；把解析错误与装载错误进一步分层属于后续分层设计。
 
 `LoadSegment` 的字段在两个装载场景下的用法不同，这张表把每个字段的去向列全：
 
-| 字段 | 装载内核镜像：摆放用 [`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory)，取基址与跨距用同文件 `:fn compute_kernel_layout` | 内核装载用户 ELF（[`fn load_elf_into`](os/arch/src/arch/boot.rs:fn load_elf_into)） |
+| 字段 | 装载内核镜像：摆放用 [`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory)，取基址与跨距用同文件 [`fn compute_kernel_layout`](os/boot-shim/src/loader.rs:fn compute_kernel_layout) | 内核装载用户 ELF（[`fn load_elf_into`](os/arch/src/arch/boot.rs:fn load_elf_into)） |
 |---|---|---|
 | `paddr` | 拷贝目标；`compute_kernel_layout` 也用它算 `kern_phys_base` 与 `kern_size` | 不使用：物理页由分配器选，PA 与 VA 无固定关系 |
 | `vaddr` | 只进 `compute_kernel_layout` 取最小值 | 映射的目标虚拟地址（逐页映射） |
