@@ -1114,6 +1114,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - **`SegmentIter`**：自建 ELF 解析器对 `PT_LOAD` 的迭代器；错误以 `Err` 出现，不静默跳过。
 - **`kern_stack_top`**：由 `kern_virt_base + kern_size` 派生的栈顶，不再作为 wire 标量传递。
 - **自举根**：分页开启时使用的第一张根页表；后续 Direct Map 在它上面追加映射。
+- **跨距收口**：用 2 MiB 对齐收住镜像跨距，使大页阶梯与栈顶对齐同时成立。
 - **成对跳转**：换栈与跳 PC 必须一起完成，且不返回。
 ## 4. 实现详解
 
