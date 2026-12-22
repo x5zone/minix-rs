@@ -1738,10 +1738,10 @@ fn rust_image_main(arena_pa: usize) -> ! {
 | 架构 | 谁建根表 | 谁开分页 | 交接值 | 内核入口 |
 |---|---|---|---|---|
 | x86_64 | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
-| aarch64（UEFI 链） | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
+| aarch64（UEFI 链） | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址 | 独立镜像高半 `_start` |
 | aarch64（直核） | 内核镜像自身（[`bootface_a64`](<os/kernel-image/src/bootface_a64.rs:fn bootface_a64>)） | 内核镜像自身（`arch_boot` → `enable`） | 无入参；UEFI 接收产物的 `x0 == 0` 只作诚实停机；DTB 从 RAM 基址固定位置读 | 独立镜像 `_start` |
 | riscv64（`-kernel` 直核） | 内核镜像自身（`bootface`） | 内核镜像自身（`arch_boot` → `enable`） | `a0`=hartid、`a1`=DTB；表址只从 DTB `/chosen` 的 `opensbi,boot-file-table` 属性取 | 独立镜像 `_start` |
-| riscv64（U-Boot 一族 / shim 生产通路） | `riscv64-uboot-shim` | shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
+| riscv64（U-Boot 一族 / shim 生产通路） | `riscv64-uboot-shim` | shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址 | 独立镜像高半 `_start` |
 
 （表的行按架构 × 链列；每条通路的计数与协议段换算以 01 篇的 3.6 节为唯一权威，本节不另立计数。）
 
@@ -1753,7 +1753,7 @@ aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `ope
 
 两处实现现状：
 
-- x86_64 的独立镜像入口已实现（接线状态见 01 篇的 3.1.1 节）：`rust_image_main(arena_pa)` 的 arena 基址来自 `_start` trampoline 转进 `rdi` 的 `rbx`（入口约定见 01 篇的 4.1 节），随后调用 `arch_boot_resume_v1`；`_start` trampoline 按源码次序执行 `cli`、`cld`、清 `.bss`（只碰 rdi/rcx）、设栈、把入口寄存器转进 SysV 第一参数 `rdi`、再 `call rust_image_main`（入口寄存器约定见 01 篇的 4.1 节）。内核镜像的产出与布局校验仍由 `check-layout.sh` 的 L0–L10 守住。
+- x86_64 的独立镜像入口已实现（接线状态见 01 篇的 3.1.1 节）：`rust_image_main(arena_pa)` 的 arena 基址来自 `_start` trampoline 转进 `rdi` 的 `rbx`，随后调用 `arch_boot_resume_v1`；`_start` trampoline 按源码次序执行 `cli`、`cld`、清 `.bss`（只碰 rdi/rcx）、设栈、把入口寄存器转进 SysV 第一参数 `rdi`、再 `call rust_image_main`。内核镜像的产出与布局校验仍由 `check-layout.sh` 的 L0–L10 守住。
 - riscv64 在 QEMU `-kernel` 直核场景下镜像按物理基址视图执行；代码按 `-mcmodel=medany` 编译，取址是 PC 相对的（§4.4）。"两基址相等"发生在哪类产物，按下表分清；生产链（`bootface` + 文件系统 + 高半链接）与 U-Boot 链接布局是另一套。
 
   | 产物 | 链接形态 | 两基址关系 | Step 2 守卫走向 |
@@ -1768,7 +1768,7 @@ aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `ope
 
   复算命令：`grep -n 'KERNEL_VIRT_BASE\|KERNEL_PHYS_BASE\|ENTRY' os/kernel-image/*.ld`（三份脚本各命中若干行；这里只摘 riscv64 的三个值：`KERNEL_VIRT_BASE = 0xFFFFFFC000000000`、`KERNEL_PHYS_BASE = 0x80200000`、`ENTRY(_start)`）。
 
-三个架构按**交付形态分构建产物**：aarch64 的盘面产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，盘面产物里的 `arena_pa == 0` 只作诚实失败；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实失败），直核产物只编 `bootface`。x86_64 没有直核面，接收臂的 `arena_pa` 为零只作诚实失败。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"入参：直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取。构建形态的落点见本节上表；aarch64 退回内联的对照在 01 篇的 3.6 节。
+三个架构按**交付形态分构建产物**：aarch64 的盘面产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，盘面产物里的 `arena_pa == 0` 只作诚实停机；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实停机），直核产物只编 `bootface`。x86_64 没有直核面，接收臂的 `arena_pa` 为零只作诚实停机。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"入参：直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取。构建形态的落点见本节上表；aarch64 退回内联的对照在 01 篇的 3.6 节。
 
 ### 4.6 与 Minix3 C 的对照
 
