@@ -1031,7 +1031,7 @@ pub trait HigherHalf {
 }
 ```
 
-方法上方的 Safety 段列了三条前置条件：①分页已启用且恒等映射与内核高映射都已建立；②`kinfo` 在跳转这一刻的活动视图里可读（v1 接收面是高地址引用，直核面在分页开启前传物理视图引用；生产 `kmain` 只比较指针、不解引用，消费的是 `.bss` 副本）；③只从引导 CPU 调用一次。栈顶不再是形参：三份实现都在函数体里用 `kinfo.kern_stack_top()` 现算，与 `kmain` 收到的启动信息同源。下表按顺序对上这三条（第 1、2、5 行），第 4 行是 ③ 附带的栈对齐预检（不是独立前置条件），第 3 行记的是**返回类型**（`-> !`）——它与三条并列，但**不是前置条件**：
+方法上方的 Safety 段列了三条前置条件：①分页已启用且恒等映射与内核高映射都已建立；②`kinfo` 在跳转这一刻的活动视图里可读（v1 接收面是高地址引用，直核面在分页开启前传物理视图引用；生产 `kmain` 只比较指针、不解引用，消费的是 `.bss` 副本）；③只从引导 CPU 调用一次。栈顶只从 `kinfo.kern_stack_top()` 派生，与 `kmain` 收到的启动信息同源。下表按顺序对上这三条（第 1、2、5 行），第 4 行是 ③ 附带的栈对齐预检（不是独立前置条件），第 3 行记的是**返回类型**（`-> !`）——它与三条并列，但**不是前置条件**：
 
 | 前置条件 | 谁保证 | 违反时的落点 |
 |---|---|---|
@@ -1041,7 +1041,7 @@ pub trait HigherHalf {
 | 栈顶 16 字节对齐 | `boot_validate_and_prepare` 断言来源值；实现不再本地断言，QEMU 载体由 `kmain_verify` 检查入口 SP | 未对齐时 `call`/`ret` 的 psABI/AAPCS64/RISC-V psABI 前提破坏 |
 | 只调用一次 | 调用者（Safety 段的第三条写明；类型系统不区分调用次数） | 第二次调用会在已经切换的栈上再切一次，落点不可预期 |
 
-栈顶的 16 字节对齐不再是调用者要传对的值：`boot_validate_and_prepare` 的断言覆盖现算的 `kern_stack_top`，三份实现拿到的就是同一个值（`kinfo.kern_stack_top()`），形参与断言可能不一致的那处缺口已经消掉。实现不再本地断言：对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU 载体 `kmain_verify` 检查，两处职责不同。删除形参的动机是“第二来源”：只要它还以参数形式存在，一个与 `kinfo` 不一致的值在类型上完全合法，编译器和测试都不会拦住。
+栈顶只从 `kinfo.kern_stack_top()` 派生，避免第二个来源与 `kinfo` 不一致；`boot_validate_and_prepare` 的断言覆盖现算的 `kern_stack_top` 16 字节对齐，入口 SP 由 QEMU 载体 `kmain_verify` 检查，实现不再本地断言，两处职责不同。
 
 三架构的实现各自放在自己的模块里（`higher_half.rs` 的 [`struct X86_64HigherHalf`](os/kernel/src/arch/x86_64/higher_half.rs:struct X86_64HigherHalf)、`higher_half.rs` 的 [`struct AArch64HigherHalf`](os/kernel/src/arch/aarch64/higher_half.rs:struct AArch64HigherHalf)、`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kernel/src/arch/riscv64/higher_half.rs:struct Riscv64HigherHalf)）：两个生产调用点（`arch_boot_finish`、`resume_additive`）各自按所在通路选中本架构实现：直核家族经 `arch_boot` 的三份 `#[cfg]` 分支，v1 接收家族经三份同名的 `resume_after_v1_decode` 壳转调泛型体 `resume_additive`（aarch64 那份壳带两行路标）；所以“两个调用点”与“三份实现分支”不是同一个计数；§4.4 逐条对照。
 
