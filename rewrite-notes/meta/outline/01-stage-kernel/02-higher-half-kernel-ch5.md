@@ -4,6 +4,8 @@
 
 镜像语义的保证分散在宿主单测、布局对账脚本与真机串口路标三层；本章把每条不变量映射到可执行证据，区分「能证明什么」与「不能证明什么」。
 
+三架构: Ch5 §5.2/§5.3 的布局断言与真机门链对三架构同判（x86_64、aarch64、riscv64 实现落点不同、判据同一）。
+
 ## 构件声明
 
 - 章首第一句：本篇从“跑过测试不等于语义正确”出发，追问每条不变量由哪层证据守住。
@@ -17,26 +19,26 @@
 
 - 讲什么：解析器、装载器、建表的宿主单测覆盖。
 - 学会什么：能说出每层单测证明的语义。
-- 代码锚点：`os/boot-shim/src/loader.rs:fn compute_kernel_layout`
+- 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`
 - 教学要点：先讲覆盖再讲边界。
 
 ### 5.2 布局契约 L0–L10
 
 - 讲什么：唯一权威断言清单及各条对账对象。
 - 学会什么：能按编号定位断言。
-- 代码锚点：`os/kernel-image/src/bootface.rs:const KERN_SIZE`
+- 代码锚点：`os/kernel-image/src/bootface.rs:KERN_SIZE`
 - 教学要点：强调唯一权威表，不在别处另立口径。
 
 ### 5.3 真机门链
 
 - 讲什么：test-higher-half 与入口面的串口路标。
 - 学会什么：能从路标反推启动阶段。
-- 代码锚点：`os/kernel/src/lib.rs:fn boot_stage`
+- 代码锚点：`os/kernel/src/lib.rs:boot_stage`
 - 教学要点：先讲路标顺序再讲失败定位。
 
 ### 5.4 反转核对
 
 - 讲什么：机制→需要证明什么的反向映射。
 - 学会什么：能判断某机制是否可证。
-- 代码锚点：`os/kernel/src/lib.rs:fn boot_validate_and_prepare`
+- 代码锚点：`os/kernel/src/lib.rs:boot_validate_and_prepare`
 - 教学要点：用对照表收束。
