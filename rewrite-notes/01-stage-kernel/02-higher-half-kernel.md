@@ -1142,7 +1142,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
     }
 ```
 
-一个 bin、三份脚本，宿主目标不追加链接参数（`None` 分支）。这里的"独立 ELF"不是形式选择：内核要控制入口点、段布局与符号地址三件事，而这三件事都写在自己的链接脚本里——`os/kernel-image/Cargo.toml` 把内核声明成 `[[bin]] name = "kernel"`（不是 `[lib]`），`build.rs` 把脚本按 `--target` 追加成链接参数，`ENTRY(_start)` 与四个输出段决定地址。编成 rlib 被别的程序链接时，这三件事由那个程序的链接脚本决定（载体形态正是如此，见 §3.1），内核对自己的布局就没有发言权。装载面也只接受这一种形态：`check-layout.sh` 的 L1 要求 ELF 类型是 `EXEC`，理由是装载路径没有重定位处理器（`os/.cargo/config.toml` 对 `x86_64-unknown-none` 显式设了 `relocation-model=static`）。
+一个 bin、三份脚本，宿主目标不追加链接参数（`None` 分支）。这里的"独立 ELF"不是形式选择：内核要控制入口点、段布局与符号地址三件事，而这三件事都写在自己的链接脚本里——`os/kernel-image/Cargo.toml` 把内核声明成 `[[bin]] name = "kernel"`（同包另有供宿主测试用的 `[lib] name = "kernel_image_gates"`，内核镜像由 `[[bin]]` 产出），`build.rs` 把脚本按 `--target` 追加成链接参数，`ENTRY(_start)` 与四个输出段决定地址。编成 rlib 被别的程序链接时，这三件事由那个程序的链接脚本决定（载体形态正是如此，见 §3.1），内核对自己的布局就没有发言权。装载面也只接受这一种形态：`check-layout.sh` 的 L1 要求 ELF 类型是 `EXEC`，理由是装载路径没有重定位处理器（`os/.cargo/config.toml` 对 `x86_64-unknown-none` 显式设了 `relocation-model=static`）。
 
 下面按 [`x86_64.ld`](os/kernel-image/x86_64.ld) 的顺序读一遍，逐段对上 §3.1 的四个量。
 
@@ -1229,7 +1229,7 @@ VPN[2] = (vaddr >> 30) & 0x1FF
 
 这类"把下级页表指针写到已有叶子条目上"的动作，映射接口本身会拦一次：各架构的 `map_huge` 命中叶子就返回 `PageTableError::AlreadyMapped`，而不是把叶子降级成表指针。页表多级结构与叶子判定的完整定义在 [`rewrite-notes/02-stage-vm/07-pagetable-struct.md`](../02-stage-vm/07-pagetable-struct.md)（该文已存在）；本节只用到基址选择的结论：riscv64 基址取 `0xFFFFFFC000000000`（VPN[2]=256），`0xFFFFFC…`/`0xFFFFC…` 因 VPN[2]=0 会与恒等映射共用槽位。
 
-基址常量的取值以高半映射槽位不与恒等窗口冲突为前提；`AlreadyMapped` 在建表点拦住，守卫的原因见 §3.1/§3.5。
+基址常量的取值以高半映射槽位不与恒等窗口冲突为前提；`AlreadyMapped` 在建表点拦住，守卫的语义见 §3.4/§3.6。
 
 跨距由链接期两条 `ASSERT` 守住（上界与 2 MiB 对齐，见 §3.5）；`_start` 在首段开头由 `.text.boot` 的排序与宿主 L3b/L6a 检查。
 
