@@ -1,0 +1,17 @@
+{
+ "gate": "anchors-unique",
+ "commit": "6ab3afe69fe33c7dafce5cfa44c6544c5879fe27",
+ "binding": {
+  "content": "db80cdce0340a29510ab9cf8b30d5a18dc4404d1b2aeeb1a80edefc362ccab7c",
+  "rules": "96a31eba71f10e3f",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:outline-contract": "e37240337081ec5dec3f58a532c198d049f213c1377fc255685320ca3455ba0b",
+  "gate:anchors-unique": "internal",
+  "gate:three-arch-line": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797979056442816139,
+ "at": "2026-12-23T06:37:36+0800",
+ "log": ""
+}
