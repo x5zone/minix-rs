@@ -629,7 +629,7 @@ Rust 侧不能照搬 C 的两份页目录与借槽机制：镜像仍是同一个
 | `wire` / `v1 arena` | 跨镜像交接的内存布局描述与载荷区 | §3.3/§3.8/§4.5 |
 | `delta` | riscv64 direct leg 的链接地址与执行地址之差 | §4.4 |
 | `kmain_verify` | QEMU 载体的入口 SP/PC/FP 验证函数 | §5.3 |
-| `RamAuthority` | 内存图权威来源（DTB 或 UEFI 内存图） | §3.7/§4.5 |
+| `RamAuthority` | 内存图权威来源（DTB 或 UEFI 内存图） | §4.1/§4.5 |
 | `L0–L10` | `check-layout.sh` 的布局断言编号，唯一清单在 §5.2 | §5.2 |
 | `LMA` / `VMA` | 装载地址 / 链接地址（`p_paddr` / `p_vaddr`） | §3.1 |
 | `DM` | 内核 Direct Map（内核地址空间的物理直映射窗口） | §3.6/§4.5 |
