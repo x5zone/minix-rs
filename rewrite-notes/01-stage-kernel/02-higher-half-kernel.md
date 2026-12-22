@@ -1769,7 +1769,7 @@ C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) �
 | 建根 | shim 建 bootstrap 根；直核无 | shim 或直核建根 | shim 或直核建根 | `pg_identity` + `pg_mapkernel` | J2/J3 |
 | 开分页 | `enable` | `enable` | `enable` | `pg_load` + `vm_enable_paging` | J3 |
 | 换栈跳转 | `HigherHalf` 实现 | `HigherHalf` 实现 | `HigherHalf` 实现 | `head.S` 换栈并 `call kmain` | J4 |
-| kmain | 高半 VMA | 高半 VMA | 高半 VMA（direct leg 加 delta） | `kmain` | J4 |
+| kmain | 高半 VMA | 高半 VMA | 高半 VMA（direct leg 加 delta） | `kmain` | J4（生产路径；测试载体见 §4.5） |
 
 | C 侧的机制 | Rust 侧落点 | 处置 | 差异原因 |
 |---|---|---|---|
