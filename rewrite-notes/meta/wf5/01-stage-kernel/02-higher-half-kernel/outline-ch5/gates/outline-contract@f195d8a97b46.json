@@ -1,0 +1,17 @@
+{
+ "gate": "outline-contract",
+ "commit": "f195d8a97b46516679b2eb46d35371ae41a2fa70",
+ "binding": {
+  "content": "fd7866f528bc5622630743f897fd0965e33189f396b9ac6ccc899e1f3f01aa23",
+  "rules": "96a31eba71f10e3f",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:outline-contract": "e37240337081ec5dec3f58a532c198d049f213c1377fc255685320ca3455ba0b",
+  "gate:anchors-unique": "internal",
+  "gate:three-arch-line": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1797971100170164012,
+ "at": "2026-12-23T04:25:00+0800",
+ "log": "outline-contract-check: PASS（/home/xzhao/github/minix-rs/rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch5.md）\n"
+}
