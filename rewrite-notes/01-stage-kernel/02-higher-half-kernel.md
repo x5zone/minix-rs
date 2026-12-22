@@ -1756,7 +1756,7 @@ aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `ope
 
 "四种协议段/交接面"是 01 篇的 3.6 节对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core），不是通路数——落到通路上有五条（三条 v1 发送通路同时属于 send 与 receive 两段）。这些通路有两个收敛点，按通路各归其一：走 `arch_boot` 的家族（三个 cfg 分支，含 x86_64/aarch64 内联测试载体）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。x86 的完整 stub 就是上面这一段；入口寄存器表见 01 篇的 4.1 节。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6 节的两种进入方式之一），注册不发生在它里面。
 
-`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（aarch64 `br {entry}` / riscv64 `jr {entry}` / x86_64 的 stub：实参与跳转序列见本节上段，不再重复）——01 篇的 4.1 节给出入口寄存器表。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（3.7 的反向推演已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
+`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（见本节上段）——01 篇的 4.1 节给出入口寄存器表。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（3.7 的反向推演已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
 
 两处实现现状：
 
@@ -1775,7 +1775,7 @@ aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `ope
 
   复算命令：`grep -n 'KERNEL_VIRT_BASE\|KERNEL_PHYS_BASE\|ENTRY' os/kernel-image/*.ld`（三份脚本各命中若干行；这里只摘 riscv64 的三个值：`KERNEL_VIRT_BASE = 0xFFFFFFC000000000`、`KERNEL_PHYS_BASE = 0x80200000`、`ENTRY(_start)`）。
 
-三个架构按**交付形态分构建产物**：aarch64 的磁盘镜像产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，磁盘镜像产物里的 `arena_pa == 0` 只作诚实停机；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实停机），直核产物只编 `bootface`。x86_64 没有直核面，接收臂的 `arena_pa` 为零只作诚实停机。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"入参：直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取。构建形态的落点见本节上表；aarch64 退回内联的对照在 01 篇的 3.6 节。
+三个架构按**交付形态分构建产物**：aarch64 的磁盘镜像产物（`fw-aarch64-uefi-recv`）只编 v1 接收臂、直核产物（`fw-aarch64-none`）只编自引导臂，磁盘镜像产物里的 `arena_pa == 0` 只作诚实停机；riscv64 的 `fw-riscv64-uboot` 接收镜像同理（`a0` 为零只作诚实停机），直核产物只编 `bootface`。x86_64 没有直核面，接收臂的 `arena_pa` 为零只作诚实停机。riscv64 的直核入口（`rust_image_main(boot_hart, dtb_phys)`）没有"交接指针"入参：直核场景只给 hartid 与 DTB，表址从 DTB `/chosen` 取。构建形态的落点见本节「架构 × 链」表；aarch64 退回内联的对照在 01 篇的 3.6 节。
 
 ### 4.6 与 Minix3 C 的对照
 
