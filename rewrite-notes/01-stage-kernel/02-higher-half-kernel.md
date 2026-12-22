@@ -706,7 +706,7 @@ x86_64 的 `kern_virt_base` 不是 `KERNEL_HIGH_BASE` 本身：首段 VMA 是 `K
 
 ### 3.2 ELF 解析器自建
 
-C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清零，这些都是 ELF 程序头里的字段；C 侧外部 multiboot 装载器（如 GRUB）读它们，树内自引导路径（boot monitor） 走 `LOADADDR(p_vaddr)` 的低 27 位，内核自己一行解析代码都没有。Rust 侧把 C 内联在引导器里的这段解析搬到独立 boot-shim：boot-shim 与内核镜像分属两个可执行体，装载发生在 shim 内、由 shim 自己按 `p_paddr` 摆放（§3.1 的表把 shim 记为装载方）。因此这些字段由 shim 用本节的共享解析器读，内核侧不解析自己的镜像（用户 ELF 仍用同一份解析器）；与 C 的差别不在“有没有外部装载者”，而在装载者是本仓代码、与内核共用同一份解析器。需要的字段只有几个：`p_paddr`、`p_vaddr`、`p_offset`、`p_filesz`、`p_memsz`、`p_flags`（`p_flags` 在装载内核镜像时用不到，在装载用户 ELF 时要用，见本节末的处置表）。符号表、重定位、section header 都不在适用范围内。
+C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清零，这些都是 ELF 程序头里的字段；C 侧外部 multiboot 装载器（如 GRUB）读它们，树内自引导路径（boot monitor）走 `LOADADDR(p_vaddr)` 的低 27 位，内核自己一行解析代码都没有。Rust 侧把 C 内联在引导器里的这段解析搬到独立 boot-shim：boot-shim 与内核镜像分属两个可执行体，装载发生在 shim 内、由 shim 自己按 `p_paddr` 摆放（§3.1 的表把 shim 记为装载方）。因此这些字段由 shim 用本节的共享解析器读，内核侧不解析自己的镜像（用户 ELF 仍用同一份解析器）；与 C 的差别不在“有没有外部装载者”，而在装载者是本仓代码、与内核共用同一份解析器。需要的字段只有几个：`p_paddr`、`p_vaddr`、`p_offset`、`p_filesz`、`p_memsz`、`p_flags`（`p_flags` 在装载内核镜像时用不到，在装载用户 ELF 时要用，见本节末的处置表）。符号表、重定位、section header 都不在适用范围内。
 
 解析器放在 `os/libs/minix-elf`，是一个独立 crate，被五个 crate 依赖（复算：`grep -rl 'minix-elf =' os/*/Cargo.toml os/*/*/Cargo.toml` 输出 `os/arch/Cargo.toml`、`os/boot-shim/Cargo.toml`、`os/servers/vfs/Cargo.toml`、`os/servers/vm/Cargo.toml`、`os/servers/rs/Cargo.toml` 五行）。用途按调用点分五类：boot-shim 用它装载**内核镜像**（按 `p_paddr` 逐段摆放），并用 `elf_file_end` 把模块 ELF 修剪到最后一个 `PT_LOAD` 的文件尾后整块拷贝（只修剪到最后一个 `PT_LOAD` 文件尾，不重定位、不逐段映射）；`boot.rs` 的 [`fn load_vm_elf`](os/arch/src/arch/boot.rs:fn load_vm_elf) 用它把用户 ELF 逐页映射进进程地址空间；[`trap_api.rs`](os/servers/rs/src/trap_api.rs) 的 exec 路径用它读段与入口点；[`vm_server.rs`](os/servers/vm/src/vm_server.rs) 的 bootstrap 装载用 `entry_point` 与 `segment_iter` 取入口与段表。vfs 的 exec 路径只在常量上借用它（`ET_EXEC`/`PT_LOAD`），表头解析是 [`exec_worker.rs`](os/servers/vfs/src/exec_worker.rs) 自带的 `ElfHead`。同一份"段迭代"语义被多个调用方共用，是它成为共享 crate 而不是某个模块内部实现的理由。
 
@@ -890,7 +890,7 @@ pub trait HugePages: Paging {
 
 四条理由（1）–（4），逐条对应可检查的事实：
 
-（1）`HugePages: Paging` 是**超集**关系：boot 阶段用 `A: BootArch` 一个 bound 就能取到本架构的页表实现与 Direct Map 窗口常量、装叶实现（`arch_boot_impl<A: BootArch>` 就是这么写的；大页入口经 `HugePages` 另取）。运行时只用 `P: Paging` 的消费者不必携带大页负担。
+（1）`HugePages: Paging` 是**超集**关系：boot 阶段用 `A: BootArch` 一个 bound 就能取到本架构的页表实现与 Direct Map 窗口常量、安装叶条目的实现（`arch_boot_impl<A: BootArch>` 就是这么写的；大页入口经 `HugePages` 另取）。运行时只用 `P: Paging` 的消费者不必携带大页负担。
 （2）标识方式因架构而异，但标识位不进入 trait。x86-64 靠条目的 PS 位（bit 7）区分大页与"指向下一级表"，`map_huge` 在实现内用局部 `huge_flag` 取它；ARM64 与 RISC-V 没有这一位。把标识位提成"三个架构都要提供、其中两个恒为 0"的 trait 常量，等于把架构差异写进共有接口，所以它留在实现里。
 （3）大页是**可选能力**而不是基础能力。x86-64 的首选是 1 GiB、回退 2MB；把 `map_huge` 放进 `Paging` 会让所有 `Paging` 实现都必须实现它，包括那些不打算支持大页的实现。
 （4）大页能力不塞进 `Paging`：`Paging` 本身已有 23 个成员（`const PAGE_SIZE` 与 22 个方法），职责面并不窄：覆盖页表生命周期与范围操作；这里列出的 `new_from_page`/`from_active_root`/`map`/`unmap`/`query`/`enable` 只是与本节论证直接相关的六项。基础 trait 已经承担页表生命周期与范围操作，不应再把可选的块尺寸策略压进去；`split_huge` 不在 `Paging` 而在 `HugePages`（带默认实现），正是这条边界的正面例证。
@@ -927,7 +927,7 @@ x86-64 的实现给出这套设计的两个可核对点（`paging.rs` 的 [`fn m
 - `HUGE_PAGE_SIZES`/`HUGE_PAGE_SIZE`/回退尺寸的阶梯属于内核纯策略层；选页阶梯与错误分支的完整摘录在 §3.5，本节只保留 trait 的尺寸能力声明。
 - `AlreadyMapped` 守卫处理的是"目标块已被占用"的两类情形：1 GiB 分支先拒绝任何已存在的 PDPT 条目（注释见 `if size_bytes == 1 << 30` 段）；2 MiB 分支先拒绝已存在的 1 GiB 叶（"A 1 GiB leaf blocks the finer install."），再拒绝已存在的 2 MiB 叶。这条守卫也回应本节的问题本身：扩展 trait 承担的不只是尺寸查询，还有"不得把已有大页降级、也不得重复安装同一个叶"这条非平凡契约——若把 `map_huge` 收进基础 trait，所有 `Paging` 实现都得背上它，哪怕该架构根本没有 1 GiB 叶。
 
-**去掉 `AlreadyMapped` 守卫会怎样**：直接按 2MB 路径往下走。`e3` 里原本存的是 `paddr | PRESENT | PS`（因为 1 GiB 大页的 PDPT 条目就是叶条目），代码会把 `e3 & ADDR_MASK` 当成下级 PD 页的物理地址。接下来 `read_pte_dm(pd + i2*8, ...)` 与 `write_pte_dm(pd + i2*8, ...)` 访问的是 `(e3 & ADDR_MASK) + i2*8`——也就是那个 1 GiB 物理块的基址加上偏移（这里的 `pd` 是 `e3 & ADDR_MASK` 取出的页目录基址，与形参 `paddr` 不同物；`paddr` 只作为写入值参与）：这段内存正被 1 GiB 映射覆盖，可能就是内核自己的数据页。写完之后 1 GiB 映射还在（条目没变），但它的前 4KB 已经被当成页表改写。守卫的代价是"这次 2MB 映射失败"，去掉守卫的代价是"被映射的那段物理内存头部被写坏"。
+**去掉 `AlreadyMapped` 守卫会怎样**：直接按 2MB 路径往下走。`e3` 里原本存的是 `paddr | PRESENT | PS`（因为 1 GiB 大页的 PDPT 条目就是叶条目），代码会把 `e3 & ADDR_MASK` 当成下级 PD 页的物理地址。接下来 `read_pte_dm(pd + i2*8, ...)` 与 `write_pte_dm(pd + i2*8, ...)` 访问的是 `(e3 & ADDR_MASK) + i2*8`——也就是那个 1 GiB 物理块的基址加上偏移（这里的 `pd` 是 `e3 & ADDR_MASK` 取出的页目录基址，与形参 `paddr` 不同物；`paddr` 只作为写入值参与）：这段内存正被 1 GiB 映射覆盖，可能就是内核自己的数据页。写完之后 1 GiB 映射还在（条目没变），但它的前 4 KiB 已经被当成页表改写。守卫的代价是"这次 2MB 映射失败"，去掉守卫的代价是"被映射的那段物理内存头部被写坏"。
 
 ### 3.5 镜像跨距收口：布局要满足映射粒度
 
@@ -956,8 +956,8 @@ let page_size = if preferred.supported() && layout_satisfies(preferred.size(), l
 
 | 情况 | 选中的粒度 | 后果 |
 |---|---|---|
-| 三个量（`kern_virt_base`、`kern_phys_base`、`kern_size`）都被 1GiB 整除且首选档受支持 | 架构的大页（三架构的 `HUGE_PAGE_SIZE` 都是 1GiB） | 内核映射用 1GiB 块；当前没有任何架构满足这条——三个物理基址（x86_64 `0x200000`、aarch64 `0x40200000`、riscv64 `0x80200000`）都不是 1GiB 对齐（aarch64/riscv64 的虚拟基址虽然对齐，但 `kern_size` 约 4MiB 本身不是 1GiB 的整数倍） |
-| 只能被 2MiB 整除且回退档受支持（三个架构的当前值都落这一档） | 回退档（`FALLBACK_HUGE_PAGE_SIZE` = 2MiB） | 用 2MiB 叶子，步进次数等于镜像跨距除以 2MiB（当前工件跨距 4MiB，即两次） |
+| 三个量（`kern_virt_base`、`kern_phys_base`、`kern_size`）都被 1 GiB 整除且首选档受支持 | 架构的大页（三架构的 `HUGE_PAGE_SIZE` 都是 1 GiB） | 内核映射用 1 GiB 块；当前没有任何架构满足这条——三个物理基址（x86_64 `0x200000`、aarch64 `0x40200000`、riscv64 `0x80200000`）都不是 1 GiB 对齐（aarch64/riscv64 的虚拟基址虽然对齐，但 `kern_size` 约 4 MiB 本身不是 1 GiB 的整数倍） |
+| 只能被 2 MiB 整除且回退档受支持（三个架构的当前值都落这一档） | 回退档（`FALLBACK_HUGE_PAGE_SIZE` = 2 MiB） | 用 2 MiB 叶子，步进次数等于镜像跨距除以 2 MiB（当前工件跨距 4 MiB，即两次） |
 | 两者都不整除且回退档受支持 | 无 | panic（消息只报 `no kernel page size satisfies the layout`，不点名三个量），发生在任何页表写入之前 |
 | 两者都不整除且回退档不受支持 | 无 | `FallbackUnsupported`（消息 `fallback page size … is not supported`），不是 `NoKernelPageSize` |
 
@@ -965,15 +965,15 @@ let page_size = if preferred.supported() && layout_satisfies(preferred.size(), l
 
 ```ld
 /* 代码引用，os/kernel-image/riscv64.ld（.bss 末尾的收口语句及其注释）。 */
-        /* 镜像跨距 2MiB 收口（Sv39 的大页阶梯就是 2MiB 叶子）：
+        /* 镜像跨距 2 MiB 收口（Sv39 的大页阶梯就是 2 MiB 叶子）：
            boot_validate_and_prepare 按 huge-page 阶梯选映射粒度，
-           kern_size 非 2MiB 对齐即 panic；kern_stack_top（镜像尾）同时
+           kern_size 非 2 MiB 对齐即 panic；kern_stack_top（镜像尾）同时
            获得对齐。收口属于末段 memsz，boot-shim 的 BSS 清零与
            kern_size 计算都以末段 memsz 端点为准。 */
         . = ALIGN(0x200000);
 ```
 
-这条语句在 `.bss` 的括号里，所以它加出来的是**末段的 `memsz`**。装载方算 `kern_size` 用的是"末段 `paddr + memsz`"，因此收口的长度直接进 `kern_size`；`kern_stack_top = kern_virt_base + kern_size` 也因此拿到同一个对齐。三个量（`kern_size`、`kern_stack_top`、映射循环的上界）由这一条 `ALIGN` 同时决定。三份脚本在收口之后各记一个 `__image_end`，并在 `SECTIONS` 之外用两条 `ASSERT` 把这件事钉在链接期：一条查 `__image_end` 减首段 VMA 不超过 `KERN_SIZE`（0x400000），另一条查该差值是 2MiB 的整数倍——后者正是“收口语句还在”的机械证据，删掉 `ALIGN` 会先在链接期失败，轮不到运行期 panic。x86_64 的首段 VMA 是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`，所以它的断言减这个和；aarch64/riscv64 减 `KERNEL_VIRT_BASE`。
+这条语句在 `.bss` 的括号里，所以它加出来的是**末段的 `memsz`**。装载方算 `kern_size` 用的是"末段 `paddr + memsz`"，因此收口的长度直接进 `kern_size`；`kern_stack_top = kern_virt_base + kern_size` 也因此拿到同一个对齐。三个量（`kern_size`、`kern_stack_top`、映射循环的上界）由这一条 `ALIGN` 同时决定。三份脚本在收口之后各记一个 `__image_end`，并在 `SECTIONS` 之外用两条 `ASSERT` 把这件事钉在链接期：一条查 `__image_end` 减首段 VMA 不超过 `KERN_SIZE`（0x400000），另一条查该差值是 2 MiB 的整数倍——后者正是“收口语句还在”的机械证据，删掉 `ALIGN` 会先在链接期失败，轮不到运行期 panic。x86_64 的首段 VMA 是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`，所以它的断言减这个和；aarch64/riscv64 减 `KERNEL_VIRT_BASE`。
 
 RISC-V 自引导面把跨距写成了常量 `0x40_0000`（4 MiB，`bootface_common.rs` 的 [`const KERN_SIZE`](os/kernel-image/src/bootface_common.rs:const KERN_SIZE)），并在 `arch_boot` 之前使用；`check-layout.sh` 的 L9 拿 `readelf` 实测的跨距与这个常量对账（§5.2）。工件当前跨距以 L9 的实测输出为准，不以常量注释里的说法为准。
 
@@ -981,11 +981,11 @@ RISC-V 自引导面把跨距写成了常量 `0x40_0000`（4 MiB，`bootface_comm
 
 | 方案 | 选/否 | 代价 |
 |---|---|---|
-| 链接脚本收口到 2MiB，运行时按阶梯选粒度 | 选 | 镜像尾部有最多 2MiB 的填充；换来粒度选择永不落进 panic 分支 |
+| 链接脚本收口到 2 MiB，运行时按阶梯选粒度 | 选 | 镜像尾部有最多 2 MiB 的填充；换来粒度选择永不落进 panic 分支 |
 | 不收口，运行时按实际 `kern_size` 用 4KiB 细粒度建表 | 否 | 内核镜像映射约 1024 个页表项（4 MiB ÷ 4 KiB = 1024），按 512 项一张表算约 5 张页表页（2 张末级页表页加各级目录页），这些页要从引导期 bump 区里出（`01-boot-shim-bootstrap.md` §3.4 的换手路径）；建表时间与池容量都要重算 |
-| 收口到更大粒度（1GiB） | 否 | 镜像远小于 1GiB，填充浪费以百 MB 计；且当前工件选中的粒度是 2MiB |
+| 收口到更大粒度（1 GiB） | 否 | 镜像远小于 1 GiB，填充浪费以百 MB 计；且当前工件选中的粒度是 2 MiB |
 
-**把收口改为 4KiB 对齐会怎样**：`kern_size` 不再是 2MiB 的整数倍，粒度选择落进 `else` 分支，panic 发生在任何页表写入之前——现场是"分页还没开就停"，消息只报 `no kernel page size satisfies the layout`，不点名三个量；三个量要用 `readelf -lW` 自己算。根因在链接脚本的段间距上，不在调用方传参上。把 [`riscv64.ld`](os/kernel-image/riscv64.ld) 的 `. = ALIGN(0x200000)` 删掉、其余不动，第一道门是链接期：`SECTIONS` 之外那条 `ASSERT((__image_end - KERNEL_VIRT_BASE) % 0x200000 == 0, …)` 直接失败，根本产不出镜像。要到达运行期 `plan_kernel_mapping` 的 panic，必须连这条 `ASSERT` 一起删；两者都删之后才轮到宿主上的 `check-layout.sh riscv64` 报 L5"跨距非 2MiB 对齐"、L9 跟着红。
+**把收口改为 4KiB 对齐会怎样**：`kern_size` 不再是 2 MiB 的整数倍，粒度选择落进 `else` 分支，panic 发生在任何页表写入之前——现场是"分页还没开就停"，消息只报 `no kernel page size satisfies the layout`，不点名三个量；三个量要用 `readelf -lW` 自己算。根因在链接脚本的段间距上，不在调用方传参上。把 [`riscv64.ld`](os/kernel-image/riscv64.ld) 的 `. = ALIGN(0x200000)` 删掉、其余不动，第一道门是链接期：`SECTIONS` 之外那条 `ASSERT((__image_end - KERNEL_VIRT_BASE) % 0x200000 == 0, …)` 直接失败，根本产不出镜像。要到达运行期 `plan_kernel_mapping` 的 panic，必须连这条 `ASSERT` 一起删；两者都删之后才轮到宿主上的 `check-layout.sh riscv64` 报 L5"跨距非 2 MiB 对齐"、L9 跟着红。
 
 ---
 
@@ -1007,7 +1007,7 @@ J3 的要求只有一句：**在 CPU 从高半取指之前，取指地址、栈�
 
 设计上还要回答“谁来建根”。生产路径有两类：
 
-- **v1 发送/接收通路**：boot-shim 在 `ExitBootServices` 之后、跳转之前建 bootstrap 根并开启分页（U-Boot shim 通路没有 EBS，在建表分类之后做同一件事），然后把独立镜像跳到高半 `_start`；接收侧只做 additive 阶段（记录活动根、落 `.bss`、建 Direct Map、跳 `kmain`），**不重建根**。重建会 `new_from_page` 清零正在使用的活动根，下一次取指立即 fault。
+- **v1 发送/接收通路**：boot-shim 在 `ExitBootServices` 之后、跳转之前建自举根（bootstrap 根）并开启分页（U-Boot shim 通路没有 EBS，在建表分类之后做同一件事），然后把独立镜像跳到高半 `_start`；接收侧只做 additive 阶段（记录活动根、落 `.bss`、建 Direct Map、跳 `kmain`），**不重建根**。重建会 `new_from_page` 清零正在使用的活动根，下一次取指立即 fault。
 - **直核自引导通路**：镜像自己就是引导体，`arch_boot` → `arch_boot_impl` 在物理视图里建根、开分页、建 DM，再跳 `kmain`。此时 Step 1 的恒等窗口必须覆盖镜像正在执行的物理地址与入口栈。
 
 设计上还有两条交接约束：分配器换手用单一 `resume(base, next, end)`，跨镜像续游标、不重发页；Step 1 只铺最小恒等窗口 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的 4 GiB 全铺 + USER/PWT/PCD 为否决备选）。实现见 [`fn build_bootstrap_root_and_enable`](os/kernel/src/lib.rs:fn build_bootstrap_root_and_enable) 与 [`fn resume_boot_pt_alloc`](os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc)。
@@ -1095,14 +1095,14 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 
 第一条确认生产镜像带 `AT()` 与低半 LMA，第二条确认解析器是仓内单一实现；后续的栈顶、跨距与跳转都建立在这两处之上。
 
-#### 小结
+### 小结
 
 - 三种链接形态分别对应外部装载、载体自执行与工具链默认布局；选择依据是“谁读 `p_paddr`”。
 - 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与三个消费者共用同一套错误集。
 - 栈顶是派生值，镜像跨距要满足映射粒度，自举根在活动根上追加，跳转与换栈成对收进 trait。
 - 大页是可选能力，收进 `HugePages` 扩展 trait，`split_huge` 带默认实现；基础 `Paging` 不背块尺寸策略。
 
-#### 术语
+### 术语
 
 - **三种形态**：生产镜像带 `AT()`、载体单地址脚本、载体工具链默认布局。
 - **`SegmentIter`**：自建 ELF 解析器对 `PT_LOAD` 的迭代器；错误以 `Err` 出现，不静默跳过。
@@ -1783,13 +1783,13 @@ C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) �
 
 Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由入口汇编在低地址执行并自己建根。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.6 节。
 
-#### 小结
+### 小结
 
 - 构建期选脚本，装载期按 `p_paddr` 摆放，运行期按 VMA 取指；三者必须使用同一套基址。
 - 自举根由建根者建立并开启分页（v1 是 boot-shim，直核是内核镜像）；接收侧只在活动根上追加 Direct Map，不替换根。
 - 三架构的换栈与跳转差异被收进 `HigherHalf` 实现，调用方只看见一个不返回的入口。
 
-#### 术语
+### 术语
 
 - **建根**：为当前地址空间建立第一张根页表，并把恒等窗口与高半映射写进去。
 - **`enable`**：把根页表地址写入架构寄存器并打开分页的动作。
