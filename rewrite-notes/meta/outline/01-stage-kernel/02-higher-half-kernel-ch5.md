@@ -20,16 +20,16 @@
 
 ### 5.1 宿主单测
 
-- 讲什么：解析器与装载器的宿主测试覆盖。具体测试：`test_compute_kernel_layout_from_mock_elf` 钉住布局四个量（`kern_phys_base`、`kern_virt_base`、`kern_size`、`entry_point`）；`test_bss_region_is_zeroed_after_load` 逐字节核对 `[0, filesz)` 保留文件字节、`[filesz, memsz)` 清零、`memsz` 之后哨兵不被触碰；`test_parse_ehdr_bad_magic` 等逐种畸形返回对应 `ElfError` 变体；`test_segment_iter_filesz_exceeds_memsz_is_err` 钉住迭代器拒绝路径。边界：宿主只把 `p_paddr` 指向已分配的宿主缓冲区，不覆盖真实物理内存；真实物理地址写入步骤不在宿主测试内，只跑内存缓冲区的孪生函数 `load_segments_into_buffer`；32 位 `PageSize::None` 臂宿主不可达，坏 FDT 由 QEMU 在递入前拒绝。
+- 讲什么：解析器与装载器的宿主测试覆盖。具体测试：`test_compute_kernel_layout_from_mock_elf` 钉住布局四个量（`kern_phys_base`、`kern_virt_base`、`kern_size`、`entry_point`）；`test_bss_region_is_zeroed_after_load` 逐字节核对 `[0, filesz)` 保留文件字节、`[filesz, memsz)` 清零、`memsz` 之后哨兵不被触碰；`test_parse_ehdr_bad_magic` 等逐种畸形返回对应 `ElfError` 变体；`test_segment_iter_filesz_exceeds_memsz_is_err` 钉住迭代器拒绝路径。边界：宿主只把 `p_paddr` 指向已分配的宿主缓冲区，不覆盖真实物理内存；真实物理地址写入步骤不在宿主测试内，只跑内存缓冲区的孪生函数 `load_segments_into_buffer`；32 位 `PageSize::None` 臂宿主不可达。
 - 学会什么：能说出解析器、装载器两层各证明什么语义，能指出哪一步只由真机链证明；能回答「这条单测失败时哪条不变量被破坏」（例如 `test_bss_region_is_zeroed_after_load` 失败即装载清零语义破坏，而不是链接布局错）。
 - 代码锚点：`os/boot-shim/src/loader.rs:test_compute_kernel_layout_from_mock_elf`、`os/boot-shim/src/loader.rs:test_bss_region_is_zeroed_after_load`、`os/libs/minix-elf/src/lib.rs:test_parse_ehdr_bad_magic`、`os/libs/minix-elf/src/lib.rs:test_segment_iter_filesz_exceeds_memsz_is_err`
 - 教学要点：先列每层覆盖的语义与代表测试，再用「砍掉装载仿真族只留解析族会怎样」说明边界代价；不把宿主测试读成真机证明。
 
 ### 5.2 布局契约 L0–L10（唯一权威清单；L10 仅 x86_64/all 输出）
 
-- 讲什么：L0–L10 的权威清单与各条对账对象：L0 脚本预期表对基址、L3b/L6a 首段与入口、L4 平移一致、L5 跨距 2 MiB 对齐、L7 引导栈符号落末段、L9 跨距等于共享 `KERN_SIZE`、L10 仅 x86_64/all 检查 C 段归属；L0–L10 的汇总表与对应证据行见正文 §5.2 与 §5.4 的反向核对表。失败形态：删掉跨距收口后链接期 `ASSERT` 先失败，若连 `ASSERT` 一起删才轮到 L5 红、真机侧 `plan_kernel_mapping` 落进 `NoKernelPageSize`；L9 与常量不等说明自引导面的期望值与 ELF 实测漂移。边界：L10 只在 x86_64/all 分支输出，arch `link.ld` 形态无生产读者。
-- 学会什么：能按编号说出每条断言对账什么、失败时哪层证据先红；能写出 L0–L10 的骨架（如 L5 查跨距 2 MiB 对齐、L9 查跨距 = `KERN_SIZE`、L10 查 C 段归属且仅 x86_64），并能用一条具体失败串解释定位顺序。
-- 代码锚点：`os/kernel-image/src/gates.rs:bootface_layout_constants_are_pinned`、`os/kernel-image/src/gates.rs:bootface_bases_match_linker_scripts`
+- 讲什么：L0–L10 的权威清单与各条对账对象：L0 脚本预期表对基址；L1 ELF 类型=EXEC；L2 `e_machine` 与预期架构相符；L3（L3a 至少一个 `PT_LOAD`、L3b 首段 VMA=预期基址、L3c 首段 LMA=物理基址）；L4 所有 `PT_LOAD` 的 `vaddr − paddr` 平移一致；L5 跨距 2 MiB 对齐；L6（L6a 入口=预期入口、L6b `_start` 符号=入口、L6c 入口落在首段内）；L7 引导栈符号落末段；L8 `arch_boot` 符号在镜像；L9 跨距等于共享 `KERN_SIZE`；L10 仅 x86_64/all 检查 C 段归属；L0–L10 的汇总表与对应证据行见正文 §5.2 与 §5.4 的反向核对表。失败形态：删掉跨距收口后链接期 `ASSERT` 先失败，若连 `ASSERT` 一起删才轮到 L5 红、真机侧 `plan_kernel_mapping` 落进 `NoKernelPageSize`；L9 与常量不等说明自引导面的期望值与 ELF 实测漂移。边界：L10 只在 x86_64/all 分支输出，arch `link.ld` 形态无生产读者。
+- 学会什么：能按编号说出每条断言对账什么、失败时哪层证据先红；能写出 L0–L10 的骨架（含 L3a/b/c 与 L6a/b/c 的分工，如 L5 查跨距 2 MiB 对齐、L9 查跨距 = `KERN_SIZE`、L10 查 C 段归属且仅 x86_64），并能用一条具体失败串解释定位顺序。
+- 代码锚点：`os/kernel-image/src/gates.rs:bootface_layout_constants_are_pinned`、`os/kernel-image/src/gates.rs:bootface_bases_match_linker_scripts`、[`check-layout.sh`](os/kernel-image/check-layout.sh)
 - 教学要点：先给 L0–L10 表的维度（断言/检查什么/防哪种漂移），用一个具体失败串（L9 跨距 ≠ `KERN_SIZE`）讲哪层先红；强调唯一权威表，不在别处另立口径。
 
 ### 5.3 真机门链
@@ -41,7 +41,7 @@
 
 ### 5.4 机制 → 需要证明什么（反向核对表）
 
-- 讲什么：从机制出发列 J1–J4 的可证性对照：J1 平移一致 → 宿主布局测试与 L4/L3c（可证）；J2 跨距与粒度 → L5/L7/L9 与 M10/M12（可证，边界是不收口的 C 常量锁步）；J3 映射先于进入 → 只有代码审查与链尾真机路标（没有独立断言，不能单独证）；J4 换栈与跳转 → 三架构真机 SP/PC/FP 路标（PC：x86_64/aarch64 落在已装载镜像内、riscv64 在高半）与宿主 trait 签名测试（部分可证）。对照表按「机制（正文位置）→ 需要证明什么（可观测断言）→ 覆盖状态 → 现有证据」四列组织；正文用 M1–M13 给机制行编号（与设计章 M-1–M11 的决策编号不是同一套），具体行见正文 §5.4；部分覆盖项（M1 C 侧 `AT()` 静态阅读、M3 C `head.S` 次序、M7 `p_paddr` 物理写入、M9 到达 `kmain` 无独立断言、M11 寄存器交接行为性无断言）与不可证项（32 位 `PageSize::None` 宿主不可达、坏 FDT 由 QEMU 先拒、`run_all.sh` 不调用 `check-layout.sh`、Mock 只验签名、`-> !` 时序不可观察）都要写明。
+- 讲什么：从机制出发列 J1–J4 的可证性对照：J1 平移一致 → 宿主布局测试与 L4/L3c（可证）；J2 跨距与粒度 → L5/L7/L9 与机制表中的收口/布局断言行（可证；边界：C 侧 `kernel.lds` 的 `_kern_size` 与 Rust 的 `bootface_common::KERN_SIZE`（`0x40_0000`）之间没有跨语言自动断言，只能人工同步）；J3 映射先于进入 → 只有代码审查与链尾真机路标（没有独立断言，不能单独证）；J4 换栈与跳转 → 三架构真机 SP/PC/FP 路标（PC：x86_64/aarch64 落在已装载镜像内、riscv64 在高半）与宿主 trait 签名测试（部分可证）。对照表按「机制（正文位置）→ 需要证明什么（可观测断言）→ 覆盖状态 → 现有证据」四列组织；正文用 M1–M13 给机制行编号（与设计章 M-1–M11 的决策编号不是同一套），具体行见正文 §5.4；部分覆盖项（M1 C 侧 `AT()` 静态阅读、M3 C `head.S` 次序、M7 `p_paddr` 物理写入、M9 到达 `kmain` 无独立断言、M11 寄存器交接行为性无断言）与不可证项（32 位 `PageSize::None` 宿主不可达、坏 FDT 由 QEMU 先拒、`run_all.sh` 不调用 `check-layout.sh`、Mock 只验签名、`-> !` 时序不可观察）都要写明。
 - 学会什么：能对任一机制回答「哪个测试或断言能失败、不能证明时缺什么」，并带走一张 J1–J4 → 证据层 → 可证/不可证的对照表，供后续章节引用。
 - 代码锚点：`os/boot-shim/src/loader.rs:test_buffer_and_phys_loaders_share_segment_spans`、`os/kernel-image/src/gates.rs:bootface_layout_constants_are_pinned`、`os/kernel/src/lib.rs:test_higher_half_trait_is_implementable`
 - 教学要点：先给表头与一行示例（段拷贝 → J1 vaddr−paddr 相等 → 可证：L3c/L4），再用「这个机制有没有能失败的测试？」逐行核对；指出部分覆盖是已登记边界而非未登记缺口，结论里不能用绿门掩盖 J3 等缺口。
