@@ -1616,7 +1616,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 ### 4.5 从装载到 `kmain` 的完整路径
 
-把 §4.2 的装载与 §4.4 的跳转接起来，四条路径（v1 send/receive、riscv64 自引导、inline 测试载体、aarch64 direct-core）的分岔点在"谁执行装载、谁建根"：
+把 §4.2 的装载与 §4.4 的跳转接起来，四条路径（v1 send/receive、riscv64 自引导、inline 测试载体、aarch64 direct-core）的分岔点在"谁执行装载、谁建根"。四条路径分属两条入口：A 属跨镜像接收链，B/C 属直核自引导链，inline 测试载体不是生产入口：
 
 ```text
 生产路径 A（v1 send/receive：UEFI x86_64/aarch64、riscv64 U-Boot）
@@ -1681,7 +1681,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 | 保护结构 | **未建立**：`kmain` 的早期阶段（即 03 篇阶段 A／校验与信息收存段）只做校验与信息收存，不安装保护结构；保护结构 `init_protection`（GDT/TSS 或 VBAR_EL1/stvec）是保护结构安装段的第一条动作——在那之前任何异常都无法处理 | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的文档注释（`without valid GDT/TSS … any exception will cause an unrecoverable triple fault`；同一注释里的 `very first` 指安装动作的次序，不是 `kmain` 的第一条语句） |
 | 中断 | 未接管；时钟与中断控制器在保护结构之后初始化（`kmain` 的 03 篇阶段 B／cstart 里 `init_protection` 在前、`init_clock_and_interrupts` 在后） | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection)、[`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)；细节属 `03-kmain-cstart.md` 的范围 |
 
-也就是说，这一篇结束时 CPU 已经站在内核自己的地址空间与自己的栈上，但还没有任何"出事能被接住"的设施。**本篇主线的终点在这里——验证与诊断见 §5、§6**（下一篇从 `kmain` 的第一条指令开始：先校验与收存启动信息，再由 `init_protection` 装上保护结构；范围归属见 §1.3）。
+也就是说，这一篇结束时 CPU 已经站在内核自己的地址空间与自己的栈上，但还没有任何"出事能被接住"的设施。状态表到此收束主线；§4.5.1 补入口寄存器与构建产物，验证与诊断见 §5、§6（下一篇从 `kmain` 的第一条指令开始：先校验与收存启动信息，再由 `init_protection` 装上保护结构；范围归属见 §1.3）。
 
 #### 4.5.1 跨镜像交接与直核自引导
 
