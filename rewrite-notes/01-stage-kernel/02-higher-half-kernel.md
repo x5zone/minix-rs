@@ -1354,7 +1354,7 @@ BSS 清零的两个环节各自都能单独成立，叠起来才保证三架构�
 
 ### 4.3 自举根的建立与开启
 
-沿用 01 篇的 4.1 节 立的 Step 编号（本节展开 Step 1–3；Step 4 的 DM 覆盖本篇不展开，边界见 01 篇的 1.4 节；01 篇的 6.1 节 用它排路标）。这套编号与 §2.4 描述的 C 两级页表流程（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步）**不是同一个体系**：C 的五步是 32 位两级页表的建表顺序，Rust 的 Step 1–4 是 64 位多级页表的启动阶段编号（x86_64/aarch64 四级、riscv64 Sv39 三级；多出校验与 DM 两段、没有独立的 `pg_load`）。五步在 Rust 侧的落点：`pg_clear` 并入根页清零（`new_from_page`）、`pg_identity` 并入 Step 1、`pg_mapkernel` 并入 Step 2、`pg_load` 并入 `enable` 的 `mov cr3`、`vm_enable_paging` 即 Step 3。
+沿用 01 篇的 4.1节立的 Step 编号（本节展开 Step 1–3；Step 4 的 DM 覆盖本篇不展开，边界见本篇 §1.3 与 01 篇的 4.8/4.9 节；01 篇的 6.1节用它排路标）。这套编号与 §2.4 描述的 C 两级页表流程（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步）**不是同一个体系**：C 的五步是 32 位两级页表的建表顺序，Rust 的 Step 1–4 是 64 位多级页表的启动阶段编号（x86_64/aarch64 四级、riscv64 Sv39 三级；多出校验与 DM 两段、没有独立的 `pg_load`）。五步在 Rust 侧的落点：`pg_clear` 并入根页清零（`new_from_page`）、`pg_identity` 并入 Step 1、`pg_mapkernel` 并入 Step 2、`pg_load` 并入 `enable` 的 `mov cr3`、`vm_enable_paging` 即 Step 3。
 
 Step 1 与 Step 2 是两段映射循环；aarch64 另有 Step 2b（设备 MMIO 窗口的高半别名）；Step 2c 是三架构共用的一段附属步骤（编号 2c 不占主步序号；x86/riscv 的 `device_window_regions()` 非空，aarch64 的这张表为空故为 no-op）。Step 1 的范围判据是**调用方给出的 boot identity 窗口表**，Step 2 是内核镜像的 LMA 跨度。下面的代码是直核面的 `build_bootstrap_root_and_enable`；v1 接收面不走这个函数，只做 `resume_additive` 的追加。
 
