@@ -1244,7 +1244,7 @@ VPN[2] = (vaddr >> 30) & 0x1FF
 
 ### 4.2 ELF 解析与按装载地址摆放
 
-这段链上有三个函数与一个纯函数孪生。先看解析入口的五道校验（`lib.rs` 的 [`fn parse_ehdr`](os/libs/minix-elf/src/lib.rs:fn parse_ehdr)）：
+这段链上有三个函数与一个可测的缓冲区版孪生（`load_segments_into_buffer`）。先看解析入口的五道校验（`lib.rs` 的 [`fn parse_ehdr`](os/libs/minix-elf/src/lib.rs:fn parse_ehdr)）：
 
 ```rust
 /* 代码引用，os/libs/minix-elf/src/lib.rs:fn parse_ehdr 的校验段。 */
