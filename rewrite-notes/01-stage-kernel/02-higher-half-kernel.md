@@ -1002,14 +1002,14 @@ J3 的要求只有一句：**在 CPU 从高半取指之前，取指地址、栈�
 |---|---|---|
 | Step 1 | 低地址恒等窗口（VA = PA），含当前执行代码、栈与设备窗口分片 | 分页刚开启时 PC 仍在低地址；这一段没有映射，下一条取指就 fault |
 | Step 2 | 内核高半映射：`[kern_virt_base, +kern_size)` → `[kern_phys_base, +kern_size)` | `kmain` 与内核全局都在高半 VMA；跳转目标必须已可访问 |
-| Step 2b/2c | 设备窗口的高半别名（LAPIC/IO-APIC、GIC/PLIC/UART） | 设备窗口在换地址空间后仍须可访问：低半恒等映射消失（aarch64 是 TTBR0 切换，x86/riscv 是换 CR3/satp），高半别名与固定高半窗口保证串口/中断控制器继续可用；缺窗口时第一次中断写入就 fault |
+| Step 2b/2c | Step 2b：aarch64 设备 MMIO 的高半别名；Step 2c：设备窗口装入自举根 | 设备窗口在换地址空间后仍须可访问：低半恒等映射消失（aarch64 是 TTBR0 切换，x86/riscv 是换 CR3/satp），高半别名与固定高半窗口保证串口/中断控制器继续可用；缺窗口时第一次中断写入就 fault |
 | Step 3 | `enable`：写 CR3/satp/TTBR + SCTLR，执行屏障 | 前三步只改内存里的表；这一步才让 CPU 开始用新根 |
 
 次序不是实现偏好，而是“当前指令在哪、下一步要访问哪”的直接结果。C 侧的建表次序见 §2.4（`pg_identity` 全铺 4 GiB，因此 C 不存在“低半无条目”这一场景）。Rust 侧反序的直接后果在这里就说清：先映射高半再开分页，开分页的瞬间 PC 还在低半，取指 fault。另一个例子（恒等映射只覆盖可用内存、不映射 loader 代码与栈，切换后的第一条指令或第一次压栈同样 fault）见 §4.3。
 
 设计上还要回答“谁来建根”。生产路径有两类：
 
-- **v1 发送/接收通路**：boot-shim 在 `ExitBootServices` 之后、跳转之前建自举根（bootstrap 根）并开启分页（U-Boot shim 通路没有 EBS，在建表分类之后做同一件事），然后把独立镜像跳到高半 `_start`；接收侧只做 additive 阶段（记录活动根、落 `.bss`、建 Direct Map、跳 `kmain`），**不重建根**。重建会 `new_from_page` 清零正在使用的活动根，下一次取指立即 fault。
+- **v1 发送/接收通路**：boot-shim 在 `ExitBootServices` 之后、跳转之前建自举根（bootstrap 根）并开启分页（U-Boot shim 通路没有 EBS，在建表并开启分页时做同一件事），然后把独立镜像跳到高半 `_start`；接收侧只做 additive 阶段（记录活动根、落 `.bss`、建 Direct Map、跳 `kmain`），**不重建根**。重建会 `new_from_page` 清零正在使用的活动根，下一次取指立即 fault。
 - **直核自引导通路**：镜像自己就是引导体，`arch_boot` → `arch_boot_impl` 在物理视图里建根、开分页、建 DM，再跳 `kmain`。此时 Step 1 的恒等窗口必须覆盖镜像正在执行的物理地址与入口栈。
 
 设计上还有两条交接约束：分配器换手用单一 `resume(base, next, end)`，跨镜像续游标、不重发页；Step 1 只铺最小恒等窗口 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的 4 GiB 全铺 + USER/PWT/PCD 为否决备选）。实现见 [`fn build_bootstrap_root_and_enable`](os/kernel/src/lib.rs:fn build_bootstrap_root_and_enable) 与 [`fn resume_boot_pt_alloc`](os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc)。
