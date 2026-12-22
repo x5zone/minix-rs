@@ -1423,7 +1423,7 @@ Step 1 的注释与循环行为按六条交代：前两条是判据，其后四�
 
 - 缓存属性是另一处与 C 的差异，两侧的划法不同：C 的 4 MB 上界规则与 `pg_identity` 逐项置 PRESENT 的细节见 §2.4；64 位侧按“登记窗口”划分——登记过的 MMIO 窗口在 Step 1 内按 2MiB 分片置 `DEVICE`（机制见下文“设备窗口分片”一条），未登记的空洞统一可缓存 `id_flags`。这个差异连同它的代价要交代清楚：其一，**前提：未登记空洞在运行期没有访问者**——物理访问只从账本分配的 DRAM 来，会真访问的 MMIO 全部进了登记窗口；这条前提当前没有运行期断言，靠代码审查与平台源登记维持（现行注释按 `map_huge` 的错误集陈述，见后面 `map_huge` 的两类结果）；其二，缓存兜底的削弱被接受——C 的 `PWT|PCD` 也不提供页错误，被不采用的只是“空洞访问不污染缓存”这一层；窗口**外**的地址现在直接未映射，访问会触发页错误，比 C 更早暴露，而窗口**内**未登记的空洞仍是可缓存映射。防线从映射属性换成账本纪律：分配只来自账本、MMIO 只来自登记窗口。
 
-- Step 1 的**设备窗口**清单是 `identity_device_windows()`（aarch64 = 平台 MMIO 基窗；riscv64 直接返回 `minix_arch::kernel_identity_mmio_regions()` 整表，不做筛选，表内只有 PLIC（平台级中断控制器）+ UART（串口）两项；x86 上 `identity_device_windows()` 返回空）。x86 的 LAPIC（本地 APIC）/IO-APIC（I/O APIC）不在 Step 1 置属性；它们由 Step 2c 的高半设备窗口安装，`device_window_flags()` 当前返回 `kernel_read_write() | DEVICE`，`x86_64::paging` 的 `flags_to_pte` 把 `PageFlags::DEVICE` 编码成 `PWT|PCD`（uncached write-through），因此不再依赖固件 MTRR 的正确性（证据见 01 篇的 5.3 节 未闭环项）。这条属性不是只改了编码函数：`device_window_flags()` 返回 `kernel_read_write() | DEVICE` 是 Step 2c 正确性的必要条件；少了 `DEVICE`，Step 2c 安装的就是普通可缓存映射，MMIO 访问在真机上不可靠。当前实现把 `DEVICE` 接进窗口标志并补了断言测试。反向不可恢复：x86 的 `pte_to_flags` 从 `PWT|PCD` 只能还原成 `WRITE_THROUGH|NO_CACHE`，不能还原 `DEVICE`（硬件没有独立 device 位）；要判断一个页是不是设备页，必须查 `device_window_regions()`，不能查 `query()` 的标志。
+- Step 1 的**设备窗口**清单是 `identity_device_windows()`（aarch64 = 平台 MMIO 基窗；riscv64 直接返回 `minix_arch::kernel_identity_mmio_regions()` 整表，不做筛选，表内只有 PLIC（平台级中断控制器）+ UART（串口）两项；x86 上 `identity_device_windows()` 返回空）。x86 的 LAPIC（本地 APIC）/IO-APIC（I/O APIC）不在 Step 1 置属性；它们由 Step 2c 的高半设备窗口安装，`device_window_flags()` 当前返回 `kernel_read_write() | DEVICE`，`x86_64::paging` 的 `flags_to_pte` 把 `PageFlags::DEVICE` 编码成 `PWT|PCD`（uncached write-through），因此不再依赖固件 MTRR 的正确性（证据见 01 篇的 5.3节未闭环项）。这条属性不是只改了编码函数：`device_window_flags()` 返回 `kernel_read_write() | DEVICE` 是 Step 2c 正确性的必要条件；少了 `DEVICE`，Step 2c 安装的就是普通可缓存映射，MMIO 访问在真机上不可靠。当前实现把 `DEVICE` 接进窗口标志并补了断言测试。反向不可恢复：x86 的 `pte_to_flags` 从 `PWT|PCD` 只能还原成 `WRITE_THROUGH|NO_CACHE`，不能还原 `DEVICE`（硬件没有独立 device 位）；要判断一个页是不是设备页，必须查 `device_window_regions()`，不能查 `query()` 的标志。
 
 - Step 1 的 `map_huge(...)` 用 `match` 区分两类结果：`AlreadyMapped` 的完整语义（两类分支各在什么条件下返回）见 §3.4，这里只讲 Step 1 下的可达性。Step 1 的重叠窗口会命中同一 2 MiB 叶：同一片被两个窗口各写一次时，第二次安装看到 `e2` 已 present，三份实现都返回 `AlreadyMapped`（不比较物理地址与标志）；调用方的 `Ok(()) | Err(PageTableError::AlreadyMapped) => {}` 把它当成功吸收，所以这条臂是重叠窗口的常态路径，不是防御性例外。`AlreadyMapped` 也覆盖 1 GiB 叶挡住 2 MiB 安装的情况。**宿主 mock 的判断粒度更细**：`MockPaging::map_huge` 把 2 MiB 展开成 4 KiB 的 `map_range`，目标块内任一页已映射就返回 `AlreadyMapped`；生产实现只判断块叶本身。两者在“目标叶已存在”上同向，差异只在部分覆盖的粒度。其余错误（如 `AllocationFailed`——某块需要新配一级中层页表、而引导 bump 分配器发不出页）立即 `panic!("boot identity map: map_huge failed: …")`。把失败留在建表点而不是拖到 `enable()` 后第一次取指，是为了让现场带 `map_huge failed` 的文字与地址；aarch64 若恰好是 UART 窗口本身没建上，panic 输出可能仍不可见，这是唯一保留的例外。预算在 UEFI/U-Boot 通路是 1024 页（两个直核面是 256 页），实际只需几张中层表，正常不会触发。
   **语义补充**：`AlreadyMapped` 指目标槽已有叶（任意尺寸），不是“重复映射”。
@@ -1602,8 +1602,8 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 生产路径 A（v1 send/receive：UEFI x86_64/aarch64、riscv64 U-Boot）
   固件 → boot-shim main → prepare_and_enter_kernel_image / prepare_boot
         → minix_elf 解析 → 按 p_paddr 写段体、清零 BSS
-        → 读 12 个模块 → 组 BootReport<'_>（v1 交接载荷）→ 写 v1 arena（信封与 memmap/reserved/modules/platform/param/sources 六个分区）
-        → ExitBootServices 配对循环 → enter_kernel_image_v1（建 bootstrap 根、补运行期字段）
+        → 读 12 个模块 → 组 BootReport<'_>（v1 交接载荷）→ 写 v1 arena 的信封与 modules/platform/param 分区
+        → ExitBootServices 配对循环（同时写 memmap/reserved/sources；U-Boot 通路无 EBS，六分区在 `prepare_boot` 后一次写完）→ enter_kernel_image_v1（建 bootstrap 根、补运行期字段）
         → 独立镜像 _start（清 .bss、立栈）→ rust_image_main
         → arch_boot_resume_v1（解码 arena、落 .bss、记录活动根、建 DM）
         → HigherHalf::jump_to_kmain
@@ -1622,7 +1622,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
   bootface_a64 → arch_boot（内部走 arch_boot_finish → arch_boot_impl）→ HigherHalf::jump_to_kmain
 ```
 
-交接形态的分岔（v1 send/receive、aarch64 跨镜像跳转、riscv64 自引导、测试/直核）在 `01-boot-shim-bootstrap.md` §3.7 已逐条给出，本节只把装载、建根、跳转三步接起来。注意“aarch64 跨镜像”是 v1 内部的一次绝对跳转，不是独立的装载路径；aarch64 UEFI 的装载路径仍是 v1 send/receive。
+交接形态的分岔（v1 send/receive、aarch64 跨镜像跳转、riscv64 自引导、测试/直核）在 `01-boot-shim-bootstrap.md` §3.6 已逐条给出，本节只把装载、建根、跳转三步接起来。注意“aarch64 跨镜像”是 v1 内部的一次绝对跳转，不是独立的装载路径；aarch64 UEFI 的装载路径仍是 v1 send/receive。
 
 §3.1 的登记表是权威，本节只把装载、建根、跳转三步接起来，不重复按形态列表。
 
@@ -1647,11 +1647,9 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 模块字节仍由 [`fn place_modules`](os/kernel-image/src/bootface_common.rs:fn place_modules) 搬运：源字节直接拷进 bump 页；不做整页清零，只把文件字节之后的尾部余量清零，名字槽从定长字节池拷进一页物理名字池——模块名以胖指针（`&str` 是"指针 + 长度"两个机器字，与单个地址不同）形式交给内核，指针必须指向物理视图可达的字节（这段的视图约束写在 `bootface.rs` 的模块文档里）。
 
-自引导路径与 v1 路径的分界写在 `bootface.rs` 的模块文档里：自引导镜像**不重拷自己的段**。v1 的 boot-shim 会把 `kernel.elf` 的段拷进物理内存并清 NOBITS；自引导镜像已经在运行，同样的动作会覆盖正在执行的代码与栈。它只搬**模块**，自己的段不动，`.bss` 清理由入口汇编完成（BSS 清零的分工见 §4.2）。
+自引导路径与 v1 路径的分界写在 `bootface.rs` 的模块文档里：自引导镜像**不重拷自己的段**。v1 的 boot-shim 会把 `kernel.elf` 的段拷进物理内存并清 NOBITS；自引导镜像已经在运行，同样的动作会覆盖正在执行的代码与栈。它只搬**模块**，自己的段不动，`.bss` 清理由入口汇编完成（BSS 清零的分工见 §4.2；三形态登记见 §3.1）。
 
 两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step1 恒等 → Step2 高半 → Step2b/2c 设备窗口 → Step3 开分页 → Step4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——`reserved_regions`/`memmap`/`boot_modules` 原本指向 boot-shim 堆上的字节，高半切换后那块内存在活动根里没有映射，所以跳转前先落进本镜像 `.bss`（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
-
-自引导面不重拷自己的段：目标区间正是正在执行的代码与栈；分界写在 `bootface.rs` 的模块文档里，三形态登记见 §3.1。
 
 跳转完成时系统处在什么状态、下一件必须做的事是什么，可以用一张状态表收束（下表描述的是当前 Rust 实现的状态，C 时代的对照见 §4.6）：
 
@@ -1667,7 +1665,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 #### 4.5.1 跨镜像交接与直核自引导
 
-三架构按“架构 × 链”五行并列。分道代码在 `os/kernel-image/src/main.rs` 的 `rust_image_main`——注意不是 boot-shim 的 `main.rs`（那个文件的入口骨架在 01 篇的 4.1 节 引过，分道臂不在其中）——本节给出 aarch64 与 riscv64 的分道代码；x86_64 的入口臂见末段与 01 篇。先从 aarch64 的接收面看起：
+三架构按“架构 × 链”五行并列。分道代码在 `os/kernel-image/src/main.rs` 的 `rust_image_main`——注意不是 boot-shim 的 `main.rs`（那个文件的入口骨架在 01 篇的 4.1节引过，分道臂不在其中）——本节给出 aarch64 与 riscv64 的分道代码；x86_64 的入口臂见末段与 01 篇。先从 aarch64 的接收面看起：
 
 ```rust
 // 代码引用（保留两个 cfg 臂的完整分道；注释节选），os/kernel-image/src/main.rs:fn rust_image_main（aarch64，按交付形态分特性）。
@@ -1728,15 +1726,15 @@ fn rust_image_main(arena_pa: usize) -> ! {
 |---|---|---|---|---|
 | x86_64 | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
 | aarch64（UEFI 链） | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
-| aarch64（直核） | 内核镜像自身（[`bootface_a64`](<os/kernel-image/src/bootface_a64.rs:fn bootface_a64>)） | 内核镜像自身（`arch_boot` → `enable`） | 无入参（直核产物 `fw-aarch64-none` 的入口只编 `bootface_a64` 臂、忽略传入值；UEFI 接收产物 `fw-aarch64-uefi-recv` 的 `x0 == 0` 只作诚实停机；DTB 从 RAM 基址固定位置读）；模块来源是 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（由 `run_self_boot` 的 DTB 解析给出，与 riscv64 直核面同名属性；取件库复用 opensbi_helpers——01 篇的 3.2 节 断言的证据落点） | 独立镜像 `_start` |
+| aarch64（直核） | 内核镜像自身（[`bootface_a64`](<os/kernel-image/src/bootface_a64.rs:fn bootface_a64>)） | 内核镜像自身（`arch_boot` → `enable`） | 无入参（直核产物 `fw-aarch64-none` 的入口只编 `bootface_a64` 臂、忽略传入值；UEFI 接收产物 `fw-aarch64-uefi-recv` 的 `x0 == 0` 只作诚实停机；DTB 从 RAM 基址固定位置读）；模块来源是 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（由 `run_self_boot` 的 DTB 解析给出，与 riscv64 直核面同名属性；取件库复用 opensbi_helpers——01 篇的 3.2节断言的证据落点） | 独立镜像 `_start` |
 | riscv64（`-kernel` 直核） | 内核镜像自身（`bootface`） | 内核镜像自身（`arch_boot` → `enable`） | `a0`=hartid、`a1`=DTB；表址只从 DTB `/chosen` 的 `opensbi,boot-file-table` 属性取 | 独立镜像 `_start` |
 | riscv64（U-Boot 一族 / shim 生产通路） | `riscv64-uboot-shim` | shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
 
 （表的行按架构 × 链列；每条通路的计数与协议段换算以 01 篇的 3.6 节为唯一权威，本节不另立计数。）
 
-"四种协议段/交接面"是 01 篇的 3.6 节 对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core），不是通路数——落到通路上有五条（三条 v1 发送通路同时属于 send 与 receive 两段）。这些通路有两个收敛点，按通路各归其一：直核家族（`arch_boot` 三个 cfg 分支）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在 调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。01 篇的 3.6 节 只引了 aarch64 的 asm；x86 的完整 stub 就是上面这一段。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6 节 的两种进入方式之一），注册不发生在它里面。
+"四种协议段/交接面"是 01 篇的 3.6节对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core），不是通路数——落到通路上有五条（三条 v1 发送通路同时属于 send 与 receive 两段）。这些通路有两个收敛点，按通路各归其一：直核家族（`arch_boot` 三个 cfg 分支）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在 调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。x86 的完整 stub 就是上面这一段；入口寄存器表见 01 篇的 4.1 节。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6节的两种进入方式之一），注册不发生在它里面。
 
-`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（aarch64 `br {entry}` / riscv64 `jr {entry}` / x86_64 的 stub：实参与跳转序列见本节上段，不再重复）——01 篇的 3.6 节 只给了 aarch64 的跳转（riscv64 的 `jr` 在源文件，未在该引文中展开）。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（3.7 的反向推演已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
+`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（aarch64 `br {entry}` / riscv64 `jr {entry}` / x86_64 的 stub：实参与跳转序列见本节上段，不再重复）——01 篇的 4.1节给出入口寄存器表（riscv64 的 `jr` 在源文件）。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（3.7 的反向推演已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
 
 两处实现现状：
 
