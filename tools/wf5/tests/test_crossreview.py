@@ -688,10 +688,23 @@ class AdversarialFakeCompletion(Base):
         from tools.wf5 import shellparse
         for cmd in ("for f in a b; do echo $f; done",
                     "while read l; do echo $l; done < x",
-                    "if true; then echo y; fi"):
+                    "if true; then echo y; fi",
+                    "for f in a b; do echo $f; continue; done"):
             parsed = shellparse.parse(cmd)
             for c in parsed.commands:
                 self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+
+    def test_arithmetic_expansion_is_not_a_command(self):
+        # body-ch34 r09/r10 实测：`printf ... $(( ... & 0x1FF ))` 把 `0x1FF`
+        # 切成了程序名，导致只读复核被判成写动作。
+        from tools.wf5 import shellparse
+        cmd = "printf '0x%x\\n' $(( (0xFFFFFFC000000000 >> 30) & 0x1FF ))"
+        parsed = shellparse.parse(cmd)
+        self.assertEqual([c.program for c in parsed.commands], ["printf"])
+        self.assertFalse(accept._shell_write_violation(cmd, self.repo.root, False)[0])
+        # 真实重定向仍然被抓住，不放宽写边界
+        parsed = shellparse.parse(cmd + " > out.md")
+        self.assertTrue(any(shellparse.command_writes(c)[0] for c in parsed.commands))
 
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；

@@ -193,6 +193,32 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             out.extend(inner_out)
             i = j + 1
             continue
+        if text[i:i + 3] == "$((":
+            # 算术展开 $(( ... )) 里的 & | ; 是运算符，不是命令分隔符；
+            # 整段收成一个动态词（`printf ... $(( (x >> 30) & 0x1FF ))` 实测误杀）。
+            j = i + 3
+            depth_p = 2
+            q = ""
+            while j < n and depth_p:
+                c = text[j]
+                if q:
+                    if c == "\\" and q != "'" and j + 1 < n:
+                        j += 2
+                        continue
+                    if c == q:
+                        q = ""
+                elif c in "'\"":
+                    q = c
+                elif c == "(":
+                    depth_p += 1
+                elif c == ")":
+                    depth_p -= 1
+                j += 1
+            cur.append(text[i:j])
+            cur_open = True
+            cmd.dynamic = True
+            i = j
+            continue
         if ch == "$" and i + 1 < n and text[i + 1] == "(":
             depth_p = 1
             j = i + 2
@@ -484,7 +510,8 @@ def parse(text: str) -> Parsed:
 # shell 的结构关键字：它们是语法的一部分，不是被执行的程序。
 # 把它们当命令会让 `for f in …; do …; done` 被逐词判成「for 不在白名单里」。
 SHELL_KEYWORDS = {"for", "do", "done", "while", "until", "if", "then", "else",
-                  "elif", "fi", "case", "esac", "in", "!", "{", "}", "[[", "]]"}
+                  "elif", "fi", "case", "esac", "in", "!", "{", "}", "[[", "]]",
+                  "continue", "break", "return", "select", "function", "coproc"}
 
 READ_ONLY_PROGRAMS = {
     "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",
