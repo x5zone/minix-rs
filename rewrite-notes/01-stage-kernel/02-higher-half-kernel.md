@@ -1701,6 +1701,8 @@ fn rust_image_main(_arena_pa: usize) -> ! {
 
 （`bootface_a64()` 的返回类型是 `!`——自引导面正常不会返回。接收臂里的 `arena_pa == 0` 只作诚实停机；直核形态是另一个构建产物，判据在编译期就定了。）
 
+riscv64 的 U-Boot 接收镜像由 `enter_kernel_image_v1` 跳入，`a0` 递来 v1 arena 的物理地址；接收臂做同一套 v1 解码与加性恢复，不重建 shim 已激活的根表。
+
 ```rust
 // 代码引用（保留两个 cfg 臂的完整分道；注释节选），os/kernel-image/src/main.rs:fn rust_image_main（riscv64，按交付形态分特性）。
 #[cfg(all(target_arch = "riscv64", not(feature = "fw-riscv64-uboot")))]
@@ -1708,8 +1710,6 @@ fn rust_image_main(boot_hart: u64, dtb_phys: u64) -> ! {
     bootface::bootface(boot_hart, dtb_phys)
 }
 
-// 〔编注〕U-Boot 接收镜像：a0 = boot-shim 的 enter_kernel_image_v1 跳转递来的 v1 arena
-// 物理地址；同一 v1 解码与加性恢复，不重建 shim 已激活的根表。
 #[cfg(all(target_arch = "riscv64", feature = "fw-riscv64-uboot"))]
 fn rust_image_main(arena_pa: usize) -> ! {
     if arena_pa == 0 {
@@ -1736,7 +1736,7 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 （表的行按架构 × 链列；每条通路的计数与协议段换算以 01 篇的 3.6 节为唯一权威，本节不另立计数。）
 
-aarch64 直核面的模块来源是 `BootFileTable`，表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（由 `run_self_boot` 的 DTB 解析给出，与 riscv64 直核面同名属性；读取模块表复用 `opensbi_helpers`——01 篇的 §3.2 断言落点）。
+aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `opensbi,boot-file-table` 属性指向的那张表），表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（由 `run_self_boot` 的 DTB 解析给出，与 riscv64 直核面同名属性；读取模块表复用 `opensbi_helpers`——01 篇的 §3.2 断言落点）。
 
 "四种协议段/交接面"是 01 篇的 3.6节对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core），不是通路数——落到通路上有五条（三条 v1 发送通路同时属于 send 与 receive 两段）。这些通路有两个收敛点，按通路各归其一：直核家族（`arch_boot` 三个 cfg 分支）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。x86 的完整 stub 就是上面这一段；入口寄存器表见 01 篇的 4.1 节。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6节的两种进入方式之一），注册不发生在它里面。
 
@@ -1745,7 +1745,7 @@ aarch64 直核面的模块来源是 `BootFileTable`，表址只有 DTB `/chosen`
 两处实现现状：
 
 - x86_64 的独立镜像入口已实现（接线状态见 01 篇的 3.1.1 节）：`rust_image_main(arena_pa)` 的 arena 基址来自 `_start` trampoline 转进 `rdi` 的 `rbx`（入口约定见 01 篇的 4.1 节），随后调用 `arch_boot_resume_v1`；`_start` trampoline 按源码次序执行 `cli`、`cld`、清 `.bss`（只碰 rdi/rcx）、设栈、把入口寄存器转进 SysV 第一参数 `rdi`、再 `call rust_image_main`（入口寄存器约定见 01 篇的 4.1 节）。内核镜像的产出与布局校验仍由 `check-layout.sh` 的 L0–L10 守住。
-- riscv64 在 QEMU `-kernel` 直核场景下镜像按物理基址视图执行（源码注释把这一实测事实记作 `medany`）。"两基址相等"发生在哪类产物，按下表分清；生产链（`bootface` + 文件系统 + 高半链接）与 U-Boot 链接布局是另一套。
+- riscv64 在 QEMU `-kernel` 直核场景下镜像按物理基址视图执行；代码按 `-mcmodel=medany` 编译，取址是 PC 相对的（§4.4）。"两基址相等"发生在哪类产物，按下表分清；生产链（`bootface` + 文件系统 + 高半链接）与 U-Boot 链接布局是另一套。
 
   | 产物 | 链接形态 | 两基址关系 | Step 2 守卫走向 |
   |---|---|---|---|
