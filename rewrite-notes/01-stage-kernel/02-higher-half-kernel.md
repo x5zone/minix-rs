@@ -763,7 +763,7 @@ pub struct LoadSegment {
 迭代器在 `next()` 里做类型过滤与范围检查：只有非 `PT_LOAD` 类型过滤走 `continue`（正常过滤），其余表项范围与段形失败都以 `Some(Err(..))` 浮出。`SegmentIter::new` 与 `parse_phdr` 的表范围算式用 `checked_mul`/`checked_add` 并以 `PhdrOutOfBounds` 拒绝，`SegmentIter::new` 还做整表边界检查（`lib.rs` 的 [`fn new`](os/libs/minix-elf/src/lib.rs:fn new)）；`fn next` 只做逐项 checked 运算。
 
 ```rust
-/* 节选（保留 next() 的类型过滤与四类 Err 返回；注释有改写；省略号处为返回值构造），os/libs/minix-elf/src/lib.rs:fn next。 */
+/* 节选（保留 next() 的类型过滤与四类 Err 返回；注释有改写；省略号处为返回值构造；段越界返回按 let-else 等价改写），os/libs/minix-elf/src/lib.rs:fn next。 */
     fn next(&mut self) -> Option<Self::Item> {
         while self.index < self.ehdr.e_phnum {
             let Some(entry_off) = (self.index as usize)
