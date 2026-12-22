@@ -1606,7 +1606,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 表注：三者不是一句“绝对 vs 相对”能概括的——`call` 要求调用点的执行地址等于链接地址；`ldr` 的 literal 读取是 PC 相对的，但同一镜像内 literal 与代码一起摆放、读出的是链接期绝对值；`la` 也是 PC 相对，direct leg 不满足前提，才需要 `auipc/bltu` 显式补 `delta`。
 
-除上面两条通路外，还有一种执行形态：x86_64/aarch64 的内联测试载体——内核代码与垫片一起在低地址执行，符号值与执行地址之间没有平移差，相对取址与绝对取值都落在同一个视图里；"PC 在高半"不是这条形态的判据。riscv64 测试载体不是这种：它直接调 `arch_boot`，低装高进，仍按 direct leg 加 `delta`（§5.3）。
+除上面两条通路外，还有一种执行形态：x86_64/aarch64 的内联测试载体——内核代码与 boot-shim 一起在低地址执行，符号值与执行地址之间没有平移差，相对取址与绝对取值都落在同一个视图里；"PC 在高半"不是这条形态的判据。riscv64 测试载体不是这种：它直接调 `arch_boot`，低装高进，仍按 direct leg 加 `delta`（§5.3）。
 
 **三条实现约束**：riscv64 direct leg 在标号 3 先 `add delta` 再 `jalr`；aarch64 的 `isb` 是防御性屏障；三架构都清零帧指针以给回溯一个确定的终点。
 
