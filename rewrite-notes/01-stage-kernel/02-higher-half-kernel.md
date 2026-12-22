@@ -669,7 +669,7 @@ SECTIONS
 
 三种形态的判据归结为一件事：**有谁按 `p_paddr` 摆放到与符号地址不同的位置，才需要低地址的 LMA；摆放位置与符号地址一致（或没有读者）时，一套地址就够。**
 
-**生产交接形态（v1 handoff）**：UEFI（x86_64/aarch64）与 riscv64 U-Boot 通路走 `prepare_and_enter_kernel_image`/`prepare_boot` → `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1`；接收侧先记录活动根、再把六块载荷（memmap/reserved/modules/platform/param/sources）落进 `.bss`、建 DM 后跳 `kmain`，不重建活动根。direct 面（riscv64 自引导、aarch64 direct-core）走 `bootface`/`bootface_a64` → `arch_boot` → `arch_boot_impl`，在物理视图里建根、开分页、建 DM 后跳 `kmain`。测试载体分两类：x86_64/aarch64 走 inline `arch_boot`、留在低地址视图；riscv64 载体直接调 `arch_boot`、低装高进（`delta`），跳转后 PC 落在高半 VMA（下表第 3 行）。两类都不是生产路径；细节见 §3.7/§4.4。
+**生产交接形态（v1 handoff）**：UEFI（x86_64/aarch64）与 riscv64 U-Boot 通路走 `prepare_and_enter_kernel_image`/`prepare_boot` → `enter_kernel_image_v1` → 独立镜像 `_start` → `arch_boot_resume_v1`；接收侧先记录活动根、再把六块载荷（memmap/reserved/modules/platform/param/sources）落进 `.bss`、建 DM 后跳 `kmain`，不重建活动根。direct 面（riscv64 自引导、aarch64 direct-core）走 `bootface`/`bootface_a64` → `arch_boot` → `arch_boot_impl`，在物理视图里建根、开分页、建 DM 后跳 `kmain`。测试载体分两类：x86_64/aarch64 走 inline `arch_boot`、留在低地址视图；riscv64 载体直接调 `arch_boot`，其中低装高进的一类（如 `test-higher-half`）按 direct leg 加 `delta`、跳转后 PC 落在高半 VMA（下表第 3 行），VMA=LMA 平铺的载体两基址相等、Step 2 跳过、`delta` 为零，PC 留在同址。两类都不是生产路径；细节见 §3.7/§4.4。
 
 三套分类不是同一件事，后面的表按这张登记表换算：
 
@@ -677,11 +677,12 @@ SECTIONS
 |---|---|---|---|
 | 生产镜像（带 `AT()`） | v1 send/receive（UEFI x86_64/aarch64、riscv64 U-Boot） | 高半视图 | 高半 VMA |
 | 生产镜像（带 `AT()`） | riscv64 自引导（`arch_boot`） | 物理视图 | 高半 VMA（direct leg 加 delta） |
-| 载体单地址脚本 | riscv64 测试载体（直接 `arch_boot`） | 物理视图 | 高半 VMA（direct leg 加 delta） |
+| 载体单地址脚本 | riscv64 低装高进测试载体（如 `test-higher-half`，直接 `arch_boot`） | 物理视图 | 高半 VMA（direct leg 加 delta） |
+| 载体单地址脚本 | riscv64 平铺测试载体（VMA=LMA，两基址相等，直接 `arch_boot`） | 物理视图 | 同址（`delta` 为零，Step 2 跳过） |
 | 生产镜像（带 `AT()`） | aarch64 direct-core（`bootface_a64` → `arch_boot`） | 低地址进入、物理视图 | 高半 VMA（`ldr` 取绝对值） |
 | 载体工具链默认布局 | x86_64/aarch64 测试载体（inline `arch_boot`，UEFI helpers） | 低地址视图 | 低地址 |
 
-“需要 `delta`”只落在 riscv64 的 direct leg；v1 receive、aarch64 UEFI 的 v1 跨镜像跳转、x86_64 `call` 都不需要。
+“需要 `delta`”只落在 riscv64 的 direct leg（VMA=LMA 平铺载体 `delta` 为零）；v1 receive、aarch64 UEFI 的 v1 跨镜像跳转、x86_64 `call` 都不需要。
 
 取舍表：
 
