@@ -959,7 +959,7 @@ let page_size = if preferred.supported() && layout_satisfies(preferred.size(), l
 
 `arch_boot_impl` 调用 `plan_boot_pages`（先 `support.validate`，再调 `plan_kernel_mapping` 与 `plan_dm_policy`），`plan_boot_pages` 以 `BootPagePolicyError` 返回失败；`arch_boot_impl` 把该错误 panic 成两层包装的消息：外层 `arch_boot: page-size policy: {e}`（`os/kernel/src/lib.rs`），内层 `Display` 是 `kernel mapping policy: {e}`（`os/kernel/src/boot_policy.rs`），完整形如 `arch_boot: page-size policy: kernel mapping policy: no kernel page size satisfies the layout`，消息只报"无可用粒度"，不含三个量的数值。这一步发生在任何页表写入之前。
 
-三档的判据与后果：
+各档的判据与后果：
 
 | 情况 | 选中的粒度 | 后果 |
 |---|---|---|
@@ -982,7 +982,7 @@ let page_size = if preferred.supported() && layout_satisfies(preferred.size(), l
 
 这条语句在 `.bss` 的括号里，所以它加出来的是**末段的 `memsz`**。装载方算 `kern_size` 用的是"末段 `paddr + memsz`"，因此收口的长度直接进 `kern_size`；`kern_stack_top = kern_virt_base + kern_size` 也因此拿到同一个对齐。三个量（`kern_size`、`kern_stack_top`、映射循环的上界）由这一条 `ALIGN` 同时决定。三份脚本在收口之后各记一个 `__image_end`，并在 `SECTIONS` 之外用两条 `ASSERT` 把这件事钉在链接期：一条查 `__image_end` 减首段 VMA 不超过 `KERN_SIZE`（0x400000），另一条查该差值是 2 MiB 的整数倍——后者正是“收口语句还在”的机械证据，删掉 `ALIGN` 会先在链接期失败，轮不到运行期 panic。x86_64 的首段 VMA 是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`，所以它的断言减这个和；aarch64/riscv64 减 `KERNEL_VIRT_BASE`。
 
-RISC-V 自引导面把跨距写成了常量 `0x40_0000`（4 MiB，`bootface_common.rs` 的 [`const KERN_SIZE`](os/kernel-image/src/bootface_common.rs:const KERN_SIZE)），并在 `arch_boot` 之前使用；`check-layout.sh` 的 L9 拿 `readelf` 实测的跨距与这个常量对账（§5.2）。工件当前跨距以 L9 的实测输出为准，不以常量注释里的说法为准。
+两个自引导面（riscv64/aarch64）共用 `bootface_common.rs` 的 [`const KERN_SIZE`](os/kernel-image/src/bootface_common.rs:const KERN_SIZE)（常量 `0x40_0000`，4 MiB），并在 `arch_boot` 之前使用；`check-layout.sh` 的 L9 对三架构同判，拿 `readelf` 实测的跨距与这个常量对账（§5.2）。工件当前跨距以 L9 的实测输出为准，不以常量注释里的说法为准。
 
 取舍表：
 
