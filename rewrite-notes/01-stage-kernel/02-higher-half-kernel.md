@@ -1431,7 +1431,7 @@ Step 1 的注释与循环行为按六条交代：前两条是判据，其后四�
   - 两条 UEFI 跨镜像通路：shim 自己的 PE image（`LoadedImage.info()`，取不到即 fail-closed 停止）、shim 栈（从当前 SP 向上取整到页、再向下留 4 MiB，最后按 2 MiB 对齐的保守窗口，不是真实栈范围）、可选的 `dumpdtb` 临时缓冲、内核 LMA、root/bump/arena、12 个模块、固件描述符表与设备窗口。
   - U-Boot shim 通路：shim 自身只加一个窗口 `[SHIM_LINK_BASE, UBOOT_SHIM_STACK_TOP)`；它是 ELF 物理链接产物，没有 UEFI `LoadedImage`，栈在 `.stack` 段（`__bss_end` 之后），窗口终点 `UBOOT_SHIM_STACK_TOP` 覆盖到栈顶。内核 LMA、root/bump/arena、模块、平台源与设备窗口仍由 `push_common_boot_windows` 另加，不在这个窗口里。
   - 两个直核通路：内核 LMA、root/bump、模块、平台源、设备窗口，以及**调用者栈窗口**（从当前 SP 向上取整、向下留 4 MiB、按 2 MiB 对齐）。最后一项不能省：直核通路的调用者栈是固件栈或固件给出的栈，不在内核 LMA 窗口内；缺它时 `enable()` 之后第一条栈访问就会在无 IDT/VBAR/stvec 的情况下静默停机。
-  - x86_64 的跨镜像路径与测试内核的直核入口调用（`arch_boot_impl`）在各自窗口表末尾额外压入 `(0, 2 MiB)`，供 AP 实模式跳板使用（`AP_STARTUP_PA = 0x5000`）；aarch64/riscv64 走 PSCI/SBI，没有这个窗口。
+  - x86_64 的跨镜像路径与测试内核的直核入口调用（`arch_boot_impl`）在各自窗口表末尾额外压入 `(0, 2 MiB)`，供 AP（应用处理器）实模式跳板使用（`AP_STARTUP_PA = 0x5000`；AP 从实模式经该跳板进入内核，跳板页必须在 Step 1 恒等映射）；aarch64/riscv64 走 PSCI/SBI，没有这个窗口。
   每个窗口按 2 MiB 取整，窗口内的设备 piece 置 `DEVICE`。
 - 平台描述符窗口按 `PlatformDescSource.len` 扩到 blob 全长：DTB 生产者读 `totalsize`、ACPI 生产者读 RSDP 的 `length`，`push_platform_windows` 用这个跨度建窗口；RSDP source 还会在分页前由 `table_chain_windows` 把根表与到 MADT 为止的表追加为独立窗口。`len == 0`（旧生产者、测试，或新生产者读 blob 头失败）才回到“地址所在的那一个 2 MiB 片”。
 - `BootWindows` 的容量是 180 个窗口，编译期 `BOOT_WINDOW_FLOOR` 保证至少容纳 shim/内核/root/bump/arena/模块/平台源（含 ACPI 链）/设备窗口/直核调用者栈/x86 低 2 MiB；`push` 对 `start >= end` 直接 panic，`push_2m` 用 `checked_add`，窗口表写错在组装点就停机。
@@ -1451,9 +1451,9 @@ Step 1 的注释与循环行为按六条交代：前两条是判据，其后四�
 
 Step 2 的守卫 `if kern_virt != kern_phys` 记录在注释里：两基址相等时，Step 1 的窗口已经覆盖内核 LMA 段（Step 2 是它的子集），跳过 Step 2 可以避免同一段地址被二次映射（`map_huge` 返回 `AlreadyMapped`，`expect` 会停住）。为什么 `kern_virt == kern_phys` 时不能照做 Step 2，因果见本节“两处实现约束”；这里只记录守卫形式。
 
-aarch64 上还有一段 Step 2b：把设备 MMIO 窗口按 2 MiB 映射到内核高半（`MMIO_VA_BASE`）。低半那份恒等映射会随第一次 `switch_address_space` 换掉 TTBR0 而消失，而 TTBR1 钉在自举根上、不参与切换——串口与 GIC（ARM 的通用中断控制器）需要一个高半别名才能在切换之后继续可用（Step 3 末尾的 `use_high_mmio_window()` 配套它；属性与 Step 1 的恒等别名一致，理由同上一条）。
+aarch64 上还有一段 Step 2b：把设备 MMIO 窗口按 2 MiB 映射到内核高半（[`MMIO_VA_BASE`](os/libs/minix-platform/src/arch/aarch64.rs:const MMIO_VA_BASE)）。低半那份恒等映射会随第一次 [`switch_address_space`](os/kernel/src/lib.rs:fn switch_address_space) 换掉 TTBR0 而消失，而 TTBR1 钉在自举根上、不参与切换——串口与 GIC（ARM 的通用中断控制器）需要一个高半别名才能在切换之后继续可用（Step 3 末尾的 [`use_high_mmio_window`](os/plat/src/arm64/early_console.rs:fn use_high_mmio_window) 配套它；属性与 Step 1 的恒等别名一致，理由同上一条）。
 
-之后还有一段 Step 2c：把 `device_window_regions()` 里 `bootstrap = true` 的设备窗口装进自举根（x86 的 LAPIC/IO-APIC、riscv 的 PLIC/UART；另有 ACLINT SSWI（软件中断设备）运行期窗口，`bootstrap = false`，DTB 门控，不在 Step 2c 安装）。这些窗口的槽位按 2 MiB 对齐，逐段用 `map_huge` 装成 2 MiB 叶；aarch64 的设备表为空，Step 2c 直接跳过（它不是错误，控制器走系统寄存器、设备走高半别名）。注意 Step 1 用的是上文「设备窗口」条的 `identity_device_windows()`，而 Step 2c 用的 `device_window_regions()` 是另一张表，riscv64 上另含 ACLINT SSWI（`bootstrap = false`），`kernel_identity_mmio_regions()` 不含它，所以不能把两张表当成同一张的两个切片。x86_64 的 `kernel_identity_mmio_regions()` 返回空表（函数文档写明原来的低 VA 表没有生产读者）；LAPIC/IO-APIC 只在 `device_window_regions()` 里，由 Step 2c 安装。
+之后还有一段 Step 2c：把 `device_window_regions()` 里 `bootstrap = true` 的设备窗口装进自举根（x86 的 LAPIC/IO-APIC、riscv 的 PLIC/UART；另有 ACLINT SSWI（软件中断设备）运行期窗口，`bootstrap = false`，DTB 门控，不在 Step 2c 安装）。这些窗口的槽位按 2 MiB 对齐，逐段用 `map_huge` 装成 2 MiB 叶；aarch64 的设备表为空，Step 2c 直接跳过（它不是错误，控制器走系统寄存器、设备走高半别名）。注意 Step 1 用的是上文「设备窗口」条的 `identity_device_windows()`，而 Step 2c 用的 `device_window_regions()` 是另一张表，riscv64 上另含 ACLINT SSWI（`bootstrap = false`），`kernel_identity_mmio_regions()` 不含它，所以不能把两张表当成同一张的两个切片。x86_64 的 `kernel_identity_mmio_regions()` 返回空表（函数文档写明低 VA 表没有生产读者）；LAPIC/IO-APIC 只在 `device_window_regions()` 里，由 Step 2c 安装。
 
 Step 3 的 `enable()` 在 x86-64 上做四件事：
 
@@ -1485,7 +1485,7 @@ Step 3 的 `enable()` 在 x86-64 上做四件事：
 顺序是：置 `EFER.NXE` → 写 `CR3` → 置 `CR0.PG` 与 `CR0.WP` → 按能力置 `CR4.PGE`。（注意 x86_64 的 UEFI 链进来时固件分页已在运行：这一步实际生效的动作是"换 `CR3` 根"；`CR0.PG` 的置位沿 C 的写法，本仓生产链不会遇到固件未开分页的情形；`NXE` 必须最先的理由见下一条。）
 
 - `EFER.NXE` 必须最先：`NX` 是页表条目里的最高位（bit 63），它的使能开关在 `EFER` 这个 MSR 的 `NXE` 位（bit 11）上；`EFER.NXE = 0` 时任何带 NX 的页表条目在走表时被视为保留位，触发页错误且错误码 bit3（保留位）为 1。内核的 Direct Map 叶与用户数据/栈叶都带 NX，所以准确的要求是"第一条带 NX 的条目被使用之前必须先置 NXE"（放进 `enable` 即可满足）。注释指出 UEFI 交接时恰好置了它，但这条不变量被当作"我们自己的"，不依赖固件。
-- `CR3` 写的是内核自己的根：`build_bootstrap_root_and_enable` 返回前会把根页表物理地址记进内核全局（`set_current_root_phys(root_page)`），后续阶段（如装载 VM 的 ELF 时给同一张表加映射）通过 `Paging::from_active_root` 取回一个句柄。`from_active_root` 与 `new_from_page` 的区别是后者会清零根（`write_bytes(ptr, 0, 512)`），前者不会；两者都带 `PteChannel` 参数，声明这次 PTE 访问走哪个写视图。
+- `CR3` 写的是内核自己的根：`build_bootstrap_root_and_enable` 返回前会把根页表物理地址记进内核全局（`set_current_root_phys(root_page)`），后续阶段（如装载 VM 的 ELF 时给同一张表加映射）通过 `Paging::from_active_root` 取回一个句柄。`from_active_root` 与 `new_from_page` 的区别是后者会清零根（`write_bytes(ptr, 0, 512)`），前者不会；两者都带 [`PteChannel`](os/arch/src/arch/paging.rs:enum PteChannel) 参数，声明这次 PTE 访问走哪个写视图（`Identity` 建表早期、`KernelDm`/`VmDm` 分别用于内核与 VM 上下文）。
 - `PGE` 与 C 的 `vm_enable_paging` 对应（§2.4 的 `pgeok`）：只在 CPU 支持时置，且必须在 `PG` 之后。
 
 五步与 C 的一一对应及差异，见 01 篇 §4.7 的函数落点对照表（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五行），这里不重复。表外还有 Step 2b（aarch64 设备 MMIO 窗口的高半别名）与 Step 2c（x86/riscv 设备窗口装入自举根）——C 没有对应物：x86 的串口是端口 I/O，ARM 侧是纯 MMIO、必须走内存映射；LAPIC/IO-APIC 与 PLIC/UART 在启动期就要经固定高半 VA 访问。
