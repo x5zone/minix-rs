@@ -957,7 +957,7 @@ let page_size = if preferred.supported() && layout_satisfies(preferred.size(), l
 };
 ```
 
-`arch_boot_impl` 调用 `plan_boot_pages`（先 `support.validate`，再调 `plan_kernel_mapping` 与 `plan_dm_policy`），后者以 `BootPagePolicyError` 返回失败；`arch_boot_impl` 把该错误 panic 成两层包装的消息：外层 `arch_boot: page-size policy: {e}`（`os/kernel/src/lib.rs`），内层 `Display` 是 `kernel mapping policy: {e}`（`os/kernel/src/boot_policy.rs`），完整形如 `arch_boot: page-size policy: kernel mapping policy: no kernel page size satisfies the layout`，消息只报"无可用粒度"，不含三个量的数值。这一步发生在任何页表写入之前。
+`arch_boot_impl` 调用 `plan_boot_pages`（先 `support.validate`，再调 `plan_kernel_mapping` 与 `plan_dm_policy`），`plan_boot_pages` 以 `BootPagePolicyError` 返回失败；`arch_boot_impl` 把该错误 panic 成两层包装的消息：外层 `arch_boot: page-size policy: {e}`（`os/kernel/src/lib.rs`），内层 `Display` 是 `kernel mapping policy: {e}`（`os/kernel/src/boot_policy.rs`），完整形如 `arch_boot: page-size policy: kernel mapping policy: no kernel page size satisfies the layout`，消息只报"无可用粒度"，不含三个量的数值。这一步发生在任何页表写入之前。
 
 三档的判据与后果：
 
