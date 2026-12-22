@@ -1111,7 +1111,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - **成对跳转**：换栈与跳 PC 必须一起完成，且不返回。
 ## 4. 实现详解
 
-设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。本章只给当前实现与判据。
+设计落到代码后，关键是“哪份文件承担哪一步、按什么顺序执行”。本章沿装载、建根、校验、进入高半的调用顺序，逐处标明实现落点与阶段分工。本章只给当前实现与判据，逐节展开。
 
 ### 4.0 本章导读
 
@@ -1772,14 +1772,14 @@ C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) �
 | C 侧的机制 | Rust 侧落点 | 处置 | 差异原因 |
 |---|---|---|---|
 | `AT()` 表达式给出 LMA，装载器按 `p_paddr` 写段体（§2.1） | `os/kernel-image/*.ld` 的 `AT()` + [`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory) | 保留（形态） | 装载者从 GRUB 换成 boot-shim 或引导器（U-Boot；OpenSBI 只提供 SBI，不摆放镜像），表达式与读法不变 |
-| `objcopy --prefix-symbols` + `unpaged_*.o` 两段式布局（§2.2） | 无对应物：内核镜像只有高半一段，引导侧代码在 boot-shim 或入口汇编里 | 淘汰 | 分页开启前的主体在 boot-shim（v1 建根）或入口汇编（direct 面）；内核镜像没有 C 那种由同一装载器放到低物理地址再执行的 unpaged 段（`01-boot-shim-bootstrap.md` §3.7 的交接形态） |
+| `objcopy --prefix-symbols` + `unpaged_*.o` 两段式布局（§2.2） | 无对应物：内核镜像只有高半一段，引导侧代码在 boot-shim 或入口汇编里 | 淘汰 | 分页开启前的主体在 boot-shim（v1 建根）或入口汇编（direct 面）；内核镜像没有 C 那种由同一装载器放到低物理地址再执行的 unpaged 段（`01-boot-shim-bootstrap.md` §3.6 的交接形态） |
 | `k_initial_stktop` 链接符号（§2.5） | `KernelInfo::kern_stack_top()`（`kern_virt_base + kern_size` 的派生访问器） | 改型 | 值由接收方现算，内核不声明外部符号，也不在交接载荷里多传一份 |
 | `head.S` 的成对动作：设栈 + 跳转（C 侧四行，§2.3） | [`trait HigherHalf`](os/kernel/src/boot/higher_half.rs:trait HigherHalf) 与三份内联汇编实现 | 改型 | 收进 trait 契约；栈对齐、屏障、执行视图差值三件事各自显式 |
 | —— | `check-layout.sh` 的 L0–L10 宿主断言 | 新增 | C 侧由 Makefile 与链接脚本的常量约束，没有独立断言脚本 |
 
 三行"改型/新增"的共同点：把 C 里靠"位置相邻、文档说明、读者经验"维持的约束，换成一种可以被工具或类型系统检查的形式——脚本不变量进断言脚本，栈顶值进派生访问器，跳转前提进 `unsafe` 契约。
 
-Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由入口汇编在低地址执行并自己建根。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.7 节。
+Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由入口汇编在低地址执行并自己建根。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.6 节。
 
 #### 小结
 
