@@ -985,7 +985,7 @@ RISC-V 自引导面把跨距写成了常量 `0x40_0000`（4 MiB，`bootface_comm
 |---|---|---|
 | 链接脚本收口到 2 MiB，运行时按阶梯选粒度 | 选 | 镜像尾部有最多 2 MiB 的填充；换来粒度选择永不落进 panic 分支 |
 | 不收口，运行时按实际 `kern_size` 用 4KiB 细粒度建表 | 否 | 内核镜像映射约 1024 个页表项（4 MiB ÷ 4 KiB = 1024），按 512 项一张表算约 5 张页表页（2 张末级页表页加各级目录页），这些页要从引导期 bump 区里出（`01-boot-shim-bootstrap.md` §3.4 的换手路径）；建表时间与池容量都要重算 |
-| 收口到更大粒度（1 GiB） | 否 | 镜像远小于 1 GiB，填充浪费以百 MB 计；且当前工件选中的粒度是 2 MiB |
+| 收口到更大粒度（1 GiB） | 否 | 镜像远小于 1 GiB，填充浪费以 GB 计（约 1 GiB）；且当前工件选中的粒度是 2 MiB |
 
 **把收口改为 4KiB 对齐会怎样**：`kern_size` 不再是 2 MiB 的整数倍，粒度选择落进 `else` 分支，panic 发生在任何页表写入之前——现场是"分页还没开就停"，消息只报 `no kernel page size satisfies the layout`，不点名三个量；三个量要用 `readelf -lW` 自己算。根因在链接脚本的段间距上，不在调用方传参上。把 [`riscv64.ld`](os/kernel-image/riscv64.ld) 的 `. = ALIGN(0x200000)` 删掉、其余不动，第一道门是链接期：`SECTIONS` 之外那条 `ASSERT((__image_end - KERNEL_VIRT_BASE) % 0x200000 == 0, …)` 直接失败，根本产不出镜像。要到达运行期 `plan_kernel_mapping` 的 panic，必须连这条 `ASSERT` 一起删；两者都删之后才轮到宿主上的 `check-layout.sh riscv64` 报 L5"跨距非 2 MiB 对齐"、L9 跟着红。
 
