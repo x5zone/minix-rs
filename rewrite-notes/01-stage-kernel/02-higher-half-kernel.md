@@ -1078,7 +1078,7 @@ pub trait HigherHalf {
 
 两条路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收不走 `arch_boot_impl`，它走 `resume_after_v1_decode` 的公共体 `resume_additive`；直核才走 `arch_boot_impl`。把它们写成一条路径会诱导接收侧重建根，而重建根会清零活动根——这是 J3/J4 交界处最贵的错误。
 
-接收侧的次序由 J4 约束：**先完成映射与 `.bss` 落地，再换栈跳转**。`resume_additive` 在跳转前记录活动根、把 wire 载荷落进 `.bss`、建立 DM 覆盖；`arch_boot_finish` 在直核路径上完成建表后调用 `HigherHalf::jump_to_kmain`。两条路径都不返回：返回类型是 `!`，asm 的 `options(noreturn)` 让编译器不生成返回路径。
+映射先于进入由 J3 约束，换栈与跳转成对由 J4 约束：**先完成映射与 `.bss` 落地，再换栈跳转**。`resume_additive` 在跳转前记录活动根、把 wire 载荷落进 `.bss`、建立 DM 覆盖；`arch_boot_finish` 在直核路径上完成建表后调用 `HigherHalf::jump_to_kmain`。两条路径都不返回：返回类型是 `!`，asm 的 `options(noreturn)` 让编译器不生成返回路径。
 
 三架构的跳转差异留在实现里：x86_64 用相对 `call`（要求调用点执行地址 = 链接地址），aarch64 用字面量池取绝对值再 `br`，riscv64 用 PC 相对 `la` 并在 direct leg 补 `delta`。这些差异不改变 J4 的契约，只改变“怎样把 PC 放到高半 VMA”。§3.7 讲这个契约本身。
 
