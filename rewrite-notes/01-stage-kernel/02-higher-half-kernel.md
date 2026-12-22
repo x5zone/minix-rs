@@ -1037,13 +1037,13 @@ pub trait HigherHalf {
 
 | 前置条件 | 谁保证 | 违反时的落点 |
 |---|---|---|
-| 分页已启用、两套映射已建立 | 调用者（direct 面是 `arch_boot_finish` 里 `arch_boot_impl` 的返回点；v1 面是 `resume_after_v1_decode`（三架构同名壳，公共体 `resume_additive`）） | 取指或压栈落在无映射地址 |
+| 分页已启用、两套映射已建立 | 调用者（direct 面是 `arch_boot_finish` 里 `arch_boot_impl` 的返回点；v1 面是 `resume_after_v1_decode`（三架构同名壳，公共体 `resume_additive`）；两条接收路径见 §3.8） | 取指或压栈落在无映射地址 |
 | 跳转传入的指针与 `kmain` 消费的副本 | 调用者保证传入地址可读；生产 `kmain` 第一条语句即遮蔽为 `.bss` 副本，形参只做交接、不解引用；测试载体若直接解引用则需自行保证 | 生产路径解引用副本时页错误；载体解引用形参时页错误 |
 | 不返回 | 类型：`-> !` 让"返回"在编译期不成立 | 无法表达（不返回是签名的一部分） |
 | 栈顶 16 字节对齐 | `boot_validate_and_prepare` 断言来源值；实现不再本地断言，QEMU 载体由 `kmain_verify` 检查入口 SP | 未对齐时 `call`/`ret` 的 psABI/AAPCS64/RISC-V psABI 前提破坏 |
 | 只调用一次 | 调用者（Safety 段的第三条写明；类型系统不区分调用次数） | 第二次调用会在已经切换的栈上再切一次，落点不可预期 |
 
-栈顶只从 `kinfo.kern_stack_top()` 派生，避免第二个来源与 `kinfo` 不一致；`boot_validate_and_prepare` 的断言覆盖现算的 `kern_stack_top` 16 字节对齐，入口 SP 由 QEMU 载体 `kmain_verify` 检查，实现不再本地断言，两处职责不同。
+栈顶只从 `kinfo.kern_stack_top()` 派生，避免第二个来源与 `kinfo` 不一致；16 字节对齐由 `boot_validate_and_prepare` 预检（见上表第 4 行）。
 
 三架构的实现各自放在自己的模块里（`higher_half.rs` 的 [`struct X86_64HigherHalf`](os/kernel/src/arch/x86_64/higher_half.rs:struct X86_64HigherHalf)、`higher_half.rs` 的 [`struct AArch64HigherHalf`](os/kernel/src/arch/aarch64/higher_half.rs:struct AArch64HigherHalf)、`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kernel/src/arch/riscv64/higher_half.rs:struct Riscv64HigherHalf)）：两个生产调用点（`arch_boot_finish`、`resume_additive`）各自按所在通路选中本架构实现：直核家族经 `arch_boot` 的三份 `#[cfg]` 分支，v1 接收家族经三份同名的 `resume_after_v1_decode` 壳转调泛型体 `resume_additive`（aarch64 那份壳带两行路标）；所以“两个调用点”与“三份实现分支”不是同一个计数；§4.4 逐条对照。
 
