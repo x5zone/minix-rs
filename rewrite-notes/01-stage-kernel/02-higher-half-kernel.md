@@ -630,6 +630,8 @@ Rust 侧不能照搬 C 的两份页目录与借槽机制：镜像仍是同一个
 | `delta` / `kmain_verify` | riscv64 direct leg 的地址差；真机入口 SP/PC/FP 验证函数 | §4.4/§5.3 |
 | `L0–L10` | `check-layout.sh` 的布局断言编号，唯一清单在 §5.2 | §5.2 |
 | `LMA` / `VMA` | 装载地址 / 链接地址（`p_paddr` / `p_vaddr`） | §3.1 |
+| `DM` | 内核 Direct Map（内核地址空间的物理直映射窗口） | §3.6/§4.5 |
+| `BootHandoffV1` | v1 交接信封结构（含 arena 内六块载荷的布局约定） | §4.5 |
 
 ### 3.1 链接脚本按“谁按装载地址摆放”分三种形态
 
@@ -1732,11 +1734,11 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 | 架构 | 谁建根表 | 谁开分页 | 交接值 | 内核入口 |
 |---|---|---|---|---|
-| x86_64 | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
-| aarch64（UEFI 链） | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
+| x86_64 | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
+| aarch64（UEFI 链） | boot-shim | boot-shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
 | aarch64（直核） | 内核镜像自身（[`bootface_a64`](<os/kernel-image/src/bootface_a64.rs:fn bootface_a64>)） | 内核镜像自身（`arch_boot` → `enable`） | 无入参；UEFI 接收产物的 `x0 == 0` 只作诚实停机；DTB 从 RAM 基址固定位置读 | 独立镜像 `_start` |
 | riscv64（`-kernel` 直核） | 内核镜像自身（`bootface`） | 内核镜像自身（`arch_boot` → `enable`） | `a0`=hartid、`a1`=DTB；表址只从 DTB `/chosen` 的 `opensbi,boot-file-table` 属性取 | 独立镜像 `_start` |
-| riscv64（U-Boot 一族 / shim 生产通路） | `riscv64-uboot-shim` | shim（`enter_kernel_image_v1` 内的 `enable`） | `BootHandoffV1` arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
+| riscv64（U-Boot 一族 / shim 生产通路） | `riscv64-uboot-shim` | shim（`enter_kernel_image_v1` 内的 `enable`） | v1 交接结构（`BootHandoffV1`）arena 物理地址（入口寄存器见 01 篇的 4.1 节） | 独立镜像高半 `_start` |
 
 （表的行按架构 × 链列；每条通路的计数与协议段换算以 01 篇的 3.6 节为唯一权威，本节不另立计数。）
 
