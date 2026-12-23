@@ -1,0 +1,20 @@
+{
+ "gate": "anchor-zero",
+ "commit": "02f6c502e83cf280a09549af5fc2b32d41e64dc2",
+ "binding": {
+  "content": "4ffb92e9183f0749505318d6bb36a6310311b95f94374f62de1c8d262cda98fb",
+  "rules": "96a31eba71f10e3f",
+  "input:outline-ch5": "82011024ab9b78d8d1e7b6b61b4f0923f028c93d1ae6388a9dc20363b13d423a",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585",
+  "gate:test-claims": "6ede00a49b71867d46bc20c43dc55473cb567c3fbea5640faa624dae22e42222"
+ },
+ "rc": 0,
+ "at_ns": 1797986166341395891,
+ "at": "2026-12-23T08:36:06+0800",
+ "log": "[WARN] 5.1 宿主：解析器、装载器与建表: 出现 49 个候选符号/路径但 0 个锚点（ElfError, FileszExceedsMemsz, PT_LOAD, PhdrEntryTooSmall, PhdrOutOfBounds）\n[WARN] 5.2 布局契约 L0–L10（唯一权威清单；L10 仅 x86_64/all 输出）: 出现 17 个候选符号/路径但 0 个锚点（EXEC, KEEP, KERNEL_ENTRY_ANCHOR, KERN_SIZE, PT_LOAD）\n[WARN] 5.4 机制 → 需要证明什么（反转核对表）: 出现 20 个候选符号/路径但 0 个锚点（HigherHalf, InvalidSegment, NoLoadSegments, TargetBufferTooSmall, bootface.rs）\nanchor-zero-check: 7 节，候选 91，锚点 1，失败 0，WARN 3\n"
+}
