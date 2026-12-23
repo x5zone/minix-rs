@@ -2192,16 +2192,16 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 
 | C 侧符号 | Rust 侧对应 | 相关章节 |
 |---|---|---|
-| `_kern_phys_base` / `_kern_vir_base`（`kernel.lds`） | 三份 `.ld` 的 `KERNEL_HIGH_BASE`/`KERNEL_VIRT_BASE`/`KERNEL_PHYS_BASE`；`loader.rs:compute_kernel_layout` 现算四量 | §2.1 / §3.1 / §4.1 / §4.2 / §5.2 / §6.2 |
+| `_kern_phys_base` / `_kern_vir_base`（`kernel.lds`） | 三份 `.ld` 的 `KERNEL_HIGH_BASE`/`KERNEL_VIRT_BASE`/`KERNEL_PHYS_BASE`；`loader.rs` 的 `compute_kernel_layout` 现算四量 | §2.1 / §3.1 / §4.1 / §4.2 / §5.2 / §6.2 |
 | `_kern_offset`（`kernel.lds`） | 三份 `.ld` 的 `AT()` 算式（x86_64 用 `KERNEL_HIGH_BASE`，aarch64/riscv64 用 `KERNEL_VIRT_BASE`/`KERNEL_PHYS_BASE`） | §2.1 / §3.1 / §4.1 / §6.2 |
 | `AT()`（`kernel.lds`） | 三份 `.ld` 输出段的 `AT(...)`；`check-layout.sh` 的 L3c/L4 | §2.1 / §3.1 / §4.1 / §5.2 / §6.1 / §6.2 |
 | `SECTIONS` 的 `.text`/`.data`/`.bss` | 三份 `.ld` 输出段、`. = ALIGN(0x200000)` 收口与 `ASSERT`（`__image_end`） | §2.1 / §3.5 / §4.1 / §5.2 |
 | `__k_unpaged_` 前缀与 `MINC_OBJS_UNPAGED` | 无同名机制：Rust 按 `p_paddr` 摆放、不分两套命名；C 侧改名规则见 §2.2A | §2.2A / §3.1 / §4.1 |
-| `loadfile_elf32.c:loadfile` / `internalize_phdr` / `LOADADDR` | 自建解析器 `os/libs/minix-elf` 的 `parse_ehdr`/`segment_iter`/`ElfError`；`loader.rs` 的 `load_segments_into_phys_memory`/`load_segments_into_buffer` | §2.2 / §3.2 / §4.2 / §5.1 |
+| `minix3/sys/lib/libsa/loadfile_elf32.c` 的 `loadfile` / `internalize_phdr` / `LOADADDR` | 自建解析器 `os/libs/minix-elf` 的 `parse_ehdr`/`segment_iter`/`ElfError`；`loader.rs` 的 `load_segments_into_phys_memory`/`load_segments_into_buffer` | §2.2 / §3.2 / §4.2 / §5.1 |
 | `PT_LOAD`、`p_vaddr`/`p_paddr`/`p_filesz`/`p_memsz` | `SegmentIter` 的输出字段；装载器按 `p_paddr` 写入并清零 `[p_filesz, p_memsz)` | §2.2 / §3.2 / §4.2 / §5.1 / §6.1 |
-| `head.S:multiboot_init` / `pre_init` / `load_stack` | `arch_boot` → `arch_boot_impl` → `HigherHalf::jump_to_kmain`；`kmain` 入口交接（`.bss` 副本） | §2.3 / §3.6–§3.8 / §4.3–§4.4 / §4.6 |
+| `minix3/minix/kernel/arch/i386/head.S` 的 `multiboot_init`/`load_stack` 与 `minix3/minix/kernel/arch/i386/pre_init.c` 的 `pre_init` | `arch_boot` → `arch_boot_impl` → `HigherHalf::jump_to_kmain`；`kmain` 入口交接（`.bss` 副本） | §2.3 / §3.6–§3.8 / §4.3–§4.4 / §4.6 |
 | `k_initial_stktop` / `k_initial_stack` | `kern_stack_top`（`derive_kern_stack_top` 派生）与 `kernel_boot_stack_top`（64 KiB 引导栈符号，L7） | §2.5 / §3.3 / §4.3 / §4.6 / §5.2 |
-| `pg_utils.c:pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` | `plan_kernel_mapping` + `build_bootstrap_root_and_enable` 的 Step 1–3 + `Paging::enable` | §2.4 / §3.6 / §4.3 / §6.1 |
+| `minix3/minix/kernel/arch/i386/pg_utils.c` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` | `plan_kernel_mapping` + `build_bootstrap_root_and_enable` 的 Step 1–3 + `Paging::enable` | §2.4 / §3.6 / §4.3 / §6.1 |
 | `pg_identity` 的全 4 GiB 恒等铺法 | Step 1 的最小恒等窗口（`BootWindows`/窗口表） | §2.4 / §3.6 / §4.3 / §4.6 |
 | `CR3`/`CR0.PG`/`CR4.PSE`/`EFER.NXE` | 各架构 `Paging::enable` 与 `build_bootstrap_root_and_enable`（x86_64 先置 `EFER.NXE`） | §2.4 / §3.4 / §3.6 / §4.3 |
 | `HUGE_PAGE_SIZE`（4 MB 页目录项） | `HugePages` trait（`supports_huge_page`/`map_huge`/`split_huge`）、`plan_kernel_mapping`、`KernelMapError::NoKernelPageSize` | §3.4 / §3.5 / §4.3 / §5.2 |
