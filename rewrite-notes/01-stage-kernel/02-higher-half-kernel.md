@@ -1829,7 +1829,7 @@ Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 
 |---|---|---|---|
 | J1 平移一致 | 链接脚本双基址与 `_kern_offset` 平移量 | §5.1 解析/布局测试；§5.2 L4（Rust 生产镜像） | C 侧分组静态阅读见 §2.1 |
 | J2 跨距与粒度 | 细表与粗档的区间判交叠及页面取整 | §5.2 的 L5/L9、L7；§5.4 的 M10/M12 | 边界异常由测试覆盖 |
-| J3 映射先于进入 | `enable()` 前建根、建 DM，再跳高半 | §4.3 Step 1→2→3 次序；§5.3 启动链到达 `kmain` | **没有“映射先于进入”的独立断言**（隐含完成） |
+| J3 映射先于进入 | `enable()` 前建根、建 DM，再跳高半 | §4.3 Step 1→2→3 次序；§5.3 启动链到达 `kmain` | 映射步骤有宿主断言（`test_boot_flow_identity_and_kernel_map`）；进入次序无独立断言 |
 | J4 换栈与跳转 | 接收侧换栈到镜像尾、按架构入口跳 `kmain` | §5.3 的 SP/PC/FP；§5.4 的 M8/M13 | 真机门链分架构覆盖 |
 
 阅读本节前需要以下基础：
@@ -1850,7 +1850,7 @@ Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 
 | 段字段 | `test_segment_with_zero_filesz`、`test_mixed_pt_load_and_other`、`test_segment_flags`、`test_entry_point`、`test_machine_type` | 字段取值的忠实性（含 `filesz == 0` 与混合段序） |
 | 装载仿真 | `test_kernel_load_simulation_single_segment`、`test_kernel_load_simulation_two_segments`、`test_kernel_load_simulation_with_bss_segment`、`test_segment_copy_and_bss_fill` | 用解析结果做一次"拷贝 + 清零"，逐字节核对 |
 
-`os/boot-shim` 的 `loader.rs` 部分有 32 个测试（复算：`grep -c '#\[test\]' os/boot-shim/src/loader.rs` 输出 32；运行：`cd os && cargo test -p boot-shim --lib` 在默认特性下共 136 个测试，其中 32 个属于 `loader::tests`），与本节直接相关的有 28 条，代表项如下：`test_compute_kernel_layout_from_mock_elf`（布局三个量的取值）、`test_read_required_panics_on_missing_kernel`（缺内核文件是 panic 而不是继续）、`test_bss_region_is_zeroed_after_load`（BSS 清零的结果逐字节核对）、`test_buffer_and_phys_loaders_share_segment_spans`（两版装载器逐字节一致）、`test_load_segments_into_phys_memory_rejects_overlapping_elf`（重叠段在 `validate` 被拒）、`test_compute_kernel_layout_rejects_filesz_greater_than_memsz`（`filesz > memsz` 被拒）、`test_compute_kernel_layout_rejects_paddr_memsz_overflow`（地址溢出被拒）、`test_compute_kernel_layout_zero_size_segment_yields_zero_kern_size`（零长段边界），六个 `first_overlapping_pair_*`（区间判交叠：不相交、真重叠、相邻不算、零长度被忽略、首个命中、空表——见下段）、`test_elf_file_end_{returns_last_load_file_end,non_elf_is_none,malformed_segment_is_none}`、`test_load_boot_modules_into_trims_elf_to_file_end`、`test_compute_kernel_layout_rejects_truncated_mid_segment` 与三条 `load_segments_into_buffer_*`。
+`os/boot-shim` 的 `loader.rs` 部分有 32 个测试（复算：`grep -c '#\[test\]' os/boot-shim/src/loader.rs` 输出 32；运行：`cd os && cargo test -p boot-shim --lib` 在默认特性下共 136 个测试，其中 32 个属于 `loader::tests`），与本节直接相关的有 28 条，代表项如下：`test_compute_kernel_layout_from_mock_elf`（布局四个量的取值）、`test_read_required_panics_on_missing_kernel`（缺内核文件是 panic 而不是继续）、`test_bss_region_is_zeroed_after_load`（BSS 清零的结果逐字节核对）、`test_buffer_and_phys_loaders_share_segment_spans`（两版装载器逐字节一致）、`test_load_segments_into_phys_memory_rejects_overlapping_elf`（重叠段在 `validate` 被拒）、`test_compute_kernel_layout_rejects_filesz_greater_than_memsz`（`filesz > memsz` 被拒）、`test_compute_kernel_layout_rejects_paddr_memsz_overflow`（地址溢出被拒）、`test_compute_kernel_layout_zero_size_segment_yields_zero_kern_size`（零长段边界），六个 `first_overlapping_pair_*`（区间判交叠：不相交、真重叠、相邻不算、零长度被忽略、首个命中、空表——见下段）、`test_elf_file_end_{returns_last_load_file_end,non_elf_is_none,malformed_segment_is_none}`、`test_load_boot_modules_into_trims_elf_to_file_end`、`test_compute_kernel_layout_rejects_truncated_mid_segment` 与三条 `load_segments_into_buffer_*`。
 
 这些测试覆盖三类对象，各自走的路径不同：`test_bss_region_is_zeroed_after_load` 直接调用孪生函数 `load_segments_into_buffer`，逐字节核对三件事——`[0, filesz)` 保留文件字节、`[filesz, memsz)` 清零、`memsz` 之后一个哨兵字节不被触碰（判据是两种预填充值 0xAB 与 0xCC）；`test_compute_kernel_layout_from_mock_elf` 直接调用 `compute_kernel_layout`，测试文件里写明了原因（大意：不能在单元测试里做那次物理内存拷贝）；六个 `first_overlapping_pair_*` 直接调纯函数（不相交、真重叠、相邻不算、零长度被忽略、首个命中、空表）。模块那一侧的三条测试走 `load_boot_modules_into` 加一个模拟分配器，它的地址指向测试期间不释放的静态 `Mutex<Vec<Vec<u8>>>` 缓冲区——同一文件里的注释写明（大意）"绝不在单元测试里写真实物理内存"。
 
@@ -1879,7 +1879,7 @@ $ echo $?
 | L4 | 所有 `PT_LOAD` 的 `(vaddr - paddr)` 是同一个平移量 | "一个 `kern_virt_base ↔ kern_phys_base` 平移"的前提 |
 | L5 | 镜像跨距 2MiB 对齐 | `plan_kernel_mapping` 的页尺寸选择至少能落进回退档 |
 | L6 | 入口等于首段 VMA，且 `_start` 符号等于入口、落在首段内 | 入口符号与段布局脱节 |
-| L7 | 引导栈符号存在、跨度 64KiB、落在末段内（不检查自顶向下方向）——这是宿主侧的弱检查；sp 初值与数组顶的真实关系（含收口填充余量）由 ld 脚本的排布保证，见本篇 §3.3 的栈顶派生 | 栈符号与镜像范围脱节 |
+| L7 | 引导栈符号存在、跨度 64 KiB、栈顶 = `__bss_end`、落在末段内（不检查自顶向下方向）——这是宿主侧的弱检查；sp 初值与数组顶的真实关系（含收口填充余量）由 ld 脚本的排布保证，见本篇 §3.3 的栈顶派生 | 栈符号与镜像范围脱节 |
 | L8 | `minix_kernel::arch_boot` 符号在镜像里 | `--gc-sections`/归档粒度把内核启动图裁出镜像 |
 | L9（全架构） | ELF 实测跨距 = 共享的 `KERN_SIZE` 常量副本（x86_64/riscv64 读 `bootface.rs`，aarch64 读 `bootface_a64.rs`；x86_64 无直核面） | 镜像布局常量与自引导面的期望值漂移 |
 | L10（C 侧，x86_64/all 时输出） | `Makefile.inc` 的 `.for unpaged_obj` 名单含 `head.o`/`pre_init.o`/`pg_utils.o`/`klib.o` 且不含 `mpx.o`；`kernel.lds` 有 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` 三个收段；`mpx.S` 定义 `k_initial_stktop`、`head.S` 引用它 | 改名名单与收段规则脱节，`k_initial_stktop` 被误收进低地址 unpaged 段 |
@@ -1895,7 +1895,7 @@ L4 与 L5 分别对应本篇 §2.1 的段平移结论与 §3.5 的大页阶梯�
 真机侧验证 §4.4 的产物是 `test-higher-half` 测试内核：它走完整的 `arch_boot` 路径，最后停在 `kmain`；`kmain` 在 `qemu_test` 形态下是裸函数，在函数序言改动栈指针之前把四个值抓下来交给验证函数（`lib.rs` 的 [`fn kmain_verify`](os/kernel/src/lib.rs:fn kmain_verify)）——启动信息指针，以及 SP、PC、FP 三个寄存器：
 
 ```rust
-/* 节选（保留三条断言与判定；注释有改写），os/kernel/src/lib.rs:fn kmain_verify。 */
+/* 节选（保留五项判据与判定；注释有改写），os/kernel/src/lib.rs:fn kmain_verify。 */
     // SP must be at a high virtual address (kern_stack_top was used)
     let sp_ok = sp >= kern_high;
     // x86_64 System V: (RSP + 8) % 16 == 0 -> RSP & 0xF == 8
@@ -1904,17 +1904,30 @@ L4 与 L5 分别对应本篇 §2.1 的段平移结论与 §3.5 的大页阶梯�
     // aarch64 AAPCS64 / riscv64 psABI: SP 16-byte aligned -> SP & 0xF == 0
     #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
     let sp_aligned = sp & 0xF == 0;
+    // Exact entry SP: x86's `push 0` + `sub rsp,8` + `call` leaves SP at
+    // `stack_top - 24`; the other two architectures enter at `stack_top`.
+    #[cfg(target_arch = "x86_64")]
+    let sp_exact = sp + 24 == kernel_info.kern_stack_top().0;
+    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+    let sp_exact = sp == kernel_info.kern_stack_top().0;
     // Frame pointer must be zero (set by HigherHalf transition)
     let fp_zero = fp == 0;
+    // PC check is architecture-dependent, but never vacuous.
+    let pc_at_high = pc >= kern_high;
+    let pc_in_image = pc_in_kmain_image(pc, kernel_info.report.kern_phys_base.0, kernel_info.report.kern_size);
+    #[cfg(target_arch = "riscv64")]
+    let pc_ok = pc_at_high;
+    #[cfg(not(target_arch = "riscv64"))]
+    let pc_ok = pc_in_image;
 ```
 
-三条断言各对应 §4.4 的一条指令：`sp_ok` 对应"切栈"（栈指针落在高半地址空间）、`sp_aligned` 对应"对齐"（x86_64 检查 `RSP ≡ 8 (mod 16)`，即 `(RSP+8)` 为 16 的倍数；aarch64/riscv64 检查 `SP ≡ 0 (mod 16)`，AAPCS64/RISC-V ABI 要求 SP 16 字节对齐）、`fp_zero` 对应"清帧指针"。捕获方式按架构写在裸函数 `kmain` 的 `naked_asm!` 里（x86_64 用 `mov r9, rbp`、`lea r8, [rip]`、`mov rdx, rsp`；aarch64 用 `mov x3, x29`、`adr x2, .`、`mov x1, sp`；riscv64 用 `mv a3, s0`、`auipc a2, 0`、`mv a1, sp`）。
+五项判据各自对应一条契约：`sp_ok` 对应"切栈"（栈指针落在高半地址空间）、`sp_aligned` 对应"对齐"（x86_64 检查 `RSP ≡ 8 (mod 16)`，即 `(RSP+8)` 为 16 的倍数；aarch64/riscv64 检查 `SP ≡ 0 (mod 16)`，AAPCS64/RISC-V ABI 要求 SP 16 字节对齐）、`sp_exact` 要求入口 SP 等于派生的 `kern_stack_top`（x86_64 为 `sp + 24 == kern_stack_top`，aarch64/riscv64 为 `sp == kern_stack_top`）、`fp_zero` 对应"清帧指针"；`pc_ok` 的判据按架构分开（见下段）。捕获方式按架构写在裸函数 `kmain` 的 `naked_asm!` 里（x86_64 用 `mov r9, rbp`、`lea r8, [rip]`、`mov rdx, rsp`；aarch64 用 `mov x3, x29`、`adr x2, .`、`mov x1, sp`；riscv64 用 `mv a3, s0`、`auipc a2, 0`、`mv a1, sp`）。
 
-**PC 不进入 x86_64/aarch64 的成败判定（riscv64 相反，见下）**，这条取舍写在源码注释里（"PC check is architecture-dependent… PC may not be in the high range"）：三个载体都被固件装在低地址，但**进入方式不同**——x86_64 与 aarch64 用镜像自己的（低）链接地址进入，PC 停在低半；riscv64 的载体走"低装高进"（`la` 加上 `delta` 位移，[`higher_half.rs`](os/kernel/src/arch/riscv64/higher_half.rs) 的说明段），PC 落在 `kmain` 的高半 VMA，源码注释记录了实机读数（`0xffffffc0…`，修正前是 `0x8020…`）。PC 一项因此按架构分开判定：x86_64 与 aarch64 只打印（`PC 不在高半` 时输出 `INFO`，只在失败分支里出现）；riscv64 把 `pc_at_high` 并入 PASS 条件，PC 落在低半即 `FAIL: PC not at high address (riscv64 delta path broken)`——这正是 `delta` 路径的机械判据（`kmain_verify` 的 `pc_ok` 分支，`target_arch = "riscv64"`）。测试载体的 `BootReport<'_>` 是合成的（各载体同形、取值按架构；以 x86_64 载体为例：[`main.rs`](os/qemu-tests/test-kernels/kernel/bootstrap/test-higher-half/src/main.rs) 里 `kern_virt_base: VirBytes(0xFFFF_8000_0000_0000)`、`kern_phys_base: PhysBytes(image_base)`、`kern_size: image_end - image_base`（镜像窗口按 2 MiB 取整后的跨度）），栈顶由 `kern_stack_top()` 现算，也就是 §3.3 的算式在测试形态下的取值。
+**PC 判据按架构分开，但都参与成败判定**：三个载体都被固件装在低地址，但**进入方式不同**——x86_64 与 aarch64 用镜像自己的（低）链接地址进入，PC 停在低半；riscv64 的载体走"低装高进"（`la` 加上 `delta` 位移，[`higher_half.rs`](os/kernel/src/arch/riscv64/higher_half.rs) 的说明段），PC 落在 `kmain` 的高半 VMA，源码注释记录了实机读数（`0xffffffc0…`，修正前是 `0x8020…`）。因此 x86_64 与 aarch64 的 `pc_in_image` 要求 PC 落在已装载内核镜像内（低地址进入是预期值，但跳飞仍失败），riscv64 的 `pc_at_high` 要求 PC 在高半（失败即 `delta` 路径坏）；源码没有 `INFO` 输出，两类失败分别打印 `FAIL: PC outside the loaded kernel image` 与 `FAIL: PC not at high address (riscv64 delta path broken)`。测试载体的 `BootReport<'_>` 是合成的（各载体同形、取值按架构；以 x86_64 载体为例：[`main.rs`](os/qemu-tests/test-kernels/kernel/bootstrap/test-higher-half/src/main.rs) 里 `kern_virt_base: VirBytes(0xFFFF_8000_0000_0000)`、`kern_phys_base: PhysBytes(image_base)`、`kern_size: image_end - image_base`（镜像窗口按 2 MiB 取整后的跨度）），栈顶由 `kern_stack_top()` 现算，也就是 §3.3 的算式在测试形态下的取值。
 
 运行方式与判定标记：`os/qemu-tests/run_qemu.sh` 用 `-serial file:` 收串口、用 `strings | grep '### TEST_RESULT: PASS'` 判定（`os/qemu-tests/run_qemu.sh` 的判定段），退出码里 `SKIP` 与 `FAIL` 分开（0 表示 PASS 或 SKIP，1 表示失败）。测试本身的输出形如 `### TEST_RESULT: PASS test-higher-half ###`。
 
-**把 PC 无条件加进成败判定会怎样**：x86_64 与 aarch64 的载体按低地址进入、PC 常驻低半，这条断言在这两个架构上恒红；红色成为常态之后，`sp_ok`/`sp_aligned`/`fp_zero` 三条真正的失败会淹没在同一条常红里。因此判据按架构分开：这两个架构仍只打印 `INFO`，riscv64 才把 PC 高半并入 PASS 条件——在 riscv64 上它不会恒红，因为 `delta` 路径正常时 PC 就该落在高半；它一旦恒红，说明 `delta` 补偿坏了，这正是要抓的故障。
+**把 PC 判据统一成只看高半会怎样**：x86_64 与 aarch64 的载体按低地址进入、PC 常驻低半，这个断言在这两个架构上恒红；红色成为常态之后，`sp_ok`/`sp_aligned`/`sp_exact`/`fp_zero` 四条真正的失败会淹没在同一条常红里。因此判据按架构分开：x86_64/aarch64 查 PC 是否落在已装载镜像内，riscv64 查 PC 是否在高半——在 riscv64 上它不会恒红，因为 `delta` 路径正常时 PC 就该落在高半；它一旦恒红，说明 `delta` 补偿坏了，这正是要抓的故障。
 
 ### 5.4 机制 → 需要证明什么（反转核对表）
 
@@ -1942,7 +1955,7 @@ L4 与 L5 分别对应本篇 §2.1 的段平移结论与 §3.5 的大页阶梯�
 
 失败现场如下：
 
-如果只看 `test-higher-half` 打印了“到达 `kmain`”，就宣称 J3“映射先于进入”已被证明，会把链尾证据当成整条链的证据：该测试证明的是“这条载体能走到 `kmain`”，不是“任何映射次序都正确”。J3 目前只有代码审查与链尾证据，缺口要在结论里写明，不能用一条绿门掩盖。
+如果只看 `test-higher-half` 打印了“到达 `kmain`”，就宣称 J3“映射先于进入”已被证明，会把链尾证据当成整条链的证据：该测试证明的是“这条载体能走到 `kmain`”，不是“任何映射次序都正确”。J3 的映射步骤有宿主断言（`test_boot_flow_identity_and_kernel_map`、`bootstrap_root_installs_step2c_device_windows_as_device`），进入次序只有代码审查与链尾证据；缺口要在结论里写明，不能用一条绿门掩盖。
 
 可用以下命令复算：
 
