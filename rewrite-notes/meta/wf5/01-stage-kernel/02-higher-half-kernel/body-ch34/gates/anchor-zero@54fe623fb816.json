@@ -1,0 +1,20 @@
+{
+ "gate": "anchor-zero",
+ "commit": "54fe623fb8162a337a6d69250ff4754bd6d0165e",
+ "binding": {
+  "content": "08a0e85dd2b90463b3f64741e6f2d439763ae60b2dd33d906ab05019b8718729",
+  "rules": "96a31eba71f10e3f",
+  "input:outline-ch34": "0b2bb889db9d1f630ac32e705d4409e6ffed5f19ad9cfed23297cba93a1e5884",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1798033669513618877,
+ "at": "2026-12-23T21:47:49+0800",
+ "log": "[WARN] 3.0 本章导读: 出现 9 个候选符号/路径但 0 个锚点（BootHandoffV1, BootReport, KernelInfo, LMA, RamAuthority）\n[WARN] 术语: 出现 3 个候选符号/路径但 0 个锚点（PT_LOAD, SegmentIter, kern_stack_top）\nanchor-zero-check: 24 节，候选 220，锚点 47，失败 0，WARN 2\n"
+}
