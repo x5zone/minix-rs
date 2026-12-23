@@ -2182,7 +2182,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 ### 7.4 构建与回归入口
 
 - 宿主单测：`cd os && cargo test -p minix-elf`；`cargo test -p boot-shim --lib`；`cargo test -p minix-kernel --features mock`
-- 布局断言：`bash os/kernel-image/check-layout.sh x86_64|aarch64|riscv64|all`（参数取 `[x86_64|aarch64|riscv64|all]` 之一；L0–L10，CI 的 `kernel-layout-assertions` 作业执行）；CI 定义见 `.github/workflows/kernel-tests.yml`
+- 布局断言：`bash os/kernel-image/check-layout.sh all`（参数取 `[x86_64|aarch64|riscv64|all]` 之一；L0–L10，CI 的 `kernel-layout-assertions` 作业执行）；CI 定义见 `.github/workflows/kernel-tests.yml`
 - 真机门：`os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-higher-half.efi`、`os/qemu-tests/run_qemu.sh aarch64 <test-higher-half-aarch64.efi>`、`os/qemu-tests/run_qemu.sh riscv64 os/target/riscv64gc-unknown-none-elf/release/test-higher-half-riscv64`；整批入口 `os/qemu-tests/run_all.sh`；说明见 `os/qemu-tests/README.md`
 - 诊断复算与 GDB 入口：§6.2 五组命令（`readelf -hW`/`readelf -lW`、`grep -c ': AT('`、`printf`、`check-layout.sh`、`run_qemu.sh`、`gdb-multiarch`）
 
@@ -2196,35 +2196,44 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | `_kern_offset`（`kernel.lds`） | 三份 `.ld` 的 `AT()` 算式（x86_64 用 `KERNEL_HIGH_BASE`，aarch64/riscv64 用 `KERNEL_VIRT_BASE`/`KERNEL_PHYS_BASE`） | §2.1 / §3.1 / §4.1 / §6.2 |
 | `AT()`（`kernel.lds`） | 三份 `.ld` 输出段的 `AT(...)`；`check-layout.sh` 的 L3c/L4 | §2.1 / §3.1 / §4.1 / §5.2 / §6.1 / §6.2 |
 | `SECTIONS` 的 `.text`/`.data`/`.bss` | 三份 `.ld` 输出段、`. = ALIGN(0x200000)` 收口与 `ASSERT`（`__image_end`） | §2.1 / §3.5 / §4.1 / §5.2 |
-| `__k_unpaged_` 前缀与 `MINC_OBJS_UNPAGED` | 无同名机制：Rust 按 `p_paddr` 摆放、不分两套命名；C 侧改名规则见 §2.2A | §2.2A / §3.1 / §4.1 |
-| `minix3/sys/lib/libsa/loadfile_elf32.c` 的 `loadfile` / `internalize_phdr` / `LOADADDR` | 自建解析器 `os/libs/minix-elf` 的 `parse_ehdr`/`segment_iter`/`ElfError`；`loader.rs` 的 `load_segments_into_phys_memory`/`load_segments_into_buffer` | §2.2 / §3.2 / §4.2 / §5.1 |
+| `__k_unpaged_` 前缀与 `MINC_OBJS_UNPAGED` | 无同名机制：Rust 按 `p_paddr` 摆放、不分两套命名；C 侧改名规则见 §2.2A 与 §4.6 对照表 | §2.2A / §4.6 |
+| `minix3/sys/lib/libsa/loadfile_elf32.c` 的 `loadfile_elf32`/`loadfile`/`internalize_phdr`、`LOADADDR` | 解析器 `os/libs/minix-elf` 的 `parse_ehdr`/`parse_phdr`/`segment_iter`/`ElfError`；`loader.rs` 的 `load_segments_into_phys_memory`/`load_segments_into_buffer` | §2.2 / §3.2 / §4.2 / §5.1 |
 | `PT_LOAD`、`p_vaddr`/`p_paddr`/`p_filesz`/`p_memsz` | `SegmentIter` 的输出字段；装载器按 `p_paddr` 写入并清零 `[p_filesz, p_memsz)` | §2.2 / §3.2 / §4.2 / §5.1 / §6.1 |
 | `minix3/minix/kernel/arch/i386/head.S` 的 `multiboot_init`/`load_stack` 与 `minix3/minix/kernel/arch/i386/pre_init.c` 的 `pre_init` | `arch_boot` → `arch_boot_impl` → `HigherHalf::jump_to_kmain`；`kmain` 入口交接（`.bss` 副本） | §2.3 / §3.6–§3.8 / §4.3–§4.4 / §4.6 |
+| `get_parameters`（`pre_init.c`） | `run_self_boot` 与发送侧 `BootReport`（v1 发送侧归 01 篇） | §2.4 / §4.5 / 01 篇 §4.7 |
 | `k_initial_stktop` / `k_initial_stack` | `kern_stack_top`（`derive_kern_stack_top` 派生）与 `kernel_boot_stack_top`（64 KiB 引导栈符号，L7） | §2.5 / §3.3 / §4.3 / §4.6 / §5.2 |
 | `minix3/minix/kernel/arch/i386/pg_utils.c` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` | `plan_kernel_mapping` + `build_bootstrap_root_and_enable` 的 Step 1–3 + `Paging::enable` | §2.4 / §3.6 / §4.3 / §6.1 |
-| `pg_identity` 的全 4 GiB 恒等铺法 | Step 1 的最小恒等窗口（`BootWindows`/窗口表） | §2.4 / §3.6 / §4.3 / §4.6 |
-| `CR3`/`CR0.PG`/`CR4.PSE`/`EFER.NXE` | 各架构 `Paging::enable` 与 `build_bootstrap_root_and_enable`（x86_64 先置 `EFER.NXE`） | §2.4 / §3.4 / §3.6 / §4.3 |
-| `HUGE_PAGE_SIZE`（4 MB 页目录项） | `HugePages` trait（`supports_huge_page`/`map_huge`/`split_huge`）、`plan_kernel_mapping`、`KernelMapError::NoKernelPageSize` | §3.4 / §3.5 / §4.3 / §5.2 |
-| `__k_unpaged__kern_size` / `_kern_size` | `bootface_common::KERN_SIZE`、三份 `.ld` 的 `__image_end` 与 `ASSERT`（L9 对账） | §2.1 / §2.2A / §3.5 / §4.1 / §5.2 |
-| `stacktrace.c` | `os/arch/src/arch/stacktrace.rs` 与三架构 `jump_to_kmain` 的清帧指针（`xor rbp`/`mov x29,#0`/`li s0,0`） | §2.3 / §4.4 / §5.3 / §6.1 |
+| `pg_identity` 的全 4 GiB 恒等铺法 | Step 1 的最小恒等窗口（`BOOT_IDENTITY_MAP_END` 为 VA 上限；`BootWindows`/窗口表） | §2.4 / §3.6 / §4.3 / §4.6 |
+| `CR3`/`CR0.PG`/`CR0.WP`/`CR4.PGE`/`EFER.NXE`（C 的 `CR4.PSE` 在长模式下无对应） | 各架构 `Paging::enable` 与 `build_bootstrap_root_and_enable`（x86_64 置 `EFER.NXE`、`CR0.WP`、`CR4.PGE`，不置 `CR4.PSE`） | §2.4 / §3.6 / §4.3 |
+| `HUGE_PAGE_SIZE`（4 MB 页目录项） | `HugePages` trait（`supports_huge_page`/`map_huge`/`split_huge`）；`plan_kernel_mapping`/`KernelMapError::NoKernelPageSize` | §3.4 / §3.5 / §5.2 / §6.1 |
+| `__k_unpaged__kern_size` / `_kern_size` | `bootface_common::KERN_SIZE`、三份 `.ld` 的 `__image_end` 与 `ASSERT`（L9 对账） | §2.4 / §2.5 / §3.3 / §3.5 / §4.5 / §5.2 / §5.4 |
+| `stacktrace.o`（C 构建对象） | `os/arch/src/arch/stacktrace.rs` 与三架构 `jump_to_kmain` 的清帧指针 | §2.2A / §4.4 / §5.3 / §6.1 |
 | `minix3/minix/servers/vm/pagetable.c`（背景） | 页表结构与接口见 07 篇 | §2.4 / §7.1 |
-| —（Rust 侧符号） | `compute_kernel_layout`：从 ELF 现算 `kern_phys_base`/`kern_virt_base`/`kern_size`/`entry_point` | §4.2 / §5.1 |
-| —（Rust 侧符号） | `parse_ehdr` / `segment_iter` / `ElfError`：自建解析器（12 个错误变体） | §3.2 / §4.2 / §5.1 |
-| —（Rust 侧符号） | `load_segments_into_phys_memory` / `load_segments_into_buffer`：物理内存与缓冲区孪生装载器 | §4.2 / §5.1 |
+| `minix3/minix/kernel/arch/earm/{kernel.lds,head.S,mpx.S}`（ARM32 对照） | 三架构统一 `HigherHalf` 契约；ARM32 差异在 §2.7 | §2.2A / §2.7 / §3.7 / §4.4 |
+| —（Rust 侧符号） | `compute_kernel_layout`：从 ELF 现算 `kern_phys_base`/`kern_virt_base`/`kern_size`/`entry_point`，产出 `KernelImage`/`KernelLoadResult` | §3.1 / §3.2 / §3.3 / §4.2 / §5.1 |
+| —（Rust 侧符号） | `parse_ehdr` / `parse_phdr` / `new` / `segment_iter` / `ElfError`：自建解析器（12 个错误变体） | §3.2 / §4.2 / §5.1 |
+| —（Rust 侧符号） | `load_segments_into_phys_memory` / `load_segments_into_buffer`：物理内存与缓冲区孪生装载器；`first_overlapping_pair`/`first_source_destination_overlap` 两道校验 | §3.1 / §3.2 / §4.2 / §4.6 / §5.1 |
+| —（Rust 侧符号） | `KernelImage` / `ValidatedKernelImage` / `KernelLoadResult` / `KernelLayout`：装载结果、校验凭据与策略布局输入 | §3.1 / §3.2 / §4.2 / §4.3 |
+| —（Rust 侧符号） | `load_vm_elf` / `load_elf_into`：解析器在内核侧装载用户 ELF 的调用点 | §3.2 |
+| —（Rust 侧符号） | `KERNEL_ENTRY_ANCHOR`：`minix_kernel::arch_boot` 的函数指针锚点（`KEEP(*(.rodata.kernel_anchor))` 与 L8） | §4.1 / §4.5 / §5.2 |
 | —（Rust 侧符号） | `derive_kern_stack_top` / `KernelInfo::kern_stack_top`：栈顶派生与 16 字节对齐前提 | §3.3 / §4.3 / §4.4 / §5.2 / §6.2 |
-| —（Rust 侧符号） | `HugePages` / `split_huge`：大页能力与默认实现，保留在扩展 trait 内 | §3.4 / §4.3 / §5.2 |
-| —（Rust 侧符号） | `boot_validate_and_prepare`：建根前校验与子步路标 | §3.3 / §4.3 / §4.4 |
-| —（Rust 侧符号） | `BootAlloc`：引导页表分配游标（`resume` 换手） | §3.6 / §4.3 / §4.4 |
-| —（Rust 侧符号） | `build_bootstrap_root_and_enable`：Step 1 恒等窗口、Step 2 高半、Step 2b/2c 设备窗口、Step 3 `enable` | §3.6 / §4.3 / §5.4 / §6.1 |
-| —（Rust 侧符号） | `arch_boot` / `arch_boot_impl` / `arch_boot_finish`：直核自引导入口链 | §3.6 / §3.7 / §4.3 / §4.5 / §4.6 |
-| —（Rust 侧符号） | `arch_boot_resume_v1` / `resume_after_v1_decode` / `resume_additive`：v1 接收面，只在活动根上追加、不重建根 | §3.6 / §3.8 / §4.4 / §4.5 / §4.6 |
-| —（Rust 侧符号） | `HigherHalf` trait / `X86_64HigherHalf` / `AArch64HigherHalf` / `Riscv64HigherHalf`：成对换栈与跳 `kmain` | §3.7 / §4.4 / §5.3 / §5.4 |
-| —（Rust 侧符号） | `kmain_verify`：测试载体入口 SP/PC/FP 验证（五项判据） | §4.4 / §5.3 / §5.4 / §6.2 |
-| —（Rust 侧符号） | `run_self_boot` / `bootface_common::KERN_SIZE` / 自引导面常量：riscv64 与 aarch64 自引导共用壳 | §4.5 / §5.2 / §6.1 |
+| —（Rust 侧符号） | `boot_validate_and_prepare`：建根前校验与子步路标 | §3.3 / §3.5 / §3.7 / §4.3 / §4.5 / §5.4 |
+| —（Rust 侧符号） | `BootAlloc` / `resume_boot_pt_alloc`：引导页表分配游标与 `resume` 换手转发 | §3.6 / §4.5 / §4.5.1 |
+| —（Rust 侧符号） | `build_bootstrap_root_and_enable`：Step 1 恒等窗口、Step 2 高半、Step 2b/2c 设备窗口、Step 3 `enable` | §3.6 / §4.3 / §4.5 |
+| —（Rust 侧符号） | `BOOT_IDENTITY_MAP_END` / `MMIO_VA_BASE` / `switch_address_space` / `use_high_mmio_window` / `PteChannel`：建根与地址空间切换的边界点 | §4.3 / §4.5 |
+| —（Rust 侧符号） | `arch_boot` / `arch_boot_impl` / `arch_boot_finish`：直核自引导入口链 | §3.6 / §3.7 / §3.8 / §4.3 / §4.5 / §4.6 / §6.1 |
+| —（Rust 侧符号） | `arch_boot_resume_v1` / `resume_after_v1_decode` / `resume_additive`：v1 接收面，只在活动根上追加、不重建根 | §3.8 / §4.5 |
+| —（Rust 侧符号） | `HigherHalf` trait / `X86_64HigherHalf` / `AArch64HigherHalf` / `Riscv64HigherHalf`：成对换栈与跳 `kmain` | §3.7 / §4.4 / §4.5 / §4.6 |
+| —（Rust 侧符号） | `jump_to_kmain`：三架构跳转实现（x86_64 `call`、aarch64 `br`、riscv64 `delta` 路径） | §3.7 / §4.3 / §4.4 / §4.5 / §5.4 / §6.1 |
+| —（Rust 侧符号） | `kmain_verify`：测试载体入口 SP/PC/FP 验证（五项判据） | §3.7 / §4.5 / §5.3 / §5.4 / §6.1 |
+| —（Rust 侧符号） | `run_self_boot` / `bootface_a64` / `bootface_common::KERN_SIZE`：riscv64 与 aarch64 自引导共用壳 | §4.5 |
+| —（Rust 侧符号） | `place_modules`：模块按名搬运进 bump 页与物理名字池 | §4.5 |
 | —（Rust 侧符号） | `establish_boot_dm`：Direct Map 覆盖建立（完整机制见 07 篇） | §4.5 / §7.1 |
-| —（Rust 侧符号） | `KernelInfo` / `BootReport`：接收侧 `.bss` 副本与发送侧借用视图；`store_boot_report` 落盘 | §3.3 / §4.5 / §6.1 |
+| —（Rust 侧符号） | `KernelInfo` / `BootReport` / `report`：接收侧 `.bss` 副本、发送侧借用视图与 `store_kernel_info` 落盘 | §3.3 / §4.5 / §5.3 / §6.2 |
+| —（Rust 侧符号） | `init_protection` / `init_clock_and_interrupts`：`kmain` 后续阶段入口（细节属 03 篇） | §4.5 |
 | —（Rust 侧符号） | `MODULE_NAMES` / `BOOT_MODULE_PROC_NRS`：模块名与进程号顺序契约（跨 01 篇） | §6.1 / 01 篇 §4.4 |
 | —（Rust 侧符号） | `kernel_boot_stack_top` / `__image_end`：三道链接期符号与收口上界 | §2.5 / §3.3 / §3.5 / §4.1 / §5.2 |
 | —（Rust 侧符号） | `kmain`：五条通路的共同终点，入口校验 `.bss` 副本 | §4.4 / §4.5 / §6.1 |
-| —（Rust 侧符号） | 布局断言 L0–L10：`check-layout.sh`（L3a/b/c、L4、L5、L6a/b/c、L7、L8、L9、L10） | §5.2 / §5.4 / §6.2 |
+| —（Rust 侧符号） | `map_huge`：大页安装实现（各架构 `Paging`） | §3.4 / §4.1 / §4.3 / §6.1 |
+| —（Rust 侧符号） | 布局断言 L0–L10：`check-layout.sh`（L0/L1/L2、L3a/b/c、L4、L5、L6a/b/c、L7、L8、L9、L10） | §5.2 / §5.4 / §6.2 |
 | —（Rust 侧符号） | 真机载体 `test-higher-half` / `-aarch64` / `-riscv64`：入口面与 `kmain_verify` | §5.3 / §5.4 / §6.2 |
