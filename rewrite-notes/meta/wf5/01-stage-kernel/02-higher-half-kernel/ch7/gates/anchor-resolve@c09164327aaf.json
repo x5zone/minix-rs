@@ -1,0 +1,18 @@
+{
+ "gate": "anchor-resolve",
+ "commit": "c09164327aafc922078203d96d6db272b1bf9a2d",
+ "binding": {
+  "content": "5cc4e90462b3a7e0e613599500d24272600097ca41f104fea806dc8a1d47fede",
+  "rules": "96a31eba71f10e3f",
+  "input:body-ch34": "bf45d29b6b773a7ea26519d3baa715f291b548878089372321d08f0a243d6888",
+  "input:body-ch5": "9ed63a29ee75198a9dcec94874651fa0fab64634bcab04e03c9afe4ba9720153",
+  "input:body-ch6": "0931a2de9bb180bb816b3774fb01252aa40fefebb437e48f42c6c069daa5c82c",
+  "gate:doc-code-map": "3f60aa0a415b24b713cfd0f0f9a31dc7380c811f250740987abcaf819f4135fa",
+  "gate:notes-link": "9da2686fe02330174a59d034b6a72a4c5e872a505b0d8ee361ba62fb8ba77040",
+  "gate:anchor-resolve": "733a75652232dc1cc2364f7bc2684f6473687021909a28876543ad2576aca929"
+ },
+ "rc": 1,
+ "at_ns": 1798053413778698896,
+ "at": "2026-12-24T03:16:53+0800",
+ "log": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/ch7-5cc4e904.md:64: loadfile_elf32.c:loadfile → ZERO-DEF（符号不存在/已改名：loadfile (C) in minix3/sys/lib/libsa/loadfile_elf32.c）→ 按 P0-fact 处理\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/ch7-5cc4e904.md:66: head.S:multiboot_init → MULTI-DEF（2 个同名文件里 2 个含该符号定义，锚点须写全路径消歧）→ 补限定\n/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/ch7-5cc4e904.md:68: pg_utils.c:pg_clear → MULTI-DEF（2 个同名文件里 2 个含该符号定义，锚点须写全路径消歧）→ 补限定\n----\nanchors=3 resolved=0 zero-def=1 multi-def=2\n"
+}
