@@ -1112,7 +1112,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 
 - 三种链接形态分别对应外部装载、载体自执行与工具链默认布局；选择依据是“谁读 `p_paddr`”。
 - 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与三个消费者共用同一套错误集。
-- 栈顶是派生值，镜像跨距要满足映射粒度，自举根在活动根上追加，跳转与换栈成对收进 trait。
+- 栈顶是派生值，镜像跨距要满足映射粒度，接收侧在活动根（自举根）上追加 Direct Map、不替换根，跳转与换栈成对收进 trait。
 - 大页是可选能力，收进 `HugePages` 扩展 trait，`split_huge` 带默认实现；基础 `Paging` 不背块尺寸策略。
 
 ### 术语
