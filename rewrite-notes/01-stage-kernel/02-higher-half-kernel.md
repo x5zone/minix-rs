@@ -1939,7 +1939,7 @@ x86_64 的 24 字节 = `push 0`（8） + `sub rsp, 8`（8） + `call` 压入返�
 | J1 平移一致 | M1、M5、M6 | 部分可证（C 侧 `AT()` 静态阅读） |
 | J2 跨距与粒度 | M2、M4、M10、M12 | 可证/部分可证（C 常量人工同步；L10 仅 x86_64） |
 | J3 映射先于进入 | M3、M9（映射步骤有宿主断言，进入次序无独立断言） | 部分可证 |
-| J4 换栈与跳转 | M8、M13 | 可证（三架构载体验证） |
+| J4 换栈与跳转 | M8、M13 | 部分可证（三架构 SP/PC/FP 与栈形可证；`-> !` 时序与 Mock 签名见边界） |
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 覆盖状态 | 现有证据 |
 |---|---|---|---|---|
@@ -1949,7 +1949,7 @@ x86_64 的 24 字节 = `push 0`（8） + `sub rsp, 8`（8） + `call` 压入返�
 | M4 | `k_initial_stktop` 落段（§2.5） | 栈符号落在高半段、栈区不与其他内容重叠 | 部分覆盖 | L10 断言 `mpx.o` 不在 unpaged 名单（因而 `k_initial_stktop` 落在高半 `.bss`）且 `head.S` 引用该标签；栈区与其他内容不重叠仍靠静态阅读 |
 | M5 | Rust 生产脚本的判据（§3.1） | 生产脚本有 `AT()` 且常量与预期表一致 | 已覆盖 | L0/L3c/L4 |
 | M6 | ELF 解析器的五道校验与 12 个变体（§3.2） | 每种畸形输入返回对应变体 | 已覆盖 | minix-elf 23 测试（五道校验/迭代器/字段）；`NoLoadSegments`、`InvalidSegment`、`TargetBufferTooSmall` 由 boot-shim loader 测试覆盖，不在 minix-elf 的 23 个里 |
-| M7 | 按 `p_paddr` 摆放与 BSS 清零（§4.2） | 段体写到 `paddr`；NOBITS 区清零；重叠拒绝 | 部分覆盖 | loader 的 47 个测试（代表项见 §5.1）覆盖 BSS 清零、重叠拒绝与缓冲区拷贝；**`p_paddr` 真实物理写入只有真机链**，宿主只跑内存缓冲区版 |
+| M7 | 按 `p_paddr` 摆放与 BSS 清零（§4.2） | 段体写到 `paddr`；NOBITS 区清零；重叠拒绝 | 部分覆盖 | loader 的 47 个测试（代表项见 §5.1）覆盖 BSS 清零、重叠拒绝与缓冲区拷贝，其中 `test_buffer_and_phys_loaders_share_segment_spans` 在宿主缓冲区上调用物理装载器并逐字节比对两版；**真实物理目标地址**由真机链验证 |
 | M8 | 三架构成对跳转的指令序列（§4.4） | 切栈+跳转按序、对齐、清帧指针、`delta` 处理 | 已覆盖 | 真机载体三架构（`sp_ok`/`sp_aligned`/`sp_exact`/`fp_zero`）；PC 判据三架构都进 PASS：x86_64/aarch64 用 `pc_in_image`，riscv64 用 `pc_at_high`，低 PC 即报 `delta path broken` |
 | M9 | 从装载到 `kmain` 的合流（§4.5） | 两条生产路径各自到达 `kmain` 并完成跳转 | 部分覆盖 | 路径与代码落点已给出；**“到达 `kmain`”本身没有独立断言**，`test-higher-half` 只证明载体走到 `kmain`，不区分入口路径 |
 | M10 | 镜像跨距的 2 MiB 收口（§3.5） | 跨距 2 MiB 对齐、与 `bootface` 常量一致 | 已覆盖 | L5/L9（L9 三架构同读 `bootface_common.rs` 的 `KERN_SIZE`）；各自引导面常量由 `bootface_layout_constants_are_pinned` 钉住 |
