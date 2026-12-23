@@ -1,0 +1,18 @@
+{
+ "gate": "anchor-resolve",
+ "commit": "b700f19ec9e6ff738d16529f4d9150b33936ef39",
+ "binding": {
+  "content": "bbb13aa8d369b17cbda742fdfdd373d6b01c7a4a6146fdde293591a5f9e145f5",
+  "rules": "96a31eba71f10e3f",
+  "input:body-ch34": "bf45d29b6b773a7ea26519d3baa715f291b548878089372321d08f0a243d6888",
+  "input:body-ch5": "9ed63a29ee75198a9dcec94874651fa0fab64634bcab04e03c9afe4ba9720153",
+  "input:body-ch6": "0931a2de9bb180bb816b3774fb01252aa40fefebb437e48f42c6c069daa5c82c",
+  "gate:doc-code-map": "3f60aa0a415b24b713cfd0f0f9a31dc7380c811f250740987abcaf819f4135fa",
+  "gate:notes-link": "9da2686fe02330174a59d034b6a72a4c5e872a505b0d8ee361ba62fb8ba77040",
+  "gate:anchor-resolve": "733a75652232dc1cc2364f7bc2684f6473687021909a28876543ad2576aca929"
+ },
+ "rc": 0,
+ "at_ns": 1798060450629093673,
+ "at": "2026-12-24T05:14:10+0800",
+ "log": "----\nanchors=0 resolved=0 zero-def=0 multi-def=0\nℹ 未抽到任何锚点：若正文确有代码引用，请确认 Rust 锚点用了 keyword 形态 `path.rs:fn|struct|trait|type|const Name`——裸 `path.rs:Symbol` 不会被抽取（会造成 0 锚却误判干净）。\n"
+}
