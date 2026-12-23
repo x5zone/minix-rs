@@ -1,0 +1,20 @@
+{
+ "gate": "doc-citation",
+ "commit": "6bd1cda041ad683d67b589fd6c51962f0ee3f3d9",
+ "binding": {
+  "content": "08a0e85dd2b90463b3f64741e6f2d439763ae60b2dd33d906ab05019b8718729",
+  "rules": "96a31eba71f10e3f",
+  "input:outline-ch34": "0b2bb889db9d1f630ac32e705d4409e6ffed5f19ad9cfed23297cba93a1e5884",
+  "input:code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1798034260849014272,
+ "at": "2026-12-23T21:57:40+0800",
+ "log": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/body-ch34-08a0e85d.md: blocks=27 checked=19 failed=0 skipped=4 warned=4\n"
+}
