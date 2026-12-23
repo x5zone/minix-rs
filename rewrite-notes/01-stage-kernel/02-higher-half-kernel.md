@@ -2008,7 +2008,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 
 #### 问题入口
 
-启动失败时，串口上通常只剩几行输出；如果不知道每条输出属于哪个阶段、下一个路标应该是什么，就很难把“没走到”与“走到了但报错”分开。本章只有两层：§6.1 按症状列出怀疑对象与确认命令，§6.2 给出可复制的复核命令——让读者能从一行输出反推它所在的位置。（EBS 是 UEFI 的 `ExitBootServices`，固件交出控制权的分界，其在本章相关症状里出现时按该含义读；启动链上下文见 §3.1。）
+启动失败时，串口上通常只剩几行输出；如果不知道每条输出属于哪个阶段、下一个路标应该是什么，就很难把“没走到”与“走到了但报错”分开。本章只有两层：§6.1 按症状列出怀疑对象与确认命令，§6.2 给出可复制的复核命令——让读者能从一行输出反推它所在的位置。启动链上下文见 §3.6–§3.8 与 §4.5。
 
 阅读本节前需要以下基础：
 
@@ -2022,11 +2022,13 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 | 取指失败、故障地址是低地址（出现时刻三选一：分页开启后立刻／恒等映射被移除时／首次切地址空间后——三个时刻的区分：分页开启后立刻见 §4.3；恒等映射被移除见 §4.4 的 riscv64 `delta` 反例；C 侧对照见 §2.3/§2.4） | 恒等映射被移除而 PC 仍在低半（§4.4 的 riscv64 `delta` 缺失）；或恒等映射从未建立 | 读 QEMU 异常日志里的故障地址与出错类型；核对该架构的 [jump_to_kmain](os/kernel/src/arch/x86_64/higher_half.rs)（aarch64 见 [jump_to_kmain](os/kernel/src/arch/aarch64/higher_half.rs)、riscv64 见 [jump_to_kmain](os/kernel/src/arch/riscv64/higher_half.rs)）跳转目标算式 |
 | 分页开启后立刻取指失败，故障地址是高地址 | 高半映射未建立或范围不足（`kern_vir_base`/`kern_size` 与 `map_huge` 的范围；不是 `AT()`——`AT()` 只改 `p_paddr`） | `readelf -lW` 看 `p_vaddr`/`memsz`；`check-layout.sh` 的 L3b/L5；核对 [arch_boot_impl](os/kernel/src/lib.rs) 的 Step 2 |
 | 内核镜像里某段的内容像另一段 | `AT()` 用了常量表达式，且链接器未拒绝 LMA 重叠（旧工具链产出的镜像） | `readelf -lW` 看多个 `LOAD` 行的 `p_paddr` 是否相同（§2.1 反向推演）；现行 GNU ld 会在链接期先报 LMA 重叠，当前工件根本产不出来 |
-| 进入 `kmain` 后初期无异常、随后数据静默损坏 | 栈指针未切换（§2.3 的“只跳不切”），栈仍在低侧别名上 | 在 `kmain` 入口打印 SP 与 `kern_stack_top`；SP 落在低半即命中 |
+| 进入 `kmain` 后初期无异常、随后数据静默损坏 | 栈指针未切换（§2.3 的“只跳不切”），栈仍在低侧别名上 | 按 §6.2 第五组的 GDB 流程断在 `kmain` 读 `$sp`（x86_64 用 `$rsp`），与该架构 `kern_virt_base` 及 `kern_stack_top()` 对照；SP 落在低半即命中 |
 | 进入 `kmain` 后第一次压栈/中断即低地址页错误 | 栈顶值算错（§3.3），SP 落进未映射洞 | 读 QEMU 异常日志的故障地址；核对 `kern_stack_top` 派生 |
 | 分页还没开启就 panic，消息是 `no kernel page size satisfies the layout` | 镜像跨距不是大页粒度的整数倍（§3.5；[plan_kernel_mapping](os/kernel/src/boot_policy.rs) 返回 `NoKernelPageSize`） | `readelf -lW` 算跨距；`check-layout.sh` 的 L5/L9；三个量（`kern_virt_base`/`kern_phys_base`/`kern_size`）自己比对 |
 | 栈回溯出现与调用关系无关的地址 | 帧指针链的终止点缺失（§4.4 的清帧指针：`xor rbp` / `mov x29,#0` / `li s0,0`；`push 0` 的终止槽不在链上） | 检查 `higher_half.rs` 的 asm 块是否保留了清帧指针动作（§5.3 的 [kmain_verify](os/kernel/src/lib.rs) `fp_zero` 断言覆盖它） |
 | 模块字节或模块名错位、内核报数量不符 | 装载顺序或名字契约被破坏（模块装载一侧，01 篇的 4.4 节） | 比对 boot-shim 的 [MODULE_NAMES](os/libs/minix-boot/src/kernel_info.rs) 与内核的 [BOOT_MODULE_PROC_NRS](os/libs/minix-boot/src/kernel_info.rs) |
+
+三个故障时刻按「故障地址 + 日志位置」区分：分页开启后立刻（异常紧跟分页开启、日志尚未到 `kmain`）；恒等映射被移除时（故障地址在低半而 PC 仍停在低半，§4.4 的 riscv64 `delta` 反例即漏加补偿）；首次切地址空间后（日志已过 `kmain` 入口或发生任务切换后取指失败，C 侧对照 §2.3/§2.4）。
 
 **诊断注记**：x86_64 直核入口在 `arch_boot_finish` 之前打印 `kernel: arch_boot entered`，它是入口标记，不属于 §5.3 的三条阶段路标；现行源码没有自标 `temporary` 的启动打印。复现串口日志时按 §5.3 的三条阶段路标读进度。
 
@@ -2047,7 +2049,7 @@ readelf -lW  os/target/x86_64-unknown-none/release/kernel     # LOAD 行的 VMA/
 grep -c ': AT(' os/kernel-image/*.ld
 # 口径：只匹配段头里的 ": AT(" 表达式，不匹配注释里出现的 "AT()" 字样。
 # 关键行：三份生产脚本各 4 条（.text/.rodata/.data/.bss）。
-# 对照：若把模式放宽成 'AT('，x86_64 那份仍 4 条、另两份各 5 条（多出的一条来自头注释里的说明）。
+# 对照：若把模式放宽成 'AT('，x86_64 与 riscv64 仍 4 条、aarch64 为 5 条（多出的一条来自头注释里的说明）。
 
 printf '%d\n' $((0xF0400000 / 0x400000))        # 961：内核高半基址占第几个 4MB 页目录项
 printf '0x%x\n' $((0xF0400000 - 0x00400000))    # 0xf0000000：C 侧的 _kern_offset
@@ -2055,11 +2057,11 @@ printf '0x%x\n' $((0xF0400000 - 0x00400000))    # 0xf0000000：C 侧的 _kern_of
 # 第三组：整批布局断言（会在目标目录里重新构建，需要对应 toolchain）
 bash os/kernel-image/check-layout.sh x86_64     # 或 aarch64 / riscv64 / all
 echo $?                                         # 0 = 全过；1 = 任一断言失败；2 = 用法/环境错误
-# 关键行：每个断言行形如 "  [L4] PASS  所有 PT_LOAD 的 vaddr-paddr 平移量一致（= 0xffff800000000000，违例 0 段）"（PASS 后两个空格，与脚本输出一致）。
-#         L4 的平移量按架构不同：x86_64 是 0xffff800000000000，aarch64 是 0xffff7fffbfe00000，riscv64 是 0xffffffbf7fe00000；不要拿 x86 的读数套另外两个架构。
+# 关键行：每个断言行形如 "  [L4] PASS  all PT_LOAD vaddr-paddr translations equal (0xffff800000000000, 0 violations)"（PASS 后两个空格，与脚本输出一致）。
+#         L4 的判据三架构语义同一（所有 PT_LOAD 的 vaddr-paddr 平移量一致），只是平移量常量按架构不同：x86_64 是 0xffff800000000000，aarch64 是 0xffff7fffbfe00000，riscv64 是 0xffffffbf7fe00000；不要拿 x86 的读数套另外两个架构。
 
 # 第四组：真机链的异常追踪
-os/qemu-tests/run_qemu.sh x86_64 <test-efi>     # 脚本内部用 -d int,cpu_reset -D /tmp/qemu_int.log
+os/qemu-tests/run_qemu.sh x86_64 os/target/x86_64-unknown-uefi/release/test-higher-half.efi   # 脚本内部用 -d int,cpu_reset -D /tmp/qemu_int.log
 # 关键行：qemu_int.log 里的 check_exception 行给向量（出错类型）；故障地址在紧随其后的异常明细行（x86 看 CR2，arm/riscv 看对应字段）；
 #         串口日志里的 ### TEST_RESULT: PASS test-higher-half ###。
 
@@ -2074,34 +2076,34 @@ $ gdb-multiarch os/target/riscv64gc-unknown-none-elf/release/test-higher-half-ri
 (gdb) target remote :1234
 # x86_64 生产 ELF：break minix_kernel::kmain
 # riscv64 测试载体链接在低地址：nm 给出 kmain = 0x80200144（低地址），
-# direct leg 的 la 取低地址后加 delta = kern_virt_base - kern_phys_base，
+# 直核通路的 la 取低地址后加 delta = kern_virt_base - kern_phys_base，
 # 跳转后的高半 VMA 为 0x80200144 + delta = 0xffffffc000200144。
 (gdb) break *0xffffffc000200144
 (gdb) continue
 (gdb) print/x $pc   # x86_64 用 $rip
 (gdb) print/x $sp   # x86_64 用 $rsp
-# 预期输出：v1 send/receive、aarch64 direct-core 与生产 riscv64 direct leg 下 $pc 等于 `nm <工件> | grep kmain` 的高半 VMA；
+# 预期输出：v1 send/receive、aarch64 直核与生产 riscv64 直核通路的 $pc 等于 `nm <工件> | grep kmain` 的高半 VMA；
 #           x86_64/aarch64 测试载体内联形态下是垫片镜像里的低地址；
 #           riscv64 测试载体链接在低地址，$pc = 低地址 nm 值 + delta（高半 VMA），见下一条汇总与 §4.4；
 #           $sp（x86_64 用 $rsp）落在该架构的 kern_virt_base 之上（x86_64 是 0xffff8000… 一段；aarch64 是 0xffff8000… 一段（`aarch64.ld` 的 `KERNEL_VIRT_BASE = 0xFFFF800000000000`；`0xffff7fffbfe00000` 是 L4 平移量，不是栈地址）；riscv64 是 0xffffffc0… 一段），即 §4.4 的"切栈已生效"。
 ```
-预期：readelf 显示 Type: EXEC、4 条 LOAD 行且各段 VirtAddr−PhysAddr 平移量一致；grep -c 三份各得 4；printf 分别得 961 与 0xf0000000；check-layout 末行 CHECK-LAYOUT=PASS（x86_64）、退出码 0；串口出现 ### TEST_RESULT: PASS test-higher-half ###；GDB 断在 kmain 后 $pc 为对应入口值且 $sp 落在 kern_virt_base 之上。
+预期：readelf 显示 Type: EXEC、4 条 LOAD 行且各段 VirtAddr−PhysAddr 平移量一致；grep -c 三份各得 4；printf 分别得 961 与 0xf0000000；check-layout 末行 CHECK-LAYOUT=PASS (x86_64)、退出码 0；串口出现 ### TEST_RESULT: PASS test-higher-half ###；GDB 断在 kmain 后 $pc 为对应入口值且 $sp 落在 kern_virt_base 之上。
 
 五组命令的预期输出：
 
 - 第一组：`readelf -hW` 的 `Type:` 行应为 `EXEC`（不是 `DYN`），`Entry point address:` 应等于首段虚拟地址；`readelf -lW` 的所有 `LOAD` 行两列地址之差一致（= 高半平移量），首段 `PhysAddr` 等于脚本里的物理基址。
-- 第二组：`grep -c ': AT('` 对三份生产脚本各输出 4。这条读数必须带口径：把模式放宽成 `AT(` 会把注释里的字样算进来（x86_64 仍 4、另两份各 5）。两条 `printf` 分别输出 `961` 与 `0xf0000000`。
-- 第三组：全绿时最后一行是 `CHECK-LAYOUT=PASS（x86_64）`、退出码 0；任一断言失败时对应行是 `  [Ln] FAIL …` 且最后一行 `CHECK-LAYOUT=FAIL（…）`。
+- 第二组：`grep -c ': AT('` 对三份生产脚本各输出 4。这条读数必须带口径：把模式放宽成 `AT(` 会把注释里的字样算进来（x86_64 与 riscv64 仍 4、aarch64 为 5）。两条 `printf` 分别输出 `961` 与 `0xf0000000`。
+- 第三组：全绿时最后一行是 `CHECK-LAYOUT=PASS (x86_64)`、退出码 0；任一断言失败时对应行是 `  [Ln] FAIL …` 且最后一行 `CHECK-LAYOUT=FAIL (…)`。L4 的判据三架构语义同一（所有 `PT_LOAD` 的 `vaddr − paddr` 平移量一致），只是读数里的平移量常量因架构而异。
 - 第四组：PASS 时串口日志里出现 `### TEST_RESULT: PASS test-higher-half ###`（判定标记见 `os/qemu-tests/run_qemu.sh` 的判定段）；失败时同一位置是 `### TEST_RESULT: FAIL test-higher-half ###`，它之前的若干行里，失败项以 `FAIL:` 开头：三架构共有 `SP not at high address`、`SP not at the derived kernel stack top`、`SP not at the architecture's entry alignment`、`FP not zero`，x86_64/aarch64 另有 `PC outside the loaded kernel image`，riscv64 另有 `PC not at high address (riscv64 delta path broken)`；源码只在失败分支打印对应 FAIL 行，没有 `INFO` 输出行。`qemu_int.log` 里另有 `check_exception` 行给出故障类型与地址。
-- 第五组：断在 `kmain` 后 `$pc`（x86_64 用 `$rip`）应等于该通路的入口值——v1 send/receive、aarch64 direct-core 与生产 riscv64 direct leg 下等于 `nm <工件> | grep kmain` 的符号值（高半）；x86_64/aarch64 测试载体内联形态下是垫片镜像里的低地址；**riscv64 测试载体链接在低地址**：`nm` 给出 `0x80200144`（低地址），direct leg 的 `la` 取得同一低地址后加 `delta`（`delta = kern_virt_base − kern_phys_base`），所以跳转后 `$pc = 0x80200144 + delta = 0xffffffc000200144`（高半 VMA）；生产镜像的 `nm` 值本身就是高半 VMA，不另加 `delta`，恒等窗口内的低半读数满足 `低半值 + delta = 高半 VMA`。以 `test-higher-half-riscv64` 为例：`kern_phys_base = 0x80000000`、`kern_virt_base = 0xffffffc000000000`、`delta = 0xffffffbf80000000`；`$sp`（x86_64 用 `$rsp`）落在该架构的 `kern_virt_base` 之上（riscv64 取 `kern_stack_top()` 派生值 `0xffffffc000400000`；x86_64 `0xffff8000…`、aarch64 `0xffff8000…`）——两条读数合起来即"跳转与切栈都已生效"的现场证据。
+- 第五组：断在 `kmain` 后 `$pc`（x86_64 用 `$rip`）应等于该通路的入口值——v1 send/receive、aarch64 直核与生产 riscv64 直核通路下等于 `nm <工件> | grep kmain` 的符号值（高半）；x86_64/aarch64 测试载体内联形态下是垫片镜像里的低地址；**riscv64 测试载体链接在低地址**，通用算式是 `$pc = 低地址 nm 值 + delta`（`delta = kern_virt_base − kern_phys_base`），直核通路的 `la` 取得同一低地址后加 `delta`，生产镜像的 `nm` 值本身就是高半 VMA、不另加 `delta`，恒等窗口内的低半读数满足 `低半值 + delta = 高半 VMA`。以 `test-higher-half-riscv64` 为例：`nm` 给出 `0x80200144`（低地址），载体 `BootReport` 的 `kern_phys_base = 0x80000000`（`DRAM_BASE`）、`kern_virt_base = 0xffffffc000000000`、`delta = 0xffffffbf80000000`，所以跳转后 `$pc = 0x80200144 + delta = 0xffffffc000200144`（高半 VMA）；这里 `delta` 的 `0xffffffbf80000000` 与第三组 L4 读数 `0xffffffbf7fe00000` 相差 `0x200000`，原因是生产脚本的 `KERNEL_PHYS_BASE = 0x80200000`，而测试载体的 `BootReport` 用 `DRAM_BASE = 0x80000000`，两个物理基址差 `0x200000`。`$sp`（x86_64 用 `$rsp`）落在该架构的 `kern_virt_base` 之上（riscv64 取 `kern_stack_top()` 派生值 `0xffffffc000400000`；x86_64 `0xffff8000…`、aarch64 `0xffff8000…`）——两条读数合起来即"跳转与切栈都已生效"的现场证据。
 
 ---
 
-失败现场如下：
+复核顺序（先静态、后动态）：
 
-如果把“分页开启后立刻取指失败、故障地址是高地址”直接归因于 `AT()`，会改错层：`AT()` 只改 `p_paddr`，不影响高半映射是否建立。正确顺序是先看 `readelf -lW` 的 VMA/LMA 是否一致，再看 `arch_boot_impl` 的 Step 2 是否覆盖了故障地址；两层都排除后，才怀疑换栈或跳转。
+`AT()` 只改 `p_paddr`，不影响高半映射是否建立。排查“分页开启后立刻取指失败、故障地址是高地址”时，先看 `readelf -lW` 的 VMA/LMA 是否一致，再看 `arch_boot_impl` 的 Step 2 是否覆盖了故障地址；两层都排除后，才怀疑换栈或跳转。
 
-可用以下命令复算：
+可用以下命令复核：
 
 ```bash
 # 静态布局：先排除 LMA/VMA 与跨距问题（§6.2）
@@ -2115,9 +2117,17 @@ $ readelf -lW os/target/x86_64-unknown-none/release/kernel
 
 ### 小结
 
-- 先静态布局、再动态异常、最后 GDB 读值；三层各自回答不同的问题。
-- 三个故障时刻要靠故障地址与日志位置区分，不能只看“取指失败”四个字。
-- x86_64 的 `kernel: arch_boot entered` 是入口标记，不属于 §5.3 的阶段路标；复现串口日志时按阶段路标读进度。
+现象 → 小节路由表：
+
+| 现象 | 先去哪里 |
+|---|---|
+| 取指失败、故障地址在低半或高半 | §6.1 第 1/2 行 → §6.2 第四组（异常日志）、第五组（GDB） |
+| 段内容错位、疑似 LMA 重叠 | §6.1 第 3 行 → §6.2 第一组、第二组 |
+| 进入 `kmain` 后数据损坏或首次压栈缺页 | §6.1 第 4/5 行 → §6.2 第五组（SP 对照 `kern_stack_top()`） |
+| 分页未开就 panic `no kernel page size satisfies the layout` | §6.1 第 6 行 → §6.2 第一组、第三组（L5/L9） |
+| 栈回溯异常、模块字节或名称错位 | §6.1 第 7/8 行 → 对照 §5.3 的 `kmain_verify` 与 01 篇 4.4 节 |
+
+x86_64 的 `kernel: arch_boot entered` 是入口标记，不属于 §5.3 的阶段路标；复现串口日志时按阶段路标读进度。
 
 ### 术语
 
