@@ -180,6 +180,12 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             cur_open = True
             i += 1
             continue
+        if ch == "#" and not cur_open and not cur:
+            # 注释：`#` 在词首（行首/空白或分隔符之后）才开启注释，一直到行尾。
+            # `$#` 与 `${#v}` 不是注释（前面已有 `$` 分支吃掉）；词内的 `#` 也不是。
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
         if ch == "`":
             j = text.find("`", i + 1)
             if j < 0:

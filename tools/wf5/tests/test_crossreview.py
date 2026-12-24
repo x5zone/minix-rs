@@ -706,6 +706,32 @@ class AdversarialFakeCompletion(Base):
         parsed = shellparse.parse(cmd + " > out.md")
         self.assertTrue(any(shellparse.command_writes(c)[0] for c in parsed.commands))
 
+    def test_shell_comments_are_not_programs(self):
+        # ch7 r03/r05 实测：`while …; do` 循环体里的 `# symbol name: …`
+        # 被当成程序名 `#`，判「不在只读白名单里」，整轮只读核对被拒。
+        from tools.wf5 import shellparse
+        cmd = (
+            "for f in a b; do\n"
+            "  # symbol name: after kind or path:\n"
+            "  sym=$(printf '%s' \"$f\")\n"
+            "  echo \"$sym\"\n"
+            "done\n"
+            "echo $# ${#f}\n"
+        )
+        parsed = shellparse.parse(cmd)
+        programs = [c.program for c in parsed.commands]
+        self.assertNotIn("#", programs)
+        self.assertIn("echo", programs)
+        for c in parsed.commands:
+            self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+        self.assertFalse(accept._shell_write_violation(cmd, self.repo.root, False)[0])
+        # 注释里的重定向只是注释，不构成写动作
+        parsed = shellparse.parse("echo hi  # > not-a-write\n")
+        self.assertFalse(any(shellparse.command_writes(c)[0] for c in parsed.commands))
+        # 真实重定向仍被识别
+        parsed = shellparse.parse("echo hi  # comment\n> out.md true\n")
+        self.assertTrue(any(shellparse.command_writes(c)[0] for c in parsed.commands))
+
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；
         # 静态算不出绝对路径，但路径里带 tmp 就该按可写区放行（实测卡了 3 轮）。
