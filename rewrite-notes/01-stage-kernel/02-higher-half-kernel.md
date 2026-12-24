@@ -2231,7 +2231,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | —（Rust 侧符号） | `place_modules`：模块按名搬运进 bump 页与物理名字池 | §4.5 |
 | —（Rust 侧符号） | `establish_boot_dm`：Direct Map 覆盖建立（完整机制见 07 篇） | §4.5 / §7.1 |
 | —（Rust 侧符号） | `KernelInfo` / `BootReport` / `report`：接收侧 `.bss` 副本、发送侧借用视图与 `store_kernel_info` 落盘 | §3.3 / §4.5 / §5.3 / §6.2 |
-| —（Rust 侧符号） | `init_protection` / `init_clock_and_interrupts`：`kmain` 后续阶段入口（细节属 03 篇） | §4.5 |
+| —（Rust 侧符号） | `init_protection` / `init_clock_and_interrupts`：`kmain` 后续阶段入口（`init_protection` 细节属 03 篇，`init_clock_and_interrupts` 细节属 05 篇） | §4.5 / 03 篇 / 05 篇 |
 | —（Rust 侧符号） | `MODULE_NAMES` / `BOOT_MODULE_PROC_NRS`：模块名与进程号顺序契约（跨 01 篇） | §6.1 / 01 篇 §4.4 |
 | —（Rust 侧符号） | `kernel_boot_stack_top` / `__image_end`：三道链接期符号与收口上界 | §2.5 / §3.3 / §3.5 / §4.1 / §5.2 |
 | —（Rust 侧符号） | `kmain`：五条通路的共同终点，入口校验 `.bss` 副本 | §4.4 / §4.5 / §6.1 |
