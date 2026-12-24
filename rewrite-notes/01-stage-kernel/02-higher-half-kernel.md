@@ -2155,7 +2155,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 
 ### 7.2 关联 C 源码清单
 
-本清单只列主干文件；正文逐段引用的小文件（`glo.h`、`Makefile.inc`、`usermapped_data_arch.c`、`usermapped_glo_ipc.S`等）不重复列出，路径见各段行内链接与锚点。
+本清单只列主干文件；正文逐段引用的小文件（`Makefile.inc`、`usermapped_data_arch.c`、`usermapped_glo_ipc.S` 等）不重复列出，路径见各段行内链接与锚点。
 
 - `minix3/minix/kernel/arch/i386/{kernel.lds,head.S,mpx.S,Makefile.inc,pre_init.c,pg_utils.c,protect.c}`
 - `minix3/minix/kernel/main.c`
@@ -2236,5 +2236,9 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | —（Rust 侧符号） | `kernel_boot_stack_top` / `__image_end`：三道链接期符号与收口上界 | §2.5 / §3.3 / §3.5 / §4.1 / §5.2 |
 | —（Rust 侧符号） | `kmain`：五条通路的共同终点，入口校验 `.bss` 副本 | §4.4 / §4.5 / §6.1 |
 | —（Rust 侧符号） | `map_huge`：大页安装实现（各架构 `HugePages` 实现） | §3.4 / §4.1 / §4.3 / §6.1 |
+| —（Rust 侧符号） | `PageTableError::AlreadyMapped`：重复安装同一叶时的返回（建表/映射的直接语义） | §3.4 / §3.6 / §4.1 / §4.3 |
+| —（Rust 侧符号） | `BootHandoffV1` / `enter_kernel_image_v1`：固定宽度 wire 信封与跨镜像入口跳转 | §3.0 / §3.1 / §4.5 / §4.5.1 |
+| —（Rust 侧符号） | `plan_boot_pages` / `BootPageSupport`：页尺寸规划与能力快照 | §3.4 / §3.5 / §4.3 |
+| —（Rust 侧符号） | `identity_device_windows` / `device_window_regions`：Step 1/2c 设备窗口边界 | §4.3 |
 | —（Rust 侧符号） | 布局断言 L0–L10：`check-layout.sh`（L0/L1/L2、L3a/b/c、L4、L5、L6a/b/c、L7、L8、L9、L10） | §5.2 / §5.4 / §6.2 |
 | —（Rust 侧符号） | 真机载体 `test-higher-half` / `-aarch64` / `-riscv64`：入口面与 `kmain_verify` | §5.3 / §5.4 / §6.2 |
