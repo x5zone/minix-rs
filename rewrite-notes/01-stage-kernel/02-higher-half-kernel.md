@@ -122,7 +122,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 | 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 |
 |---|---|---|---|
 | 不给 `AT()` | 位置计数器当前值 | 与 VMA 相同 | `.unpaged_text` |
-| `AT(ADDR(sec) - _kern_offset)` | 位置计数器当前值 | VMA − 0xF0000000 | `.text`（节选）；`.data`/`.bss`/`.usermapped_glo`/`.usermapped` 同形，见 `kernel.lds` |
+| `AT(ADDR(sec) - _kern_offset)` | 位置计数器当前值 | VMA − 0xF0000000 | `.text`（节选）；`.data`/`.bss`/`.usermapped_glo`/`.usermapped` 同形，详见 `kernel.lds` |
 | `AT(_kern_phys_base)` | 位置计数器当前值 | 恒为 0x00400000 | 反例，见本节末 |
 
 这条默认只适用于脚本显式写出的输出段。链接器自动生成的孤儿段（脚本未显式写出的输入段）不按这张表走：GNU ld 让它们继承相邻段的 LMA 平移，反例（`.lrodata.*`）与判据见 §4.1。
@@ -142,7 +142,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2 ELF 程序头与段装载
 
-`loadfile_elf32.c` 按 ELF 程序头装载段体，按筛选、读入目标、对账三步展开。段体筛选与符号改名是两件事；改名名单与库清单的出处见 §2.2A。
+`loadfile_elf32.c` 按 ELF 程序头装载段体，按筛选、读入目标、对账三步展开。段体筛选与符号改名是两件事；改名名单与库清单的出处见 §2.2A（清单变量名与总数）。
 
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`PF_W` 可写、`PF_X` 可执行；`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
@@ -425,7 +425,7 @@ int pg_mapkernel(void)
 逐条解码：
 
 - `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 是文件顶部的静态量，初值来自链接脚本导出的 `_kern_vir_base`/`_kern_phys_base`/`_kern_size`：`_kern_vir_base = 0xF0400000`、`_kern_phys_base = 0x00400000`。`minix3/minix/kernel/arch/i386/kernel.lds` 的 `.bss` 段内写 `__k_unpaged__kern_size = . - _kern_vir_base`、`_kern_size = __k_unpaged__kern_size`，段末 `_end = .`（源码位置见 [kernel.lds](minix3/minix/kernel/arch/i386/kernel.lds) 的 `.bss` 段：`_kern_size` 与段末 `_end`）。
-- `pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。`pg_mapkernel(void)` 的签名不收参数，所以内核位置与大小从文件级静态量 `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 读取（`pg_identity` 则收 `kinfo_t *`）。这也说明：**建表所需的布局信息不属于引导器给的数据**。
+- `pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。`pg_mapkernel(void)` 的签名不带参数，所以内核位置与大小从文件级静态量 `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 读取（`pg_identity` 则收 `kinfo_t *`）。这也说明：**建表所需的布局信息不属于引导器给的数据**。
 - 两条断言要求两个基址都按 4MB 对齐。索引从 `kern_vir_start / I386_BIG_PAGE_SIZE` 开始：`_kern_vir_base = 0xF0400000`（`minix3/minix/kernel/arch/i386/kernel.lds`），除以 4MB 得下标 `961`（`0xF0400000 / 0x400000 = 961`）。
 - 循环把内核镜像按 4MB 一块地映射进高地址区。条目里**没有** `I386_VM_USER`——内核地址对用户态不可访问，这是与恒等映射故意相反的一处。
 - 返回值是循环结束后的 `pde`，也就是内核映射占完之后第一个未被占用的页目录下标。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
@@ -550,7 +550,7 @@ LABEL(k_boot_stktop)
 
 逐段解码：
 
-- `.data` 起头那两行是另一个话题：`.short 0x526F` 是树内自引导路径读的魔术字；源码注释说它必须是 **第一个 data entry**。`mpx.S` 文件头注释另讲 text 段常量放在文件开头，以便只需读文件第一个扇区的引导监视器读到——那是 text 段的位置，与这里的 data 段第一项不是同一个位置。
+- `.data` 起头那两行是另一个话题：`.short 0x526F` 是树内自引导路径读的魔术字；源码注释说它必须是 **第一个 data entry**。`mpx.S` 文件头注释另讲 text 段常量放在文件开头，以便引导监视器只需读文件第一个扇区即可读到——那是 text 段的位置，与这里的 data 段第一项不是同一个位置。
 - `.bss` 之后是初始栈：`k_initial_stack:` 是标签（栈的底），`.space K_STACK_SIZE` 预留一段空间，紧随其后的标签就是栈的顶（栈向低地址增长，标签落在预留区的高端）。`K_STACK_SIZE` 定义在 [`include/arch_proto.h`](minix3/minix/kernel/arch/i386/include/arch_proto.h)（`#define K_STACK_SIZE	I386_PAGE_SIZE`），i386 上是 `I386_PAGE_SIZE`，即 4096 字节（[`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h) 里 `#define I386_PAGE_SIZE 4096`）。
 - 后面还有 `k_boot_stack`（同样 4096 字节，注释写作 `kernel stack`）；[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `tss_init(0, &k_boot_stktop)` 取的是 `k_boot_stack` 的顶。同一个 `mpx.o` 里的这几处栈定义落点相同。
 - 定义处的标签写作 `LABEL(__k_unpaged_k_initial_stktop)`：前缀是**手写在汇编里**的。`head.S` 那一边写的是 `k_initial_stktop`——`head.o` 被改名后，这个引用变成 `__k_unpaged_k_initial_stktop`，与定义处的字面量对上。宏的展开路径在 [`include/asm.h`](minix3/sys/arch/i386/include/asm.h) 里：`LABEL(y)` 展开为 `_LABEL(_C_LABEL(y))`；`_C_LABEL(x)` 在 `__ELF__` 下原样返回 `x`（不添下划线），`_LABEL(x)` 展开为 `.globl x; x:`。三跳之后定义处的符号名就是字面量 `__k_unpaged_k_initial_stktop`，与引用侧被 objcopy 改名后的名字同名。
@@ -583,7 +583,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
 | 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
 
-表中入口寄存器与换栈指令各异，语义同一；其余差异（`.startup` 段名、`k_initial_stack` 段归属、ARM 跳转理由）见 §2.3 与 §2.8。
+表列入口寄存器与换栈指令各异，语义同一；其余差异（`.startup` 段名、`k_initial_stack` 段归属、ARM 跳转理由）见 §2.3 与 §2.8。
 
 
 ### 2.8 本章小结：C 的“布局、装载、映射、进入”四段
