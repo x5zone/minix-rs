@@ -55,13 +55,13 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 
 **衔接**（与 01 篇 §4.9 的边界归属语义一致）：
 
-- 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、装载、映射、进入”。
+- 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、装载语义与布局规则、映射、进入”；物理段拷贝动作归 01 发送侧。
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
 - 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（属 01），第二次从高半初始栈进入 `kmain`（属 02）。
-- 布局检查的权威清单只在本篇 §5.2；五条路径的计数只在 01 篇。
+- 布局检查的权威清单只在本篇 §5.2；五条路径的计数以 01 篇 §3.6 为准，本篇不另立计数。
 - 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶归 02。
 
-下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始，讲保护结构的建立。
+下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始：先校验与收存启动信息，再讲保护结构的建立。
 
 
 ### 1.4 小结
@@ -260,7 +260,7 @@ ARM32 一侧是同一形状，对照 `minix3/minix/kernel/arch/earm/kernel.lds`�
 逐行解码：
 
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
-2. `push $0`：往新栈里压一个 0，源码注释 `Terminate stack`。0 是栈顶哨兵槽，用 0 标记初始栈的顶端，不在帧指针链上；回溯链实际止于 `pre_init` 返回时仍为 0 的 `%ebp`（帧指针寄存器）保存槽（回溯器与防环终止见 §4.4）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零。
+2. `push $0`：往新栈里压一个 0，源码注释 `Terminate stack`。0 是栈顶哨兵槽，用 0 标记初始栈的顶端，不在帧指针链上；回溯链实际止于 `pre_init` 返回时仍为 0 的 `%ebp`（帧指针寄存器）保存槽（清帧指针给回溯一个确定的终点，见 §4.4）。C 侧入口段在换栈前用 `mov $0, %ebp` 清零。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转（`_C_LABEL` 是 C 符号名到汇编名的映射宏，ELF 构建下为恒等宏）。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标；位移计算见下。
 
@@ -611,13 +611,13 @@ J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3/§2.7（C 
 
 ## 3. Rust 设计决策
 
-重写不是照搬链接布局，而是决定哪些环节继续由链接脚本表达、哪些交给运行时解析 ELF。本章按三条线展开：脚本形态的分类、解析器自建设施，以及栈顶从固定符号变成派生值的取舍理由。
+重写不是照搬链接布局，而是决定哪些环节继续由链接脚本表达、哪些交给运行时解析 ELF。本章按三条主线展开：脚本形态的分类（§3.1）、解析器自建设施（§3.2）、栈顶从固定符号变成派生值的取舍（§3.3）；并沿主线展开大页能力与跨距收口（§3.4/§3.5）、自举根与映射（§3.6）、成对跳转契约（§3.7）与接收侧路径（§3.8）。
 
 ### 3.0 本章导读
 
 #### 问题入口
 
-Rust 侧不能照搬 C 的两份页目录与借槽机制：镜像仍是同一个 ELF，但建根、开分页、换栈的载体全变了。本章要回答的问题是：在保留 J1–J4 四条不变量的前提下（J1 落 §3.1、J2 落 §3.3/§3.5、J3 落 §3.6、J4 落 §3.8），哪些 C 结构必须换、换到什么程度、换掉之后由谁承担原来的保证。
+Rust 侧不能照搬 C 的单一页目录全铺做法（`pagedir[1024]` 与 4 GiB 恒等映射，§2.4）：镜像仍是同一个 ELF，但建根、开分页、换栈的载体全变了。本章要回答的问题是：在保留 J1–J4 四条不变量的前提下（J1 落 §3.1、J2 落 §3.3/§3.5、J3 落 §3.6、J4 落 §3.7/§3.8），哪些 C 结构必须换、换到什么程度、换掉之后由谁承担原来的保证。
 
 阅读本节前需要以下基础：
 
@@ -629,7 +629,7 @@ Rust 侧不能照搬 C 的两份页目录与借槽机制：镜像仍是同一个
 | `wire` / `v1 arena` | 跨镜像交接的内存布局描述与载荷区 | §3.3/§3.8/§4.5 |
 | `delta` | riscv64 direct leg 的链接地址与执行地址之差 | §4.4 |
 | `kmain_verify` | QEMU 载体的入口 SP/PC/FP 验证函数 | §5.3 |
-| `RamAuthority` | 内存图权威来源（DTB 或 UEFI 内存图） | §4.1/§4.5 |
+| `RamAuthority` | 内存图权威来源（DTB 或 UEFI 内存图） | 01 篇 §3.3/本篇 §4.5 |
 | `L0–L10` | `check-layout.sh` 的布局断言编号，唯一清单在 §5.2 | §5.2 |
 | `LMA` / `VMA` | 装载地址 / 链接地址（`p_paddr` / `p_vaddr`） | §3.1 |
 | `DM` | 内核 Direct Map（内核地址空间的物理直映射窗口） | §3.6/§4.5 |
@@ -663,7 +663,7 @@ SECTIONS
     .bss ALIGN(4K) : AT(ADDR(.bss) - KERNEL_HIGH_BASE)
 ```
 
-三份脚本的地址写法有两种：x86_64 的位置计数器起点是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`（首段的虚拟地址里直接含有物理基址，`AT` 表达式减去 `KERNEL_HIGH_BASE` 就得到物理地址）；aarch64 与 riscv64 的起点是 `KERNEL_VIRT_BASE`，`AT` 表达式写成 `AT(ADDR(sec) - KERNEL_VIRT_BASE + KERNEL_PHYS_BASE)`（[`aarch64.ld`](os/kernel-image/aarch64.ld)、[`riscv64.ld`](os/kernel-image/riscv64.ld)）。两种写法保证的是同一条不变量：所有段的"虚拟地址 − 装载地址"相等。这条不变量由 `check-layout.sh` 的 L4 断言检查（断言清单在本篇的 5.2 节；本节只说它与 `AT()` 的因果关系）。
+三份脚本的地址写法有两种：x86_64 的位置计数器起点是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`（首段的虚拟地址里直接含有物理基址，`AT` 表达式减去 `KERNEL_HIGH_BASE` 就得到物理地址）；aarch64 与 riscv64 的起点是 `KERNEL_VIRT_BASE`，`AT` 表达式写成 `AT(ADDR(sec) - KERNEL_VIRT_BASE + KERNEL_PHYS_BASE)`（[`aarch64.ld`](os/kernel-image/aarch64.ld)、[`riscv64.ld`](os/kernel-image/riscv64.ld)）。两种写法保证的是同一条不变量：所有段的"虚拟地址 − 装载地址"相等。这条不变量由 `check-layout.sh` 的 L4 断言检查（断言清单见 §5.2；本节只说它与 `AT()` 的因果关系）。
 
 生产布局只由 `os/kernel-image/*.ld` 承载。载体（QEMU 测试内核；其中一部分目录带自己的 `link.ld`，其余沿用工具链默认布局）在带脚本的形态下各自用单地址脚本，以合成的 `BootReport<'_>` 走进同一段引导代码。
 
@@ -707,7 +707,7 @@ SECTIONS
 
 x86_64 的 `kern_virt_base` 不是 `KERNEL_HIGH_BASE` 本身：首段 VMA 是 `KERNEL_HIGH_BASE + KERNEL_PHYS_BASE`，`compute_kernel_layout` 取 `min(p_vaddr)` 得到它。aarch64/riscv64 的首段 VMA 就是 `KERNEL_VIRT_BASE`。两种约定不能混用。
 
-四个量里前三个由外部装载器（boot-shim 的两个 helper）从 ELF 的 PT_LOAD 段现算（`loader.rs` 的 [`fn compute_kernel_layout`](os/boot-shim/src/loader.rs:fn compute_kernel_layout)），不是从脚本里读常量；例外是自引导形态——它的三个量是与脚本同源的手写常量：跨距由 L9 读 `bootface_common.rs` 对账，两个基址由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账（riscv64 读 `bootface.rs`、aarch64 读 `bootface_a64.rs`，见 §3.5）。除这个例外，脚本与读者之间没有代码依赖，只有约定。
+四个量里前三个由外部装载器（boot-shim 的两个 helper）从 ELF 的 PT_LOAD 段现算（`loader.rs` 的 [`fn compute_kernel_layout`](os/boot-shim/src/loader.rs:fn compute_kernel_layout)），不是从脚本里读常量；例外是自引导形态——它的三个量是与脚本同源的手写常量：跨距由 L9 读 `bootface_common.rs` 对账，两个基址由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账（riscv64 读 `bootface.rs`、aarch64 读 `bootface_a64.rs`，见 §5.2 的 L9 与 §5.4 的 M10）。除这个例外，脚本与读者之间没有代码依赖，只有约定。
 
 **给 [`x86_64.ld`](os/kernel-image/x86_64.ld) 去掉 `AT()` 会怎样**（保留高半基址）：四条 `AT` 都去掉之后，每个 `PT_LOAD` 的 `p_paddr` 退化成虚拟地址，段拷贝会向 `0xFFFF800000200000` 一类物理地址写字节。宿主侧先红的是 `check-layout.sh` 的 L3c（"首段 LMA = 0x200000"），真机侧的表现是内核字节从未被放到可执行位置。
 
@@ -725,7 +725,7 @@ C 侧的负担：装载器要按 `p_paddr` 摆放、按 `p_memsz - p_filesz` 清
 | 引入通用 ELF 库 | 否 | 通用库覆盖符号表、section、重定位等本路径不读的部分；两侧环境的分配能力不同（boot-shim 早期只有页粒度的固件分配，内核早期堆未初始化），共用的最小面反而更难对齐 |
 | 用 `#[repr(C)]` 结构体加 `transmute` 直接解释字节 | 否 | 输入是文件字节切片，其对齐不可控；逐字段 `from_le_bytes` 与对齐无关，也不需要假设结构体无填充 |
 
-这条取舍只针对**文件字节解析**。进程内的 `KernelInfo`/`MemoryRegion`/`BootModule` 也不再声称 `repr(C)`（D2-09）：它们不跨镜像边界按字节互相解释，没有 C ABI 读者，字段顺序与填充可以交给 Rust 布局决定。
+这条取舍只针对**文件字节解析**。进程内的 `KernelInfo`/`MemoryRegion`/`BootModule` 也不再声称 `repr(C)`：它们不跨镜像边界按字节互相解释，没有 C ABI 读者，字段顺序与填充可以交给 Rust 布局决定。
 
 三个结构体各对应 ELF 规范的一层（[`lib.rs`](os/libs/minix-elf/src/lib.rs)）：
 
@@ -1102,7 +1102,7 @@ pub trait HigherHalf {
 ```bash
 # 生产镜像脚本的基址常量；三种形态的第一种（§3.1）
 $ grep -n 'KERNEL_HIGH_BASE\|KERNEL_PHYS_BASE' os/kernel-image/x86_64.ld
-# 自建解析器的入口；宿主测试与三个消费者共用（§3.2）
+# 自建解析器的入口；宿主测试与五个调用方共用（§3.2）
 $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 ```
 
@@ -1111,7 +1111,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 ### 小结
 
 - 三种链接形态分别对应外部装载、载体自执行与工具链默认布局；选择依据是“谁读 `p_paddr`”。
-- 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与三个消费者共用同一套错误集。
+- 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与五个调用方共用同一套错误集。
 - 栈顶是派生值，镜像跨距要满足映射粒度，接收侧在活动根（自举根）上追加 Direct Map、不替换根，跳转与换栈成对收进 trait。
 - 大页是可选能力，收进 `HugePages` 扩展 trait，`split_huge` 带默认实现；基础 `Paging` 不背块尺寸策略。
 
@@ -1364,7 +1364,7 @@ pub unsafe fn load_segments_into_phys_memory(
 
 可测的孪生是 `loader.rs` 的 [`fn load_segments_into_buffer`](os/boot-shim/src/loader.rs:fn load_segments_into_buffer)：同构的遍历与同样的两条动作，但目标是内存缓冲区、偏移按 `seg.paddr - buf_base_paddr` 折算。三件事分开记：
 
-- 两版各是什么与谁调用：UEFI（x86-64/aarch64）与 OpenSBI U-Boot shim（riscv64）两条生产路径调用物理地址版（"OpenSBI" 指 boot-shim 的 `opensbi_helpers.rs` 通路，不是 §4.5 路径 B 的直核 bootface——后者不重拷自己的段）；宿主测试调用缓冲区版。
+- 两版各是什么与谁调用：UEFI（x86-64/aarch64）与 OpenSBI U-Boot shim（riscv64）两条生产路径调用物理地址版（"OpenSBI" 指 boot-shim 的 `opensbi_helpers.rs` 通路，不是 §4.5 路径 B 的直核 bootface——后者不重拷自己的段）；宿主测试以缓冲区版为主，另有单测经物理地址版写宿主缓冲区。
 - 两版差异与缺口：缓冲区版有目标长度上界（`mem_end <= buf.len()`），物理地址版有重叠检测而缓冲区版没有；这段差异是本篇承认的可测试性缺口，见 §5.1 的装载器测试族与末段的覆盖边界。缓冲区版是两循环（先验后写，超界返回 `TargetBufferTooSmall`），物理地址版是“解析成 `KernelImage`、`validate` 后只接受 `ValidatedKernelImage`、再写”；两者共享段形校验、区间推导与 BSS 清零，不共享目标边界策略。
 - 溢出、共享校验与调用者义务：`filesz > memsz` 已由迭代器拒绝；`paddr + filesz`、`paddr + memsz` 与源区间 `offset + filesz` 的溢出由两版共用的 `segment_spans` 拒绝，不再只靠调用者先跑 `compute_kernel_layout`。宿主测试 `test_buffer_and_phys_loaders_share_segment_spans` 用同一份 ELF 分别走两版，逐字节比对拷贝区与清零区；直接调用这个 `pub unsafe fn` 的读者仍必须先校验布局（覆盖边界见 §5.1 末段）。
 
@@ -1374,7 +1374,7 @@ BSS 清零的两个环节各自都能单独成立，叠起来才保证三架构�
 
 ### 4.3 自举根的建立与开启
 
-沿用 01 篇 4.1 节所立的 Step 编号（本节展开 Step 1–3；Step 4 的 DM 覆盖本篇不展开，边界见本篇 §1.3 与 01 篇的 4.8/4.9 节；01 篇 6.1 节用它排路标）。这套编号与 §2.4 描述的 C 两级页表流程（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步）**不是同一个体系**：C 的五步是 32 位两级页表的建表顺序，Rust 的 Step 1–4 是 64 位多级页表的启动阶段编号（x86_64/aarch64 四级、riscv64 Sv39 三级；多出校验与 DM 两段、没有独立的 `pg_load`）。五步在 Rust 侧的落点：`pg_clear` 并入根页清零（`new_from_page`）、`pg_identity` 并入 Step 1、`pg_mapkernel` 并入 Step 2、`pg_load` 并入 `enable` 的 `mov cr3`、`vm_enable_paging` 即 Step 3。
+沿用 01 篇 4.1 节所立的 Step 编号（本节展开 Step 1–3；Step 4 的 DM 覆盖本篇不展开，边界见本篇 §1.3 与 01 篇的 4.8/4.9 节；01 篇 6.1 节用它排路标）。这套编号与 §2.4 描述的 C 页目录建表流程（`pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` 五步）**不是同一个体系**：C 的五步是 32 位单级 4MB 页目录的建表顺序，Rust 的 Step 1–4 是 64 位多级页表的启动阶段编号（x86_64/aarch64 四级、riscv64 Sv39 三级；多出校验与 DM 两段、没有独立的 `pg_load`）。五步在 Rust 侧的落点：`pg_clear` 并入根页清零（`new_from_page`）、`pg_identity` 并入 Step 1、`pg_mapkernel` 并入 Step 2、`pg_load` 并入 `enable` 的 `mov cr3`、`vm_enable_paging` 即 Step 3。
 
 Step 1 与 Step 2 是两段映射循环；aarch64 另有 Step 2b（设备 MMIO 窗口的高半别名）；Step 2c 是三架构共用的一段附属步骤（编号 2c 不占主步序号；x86/riscv 的 `device_window_regions()` 非空，aarch64 的这张表为空故为 no-op）。Step 1 的范围判据是**调用方给出的 boot identity 窗口表**，Step 2 是内核镜像的 LMA 跨度。下面的代码是直核面的 `build_bootstrap_root_and_enable`；v1 接收面不走这个函数，只做 `resume_additive` 的追加。
 
@@ -1616,7 +1616,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 ### 4.5 从装载到 `kmain` 的完整路径
 
-把 §4.2 的装载与 §4.4 的跳转接起来，四条路径（v1 send/receive、riscv64 自引导、inline 测试载体、aarch64 direct-core）的分岔点在"谁执行装载、谁建根"。四条路径分属两条入口：A 属跨镜像接收链，B/C 属直核自引导链，inline 测试载体不是生产入口：
+把 §4.2 的装载与 §4.4 的跳转接起来，按四种入口/执行形态展开（v1 send/receive、riscv64 自引导、inline 测试载体、aarch64 direct-core），分岔点在"谁执行装载、谁建根"。这四种形态分属两条入口：A 属跨镜像接收链，B/C 属直核自引导链，inline 测试载体不是生产入口。归类换算：01 篇 §3.6 的五条生产通路是三条 v1 发送通路（x86_64 UEFI、aarch64 UEFI、riscv64 U-Boot shim）与 riscv64 自引导、aarch64 direct-core 各一条，inline 测试载体不计入生产通路：
 
 ```text
 生产路径 A（v1 send/receive：UEFI x86_64/aarch64、riscv64 U-Boot）
@@ -1625,7 +1625,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
         → 读 12 个模块 → 组 BootReport<'_>（v1 交接载荷）→ 写 v1 arena 的信封与 modules/platform/param 分区
         → ExitBootServices 配对循环（同时写 memmap/reserved/sources；U-Boot 通路无 EBS，六分区在 `prepare_boot` 后一次写完）→ enter_kernel_image_v1（建 bootstrap 根、补运行期字段）
         → 独立镜像 _start（清 .bss、立栈）→ rust_image_main
-        → arch_boot_resume_v1（解码 arena、落 .bss、记录活动根、建 DM）
+        → arch_boot_resume_v1 → resume_additive（记录活动根、落 .bss、建 DM）
         → HigherHalf::jump_to_kmain
 
 生产路径 B（riscv64 自引导）
@@ -1669,7 +1669,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 自引导路径与 v1 路径的分界写在 `bootface.rs` 的模块文档里：自引导镜像**不重拷自己的段**。v1 的 boot-shim 会把 `kernel.elf` 的段拷进物理内存并清 NOBITS；自引导镜像已经在运行，同样的动作会覆盖正在执行的代码与栈。它只搬**模块**，自己的段不动，`.bss` 清理由入口汇编完成（BSS 清零的分工见 §4.2；三形态登记见 §3.1）。
 
-两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step 1 恒等 → Step 2 高半 → Step 2b/2c 设备窗口 → Step 3 开分页 → Step 4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——`reserved_regions`/`memmap`/`boot_modules` 原本指向 boot-shim 堆上的字节，高半切换后那块内存在活动根里没有映射，所以跳转前先落进本镜像 `.bss`（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
+两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode` → `resume_additive`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step 1 恒等 → Step 2 高半 → Step 2b/2c 设备窗口 → Step 3 开分页 → Step 4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——`reserved_regions`/`memmap`/`boot_modules` 原本指向 boot-shim 堆上的字节，高半切换后那块内存在活动根里没有映射，所以跳转前先落进本镜像 `.bss`（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
 
 跳转完成时系统处在什么状态、下一件必须做的事是什么，可以用一张状态表收束（下表描述的是当前 Rust 实现的状态，C 时代的对照见 §4.6）：
 
@@ -1679,7 +1679,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 | 栈指针 | x86_64：入口 RSP = stack_top − 24（8 mod 16，System V）；aarch64/riscv64：入口 SP = stack_top（16 字节对齐，AAPCS64/RISC-V ABI）；帧指针为 0 | 载体侧行为判据的唯一权威是 [`kmain_verify`](os/kernel/src/lib.rs:fn kmain_verify) 的入口 SP/PC/FP 检查（见 §5.3）；生产路径由 `boot_validate_and_prepare` 预检 |
 | 分页 | 已启用；恒等映射与内核高半映射并存；Direct Map 覆盖已建立；设备窗口（Step 2b aarch64 高半别名、Step 2c 设备窗口）已建立 | v1：shim 的 `build_bootstrap_root_and_enable` + 接收侧 [`fn establish_boot_dm`](os/kernel/src/dm_coverage.rs:fn establish_boot_dm)（在活动根上建 Direct Map 覆盖）；direct：`arch_boot_impl` 的 Step 1–4 与 2b/2c |
 | 保护结构 | **未建立**：`kmain` 的早期阶段（即 03 篇阶段 A／校验与信息收存段）只做校验与信息收存，不安装保护结构；保护结构 `init_protection`（GDT/TSS 或 VBAR_EL1/stvec）是保护结构安装段的第一条动作——在那之前任何异常都无法处理 | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的文档注释（`without valid GDT/TSS … any exception will cause an unrecoverable triple fault`；同一注释里的 `very first` 指安装动作的次序，不是 `kmain` 的第一条语句） |
-| 中断 | 未接管；时钟与中断控制器在保护结构之后初始化（`kmain` 的 03 篇阶段 B／cstart 里 `init_protection` 在前、`init_clock_and_interrupts` 在后） | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection)、[`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)；细节属 `03-kmain-cstart.md` 的范围 |
+| 中断 | 未接管；时钟与中断控制器在保护结构之后初始化（`kmain` 的 03 篇阶段 B／cstart 里 `init_protection` 在前、`init_clock_and_interrupts` 在后） | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection)、[`fn init_clock_and_interrupts`](os/kernel/src/lib.rs:fn init_clock_and_interrupts)；`init_protection` 细节属 `03-kmain-cstart.md`，`init_clock_and_interrupts` 细节属 `05-clock-interrupt-init.md` |
 
 也就是说，这一篇结束时 CPU 已经站在内核自己的地址空间与自己的栈上，但还没有任何"出事能被接住"的设施。状态表到此收束主线；§4.5.1 补入口寄存器与构建产物，验证与诊断见 §5、§6（下一篇从 `kmain` 的第一条指令开始：先校验与收存启动信息，再由 `init_protection` 装上保护结构；范围归属见 §1.3）。
 
@@ -1754,9 +1754,9 @@ fn rust_image_main(arena_pa: usize) -> ! {
 
 aarch64 直核面的模块来源是 `BootFileTable`（引导文件表，即 `opensbi,boot-file-table` 属性指向的那张表），表址只有 DTB `/chosen` 的 `opensbi,boot-file-table` 属性一条通道（由 `run_self_boot` 的 DTB 解析给出，与 riscv64 直核面同名属性；读取模块表复用 `opensbi_helpers`——01 篇的 §3.2 断言落点）。
 
-"四种协议段/交接面"是 01 篇的 3.6 节对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core），不是通路数——落到通路上有五条（三条 v1 发送通路同时属于 send 与 receive 两段）。这些通路有两个收敛点，按通路各归其一：走 `arch_boot` 的家族（三个 cfg 分支，含 x86_64/aarch64 内联测试载体）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。x86 的完整 stub 就是上面这一段；入口寄存器表见 01 篇的 4.1 节。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6 节的两种进入方式之一），注册不发生在它里面。
+"四种协议段/交接面"是 01 篇的 3.6 节对账按**协议两段 + 直核两类**的切分（v1 send / v1 receive / riscv64 自引导 / aarch64 direct-core）；通路的计数与换算以 01 篇 §3.6 为唯一权威，本节不另立计数。这些通路有两个收敛点，按通路各归其一：走 `arch_boot` 的家族（三个 cfg 分支，含 x86_64/aarch64 内联测试载体）收敛在 [`arch_boot_finish`](<os/kernel/src/lib.rs:fn arch_boot_finish>)——`arch_boot_impl` 建表后经它跳 `kmain`；跨镜像三通路收敛在 `arch_boot_resume_v1`——三架构都先经各自 `#[cfg]` 的 `resume_after_v1_decode` 壳（aarch64 那份带两行路标，把 `Some((…))` 直接传给 `resume_additive`），三者在调用序合并后都委托到泛型体 `resume_additive`（validate/落 KernelInfo/记录根/establish DM 的同一组加性阶段在其体内），最后落到同一个 `jump_to_kmain`。发送侧没有"收敛到 arch_boot"——它的终点是跳独立镜像的入口指令：aarch64 用 `br {entry}`、riscv64 用 `jr {entry}`、x86_64 用一段 global-asm stub：它的两个 SysV 实参是 `(entry, arena_pa)`——`rdi` 收 entry、`rsi` 收 arena——stub 内 `mov rbx, rsi; mov rax, rdi; cli; cld; jmp rax`，所以接收侧看到的仍是 `rbx` = arena。x86 的完整 stub 就是上面这一段；入口寄存器表见 01 篇的 4.1 节。`arch_boot_resume_v1` 里的 `resume_boot_pt_alloc` 只是 `BootAlloc::resume` 的转发（01 篇的 4.6 节的两种进入方式之一），注册不发生在它里面。
 
-`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（见本节上段）——01 篇的 4.1 节给出入口寄存器表。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（3.7 的反向推演已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
+`enter_kernel_image_v1` 里跳转前的准备（建根、读游标、补运行期字段）与跳转写法（见本节上段）——01 篇的 4.1 节给出入口寄存器表。这里补一条与"谁建根"有关的约束：跨镜像路径下，`build_bootstrap_root_and_enable` 被 boot-shim 调用一次、生成的表**已经激活**；接收侧必须避免二次建表（§3.6/§3.8 已给后果），而 `bootface` 路径下建表发生在内核镜像自身，`arch_boot` 走的是常规 Step 1–4。
 
 两处实现现状：
 
@@ -1828,8 +1828,8 @@ Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 
 | 不变量 | 机制 | 测试 | 主要证据 |
 |---|---|---|---|
 | J1 平移一致 | 链接脚本双基址与 `_kern_offset` 平移量 | §5.2 的 L3c/L4（布局断言）；§5.1 的解析测试 | C 侧分组静态阅读见 §2.1 |
-| J2 跨距与粒度 | 页表粒度选择与区间映射 | §5.2 的 L5/L7/L9/L10；§5.4 的 M2/M10/M12 | 见测试列；M10/M12 |
-| J3 映射先于进入 | 建根、开分页，再建 DM，然后跳高半 | §4.3 Step 1→2→3 次序；§5.3 启动链到达 `kmain` | 映射步骤有宿主断言（`test_boot_flow_identity_and_kernel_map`）；进入次序无独立断言 |
+| J2 跨距与粒度 | 页表粒度选择、区间映射与初始栈落末段 | §5.2 的 L5/L7/L9/L10；§5.4 的 M2/M4/M10/M12 | 见测试列；M4/M10/M12 |
+| J3 映射先于进入 | 建根、开分页，再建 DM，然后跳高半 | §4.3 Step 1→2→3 次序；§5.3 启动链到达 `kmain`；§5.4 的 M14/M9 | 映射步骤有宿主断言（`test_boot_flow_identity_and_kernel_map`）；进入次序无独立断言 |
 | J4 换栈与跳转 | 接收侧换栈到镜像尾、按架构入口跳 `kmain` | §5.3 的 SP/PC/FP；§5.4 的 M8/M13 | 真机门链分架构覆盖 |
 
 阅读本节前需要以下基础：
@@ -1932,13 +1932,13 @@ x86_64 的 24 字节 = `push 0`（8） + `sub rsp, 8`（8） + `call` 压入返�
 
 ### 5.4 机制 → 需要证明什么（反向核对表）
 
-本节从**机制**出发列出"要证明它成立需要什么断言"，再标注覆盖状态——不是从现有测试出发（那份视角在 §5.1–§5.3；本节是它的反向面）。本节用 M1–M13 给机制行编号，与第 3 章 M-1–M11 决策编号不是同一套；J1–J4 入口映射见 §5.0。
+本节从**机制**出发列出"要证明它成立需要什么断言"，再标注覆盖状态——不是从现有测试出发（那份视角在 §5.1–§5.3；本节是它的反向面）。本节用 M1–M14 给机制行编号；J1–J4 入口映射见 §5.0。
 
 | 不变量 | 对应机制行 | 覆盖状态 |
 |---|---|---|
 | J1 平移一致 | M1、M5、M6 | 部分可证（C 侧 `AT()` 静态阅读） |
 | J2 跨距与粒度 | M2、M4、M10、M12 | 可证/部分可证（C 常量人工同步；L10 仅 x86_64） |
-| J3 映射先于进入 | M3、M9（映射步骤有宿主断言，进入次序无独立断言） | 部分可证 |
+| J3 映射先于进入 | M14、M9（映射步骤有宿主断言，进入次序无独立断言） | 部分可证 |
 | J4 换栈与跳转 | M8、M13 | 部分可证（三架构 SP/PC/FP 与栈形可证；`-> !` 时序与 Mock 签名见边界） |
 
 | # | 机制（正文位置） | 需要证明什么（可观测断言） | 覆盖状态 | 现有证据 |
@@ -1950,16 +1950,17 @@ x86_64 的 24 字节 = `push 0`（8） + `sub rsp, 8`（8） + `call` 压入返�
 | M5 | Rust 生产脚本的判据（§3.1） | 生产脚本有 `AT()` 且常量与预期表一致 | 已覆盖 | L0/L3c/L4 |
 | M6 | ELF 解析器的五道校验与 12 个变体（§3.2） | 每种畸形输入返回对应变体 | 已覆盖 | minix-elf 23 测试（五道校验/迭代器/字段）；`NoLoadSegments`、`InvalidSegment`、`TargetBufferTooSmall` 由 boot-shim loader 测试覆盖，不在 minix-elf 的 23 个里 |
 | M7 | 按 `p_paddr` 摆放与 BSS 清零（§4.2） | 段体写到 `paddr`；NOBITS 区清零；重叠拒绝 | 部分覆盖 | loader 的 47 个测试（代表项见 §5.1）覆盖 BSS 清零、重叠拒绝与缓冲区拷贝，其中 `test_buffer_and_phys_loaders_share_segment_spans` 在宿主缓冲区上调用物理装载器并逐字节比对两版；**真实物理目标地址**由真机链验证 |
-| M8 | 三架构成对跳转的指令序列（§4.4） | 切栈+跳转按序、对齐、清帧指针、`delta` 处理 | 已覆盖 | 真机载体三架构（`sp_ok`/`sp_aligned`/`sp_exact`/`fp_zero`）；PC 判据三架构都进 PASS：x86_64/aarch64 用 `pc_in_image`，riscv64 用 `pc_at_high`，低 PC 即报 `delta path broken` |
-| M9 | 从装载到 `kmain` 的合流（§4.5） | 两条生产路径各自到达 `kmain` 并完成跳转 | 部分覆盖 | 路径与代码落点已给出；**“到达 `kmain`”本身没有独立断言**，`test-higher-half` 只证明载体走到 `kmain`，不区分入口路径 |
+| M8 | 三架构成对跳转的指令序列（§4.4） | 切栈+跳转按序、对齐、清帧指针、`delta` 处理 | 已覆盖 | 真机载体三架构（`sp_ok`/`sp_aligned`/`sp_exact`/`fp_zero`）；PC 判据三架构都进 PASS：x86_64/aarch64 用 `pc_in_image`（低 PC 属预期），riscv64 用 `pc_at_high`（低 PC 即报 `delta path broken`） |
+| M9 | 从装载到 `kmain` 的合流（§4.5） | 两条生产入口（v1 接收与直核）各自到达 `kmain` 并完成跳转 | 部分覆盖 | 路径与代码落点已给出；**“到达 `kmain`”本身没有独立断言**，`test-higher-half` 只证明载体走到 `kmain`，不区分入口路径 |
 | M10 | 镜像跨距的 2 MiB 收口（§3.5） | 跨距 2 MiB 对齐、与 `bootface` 常量一致 | 已覆盖 | L5/L9（L9 三架构同读 `bootface_common.rs` 的 `KERN_SIZE`）；各自引导面常量由 `bootface_layout_constants_are_pinned` 钉住 |
 | M11 | 交接的寄存器约定（§4.4、§4.5） | `kinfo` 经 `.bss` 副本交接（形参按 ABI 传入 RDI/X0/A0；生产 `kmain` 先取 `.bss` 副本并断言形参与之同址（高半或物理别名），再把形参遮蔽为该副本） | 部分覆盖 | 行为性交接约定，注释记录寄存器约定；**无自动断言** |
 | M12 | 布局断言的持续成立（§5.2） | L0–L10 全过 | 已覆盖（CI 作业 `kernel-layout-assertions` 常驻） | `check-layout.sh all` 三架构；本地 `run_all.sh` 不调用；另有一次手工复跑三架构全 PASS |
 | M13 | 生产 `kmain` 入口的 ABI 栈形（§3.7、§4.4） | x86_64 `call` 前 RSP 16 对齐、入口 `RSP ≡ 8 (mod 16)`；aarch64/riscv64 入口 SP 16 字节对齐 | 已覆盖 | `boot_validate_and_prepare` 的 `kern_stack_top` 16 字节对齐预检（宿主负例 `test_boot_rejects_unaligned_kern_stack_top`）；三份 `jump_to_kmain` 的 asm 动作（x86_64 `and rsp,-16` + `push 0` + `sub rsp,8`，aarch64/riscv64 入口 SP 对齐）；载体侧 `kmain_verify` 复核 `sp_aligned`/`sp_exact` |
+| M14 | 建根、开分页与建 DM 的次序（§4.3） | Step 1 恒等窗口、Step 2 高半、Step 2b/2c 设备窗口、Step 3 `enable` 按序执行且 DM 在跳转前建立 | 部分覆盖 | 宿主断言 `test_boot_flow_identity_and_kernel_map`、`bootstrap_root_installs_step2c_device_windows_as_device`；**进入次序无独立断言**（只有代码审查与 §5.3 的链尾载体） |
 
 不可证项与只能人工同步的边界：32 位 `PageSize::None` 臂宿主不可达；坏 FDT 由 QEMU 在递入前拒绝；Mock 只验签名（`test_higher_half_trait_is_implementable` 不能证明运行时时序）；`-> !` 的时序不可观察；C 侧 `kernel.lds` 的 `_kern_size` 与 Rust 的 `bootface_common::KERN_SIZE`（`0x40_0000`）之间没有跨语言自动断言，只能人工同步。
 
-本节列出的机制都有对应证据或明确的证据边界；M1/M3/M4/M7/M9/M11 的“部分覆盖”是已登记边界，不是未登记缺口。
+本节列出的机制都有对应证据或明确的证据边界；M1/M3/M4/M7/M9/M11/M14 的“部分覆盖”是已登记边界，不是未登记缺口。
 
 ---
 
@@ -1995,7 +1996,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 
 - **L0–L10**：`check-layout.sh` 的布局断言编号；L10 只对 x86_64/all 输出；L3 与 L6 的子断言分别以 L3a/b/c 与 L6a/b/c 编号。
 - **J1–J4**：四条不变量编号（平移一致、跨距与粒度、映射先于进入、换栈与跳转）。
-- **M1–M13**：§5.4 的机制行编号，与第 3 章 M-1–M11 决策编号不是同一套。
+- **M1–M14**：§5.4 的机制行编号。
 - **宿主测试**：在开发机上运行的 `cargo test`，不启动 QEMU。
 - **入口面**：`kmain` 入口处由裸函数抓取 SP/PC/FP 交给 `kmain_verify` 的验证点。
 - **`test-higher-half`**：三架构入口面测试载体的总称（`test-higher-half`、`test-higher-half-aarch64`、`test-higher-half-riscv64`），验证换栈、PC 与帧指针在进入 `kmain` 后的状态。
@@ -2020,7 +2021,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 | 症状（可观察到的现象） | 怀疑对象 | 确认动作 |
 |---|---|---|
 | 取指失败、故障地址是低地址（出现时刻三选一：分页开启后立刻／恒等映射被移除时／首次切地址空间后——三个时刻的区分：分页开启后立刻见 §4.3；恒等映射被移除见 §4.4 的 riscv64 `delta` 反例；C 侧对照见 §2.3/§2.4） | 恒等映射被移除而 PC 仍在低半（§4.4 的 riscv64 `delta` 缺失）；或恒等映射从未建立 | 读 QEMU 异常日志里的故障地址与出错类型；核对该架构的 [jump_to_kmain](os/kernel/src/arch/x86_64/higher_half.rs)（aarch64 见 [jump_to_kmain](os/kernel/src/arch/aarch64/higher_half.rs)、riscv64 见 [jump_to_kmain](os/kernel/src/arch/riscv64/higher_half.rs)）跳转目标算式 |
-| 分页开启后立刻取指失败，故障地址是高地址 | 高半映射未建立或范围不足（`kern_vir_base`/`kern_size` 与 `map_huge` 的范围；不是 `AT()`——`AT()` 只改 `p_paddr`） | `readelf -lW` 看 `p_vaddr`/`memsz`；`check-layout.sh` 的 L3b/L5；核对 [arch_boot_impl](os/kernel/src/lib.rs) 的 Step 2 |
+| 分页开启后立刻取指失败，故障地址是高地址 | 高半映射未建立或范围不足（`kern_virt_base`/`kern_size` 与 `map_huge` 的范围；不是 `AT()`——`AT()` 只改 `p_paddr`） | `readelf -lW` 看 `p_vaddr`/`memsz`；`check-layout.sh` 的 L3b/L5；核对 [arch_boot_impl](os/kernel/src/lib.rs) 的 Step 2 |
 | 内核镜像里某段的内容像另一段 | `AT()` 用了常量表达式，且链接器未拒绝 LMA 重叠（旧工具链产出的镜像） | `readelf -lW` 看多个 `LOAD` 行的 `p_paddr` 是否相同（§2.1 反向推演）；现行 GNU ld 会在链接期先报 LMA 重叠，当前工件根本产不出来 |
 | 进入 `kmain` 后初期无异常、随后数据静默损坏 | 栈指针未切换（§2.3 的“只跳不切”），栈仍在低侧别名上 | 按 §6.2 第五组的 GDB 流程断在 `kmain` 读 `$sp`（x86_64 用 `$rsp`），与该架构 `kern_virt_base` 及 `kern_stack_top()` 对照；SP 落在低半即命中 |
 | 进入 `kmain` 后第一次压栈/中断即低地址页错误 | 栈顶值算错（§3.3），SP 落进未映射洞 | 读 QEMU 异常日志的故障地址；核对 `kern_stack_top` 派生 |
@@ -2030,7 +2031,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 
 三个故障时刻按「故障地址 + 日志位置」区分：分页开启后立刻（异常紧跟分页开启、日志尚未到 `kmain`）；恒等映射被移除时（故障地址在低半而 PC 仍停在低半，§4.4 的 riscv64 `delta` 反例即漏加补偿）；首次切地址空间后（日志已过 `kmain` 入口或发生任务切换后取指失败，C 侧对照 §2.3/§2.4）。
 
-**诊断注记**：x86_64 直核入口在 `arch_boot_finish` 之前打印 `kernel: arch_boot entered`，它是入口标记，不属于 §5.3 的三条阶段路标；现行源码没有自标 `temporary` 的启动打印。复现串口日志时按 §5.3 的三条阶段路标读进度。
+**诊断注记**：x86_64 内联 `arch_boot` 入口（测试载体）在 `arch_boot_finish` 之前打印 `kernel: arch_boot entered`，它是入口标记，不属于 §5.3 的三条阶段路标；现行源码没有自标 `temporary` 的启动打印。复现串口日志时按 §5.3 的三条阶段路标读进度。
 
 ### 6.2 可复制命令
 
@@ -2039,7 +2040,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 readelf -hW  os/target/x86_64-unknown-none/release/kernel     # Type: EXEC；Entry point address
 readelf -lW  os/target/x86_64-unknown-none/release/kernel     # LOAD 行的 VMA/LMA/Filesz/Memsz
 # 关键行：所有 LOAD 行的第三列（VirtAddr）与第四列（PhysAddr）之差一致（L4 断言的这一条）。
-#         当前工件的 LOAD 行数：三架构各 4 行（x86_64 的 .lrodata.* 已在 R4 收进 .rodata；
+#         当前工件的 LOAD 行数：三架构各 4 行（x86_64 的 .lrodata.* 已被现行链接脚本收进 .rodata，见 §4.1；
 #         复算：readelf -lW <工件> | grep -c '^  LOAD'）。
 #         4 行依次是 .text（RX）、.rodata（R，含 .lrodata 与 .eh_frame_hdr）、.data（RW）、.bss（RW、NOBITS）；
 #         逐段对名：readelf -lW <工件> | sed -n '/Section to Segment/,$p'。
@@ -2155,7 +2156,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 
 ### 7.2 关联 C 源码清单
 
-本清单只列主干文件；正文逐段引用的小文件（`Makefile.inc`、`usermapped_data_arch.c`、`usermapped_glo_ipc.S` 等）不重复列出，路径见各段行内链接与锚点。
+本清单只列主干文件；正文逐段引用的小文件不重复列出，路径见各段行内链接与锚点。
 
 - `minix3/minix/kernel/arch/i386/{kernel.lds,head.S,mpx.S,Makefile.inc,pre_init.c,pg_utils.c,protect.c}`
 - `minix3/minix/kernel/main.c`
@@ -2188,7 +2189,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 
 ### 7.5 符号速查（C ↔ Rust ↔ 章节）
 
-按符号查读用（跨篇符号在“相关章节”列标注篇名；本表以正文可解析符号为下限）。三张 C→Rust 表冲突时的完整优先序是：**源码 > 定义节（§3、§4 正文） > 速查表（§7.5）**；速查表只做索引，不裁决落点；表格自身与源码冲突，以源码为准。
+按符号查读用（跨篇符号在“相关章节”列标注篇名；本表以正文可解析符号为下限）。本表与正文定义节或其他对照表（§3.1、§4.6）冲突时的完整优先序是：**源码 > 定义节（§3、§4 正文） > 速查表（§7.5）**；速查表只做索引，不裁决落点；表格自身与源码冲突，以源码为准。
 
 | C 侧符号 | Rust 侧对应 | 相关章节 |
 |---|---|---|
@@ -2199,7 +2200,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | `__k_unpaged_` 前缀与 `MINC_OBJS_UNPAGED` | 无同名机制：Rust 按 `p_paddr` 摆放、不分两套命名；C 侧改名规则见 §2.2A 与 §4.6 对照表 | §2.2A / §4.6 |
 | `minix3/sys/lib/libsa/loadfile_elf32.c` 的 `loadfile_elf32`/`loadfile`/`internalize_phdr`、`LOADADDR` | 解析器 `os/libs/minix-elf` 的 `parse_ehdr`/`parse_phdr`/`segment_iter`/`ElfError`；`loader.rs` 的 `load_segments_into_phys_memory`/`load_segments_into_buffer` | §2.2 / §3.2 / §4.2 / §5.1 |
 | `PT_LOAD`、`p_vaddr`/`p_paddr`/`p_filesz`/`p_memsz` | `SegmentIter` 的输出字段；装载器按 `p_paddr` 写入并清零 `[p_filesz, p_memsz)` | §2.2 / §3.2 / §4.2 / §5.1 / §6.1 |
-| `minix3/minix/kernel/arch/i386/head.S` 的 `multiboot_init`/`load_stack` 与 `minix3/minix/kernel/arch/i386/pre_init.c` 的 `pre_init` | `arch_boot` → `arch_boot_impl` → `HigherHalf::jump_to_kmain`；`kmain` 入口交接（`.bss` 副本） | §2.3 / §3.6–§3.8 / §4.3–§4.4 / §4.6 |
+| `minix3/minix/kernel/arch/i386/head.S` 的 `multiboot_init`/`load_stack` 与 `minix3/minix/kernel/arch/i386/pre_init.c` 的 `pre_init` | `arch_boot` → `arch_boot_impl` → `HigherHalf::jump_to_kmain`；`kmain` 入口交接（`.bss` 副本） | §2.3 / §3.6–§3.8 / §4.3–§4.6 |
 | `get_parameters`（`pre_init.c`） | `run_self_boot` 与发送侧 `BootReport`（v1 发送侧归 01 篇） | §2.4 / §4.5 / 01 篇 §4.7 |
 | `k_initial_stktop` / `k_initial_stack` | `kern_stack_top`（`derive_kern_stack_top` 派生）与 `kernel_boot_stack_top`（64 KiB 引导栈符号，L7） | §2.5 / §3.3 / §4.3 / §4.6 / §5.2 |
 | `minix3/minix/kernel/arch/i386/pg_utils.c` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` | `new_from_page`（`pg_clear` 并入根页清零）+ `plan_kernel_mapping` + `build_bootstrap_root_and_enable` 的 Step 1–3 + `Paging::enable` | §2.4 / §3.6 / §4.3 / §6.1 |
@@ -2234,7 +2235,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | —（Rust 侧符号） | `init_protection` / `init_clock_and_interrupts`：`kmain` 后续阶段入口（`init_protection` 细节属 03 篇，`init_clock_and_interrupts` 细节属 05 篇） | §4.5 / 03 篇 / 05 篇 |
 | —（Rust 侧符号） | `MODULE_NAMES` / `BOOT_MODULE_PROC_NRS`：模块名与进程号顺序契约（跨 01 篇） | §6.1 / 01 篇 §4.4 |
 | —（Rust 侧符号） | `kernel_boot_stack_top` / `__image_end`：三道链接期符号与收口上界 | §2.5 / §3.3 / §3.5 / §4.1 / §5.2 |
-| —（Rust 侧符号） | `kmain`：五条通路的共同终点，入口校验 `.bss` 副本 | §4.4 / §4.5 / §6.1 |
+| —（Rust 侧符号） | `kmain`：各启动通路的共同终点，入口校验 `.bss` 副本 | §4.4 / §4.5 / §6.1 |
 | —（Rust 侧符号） | `map_huge`：大页安装实现（各架构 `HugePages` 实现） | §3.4 / §4.1 / §4.3 / §6.1 |
 | —（Rust 侧符号） | `PageTableError::AlreadyMapped`：重复安装同一叶时的返回（建表/映射的直接语义） | §3.4 / §3.6 / §4.1 / §4.3 |
 | —（Rust 侧符号） | `BootHandoffV1` / `enter_kernel_image_v1`：固定宽度 wire 信封与跨镜像入口跳转 | §3.0 / §3.1 / §4.5 / §4.5.1 |
