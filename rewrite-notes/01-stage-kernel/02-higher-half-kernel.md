@@ -31,7 +31,7 @@
 
 展开位置见下：链接→§2.1、装载→§2.2/§2.2A、映射→§2.4/§2.5、进入→§2.3。
 
-这四个时刻不是四个独立话题：前一个时刻的产物是后一个时刻的输入。链接脚本把高半普通段的符号值写成高半 VMA、装载地址写成低半 LMA；低半 unpaged 段（分页开启前执行的低半段，见 §2.2A）的 VMA 与 LMA 同在低半；装载器以 `p_vaddr` 为读入参数经 `LOADADDR(p_vaddr)` 换算为 LMA（x86 上等于 `p_paddr`，见 §2.2），把字节放到 LMA；建表代码用 VMA 与 LMA 的平移量建立“高半虚拟地址 → 低半物理地址”的映射；最后一段汇编把 SP 切到高半栈、把 PC 跳到 `kmain` 的高半 VMA。任何一处单独正确、另一处错位，症状都出现在后一个时刻。
+这四个时刻不是四个独立话题：前一个时刻的产物是后一个时刻的输入。链接脚本把高半普通段的符号值写成高半 VMA、装载地址写成低半 LMA；低半 unpaged 段（分页开启前执行的低半段，见 §2.2A）的 VMA 与 LMA 同在低半；装载器以 `p_vaddr` 为读入参数经 `LOADADDR(p_vaddr)` 换算为 LMA（x86 上等于 `p_paddr`，见 §2.2），把字节放到 LMA；建表代码用 VMA 与 LMA 的平移量（即 `vaddr − paddr`，定义见 §1.2 的 J1）建立“高半虚拟地址 → 低半物理地址”的映射；最后一段汇编把 SP 切到高半栈、把 PC 跳到 `kmain` 的高半 VMA。任何一处单独正确、另一处错位，症状都出现在后一个时刻。
 
 先看最容易被误读的一对概念：**符号值**与**可访问地址**。符号值在链接期就确定了，不需要页表；可访问性要等页表把它映射到物理内存才成立。分页开启之前，`kmain` 的符号值已经是高半 VMA，但 CPU 还不能从那里取指；分页开启之后，符号值没变，可访问性才成立。本篇文章反复用这条区分来判断“某个地址现在能不能用”。
 
@@ -82,7 +82,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，入口见 §2.3，运行期映射见 §2.4/§2.5，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.3、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§2.6 无独立内容，编号从 §2.5 直接到 §2.7。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码的实际小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，入口见 §2.3，运行期映射见 §2.4/§2.5，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.3、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§2.6 无独立内容，编号从 §2.5 直接到 §2.7。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -147,7 +147,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`PF_W` 可写、`PF_X` 可执行；`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
 3. 对账：
-   - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 ELF 宽度对程序头字段做字节序内部化（`_STANDALONE` 下为空宏），`p_vaddr` 与 `p_paddr` 也在其中。
+   - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 把程序头字段从 ELF 字节序转换成本机字节序（函数名 `internalize` 指这一步；`_STANDALONE` 下为空宏），`p_vaddr` 与 `p_paddr` 也在其中。
    - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码是恒等映射。
    - 例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
@@ -206,7 +206,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 |---|---|---|---|
 | `head.o` | 是 | `.unpaged_text`/`.unpaged_data` | 低半（VMA = LMA） |
 | `pre_init.o` | 是 | `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` | 低半 |
-| `pg_utils.o` | 是 | `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` | 低半副本与高半普通副本（两处都执行） |
+| `pg_utils.o` | 是 | 低半副本在 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss`；普通副本在 `.text`/`.data`/`.bss` | 低半副本与高半普通副本（两处都执行） |
 | `mpx.o` | **否** | `.text`/`.data`/`.bss` | 高半 |
 | `memory.o`、`protect.o` 等 | 否 | `.text` | 高半 |
 | `usermapped_data_arch.o` 等 | 否 | `.usermapped*` | 高半（同样带 `AT()`） |
@@ -272,7 +272,7 @@ hang:
 32 位有符号位移的可表示范围是 −2^31..2^31−1；`0xF0000000` 按补码读作 `0xF0000000 − 0x1_0000_0000 = −0x1000_0000`（约 −256 MiB），位模式仍在范围内。CPU 在 32 位模式下把位移加到 EIP（x86 的 32 位指令指针寄存器，即 PC）后按 2^32 取模回绕：负位移加到低地址 `0x0040xxxx` 上会回绕到 `0xF040xxxx`。
 
 
-于是这两条指令对执行视图（CPU 此时取指所用的地址视图：链接地址还是物理装载地址）的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数落点由 §2.5 判定，两者不依赖同一寻址前提。
+于是这两条指令对当前取指地址视图（链接地址还是物理装载地址）的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数落点由 §2.5 判定，两者不依赖同一寻址前提。
 
 这两条指令的成对与不返回就是 §1.2 的 J4 落点。
 
@@ -567,7 +567,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
-`kinfo` 的 `bootstrap_start`/`bootstrap_len` 记录引导阶段占用的物理区间；`minix3/minix/kernel/main.c` 的 `kmain` 在 `system_init()`（系统初始化阶段）之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)` 把该区间交回空闲链（源码注释：`The bootstrap phase is over, so we can add the physical memory used for it to the free list.`）。`k_initial_stack` 定义在高半通用 `.bss` 内，不在这个低半引导区间（覆盖 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` 三段的物理区）中，因此不会被交回空闲内存；`pg_mapkernel` 的镜像跨距映射覆盖到该 `.bss` 尾段。
+`kinfo` 的 `bootstrap_start`/`bootstrap_len` 记录引导阶段占用的物理区间；`minix3/minix/kernel/main.c` 的 `kmain` 在 `system_init()`（系统初始化阶段）之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)` 把该区间交回空闲链（源码注释：`The bootstrap phase is over, so we can add the physical memory used for it to the free list.`）。`k_initial_stack` 的 VMA 在高半通用 `.bss`，其 LMA = VMA − `_kern_offset`，落在 `.bss` 对应的物理区；`.bss` 位于 `.unpaged_*` 三段 LMA 之后，因此不在由 `.unpaged_*` 物理区构成的低半引导区间 `bootstrap_start`/`bootstrap_len` 内，不会被交回空闲内存。`pg_mapkernel` 的镜像跨距映射覆盖到该 `.bss` 尾段。
 
 Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由内核接收侧从 `kern_virt_base + kern_size` 现算（决策见 §3.3）。
 
@@ -585,6 +585,8 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 
 表列入口寄存器与换栈指令各异，语义同一，换栈与跳转成对且不返回（J4）；其余差异见 §2.2A（`.startup` 段名）、§2.5（`k_initial_stack` 段归属）与 §2.3（ARM 跳转理由）。
 
+
+Minix3 C 树只有 i386 与 earm 两条路径；riscv64 只在 Rust 设计章作示意，不在 C 侧展开。
 
 ### 2.8 本章小结：C 的“链接、装载、映射、进入”四个时刻
 
