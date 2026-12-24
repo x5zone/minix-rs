@@ -2205,7 +2205,7 @@ Direct Map 的完整建立机制不在本篇：[01 篇](01-boot-shim-bootstrap.m
 | `minix3/minix/kernel/arch/i386/pg_utils.c` 的 `pg_clear`/`pg_identity`/`pg_mapkernel`/`pg_load`/`vm_enable_paging` | `plan_kernel_mapping` + `build_bootstrap_root_and_enable` 的 Step 1–3 + `Paging::enable` | §2.4 / §3.6 / §4.3 / §6.1 |
 | `pg_identity` 的全 4 GiB 恒等铺法 | Step 1 的最小恒等窗口（`BOOT_IDENTITY_MAP_END` 为 VA 上限；`BootWindows`/窗口表） | §2.4 / §3.6 / §4.3 / §4.6 |
 | `CR3`/`CR0.PG`/`CR0.WP`/`CR4.PGE`/`EFER.NXE`（C 的 `CR4.PSE` 在长模式下无对应） | 各架构 `Paging::enable` 与 `build_bootstrap_root_and_enable`（x86_64 置 `EFER.NXE`、`CR0.WP`、`CR4.PGE`，不置 `CR4.PSE`） | §2.4 / §3.6 / §4.3 |
-| `HUGE_PAGE_SIZE`（4 MB 页目录项） | `HugePages` trait（`supports_huge_page`/`map_huge`/`split_huge`）；`plan_kernel_mapping`/`KernelMapError::NoKernelPageSize` | §3.4 / §3.5 / §5.2 / §6.1 |
+| `I386_BIG_PAGE_SIZE` / `I386_VM_BIGPAGE`（C 的 4 MB 页目录项） | `HugePages` trait（`HUGE_PAGE_SIZE`/`supports_huge_page`/`map_huge`/`split_huge`）；`plan_kernel_mapping`/`KernelMapError::NoKernelPageSize` | §2.4 / §3.4 / §3.5 / §5.2 / §6.1 |
 | `__k_unpaged__kern_size` / `_kern_size` | `bootface_common::KERN_SIZE`、三份 `.ld` 的 `__image_end` 与 `ASSERT`（L9 对账） | §2.4 / §2.5 / §3.3 / §3.5 / §4.5 / §5.2 / §5.4 |
 | `stacktrace.o`（C 构建对象） | `os/arch/src/arch/stacktrace.rs` 与三架构 `jump_to_kmain` 的清帧指针 | §2.2A / §4.4 / §5.3 / §6.1 |
 | `minix3/minix/servers/vm/pagetable.c`（背景） | 页表结构与接口见 07 篇 | §2.4 / §7.1 |
