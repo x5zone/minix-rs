@@ -1,11 +1,11 @@
 # 02 · 内核镜像：链接布局、装载、运行期映射与进入高半
 
 > 本篇的轴是**镜像这个二进制**：它的符号值从哪来、段体被放到哪里、运行期哪些地址可用、控制流怎样从低地址进入高半。
-> 交接载荷（`KernelInfo`、内存账、bootstrap 资源、校验与发送侧）归 01 篇；本篇只在衔接处给一句指针。
+> 交接载荷（内存账、引导资源、校验与发送侧）归 01 篇；本篇只在衔接处给一句指针。
 
 ## 1. 概述
 
-本篇承接 01 篇的交接载荷（`KernelInfo`、内存账、bootstrap 资源、校验与发送侧），回到镜像自身的地址身份：同一份内核文件在磁盘上只是一个 ELF，但链接器、装载器、分页单元和入口代码分别看到它的不同侧面。本章先把这四个侧面拆开，让读者带着“它们靠什么保持一致”这个问题进入后续各章；本章只给四时刻模型与 J1–J4（四条不变量定义见 §1.2）。
+本篇承接 01 篇的交接载荷（内存账、引导资源、校验与发送侧），回到镜像自身的地址身份：同一份内核文件在磁盘上只是一个 ELF，但链接器、装载器、分页单元和入口代码分别看到它的不同侧面。本章先把这四个侧面拆开，让读者带着“它们靠什么保持一致”这个问题进入后续各章；本章只给四时刻模型与 J1–J4（四条不变量定义见 §1.2）。
 
 ### 1.0 本章导读
 
@@ -137,13 +137,14 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 真正成立的是逐段关系：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是“虚拟地址 − 装载地址”对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
 
 改为 `AT(_kern_phys_base)` 会让多个段共用 0x00400000 的装载地址，现行 GNU ld 在链接期报 LMA 重叠并拒绝产出。装载动作由外部装载器按每段的 `p_paddr` 与 `p_filesz` 逐字节写入（树内自引导路径按 `LOADADDR(p_vaddr)`，见 §2.2）；高半普通段（不在 `.unpaged_*` 之列的段）缺少 `AT()` 时 LMA 退化成高半 VMA，外部装载器按 `p_paddr` 向 0xF04xxxxx 一段写段体。
+
 `.usermapped_glo` 的输入是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 里的 IPC 入口函数；`.usermapped` 的输入是 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个共享数据对象（kinfo/machine 等，均带 `__section(".usermapped")`）。
 
 ### 2.2 ELF 程序头与段装载
 
 `loadfile_elf32.c` 按 ELF 程序头装载段体，按筛选、读入目标、对账三步展开。段体筛选与符号改名是两件事；改名名单与库清单见 §2.2A。
 
-1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
+1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`PF_W` 可写、`PF_X` 可执行；`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
 3. 对账：
    - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位宽度拷贝 `p_vaddr` 与 `p_paddr`。
@@ -181,7 +182,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`，再写出到目标文件。前缀同时施加于定义与引用：`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`。
-- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名（`main.c` 的编译中 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效；`i386/pre_init.c` 另自行定义 `UNPAGED`，使 `proto.h` 不把该文件里的 `kmain` 改成 `__k_unpaged_kmain`，从而取得未加前缀的 `kmain` 原型），与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效。`i386/pre_init.c` 自行定义 `UNPAGED`，`proto.h` 因此不把该文件里的 `kmain` 改名，取得未加前缀的 `kmain` 原型；定义侧与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
 - 这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。
 
 #### 2.2A.2 名单与两套命名机制
@@ -258,7 +259,7 @@ hang:
 逐行解码：
 
 1. `mov $k_initial_stktop, %esp`：把栈指针设到 `k_initial_stktop` 的值。`$符号` 形式的立即数在汇编后就是符号的**值**——链接期填进去的一个 32 位常量。这条指令携带的是绝对值，它与“当前 PC 在哪”无关。
-2. `push $0`：往高半新栈里压一个 0，源码注释 `Terminate stack`。0 是栈顶哨兵槽，用 0 标记初始栈的顶端。函数回溯沿帧指针链（每个函数保存的 `%ebp` 帧指针寄存器）向栈顶走；高半栈的终止条件是 `kmain` 入口的 `%ebp` 为 0，它由 `head.S` 在调用 `pre_init` 之前执行的 `mov $0, %ebp` 清零帧指针决定（低半临时栈顶 `load_stack_start` 也在清零前由 `mov $load_stack_start, %esp` 建立；清帧指针的动作见 §4.4）。
+2. `push $0`：往高半新栈里压一个 0，源码注释 `Terminate stack`。0 是栈顶哨兵槽，用 0 标记初始栈的顶端。函数回溯沿帧指针链（每个函数保存的 `%ebp` 帧指针寄存器）向栈顶走；高半栈的终止条件是 `kmain` 入口的 `%ebp` 为 0，它由 `head.S` 在调用 `pre_init` 之前执行的 `mov $0, %ebp` 清零帧指针决定（低半临时栈是 `head.S` 的 `.data` 段里 `load_stack` 到 `load_stack_start` 的 4096 字节，栈顶由 `mov $load_stack_start, %esp` 建立；清帧指针的动作见 §4.4）。
 3. `push %eax`：把 `pre_init` 的返回值（`kinfo` 的地址）压栈。i386 的调用约定从栈上取参数，所以这次压栈就是给即将被调用的 `kmain` 准备第一个参数。
 4. `call _C_LABEL(kmain)`：跳转（`_C_LABEL` 是 C 符号名到汇编名的映射宏，ELF 构建下为恒等宏）；跳转之后的 `/* not reached */ hang: jmp hang` 兜底循环表明 `kmain` 不返回（J4 的不返回落点）。`call` 在机器码里是一条相对调用：位移在链接期算好，运行时 CPU 用“当前 PC + 位移”得到目标；位移计算见下。
 
@@ -566,7 +567,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 `kinfo` 的 `bootstrap_start`/`bootstrap_len` 记录引导阶段占用的物理区间；`minix3/minix/kernel/main.c` 的 `kmain` 在 `system_init()` 之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)` 把该区间交回空闲链（源码注释：`The bootstrap phase is over, so we can add the physical memory used for it to the free list.`）。`k_initial_stack` 定义在高半通用 `.bss` 内，不在这个低半引导区间（覆盖 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` 三段的物理区）中，因此不会被交回空闲内存；`pg_mapkernel` 的映射跨度覆盖到该 `.bss` 尾段。
 
-Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由接收方从 `kern_virt_base + kern_size` 现算（访问器 `KernelInfo::kern_stack_top()`，决策见 §3.3）。
+Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由接收方从 `kern_virt_base + kern_size` 现算（决策见 §3.3）。
 
 ### 2.7 ARM32 对照（入口与换栈）
 
@@ -580,9 +581,8 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
 | 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
 
-表中入口寄存器与换栈指令各异，语义同一。
+表中入口寄存器与换栈指令各异，语义同一；其余差异（`.startup` 段名、`k_initial_stack` 段归属、ARM 跳转理由）见 §2.3 与 §2.8。
 
-§2.6 无独立内容；编号从 §2.5 直接跳到 §2.7。
 
 ### 2.8 本章小结：C 的“布局、装载、映射、进入”四段
 
