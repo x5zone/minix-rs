@@ -40,7 +40,7 @@
 | ID | 不变量 | 可观测判据 | 破坏后的第一现场 |
 |---|---|---|---|
 | J1 | 平移一致：同一组可加载段的 `vaddr − paddr` 相等；C 侧分低半组与高半组各自组内一致（分组边界见 §2.1） | 按可加载段分组核对 `vaddr − paddr` | 段体被写到错误的物理地址；符号值与实际字节错位 |
-| J2 | 跨距与粒度：镜像跨距（末段 `paddr + memsz` − 首段 `paddr`，推导见 §2.4/§2.5）按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
+| J2 | 跨距与粒度：镜像跨距（末段 `paddr + memsz` − 首段 `paddr`，推导与对账见 §2.4/§2.5）按大页（如 4MB）向上取整映射；初始栈落在被映射的末段（落点见 §2.5） | 检查镜像跨距与初始栈位置 | 跨距与映射粒度不匹配；栈顶落在映射范围之外 |
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装载页目录（把页目录基址写入 CR3（页目录基址寄存器））→开分页的次序逐项核对（C 源落点见 §2.4） | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口栈指针（SP）与程序计数器（PC）成对切换、不返回（C 源落点见 §2.3 的换栈与跳转） | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
@@ -63,7 +63,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 - 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、装载语义与布局规则、映射、进入”；物理段拷贝动作归 01 发送侧。
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
 - 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（属 01），第二次从高半初始栈进入 `kmain`（属 02）。
-- 布局检查的权威清单只在本篇 §5.2；五条路径的计数以 01 篇 §3.6 为准，本篇不另立计数。
+- 布局检查的权威清单只在本篇 §5.2；各通路的计数以 01 篇 §3.6 为准，本篇不另立计数。
 - 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶归 02。
 
 下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始：先校验与收存启动信息，再讲保护结构的建立。
@@ -82,7 +82,7 @@ Minix3 的 C 树是这套镜像语义的真值来源：链接脚本定符号值�
 
 ### 2.0 本章导读
 
-本章按 C 源码小节顺序展开如下：链接（§2.1）→装载（§2.2/§2.2A）→入口（§2.3）→运行期映射（§2.4/§2.5）→ARM32 对照（§2.7 汇总；§2.2A.3、§2.3、§2.5 与 §2.8 另有 ARM32 说明；§2.6 无独立内容，编号从 §2.5 直接到 §2.7）→小结（§2.8）；§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
+本章按 C 源码小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，入口见 §2.3，运行期映射见 §2.4/§2.5，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.3、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§2.6 无独立内容，编号从 §2.5 直接到 §2.7。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；入口（§2.3）先于映射讲解是为了先交代控制流起点。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -182,7 +182,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`，再写出到目标文件。前缀同时施加于定义与引用：`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`。
-- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效。`i386/pre_init.c` 自行定义 `UNPAGED`，`proto.h` 因此不把该文件里的 `kmain` 改名，取得未加前缀的 `kmain` 原型；定义侧与 objcopy 改过的引用同名。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效，所以 `main.c` 里的定义名是 `__k_unpaged_kmain`。`i386/pre_init.c` 自行定义 `UNPAGED`，是为了让 `proto.h` 不改该文件里的 `kmain` 名字、取得未加前缀的原型；`pre_init.c` 并不引用 `kmain`。`head.S` 的 `call _C_LABEL(kmain)` 经 objcopy 后引用名同为 `__k_unpaged_kmain`，与 `main.c` 的定义名相同。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
 - 这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。
 
 #### 2.2A.2 名单与两套命名机制
@@ -235,7 +235,7 @@ ARM32 一侧是同一形状，对照 `minix3/minix/kernel/arch/earm/kernel.lds`�
 
 ### 2.3 `head.S`：入口约定、换栈与两种寻址
 
-入口约定（见 `head.S` 的 `multiboot_init`）：把 `%ebx`（`multiboot_info` 指针，即引导器传入的启动信息结构）与 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`）压栈后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针（`pre_init` 构造并返回的启动信息结构）。
+入口约定（见 `head.S` 的 `multiboot_init`）：先把 `%ebx`（`multiboot_info` 指针，即引导器传入的启动信息结构）压栈、再压 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`），然后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针（`pre_init` 构造并返回的启动信息结构）。
 
 本节先交代入口控制流（映射与栈落点见 §2.4/§2.5）；`pre_init` 返回之后，`head.S` 的剩余四行完成交接（`i386/head.S` 的 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S)，注释一并保留）：
 
@@ -388,8 +388,8 @@ void pg_identity(kinfo_t *cbi)
 
 逐条解码：
 
-- 函数开头的 `assert(cbi->mem_high_phys)` 只能证明“至少一次 `add_memmap` 已产生非零上界”，不能证明“清单已切完”。它挡住的是“把这一步排到 `add_memmap` 之前”这种更粗的错序——那时该值还是 `.bss` 的零初值。
-- 完整的“清单先于建表”由 `get_parameters` 内的调用序保证（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c) 的收集与切除次序见 01 篇；本节 `pre_init` 节选只显示它在五步之前）。清单切完指内存图条目收集完毕，切除指把已分配区间从可用区扣除；两者都不由这条断言保证。
+- 函数开头的 `assert(cbi->mem_high_phys)` 只能证明“至少一次 `add_memmap` 已产生非零上界”，不能证明“内存图条目已收集并切除完毕”。它挡住的是“把这一步排到 `add_memmap` 之前”这种更粗的错序——那时该值还是 `.bss` 的零初值。
+- 完整的“内存图收集与切除先于建表”由 `get_parameters` 内的调用序保证（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c) 的收集与切除次序见 01 篇；本节 `pre_init` 节选只显示它在五步之前）。收集指内存图条目收集完毕，切除指把已分配区间从可用区扣除；两者都不由这条断言保证。
 - `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算“该映射哪些”，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
 
   不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。Rust 侧的恒等窗口策略与 C 不同，见 §4.3。
@@ -563,13 +563,13 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（`k_initial_stack` 前后有 `.data`/`.bss`/`.data` 切换） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的映射跨度按 4MB 向上取整并覆盖它，换栈后不缺页。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`，`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
 `kinfo` 的 `bootstrap_start`/`bootstrap_len` 记录引导阶段占用的物理区间；`minix3/minix/kernel/main.c` 的 `kmain` 在 `system_init()`（系统初始化阶段）之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)` 把该区间交回空闲链（源码注释：`The bootstrap phase is over, so we can add the physical memory used for it to the free list.`）。`k_initial_stack` 定义在高半通用 `.bss` 内，不在这个低半引导区间（覆盖 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` 三段的物理区）中，因此不会被交回空闲内存；`pg_mapkernel` 的镜像跨距映射覆盖到该 `.bss` 尾段。
 
-Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由接收方从 `kern_virt_base + kern_size` 现算（决策见 §3.3）。
+Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由内核接收侧从 `kern_virt_base + kern_size` 现算（决策见 §3.3）。
 
 ### 2.7 ARM32 对照（入口与换栈）
 
@@ -583,7 +583,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
 | 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
 
-表列入口寄存器与换栈指令各异，语义同一；其余差异（`.startup` 段名、`k_initial_stack` 段归属、ARM 跳转理由）见 §2.3 与 §2.8。
+表列入口寄存器与换栈指令各异，语义同一；其余差异见 §2.2A（`.startup` 段名）、§2.5（`k_initial_stack` 段归属）与 §2.3（ARM 跳转理由）。
 
 
 ### 2.8 本章小结：C 的“布局、装载、映射、进入”四段
@@ -593,7 +593,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
 | 装载 | `Makefile.inc` 的改名规则 + 外部装载器按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.4） | 先恒等后内核高半，最后才开分页：`vm_enable_paging` 必须在建表与 `pg_load` 之后，映射建立前开分页会在取指或压栈时触发页错误；`pg_identity` 必须在 `pg_mapkernel` 之前，高半条目才不会被恒等条目覆盖（§2.4） |
-| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3 的换栈与跳转段；ARM 对照见 §2.7 |
+| 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈、压终止槽 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.3 的换栈与跳转段；ARM 对照见 §2.7 |
 
 J1 → §2.1/§2.2；J2 → §2.4/§2.5；J3 → §2.4；J4 → §2.3/§2.7（C 源落点索引）。
 
