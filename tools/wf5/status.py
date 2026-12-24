@@ -1071,11 +1071,17 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
     假完成路径）。格式不合法（不是对象、类型不对）按「这道门没有合格记录」处理，
     不能让 status 崩。"""
     wanted = list(names) if names is not None else [g.name for g in unit.gates]
+    wanted_set = set(wanted)
     binding = gate_binding(gv, doc, unit, rules, units, head, tool_rev)
     base = config.gate_dir(doc, unit.key)
     files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
     recs: dict[str, list[dict]] = {}
     for path in files:
+        bn = path.rsplit("/", 1)[-1]
+        # 文件名形如 `<gate>@<head12>.json`；只读本单元当前要查的门。
+        # 历史门记录有上千份（D02 实测 1063 份），逐份 git 校验把状态算成几十分钟。
+        if "@" in bn and bn.split("@", 1)[0] not in wanted_set:
+            continue
         text = gv.show(head, path)
         if not text:
             continue
@@ -1086,17 +1092,21 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
         if not isinstance(rec, dict):
             continue
         name = rec.get("gate")
-        if not isinstance(name, str) or not name:
+        if not isinstance(name, str) or not name or name not in wanted_set:
             continue
-        if not _gate_record_immutable(gv, path, head):
+        # 只有 binding 与当前一致的记录才会被采用；先过滤再做 immutable 校验
+        # （校验结果只影响被采用的记录，语义不变）。
+        if rec.get("binding") != binding:
             continue
         if not isinstance(rec.get("rc"), int):
+            continue
+        if not _gate_record_immutable(gv, path, head):
             continue
         recs.setdefault(name, []).append(rec)
     missing: list[str] = []
     failed: list[str] = []
     for name in wanted:
-        mine = [r for r in recs.get(name, []) if r.get("binding") == binding]
+        mine = recs.get(name, [])
         if not mine:
             missing.append(name)
             continue
@@ -1134,11 +1144,7 @@ def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
         return False
     # `commit --amend` 只改内容、父提交不变，所以父关系拦不住它。直接查 reflog：
     # 引入提交被 amend 过，就说明记录可能被改过（引擎写记录后只用普通 commit）。
-    rr = subprocess.run(["git", "reflog", "--format=%H%x09%gs", "HEAD"],
-                        cwd=gv.root, capture_output=True, text=True)
-    amended = {line.partition("\t")[0] for line in rr.stdout.splitlines()
-               if "commit (amend):" in line}
-    return adds[0] not in amended
+    return adds[0] not in gv.amended_commits()
 
 
 # ---------------------------------------------------------------------------

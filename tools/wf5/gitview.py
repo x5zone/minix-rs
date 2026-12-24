@@ -30,6 +30,7 @@ class GitView:
         self._adds: dict[str, list[str]] = {}
         self._parents_cache: dict[str, list[str]] = {}
         self._adds_head: str = ""
+        self._amended: set[str] | None = None
 
     # -- 基本 ---------------------------------------------------------------
     def git(self, *args: str, check: bool = True) -> str:
@@ -89,6 +90,19 @@ class GitView:
     def parents(self, rev: str) -> list[str]:
         """全部父提交（第一个是主线父）。"""
         return self._parents(rev)[1:]
+
+    def amended_commits(self) -> set[str]:
+        """被 `git commit --amend` 替换过的提交（reflog 里带 amend 标记的旧 sha）。
+
+        reflog 一次读全量并按 GitView 缓存：`_gate_record_immutable` 会为很多门记录
+        调它，逐记录起子进程会把状态计算拖到几十分钟（D02 seam 实测 1063 份记录）。
+        """
+        if self._amended is None:
+            rr = subprocess.run(["git", "reflog", "--format=%H%x09%gs", "HEAD"],
+                                cwd=self.root, capture_output=True, text=True)
+            self._amended = {line.partition("\t")[0] for line in rr.stdout.splitlines()
+                             if "commit (amend):" in line}
+        return self._amended
 
     def _parents(self, rev: str) -> list[str]:
         if rev not in self._parents_cache:
