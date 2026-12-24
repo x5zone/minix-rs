@@ -306,6 +306,40 @@ def _under_dirs(target: str, base: str, dirs: list[Path]) -> bool:
     return False
 
 
+def _local_var_paths(cmd: str) -> dict[str, str]:
+    """收集同一段 shell 里 `X=…`/`declare X=…`/`X+=…` 的赋值（只取字面量右值）。
+
+    评审者常写 `D=<运行目录>; … > $D/a.txt`：目标里带变量，静态层算不出落点。
+    这里只认**同一段命令里出现过字面量赋值**的变量，把 `$D`/`${D}` 代换成右值后
+    再按可落地集合判。右值本身带变量（`D=$RUN/x`）就不认，仍按 fail-closed。
+    """
+    out: dict[str, str] = {}
+    assign = re.compile(
+        r"(?:^|[;&|\n(])\s*(?:declare(?:\s+-\w+)*|local|export|readonly|typeset)?\s*"
+        r"([A-Za-z_][A-Za-z0-9_]*)=(\"[^\"]*\"|'[^']*'|[^\s;&|()<>]+)")
+    for m in assign.finditer(cmd):
+        name, val = m.group(1), m.group(2)
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        if "$" in val or "`" in val:
+            continue                       # 右值也是变量：算不出，不认
+        out[name] = val
+    return out
+
+
+def _expand_local_vars(target: str, table: dict[str, str]) -> str:
+    """把已收集到的局部变量代换进目标；仍有未代换的变量则原样返回。"""
+    if not table:
+        return target
+
+    def repl(m: re.Match[str]) -> str:
+        name = m.group(1) or m.group(2)
+        return table.get(name, m.group(0))
+
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", repl, target)
+
+
 def _shell_write_violation(cmd: str, root, test_audit: bool,
                            workdir: str | None = None,
                            landable: list[Path] | None = None,
@@ -338,8 +372,13 @@ def _shell_write_violation(cmd: str, root, test_audit: bool,
         landable = sandbox.writable_areas(root=Path(root), out_dir=None,
                                           run_dir=None, role="") + sandbox.session_writable_dirs()
     allowed = list(allowed or [])
+    local_vars = _local_var_paths(cmd)
 
     def judge(target: str, why: str) -> tuple[bool, str]:
+        if "$" in target:
+            expanded = _expand_local_vars(target, local_vars)
+            if "$" not in expanded:
+                target = expanded            # 同一段命令里的字面量赋值：代换后再判
         if "$" in target:
             # test-audit 的任务说明让它在 `$AUDIT/tmp` 一类变量路径里干活；
             # 其他角色或没带 tmp 的变量算不出落点，fail-closed。

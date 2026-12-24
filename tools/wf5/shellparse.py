@@ -517,7 +517,12 @@ def parse(text: str) -> Parsed:
 # 把它们当命令会让 `for f in …; do …; done` 被逐词判成「for 不在白名单里」。
 SHELL_KEYWORDS = {"for", "do", "done", "while", "until", "if", "then", "else",
                   "elif", "fi", "case", "esac", "in", "!", "{", "}", "[[", "]]",
-                  "continue", "break", "return", "select", "function", "coproc"}
+                  "continue", "break", "return", "select", "function", "coproc",
+                  # 只设 shell 变量的内建：不碰文件，逐词判会误杀只读复核
+                  # （ch7 实测：`declare -A` / `local x` 被判「不在只读白名单里」）。
+                  "declare", "local", "export", "readonly", "typeset", "unset",
+                  "shift", "set", "read", "alias", "unalias", "wait", "exit",
+                  "shopt", "let"}
 
 READ_ONLY_PROGRAMS = {
     "ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",

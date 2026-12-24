@@ -732,6 +732,34 @@ class AdversarialFakeCompletion(Base):
         parsed = shellparse.parse("echo hi  # comment\n> out.md true\n")
         self.assertTrue(any(shellparse.command_writes(c)[0] for c in parsed.commands))
 
+    def test_shell_variable_assembled_paths_follow_their_assignment(self):
+        # ch7 r05/r06 实测：评审者写 `D=<本轮运行目录>; … > $D/sec.txt`，旧判定
+        # 见变量就 fail-closed，连续几轮只读复核被拒。
+        from tools.wf5 import accept
+        root = self.repo.root
+        allowed = (f"D=tmp/workflow-v5/runs/x/r07; printf 'a\\n' > \"$D/sec.txt\"",
+                   "D=tmp/workflow-v5/runs/x/r07; : > $D/sec.txt",
+                   "declare -A m; m[a]=1; printf '%s\\n' \"${m[a]}\"")
+        for cmd in allowed:
+            bad, why = accept._shell_write_violation(cmd, root, False)
+            self.assertFalse(bad, (cmd, why))
+        # 会话区仍是越界：变量指到 /tmp/opencode 也要拒
+        bad, why = accept._shell_write_violation(
+            "D=/tmp/opencode; echo hi > $D/ids.txt", root, False)
+        self.assertTrue(bad, why)
+        # 右值本身还是变量（算不出落点）→ 仍 fail-closed
+        bad, why = accept._shell_write_violation(
+            "D=$RUN/x; echo hi > \"$D/ids.txt\"", root, False)
+        self.assertTrue(bad, why)
+
+    def test_shell_assignment_builtins_are_not_programs(self):
+        # `declare` / `local` 只设 shell 变量：逐词判会把只读复核判成写动作。
+        from tools.wf5 import shellparse
+        for cmd in ("declare -A seen; seen[x]=1; echo ${seen[x]}",
+                    "for f in a; do local n=1; echo $n; done"):
+            for c in shellparse.parse(cmd).commands:
+                self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；
         # 静态算不出绝对路径，但路径里带 tmp 就该按可写区放行（实测卡了 3 轮）。
