@@ -1,0 +1,43 @@
+{
+ "commit": "7397342743e52281ac530532a6a178ed67d5eb4a",
+ "unit": "ch7",
+ "rounds": 7,
+ "counter": 2,
+ "rules": "bd09d2a4b7ff84ca",
+ "upstream": {
+  "body-ch34": "bf45d29b6b773a7ea26519d3baa715f291b548878089372321d08f0a243d6888",
+  "body-ch5": "9ed63a29ee75198a9dcec94874651fa0fab64634bcab04e03c9afe4ba9720153",
+  "body-ch6": "0931a2de9bb180bb816b3774fb01252aa40fefebb437e48f42c6c069daa5c82c"
+ },
+ "gates": {
+  "doc-code-map": 0,
+  "notes-link": 0,
+  "anchor-resolve": 0
+ },
+ "findings": {
+  "F-3173dcf0b314": "waive",
+  "F-2ce8a0953677": "waive",
+  "F-6caa9fa9921a": "resolved",
+  "F-fda1b399fb40": "resolved",
+  "F-b35be159906a": "resolved",
+  "F-5377bd2bc303": "resolved",
+  "F-ad1c30e61de2": "resolved",
+  "F-5f59ea74d84b": "resolved",
+  "F-892eabe558fe": "resolved",
+  "F-87bf1ca6434f": "resolved",
+  "F-83e87cdd7a0d": "waive",
+  "F-25ced9e32239": "waive",
+  "F-655c3f43274f": "resolved",
+  "F-2d23a2ea604e": "waive",
+  "F-601bfd099f16": "resolved",
+  "F-7bac1bc38835": "waive",
+  "F-ca54254bf54a": "waive",
+  "F-49a7df5d1852": "resolved",
+  "F-1416f588ddff": "waive",
+  "F-8ce12ab72a27": "waive",
+  "F-6b1b9194d414": "waive",
+  "F-99f510f85ca3": "waive",
+  "F-6be33d479f44": "waive"
+ },
+ "at": "2026-12-24T21:14:06+0800"
+}
