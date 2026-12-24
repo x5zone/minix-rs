@@ -1,0 +1,19 @@
+{
+ "gate": "anchor-zero",
+ "commit": "825e87bc86c4f11ba11ada052e1ed305eaa80386",
+ "binding": {
+  "content": "5f412f803769de5cbb21c6e7f74dbe85cfe7212c44d689876e911e1a7833633d",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:outline-ch12": "5c616150e7538acfd4ba414295667a67b7039a0ef4a0e1f222aef21dd35472c9",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1798151924338620796,
+ "at": "2026-12-25T06:38:44+0800",
+ "log": "[WARN] 1.1 镜像的四个时刻: 出现 4 个候选符号/路径但 0 个锚点（PT_LOAD, p_memsz, p_paddr, p_vaddr）\n[WARN] 2.1 kernel.lds：双地址与 `AT()`: 出现 7 个候选符号/路径但 0 个锚点（SECTIONS, i386/usermapped_data_arch.c, i386/usermapped_glo_ipc.S, kernel/usermapped_data.c, p_filesz）\n[WARN] 2.2A 两段式布局：unpaged 段与高半段: 出现 31 个候选符号/路径但 0 个锚点（ARM_SECTION_SIZE, ENTRY, MINC_OBJS_UNPAGED, MINIX, MINLIB_OBJS_UNPAGED）\n[WARN] 2.5 `k_initial_stktop` 落在哪一段: 出现 26 个候选符号/路径但 0 个锚点（I386_PAGE_SIZE, K_STACK_SIZE, __ELF__, __k_unpaged_, __k_unpaged_k_initial_stktop）\n[WARN] 2.8 本章小结：C 的“链接、装载、映射、进入”四个时刻: 出现 10 个候选符号/路径但 0 个锚点（_kern_offset, earm/mpx.S, head.S, k_initial_stack, p_paddr）\n[WARN] 3/10 个锚点不可解析\nanchor-zero-check: 17 节，候选 108，锚点 10，失败 0，WARN 6\n"
+}
