@@ -52,11 +52,11 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 
 | 内容 | 归属 |
 |---|---|
-| 交接载荷（来源记录、内存账、引导资源与发送侧） | `01-boot-shim-bootstrap.md` |
-| `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | `03-kmain-cstart.md` |
-| 页表多级结构的完整定义 | `../02-stage-vm/07-pagetable-struct.md` |
-| 平台描述符解析、时钟与中断控制器 | `04-platform-discovery.md`、`05-clock-interrupt-init.md` |
-| Direct Map 的完整机制 | `07-cross-space-init.md`（本篇只在接口处给指针，不展开完整机制） |
+| 交接载荷（来源记录、内存账、引导资源与发送侧） | [01-boot-shim-bootstrap.md](01-boot-shim-bootstrap.md) |
+| `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | [03-kmain-cstart.md](03-kmain-cstart.md) |
+| 页表多级结构的完整定义 | [../02-stage-vm/07-pagetable-struct.md](../02-stage-vm/07-pagetable-struct.md) |
+| 平台描述符解析、时钟与中断控制器 | [04-platform-discovery.md](04-platform-discovery.md)、[05-clock-interrupt-init.md](05-clock-interrupt-init.md) |
+| Direct Map 的完整机制 | [07-cross-space-init.md](07-cross-space-init.md)（本篇只在接口处给指针，不展开完整机制） |
 
 **衔接**（与 01 篇 §4.9 的边界归属语义一致）：
 
@@ -66,7 +66,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 - 布局检查的权威清单只在本篇 §5.2；各通路的计数以 01 篇 §3.6 为准，本篇不另立计数。
 - 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶归 02。
 
-下一篇 `03-kmain-cstart.md` 从 `kmain` 的第一条指令开始：先校验与收存启动信息，再讲保护结构的建立。
+下一篇 [03-kmain-cstart.md](03-kmain-cstart.md) 从 `kmain` 的第一条指令开始：先校验与收存启动信息，再讲保护结构的建立。
 
 
 ### 1.4 小结
@@ -151,7 +151,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
    - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码是恒等映射。
    - 例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
-失败形态：装载地址与链接 `AT()` 不一致时，段体落在错误物理位置，分页前取指或运行期数据访问读到的不是镜像字节。
+失败形态：装载地址与链接 `AT()` 不一致时，段体会落到错误物理位置；分页前取指或运行期数据访问读到的不是镜像字节。
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
@@ -182,12 +182,12 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`，再写出到目标文件。前缀同时施加于定义与引用：`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`。
-- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效，所以 `main.c` 里的定义名是 `__k_unpaged_kmain`。`i386/pre_init.c` 自行定义 `UNPAGED`，是为了让 `proto.h` 不改该文件里的 `kmain` 名字、取得未加前缀的原型；`pre_init.c` 并不引用 `kmain`。`head.S` 的 `call _C_LABEL(kmain)` 经 objcopy 后引用名同为 `__k_unpaged_kmain`，与 `main.c` 的定义名相同。`head.S` 的 `call _C_LABEL(kmain)` 里 `_C_LABEL` 在 ELF 构建下是恒等宏（`sys/arch/i386/include/asm.h`），前缀完全由 objcopy 一侧承担。
+- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效，所以 `main.c` 里的定义名是 `__k_unpaged_kmain`。`i386/pre_init.c` 自行定义 `UNPAGED`，是为了让 `proto.h` 不改该文件里的 `kmain` 名字、取得未加前缀的原型；`pre_init.c` 并不引用 `kmain`。`head.S` 的 `call _C_LABEL(kmain)` 经 objcopy 后引用名同为 `__k_unpaged_kmain`（`_C_LABEL` 在 ELF 构建下是恒等宏，见 `sys/arch/i386/include/asm.h`），与 `main.c` 的定义名相同。
 - 这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。
 
 #### 2.2A.2 名单与两套命名机制
 
-- 名单里显式列了 9 个对象，并从三个库的未分页清单取数。三个清单定义在 `i386/Makefile.inc` 顶部：`MINLIB_OBJS_UNPAGED`、`SYS_OBJS_UNPAGED`、`MINC_OBJS_UNPAGED`（合计 27 个对象被改名，逐项名单查该文件）。
+- 名单里显式列了 9 个对象，并从三个库的未分页清单取数。三个清单定义在 `i386/Makefile.inc` 顶部：`MINLIB_OBJS_UNPAGED`、`SYS_OBJS_UNPAGED`、`MINC_OBJS_UNPAGED`。9 个显式对象加三个库清单合计 27 个对象被改名（逐项名单查该文件）。
 
 名单里的对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
 
@@ -228,7 +228,7 @@ __k_unpaged__kern_phys_base = _kern_phys_base;
 
 #### 2.2A.3 ARM32 差异对照
 
-ARM32 一侧是同一形状，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（下列三条归纳关键差异）：
+ARM32 一侧结构相同，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（下列三条归纳关键差异）：
 - 基址：三个常量的名字与用法相同，取值按架构不同（ARM32 的 `_kern_phys_base = 0x80200000`、`_kern_vir_base = 0xF0400000`、`_kern_offset = 0x70200000`；物理基址不对齐 4MB，ARM 映射粒度为 1MB section（`ARM_SECTION_SIZE`，见 `minix3/minix/include/arch/earm/include/vm.h`），不能直接套用 i386 的判据）。
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
 - 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多 11 个 `compiler_rt`/`aeabi` 除法辅助对象（名单见 `earm/Makefile.inc` 的 `MINC_OBJS_UNPAGED` 追加行）。
