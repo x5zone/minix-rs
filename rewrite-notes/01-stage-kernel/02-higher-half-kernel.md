@@ -563,7 +563,7 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段指示切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距得映射按 4MB 向上取整并覆盖它，换栈后不缺页。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
