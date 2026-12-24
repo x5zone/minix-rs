@@ -25,7 +25,7 @@
 | 时刻 | 谁决定 | 产物 | 判据（定义见 §1.2） |
 |---|---|---|---|
 | 链接 | 链接脚本与链接器 | 每个符号的 VMA、每个可加载段的 VMA/LMA | 同一组 `PT_LOAD` 的 `p_vaddr − p_paddr` 相同（`vaddr`/`paddr` 为简写）（J1） |
-| 装载 | 外部装载器或树内自引导路径（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段内存大小（`p_memsz`）覆盖到镜像尾（J1/J2） |
+| 装载 | 外部装载器或树内自引导路径（自行装载镜像的引导器） | 段体字节落在物理内存的 LMA | 首段 LMA = 物理基址；末段 `paddr + p_memsz` 覆盖到镜像尾（J1/J2） |
 | 映射 | 建表代码 | 恒等映射（虚拟=物理）、内核高半映射（高地址区间）、设备寄存器或空洞区间（细节见 §2.4） | 进入高半之前，取指、栈、数据均已可访问（J3） |
 | 进入 | 换栈与跳转代码 | 栈指针（SP）与程序计数器（PC）成对切换到高半入口 | 成对与不返回（J4） |
 
@@ -62,7 +62,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 
 - 01 管“取到字节、校验、记账、构造载荷、发送”；02 管“把字节解释成镜像、装载语义与布局规则、映射、进入”；物理段拷贝动作归 01 发送侧。
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
-- 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（属 01），第二次从高半初始栈进入 `kmain`（属 02）。
+- 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（装载与交接归 01；入口约定在本篇 §2.3 作为 C 事实展开），第二次从高半初始栈进入 `kmain`（属 02）。
 - 布局检查的权威清单只在本篇 §5.2；各通路的计数以 01 篇 §3.6 为准，本篇不另立计数。
 - 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶（推导见 §2.5）归 02。
 
@@ -159,7 +159,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 #### 2.2A.1 改名规则与对象落点
 
-§2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是所有输入文件（`*(.text*)`）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
+§2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是其余输入文件的 `.text`（`*(.text*)`；`unpaged_*.o` 的 `.text` 已被 `.unpaged_text` 先收走）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
 
 ```make
 # 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
@@ -231,7 +231,7 @@ __k_unpaged__kern_phys_base = _kern_phys_base;
 ARM32 一侧结构相同，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（下列三条归纳关键差异）：
 - 基址：三个常量的名字与用法相同，取值按架构不同（ARM32 的 `_kern_phys_base = 0x80200000`、`_kern_vir_base = 0xF0400000`、`_kern_offset = 0x70200000`；物理基址不对齐 4MB，ARM 映射粒度为 1MB section（`ARM_SECTION_SIZE`，见 `minix3/minix/include/arch/earm/include/vm.h`），不能直接套用 i386 的判据）。
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
-- 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多 11 个 `compiler_rt`/`aeabi` 除法辅助对象（名单见 `earm/Makefile.inc` 的 `MINC_OBJS_UNPAGED` 追加行）。
+- 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多 11 个 `compiler_rt`/`aeabi` 除法辅助对象（名单见 `earm/Makefile.inc` 的 `MINC_OBJS_UNPAGED` 追加行），并并入 `${BSP_OBJS_UNPAGED}` 的 `omap_serial.o`、`omap_rtc.o`、`omap_reset.o`。
 
 ### 2.3 `head.S`：入口约定、换栈与两种寻址
 
@@ -428,7 +428,7 @@ int pg_mapkernel(void)
 - `pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。`pg_mapkernel(void)` 的签名不带参数，所以内核位置与大小从文件级静态量 `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 读取（`pg_identity` 则收 `kinfo_t *`）。这也说明：**建表所需的布局信息不属于引导器给的数据**。
 - 两条断言要求两个基址都按 4MB 对齐。索引从 `kern_vir_start / I386_BIG_PAGE_SIZE` 开始：`_kern_vir_base = 0xF0400000`（`minix3/minix/kernel/arch/i386/kernel.lds`），除以 4MB 得下标 `961`（`0xF0400000 / 0x400000 = 961`）。
 - 循环把内核镜像按 4MB 一块地映射进高地址区。条目里**没有** `I386_VM_USER`——内核地址对用户态不可访问，这是与恒等映射故意相反的一处。
-- 返回值是循环结束后的 `pde`，也就是内核映射占完之后第一个未被占用的页目录下标。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
+- 返回值是循环结束后的 `pde`，也就是第一个未被内核镜像映射占用的页目录下标（`pg_identity` 已把全部 1024 项填满）。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
 
 两个函数都写同一张 `pagedir[]`：`pg_identity` 写 0..1023 全部 1024 个条目（恒等映射），随后 `pg_mapkernel` 从 961 号起把槽值改写为内核物理地址 `0x00400000 | …`（连标志位），把高半基址 `0xF0400000` 映射到内核物理基址 `0x00400000`；若次序相反，恒等项 `0xF0400000 | …` 会留在这些槽里，高半基址 `0xF0400000` 被解释为物理地址 `0xF0400000`（该物理块不含内核）。`pre_init` 的次序因此固定为先 `pg_identity(&kinfo)` 再 `pg_mapkernel()`。
 
@@ -560,7 +560,7 @@ LABEL(k_boot_stktop)
 | 证据 | 位置 | 排除了什么 |
 |---|---|---|
 | `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc` 的 `.for` 块 | 排除被 `unpaged_*.o(.text)` 通配收走（`mpx.o` 名字无 `unpaged_` 前缀） |
-| 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段指示切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
+| 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段伪指令 `.data`/`.bss` 的切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
 i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
