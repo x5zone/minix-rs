@@ -266,6 +266,37 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             flush_word(i)
             i += 1
             continue
+        if ch in "<>" and i + 1 < n and text[i + 1] == "(":
+            # 进程替换 `<(cmd)` / `>(cmd)`：括号内是子命令，外壳把整段当一个词参数。
+            # 不吞掉会让 `diff <(cat a) b` 的 `b` 被切成程序名（seam r01 实测：
+            # `02-higher-half-kernel.md 不在只读白名单里`）。
+            j = i + 2
+            depth_p = 1
+            q = ""
+            while j < n and depth_p:
+                c = text[j]
+                if q:
+                    if c == "\\" and q != "'" and j + 1 < n:
+                        j += 2
+                        continue
+                    if c == q:
+                        q = ""
+                elif c in "'\"":
+                    q = c
+                elif c == "(":
+                    depth_p += 1
+                elif c == ")":
+                    depth_p -= 1
+                j += 1
+            inner = text[i + 2:max(i + 2, j - 1)]
+            cmd.dynamic = True
+            inner_out: list[Command] = []
+            _split(inner_out, inner, depth + 1)
+            out.extend(inner_out)
+            cur.append(text[i:j])
+            cur_open = True
+            i = j
+            continue
         if ch == "&" and i + 1 < n and text[i + 1] == ">":
             # &> / &>> 是写重定向
             j = i + 2

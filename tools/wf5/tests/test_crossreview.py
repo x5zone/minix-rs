@@ -760,6 +760,23 @@ class AdversarialFakeCompletion(Base):
             for c in shellparse.parse(cmd).commands:
                 self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
 
+    def test_process_substitution_is_not_a_program(self):
+        # seam r01 实测：`diff <(cat a.md) b.md` 把 `b.md` 切成程序名，
+        # 判「02-higher-half-kernel.md 不在只读白名单里」，整轮被拒。
+        from tools.wf5 import accept, shellparse
+        cmd = ("diff <(cat tmp/workflow-v5/runs/x/artifact/seam.md) "
+               "rewrite-notes/01-stage-kernel/02-higher-half-kernel.md | head -30")
+        parsed = shellparse.parse(cmd)
+        progs = [c.program for c in parsed.commands]
+        self.assertIn("diff", progs)
+        self.assertIn("cat", progs)
+        self.assertNotIn("rewrite-notes/01-stage-kernel/02-higher-half-kernel.md", progs)
+        self.assertFalse(accept._shell_write_violation(cmd, self.repo.root, False)[0])
+        # 进程替换里的真实写动作仍被抓住
+        bad, _ = accept._shell_write_violation(
+            "cat <(echo x > /tmp/opencode/leak)", self.repo.root, False)
+        self.assertTrue(bad)
+
     def test_test_audit_variable_tmp_paths_are_writable(self):
         # test-audit 的任务说明让它用 $AUDIT 这类变量指自己的实验目录；
         # 静态算不出绝对路径，但路径里带 tmp 就该按可写区放行（实测卡了 3 轮）。
