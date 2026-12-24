@@ -167,8 +167,9 @@ def build(inp: Input) -> str:
         "要批量查多组符号就用 bash 里的 `grep -n` 串起来，不要换成 execute 跑脚本。",
         "**shell 里不要写仓库或其他角色的文件**：仓库是只读挂载，`> x.rs`、`sed -i`、"
         "`cp`/`mv`/`mkdir` 到仓库或 /tmp 都会写失败；写进别人的报告或 opencode 会话库"
-        "会被判越界写，整轮拒收。报告用 Write 工具写到指定路径；"
-        "确实需要临时文件，只能写本轮运行目录（`tmp/workflow-v5/runs/…`）"
+        "（含 `/tmp/opencode`，那是 opencode 的状态区）会被判越界写，整轮拒收。"
+        "报告用 Write 工具写到指定路径；复核需要中间结果时，直接在管道里 `awk`/`grep` 现算，"
+        "不要落到文件；确实需要临时文件，只能写本轮运行目录（`tmp/workflow-v5/runs/…`）"
         "或 test-audit 的实验目录。",
         "",
         "这一轮是全量轮：下面每个位置都要给一行 verdict，一行都不能少；位置 id 原样照抄。",
