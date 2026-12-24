@@ -134,7 +134,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 - 低半 `.unpaged_*` 三段（`.unpaged_text`/`.unpaged_data`/`.unpaged_bss`）长度非零（对象清单与改名机制见 §2.2A 的改名规则），位置计数器加完偏移后已经大于 0xF0400000。
 - 接着 `.usermapped_glo` 与 `.usermapped` 两个非空输出段又各占一段、各自对齐到 4KiB，所以 `.text` 的虚拟地址严格大于 0xF0400000，它的装载地址也严格大于 0x00400000。
 
-真正成立的是逐段关系（J1 的 C 侧落点）：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是“虚拟地址 − 装载地址”对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
+真正成立的是逐段关系（J1 在 C 侧的落点）：每个带 `AT()` 的段，装载地址 = 自己的虚拟地址 − 0xF0000000；五处 `AT()` 减的是同一个常量，于是“虚拟地址 − 装载地址”对**每个带 `AT()` 的段**都相等；低半 `.unpaged_*` 三段不带 `AT()`、平移量为 0——两组各自一致，不是全表一致。这条平移一致是后面一切映射的基础，`kernel.lds` 自己并没有断言它；Rust 侧把这条件写成了可执行检查（§3.1、§5.2）。
 
 改为 `AT(_kern_phys_base)` 会让多个段共用 0x00400000 的装载地址，现行 GNU ld 在链接期报 LMA 重叠并拒绝产出。装载动作由外部装载器按每段的 `p_paddr` 与 `p_filesz` 逐字节写入（树内自引导路径按 `LOADADDR(p_vaddr)`，见 §2.2）；高半普通段（不在 `.unpaged_*` 之列的段）缺少 `AT()` 时 LMA 退化成高半 VMA，外部装载器按 `p_paddr` 向 0xF04xxxxx 一段写段体。
 
@@ -265,7 +265,7 @@ hang:
 
 **`call` 位移计算**（相对调用）：调用点在 `.unpaged_text` 里，目标 `kmain` 在 `.text` 里；`call` 的位移定义为“目标地址 − 下一条指令地址”，即 `S − (P + 5)`（`S` 是目标地址 `kmain` 的 VMA，`P` 是调用点地址；`call` 是 E8 加 4 字节位移，共 5 字节）。
 
-高半的位置计数器在低半三段之后才加 `_kern_offset`（§2.1）：`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后。因此 `kmain` 的虚拟地址是 `0xF0400000 + 低半总长 + usermapped 两段跨度 + kmain 在 .text 内的偏移`（`usermapped 两段跨度` 指 `.usermapped_glo` 与 `.usermapped` 两段）。
+高半的位置计数器在低半三段之后才加 `_kern_offset`（§2.1 的分组偏移）：`kernel.lds` 的 `. += _kern_offset` 排在 `.unpaged_bss` 之后。因此 `kmain` 的虚拟地址是 `0xF0400000 + 低半总长 + usermapped 两段跨度 + kmain 在 .text 内的偏移`（`usermapped 两段跨度` 指 `.usermapped_glo` 与 `.usermapped` 两段）。
 
 调用点地址是 `0x00400000 + 调用点偏移`。两者相减得 `位移 = 0xF0000000 + (低半总长 + usermapped 两段跨度 + kmain 在 .text 内的偏移 − 调用点偏移 − 5)`；括号内是一个小量，所以位移的位模式在 `0xF0000000` 附近。该式忽略 4KiB 对齐填充，不影响结论。
 
@@ -490,7 +490,7 @@ void vm_enable_paging(void)
 > 各标志位的位号、含义与一处头文件注释错误见 §2.4.1。
 
 
-**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 与 `CR4.SMEP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址仅 supervisor 可访问）。未登记的空洞走可缓存映射，映射窗口之外的地址不建映射；本节不展开的 Rust 侧差异（含可缓存前提）统一见 §4.3 的对照。
+**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 及 `CR4.SMEP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址仅 supervisor 可访问）。未登记的空洞走可缓存映射，映射窗口之外的地址不建映射；本节不展开的 Rust 侧差异（含可缓存前提）统一见 §4.3 的对照。
 
 #### 2.4.1 建表位与常量
 
@@ -563,7 +563,7 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段指示切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距得映射按 4MB 向上取整并覆盖它，换栈后不缺页。
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
@@ -583,7 +583,7 @@ Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍�
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
 | 跳转 | `push $0`、`push %eax`、`call kmain` | `mov r1, #0`、`push {r1}`、`ldr r2, =kmain`、`bx r2` |
 
-表列入口寄存器与换栈指令各异，语义同一；其余差异见 §2.2A（`.startup` 段名）、§2.5（`k_initial_stack` 段归属）与 §2.3（ARM 跳转理由）。
+表列入口寄存器与换栈指令各异，语义同一，换栈与跳转成对且不返回（J4）；其余差异见 §2.2A（`.startup` 段名）、§2.5（`k_initial_stack` 段归属）与 §2.3（ARM 跳转理由）。
 
 
 ### 2.8 本章小结：C 的“链接、装载、映射、进入”四个时刻
