@@ -66,7 +66,7 @@
 
 - 讲什么：入口 `%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败，返回时 `%eax`=kinfo。返回后 `head.S` 换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss` 段；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回；建表与映射次序见 §2.3）。两种寻址分别为：`mov $k_initial_stktop, %esp` 携带绝对地址，`call kmain` 是链接期算好的相对位移（`S − (P + 5)`，落点 = 当前 PC + 位移）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能说出入口寄存器约定、换栈与跳转的两种寻址，以及 J4 的 C 源落点。
-- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；先讲入口约定，再讲换栈与 `call` 的两种寻址；失败形态是魔术值不符时 `pre_init` 断言失败。
 
 ### 2.7 ARM32 对照
