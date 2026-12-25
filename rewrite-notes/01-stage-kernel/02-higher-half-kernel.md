@@ -123,7 +123,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 |---|---|---|---|
 | 不给 `AT()` | 位置计数器当前值 | 与 VMA 相同 | `.unpaged_text` |
 | `AT(ADDR(sec) - _kern_offset)` | 位置计数器当前值 | VMA − 0xF0000000 | `.text`（节选）；`.data`/`.bss`/`.usermapped_glo`/`.usermapped` 同形，详见 `kernel.lds` |
-| `AT(_kern_phys_base)` | 位置计数器当前值 | 恒为 0x00400000 | 反例，见下文 `AT(_kern_phys_base)` 对比段 |
+| `AT(_kern_phys_base)` | 位置计数器当前值 | 恒为 0x00400000 | 反例，见下文 `AT(ADDR(sec) - _kern_offset)` 与 `AT(_kern_phys_base)` 的对比 |
 
 这条默认只适用于脚本显式写出的输出段。链接器自动生成的孤儿段（脚本未显式写出的输入段）不按这张表走：GNU ld 让它们继承相邻段的 LMA 平移，反例（`.lrodata.*`）与判据见 §4.1。
 
@@ -148,7 +148,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
 3. 对账：
    - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位 ELF 宽度把程序头字段从 ELF 字节序转换成本机字节序（函数名 `internalize` 指这一步；`_STANDALONE` 下为空宏），`p_vaddr` 与 `p_paddr` 也在其中。
-   - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码是恒等映射。
+   - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码前后值相同。
    - 例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
 失败形态：装载地址与链接 `AT()` 不一致时，段体会落到错误物理位置；分页前取指或运行期数据访问读到的不是镜像字节。
@@ -208,7 +208,7 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 | `pre_init.o` | 是 | `.unpaged_text`/`.unpaged_data`/`.unpaged_bss` | 低半 |
 | `pg_utils.o` | 是 | 低半副本在 `.unpaged_text`/`.unpaged_data`/`.unpaged_bss`；普通副本在 `.text`/`.data`/`.bss` | 低半副本与高半普通副本（两处都执行） |
 | `mpx.o` | **否** | `.text`/`.data`/`.bss` | 高半 |
-| `memory.o`、`protect.o` 等 | 否 | `.text` | 高半 |
+| `memory.o`、`protect.o` 等 | 否 | `.text`/`.data`/`.bss` | 高半 |
 | `usermapped_data_arch.o` 等 | 否 | `.usermapped*` | 高半（同样带 `AT()`） |
 
 这张表里“名单”是判据，段是结果；`mpx.o` 那一行是 §2.5 的入口。
@@ -235,7 +235,7 @@ ARM32 一侧结构相同，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；V
 
 ### 2.3 建表五步与页表/控制位定义
 
-`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给出 `pre_init` 语句序列，再解码三个建表函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
+`CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给出 `pre_init` 语句序列，再解码三个页表相关函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
 /*
@@ -271,7 +271,7 @@ kinfo_t *pre_init(u32_t magic, u32_t ebx)
 |---|---|---|---|
 | 1 | [`pg_clear`](minix3/minix/kernel/arch/i386/pg_utils.c) | 静态页目录数组 `pagedir[1024]` 清零 | 无 |
 | 2 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 把整个 4 GiB 按 4MB 大页恒等映射（VA = PA，全表置 PRESENT） | `kinfo.mem_high_phys` |
-| 3 | [`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 把内核镜像映射到它的高虚拟基址，返回第一个空闲页目录下标 | 链接期常量 + `pagedir[]` |
+| 3 | [`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 把内核镜像映射到它的高虚拟基址，返回第一个未被内核镜像映射占用的页目录下标 | 链接期常量 + `pagedir[]` |
 | 4 | [`pg_load`](minix3/minix/kernel/arch/i386/pg_utils.c) | 把页目录物理地址写进 `CR3` | 页目录地址 |
 | 5 | [`vm_enable_paging`](minix3/minix/kernel/arch/i386/pg_utils.c) | 置 `CR0.PG`、`CR0.WP` 与 `CR4.PSE`、`CR4.PGE`（`PGE` 按 CPU 能力置） | `CR0`/`CR4` 当前值 |
 
@@ -558,7 +558,7 @@ LABEL(k_boot_stktop)
 | 证据 | 位置 | 排除了什么 |
 |---|---|---|
 | `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc` 的 `.for` 块 | 排除被 `unpaged_*.o(.text)` 通配收走（`mpx.o` 名字无 `unpaged_` 前缀） |
-| 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段伪指令 `.data`/`.bss` 的切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的收段规则判断 |
+| 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段伪指令 `.data`/`.bss` 的切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的 `.unpaged_bss` 收段条件判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
 i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
