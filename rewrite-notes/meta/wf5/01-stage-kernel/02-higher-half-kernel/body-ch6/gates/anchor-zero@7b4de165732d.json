@@ -1,0 +1,20 @@
+{
+ "gate": "anchor-zero",
+ "commit": "7b4de165732d50ed1a779a097d6c8093e7301958",
+ "binding": {
+  "content": "32c03c1d51a3bbee5edd76275a07445adb10b95b5541e702eb4d594168c67e7a",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:outline-ch6": "5dcea0f94223e2c2c915158db19c5ffa0d376d4f43255c5d9fdee1dda05282ab",
+  "input:code": "179299e21d51b55fcc1b3949a35f0e1d9b821b4317f22c61040c6c5e9d947afc",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585",
+  "gate:ch6-repro": "01c0fd7ca7d8d6a42b985bc698b1907f43599d580543e8517c98a3b936f4c4a1"
+ },
+ "rc": 0,
+ "at_ns": 1798218853995109574,
+ "at": "2026-12-26T01:14:13+0800",
+ "log": "[WARN] 6.2 可复制命令: 出现 12 个候选符号/路径但 0 个锚点（BootReport, DRAM_BASE, DYN, EXEC, INFO）\nanchor-zero-check: 7 节，候选 25，锚点 8，失败 0，WARN 1\n"
+}
