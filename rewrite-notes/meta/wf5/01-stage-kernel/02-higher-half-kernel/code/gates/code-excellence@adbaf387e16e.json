@@ -1,0 +1,22 @@
+{
+ "gate": "code-excellence",
+ "commit": "adbaf387e16e148353add3aaa2447f600d264b54",
+ "binding": {
+  "content": "9c006de0a703d5a4e9646737905987bf1c6ce502f981ae0919e1e39e4b9204ad",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "input:body-ch12": "077d9adce7c1aba6efb168d022d9a9c9fc51005a1c43b6c22dffb94e59a5eefb",
+  "os@HEAD": "aeabde1599aa27c95aa24e04dd3bca122bf8e7de",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/02-test-scope.txt": "5946760292eb63cabc989eccb11e392b927272c2",
+  "rewrite-notes/meta/design/01-stage-kernel/02-qemu-scope.txt": "fe12e2deb25f9ea2d4d46adcfecd54de026771d3",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1798240104810275057,
+ "at": "2026-12-26T07:08:24+0800",
+ "log": "ORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/kernel/src/boot_alloc.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 无 errno 锚点\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT 无设计决策标记（报告层判）\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/kernel/src/lib.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EBADCALL,EBX,ECALLDENIED,EL0,EL1,ELF,EMPTY_SOURCE_RECORD,EOI\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-boot/src/kernel_info.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EMPTY_SOURCE_RECORD\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT 无设计决策标记（报告层判）\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    },\n    {\n      \"file\": \"/home/xzhao/github/minix-rs/os/libs/minix-elf/src/lib.rs\",\n      \"CE-01\": \"PASS\",\n      \"CE-02\": \"REPORT 候选：EI_CLASS,EI_DATA,EI_OSABI,EI_VERSION,ELF,ELF64,ELF64_EHDR_SIZE,ELF64_PHDR_SIZE\",\n      \"CE-03\": \"PASS\",\n      \"CE-04\": \"PASS\",\n      \"CE-05\": \"REPORT\",\n      \"CE-06\": \"REPORT\",\n      \"CE-07\": \"PASS\",\n      \"CE-08\": \"REPORT\"\n    }\n  ],\n  \"failures\": [],\n  \"warnings\": [\n    \"CE-02\",\n    \"CE-05\",\n    \"CE-06\",\n    \"CE-08\"\n  ],\n  \"freeze_failures\": []\n}\n"
+}
