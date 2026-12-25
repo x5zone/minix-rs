@@ -690,6 +690,19 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
             elif a.startswith("--out-dir="):
                 targets.append(a.split("=", 1)[1])
         return (True, targets, "rustc 输出") if targets else (False, [], "")
+    if prog.startswith("qemu-system-"):
+        # QEMU system binaries are read-only for version/help queries and
+        # ordinary runs; reject only when an argument names an output sink.
+        args = list(cmd.argv[1:])
+        for i, a in enumerate(args):
+            if a in ("-D", "-dump-vmstate", "-drive", "-blockdev", "-hda",
+                     "-hdb", "-hdc", "-hdd", "-cdrom", "-fsdev", "-virtfs"):
+                return True, [], f"{prog} {a}"
+            if a in ("-serial", "-monitor", "-chardev") and i + 1 < len(args):
+                target = args[i + 1]
+                if target not in ("none", "null", "stdio", "mon:stdio", "vc", "mon:vc"):
+                    return True, [], f"{prog} {a} {target}"
+        return False, [], ""
     if prog in READ_ONLY_PROGRAMS:
         if prog == "sed" and _sed_inplace(cmd):
             ops = cmd.operands()

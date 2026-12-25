@@ -911,6 +911,24 @@ class ShellWriteLandability(Base):
         for c in shellparse.parse(cmd).commands:
             self.assertFalse(shellparse.command_writes(c)[0], c.program)
 
+    def test_qemu_system_is_read_only_unless_it_names_an_output_sink(self):
+        for cmd in (
+            "which qemu-system-riscv64 2>/dev/null; "
+            "qemu-system-riscv64 --version 2>/dev/null | head -2",
+            "qemu-system-riscv64 -machine virt -nographic -bios default "
+            "-kernel image.elf -s -S",
+        ):
+            parsed = shellparse.parse(cmd)
+            for c in parsed.commands:
+                self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+        for cmd in (
+            "qemu-system-riscv64 -D /tmp/qemu.log -kernel image.elf",
+            "qemu-system-x86_64 -serial file:/tmp/serial.log",
+        ):
+            parsed = shellparse.parse(cmd)
+            self.assertTrue(
+                any(shellparse.command_writes(c)[0] for c in parsed.commands), cmd)
+
     def test_fd_search_is_read_only(self):
         # r60 的真实误杀：`fd -t d … | head` 被当成未知程序（写动作）。
         self.assertFalse(accept._shell_write_violation(
