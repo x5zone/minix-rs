@@ -1,0 +1,19 @@
+{
+ "gate": "tutorial-rubric",
+ "commit": "7b6fe14a25da939b839e1060eedc61bf7adc8799",
+ "binding": {
+  "content": "7287831959fccc59914020d553a279b9294b97db3317aaf6653366ad6fb11329",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:outline-ch12": "1dd77959724a07fa21e4823239c3439edbfc37e28fdec63cc2903ce1537e5b85",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "gate:doc-style": "559e98d2b01c248d036bda80593803b7f809146989faecc914d5566285370b0b",
+  "gate:tutorial-rubric": "b080ac38b9c578bb6e881511b3aec13a4bb1668950842b6815795219ff0227eb",
+  "gate:doc-density": "a067c790157f940354a02ba2e9210000d5e2ca2d7ca11cb6b10f85b672e7dab5",
+  "gate:doc-citation": "5feb5c76cfc8591a70dac2bfd183be6c58fdc0c2da552c9c126ee7d14627e8f0",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585"
+ },
+ "rc": 0,
+ "at_ns": 1798165556722662290,
+ "at": "2026-12-25T10:25:56+0800",
+ "log": "tutorial-rubric-check: 检查 2 章，0 章缺项，0 条 WARN（/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/slices/01-stage-kernel__02-higher-half-kernel/body-ch12-72878319.md）\n"
+}
