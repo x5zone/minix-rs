@@ -82,11 +82,11 @@ Minix3 的 C 树直接定义这套镜像语义：链接脚本定符号值，装�
 
 ### 2.0 本章导读
 
-本章按 C 源码的实际小节顺序展开。§2.1 链接，§2.2/§2.2A 装载，§2.3 建表与运行期映射，§2.4 入口与换栈跳转，§2.5 初始栈落点（属运行期映射），§2.7 ARM32 对照（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
+本章按 C 源码的实际小节顺序展开。§2.1 链接，§2.2/§2.2A 装载，§2.3 建表与运行期映射，§2.4 入口与换栈跳转，§2.5 初始栈落点（属运行期映射），§2.7 ARM32 对照（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8；编号跳过 §2.6（该号无独立内容）。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
-链接脚本的 `SECTIONS` 块从位置计数器（`.`）开始设置地址。x86-32 的做法是：先把位置计数器放到物理基址上，收完一批“分页开启前必须能执行”的段，加上偏移，再开始收普通段（`minix3/minix/kernel/arch/i386/kernel.lds`）：
+链接脚本的 `SECTIONS` 块从位置计数器（`.`）开始设置地址。x86-32 的做法是：先把位置计数器放到物理基址上，收完一批“分页开启前必须能执行”的段，加上偏移，再开始收普通段（[`i386/kernel.lds`](minix3/minix/kernel/arch/i386/kernel.lds)）：
 
 ```ld
 /* 节选（先给三个基址常量定义行，再保留位置计数器起点与各段头部，节选到 .text 段头为止），minix3/minix/kernel/arch/i386/kernel.lds。 */
@@ -142,7 +142,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2 ELF 程序头与段装载
 
-`loadfile_elf32.c` 按 ELF 程序头装载段体，按筛选、读入目标、对账三步展开。段体筛选与符号改名是两件事；改名名单与库清单的出处见 §2.2A（清单变量名与总数）。
+`loadfile_elf32.c` 按 ELF 程序头装载段体；`internalize_phdr` 在逐项筛选之前先把程序头字段转成本机字节序，下面按筛选、读入目标、对账三步展开。段体筛选与符号改名是两件事；改名名单与库清单的出处见 §2.2A（清单变量名与总数）。
 
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`PF_W` 可写、`PF_X` 可执行；`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
@@ -159,7 +159,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 #### 2.2A.1 改名规则与对象落点
 
-§2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是其余输入文件的 `.text`（`*(.text*)`；`unpaged_*.o` 的 `.text` 已被 `.unpaged_text` 先收走）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（`minix3/minix/kernel/arch/i386/Makefile.inc`）：
+§2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是其余输入文件的 `.text`（`*(.text*)`；`unpaged_*.o` 的 `.text` 已被 `.unpaged_text` 先收走）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（[`i386/Makefile.inc`](minix3/minix/kernel/arch/i386/Makefile.inc)）：
 
 ```make
 # 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
@@ -182,16 +182,16 @@ unpaged_${unpaged_obj}: ${unpaged_obj}
 
 - `.for unpaged_obj in A B C …` 是 BSD make 的循环：对名单里每个对象，生成一条改名规则。规则的名字（`unpaged_${unpaged_obj}`）就是**输出文件名**：`head.o` 变成 `unpaged_head.o`。
 - 规则体只有一条命令：`objcopy --prefix-symbols=__k_unpaged_`，再写出到目标文件。前缀同时施加于定义与引用：`head.o` 里的 `MINIX`、`pre_init` 变成 `__k_unpaged_MINIX`、`__k_unpaged_pre_init`；`call kmain` 的引用同样变成 `__k_unpaged_kmain`。
-- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效，所以 `main.c` 里的定义名是 `__k_unpaged_kmain`。`i386/pre_init.c` 自行定义 `UNPAGED`（源码注释 `for proper kmain() prototype`），使 `proto.h` 中的 `kmain` 保持未加前缀的原型；该文件不调用 `kmain`。`head.S` 的 `call _C_LABEL(kmain)` 经 objcopy 后引用名同为 `__k_unpaged_kmain`（`_C_LABEL` 在 ELF 构建下是恒等宏，见 `sys/arch/i386/include/asm.h`），与 `main.c` 的定义名相同。
+- `kmain` 的**定义**在 `main.c` 里由 [`kernel/proto.h`](minix3/minix/kernel/proto.h) 的宏改名：`main.c` 编译时 `UNPAGED` 未定义，宏 `#define kmain __k_unpaged_kmain` 生效，所以 `main.c` 里的定义名是 `__k_unpaged_kmain`。`i386/pre_init.c` 自行定义 `UNPAGED`（源码注释 `for proper kmain() prototype`），使 `proto.h` 中的 `kmain` 保持未加前缀的原型；该文件不调用 `kmain`。`head.S` 的 `call _C_LABEL(kmain)` 经 objcopy 后引用名同为 `__k_unpaged_kmain`（`_C_LABEL` 在 ELF 构建下是恒等宏，见 [`asm.h`](minix3/sys/arch/i386/include/asm.h)），与 `main.c` 的定义名相同。
 - 这里只改符号名，不改变 `main.c` 所在输出段：`kmain` 定义仍在高半 `.text`，改名只为匹配 `head.o` 经 objcopy 后的引用名。
 
 #### 2.2A.2 名单与两套命名机制
 
-- 名单里显式列了 9 个对象，并从三个库的未分页清单取数。三个清单定义在 `i386/Makefile.inc` 顶部：`MINLIB_OBJS_UNPAGED`、`SYS_OBJS_UNPAGED`、`MINC_OBJS_UNPAGED`。9 个显式对象加三个库清单合计 27 个对象被改名（逐项名单查该文件）。
+- 名单里显式列了 9 个对象，并从三个库的未分页清单取数。三个清单定义在 [`i386/Makefile.inc`](minix3/minix/kernel/arch/i386/Makefile.inc) 顶部：`MINLIB_OBJS_UNPAGED`、`SYS_OBJS_UNPAGED`、`MINC_OBJS_UNPAGED`。9 个显式对象加三个库清单合计 27 个对象被改名（逐项名单见该文件）。
 
 名单里的对象（`klib.o`、`io_inb.o`、`assert.o` 等）通常还会以普通对象的形式被链接一次；`unpaged_` 副本只服务分页开启前的调用，普通副本留在高半供运行期使用。并非每个对象都有普通副本：`pre_init.o` 与 `head.o` 只以 `unpaged_*` 副本入链（`pre_init.c` 与 `head.S` 不在 `SRCS` 里）；`pg_utils.o` 等在普通清单里也有对应对象。判断某次调用落到哪一份，看调用点引用的是哪个符号名。名单只决定哪一份进低半，不意味着对象只有一份副本。
 
-`mpx.S` 在这个名单里没有出现。它的对象（`mpx.o`）由另一条规则产出：`mpx.S` 只出现在同一个文件的普通源码清单里（`SRCS+= mpx.S arch_clock.c …` 一行），没有经过 `objcopy`。因此它的输出文件名是 `mpx.o`，链接脚本里 `unpaged_*.o(.text)` 这条通配匹配不到它——通配匹配的是**输入文件名**（`objcopy` 从不改段名，它只给符号加前缀），而 `mpx.o` 的文件名里没有 `unpaged_` 前缀。它落进普通的 `.text`/`.data`/`.bss`，也就是 §2.1 里位置计数器加过偏移之后的段。这一点在 §2.5 会被用到。
+`mpx.S` 在这个名单里没有出现。它的对象（`mpx.o`）由另一条规则产出：`mpx.S` 只出现在同一个 `i386/Makefile.inc` 的普通源码清单里（`SRCS+= mpx.S arch_clock.c …` 一行），没有经过 `objcopy`。因此它的输出文件名是 `mpx.o`，链接脚本里 `unpaged_*.o(.text)` 这条通配匹配不到它——通配匹配的是**输入文件名**（`objcopy` 从不改段名，它只给符号加前缀），而 `mpx.o` 的文件名里没有 `unpaged_` 前缀。它落进普通的 `.text`/`.data`/`.bss`，也就是 §2.1 里位置计数器加过偏移之后的段。这一点在 §2.5 会被用到。
 
 把“名字”这件事拆开看，这里有**两套互不相同**的机制，写法相似但作用对象不同：
 
@@ -231,7 +231,7 @@ __k_unpaged__kern_phys_base = _kern_phys_base;
 ARM32 一侧结构相同，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；VMA/LMA 分组原则相同，对齐粒度与基址约束按各架构分别成立（下列三条归纳关键差异）：
 - 基址：三个常量的名字与用法相同，取值按架构不同（ARM32 的 `_kern_phys_base = 0x80200000`、`_kern_vir_base = 0xF0400000`、`_kern_offset = 0x70200000`；物理基址不对齐 4MB，ARM 映射粒度为 1MB section（`ARM_SECTION_SIZE`，见 `minix3/minix/include/arch/earm/include/vm.h`），不能直接套用 i386 的判据）。
 - 段名：ARM32 侧输出段多收一个 `.startup` 段（`.unpaged_text ALIGN(4096) : { unpaged_*.o(.startup); unpaged_*.o(.text) }`），因为 ARM 的入口标签写在那个段里；`.unpaged_data` 之后、`.unpaged_bss` 之前多一个 `__k_unpaged__kern_unpaged_edata`，`.unpaged_bss` 之后是 `__k_unpaged__kern_unpaged_end`。
-- 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多 11 个 `compiler_rt`/`aeabi` 除法辅助对象（名单见 `earm/Makefile.inc` 的 `MINC_OBJS_UNPAGED` 追加行），并并入 `${BSP_OBJS_UNPAGED}` 的 `omap_serial.o`、`omap_rtc.o`、`omap_reset.o`。
+- 改名名单：ARM 侧没有 `io_inb.o`/`io_outb.o`，`MINLIB_OBJS_UNPAGED` 只保留 `get_bp.o`（没有 `_cpufeature.o`/`_cpuid.o`），另多 11 个 `compiler_rt`/`aeabi` 除法辅助对象（名单见 [`earm/Makefile.inc`](minix3/minix/kernel/arch/earm/Makefile.inc) 的 `MINC_OBJS_UNPAGED` 追加行），并并入 `${BSP_OBJS_UNPAGED}` 的 `omap_serial.o`、`omap_rtc.o`、`omap_reset.o`。
 
 ### 2.3 建表五步与页表/控制位定义
 
@@ -422,7 +422,7 @@ void vm_enable_paging(void)
 | `I386_VM_PWT` | `0x008` | 写穿透 | `pg_identity` 对非 DRAM 区间 |
 | `I386_VM_PCD` | `0x010` | 禁缓存 | 同上 |
 | `I386_VM_BIGPAGE` | `0x080` | 本条目直接指向 4MB 物理块 | `pg_identity`、`pg_mapkernel` |
-| `I386_VM_GLOBAL` | `0x100` | 全局页（`CR4.PGE` 置位时切 `CR3` 后仍留在 TLB） | 正文 `pgeok` 与 G 位的说明 |
+| `I386_VM_GLOBAL` | `0x100` | 全局页（`CR4.PGE` 置位时切 `CR3` 后仍留在 TLB） | §2.3 的 `vm_enable_paging`（`pgeok` 置 `CR4.PGE`） |
 | `I386_VM_ADDR_MASK_4MB` | `0xFFC00000` | 清低 22 位，向下取整到 4MB 边界 | `pg_identity` 的区间比较 |
 | `I386_VM_DIR_ENTRIES` | `1024` | 页目录条目数 | `pg_identity` 的循环上界 |
 | `I386_VM_PT_ENTRIES` | `1024` | 页表条目数 | `I386_BIG_PAGE_SIZE` 的乘数 |
@@ -445,7 +445,7 @@ CR0/CR4 的位（同文件）：
 
 ### 2.4 `head.S`：入口约定、换栈与两种寻址
 
-入口约定（见 `head.S` 的 `multiboot_init`）：先把 `%ebx`（`multiboot_info` 指针，即引导器传入的启动信息结构）压栈、再压 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`），然后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔术值不符时断言失败；返回时 `%eax` = `kinfo` 指针（`pre_init` 构造并返回的启动信息结构）。
+入口约定（见 `head.S` 的 `multiboot_init`）：先把 `%ebx`（`multiboot_info` 指针，即引导器传入的启动信息结构）压栈、再压 `%eax`（`MULTIBOOT_INFO_MAGIC` = `0x2BADB002`），然后 `call pre_init`；`pre_init` 的 `assert(magic == MULTIBOOT_INFO_MAGIC)` 在魔数不符时断言失败；返回时 `%eax` = `kinfo` 指针（`pre_init` 构造并返回的启动信息结构）。
 
 本节先交代入口控制流（映射与栈落点见 §2.3/§2.5）；`pre_init` 返回之后，`head.S` 的剩余四行完成交接（`i386/head.S` 的 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S)，注释一并保留）：
 
@@ -493,7 +493,7 @@ hang:
 | `mov $k_initial_stktop, %esp` | 符号值（32 位立即数） | 链接期填值 | 无（与执行地址无关） |
 | `call kmain` | 相对位移 | 链接期算位移，运行期加 PC | 调用点的执行地址 = 它的链接地址 |
 
-ARM32 侧 `head.S` 以 `r0`/`r1` 传入 `pre_init`（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`；随后的换栈跳转见 [`multiboot_init`](minix3/minix/kernel/arch/earm/head.S)：
+ARM32 侧 `head.S` 以引导器传入的 `r0`/`r1` 作为 `pre_init` 参数（`int argc, char **argv`）后 `bl pre_init`，返回 `r0` = `kinfo`；随后的换栈跳转见 [`multiboot_init`](minix3/minix/kernel/arch/earm/head.S)：
 
 ```asm
 /* 代码引用，minix3/minix/kernel/arch/earm/head.S:multiboot_init（pre_init 返回之后的段）。 */
@@ -548,7 +548,7 @@ LABEL(k_boot_stktop)
 
 逐段解码：
 
-- `.data` 起头那两行是另一个话题：`.short 0x526F` 是树内自引导路径读的魔术字；源码注释说它必须是 **第一个 data entry**。`mpx.S` 文件头注释另讲 text 段常量放在文件开头，以便引导监视器只需读文件第一个扇区即可读到——那是 text 段的位置，与这里的 data 段第一项不是同一个位置。
+- `.data` 起头那两行是另一个话题：`.short 0x526F` 是 `mpx.S` 的 data 段首项魔数，源码注释说它必须是 **第一个 data entry**；树内 C 代码没有读取它的实现。`mpx.S` 文件头注释另讲 text 段常量放在文件开头，以便只需读文件第一个扇区的引导监视器（即 §1.1 的树内自引导路径）读到——那是 text 段的位置，与这里的 data 段第一项不是同一个位置。
 - `.bss` 之后是初始栈：`k_initial_stack:` 是标签（栈的底），`.space K_STACK_SIZE` 预留一段空间，紧随其后的标签就是栈的顶（栈向低地址增长，标签落在预留区的高端）。`K_STACK_SIZE` 定义在 [`include/arch_proto.h`](minix3/minix/kernel/arch/i386/include/arch_proto.h)（`#define K_STACK_SIZE	I386_PAGE_SIZE`），i386 上是 `I386_PAGE_SIZE`，即 4096 字节（[`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h) 里 `#define I386_PAGE_SIZE 4096`）。
 - 后面还有 `k_boot_stack`（同样 4096 字节，注释写作 `kernel stack`）；[`i386/protect.c`](minix3/minix/kernel/arch/i386/protect.c) 里 `tss_init(0, &k_boot_stktop)` 取的是 `k_boot_stack` 的顶。同一个 `mpx.o` 里的这几处栈定义落点相同。
 - 定义处的标签写作 `LABEL(__k_unpaged_k_initial_stktop)`：前缀是**手写在汇编里**的。`head.S` 那一边写的是 `k_initial_stktop`——`head.o` 被改名后，这个引用变成 `__k_unpaged_k_initial_stktop`，与定义处的字面量对上。宏的展开路径在 [`include/asm.h`](minix3/sys/arch/i386/include/asm.h) 里：`LABEL(y)` 展开为 `_LABEL(_C_LABEL(y))`；`_C_LABEL(x)` 在 `__ELF__` 下原样返回 `x`（不添下划线），`_LABEL(x)` 展开为 `.globl x; x:`。三跳之后定义处的符号名就是字面量 `__k_unpaged_k_initial_stktop`，与引用侧被 objcopy 改名后的名字同名。
@@ -557,7 +557,7 @@ LABEL(k_boot_stktop)
 
 | 证据 | 位置 | 排除了什么 |
 |---|---|---|
-| `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc` 的 `.for` 块 | 排除被 `unpaged_*.o(.text)` 通配收走（`mpx.o` 名字无 `unpaged_` 前缀） |
+| `mpx.o` 不在 `objcopy` 改名名单里 | `minix3/minix/kernel/arch/i386/Makefile.inc` 的 `.for` 块 | 排除被 `unpaged_*.o(.bss)` 通配收走（`mpx.o` 名字无 `unpaged_` 前缀） |
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段伪指令 `.data`/`.bss` 的切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的 `.unpaged_bss` 收段条件判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
@@ -573,7 +573,7 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 | 对照项 | x86-32 | ARM32 |
 |---|---|---|
-| 入口寄存器 | `%eax`=魔术值、`%ebx`=`multiboot_info`（压栈传参） | `r0`/`r1`=`argc`/`argv` |
+| 入口寄存器 | `%eax`=魔数、`%ebx`=`multiboot_info`（压栈传参） | `r0`/`r1`=`argc`/`argv` |
 | 调用 | `call pre_init` | `bl pre_init` |
 | 返回 | `%eax`=`kinfo` | `r0`=`kinfo` |
 | 换栈 | `mov $k_initial_stktop, %esp` | `ldr sp, =k_initial_stktop` |
@@ -588,7 +588,7 @@ Minix3 C 树只有 i386 与 earm 两条路径；riscv64 只在 Rust 设计章作
 
 | 四个时刻 | C 里的产物 | 本章结论 |
 |---|---|---|
-| 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
+| 链接布局（§2.1） | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
 | 装载 | `Makefile.inc` 的改名规则 + 外部装载器按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体按 `p_paddr` 落在物理低半；哪些对象进 `.unpaged_*` 低半段由改名名单决定（§2.2A） |
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.3） | 先恒等后内核高半，最后才开分页：`vm_enable_paging` 必须在建表与 `pg_load` 之后，映射建立前开分页会在取指或压栈时触发页错误；`pg_identity` 必须在 `pg_mapkernel` 之前，高半条目才不会被恒等条目覆盖（§2.3） |
 | 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈、压终止槽 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.4 的换栈与跳转段；ARM 对照见 §2.7 |
