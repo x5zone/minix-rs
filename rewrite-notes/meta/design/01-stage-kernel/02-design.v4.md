@@ -1,6 +1,6 @@
 # 02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
 
-> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；`kernel_image_gates` 经 `bootface_common` 只再导出 `write_hex`；测试模块不保留未使用导入、别名假用、假用型标注、未使用的具名导入或多余 `mut`。
+> 状态：DESIGN；轴：02 = 内核镜像；01 = 交接载荷；代码注释为英文自解释结论且不含台账编号（与各 `.ld` 头注一致）；宿主测试不覆盖的臂在 Ch2 显式登记；minix-elf 测试只覆盖解析与段枚举，不镜像消费者拷贝/BSS 逻辑；测试模块不保留未使用导入、别名假用、假用型标注、未使用的具名导入或多余 `mut`。
 > 前序：`02-design.v3.md`（事实来源，非结构契约）。
 
 ## Ch1. 核心抽象
@@ -76,6 +76,8 @@ M-2 的两份非 x86 链接脚本头注按同一口径列差异；`HigherHalf::j
 `HigherHalf` 模块文档区分 direct-core 腿（低地址）与 v1 resume 腿（已在高半 `_start`）；`BootAlloc::region` 仅在三值全零时返回未初始化。
 
 qemu_test 载体的 SP 判据为 x86 `sp + 24 == kern_stack_top`、aarch64/riscv64 `sp == kern_stack_top`；方向与对齐检查保留。
+
+v1 resume 腿把解码结果直接落在 `.bss` 落地存储；`store_kernel_info` 的落地路径在创建任何 `&mut` 之前用原始指针比较源与各存储的地址，同址时整段跳过，只通过原始指针写入不相交的目标，避免与已发布 `KernelInfo` 切片别名。
 
 跨模块可见面只保留 `KERN_SIZE`、`SelfBootParams`、`run_self_boot` 与 `write_hex`；同文件内的 bootface 辅助与 `Elf64Phdr` 收为私有。
 

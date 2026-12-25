@@ -127,7 +127,7 @@ fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
 /// .bss, establishes the stack, selects the form at build time,
 /// then `bl`s into here).
 pub extern "C" fn bootface_a64() -> ! {
-    say("### minix-rs kernel image: aarch64 self-boot\n");
+    early_console::write_str("### minix-rs kernel image: aarch64 self-boot\n");
 
     bootface_common::run_self_boot(
         bootface_common::SelfBootParams {
@@ -141,15 +141,9 @@ pub extern "C" fn bootface_a64() -> ! {
             bump_end: BUMP_BASE + BUMP_SIZE,
         },
         bump_alloc_pages,
-        say,
+        early_console::write_str,
     )
 }
 
 // ── DTB face ───────────────────────────────────────────────────
-// ── Serial face (no heap: fixed-size strings plus hand-rolled hex; PL011
-// identity PA path) ──
-
-fn say(msg: &str) {
-    early_console::write_str(msg);
-}
 

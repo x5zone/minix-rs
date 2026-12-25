@@ -66,6 +66,7 @@ use minix_boot::NR_BOOT_MODULES;
 use boot_shim::opensbi_helpers::{bump_alloc_pages, bump_end_bound, bump_pool_base};
 
 use crate::early_console;
+use kernel_image_gates::write_hex;
 
 // String discipline for this self-boot form (pinned by real-hardware forensics
 // under satp=0): only literals materialized directly at the call site (`auipc`
@@ -111,15 +112,17 @@ const KERN_VIRT_BASE: u64 = 0xFFFF_FFC0_0000_0000;
 /// the RV64 ABI, and `call` does not touch them). The spare `a2` channel is
 /// unused: no in-repo producer sets it.
 pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
-    say("### minix-rs kernel image: riscv64 self-boot\n");
-    say("  boot hart 0x");
-    bootface_common::write_hex(&say, boot_hart);
-    say(" dtb 0x");
-    bootface_common::write_hex(&say, dtb_pa);
-    say("\n");
+    early_console::write_str("### minix-rs kernel image: riscv64 self-boot\n");
+    early_console::write_str("  boot hart 0x");
+    write_hex(&early_console::write_str, boot_hart);
+    early_console::write_str(" dtb 0x");
+    write_hex(&early_console::write_str, dtb_pa);
+    early_console::write_str("\n");
 
     if dtb_pa == 0 {
-        say("### minix-rs kernel image: OpenSBI passed no DTB in a1 — halting\n");
+        early_console::write_str(
+            "### minix-rs kernel image: OpenSBI passed no DTB in a1 — halting\n",
+        );
         crate::halt();
     }
 
@@ -135,7 +138,7 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             bump_end: bump_end_bound(),
         },
         bump_alloc_pages,
-        say,
+        early_console::write_str,
     )
 }
 
@@ -143,14 +146,3 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
 
 // Memory-table projection and bound clipping live in minix-boot
 // (`DtbMemoryMap` / `clip_reserved`), together with their compile-time guards.
-// ── Console face (no heap: fixed-length strings + hand-written hex) ─────────
-//
-// `say` is the only per-face console callback; hex formatting lives once in
-// `bootface_common::write_hex`. The console implementation differs per arch
-// (riscv uses `early_console` here, aarch64 uses `minix_plat::arm64`).
-
-fn say(msg: &str) {
-    early_console::write_str(msg);
-}
-
-

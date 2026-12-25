@@ -600,16 +600,24 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
 
     // Land the memmap and reserved lists directly into the memmap/reserved
     // `.bss` landing stores; the decoded values must survive the first
-    // process-root switch.
-    let memmap_store = unsafe { &mut *crate::globals::MEMMAP_REGION_STORE.get() };
-    let memmap_len = decode_memmap(arena, &scalars, memmap_store)
-        .unwrap_or_else(|e| panic!("kernel-image: handoff v1 memmap invalid: {e:?}"));
-    let memmap_ptr = memmap_store.as_ptr();
+    // process-root switch. Each mutable borrow is scoped so it ends before
+    // any shared slice over the store is built below.
+    let memmap_len = {
+        // SAFETY: boot is single-threaded and this is the only live access to
+        // the landing store; the borrow ends with this block.
+        let store = unsafe { &mut *crate::globals::MEMMAP_REGION_STORE.get() };
+        decode_memmap(arena, &scalars, store)
+            .unwrap_or_else(|e| panic!("kernel-image: handoff v1 memmap invalid: {e:?}"))
+    };
+    let memmap_ptr = crate::globals::MEMMAP_REGION_STORE.get() as *const MemoryRegion;
 
-    let reserved_store = unsafe { &mut *crate::globals::RESERVED_REGION_STORE.get() };
-    let reserved_len = decode_reserved_regions(arena, &scalars, reserved_store)
-        .unwrap_or_else(|e| panic!("kernel-image: handoff v1 reserved invalid: {e:?}"));
-    let reserved_ptr = reserved_store.as_ptr();
+    let reserved_len = {
+        // SAFETY: same single-threaded landing-store discipline as memmap.
+        let store = unsafe { &mut *crate::globals::RESERVED_REGION_STORE.get() };
+        decode_reserved_regions(arena, &scalars, store)
+            .unwrap_or_else(|e| panic!("kernel-image: handoff v1 reserved invalid: {e:?}"))
+    };
+    let reserved_ptr = crate::globals::RESERVED_REGION_STORE.get() as *const MemoryRegion;
 
     let mut wire_modules = [WireBootModule {
         name: [0; 16],
@@ -618,47 +626,83 @@ pub fn arch_boot_resume_v1(arena_pa: u64) -> ! {
     }; WIRE_MODULE_CAP];
     let module_len = decode_modules(arena, &scalars, &mut wire_modules)
         .unwrap_or_else(|e| panic!("kernel-image: handoff v1 modules invalid: {e:?}"));
-    let name_store = unsafe { &mut *crate::globals::BOOT_MODULE_NAME_STORE.get() };
-    let module_store = unsafe { &mut *crate::globals::BOOT_MODULE_STORE.get() };
-    for (i, wire) in wire_modules.iter().enumerate().take(module_len) {
-        let name_len = wire
-            .name
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(wire.name.len());
-        name_store[i].fill(0);
-        name_store[i][..name_len].copy_from_slice(&wire.name[..name_len]);
-        // SAFETY: the name pool is a kernel `.bss` static, so the slice lives
-        // for the whole run; `from_utf8` validates the bytes before constructing
-        // the `str` (the handoff protocol says ASCII, but do not rely on it).
-        let bytes: &'static [u8] = unsafe {
-            core::slice::from_raw_parts(name_store.as_ptr().add(i) as *const u8, name_len)
-        };
-        let name: &'static str = core::str::from_utf8(bytes)
-            .expect("kernel-image: boot module name must be UTF-8/ASCII per handoff protocol");
-        module_store[i] = BootModule {
-            name,
-            start: PhysBytes(wire.start),
-            len: usize::try_from(wire.len)
-                .unwrap_or_else(|_| panic!("kernel-image: module length out of range")),
-        };
+    {
+        let name_store = crate::globals::BOOT_MODULE_NAME_STORE.get() as *mut u8;
+        let module_store = crate::globals::BOOT_MODULE_STORE.get() as *mut BootModule;
+        // First fill the fixed byte pool through raw pointers; no shared
+        // reference into the pool exists yet.
+        for (i, wire) in wire_modules.iter().enumerate().take(module_len) {
+            let name_len = wire
+                .name
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(wire.name.len());
+            // SAFETY: `i < module_len <= WIRE_MODULE_CAP == NR_BOOT_MODULES`,
+            // so the slot is in bounds; the wire name is a local array.
+            unsafe {
+                let slot = name_store.add(i * crate::globals::BOOT_MODULE_NAME_LEN);
+                core::ptr::write_bytes(slot, 0, crate::globals::BOOT_MODULE_NAME_LEN);
+                core::ptr::copy_nonoverlapping(wire.name.as_ptr(), slot, name_len);
+            }
+        }
+        // Then build the landed module list, reading the names from the pool.
+        for (i, wire) in wire_modules.iter().enumerate().take(module_len) {
+            let name_len = wire
+                .name
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(wire.name.len());
+            // SAFETY: the pool is a kernel `.bss` static, so the slice lives
+            // for the whole run; `from_utf8` validates the bytes before
+            // constructing the `str` (the handoff protocol says ASCII, but do
+            // not rely on it).
+            let bytes: &'static [u8] = unsafe {
+                core::slice::from_raw_parts(
+                    name_store.add(i * crate::globals::BOOT_MODULE_NAME_LEN),
+                    name_len,
+                )
+            };
+            let name: &'static str = core::str::from_utf8(bytes)
+                .expect("kernel-image: boot module name must be UTF-8/ASCII per handoff protocol");
+            // SAFETY: `i` is in bounds of the module store; no shared slice
+            // into this store exists yet.
+            unsafe {
+                *module_store.add(i) = BootModule {
+                    name,
+                    start: PhysBytes(wire.start),
+                    len: usize::try_from(wire.len)
+                        .unwrap_or_else(|_| panic!("kernel-image: module length out of range")),
+                };
+            }
+        }
     }
-    let module_ptr = module_store.as_ptr();
+    let module_ptr = crate::globals::BOOT_MODULE_STORE.get() as *const BootModule;
 
-    let platform_store = unsafe { &mut *crate::globals::PLATFORM_SOURCE_STORE.get() };
-    let platform_len = decode_platform_sources(arena, &scalars, platform_store)
-        .unwrap_or_else(|e| panic!("kernel-image: handoff v1 platform invalid: {e:?}"));
-    let platform_ptr = platform_store.as_ptr();
+    let platform_len = {
+        // SAFETY: same single-threaded landing-store discipline as memmap.
+        let store = unsafe { &mut *crate::globals::PLATFORM_SOURCE_STORE.get() };
+        decode_platform_sources(arena, &scalars, store)
+            .unwrap_or_else(|e| panic!("kernel-image: handoff v1 platform invalid: {e:?}"))
+    };
+    let platform_ptr =
+        crate::globals::PLATFORM_SOURCE_STORE.get() as *const minix_boot::PlatformDescSource;
 
-    let param_store = unsafe { &mut *crate::globals::PARAM_BUF_STORE.get() };
-    let param_len = decode_param_buf(arena, &scalars, param_store)
-        .unwrap_or_else(|e| panic!("kernel-image: handoff v1 param invalid: {e:?}"));
-    let param_ptr = param_store.as_ptr();
+    let param_len = {
+        // SAFETY: same single-threaded landing-store discipline as memmap.
+        let store = unsafe { &mut *crate::globals::PARAM_BUF_STORE.get() };
+        decode_param_buf(arena, &scalars, store)
+            .unwrap_or_else(|e| panic!("kernel-image: handoff v1 param invalid: {e:?}"))
+    };
+    let param_ptr = crate::globals::PARAM_BUF_STORE.get() as *const u8;
 
-    let source_store = unsafe { &mut *crate::globals::SOURCE_RECORD_STORE.get() };
-    let source_len = decode_sources(arena, &scalars, source_store)
-        .unwrap_or_else(|e| panic!("kernel-image: handoff v1 sources invalid: {e:?}"));
-    let source_ptr = source_store.as_ptr();
+    let source_len = {
+        // SAFETY: same single-threaded landing-store discipline as memmap.
+        let store = unsafe { &mut *crate::globals::SOURCE_RECORD_STORE.get() };
+        decode_sources(arena, &scalars, store)
+            .unwrap_or_else(|e| panic!("kernel-image: handoff v1 sources invalid: {e:?}"))
+    };
+    let source_ptr =
+        crate::globals::SOURCE_RECORD_STORE.get() as *const minix_boot::SourceRecord;
 
     let kinfo = KernelInfo {
         report: BootReport {
@@ -1494,23 +1538,49 @@ pub fn build_bootstrap_root_mock_with_devices(
     )
 }
 
+/// True when the byte ranges `[a, a + alen)` and `[b, b + blen)` overlap.
+fn bytes_overlap(a: *const u8, alen: usize, b: *const u8, blen: usize) -> bool {
+    if alen == 0 || blen == 0 {
+        return false;
+    }
+    let a_start = a as usize;
+    let a_end = a_start + alen;
+    let b_start = b as usize;
+    let b_end = b_start + blen;
+    a_start < b_end && b_start < a_end
+}
+
+/// True when the byte ranges `[a, a + alen * size_of::<T>())` and
+/// `[b, b + blen * size_of::<T>())` overlap.
+fn ranges_overlap<T>(a: *const T, alen: usize, b: *const T, blen: usize) -> bool {
+    let size = core::mem::size_of::<T>();
+    bytes_overlap(a as *const u8, alen * size, b as *const u8, blen * size)
+}
+
 /// Land a boot-shim slice into a kernel `.bss` store.
 ///
-/// The capacity check is fail-closed; the same-address case is skipped so
-/// `resume_additive` can re-store the slices it decoded into the store
-/// without `ptr::copy` aliasing UB.
-fn land_slice<T: Copy>(src: &[T], dst: &mut [T], what: &str) {
+/// The capacity check is fail-closed. The source is already the store itself
+/// on the v1 resume leg (`resume_additive` re-stores the slices the decoder
+/// landed in `.bss`): that case has nothing to copy and performs no write, so
+/// no `&mut` is ever created over memory a live shared slice points into. A
+/// partial overlap would likewise mean mutating memory the caller still holds
+/// as a shared slice, so it fails closed instead of invoking aliasing UB.
+fn land_slice<T: Copy>(src: &[T], dst: *mut T, dst_len: usize, what: &str) {
     assert!(
-        src.len() <= dst.len(),
+        src.len() <= dst_len,
         "store_kernel_info: {what} exceeds the .bss landing pad"
     );
-    if src.as_ptr() != dst.as_ptr() {
-        // SAFETY: `src.len() <= dst.len()`, the ranges are distinct unless the
-        // pointer equality guard above skipped, and `ptr::copy` tolerates
-        // partial overlap.
-        unsafe {
-            core::ptr::copy(src.as_ptr(), dst.as_mut_ptr(), src.len());
-        }
+    if src.is_empty() || src.as_ptr() == dst as *const T {
+        return;
+    }
+    assert!(
+        !ranges_overlap(src.as_ptr(), src.len(), dst as *const T, dst_len),
+        "store_kernel_info: {what} partially overlaps the .bss landing pad"
+    );
+    // SAFETY: `src.len() <= dst_len`, the two ranges are disjoint (checked
+    // above), and boot is single-threaded.
+    unsafe {
+        core::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
     }
 }
 
@@ -1552,61 +1622,102 @@ fn land_and_store(
         "store_kernel_info: a second store would rewrite a live &'static slot"
     );
     // SAFETY: boot is single-threaded (before BKL exists); one write, then
-    // read-only for the rest of the run.
+    // read-only for the rest of the run. All writes go through raw pointers:
+    // a store that already holds the incoming slice (the v1 resume leg) is
+    // skipped entirely, so no `&mut` is created over memory a live shared
+    // slice in `view` still points into.
     unsafe {
         // The `reserved_regions` payload may be backed by sender storage that
         // does not outlive the handoff: the caller-owned `BootStorage` on the
         // direct leg, or the v1 decoder's landing store on the cross-image
         // leg. Land the bytes in kernel `.bss` — mapped for the whole run —
         // and hand the global copy that pointer.
-        // `ptr::copy` (not `copy_nonoverlapping`) because a partially
-        // overlapping source would be UB under the latter; the exact
-        // same-address case (resume_additive re-stores the decoded slices) is
-        // skipped by the equality guard below.
-        let store = &mut *crate::globals::RESERVED_REGION_STORE.get();
+        let store = crate::globals::RESERVED_REGION_STORE.get() as *mut MemoryRegion;
         let src = view.reserved_regions;
-        land_slice(src, store, "reserved_regions");
+        land_slice(
+            src,
+            store,
+            crate::globals::RESERVED_REGION_STORE_LEN,
+            "reserved_regions",
+        );
         // The `memmap` and `boot_modules` payloads have the same lifetime
         // requirement: their sender storage does not survive the rest of
         // boot on every leg. Land both here before publishing the global
         // copy; module names go into a fixed byte pool, copied strlcpy-style
         // (15-byte bound, same as `vm_handoff::copy_name`).
-        let mstore = &mut *crate::globals::MEMMAP_REGION_STORE.get();
+        let mstore = crate::globals::MEMMAP_REGION_STORE.get() as *mut MemoryRegion;
         let msrc = view.memmap;
-        land_slice(msrc, mstore, "memmap");
-        let bstore = &mut *crate::globals::BOOT_MODULE_STORE.get();
-        let bnames = crate::globals::BOOT_MODULE_NAME_STORE.get();
+        land_slice(
+            msrc,
+            mstore,
+            crate::globals::MEMMAP_REGION_STORE_LEN,
+            "memmap",
+        );
+        let bstore = crate::globals::BOOT_MODULE_STORE.get() as *mut minix_boot::BootModule;
         let bsrc = view.boot_modules;
         assert!(
-            bsrc.len() <= bstore.len(),
+            bsrc.len() <= minix_boot::NR_BOOT_MODULES,
             "store_kernel_info: boot_modules exceeds the .bss landing pad"
         );
-        if bsrc.as_ptr() != bstore.as_ptr() {
+        if !bsrc.is_empty() && bsrc.as_ptr() != bstore as *const minix_boot::BootModule {
+            assert!(
+                !ranges_overlap(
+                    bsrc.as_ptr(),
+                    bsrc.len(),
+                    bstore as *const minix_boot::BootModule,
+                    minix_boot::NR_BOOT_MODULES
+                ),
+                "store_kernel_info: boot_modules partially overlaps the .bss landing pad"
+            );
+            let bnames = crate::globals::BOOT_MODULE_NAME_STORE.get()
+                as *mut [u8; crate::globals::BOOT_MODULE_NAME_LEN];
+            let bnames_len = minix_boot::NR_BOOT_MODULES * crate::globals::BOOT_MODULE_NAME_LEN;
+            assert!(
+                !bytes_overlap(
+                    bsrc.as_ptr() as *const u8,
+                    bsrc.len() * core::mem::size_of::<minix_boot::BootModule>(),
+                    bnames as *const u8,
+                    bnames_len
+                ),
+                "store_kernel_info: boot_modules overlaps the module-name landing pool"
+            );
+            // A public caller could pass a name that already points into the
+            // name pool while the module slice lives elsewhere. Check every
+            // source name before writing anything: mutating the pool while a
+            // caller's `&str` still borrows it would alias.
+            for module in bsrc.iter() {
+                let bytes = module.name.as_bytes();
+                let n = bytes.len().min(crate::globals::BOOT_MODULE_NAME_LEN - 1);
+                assert!(
+                    !bytes_overlap(bytes.as_ptr(), n, bnames as *const u8, bnames_len),
+                    "store_kernel_info: boot module name overlaps the module-name landing pool"
+                );
+            }
+            // First copy all names into the pool through raw pointers; no
+            // shared reference into the pool exists yet.
             for (i, module) in bsrc.iter().enumerate() {
                 let bytes = module.name.as_bytes();
                 let n = bytes.len().min(crate::globals::BOOT_MODULE_NAME_LEN - 1);
-                // The pool reference goes through the raw pointer so the
-                // landed `&'static str` is derived from the `static` itself
-                // (store-lifetime backing), not from a local borrow.
-                let slot = &mut (*bnames)[i];
-                // `copy_from_slice` requires non-overlapping source and
-                // destination. A public caller may pass a `name` that already
-                // points into this landing pool while the module slice itself
-                // lives elsewhere, so use the overlap-safe `ptr::copy` here.
-                // `slot` is a live 16-byte name slot, `bytes` is a live
-                // `&str` slice, and `n <= BOOT_MODULE_NAME_LEN - 1`.
-                core::ptr::copy(bytes.as_ptr(), slot.as_mut_ptr(), n);
-                // Boot-module names are expected to be ASCII literals
-                // (boot-shim `MODULE_NAMES`), but this function is public and
-                // an arbitrary caller could pass a non-ASCII name whose
-                // 15-byte truncation splits a multi-byte sequence. Validate
-                // instead of relying on the caller: on an invalid tail, keep
-                // the longest valid UTF-8 prefix.
+                let slot = bnames.add(i) as *mut u8;
+                core::ptr::write_bytes(slot, 0, crate::globals::BOOT_MODULE_NAME_LEN);
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), slot, n);
+            }
+            // Then build the landed module list, reading the names from the
+            // pool. Boot-module names are expected to be ASCII literals
+            // (boot-shim `MODULE_NAMES`), but this function is public and an
+            // arbitrary caller could pass a non-ASCII name whose 15-byte
+            // truncation splits a multi-byte sequence. Validate instead of
+            // relying on the caller: on an invalid tail, keep the longest
+            // valid UTF-8 prefix.
+            for (i, module) in bsrc.iter().enumerate() {
+                let bytes = module.name.as_bytes();
+                let n = bytes.len().min(crate::globals::BOOT_MODULE_NAME_LEN - 1);
+                let slot: &'static [u8; crate::globals::BOOT_MODULE_NAME_LEN] = &*bnames.add(i);
                 let name: &'static str = match core::str::from_utf8(&slot[..n]) {
                     Ok(s) => s,
                     Err(e) => core::str::from_utf8(&slot[..e.valid_up_to()]).unwrap_or("?"),
                 };
-                bstore[i] = minix_boot::BootModule {
+                *bstore.add(i) = minix_boot::BootModule {
                     name,
                     start: module.start,
                     len: module.len,
@@ -1617,28 +1728,50 @@ fn land_and_store(
         // same source discipline as the three payloads above: caller-owned
         // `BootStorage` on the direct leg, or this image's `.bss` landing
         // store on the v1 leg. They get the same landing treatment.
-        let pstore = &mut *crate::globals::PLATFORM_SOURCE_STORE.get();
+        let pstore = crate::globals::PLATFORM_SOURCE_STORE.get()
+            as *mut minix_boot::PlatformDescSource;
         let psrc = view.platform_sources;
-        land_slice(psrc, pstore, "platform_sources");
-        let param = &mut *crate::globals::PARAM_BUF_STORE.get();
+        land_slice(
+            psrc,
+            pstore,
+            crate::globals::PLATFORM_SOURCE_STORE_LEN,
+            "platform_sources",
+        );
+        let param = crate::globals::PARAM_BUF_STORE.get() as *mut u8;
         let csrc = view.param_buf;
         assert!(
-            csrc.len() <= param.len(),
+            csrc.len() <= crate::globals::PARAM_BUF_STORE_LEN,
             "store_kernel_info: param_buf exceeds the .bss landing pad"
         );
-        if csrc.as_ptr() != param.as_ptr() {
+        if csrc.as_ptr() != param as *const u8 {
+            assert!(
+                !bytes_overlap(
+                    csrc.as_ptr(),
+                    csrc.len(),
+                    param as *const u8,
+                    crate::globals::PARAM_BUF_STORE_LEN
+                ),
+                "store_kernel_info: param_buf partially overlaps the .bss landing pad"
+            );
             // Fixed-length semantics: zero the pad, then copy the bytes so a
             // short buffer has a defined all-zero tail.
-            param.fill(0);
-            param[..csrc.len()].copy_from_slice(csrc);
+            core::ptr::write_bytes(param, 0, crate::globals::PARAM_BUF_STORE_LEN);
+            if !csrc.is_empty() {
+                core::ptr::copy_nonoverlapping(csrc.as_ptr(), param, csrc.len());
+            }
         }
         // Provenance records follow the same landing rule: the v1 decoder
         // already lands them in `.bss`, but the direct and auxiliary faces
         // can hand over a caller-owned `BootStorage` pointer. Land them here
         // so `store_kernel_info` really makes the snapshot self-contained.
-        let sstore = &mut *crate::globals::SOURCE_RECORD_STORE.get();
+        let sstore = crate::globals::SOURCE_RECORD_STORE.get() as *mut minix_boot::SourceRecord;
         let ssrc = view.source_records;
-        land_slice(ssrc, sstore, "source_records");
+        land_slice(
+            ssrc,
+            sstore,
+            crate::globals::SOURCE_RECORD_STORE_LEN,
+            "source_records",
+        );
         let mut k = KernelInfo {
             report: BootReport {
                 memmap: &[],
@@ -1653,12 +1786,12 @@ fn land_and_store(
             },
             authority,
         };
-        k.report.reserved_regions = core::slice::from_raw_parts(store.as_ptr(), src.len());
-        k.report.memmap = core::slice::from_raw_parts(mstore.as_ptr(), msrc.len());
-        k.report.boot_modules = core::slice::from_raw_parts(bstore.as_ptr(), bsrc.len());
-        k.report.platform_sources = core::slice::from_raw_parts(pstore.as_ptr(), psrc.len());
-        k.report.param_buf = core::slice::from_raw_parts(param.as_ptr(), csrc.len());
-        k.report.source_records = core::slice::from_raw_parts(sstore.as_ptr(), ssrc.len());
+        k.report.reserved_regions = core::slice::from_raw_parts(store, src.len());
+        k.report.memmap = core::slice::from_raw_parts(mstore, msrc.len());
+        k.report.boot_modules = core::slice::from_raw_parts(bstore, bsrc.len());
+        k.report.platform_sources = core::slice::from_raw_parts(pstore, psrc.len());
+        k.report.param_buf = core::slice::from_raw_parts(param, csrc.len());
+        k.report.source_records = core::slice::from_raw_parts(sstore, ssrc.len());
         *KERNEL_INFO.get() = Some(k);
     }
     crate::kernel_info().expect("store_kernel_info: KERNEL_INFO just written")
@@ -7147,6 +7280,15 @@ mod tests {
     fn reset_root_mirrors_for_test() {
         reset_root_phys_for_test();
         minix_arch::mock_reset_active_root();
+        // The ptproc mirror lives in the per-CPU global `SMP_STATE`. Install
+        // a fresh single-CPU state here so these tests do not depend on an
+        // earlier test having initialized the global; tests that need a
+        // multi-CPU state call `fresh_ptproc_state()` afterwards.
+        // SAFETY: single-threaded test (workspace forces --test-threads=1).
+        unsafe {
+            *crate::globals::SMP_STATE.get() =
+                Some(crate::smp::SmpState::new_single_cpu());
+        }
         crate::set_current_ptproc_nr(ProcNr(i32::MIN)); // PTPROC_UNSET sentinel
     }
 

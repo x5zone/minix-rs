@@ -3,8 +3,9 @@
 //! The functions below and the module-name pool are architecture-neutral and
 //! identical in both faces. The shared flow lives in [`run_self_boot`]; anything
 //! whose value is genuinely per-arch (DRAM base, kernel bases, DTB placement,
-//! bump pool bounds) arrives as [`SelfBootParams`], and the `say` callback
-//! stays in each shell because its console implementation differs by arch.
+//! bump pool bounds) arrives as [`SelfBootParams`], and the console callback
+//! (`early_console::write_str`) arrives from each shell because its console
+//! implementation differs by arch.
 
 use minix_boot::{
     BUMP_PAGE_SIZE, BootModule, DTB, DtbMemoryMap, MemoryRegion, NR_BOOT_MODULES, PlatformDescSource,
@@ -23,8 +24,7 @@ const _: () = assert!(minix_boot::WIRE_MODULE_CAP >= NR_BOOT_MODULES);
 
 use boot_shim::opensbi_helpers::BootFileTable;
 
-use kernel_image_gates::{be_cell, span_overlaps, trim_trailing_nuls};
-pub(crate) use kernel_image_gates::write_hex;
+use kernel_image_gates::{be_cell, span_overlaps, trim_trailing_nuls, write_hex};
 
 /// Image span shared by both self-boot faces (and checked by the linker
 /// scripts' 2 MiB closure ASSERT). Keeping one copy removes the drift surface
