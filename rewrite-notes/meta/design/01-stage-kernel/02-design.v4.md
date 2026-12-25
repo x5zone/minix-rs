@@ -24,7 +24,7 @@
 
 check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负例已钉住），riscv64 跳转里的 `checked_sub(...).expect(...)` 因此只是静态守卫；`PageSize::try_as_usize` 的 `None` 臂仅 32 位可达，宿主测试不覆盖，登记为已知限制。
 
-`BootPageSupport::validate` 只保留运行期物理地址上界检查，静态尺寸关系改由各架构 `HugePages` 实现旁的 const 断言钉住（测试专用 `from_parts` 仅注入运行期回答）。
+`BootPageSupport::validate` 只保留运行期物理地址上界检查，静态尺寸关系改由各架构 `HugePages` 实现旁的 const 断言钉住（测试专用 `from_parts` 仅注入运行期回答）；宿主负例覆盖 `phys_addr_limit() == 0`（`detect_boot_page_support` 返回 `InvalidPhysAddrLimit`）。
 
 `BootWindows::push` 用单次 `PhysRange` 构造判空/倒序；`validate` 零上界臂、huge 布局四条件、非法基页与栈顶对齐均有宿主负例，`InvalidBasePageSize` 文档只保留运行期含义。
 
@@ -69,7 +69,7 @@ M-2 的两份非 x86 链接脚本头注按同一口径列差异；`HigherHalf::j
 
 ## Ch4. 衔接声明
 
-`span_overlaps` 对空区间返回假；模块落点在 checked 算术后也转调该谓词，溢出仍由 checked 端拒绝。
+`span_overlaps` 对空区间返回假；模块落点转调该谓词，溢出由 `checked_mul` 与 `span_overlaps` 保守覆盖拒绝。
 
 半开区间相交判据统一为 `kernel_image_gates::span_overlaps`，模块源/落点与两个自举保留区共用；溢出采取保守覆盖。
 
@@ -93,4 +93,4 @@ M-8 的测试口径收口：Mock 验证签名，入口 SP/PC/FP 由 QEMU `kmain_
 - `head.S`：第一跳在 01；第二跳（`k_initial_stktop → kmain`）在 02。
 - L0–L10 只在 02 有权威清单；五条生产通路计数只在 01。
 - `check-layout.sh` 头部断言清单覆盖 L0–L10（L3 分 L3a/b/c；L9 三架构同判（跨距须恰好等于 `KERN_SIZE`），三份 `.ld` 的 ASSERT 均为链接期上界兜底；L10 为 C 段归属）；该脚本由 CI 的 `kernel-layout-assertions` 腿执行（`run_all.sh` 仍不调用它），引用这些断言时以该 CI 腿为证据口径。
-- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数在 `place_modules` 内直接比较，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `span_overlaps` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。`PlacementPool` 改为 `names: PhysBytes` + `bump/kern: PhysRange` 三个有类型字段，`kern.end` 由 `start + KERN_SIZE` 在构造处派生；`/chosen` 查找收敛到单一 `chosen_property`；`fw_end` 参数改为 `Option<NonZeroU64>`（riscv 侧为 const），仅在调用上游 `DtbMemoryMap` 边界映射为 0。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
+- `module_gate` 不收 `slot`（`place_modules` 内循环下标仍用于 `NAME_POOL[i]`、`entries[i]`、`module_table[i]` 与拒收诊断的模块序号输出）；表项数在 `place_modules` 内直接比较，`ModuleReject` 只有四个可构造变体；模块源区间与内核镜像相交由 `span_overlaps` 拒收。 `NAME_POOL` 的截断/NUL 终止由 `name_slot` 内的长度断言保证，不另做逐字节回读。 `land_and_store` 对非 ASCII 模块名截断保留合法 UTF-8 前缀。`PlacementPool` 改为 `names: PhysBytes` + `bump/kern: PhysRange` 三个有类型字段，`kern.end` 由 `start + KERN_SIZE` 在构造处派生；`/chosen` 查找收敛到单一 `chosen_property`（`fdt_table_pa`/`fdt_bootargs` 薄包装已删）；`fw_end` 参数改为 `Option<NonZeroU64>`（riscv 侧为 const），仅在调用上游 `DtbMemoryMap` 边界映射为 0。 自举负例覆盖缺 `/memory` 节点与坏 `status`；坏 FDT 容器由 QEMU 在递入前拒绝（已知限制）。
