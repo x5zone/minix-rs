@@ -20,7 +20,7 @@
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
-窗口校验：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（首次映射前对窗口表做一次批量上界预检；`map_huge` 内部另有逐段上界检查），随后直接读 `windows()`；三个调用点各传一次平台上限。
+窗口校验：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（首次映射前对窗口表做一次批量上界预检；`map_huge` 内部另有逐段上界检查），随后直接读 `windows()`；三个调用点各传一次平台上限。宿主负例还钉住窗口越过 `IDENTITY_MAP_END` 时 Step 1 的 boot VA ceiling 断言（`build_bootstrap_root_rejects_window_past_va_ceiling`）。
 
 check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负例已钉住），riscv64 跳转里的 `checked_sub(...).expect(...)` 因此只是静态守卫；`PageSize::try_as_usize` 的 `None` 臂仅 32 位可达，宿主测试不覆盖，登记为已知限制。
 

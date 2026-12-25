@@ -89,8 +89,8 @@ pub struct ModuleCandidate<'a> {
 /// The bump-page gate (page exhaustion, destination overlapping the kernel)
 /// needs the allocator and stays in the caller; everything that can be
 /// decided from the candidate alone lives here so the host suite can pin it.
-/// Four variants are constructible; the entry-count gate is
-/// [`module_table_ok`] and is deliberately not reported through this enum.
+/// Four variants are constructible; the entry-count check lives directly in
+/// `place_modules` and is deliberately not reported through this enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModuleReject {
     /// Basename does not match the contract order at this slot.
@@ -140,11 +140,6 @@ pub fn module_gate<'a>(
         return Some(ModuleReject::SourceOverlapsBump);
     }
     None
-}
-
-/// Entry-count gate: the table must carry at least the contract's slots.
-pub fn module_table_ok(entries: usize, required: usize) -> bool {
-    entries >= required
 }
 
 /// Write a 16-digit lowercase hex value through a caller-supplied `say` callback.
@@ -277,13 +272,6 @@ mod tests {
     #[test]
     fn dtb_bounded_accepts_a_span_starting_at_the_kernel_end() {
         assert!(dtb_bounded(0x5000_1000, 0x1000, 0x4000_0000, 0x6000_0000, 0x5000_0000, 0x1000));
-    }
-
-    #[test]
-    fn module_table_gate_rejects_short_tables() {
-        assert!(module_table_ok(12, 12));
-        assert!(module_table_ok(13, 12));
-        assert!(!module_table_ok(11, 12));
     }
 
     #[test]

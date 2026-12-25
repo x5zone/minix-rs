@@ -5980,6 +5980,28 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "exceeds the boot VA ceiling")]
+    fn build_bootstrap_root_rejects_window_past_va_ceiling() {
+        let support =
+            detect_boot_page_support::<minix_arch::arch::boot_arch::MockBootArch>().unwrap();
+        let layout = KernelLayout {
+            virtual_base: 0xFFFF_8000_0000_0000,
+            physical_base: 0x200_000,
+            size: 0x200_000,
+        };
+        let policy = crate::boot_policy::plan_kernel_mapping::<
+            minix_arch::arch::boot_arch::MockBootArch,
+        >(&support, layout)
+        .unwrap();
+        let mut windows = BootWindows::new();
+        // The physical bound is high enough that only the boot VA ceiling
+        // assert can fail here.
+        windows.push(0x1_0000_0000, 0x1_0000_1000);
+        let _ = crate::build_bootstrap_root_and_enable::<minix_arch::arch::boot_arch::MockBootArch>(
+            PhysBytes(0x1000), &policy, &windows, u64::MAX, &[]);
+    }
+
+    #[test]
     #[should_panic(expected = "kern_virt_base must be page-aligned")]
     fn test_boot_rejects_unaligned_kern_virt_base() {
         let _ = crate::boot_validate_and_prepare::<minix_arch::arch::boot_arch::MockBootArch>(
@@ -6258,6 +6280,90 @@ mod tests {
         };
         let mut info = minimal_store_info();
         info.report.memmap = overlap;
+        store_kernel_info(&info);
+    }
+
+    /// A boot_modules slice partially inside its landing pad must fail closed.
+    #[test]
+    #[should_panic(expected = "boot_modules partially overlaps the .bss landing pad")]
+    fn test_store_kernel_info_rejects_boot_modules_partial_overlap() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        // SAFETY: boot-globals lock held; `add(1)` with length 2 stays inside
+        // the 12-slot landing pad.
+        let overlap = unsafe {
+            core::slice::from_raw_parts(
+                (crate::globals::BOOT_MODULE_STORE.get() as *const minix_boot::BootModule).add(1),
+                2,
+            )
+        };
+        let mut info = minimal_store_info();
+        info.report.boot_modules = overlap;
+        store_kernel_info(&info);
+    }
+
+    /// A boot_modules slice overlapping the module-name pool must fail closed.
+    #[test]
+    #[should_panic(expected = "boot_modules overlaps the module-name landing pool")]
+    fn test_store_kernel_info_rejects_boot_modules_over_name_pool() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        // SAFETY: lock held; align an in-pool pointer to BootModule and write
+        // one valid value there so the slice is well-formed; only the pool
+        // overlap guard is under test.
+        let pool = crate::globals::BOOT_MODULE_NAME_STORE.get() as *mut u8;
+        let off = pool.align_offset(core::mem::align_of::<minix_boot::BootModule>());
+        let slot = unsafe { pool.add(off) as *mut minix_boot::BootModule };
+        unsafe {
+            slot.write(minix_boot::BootModule {
+                name: "",
+                start: PhysBytes(0),
+                len: 0,
+            });
+        }
+        let overlap = unsafe { core::slice::from_raw_parts(slot, 1) };
+        let mut info = minimal_store_info();
+        info.report.boot_modules = overlap;
+        store_kernel_info(&info);
+    }
+
+    /// A module name pointing into the module-name pool must fail closed.
+    #[test]
+    #[should_panic(expected = "boot module name overlaps the module-name landing pool")]
+    fn test_store_kernel_info_rejects_boot_module_name_in_landing_pool() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        let pool = crate::globals::BOOT_MODULE_NAME_STORE.get() as *mut u8;
+        // Write a valid UTF-8 byte so the `&'static str` is well-formed.
+        // SAFETY: boot-globals lock held; slot 0 is in the pool.
+        unsafe { *pool = b'x' };
+        // SAFETY: the byte is valid UTF-8 and the pool lives for the run.
+        let name: &'static str = unsafe {
+            core::str::from_utf8_unchecked(core::slice::from_raw_parts(pool as *const u8, 1))
+        };
+        let modules: &'static [minix_boot::BootModule] =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new([minix_boot::BootModule {
+                name,
+                start: PhysBytes(0),
+                len: 0,
+            }]));
+        let mut info = minimal_store_info();
+        info.report.boot_modules = modules;
+        store_kernel_info(&info);
+    }
+
+    /// param_buf partially inside its landing pad must fail closed.
+    #[test]
+    #[should_panic(expected = "param_buf partially overlaps the .bss landing pad")]
+    fn test_store_kernel_info_rejects_param_partial_overlap() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        // SAFETY: boot-globals lock held; `add(1)` with length 4 stays inside
+        // the 1024-byte pad.
+        let overlap = unsafe {
+            core::slice::from_raw_parts(
+                (crate::globals::PARAM_BUF_STORE.get() as *const u8).add(1),
+                4,
+            )
+        };
+        let mut info = minimal_store_info();
+        info.report.param_buf = overlap;
         store_kernel_info(&info);
     }
 

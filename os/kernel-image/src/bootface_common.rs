@@ -162,7 +162,7 @@ where
         module_table.len()
     );
     let entries = table.valid_entries();
-    if !kernel_image_gates::module_table_ok(entries.len(), NR_BOOT_MODULES) {
+    if entries.len() < NR_BOOT_MODULES {
         say("  table holds 0x");
         write_hex(&say, entries.len() as u64);
         say(" entries, kernel contract needs 0x");
