@@ -19,7 +19,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.1 链接脚本三种形态
 
-- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 在 VMA/AT() 形态上相同，仅基址常量不同）：`x86_64.ld` 首段 VMA 含物理基址；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址。保留 `AT()`（M-1）：装载器按 `p_paddr` 写入，删 `AT()` 会把段体写到 VMA；具体 `AT()` 算式归 §4.1。失败形态：LMA 责任判错会让段体落到 VMA 或错误物理地址（J1）。
+- 讲什么：按三份脚本各列一类（aarch64 与 riscv64 在 VMA/AT() 形态上相同，仅基址常量不同）：`x86_64.ld` 首段 VMA 含物理基址；`aarch64.ld` 与 `riscv64.ld` 的 VMA 不含物理基址。保留 `AT()`（M-1）：装载器按 `p_paddr` 写入，删 `AT()` 会把段体写到 VMA；具体 `AT()` 算式归 §4.1。三形态不合并为一份模板（M-2）：合并模板 + `build.rs --defsym` 会新增生成层并须同步 `check-layout` 预期表与链接脚本测试，故保留三份明文脚本。失败形态：LMA 责任判错会让段体落到 VMA 或错误物理地址（J1）。
 - 学会什么：能判断某形态由谁负责 LMA，并说出三份脚本在 VMA/AT() 形态与基址常量上的差异。
 - 代码锚点：`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_PHYS_BASE`、`os/kernel-image/riscv64.ld:KERNEL_PHYS_BASE`
 - 教学要点：先给分类标准再列三形态；J1 的落点。
@@ -54,7 +54,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.6/3.7/3.8 映射与跳转契约
 
-- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64（把设备 MMIO 窗口映射到内核高半）、Step2c 把设备窗口装入自举根、Step3 enable；M-10 分配器 `resume` 换手；M-11 Step 1 窗口与 PDE 标志 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选）；跳转按 J4 换栈与跳 kmain 成对。
+- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64（把设备 MMIO 窗口映射到内核高半）、Step2c 把设备窗口装入自举根、Step3 enable；M-10 分配器 `resume` 换手（跨镜像续游标、不重发页，单一 `init` 会断游标）；M-11 Step 1 窗口与 PDE 标志 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选：掩盖野访问且无收益）；跳转按 J4 换栈与跳 kmain 成对。
 - 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半。
 - 代码锚点：`os/kernel/src/lib.rs:build_bootstrap_root_and_enable`、`os/kernel/src/boot_alloc.rs:BootAlloc`、`os/kernel/src/boot/higher_half.rs:HigherHalf`
 - 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点；三架构差异留 §4.3/4.4。
