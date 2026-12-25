@@ -20,6 +20,8 @@
 
 `[ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]`：Step 1 的 PDE 标志用 supervisor-only，只对登记设备窗口置 `DEVICE`，不继承 C 的 `USER` + `PWT/PCD`。
 
+`[ARCH: ELF 段过滤不继承 C 的 PF_W/PF_X 过滤，所有 PT_LOAD 均装载]`：M-3 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出；C `loadfile` 跳过 `(p_flags & (PF_W|PF_X)) == 0` 的段，三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载。
+
 窗口校验：`build_bootstrap_root_and_enable` 首句调用 `BootWindows::check(phys_addr_limit)`（首次映射前对窗口表做一次批量上界预检；`map_huge` 内部另有逐段上界检查），随后直接读 `windows()`；三个调用点各传一次平台上限。宿主负例还钉住窗口越过 `IDENTITY_MAP_END` 时 Step 1 的 boot VA ceiling 断言（`build_bootstrap_root_rejects_window_past_va_ceiling`）。
 
 check_boot_postconditions 拒绝 `kern_virt_base <= kern_phys_base`（宿主负例已钉住），riscv64 跳转里的 `checked_sub(...).expect(...)` 因此只是静态守卫；`PageSize::try_as_usize` 的 `None` 臂仅 32 位可达，宿主测试不覆盖，登记为已知限制。
@@ -40,7 +42,7 @@ M-8 的栈顶对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `
 |---|---|---|---|---|---|---|---|
 | M-1 | 生产脚本保留 `AT()` | 保留 | 装载器按 `p_paddr` 写入；删 `AT()` 会把段体写到 VMA | [`_kern_offset`](minix3/minix/kernel/arch/i386/kernel.lds) | 固定物理基址：多段 LMA 重叠，否决 | `os/kernel-image/*.ld` | — |
 | M-2 | 三形态链接脚本 | 重设计 | 三份脚本的差异只在基址常量及其 VMA 约定（bootface 基址、DRAM/BUMP 边界与链接脚本由宿主测试逐值对账）（x86_64 首段 VMA 含物理基址，aarch64/riscv64 不含）、收段/丢弃清单与 `OUTPUT_ARCH`（`riscv64.ld` 头注列出完整清单，`build.rs` 同此口径） | [`kernel.lds`](minix3/minix/kernel/arch/i386/kernel.lds)、[`kernel.lds`](minix3/minix/kernel/arch/earm/kernel.lds) | 合并模板 + `build.rs --defsym`：可行，但新增生成层并须同步 `check-layout.sh` 的 L0 预期表、`linker_scripts_satisfy_boot_alignment_constraints` 与 `test-kernel-image-riscv64.sh` 的符号解析；当前选三份明文脚本，否决模板生成 | `x86_64.ld`/`aarch64.ld`/`riscv64.ld` | — |
-| M-3 | ELF 解析器自建 | 重设计 | 输入字节无对齐保证，错误变体可测；Rust 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出，C `loadfile` 跳过 `(p_flags & (PF_W\|PF_X)) == 0` 的段；三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载 | [`loadfile`](minix3/sys/lib/libsa/loadfile_elf32.c) | 复用 C `loadfile`：无对齐保证、错误不可测，否决 | `os/libs/minix-elf/src/lib.rs` | — |
+| M-3 | ELF 解析器自建 | [ARCH] | 输入字节无对齐保证，错误变体可测；Rust 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出，C `loadfile` 跳过 `(p_flags & (PF_W\|PF_X)) == 0` 的段；三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载 | [`loadfile`](minix3/sys/lib/libsa/loadfile_elf32.c) | 复用 C `loadfile`：无对齐保证、错误不可测，否决 | `os/libs/minix-elf/src/lib.rs` | — |
 | M-4 | 栈顶由 `kern_virt_base+kern_size` 派生 | 重设计 | 符号值随形态变；测试载体无符号 | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)、[`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) | wire 携带栈顶：重复算术恒等式、载体无符号，否决 | `os/libs/minix-boot/src/kernel_info.rs:fn derive_kern_stack_top`（`fn kern_stack_top` 与 `boot_validate_and_prepare` 都调用它） | — |
 | M-5 | `HugePages` 扩展 trait | 重设计 | 大页是能力，策略与机制分离；`split_huge` 也在 `HugePages`，大页机制只放在 `HugePages` 一个 trait | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c)、[`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c) | 各架构直接写大页分支：策略与机制耦合，否决 | `os/arch/src/arch/paging_ext.rs:trait HugePages` | — |
 | M-6 | 2 MiB 收口 + 链接期 ASSERT | 重设计 | 满足大页阶梯；L5/L9 | [`_kern_size`](minix3/minix/kernel/arch/i386/kernel.lds) | 不 2 MiB 收口：大页阶梯与栈顶对齐要求不成立，否决 | 三份 `.ld` | — |

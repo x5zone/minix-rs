@@ -48,10 +48,7 @@
 //! fixed-size byte buffers plus `early_console::write_str`, leaving no
 //! baked-pointer legs.
 
-use core::sync::atomic::{AtomicU64, Ordering};
-
 use crate::bootface_common;
-use minix_boot::BumpRegion;
 
 use minix_plat::arm64::early_console;
 
@@ -88,15 +85,7 @@ const BUMP_SIZE: u64 = 0x0200_0000;
 // The name pool, the pure-function gates and the shared boot flow live in
 // `bootface_common`.
 
-// ── bump pool (aarch64's own cursor over its own fixed region) ──
-
-/// Monotonic cursor over `[BUMP_BASE, BUMP_BASE + BUMP_SIZE)`. The region
-/// base/end are aarch64 board constants; the arithmetic is the same
-/// `minix_boot::BumpRegion` the riscv half and the kernel-side allocator use
-/// (single source for the bounds check, `used_bytes` and the consistency
-/// predicate). The atomic carries the cursor without a `static mut`
-/// reference under edition 2024; boot is single-threaded.
-static BUMP_NEXT: AtomicU64 = AtomicU64::new(BUMP_BASE);
+// ── bump pool bounds (aarch64 board constants; cursor lives in bootface_common) ──
 
 const _: () = assert!(BUMP_BASE % minix_boot::BUMP_PAGE_SIZE == 0);
 const _: () = assert!(BUMP_SIZE % minix_boot::BUMP_PAGE_SIZE == 0);
@@ -106,20 +95,6 @@ const _: () = assert!(BUMP_SIZE % minix_boot::BUMP_PAGE_SIZE == 0);
 // first module take lands inside the running image. The runtime check in
 // `place_modules` is the second gate.
 const _: () = assert!(KERN_PHYS_BASE + bootface_common::KERN_SIZE <= BUMP_BASE);
-
-/// Allocate `num_pages` pages; a zero-page request is refused by
-/// `BumpRegion::alloc_pages` (it would hand out duplicate addresses and break
-/// the non-overlap invariant).
-fn bump_alloc_pages(num_pages: usize) -> Option<u64> {
-    let mut region = BumpRegion::resumed(
-        BUMP_BASE,
-        BUMP_NEXT.load(Ordering::Relaxed),
-        BUMP_BASE + BUMP_SIZE,
-    );
-    let addr = region.alloc_pages(num_pages)?;
-    BUMP_NEXT.store(region.next(), Ordering::Relaxed);
-    Some(addr)
-}
 
 // ── Entry ──────────────────────────────────────────────────────
 
@@ -140,7 +115,6 @@ pub extern "C" fn bootface_a64() -> ! {
             bump_start: BUMP_BASE,
             bump_end: BUMP_BASE + BUMP_SIZE,
         },
-        bump_alloc_pages,
         early_console::write_str,
     )
 }

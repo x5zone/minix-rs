@@ -63,7 +63,7 @@
 use crate::bootface_common;
 use minix_boot::NR_BOOT_MODULES;
 
-use boot_shim::opensbi_helpers::{bump_alloc_pages, bump_end_bound, bump_pool_base};
+use boot_shim::opensbi_helpers::{bump_end_bound, bump_pool_base};
 
 use crate::early_console;
 use kernel_image_gates::write_hex;
@@ -137,7 +137,6 @@ pub extern "C" fn bootface(boot_hart: u64, dtb_pa: u64) -> ! {
             bump_start: bump_pool_base(),
             bump_end: bump_end_bound(),
         },
-        bump_alloc_pages,
         early_console::write_str,
     )
 }

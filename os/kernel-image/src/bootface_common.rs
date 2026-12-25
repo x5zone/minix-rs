@@ -127,16 +127,15 @@ struct PlacementPool {
 /// pool addresses and console differ, so they arrive as a [`PlacementPool`]
 /// plus callbacks. `module_table` is the caller's exclusive
 /// landing array.
-fn place_modules<B, S>(
+fn place_modules<S>(
     table: &BootFileTable,
     memmap: &[MemoryRegion],
     pool: PlacementPool,
     module_table: &mut [BootModule],
-    mut bump_alloc_pages: B,
+    bump: &mut minix_boot::BumpRegion,
     say: S,
 ) -> Option<()>
 where
-    B: FnMut(usize) -> Option<u64>,
     S: Fn(&str),
 {
     assert!(
@@ -200,7 +199,7 @@ where
         }
         let len = entry.len as usize;
         let pages = len.div_ceil(BUMP_PAGE_SIZE as usize);
-        let dest = bump_alloc_pages(pages)?;
+        let dest = bump.alloc_pages(pages)?;
         // The pool was supposed to sit clear of the kernel image; assert it
         // on every take rather than trusting the constant relation alone.
         assert!(
@@ -272,23 +271,26 @@ pub(crate) struct SelfBootParams {
 ///
 /// The two thin faces print their own banner (their console and literal
 /// discipline differ) and then call this with their constants. Everything
-/// below is architecture-neutral; the bump allocator and console arrive as
-/// callbacks so no per-arch value is duplicated here.
+/// below is architecture-neutral; the bump pool is self-held here and only the
+/// console arrives as a callback so no per-arch value is duplicated here.
 ///
 /// @semantic Shared direct-boot producer flow that builds a validated `BootReport` and hands it to arch boot.
 /// @c-anchor [ARCH: FW_PAYLOAD direct-boot shape; Minix3 C has no equivalent self-boot path]
-/// @owner `kernel-image` bootface owns the flow; arch-specific face supplies bump/console callbacks.
+/// @owner `kernel-image` bootface owns the flow; arch-specific face supplies the console callback.
 /// @failure Panics/halt on invalid DTB/table/layout/module/param state (fail-closed before handoff).
 /// @test `os/kernel-image` bootface/check-layout paths and QEMU boot smoke (`os/qemu-tests/`)
-pub(crate) fn run_self_boot<B, S>(
+pub(crate) fn run_self_boot<S>(
     params: SelfBootParams,
-    mut bump_alloc_pages: B,
     say: S,
 ) -> !
 where
-    B: FnMut(usize) -> Option<u64>,
     S: Fn(&str),
 {
+    let mut bump = minix_boot::BumpRegion::resumed(
+        params.bump_start,
+        params.bump_start,
+        params.bump_end,
+    );
     // Sender-side semantic storage. It lives on this `-> !` frame; the
     // receiver lands the slices into the kernel's `.bss` before any page
     // table is built, so no `'static` sender view is needed.
@@ -402,17 +404,17 @@ where
     // 3. Bump pool: root page → page-table bump area → name pool, in that
     //    order and non-overlapping; module page takes come after.
     let pool_exhaust = "### minix-rs kernel image: bump pool exhausted — halting\n";
-    let Some(cur_root) = bump_alloc_pages(1) else {
+    let Some(cur_root) = bump.alloc_pages(1) else {
         say(pool_exhaust);
         crate::halt()
     };
     let root_page = PhysBytes(cur_root);
-    let Some(pt_base) = bump_alloc_pages(PT_BUMP_PAGES) else {
+    let Some(pt_base) = bump.alloc_pages(PT_BUMP_PAGES) else {
         say(pool_exhaust);
         crate::halt()
     };
     let pt_end = pt_base + (PT_BUMP_PAGES as u64) * BUMP_PAGE_SIZE;
-    let Some(names_pool) = bump_alloc_pages(1) else {
+    let Some(names_pool) = bump.alloc_pages(1) else {
         say(pool_exhaust);
         crate::halt()
     };
@@ -459,7 +461,7 @@ where
                 .expect("placement pool: kernel span must not be inverted"),
             },
             module_table,
-            &mut bump_alloc_pages,
+            &mut bump,
             &say,
         )
         .is_none()
