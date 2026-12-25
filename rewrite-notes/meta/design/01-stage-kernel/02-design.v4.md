@@ -79,7 +79,7 @@ qemu_test 载体的 SP 判据为 x86 `sp + 24 == kern_stack_top`、aarch64/riscv
 
 v1 resume 腿把解码结果直接落在 `.bss` 落地存储；`store_kernel_info` 的落地路径在创建任何 `&mut` 之前用原始指针比较源与各存储的地址，同址时整段跳过，只通过原始指针写入不相交的目标，避免与已发布 `KernelInfo` 切片别名。
 
-跨模块可见面只保留 `KERN_SIZE`、`SelfBootParams`、`run_self_boot` 与 `write_hex`；同文件内的 bootface 辅助与 `Elf64Phdr` 收为私有。
+跨模块可见面只保留 `KERN_SIZE`、`SelfBootParams` 与 `run_self_boot`；同文件内的 bootface 辅助与 `Elf64Phdr` 收为私有；`write_hex` 由 `bootface.rs` 直接从 `kernel_image_gates` 导入，两个自举薄壳把各自的 `early_console::write_str` 直接交给共享流程。
 
 M-3 的 `e_type` 只作局部校验、不再存进 `Elf64Ehdr`（错误臂由独立测试钉住）。
 
