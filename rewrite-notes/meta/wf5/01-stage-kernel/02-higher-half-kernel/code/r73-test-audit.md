@@ -1,0 +1,96 @@
+<!-- wf5 {"body_sha": "d2c05e24a1242331df729e9ef7dcfbc0c34f2a9dbc2233f9443dc68d99cab150", "commit": "4baec1d012f8cf8e4029dde9939f13e8fef8f9df", "dispatch": "ses_wf502highecode73testae33bc9ffad86", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/test-audit.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r73-bcc86acc/inputs/body-ch12-077d9adc.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r73-bcc86acc/test-audit.prompt.md": 1.0}, "role": "test-audit", "round": "r73", "rules": "bd09d2a4b7ff84ca", "unit": "code", "upstream": {"body-ch12": "077d9adce7c1aba6efb168d022d9a9c9fc51005a1c43b6c22dffb94e59a5eefb", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P2] §Ch4. 衔接声明 — 完备性/失败路径：`NAME_POOL` 与单页 `names_pool` 的容量关系没有编译期或宿主测试约束，`NAME_SLOT` 也未与内核 `BOOT_MODULE_NAME_LEN` 对位钉住；把 [`NAME_SLOT`](os/kernel-image/src/bootface_common.rs) 从 16 改为 512 后，`cargo test -p kernel-image --lib`（25 项）、`cargo test -p minix-kernel --features mock --test store_before_alloc_pin` 与 `cargo check -p kernel-image --target aarch64-unknown-none --features fw-aarch64-none` 均 exit 0，而 [`place_modules`](os/kernel-image/src/bootface_common.rs) 的 `slot = names.0 + i * NAME_SLOT` 与 `copy_nonoverlapping(..., NAME_SLOT)` 在 i≥8 时写出 [`bump.alloc_pages(1)`](os/kernel-image/src/bootface_common.rs) 的 4 KiB 页外，并破坏内核 16 字节名字截断契约 — 最小修法：在 `bootface_common.rs` 增加 `const _: () = assert!(NR_BOOT_MODULES * NAME_SLOT <= BUMP_PAGE_SIZE);` 并钉 `NAME_SLOT == 16`，在 `gates.rs` 补一条字面量宿主断言 — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 依据: fact:fact#F1, fact:fact#F4, body-ch12:§2.1, body-ch12:§2.2
+- §Ch1. 核心抽象 OK — 依据: body-ch12:§1.1, body-ch12:§1.2, fact:fact#F3
+- §Ch2. 四条不变量 OK — 依据: body-ch12:§1.2, body-ch12:§2.3, body-ch12:§2.5
+- §Ch3. 决策清单 OK — 依据: fact:fact#F1, fact:fact#F2, fact:fact#F4, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+- §Ch4. 衔接声明 OPEN — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+
+## Probes
+- CE-01: PASS — evidence: 表：failures=[]，warnings=[CE-02, CE-05, CE-06, CE-08]（CE-01 未列）
+- 覆盖表: 条目=R-001；后果=B；可达=host；现有测试=三架构实现旁 const 断言 huge_page_layout_is_static + arch/paging.rs::test_mock_huge_pages_capability（钉 HUGE_PAGE_SIZES==[GIB_1, MIB_2]）；变红改动=MockPaging::HUGE_PAGE_SIZES 删去 MIB_2 → 实现 const 断言编译失败且该测试红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-002；后果=B；可达=host；现有测试=三架构实现旁 const 断言 + paging_ext::detect_reports_unsupported_preferred_with_supported_fallback（preferred 尺寸随 HUGE_PAGE_SIZE 取 GIB_1 并断言不支持）；变红改动=M4：NoGibPaging::HUGE_PAGE_SIZE GIB_1→MIB_2；已执行=101；verdict=OK
+- 覆盖表: 条目=R-003；后果=B；可达=host；现有测试=三架构实现旁 const 断言 + paging_ext::detect_reports_the_mock_platform_facts（fallback().size()==MIB_2）与 detect_reports_unsupported_preferred_with_supported_fallback（fallback().supported()）；变红改动=NoGibPaging::FALLBACK_HUGE_PAGE_SIZE MIB_2→GIB_1 → fallback supported 断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-004；后果=A；可达=host；现有测试=无（文档注释行，无执行语义；对应行为由 R-005 的 default_split_huge_reports_not_supported 覆盖）；变红改动=不适用；已执行=—；verdict=不适用(纯文档注释，行为由 R-005 承担)
+- 覆盖表: 条目=R-005；后果=A；可达=host；现有测试=paging_ext::default_split_huge_reports_not_supported（assert_eq!(p.split_huge(...).err(), Some(NotSupported))）；变红改动=M1：默认 split_huge 返回 AllocationFailed；已执行=101；verdict=OK
+- 覆盖表: 条目=R-006；后果=A；可达=host；现有测试=paging_ext::validate_rejects_zero_phys_addr_limit、detect_rejects_untrusted_phys_addr_limit、detect_rejects_zero_phys_addr_limit_from_platform（err()==Some(InvalidPhysAddrLimit)）；变红改动=M2：validate 的 phys_addr_limit == 0 改为 == 1；已执行=101；verdict=OK
+- 覆盖表: 条目=R-007；后果=A；可达=host；现有测试=paging_ext::named_sizes_have_their_byte_values（assert_eq!(PageSize::KIB_4.bytes(), 4096)）；变红改动=M3：KIB_4 Self(4096)→Self(4097)；已执行=101；verdict=OK
+- 覆盖表: 条目=R-008；后果=A；可达=host；现有测试=paging_ext::named_sizes_have_their_byte_values（assert_eq!(PageSize::MIB_2.bytes(), 1 << 21)）；变红改动=MIB_2 1<<21→1<<20 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-009；后果=A；可达=host；现有测试=paging_ext::named_sizes_have_their_byte_values（assert_eq!(PageSize::GIB_1.bytes(), 1 << 30)）；变红改动=GIB_1 1<<30→1<<29 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-010；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(0)==None）；变红改动=try_from_bytes 放行 bytes==0 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-011；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(2048)==None）；变红改动=下界 4096→2048 → Some(2048) 使该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-012；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(3000)==None）；变红改动=条件改为 bytes > 0（去掉下界与 2 的幂检查）→ 3000 被接受；已执行=—；verdict=OK
+- 覆盖表: 条目=R-013；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(4095)==None）；变红改动=条件改为 bytes > 0（去掉下界与 2 的幂检查）→ 4095 被接受；已执行=—；verdict=OK
+- 覆盖表: 条目=R-014；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(6144)==None）；变红改动=条件改为 bytes > 0（去掉下界与 2 的幂检查）→ 6144 被接受；已执行=—；verdict=OK
+- 覆盖表: 条目=R-015；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(4096)==Some(KIB_4)）；变红改动=条件改为 bytes > 4096 → 4096 被拒；已执行=—；verdict=OK
+- 覆盖表: 条目=R-016；后果=A；可达=host；现有测试=paging_ext::construction_rejects_non_powers_of_two_and_sub_page_sizes（try_from_bytes(8192)==Some(PageSize(8192))）；变红改动=try_from_bytes 只接受 4096 → 8192 被拒；已执行=—；verdict=OK
+- 覆盖表: 条目=R-017；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（detect_boot_page_support::<MockBootArch>().unwrap()）；变红改动=detect_boot_page_support 返回 Err → unwrap panic；已执行=—；verdict=OK
+- 覆盖表: 条目=R-018；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（base_page_size()==KIB_4）；变红改动=MockPaging::PAGE_SIZE 改 8192 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-019；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（phys_addr_limit()==1<<52）；变红改动=MockPaging::phys_addr_limit 返回 1<<48 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-020；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（preferred().size()==GIB_1）；变红改动=MockPaging::HUGE_PAGE_SIZE 改 MIB_2 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-021；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（assert!(preferred().supported())）；变红改动=MockPaging::supports_huge_page 恒 false → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-022；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（fallback().size()==MIB_2）；变红改动=MockPaging::FALLBACK_HUGE_PAGE_SIZE 改 GIB_1 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-023；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（assert!(fallback().supported())）；变红改动=MockPaging::supports_huge_page 只认 GIB_1 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-024；后果=A；可达=host；现有测试=paging_ext::detect_reports_the_mock_platform_facts（assert_eq!(support.validate(), Ok(()))）；变红改动=validate 恒返回 Err → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-025；后果=A；可达=host；现有测试=paging_ext::detect_rejects_untrusted_phys_addr_limit（result.err()==Some(InvalidPhysAddrLimit)）；变红改动=phys_addr_limit 失败时改返回 Ok 或别的错误变体 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-026；后果=A；可达=host；现有测试=paging_ext::usize_round_trip_is_checked_not_truncating（try_from_usize(size.bytes() as usize)==Some(size)）；变红改动=try_from_usize 恒 None → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-027；后果=A；可达=host；现有测试=paging_ext::usize_round_trip_is_checked_not_truncating（try_as_usize()==Some(size.bytes() as usize)；None 臂 32 位限制已在注释登记）；变红改动=try_as_usize 恒 None → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-028；后果=A；可达=host；现有测试=paging_ext::usize_round_trip_is_checked_not_truncating（try_from_usize(0)==None）；变红改动=try_from_usize 放行 0 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-029；后果=A；可达=host；现有测试=paging_ext::validate_rejects_zero_phys_addr_limit（assert_eq!(support.validate(), Err(InvalidPhysAddrLimit))）；变红改动=M2：validate 零上界判断改 ==1；已执行=101；verdict=OK
+- 覆盖表: 条目=R-030；后果=A；可达=host；现有测试=paging_ext::validate_rejects_zero_phys_addr_limit 的 Err(InvalidPhysAddrLimit) 断言；变红改动=M2：validate 零上界判断改 ==1；已执行=101；verdict=OK
+- 覆盖表: 条目=R-031；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（fallback 不在列表→false）；变红改动=去掉 fallback_listed 条件 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-032；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（[GIB_1,MIB_2] 正例→true）；变红改动=把 preferred_listed 条件恒假 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-033；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（preferred 不在列表→false）；变红改动=去掉 preferred_listed 条件 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-034；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（fallback==KIB_4→false）；变红改动=去掉 fallback.bytes() > KIB_4 条件 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-035；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（preferred==fallback→false）；变红改动=去掉 preferred.bytes() > fallback.bytes() 条件 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-036；后果=A；可达=host；现有测试=paging_ext::huge_page_layout_checks_all_four_static_conditions（preferred 小于 fallback→false）；变红改动=顺序条件改成 >= 或删除 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-037；后果=A；可达=host；现有测试=paging_ext::default_split_huge_reports_not_supported（assert_eq!(...err(), Some(NotSupported))）；变红改动=M1：默认 split_huge 返回 AllocationFailed；已执行=101；verdict=OK
+- 覆盖表: 条目=R-038；后果=B；可达=host；现有测试=paging_ext::bad_base_arch::detect_rejects_non_page_size_base（err()==Some(InvalidBasePageSize)）；变红改动=M5：BadBasePaging::PAGE_SIZE 3000→4096；已执行=101；verdict=OK
+- 覆盖表: 条目=R-039；后果=A；可达=host；现有测试=无（BadBasePaging 测试替身的 trait 占位转发，detect_boot_page_support 只读 PAGE_SIZE/phys_addr_limit/supports_huge_page，不调用 enable）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-040；后果=A；可达=host；现有测试=无（BadBasePaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-041；后果=A；可达=host；现有测试=无（BadBasePaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-042；后果=A；可达=host；现有测试=无（BadBasePaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-043；后果=B；可达=host；现有测试=无（该测试在 base_page_size 检查处即返回 InvalidBasePageSize，不读 HUGE_PAGE_SIZES）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，早退路径不读取)
+- 覆盖表: 条目=R-044；后果=B；可达=host；现有测试=无（同 R-043，早退不读 HUGE_PAGE_SIZE）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，早退路径不读取)
+- 覆盖表: 条目=R-045；后果=B；可达=host；现有测试=无（同 R-043，早退不读 FALLBACK_HUGE_PAGE_SIZE）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，早退路径不读取)
+- 覆盖表: 条目=R-046；后果=A；可达=host；现有测试=paging_ext::bad_base_arch::detect_rejects_non_page_size_base（assert_eq!(err(), Some(InvalidBasePageSize))）；变红改动=M5：PAGE_SIZE 3000→4096；已执行=101；verdict=OK
+- 覆盖表: 条目=R-047；后果=B；可达=host；现有测试=paging_ext::detect_reports_unsupported_preferred_with_supported_fallback（detect 经 PAGE_SIZE 正常返回）；变红改动=NoGibPaging::PAGE_SIZE 改 3000 → detect 返回 Err，unwrap panic；已执行=—；verdict=OK
+- 覆盖表: 条目=R-048；后果=A；可达=host；现有测试=无（NoGibPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-049；后果=A；可达=host；现有测试=无（NoGibPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-050；后果=A；可达=host；现有测试=无（NoGibPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-051；后果=A；可达=host；现有测试=无（NoGibPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-052；后果=B；可达=host；现有测试=无（detect_boot_page_support 不读 HUGE_PAGE_SIZES，且 NoGibPaging 自覆写 supports_huge_page）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，不被读取)
+- 覆盖表: 条目=R-053；后果=B；可达=host；现有测试=paging_ext::unsupported_preferred::detect_reports_unsupported_preferred_with_supported_fallback（assert!(!preferred().supported())）；变红改动=M4：NoGibPaging::HUGE_PAGE_SIZE GIB_1→MIB_2；已执行=101；verdict=OK
+- 覆盖表: 条目=R-054；后果=B；可达=host；现有测试=paging_ext::unsupported_preferred::detect_reports_unsupported_preferred_with_supported_fallback（assert!(fallback().supported())）；变红改动=FALLBACK MIB_2→GIB_1 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-055；后果=A；可达=host；现有测试=paging_ext::unsupported_preferred::detect_reports_unsupported_preferred_with_supported_fallback（detect_boot_page_support::<NoGibArch>().unwrap()）；变红改动=detect 返回 Err → unwrap panic；已执行=—；verdict=OK
+- 覆盖表: 条目=R-056；后果=A；可达=host；现有测试=paging_ext::unsupported_preferred::detect_reports_unsupported_preferred_with_supported_fallback（assert!(!preferred().supported())）；变红改动=M4；已执行=101；verdict=OK
+- 覆盖表: 条目=R-057；后果=A；可达=host；现有测试=paging_ext::unsupported_preferred::detect_reports_unsupported_preferred_with_supported_fallback（assert!(fallback().supported())）；变红改动=FALLBACK MIB_2→GIB_1 → 该断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-058；后果=B；可达=host；现有测试=paging_ext::zero_limit::detect_rejects_zero_phys_addr_limit_from_platform（err()==Some(InvalidPhysAddrLimit)）；变红改动=ZeroLimitPaging::PAGE_SIZE 改 3000 → 先返回 InvalidBasePageSize，断言红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-059；后果=A；可达=host；现有测试=无（ZeroLimitPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-060；后果=A；可达=host；现有测试=无（ZeroLimitPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-061；后果=A；可达=host；现有测试=无（ZeroLimitPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-062；后果=A；可达=host；现有测试=无（ZeroLimitPaging 测试替身占位方法，不被调用）；变红改动=不适用；已执行=—；verdict=不适用(测试替身占位方法，不被调用)
+- 覆盖表: 条目=R-063；后果=B；可达=host；现有测试=无（该测试只断言零上界错误，不读 huge 常量）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，不被读取)
+- 覆盖表: 条目=R-064；后果=B；可达=host；现有测试=无（该测试只断言零上界错误，不读 huge 常量）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，不被读取)
+- 覆盖表: 条目=R-065；后果=B；可达=host；现有测试=无（该测试只断言零上界错误，不读 huge 常量）；变红改动=不适用；已执行=—；verdict=不适用(测试替身常量，不被读取)
+- 覆盖表: 条目=R-066；后果=A；可达=host；现有测试=paging_ext::zero_limit::detect_rejects_zero_phys_addr_limit_from_platform（err()==Some(InvalidPhysAddrLimit)）；变红改动=M2：validate 零上界判断改 ==1；已执行=101；verdict=OK
+- 覆盖表: 条目=R-067；后果=A；可达=qemu/cross-build；现有测试=const 断言（编译期）+ kernel_info.rs BOOT_MODULE_IDENTITIES 定长数组（长度 NR_BOOT_MODULES）；变红改动=NR_BOOT_MODULES 12→13 → minix-boot 宿主编译失败（数组初始化长度不匹配）；已执行=—；verdict=OK
+- 覆盖表: 条目=R-068；后果=B；可达=host；现有测试=gates::bootface_layout_constants_are_pinned（numeric(BUMP_SIZE)==0x0200_0000）；变红改动=M7：BUMP_SIZE 0x0200_0000→0x0100_0000；已执行=101；verdict=OK
+- 覆盖表: 条目=R-069；后果=A；可达=host；现有测试=gates::bootface_layout_constants_are_pinned（断言字面量 "const BUMP_BASE: u64 = DRAM_BASE + 0x0400_0000;"）；变红改动=BUMP_BASE 偏移 0x0400_0000→0x0400_0001 → 宿主测试红且交叉构建 const 断言失败；已执行=—；verdict=OK
+- 覆盖表: 条目=R-070；后果=A；可达=host；现有测试=gates::bootface_layout_constants_are_pinned（numeric(BUMP_SIZE)==0x0200_0000）；变红改动=BUMP_SIZE→0x0200_0001 → 宿主测试红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-071；后果=A；可达=host；现有测试=gates::bootface_layout_constants_are_pinned（钉 DRAM/KERN_PHYS_BASE/KERN_SIZE/BUMP_BASE 数值及 bump_base+bump_size 上界）+ bootface_bases_match_linker_scripts；变红改动=KERN_PHYS_BASE 加 1 → 两项宿主测试红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-072；后果=A；可达=qemu/cross-build；现有测试=bin 内 const 断言（宿主不编译 bin，无宿主断言）；变红改动=BootStorage 增字段超 16 KiB → aarch64/riscv64 kernel-image 交叉构建 const 断言失败；已执行=—；verdict=OK
+- 覆盖表: 条目=R-073；后果=A；可达=host；现有测试=handoff_v1::arena_partition_arithmetic_matches_the_design（WIRE_END-WIRE_OFFSET==7616 含 12×32）+ bin const 断言；变红改动=WIRE_MODULE_CAP 12→11 → 宿主测试红且目标构建 const 断言失败；已执行=—；verdict=OK
+- 覆盖表: 条目=R-074；后果=B；可达=host；现有测试=gates::bootface_layout_constants_are_pinned（numeric(KERN_SIZE)==0x40_0000 且三份 .ld ASSERT 上界相等）；变红改动=M6：KERN_SIZE 0x40_0000→0x20_0000；已执行=101；verdict=OK
+- 覆盖表: 条目=R-075；后果=A；可达=qemu/cross-build；现有测试=const eval NAME_POOL 构建时断言（宿主不编译 bin）；变红改动=MODULE_NAMES 任一名字 ≥16 字节 → 目标构建 const eval 失败；已执行=—；verdict=OK
+- 覆盖表: 条目=R-076；后果=A；可达=qemu；现有测试=gates::boot_table_addr_requires_alignment_and_containment（对齐/包含闸）+ QEMU test-kernel-image-riscv64-bootface.sh B4 unaligned/outside 与 bad-sig 负例；变红改动=select_boot_table 去掉 is_multiple_of(8) → 宿主测试红且 QEMU bad-unaligned 负例红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-077；后果=A；可达=qemu；现有测试=结构性保证（fill_modules 传 [BootModule; WIRE_MODULE_CAP]，R-073 的 const 断言保证 WIRE_MODULE_CAP≥NR_BOOT_MODULES）；变红改动=不适用；已执行=—；verdict=不适用(内部调用方结构性保证，断言臂不可构造)
+- 覆盖表: 条目=R-078；后果=A；可达=host；现有测试=gates::module_dest_gate_rejects_kernel_overlap_and_overflow（重叠/越界/溢出）+ QEMU 自举 12 模块落地；变红改动=module_dest_ok 恒 true → 宿主测试红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-079；后果=A；可达=host；现有测试=gates::module_gate_rejects_* 四条拒收 + module_dest_gate + QEMU test-riscv64-boot-full.sh 12 模块拷贝；变红改动=module_gate 去掉 in_memmap_range 检查 → 宿主 SourceOutsideMemmap 测试红；已执行=—；verdict=OK
+- 覆盖表: 条目=R-080；后果=A；可达=qemu；现有测试=无（NAME_SLOT 与单页 names_pool 容量无断言；宿主 25+1 测试与 aarch64 check 全绿）；变红改动=M8：NAME_SLOT 16→512 → kernel_image_gates 25 项、store_before_alloc_pin 与 aarch64 cargo check 均 exit 0，place_modules 写出 4 KiB 页外；已执行=0；verdict=缺
+- 变异: os/kernel-image/src/bootface_common.rs:place_modules（NAME_SLOT 16→512，names_pool 单页 4096 B 被 12×512 B 写出页外；宿主 gates 25 项、store_before_alloc_pin 与 aarch64 cargo check 全绿，见 R-080）
+
+SUBAGENT WORK END
