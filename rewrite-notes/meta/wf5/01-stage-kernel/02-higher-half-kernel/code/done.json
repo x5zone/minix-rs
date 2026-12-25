@@ -1,12 +1,12 @@
 {
- "commit": "e16f7773df1543d101ebb7e4cf2febbf0e3479c9",
+ "commit": "1f7aa235a7763491483abbc2c24b68641eb4585e",
  "unit": "code",
- "rounds": 63,
+ "rounds": 70,
  "counter": 2,
- "rules": "96a31eba71f10e3f",
+ "rules": "bd09d2a4b7ff84ca",
  "upstream": {
   "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
-  "body-ch12": "978f71b720f5d952bdf1a71327292fa72b5c79945d8793af111f4be862b4b142"
+  "body-ch12": "6b123ce08d0fdcdd5e581d07551e318c6b40f058a0bc995a1758b8a055275225"
  },
  "gates": {
   "cargo-check": 0,
@@ -272,13 +272,25 @@
   "F-625c62820493": "p3",
   "F-ce8eb0551d93": "p3",
   "F-f1ca73072aca": "p3",
-  "F-1a9f5627783f": "p3"
+  "F-1a9f5627783f": "p3",
+  "F-5768c9201a8c": "resolved",
+  "F-e37e2a9599a1": "p3",
+  "F-9b26e17700be": "resolved",
+  "F-07c84c827ff8": "resolved",
+  "F-6333df4b9223": "resolved",
+  "F-02cf7aef1ac8": "p3",
+  "F-15a58c084ceb": "p3",
+  "F-7b623063b693": "resolved",
+  "F-7161e87d1a83": "p3",
+  "F-4b3704f328b1": "resolved",
+  "F-63d001e34233": "resolved",
+  "F-5c4df2c20684": "p3"
  },
- "at": "2026-12-21T15:58:04+0800",
+ "at": "2026-12-25T18:14:33+0800",
  "code_delta": {
   "files": 31,
-  "added": 2974,
-  "deleted": 2877,
+  "added": 3570,
+  "deleted": 3063,
   "since": "5aefb51be5b5"
  }
 }
