@@ -518,6 +518,141 @@ def _p3_commit_ok(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
     return add + dele <= config.P3_FIX_MAX_LINES * len(ids)
 
 
+def _done_at(gv: gitview.GitView, doc: str, key: str, rev: str) -> bool:
+    """该单元在 rev 时刻有可读且指向其祖先的完成记录。"""
+    text = gv.show(rev, config.done_path(doc, key))
+    if not text:
+        return False
+    try:
+        rec = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(rec, dict) or rec.get("unit") != key:
+        return False
+    commit = str(rec.get("commit") or "")
+    return bool(_SHA40.fullmatch(commit)) and gv.is_ancestor(commit, rev)
+
+
+def _seam_findings_at(gv: gitview.GitView, doc: str, units: dict[str, table.Unit],
+                      rev: str) -> dict[str, str] | None:
+    """从 rev 时刻的 seam 证据报告算出真实 finding id → location；无完整轮返回 None。"""
+    seam = units.get("seam")
+    if seam is None:
+        return None
+    roles = {r.name for r in seam.roles}
+    base = config.evidence_dir(doc, "seam")
+    by_round: dict[int, dict[str, report.Report]] = {}
+    for path in gv.list_files(rev, base):
+        if not path.startswith(base + "/"):
+            continue
+        m = _REPORT_NAME.match(path.rsplit("/", 1)[-1])
+        if not m:
+            continue
+        n, role = int(m.group(1)), m.group(2)
+        if role not in roles:
+            continue
+        text = gv.show(rev, path) or ""
+        rep, perrs = report.parse_partial(text)
+        if perrs:
+            continue
+        by_round.setdefault(n, {})[role] = rep
+    complete = [n for n, rs in by_round.items() if set(rs) == roles]
+    if not complete:
+        return None
+    out: dict[str, str] = {}
+    for n in complete:
+        for role, rep in by_round[n].items():
+            for fnd in rep.findings:
+                fid = report.finding_id(doc, "seam", n, role, fnd.location,
+                                        fnd.claim, fnd.level)
+                out[fid] = fnd.location
+    return out
+
+
+def seam_repair_ok(gv: gitview.GitView, doc: str, commit: str,
+                   units: dict[str, table.Unit]) -> bool:
+    """作者确认的 seam 跨章一致性修复提交。
+
+    契约（最小范围）：单父提交只改 seam 单元路径；带 `Seam-Repair: F-…` 与
+    `Refs: F-…`，引用的 id 全是父提交已有 seam 报告里的真实 finding，且提交
+    真的改了这些 finding 的位置；父提交上 seam 的全部输入已 done、seam 已有
+    至少一轮完整评审。普通提交、改代码/设计/证据的提交、无真实 finding 的
+    提交都不算，仍按原规则重开。
+    """
+    seam = units.get("seam")
+    if seam is None:
+        return False
+    cache = getattr(gv, "_seam_repair_cache", None)
+    if cache is None:
+        cache = {}
+        gv._seam_repair_cache = cache
+    key = (doc, commit, seam.path, tuple(seam.inputs),
+           tuple(r.name for r in seam.roles))
+    if key in cache:
+        return cache[key]
+    ok = False
+    parent = gv.parent(commit) if gv.parent_count(commit) == 1 else None
+    paths = gv.changed_paths(commit) if parent else []
+    if parent and paths and all(p == seam.path for p in paths):
+        tr = gitview.trailers(gv.message(commit))
+        ids = tr.get("Seam-Repair", [])
+        refs = tr.get("Refs", [])
+        if ids and refs and set(ids) <= set(refs):
+            if all(_done_at(gv, doc, ik, parent) for ik in seam.inputs):
+                findings = _seam_findings_at(gv, doc, units, parent)
+                if findings is not None and all(
+                        fid in findings and _location_changed(
+                            gv, doc, seam, commit, findings[fid], units)
+                        for fid in set(ids) | set(refs)):
+                    ok = True
+    cache[key] = ok
+    return ok
+
+
+def effective_content_sig(gv: gitview.GitView, doc: str, unit: table.Unit,
+                          rev: str, units: dict[str, table.Unit]) -> str:
+    """忽略合法 seam-repair 提交的单元内容指纹。
+
+    只有正文文档单元受影响：从 rev 往回跳过尾部连续的合法 seam-repair 提交，
+    返回其之前的内容指纹，使已完成的上游单元与下游绑定保持稳定。seam 单元
+    本身、非正文路径、以及尾部出现普通内容改动的历史都返回真实指纹（fail-closed）。
+    """
+    actual = artifact.content_sig(gv, unit, rev)
+    seam = units.get("seam")
+    if unit.key == "seam" or seam is None or unit.path != seam.path or unit.kind != "doc":
+        return actual
+    cache = getattr(gv, "_effective_sig_cache", None)
+    if cache is None:
+        cache = {}
+        gv._effective_sig_cache = cache
+    key = (doc, unit.key, rev, unit.path, tuple(sorted(units)))
+    if key in cache:
+        return cache[key]
+    base = rev
+    saw_repair = False
+    for c in gv.path_commits(rev, unit.path):
+        parent = gv.parent(c)
+        if not parent:
+            break
+        if artifact.content_sig(gv, unit, c) == artifact.content_sig(gv, unit, parent):
+            continue
+        if seam_repair_ok(gv, doc, c, units):
+            saw_repair = True
+            base = parent
+            continue
+        break
+    sig = artifact.content_sig(gv, unit, base) if saw_repair else actual
+    cache[key] = sig
+    return sig
+
+
+def upstream_sigs(gv: gitview.GitView, doc: str, unit: table.Unit,
+                  rev: str, units: dict[str, table.Unit]) -> dict[str, str]:
+    """单元输入的内容指纹；正文输入用 seam-repair 稳定的 effective 指纹。"""
+    return {ik: effective_content_sig(gv, doc, units[ik], rev, units)
+            for ik in unit.inputs if ik in units}
+
+
 def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
                 findings: dict[str, FindingState], open_p3: set[str],
                 author_edits: set[str], units: dict[str, table.Unit]) -> bool:
@@ -546,6 +681,8 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
         if artifact.content_sig(gv, unit, c) == artifact.content_sig(gv, unit, parent or ""):
             continue
         saw_change = True
+        if unit.key != "seam" and seam_repair_ok(gv, doc, c, units):
+            continue
         if c in author_edits:
             continue
         tr = gitview.trailers(gv.message(c))
@@ -1031,13 +1168,13 @@ def gate_binding(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
 
     `tool_rev` 给定时按该提交里的门工具内容算哈希（核验旧门记录用），否则读工作区。"""
     binding: dict[str, str] = {
-        "content": artifact.content_sig(gv, unit, head),
+        "content": effective_content_sig(gv, doc, unit, head, units),
         "rules": rules,
     }
     for ik in unit.inputs:
         iu = units.get(ik)
         if iu is not None:
-            binding[f"input:{ik}"] = artifact.content_sig(gv, iu, head)
+            binding[f"input:{ik}"] = effective_content_sig(gv, doc, iu, head, units)
     if unit.kind == "design":
         binding["os@HEAD"] = gv.tree_id(head, "os")
         binding["doc_code_ref"] = gv.blob(head, "rewrite-notes/meta/db/doc_code_ref.csv") or ""
@@ -1199,8 +1336,7 @@ def unit_state(doc: str, key: str, root: Path | None = None,
     rounds, errors, warnings = load_rounds(gv, doc, unit, head)
     author, aerrs = load_author(gv, doc, head)
     errors += aerrs
-    upstream_now = {ik: artifact.content_sig(gv, units[ik], head)
-                    for ik in unit.inputs if ik in units}
+    upstream_now = upstream_sigs(gv, doc, unit, head, units)
     findings, counter, serrs, final_change = simulate(gv, doc, unit, rounds, author, rules,
                                                       upstream_now, head, units)
     errors += serrs

@@ -24,6 +24,7 @@ class GitView:
         self._files: dict[tuple[str, str], list[str]] = {}
         self._numstat: dict[tuple[str, tuple[str, ...] | None], tuple[int, int]] = {}
         self._commits: dict[tuple[str, str], list[str]] = {}
+        self._path_commits: dict[tuple[str, str], list[str]] = {}
         self._anc: dict[tuple[str, str], bool] = {}
         self._tree: dict[tuple[str, str], str] = {}
         self._fp_cache: dict[tuple[str, ...], tuple[tuple, str]] = {}
@@ -159,6 +160,14 @@ class GitView:
             self._commits[key] = [x for x in out.split() if x]
         return self._commits[key]
 
+    def path_commits(self, rev: str, path: str) -> list[str]:
+        """改过 path 的提交，由新到旧（只含 rev 的祖先）。"""
+        key = (rev, path)
+        if key not in self._path_commits:
+            out = self.git("log", "--format=%H", rev, "--", path, check=False)
+            self._path_commits[key] = [x for x in out.split() if x]
+        return self._path_commits[key]
+
     def is_ancestor(self, a: str, b: str) -> bool:
         """a 是 b 的祖先（a == b 也算）。"""
         if not a or not b:
@@ -283,7 +292,7 @@ class GitView:
         return out
 
 
-_TRAILER_RE = re.compile(r"^(Refs|P3):\s*(.+)$", re.M)
+_TRAILER_RE = re.compile(r"^(Refs|P3|Seam-Repair):\s*(.+)$", re.M)
 _FID_RE = re.compile(r"F-[0-9a-f]{12}")
 
 

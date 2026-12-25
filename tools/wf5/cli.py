@@ -237,8 +237,7 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
             "dispatch": disp, "head": head, "rules": status.rules_hash(gv),
             "run_dir": str(rdir),
-            "upstream": {ik: artifact.content_sig(gv, units[ik], head)
-                         for ik in unit.inputs if ik in units},
+            "upstream": status.upstream_sigs(gv, doc, unit, head, units),
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
             "bootstrap": boot, "corrections": [], "reads": {},
             "model": model,
@@ -419,8 +418,7 @@ def cmd_round(args) -> int:
     n = len(st.rounds) + 1
     head = gv.head()
     rules_now = status.rules_hash(gv)
-    upstream = {ik: artifact.content_sig(gv, units[ik], "HEAD")
-                for ik in unit.inputs if ik in units}
+    upstream = status.upstream_sigs(gv, doc, unit, "HEAD", units)
     content = artifact.content_sig(gv, unit, "HEAD")
     rdir, reused = _find_reusable_round(root=root, doc=doc, unit=key, n=n,
                                         rules=rules_now, upstream=upstream,

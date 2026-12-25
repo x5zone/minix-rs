@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import unittest
 from unittest import mock
 
@@ -421,6 +422,181 @@ class T13AuthorTargetsOnlyForOpen(Base):
             closed_by="", closed_round=0, last_open_round=3,
             last_open_commit="", open_rounds=3, fix_commit="")
         self.assertEqual(status._author_targets({st.id: st}), [st.id])
+
+
+class SeamRepair(Base):
+    """seam 跨章修复：合法 seam-repair 不重开上游；seam 需最终稿 fresh 评审。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.units = fixture.seed(self.repo)
+        editor = table.Role("editor", "prompt/briefs/editor.md")
+        self.units["body"] = table.Unit("body", 4, "rewrite-notes/t.md", "doc",
+                                        ("outline",), (editor,), (), chapters=("1.",))
+        self.units["ch7"] = table.Unit("ch7", 13, "rewrite-notes/t.md", "doc",
+                                       ("body",), (editor,), (), chapters=("2.",))
+        self.units["code"] = table.Unit("code", 5, "rewrite-notes/meta/design/t.md",
+                                        "design", ("body",), (editor,), ())
+        self.units["seam"] = table.Unit("seam", 14, "rewrite-notes/t.md", "seam",
+                                        ("body", "code", "ch7"),
+                                        tuple(table._role(r) for r in table.ROLE6),
+                                        (), chapters=("1.", "2."))
+        self.repo.write("rewrite-notes/meta/design/t.md",
+                        "# Design\n\n## Ch1. 核心抽象\n\n设计正文。\n")
+        self.repo.write("os/x.rs", "pub fn x() {}\n")
+        self.repo.commit("design artifact")
+        self.gv = GitView(self.repo.root)
+        for key in ("body", "code", "ch7"):
+            self._finish_clean(self.units[key])
+
+    def st(self, key: str = "body"):
+        gv = GitView(self.repo.root)
+        return status.unit_state(DOC, key, root=self.repo.root, units=self.units, gv=gv)
+
+    def _round(self, unit: table.Unit, n: int, findings=None, verdicts=None,
+               head: str | None = None) -> str:
+        gv = GitView(self.repo.root)
+        head = head or gv.head()
+        upstream = status.upstream_sigs(gv, DOC, unit, head, self.units)
+        art = artifact.at(gv, DOC, unit, head)
+        pos = [p.id for p in art.positions] if art else []
+        plans = {}
+        for role in [r.name for r in unit.roles]:
+            fnds = (findings or {}).get(role, [])
+            verds = (verdicts or {}).get(role)
+            if verds is None:
+                verds = [f"- {pid} OK — {pid}" for pid in pos]
+            rel = self.repo.write_report(DOC, unit, n, role, head,
+                                         findings=fnds, verdicts=verds,
+                                         rules=self.repo.rules(), upstream=upstream)
+            plans[role] = {"dispatch": "ses_test", "out_rel": rel, "head": head,
+                           "read_shas": {}, "positions": pos,
+                           "prompt_rel": "tmp/test.prompt.md",
+                           "model": "opencode-go/hy4-flash", "bootstrap": "test",
+                           "corrections": []}
+        ppath = config.plan_path(DOC, unit.key, n)
+        plan = json.loads((self.repo.root / ppath).read_text(encoding="utf-8"))
+        plan["roles"] = plans
+        self.repo.write(ppath, json.dumps(plan, ensure_ascii=False, indent=1))
+        return self.repo.commit(f"{unit.key} r{n:02d} report")
+
+    def _write_done(self, unit: table.Unit) -> None:
+        st = self.st(unit.key)
+        assert st.next["action"] == "done", (unit.key, st.next,
+                                              st.rounds[-1].line_invalid if st.rounds else None)
+        gv = GitView(self.repo.root)
+        rec = {"commit": gv.head(), "unit": unit.key, "rounds": len(st.rounds),
+               "counter": st.counter, "rules": st.rules, "upstream": st.upstream,
+               "gates": {}, "gates_unit": []}
+        p = self.repo.root / config.done_path(DOC, unit.key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.repo.commit(f"done {unit.key}")
+
+    def _finish_clean(self, unit: table.Unit) -> None:
+        for n in (1, 2):
+            self._round(unit, n)
+        self._write_done(unit)
+
+    def _seam_round1(self) -> str:
+        claim = "跨章引用不一致"
+        fid = report.finding_id(DOC, "seam", 1, "editor", "§1", claim, "P2")
+        self._round(self.units["seam"], 1,
+                    findings={"editor": [("P2", "§1", claim, "§1")]},
+                    verdicts={"editor": [f"- §1 OPEN — {fid}", "- §2 OK — §2"]})
+        return fid
+
+    def _seam_repair(self, fid: str, text: str | None = None, msg: str | None = None) -> str:
+        new = text or fixture.BODY_TEXT.replace("正文甲。", "正文甲（seam 修）。").replace(
+            "正文乙。", "正文乙（seam 修）。")
+        self.repo.write("rewrite-notes/t.md", new)
+        return self.repo.commit(msg or f"Seam repair\n\nRefs: {fid}\nSeam-Repair: {fid}")
+
+    def test_valid_seam_repair_keeps_upstream_done_and_forces_seam_round(self):
+        fid = self._seam_round1()
+        old_sig = artifact.content_sig(GitView(self.repo.root), self.units["body"], "HEAD")
+        self._seam_repair(fid)
+        self.assertEqual(self.st("body").status, "done")
+        self.assertEqual(self.st("code").status, "done")
+        self.assertEqual(self.st("ch7").status, "done")
+        gv = GitView(self.repo.root)
+        self.assertEqual(
+            status.effective_content_sig(gv, DOC, self.units["body"], "HEAD", self.units),
+            old_sig)
+        seam = self.st("seam")
+        self.assertNotEqual(seam.status, "done")
+        self.assertEqual(seam.next["action"], "round")
+        self.assertEqual(seam.findings[fid].state, "fixed")
+        self.assertEqual(seam.counter, 0)
+
+    def test_ordinary_doc_edit_still_reopens_upstream(self):
+        self._seam_round1()
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（普通改）。"))
+        self.repo.commit("ordinary edit")
+        self.assertEqual(self.st("body").status, "changed_after_done")
+
+    def test_fake_seam_repair_finding_still_reopens(self):
+        self._seam_round1()
+        fake = "F-000000000000"
+        self._seam_repair(fake)
+        self.assertEqual(self.st("body").status, "changed_after_done")
+
+    def test_seam_repair_without_seam_round_is_not_exempt(self):
+        fake = "F-000000000000"
+        self._seam_repair(fake)
+        self.assertEqual(self.st("body").status, "changed_after_done")
+
+    def test_seam_repair_touching_code_is_not_exempt(self):
+        fid = self._seam_round1()
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（修）。"))
+        self.repo.write("os/x.rs", "pub fn x() { let _ = 1; }\n")
+        self.repo.commit(f"Seam repair\n\nRefs: {fid}\nSeam-Repair: {fid}")
+        self.assertEqual(self.st("body").status, "changed_after_done")
+        self.assertEqual(self.st("code").status, "changed_after_done")
+
+    def test_seam_repair_touching_design_doc_is_not_exempt(self):
+        fid = self._seam_round1()
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲（修）。"))
+        self.repo.write("rewrite-notes/meta/design/t.md",
+                        "# Design\n\n## Ch1. 核心抽象\n\n设计正文（改）。\n")
+        self.repo.commit(f"Seam repair\n\nRefs: {fid}\nSeam-Repair: {fid}")
+        self.assertEqual(self.st("body").status, "changed_after_done")
+        self.assertEqual(self.st("code").status, "changed_after_done")
+
+    def test_seam_fresh_round_blocking_finding_prevents_done(self):
+        fid = self._seam_round1()
+        self._seam_repair(fid)
+        claim = "最终稿仍有跨章问题"
+        fid2 = report.finding_id(DOC, "seam", 2, "editor", "§2", claim, "P2")
+        self._round(self.units["seam"], 2,
+                    findings={"editor": [("P2", "§2", claim, "§2")]},
+                    verdicts={"editor": ["- §1 OK — §1", f"- §2 OPEN — {fid2}"]})
+        seam = self.st("seam")
+        self.assertNotEqual(seam.status, "done")
+        self.assertEqual(seam.next["action"], "fix")
+        self.assertEqual(seam.findings[fid2].state, "open")
+
+    def test_old_clean_rounds_do_not_cover_seam_repair(self):
+        claim = "措辞"
+        fid = report.finding_id(DOC, "seam", 1, "editor", "§1", claim, "P3")
+        self._round(self.units["seam"], 1,
+                    findings={"editor": [("P3", "§1", claim, "§1")]},
+                    verdicts={"editor": [f"- §1 OPEN — {fid}", "- §2 OK — §2"]})
+        gv = GitView(self.repo.root)
+        self.repo.author(DOC, [{"act": "waive-editorial", "finding": fid,
+                                "mid": "m1", "digest": "测试豁免编辑类 finding",
+                                "commit": gv.head(), "at": "2026-01-01T00:00:00+0000"}])
+        self.repo.commit("author waive")
+        self._round(self.units["seam"], 2)
+        self._write_done(self.units["seam"])
+        self.assertEqual(self.st("seam").status, "done")
+        self._seam_repair(fid, text=fixture.BODY_TEXT.replace("正文甲。", "正文甲（再修）。"))
+        seam = self.st("seam")
+        self.assertNotEqual(seam.status, "done")
+        self.assertEqual(seam.next["action"], "round")
 
 
 if __name__ == "__main__":
