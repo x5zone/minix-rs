@@ -25,7 +25,7 @@
 //!
 //! # Deviation from Minix3 `loadfile`
 //!
-//! `[ARCH: ELF 段过滤不继承 C 的 PF_W/PF_X 过滤，所有 PT_LOAD 均装载]`
+//! `[ARCH: ELF segment filtering does not inherit C's PF_W/PF_X filter; all PT_LOAD segments are loaded]`
 //! Minix3 `loadfile_elf32.c` skips `PT_LOAD` segments with
 //! `(p_flags & (PF_W|PF_X)) == 0`. `SegmentIter` yields every `PT_LOAD`
 //! segment: the three production linker scripts place `.rodata` in its own
