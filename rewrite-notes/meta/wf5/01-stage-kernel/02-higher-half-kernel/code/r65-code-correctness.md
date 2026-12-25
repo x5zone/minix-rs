@@ -1,0 +1,16 @@
+<!-- wf5 {"body_sha": "5c46207e5a8d21948ff74a2149c03b984fc9b3ca566f20408332aade9174a8d8", "commit": "10a1b87ece9f68b15d254913345f4307122505ba", "dispatch": "ses_wf502highecode65codec011ee8aab66c", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/code-correctness.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r65-03bfc8b0/code-correctness.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r65-03bfc8b0/inputs/body-ch12-6b123ce0.md": 1.0}, "role": "code-correctness", "round": "r65", "rules": "bd09d2a4b7ff84ca", "unit": "code", "upstream": {"body-ch12": "6b123ce08d0fdcdd5e581d07551e318c6b40f058a0bc995a1758b8a055275225", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P1] §Ch4. 衔接声明 — `arch_boot_resume_v1` 把解码后的 `KernelInfo` 切片直接指向 `.bss` 落地存储（`memmap`/`reserved_regions`/`boot_modules`/`platform_sources`/`param_buf`/`source_records`），随后 `resume_additive` → `store_kernel_info` → `land_and_store` 在切片仍存活时对同一静态存储取 `&mut`，并把重叠的 `&[T]` 与 `&mut [T]` 同时传给 `land_slice`；`src.as_ptr() == dst.as_ptr()` 只跳过 `ptr::copy`，不消除别名，v1 resume 启动（三架构生产链）即构成 Rust 别名 UB，`noalias` 优化可能破坏指针比较或拷贝 — 最小修法：在创建任何 `&mut` 前用原始指针比较 `src.as_ptr()` 与各 store 的原始地址，同址时整段跳过，或让 `land_slice` 及各载荷落地函数只接收 `*mut T`/`*const T` 与长度，避免同时持有重叠的 `&`/`&mut` — 依据: §Ch4. 衔接声明, §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — 依据: §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, §Ch1. 核心抽象, §Ch2. 四条不变量, §Ch3. 决策清单, §Ch4. 衔接声明, fact:fact#F1, fact:fact#F4, body-ch12:§2.5
+- §Ch1. 核心抽象 OK — 依据: §Ch1. 核心抽象, §Ch2. 四条不变量, §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
+- §Ch2. 四条不变量 OK — 依据: §Ch2. 四条不变量, fact:fact#F1, fact:fact#F2, fact:fact#F3, fact:fact#F4, body-ch12:§2.3, body-ch12:§2.5
+- §Ch3. 决策清单 OK — 依据: §Ch3. 决策清单, §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）, body-ch12:§2.1, body-ch12:§2.2A 两段式布局：unpaged 段与高半段
+- §Ch4. 衔接声明 OPEN — 依据: §Ch4. 衔接声明, §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴）
+
+## Probes
+- CE-01: PASS — evidence: 表：代码集 12 个 os/**/*.rs 文件，failures=[]，freeze_failures=[]
+- 反例: os/kernel/src/lib.rs:fn land_and_store（§Ch4. 衔接声明）— v1 resume 路径中 view 的切片已指向 .bss 落地存储，land_and_store 仍对同一存储取 &mut 并与仍存活的 &[T] 同时传入 land_slice，src.as_ptr()==dst.as_ptr() 只跳过拷贝不消除别名，构成 Rust 别名 UB。
+
+SUBAGENT WORK END
