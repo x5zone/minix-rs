@@ -12,10 +12,9 @@ use minix_boot::{BUMP_PAGE_SIZE, MemoryRegion};
 
 /// Whether `[pa, pa + len)` overlaps the half-open window `[lo, hi)`.
 ///
-/// `saturating_add` makes a wrapped span cover the remaining address space,
-/// which is the conservative answer for a gate.
+/// An overflowing end conservatively counts as overlapping; other spans use exact half-open bounds.
 pub fn span_overlaps(pa: u64, len: u64, lo: u64, hi: u64) -> bool {
-    len > 0 && lo < hi && pa < hi && pa.saturating_add(len) > lo
+    len > 0 && lo < hi && pa.checked_add(len).is_none_or(|end| pa < hi && end > lo)
 }
 
 /// Is the whole `[pa, pa + len)` inside one memmap range? `checked_add` keeps
@@ -351,6 +350,7 @@ mod tests {
             u64::MAX - 0x20,
             u64::MAX,
         ));
+        assert!(span_overlaps(u64::MAX - 0x10, 0x200, 0, 0x1000));
     }
 
     #[test]
