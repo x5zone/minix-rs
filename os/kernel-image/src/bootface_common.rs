@@ -98,23 +98,6 @@ fn chosen_property<'a>(fdt: &fdt::Fdt<'a>, name: &str) -> Option<&'a [u8]> {
     Some(chosen.property(name)?.value)
 }
 
-/// `/chosen`'s `opensbi,boot-file-table` property as a physical address
-/// (big-endian 4/8-byte cell).
-fn fdt_table_pa(fdt: &fdt::Fdt<'_>) -> Option<u64> {
-    be_cell(chosen_property(fdt, "opensbi,boot-file-table")?)
-}
-
-/// Trim all trailing NUL padding from a DTB string property cell.
-/// `/chosen`'s `bootargs` string, via `all_nodes` for the same reason
-/// (the crate's `chosen()` helper panics when `find_node` misses the node).
-fn fdt_bootargs<'a>(fdt: &fdt::Fdt<'a>) -> Option<&'a str> {
-    // DTB strings are NUL-terminated; a property cell may carry trailing NUL
-    // padding. Trim every trailing NUL so the boot-args view never exposes one
-    // to the parameter parser (a lone trailing NUL would survive strip_suffix).
-    let value = trim_trailing_nuls(chosen_property(fdt, "bootargs")?);
-    core::str::from_utf8(value).ok()
-}
-
 /// DTB source bound shared by both self-boot faces (rejects overflow, a
 /// non-identity VA, and a blob overlapping the kernel image).
 ///
@@ -402,7 +385,7 @@ where
 
     // 2. BootFileTable: the DTB /chosen channel must pass the DRAM bound and
     //    magic gates before it is dereferenced.
-    let table_pa = fdt_table_pa(&fdt)
+    let table_pa = chosen_property(&fdt, "opensbi,boot-file-table").and_then(be_cell)
         .and_then(|pa| select_boot_table(memmap, pa, core::mem::size_of::<BootFileTable>() as u64))
         .filter(|pa| table_magic_ok(*pa));
     let Some(table_pa) = table_pa else {
@@ -500,9 +483,14 @@ where
         1
     });
 
-    // The DTB `/chosen/bootargs` is the direct-boot parameter source.
+    // The DTB `/chosen/bootargs` is the direct-boot parameter source. DTB
+    // strings are NUL-terminated; trim trailing NUL padding so a lone trailing
+    // NUL does not survive strip_suffix in the parameter parser.
     storage.fill_param(|out| {
-        let input = fdt_bootargs(&fdt).unwrap_or("");
+        let input = chosen_property(&fdt, "bootargs")
+            .map(trim_trailing_nuls)
+            .and_then(|v| core::str::from_utf8(v).ok())
+            .unwrap_or("");
         let stats = minix_boot::normalize_param_buf(input.as_bytes(), out);
         say("  param_buf bytes=");
         write_hex(&say, stats.bytes as u64);

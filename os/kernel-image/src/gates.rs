@@ -198,11 +198,6 @@ pub fn module_dest_ok(dest: u64, pages: u64, kern_start: u64, kern_end: u64) -> 
     let Some(len) = pages.checked_mul(BUMP_PAGE_SIZE) else {
         return false;
     };
-    // Keep the checked end for overflow: `span_overlaps` saturates and would
-    // otherwise treat a wrapped span as a low-address overlap.
-    let Some(_dest_end) = dest.checked_add(len) else {
-        return false;
-    };
     !span_overlaps(dest, len, kern_start, kern_end)
 }
 

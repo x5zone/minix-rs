@@ -640,4 +640,112 @@ mod page_size_tests {
             assert!(support.fallback().supported());
         }
     }
+
+    #[cfg(feature = "runtime-window")]
+    mod zero_limit {
+        use super::super::{detect_boot_page_support, HugePages, PageSize, PageSupportError};
+        use crate::arch::boot_arch::BootArch;
+        use crate::arch::boot_dm::mock::MockBootDmInstaller;
+        use crate::arch::direct_map::MockDirectMap;
+        use crate::arch::paging::mock::MockPaging;
+        use crate::paging::{PageFlags, PageTableError, Paging, PteChannel};
+        use minix_types::{PhysBytes, VirBytes};
+
+        struct ZeroLimitPaging(MockPaging);
+
+        impl Paging for ZeroLimitPaging {
+            const PAGE_SIZE: usize = MockPaging::PAGE_SIZE;
+
+            fn phys_addr_limit() -> Result<u64, PageTableError> {
+                Ok(0)
+            }
+            fn validate_virtual_range(base: u64, len: u64) -> Result<(), PageTableError> {
+                MockPaging::validate_virtual_range(base, len)
+            }
+            fn new() -> Result<Self, PageTableError> {
+                Ok(Self(MockPaging::new()?))
+            }
+            fn new_from_page(root_page: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::new_from_page(root_page, channel))
+            }
+            fn from_active_root(root_phys: PhysBytes, channel: PteChannel) -> Self {
+                Self(MockPaging::from_active_root(root_phys, channel))
+            }
+            unsafe fn enable(&self) -> PhysBytes {
+                self.0.enable()
+            }
+            unsafe fn destroy(self) {
+                self.0.destroy()
+            }
+            fn is_supervisor_va(&self, va: VirBytes) -> bool {
+                self.0.is_supervisor_va(va)
+            }
+            fn is_inherited(&self) -> bool {
+                self.0.is_inherited()
+            }
+            fn map(&mut self, v: VirBytes, p: PhysBytes, f: PageFlags) -> Result<(), PageTableError> {
+                self.0.map(v, p, f)
+            }
+            fn remap(
+                &mut self,
+                v: VirBytes,
+                p: PhysBytes,
+                f: PageFlags,
+            ) -> Result<Option<(PhysBytes, PageFlags)>, PageTableError> {
+                self.0.remap(v, p, f)
+            }
+            fn unmap(&mut self, v: VirBytes) -> Result<PhysBytes, PageTableError> {
+                self.0.unmap(v)
+            }
+            fn update_flags(&mut self, v: VirBytes, f: PageFlags) -> Result<(), PageTableError> {
+                self.0.update_flags(v, f)
+            }
+            fn query(&self, v: VirBytes) -> Option<(PhysBytes, PageFlags)> {
+                self.0.query(v)
+            }
+            fn root_paddr(&self) -> PhysBytes {
+                self.0.root_paddr()
+            }
+            unsafe fn flush_tlb(&self) {
+                self.0.flush_tlb()
+            }
+            unsafe fn flush_tlb_addr(&self, v: VirBytes) {
+                self.0.flush_tlb_addr(v)
+            }
+        }
+
+        impl HugePages for ZeroLimitPaging {
+            const HUGE_PAGE_SIZES: &'static [PageSize] =
+                &[PageSize::GIB_1, PageSize::MIB_2];
+            const HUGE_PAGE_SIZE: PageSize = PageSize::GIB_1;
+            const FALLBACK_HUGE_PAGE_SIZE: PageSize = PageSize::MIB_2;
+            fn map_huge(
+                &mut self,
+                v: VirBytes,
+                p: PhysBytes,
+                s: PageSize,
+                f: PageFlags,
+            ) -> Result<(), PageTableError> {
+                self.0.map_huge(v, p, s, f)
+            }
+            fn supports_huge_page(size: PageSize) -> bool {
+                MockPaging::supports_huge_page(size)
+            }
+        }
+
+        struct ZeroLimitArch;
+        impl BootArch for ZeroLimitArch {
+            type Paging = ZeroLimitPaging;
+            type DirectMap = MockDirectMap;
+            type DmInstaller = MockBootDmInstaller;
+        }
+
+        #[test]
+        fn detect_rejects_zero_phys_addr_limit_from_platform() {
+            assert_eq!(
+                detect_boot_page_support::<ZeroLimitArch>().err(),
+                Some(PageSupportError::InvalidPhysAddrLimit)
+            );
+        }
+    }
 }
