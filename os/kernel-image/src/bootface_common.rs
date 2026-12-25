@@ -174,7 +174,7 @@ where
         let entry = &entries[i];
         // Gates live in `kernel_image_gates::module_gate` (host-testable);
         // this loop only prints and allocates.
-        if kernel_image_gates::module_source_overlaps_kernel(
+        if kernel_image_gates::span_overlaps(
             entry.phys_addr,
             entry.len,
             pool.kern.start().0,

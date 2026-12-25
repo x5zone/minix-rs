@@ -695,9 +695,8 @@ mod tests {
     }
 
     /// `p_filesz > p_memsz` means copying the segment would write past the
-    /// declared memory image. The iterator must surface it (previously
-    /// only the boot path checked this — six other call sites got a free
-    /// out-of-bounds-write).
+    /// declared memory image; the iterator must surface `Err`, never a
+    /// silently truncated segment.
     #[test]
     fn test_segment_iter_filesz_exceeds_memsz_is_err() {
         let mut image = [0u8; 0x2000];
@@ -877,11 +876,9 @@ mod tests {
         // Set p_filesz to a huge value so seg_end > image.len()
         // p_filesz is at phdr offset 32 (relative to phdr start at byte 64)
         image[64 + 32..64 + 40].copy_from_slice(&0xFFFF_FFFFu64.to_le_bytes());
-        // A segment whose file bytes end past the image must
-        // surface as an error, not be silently skipped. The old form made a
-        // truncated image indistinguishable from "fewer segments", so every
-        // consumer (boot layout, rs exec, VM bootstrap) silently loaded a
-        // smaller image.
+        // A segment whose file bytes end past the image must surface as an
+        // error, never a silently skipped segment that leaves a truncated
+        // image indistinguishable from "fewer segments".
         let mut iter = segment_iter(&image).unwrap();
         assert!(matches!(
             iter.next(),

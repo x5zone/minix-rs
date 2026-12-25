@@ -197,15 +197,6 @@ pub fn image_bump_alloc(
     (end <= heap_len).then_some((aligned, end))
 }
 
-/// Whether a module source span overlaps the kernel image `[kern_start, kern_end)`.
-pub fn module_source_overlaps_kernel(
-    phys_addr: u64,
-    len: u64,
-    kern_start: u64,
-    kern_end: u64,
-) -> bool {
-    span_overlaps(phys_addr, len, kern_start, kern_end)
-}
 
 /// The destination-page gate: the freshly allocated pages must be clear of
 /// the kernel image span.
@@ -386,13 +377,6 @@ mod tests {
         assert_eq!(module_gate(b"ds\0", edge, &map, 0x9000, 0xa000), None);
         let at_end = ModuleCandidate { path: b"ds\0", phys_addr: 0xa000, len: 0x100 };
         assert_eq!(module_gate(b"ds\0", at_end, &map, 0x9000, 0xa000), None);
-    }
-
-    #[test]
-    fn module_source_overlap_kernel_is_detected() {
-        assert!(module_source_overlaps_kernel(0x1000, 0x100, 0x1080, 0x2000));
-        assert!(!module_source_overlaps_kernel(0x2000, 0x100, 0x1080, 0x2000));
-        assert!(!module_source_overlaps_kernel(0x1000, 0x80, 0x1080, 0x2000));
     }
 
     #[test]
