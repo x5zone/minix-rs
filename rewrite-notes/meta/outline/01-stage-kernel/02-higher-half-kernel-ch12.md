@@ -27,14 +27,14 @@
 
 - 讲什么：链接器符号表、装载器 `PT_LOAD` 物理段、开分页后的运行期地址、kmain 入口四态；每态给一条可核对的「身份、地址来源与展开位置」（VMA 指虚拟地址、LMA 指装载地址）：链接符号 VMA（§2.1）、装载器 `p_vaddr`/`p_paddr`（§2.2）、恒等/高半映射（§2.3）、换栈跳转（入口寄存器与换栈见 §2.4）。恒等映射是虚拟等于物理的映射；高半是内核链接后的高地址虚拟区间（展开见 §2.3）。
 - 学会什么：能为一枚 ELF 文件标出四个时刻各自的地址来源（VMA/LMA、映射后地址、入口 SP/PC）。
-- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：用“谁看见这份镜像”四问串起来；第三态见 §2.3、第四态见 §2.4。
 
 ### 1.2 小结
 
 - 讲什么：回收四时刻与 J1–J4 的总纲，指出 Ch2 将逐项给出 C 落点。
 - 学会什么：能复述四时刻、J1–J4 与各态展开位置。
-- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：不新增事实，只回收总纲。
 
 ## Ch2 大纲（C 源码分析）
@@ -80,7 +80,7 @@
 
 - 讲什么：回收 §2.1–§2.4 与 §2.7 的 C 事实与 J1–J4 落点，交给 Ch3 设计对照。
 - 学会什么：能按四时刻说出各自 C 源位置与不变量落点。
-- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`
+- 代码锚点：`minix3/minix/kernel/arch/i386/kernel.lds:_kern_phys_base`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_vir_base`、`minix3/sys/lib/libsa/loadfile_elf32.c:loadfile`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/main.c:kmain`
 - 教学要点：不引入新事实，只回收。
 
 三架构: §2.7 对照 x86-32 与 ARM32 的入口寄存器与栈（实现各异、语义同一）；链接与装载双基址、恒等映射到高半的控制流为 x86-32 事实（§2.1–§2.4），riscv64 只作示意。
