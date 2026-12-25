@@ -2,7 +2,7 @@
 
 ## 本质 / 大纲原则
 
-Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建 ELF 解析 + 派生栈顶 + 成对跳转”，三架构入口各异，但共同守住同一组不变量 J1–J4：J1 落 §3.1，J2 落 §3.3/§3.5，J3/J4 落 §3.6/§3.7/§3.8；Ch4 只讲实现与 C 对照。
+Rust 侧把 C 的镜像布局、映射与进入高半语义重表达为“按装载地址摆放 + 自建 ELF 解析 + 派生栈顶 + 自举根五步映射 + 成对跳转”，三架构入口各异，但共同守住同一组不变量 J1–J4：J1 落 §3.1，J2 落 §3.3/§3.5，J3/J4 落 §3.6/§3.7/§3.8；Ch4 只讲实现与 C 对照。
 
 三架构: Ch4 §4.3/§4.4 对照 x86_64、aarch64、riscv64 的建根与成对跳转（实现各异、语义同一）。
 
@@ -33,7 +33,7 @@ Rust 侧把 C 的链接布局语义重表达为“按装载地址摆放 + 自建
 
 ### 3.3 栈顶派生
 
-- 讲什么：进入 kmain 的栈顶从链接符号改为 `kern_virt_base + kern_size` 派生（M-4：链接符号值随镜像形态变、测试载体没有符号，故改由 `kern_virt_base + kern_size` 派生）；跨距不 2 MiB 对齐会触发 `NoKernelPageSize`。引导栈 `kernel_boot_stack_top == __bss_end` 若落 `.bss` 中间会覆盖内核数据并造成映射错位（§3.5 展开，J2）。
+- 讲什么：进入 kmain 的栈顶改由 `kern_virt_base + kern_size` 派生（M-4：符号值随镜像形态变、测试载体没有符号）；跨距不 2 MiB 对齐会触发 `NoKernelPageSize`。引导栈须在 `.bss` 尾（`kernel_boot_stack_top == __bss_end`），否则会覆盖内核数据并造成映射错位（§3.5 展开，J2）。
 - 学会什么：能推导栈顶并说明为何不能只依赖符号值。
 - 代码锚点：`os/libs/minix-boot/src/kernel_info.rs:derive_kern_stack_top`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
 - 教学要点：先推公式，再用未对齐反例说明 2 MiB 收口。
