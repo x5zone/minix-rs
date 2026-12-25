@@ -52,7 +52,7 @@ M-8 的栈顶对齐由 `boot_validate_and_prepare` 预检，入口 SP 由 QEMU `
 | M-10 | 分配器换手用 `resume` 单一入口 | 重设计 | 跨镜像续游标，不重发页；归 02 映射/换手，不属 01 载荷契约；`resume(base, next, end)` 是唯一初始化/续游标入口，三处状态读取共用私有 `snapshot()` | [`kmain`](minix3/minix/kernel/main.c)（`add_memmap`） | 单一 `init`：跨镜像游标不连续，否决 | `os/kernel/src/boot_alloc.rs:fn init_boot_pt_alloc`、`os/kernel/src/boot_alloc.rs:fn resume_boot_pt_alloc` | — |
 | M-11 | Step 1 的窗口范围与 PDE 标志 | [ARCH] | 32 位 C 在 4 GiB 地址空间内全铺（廉价手段，非硬性要求），每项置 USER、上界（向下取整到 4MB）及以上置 PWT/PCD；64 位 Rust 只铺登记窗口、用 supervisor-only 标志，只对登记设备窗口置 DEVICE。窗口内非设备段按可缓存映射，窗口外不映射；两者均以运行期没有访问者为前提，当前没有运行期断言 | [`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c) | 继承 C 的全铺 + USER + PWT/PCD：掩盖野访问且无收益，否决 | `os/kernel/src/lib.rs` 的 Step 1 | 扩写，并入 Step 1 的 PDE 标志偏离，回应 F-66dfbb80510e |
 
-除 M-11 外，本轮决策相对上轮无变化。
+除 M-3 档位改标 `[ARCH]` 与 M-11 外，本轮决策相对上轮无变化。
 
 bootface 布局常量由宿主测试 `bootface_bases_match_linker_scripts` 与 `.ld` 对账。
 
