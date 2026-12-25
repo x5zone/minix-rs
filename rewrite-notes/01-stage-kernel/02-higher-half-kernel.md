@@ -82,7 +82,7 @@ Minix3 的 C 树直接定义这套镜像语义：链接脚本定符号值，装�
 
 ### 2.0 本章导读
 
-本章按 C 源码的实际小节顺序展开。§2.1 链接，§2.2 装载、§2.2A 布局与命名，§2.3 建表与运行期映射，§2.4 入口与换栈跳转，§2.5 初始栈落点（属运行期映射），§2.7 ARM32 对照（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8；编号跳过 §2.6（该号无独立内容）。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
+本章按链接→装载→映射→进入的四时刻顺序展开 C 源码。§2.1 链接，§2.2 装载、§2.2A 布局与命名，§2.3 建表与运行期映射，§2.4 入口与换栈跳转，§2.5 初始栈落点（属运行期映射），§2.7 ARM32 对照（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8；编号跳过 §2.6（该号无独立内容）。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -155,14 +155,14 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 ### 2.2A 两段式布局：unpaged 段与高半段
 
-两段式布局把分页开启前就要执行的对象（unpaged 段）与在高半运行的对象（高半段）分到两组输出段：§2.2A.1 给出改名规则与对象落点，§2.2A.2 对照两套命名机制，§2.2A.3 汇总 ARM32 差异。
+两段式布局把分页开启前就要执行的对象（unpaged 段）与在高半运行的对象（高半段）分到两组输出段：§2.2A.1 给出改名规则与对象落点，§2.2A.2 名单与两套命名机制，§2.2A.3 汇总 ARM32 差异。
 
 #### 2.2A.1 改名规则与对象落点
 
 §2.1 里 `.unpaged_text` 收集 `unpaged_*.o`，`.text` 收的是其余输入文件的 `.text`（`*(.text*)`；`unpaged_*.o` 的 `.text` 已被 `.unpaged_text` 先收走）。同一个函数体落进哪一边，取决于它所在的**对象文件名**。这个名字是构建规则产生的（[`i386/Makefile.inc`](minix3/minix/kernel/arch/i386/Makefile.inc)）：
 
 ```make
-# 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
+// 代码引用，minix3/minix/kernel/arch/i386/Makefile.inc（__k_unpaged_ 前缀的说明与其后的 .for unpaged_obj in 块）。
 # some object files we give a symbol prefix (or namespace) of __k_unpaged_
 # that must live in their own unique namespace.
 #
@@ -173,7 +173,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 ```
 
 ```make
-# 节选（`.for` 循环体的 `.else` 分支；`USE_BITCODE=yes` 分支另有三条命令，先把 LLVM bitcode 转成对象再改名），minix3/minix/kernel/arch/i386/Makefile.inc。
+// 节选（`.for` 循环体的 `.else` 分支；`USE_BITCODE=yes` 分支另有三条命令，先把 LLVM bitcode 转成对象再改名），minix3/minix/kernel/arch/i386/Makefile.inc。
 unpaged_${unpaged_obj}: ${unpaged_obj}
 	${OBJCOPY} --prefix-symbols=__k_unpaged_ ${.OBJDIR}/${unpaged_obj} $@
 ```
@@ -238,9 +238,7 @@ ARM32 一侧结构相同，对照 `minix3/minix/kernel/arch/earm/kernel.lds`；V
 `CR0`/`CR4` 是 x86 控制寄存器，`CR3` 是页目录基址寄存器；`TLB` 是地址翻译缓存；`W^X` 指可写与可执行不共存。`pre_init()` 的函数体共八条语句：一条断言、一次收集、五步建表与开启、一条返回（顺序如下）。本节先给出 `pre_init` 语句序列，再解码三个页表相关函数（`pg_identity`、`pg_mapkernel`、`vm_enable_paging`）。
 
 ```c
-/*
- * 代码引用，minix3/minix/kernel/arch/i386/pre_init.c:pre_init。
- */
+/* 代码引用，minix3/minix/kernel/arch/i386/pre_init.c:pre_init。 */
 kinfo_t *pre_init(u32_t magic, u32_t ebx)
 {
 	assert(magic == MULTIBOOT_INFO_MAGIC);
@@ -278,9 +276,7 @@ kinfo_t *pre_init(u32_t magic, u32_t ebx)
 步骤 2 与步骤 3 写同一张数组，这是它们必须有序的机制来源。
 
 ```c
-/*
- * 代码引用，minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity。
- */
+/* 代码引用，minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity。 */
 void pg_identity(kinfo_t *cbi)
 {
 	uint32_t i;
@@ -320,9 +316,7 @@ void pg_identity(kinfo_t *cbi)
 - 这个函数把 4 GiB 全部置为 PRESENT。所以“有没有映射”在这里不构成区分；缓存属性两位只在（4MB 对齐后的）内存上界及以上这一段置位（一律按非缓存处理），上界之下的空洞与真实内存没有位级区分。
 
 ```c
-/*
- * 代码引用，minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel。
- */
+/* 代码引用，minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel。 */
 int pg_mapkernel(void)
 {
 	int pde;
@@ -355,10 +349,7 @@ int pg_mapkernel(void)
 三个被解码的函数里，`vm_enable_paging` 是唯一改 `CR0`/`CR4` 的；`CR3` 已由 `pg_load` 装好：
 
 ```c
-/*
- * 节选（保留与 CR0/CR4 次序直接相关的行；省略号处为 PAE（物理地址扩展）能力检查与注释），
- * minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging。
- */
+/* 节选（保留与 CR0/CR4 次序直接相关的行；省略号处为 PAE 能力检查与注释），minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging。 */
 void vm_enable_paging(void)
 {
         u32_t cr0, cr4;
@@ -484,7 +475,7 @@ hang:
 
 于是这两条指令对当前取指地址视图（链接地址还是物理装载地址）的敏感度不同：`mov` 携带绝对值，无论 CPU 在哪个视图中执行，写进 `%esp` 的都是 0xF04xxxxx 一侧的值；`call kmain` 的相对位移要加上运行时的 PC 才成为目标地址，而调用点所在的 `.unpaged_text` 是 VMA = LMA 的段——它在链接时的地址就是装载后的地址，也就是 CPU 此刻真正执行的那个地址。位移加上这个 PC，落到 `kmain` 的链接地址上。`call kmain` 落到高半；`mov` 的立即数落点由 §2.5 判定，两者不依赖同一寻址前提。
 
-这两条指令的成对与不返回就是 §1.2 的 J4 落点。把两个动作拆开看有三处反向推演：只换栈不跳，控制流没有进入高半 `kmain`，后续代码仍按低半视图执行；只跳不换栈（“只跳不切”），跳到 `kmain` 时 `%esp` 仍指向低半临时栈，函数序言与压栈都写进临时栈，随后会被覆盖；顺序颠倒，先 `call` 再在 `kmain` 内部换栈，参数与返回地址已经压在旧栈上，换栈后返回路径找不到它们。
+这两条指令的成对与不返回就是 §1.2 的 J4 落点。把两个动作拆开看有三处反向推演：只换栈不跳，控制流没有进入高半 `kmain`，后续代码仍按低半视图执行；只跳不换栈，跳到 `kmain` 时 `%esp` 仍指向低半临时栈，函数序言与压栈都写进临时栈，随后会被覆盖；顺序颠倒，先 `call` 再在 `kmain` 内部换栈，参数与返回地址已经压在旧栈上，换栈后返回路径找不到它们。
 
 把两种寻址方式与它们各自的前提列成一张表：
 
@@ -525,7 +516,7 @@ ARM 侧的栈段归属证据见 §2.5，这里不重复。
 
 ### 2.5 `k_initial_stktop` 落在哪一段
 
-`head.S` 引用的 `k_initial_stktop` 是初始栈 `k_initial_stack` 的栈顶标签，定义在 `mpx.S` 里（[`i386/mpx.S`](minix3/minix/kernel/arch/i386/mpx.S) 末尾）；同文件另有 `k_boot_stack`（内核启动栈），供 `i386/protect.c` 的 `tss_init` 使用。本节判定前一组（`k_initial_stack`/`k_initial_stktop`）的段归属：
+`head.S` 引用的 `k_initial_stktop` 是初始栈 `k_initial_stack` 的栈顶标签，定义在 `mpx.S` 里（[`i386/mpx.S`](minix3/minix/kernel/arch/i386/mpx.S) 末尾）；同文件另有 `k_boot_stack`（内核启动栈），供 `i386/protect.c` 的 `tss_init` 使用。本节判定前一组（`k_initial_stack`/`k_initial_stktop`）的段归属（下文证据表第 2 行同时给出 `earm/mpx.S` 的 `.data` 对照）：
 
 ```asm
 /* 节选（保留 .bss 段指示与栈定义，注释有删节；省略号处为同文件此前的代码与 k_boot_stktop 之后的 10 行），minix3/minix/kernel/arch/i386/mpx.S（文件尾部附近的段指示与栈定义）。 */
