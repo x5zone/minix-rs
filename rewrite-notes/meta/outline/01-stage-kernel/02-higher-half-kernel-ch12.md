@@ -57,14 +57,14 @@
 
 ### 2.3 pre_init 与高半
 
-- 讲什么：三步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射，覆盖到 `.bss` 尾段的初始栈区（J2 跨距与粒度；栈落点见 §2.4）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）。Direct Map 只在接口处给指针，完整机制归 07 篇。
+- 讲什么：三步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 开分页后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射，覆盖到 `.bss` 尾段的初始栈区（J2 跨距与粒度；栈落点见 §2.4）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建建表与开分页次序并指出映射长度来源。
 - 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序；失败形态是映射未先于开分页。
 
 ### 2.4 head.S 入口寄存器与换栈跳转
 
-- 讲什么：入口 `%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败，返回时 `%eax`=kinfo。返回后 `head.S` 换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss`；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回；建表与映射次序见 §2.3）。两种寻址分别为：`mov $k_initial_stktop, %esp` 携带绝对地址，`call kmain` 是链接期算好的相对位移（`S − (P + 5)`，落点 = 当前 PC + 位移）。Direct Map 只在接口处给指针，完整机制归 07 篇。
+- 讲什么：入口 `%eax` 放 `MULTIBOOT_INFO_MAGIC`（`0x2BADB002`）、`%ebx` 指向 `multiboot_info`；`pre_init` 断言魔术值不符即失败，返回时 `%eax`=kinfo。返回后 `head.S` 换到 `k_initial_stktop`：该栈 `k_initial_stack`（锚点 `mpx.S:k_initial_stack`）定义在 `mpx.S` 的 `.bss` 段；随后 `push $0`、`push %eax`（kinfo）后 `call kmain`（J4 换栈与跳转成对且不返回；建表与映射次序见 §2.3）。两种寻址分别为：`mov $k_initial_stktop, %esp` 携带绝对地址，`call kmain` 是链接期算好的相对位移（`S − (P + 5)`，落点 = 当前 PC + 位移）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能说出入口寄存器约定、换栈与跳转的两种寻址，以及 J4 的 C 源落点。
 - 代码锚点：`minix3/minix/kernel/arch/i386/head.S:multiboot_init`、`minix3/minix/kernel/arch/i386/mpx.S:k_initial_stack`、`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`
 - 教学要点：寄存器是跨时刻交接的载体；`KernelInfo` 内容归 01 篇，这里只讲指针；先讲入口约定，再讲换栈与 `call` 的两种寻址；失败形态是魔术值不符时 `pre_init` 断言失败。
