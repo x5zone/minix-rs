@@ -1689,7 +1689,7 @@ fn land_and_store(
                 let bytes = module.name.as_bytes();
                 let n = bytes.len().min(crate::globals::BOOT_MODULE_NAME_LEN - 1);
                 assert!(
-                    !bytes_overlap(bytes.as_ptr(), n, bnames as *const u8, bnames_len),
+                    !bytes_overlap(bytes.as_ptr(), bytes.len(), bnames as *const u8, bnames_len),
                     "store_kernel_info: boot module name overlaps the module-name landing pool"
                 );
             }

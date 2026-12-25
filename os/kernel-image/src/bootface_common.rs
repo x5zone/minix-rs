@@ -34,6 +34,8 @@ pub(crate) const KERN_SIZE: u64 = 0x40_0000;
 /// Fixed module-name slot width (16 B; the kernel's `store_kernel_info`
 /// truncates at the same 15-byte bound).
 const NAME_SLOT: usize = 16;
+const _: () = assert!(NAME_SLOT == 16);
+const _: () = assert!(NR_BOOT_MODULES * NAME_SLOT <= BUMP_PAGE_SIZE as usize);
 
 /// Page-table bump area width (1 MiB, 256 pages); both faces use the same
 /// order of magnitude and take an explicit halt arm on exhaustion.

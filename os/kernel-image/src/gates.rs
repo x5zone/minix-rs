@@ -436,6 +436,19 @@ mod tests {
     }
 
     #[test]
+    fn bootface_name_slot_fits_one_bump_page() {
+        let src = include_str!("bootface_common.rs");
+        let line = src
+            .lines()
+            .find(|l| l.trim_start().starts_with("const NAME_SLOT: usize ="))
+            .expect("bootface_common must declare NAME_SLOT");
+        let raw = line.split('=').nth(1).unwrap().split(';').next().unwrap().trim();
+        let slot: usize = raw.parse().expect("NAME_SLOT literal");
+        assert_eq!(slot, 16, "kernel store_kernel_info truncates names at 15 bytes");
+        assert!(minix_boot::NR_BOOT_MODULES * slot <= minix_boot::BUMP_PAGE_SIZE as usize);
+    }
+
+    #[test]
     fn dtb_helpers_cover_cell_widths_and_nul_trimming() {
         assert_eq!(be_cell(&[0, 0, 0, 1]), Some(1));
         assert_eq!(be_cell(&[0, 0, 0, 0, 0, 0, 0, 2]), Some(2));
