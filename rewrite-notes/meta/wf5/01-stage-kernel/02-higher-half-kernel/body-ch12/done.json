@@ -1,7 +1,7 @@
 {
- "commit": "95bbefc0c0aaab1ee97ebbd259e3b574cdd983b2",
+ "commit": "023738bde345340153840f5e3fc8035deaabbf5a",
  "unit": "body-ch12",
- "rounds": 48,
+ "rounds": 51,
  "counter": 2,
  "rules": "bd09d2a4b7ff84ca",
  "upstream": {
@@ -611,7 +611,28 @@
   "F-7eeec9d5288b": "p3",
   "F-2adf98f777c6": "p3",
   "F-01fe9eee6599": "p3",
-  "F-1a0424d2f682": "p3"
+  "F-1a0424d2f682": "p3",
+  "F-a5abb89ce1fa": "resolved",
+  "F-9512b48757fe": "resolved",
+  "F-5db0f48c566d": "p3",
+  "F-6573853daeec": "p3",
+  "F-d0e7852adada": "p3",
+  "F-f02cc24414e3": "p3",
+  "F-25da97309f9a": "p3",
+  "F-357f288b6ac8": "resolved",
+  "F-b1665cfafd3e": "resolved",
+  "F-0f54a8701e0f": "resolved",
+  "F-b7a6250b823c": "p3",
+  "F-333c8be6cadc": "p3",
+  "F-9db634fc99ca": "p3",
+  "F-8ce6757e146a": "p3",
+  "F-21a31f93da22": "p3",
+  "F-7b170eacbc7d": "p3",
+  "F-1ef3fb93b56a": "p3",
+  "F-ed2babc56107": "p3",
+  "F-148513f11853": "p3",
+  "F-a9809b471e07": "p3",
+  "F-a014f7a730b4": "p3"
  },
- "at": "2026-12-25T11:59:53+0800"
+ "at": "2026-12-26T05:04:16+0800"
 }
