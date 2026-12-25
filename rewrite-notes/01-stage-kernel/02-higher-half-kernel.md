@@ -44,7 +44,7 @@
 | J3 | 映射先于进入：进入高半之前，取指、栈、数据都已映射 | 按恒等映射→内核高半映射→装载页目录（把页目录基址写入 CR3（页目录基址寄存器））→开分页的次序逐项核对（C 源落点见 §2.3） | 开分页后第一条取指或第一次压栈页错误 |
 | J4 | 换栈与跳转成对且不返回 | 入口栈指针（SP）与程序计数器（PC）成对切换、不返回（C 源落点见 §2.4 的换栈与跳转） | 返回地址留在旧栈；SP 未切到高半；`ret` 跳到不可预期地址 |
 
-J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，其失败只在真机上显形。第 5 章开头给出 J1–J4 到测试声明小节的映射；不把“宿主测试通过”当成“真机也通过”。
+J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 是运行期性质，其失败只在真机上显形。本篇 §5.0 开头给出 J1–J4 到测试声明小节的映射；不把“宿主测试通过”当成“真机也通过”。
 
 ### 1.3 范围与衔接
 
@@ -56,7 +56,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 | `kmain` 之后的保护结构（GDT/TSS/IDT、VBAR、stvec） | [03-kmain-cstart.md](03-kmain-cstart.md) |
 | 页表多级结构的完整定义 | [../02-stage-vm/07-pagetable-struct.md](../02-stage-vm/07-pagetable-struct.md) |
 | 平台描述符解析、时钟与中断控制器 | [04-platform-discovery.md](04-platform-discovery.md)、[05-clock-interrupt-init.md](05-clock-interrupt-init.md) |
-| Direct Map 的完整机制 | [07-cross-space-init.md](07-cross-space-init.md)（本篇只在接口处给指针，不展开完整机制） |
+| Direct Map（内核地址空间的物理直映射窗口）的完整机制 | [07-cross-space-init.md](07-cross-space-init.md)（本篇只在接口处给指针，不展开完整机制） |
 
 **衔接**（与 01 篇 §4.9 的边界归属语义一致）：
 
@@ -64,7 +64,7 @@ J1、J2 是静态布局的性质，镜像还没运行就能检查；J3 与 J4 �
 - C 的 `pre_init` 是衔接函数：取参属 01，建表五步属 02。
 - 入口汇编有两次跳转：第一次从低半临时栈进入 `pre_init`（装载与交接归 01；入口约定在本篇 §2.4 作为 C 事实展开），第二次从高半初始栈进入 `kmain`（属 02）。
 - 布局检查的权威清单只在本篇 §5.2；各通路的计数以 01 篇 §3.6 为准，本篇不另立计数。
-- 栈顶符号分属两篇：临时栈归 01，高半初始栈与镜像尾派生的栈顶（推导见 §2.5）归 02。
+- 栈顶符号分属两篇：临时栈归 01；高半初始栈归 02（C 侧落点见 §2.5）；镜像尾派生的栈顶归 02（Rust 侧决策见 §3.3）。
 
 下一篇 [03-kmain-cstart.md](03-kmain-cstart.md) 从 `kmain` 的第一条指令开始：先校验与收存启动信息，再讲保护结构的建立。
 
@@ -147,7 +147,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 1. 筛选：[loadfile_elf32](minix3/sys/lib/libsa/loadfile_elf32.c) 只处理 `p_type == PT_LOAD` 且 `p_flags` 至少置 `PF_W`/`PF_X` 之一（`PF_W` 可写、`PF_X` 可执行；`(p_flags & (PF_W|PF_X)) != 0`）的段；`phdr[i]` 是当前程序头项。
 2. 读入目标：`READ(fd, p_vaddr, ...)` 以 `p_vaddr` 为参数，宏展开为 `LOADADDR(p_vaddr)` 作为实际读入地址（x86 上等于 `p_paddr`）；`marks` 是装载器记录各区起止地址的数组，首个数据段（`marks[MARK_DATA] == 0` 时）记 `marks[MARK_DATA] = LOADADDR(phdr[i].p_vaddr)`。
 3. 对账：
-   - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 把程序头字段从 ELF 字节序转换成本机字节序（函数名 `internalize` 指这一步；`_STANDALONE` 下为空宏），`p_vaddr` 与 `p_paddr` 也在其中。
+   - [internalize_phdr](minix3/sys/lib/libsa/loadfile_elf32.c) 按 32/64 位 ELF 宽度把程序头字段从 ELF 字节序转换成本机字节序（函数名 `internalize` 指这一步；`_STANDALONE` 下为空宏），`p_vaddr` 与 `p_paddr` 也在其中。
    - x86 的 [LOADADDR](minix3/sys/arch/x86/include/loadfile_machdep.h) 定义为 `((a) & 0x07ffffff) + offset`（`offset` 是装载起点，正常路径为 0）。对高半段 `p_vaddr = 0xF0000000 + p_paddr`：`0xF0000000` 低 28 位为 0，故 `p_vaddr` 与 `p_paddr` 低 28 位相同；又 `p_paddr < 0x08000000`（低 27 位可表示），掩码 `0x07ffffff` 后的值等于 `p_paddr`。对 `.unpaged_*` 段 `p_vaddr = p_paddr`，掩码是恒等映射。
    - 例如 `p_vaddr = 0xF0410000` 时 `LOADADDR(p_vaddr) = 0x00410000`，正好是 `p_paddr`；这就是与 §2.1 `AT()` 对账的桥（J1 的装载侧落点）。
 
@@ -312,11 +312,11 @@ void pg_identity(kinfo_t *cbi)
 - 完整的“内存图收集与切除先于建表”由 `get_parameters` 内的调用序保证（[get_parameters](minix3/minix/kernel/arch/i386/pre_init.c) 的收集与切除次序见 01 篇；本节 `pre_init` 节选只显示它在五步之前）。收集指内存图条目收集完毕，切除指把已分配区间从可用区扣除；两者都不由这条断言保证。
 - `I386_VM_DIR_ENTRIES = 1024`、`I386_BIG_PAGE_SIZE = I386_PAGE_SIZE * I386_VM_PT_ENTRIES = 4096 * 1024`（4MB，定义在 [`include/vm.h`](minix3/minix/include/arch/i386/include/vm.h)）。两个数一乘正好是 4 GiB——对 32 位来说就是**整个地址空间**。所以这个循环不是在算“该映射哪些”，而是**一次把 1024 项全部填完**：在 4MB 大页下这是最省事的做法，代价固定（只要一个页目录，不需要任何页表页）。
 
-  不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。Rust 侧的恒等窗口策略与 C 不同，见 §4.3。
+  不要把“省事”当成“必须”。真正必需的覆盖只有两块——当前正在执行的地址与内核要去的地址，它们由 §1.2 的 J3 与 J2 讲过；全铺是达成它的廉价手段，不是它本身的要求。
 - C 行为：每个条目都置 `I386_VM_PRESENT | I386_VM_BIGPAGE | I386_VM_USER | I386_VM_WRITE`——存在、是大页（该条目直接指向 4MB 物理块而不是二级页表）、用户可访问、可写。`I386_VM_USER` 在 Ring 0（x86 最高特权级，即内核运行级）下不参与内核自己的数据访问判定；前提是 `CR4.SMAP = 0` 且 `CR4.SMEP = 0`（SMAP 禁止内核访问用户页数据；SMEP 禁止内核从用户页取指，而 `pg_identity` 把当前低半取指段也标成 USER，开分页后仍从该恒等页取指）。
 - 条件比较的是“内存上界截到 4MB 边界”与“本条目起始地址”：`(mem_high_phys & I386_VM_ADDR_MASK_4MB) <= (phys & I386_VM_ADDR_MASK_4MB)`。注意 `I386_VM_ADDR_MASK_4MB` 的值是 `0xFFC00000`，它是**清掉低 22 位、向下取整到 4MB**（不是向上），且右边的 `phys` 本来就是 4MB 的整数倍、那半边掩码是空操作；真正起作用的是把内存上界抹到边界上。成立时额外加 `I386_VM_PWT | I386_VM_PCD`。源码注释给了理由：“We map memory that does not correspond to physical memory as non-cacheable.”
-- 向下取整在边界上是**保守（多标一段）**而不是漏包：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是“宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存”。
-- C 行为：`PWT`/`PCD`（页写穿透 / 页禁缓存）用于地址后面不是 DRAM、而是设备寄存器或空洞的区间；设备读写的语义依赖“每次访问都真的到达设备”，若走缓存则读可能命中旧值、写可能停留在写缓冲区。`pg_identity` 对内存上界之上的全部条目置这两位；上界之下的空洞与保留区不在该条件内。
+- 向下取整在边界上是**保守（多标一段）**而不是漏标：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是“宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存”。
+- C 行为：`PWT`/`PCD`（页写穿透 / 页禁缓存）用于地址后面不是 DRAM、而是设备寄存器或空洞的区间；设备读写的语义依赖“每次访问都真的到达设备”，若走缓存则读可能命中旧值、写可能停留在写缓冲区。`pg_identity` 对内存上界抹到 4MB 边界之后的条目（含边界条目）置这两位；上界之下的空洞与保留区不在该条件内。
 - 这个函数把 4 GiB 全部置为 PRESENT。所以“有没有映射”在这里不构成区分；缓存属性两位只在（4MB 对齐后的）内存上界及以上这一段参与区分“真实内存”与“设备/空洞”，上界之下的空洞与真实内存没有位级区分。
 
 ```c
@@ -409,8 +409,6 @@ void vm_enable_paging(void)
 
 > 各标志位的位号、含义与一处头文件注释错误见 §2.3.1。
 
-
-**Rust 侧对照**：恒等映射不置 USER，避免依赖 `CR4.SMAP = 0` 及 `CR4.SMEP = 0` 前提；`pg_mapkernel` 也不置 USER（内核地址仅 supervisor 可访问）。未登记的空洞走可缓存映射，映射窗口之外的地址不建映射；本节不展开的 Rust 侧差异（含可缓存前提）统一见 §4.3 的对照。
 
 #### 2.3.1 建表位与常量
 
@@ -569,8 +567,6 @@ i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx �
 
 `kinfo` 的 `bootstrap_start`/`bootstrap_len` 记录引导阶段占用的物理区间；`minix3/minix/kernel/main.c` 的 [kmain](minix3/minix/kernel/main.c) 在 `system_init()`（系统初始化阶段）之后调用 `add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len)` 把该区间交回空闲链（源码注释：`The bootstrap phase is over, so we can add the physical memory used for it to the free list.`）。`k_initial_stack` 的 VMA 在高半通用 `.bss`，其 LMA = VMA − `_kern_offset`，落在 `.bss` 对应的物理区；`.bss` 位于 `.unpaged_*` 三段 LMA 之后，因此不在由 `.unpaged_*` 物理区构成的低半引导区间 `bootstrap_start`/`bootstrap_len` 内，不会被交回空闲内存。`pg_mapkernel` 的镜像跨距映射覆盖到该 `.bss` 尾段。
 
-Rust 侧不再用链接符号给出 `kmain` 用的栈顶（入口 `_start` 仍用 `kernel_boot_stack_top`），改为由内核接收侧从 `kern_virt_base + kern_size` 现算（决策见 §3.3）。
-
 ### 2.7 ARM32 对照（入口与换栈）
 
 本节对照入口寄存器与换栈/跳转；x86-32 侧细节见 §2.4；`.startup` 段与 `k_initial_stack` 的段归属见 §2.2A/§2.5。两架构语义同一：先设栈、再跳转；实现差异见下表。
@@ -593,11 +589,11 @@ Minix3 C 树只有 i386 与 earm 两条路径；riscv64 只在 Rust 设计章作
 | 四个时刻 | C 里的产物 | 本章结论 |
 |---|---|---|
 | 链接布局 | `kernel.lds` 的三行常量与 `AT()` 表达式 | 带 `AT()` 的普通段：符号值高半、装载地址低半，差是 `_kern_offset`；`unpaged_*` 三段的符号值与装载地址都在低半 |
-| 装载 | `Makefile.inc` 的改名规则 + 外部装载器按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体落在低半；哪些对象进低半由改名名单决定 |
+| 装载 | `Makefile.inc` 的改名规则 + 外部装载器按 `p_paddr` 写段体（树内自引导路径按 `LOADADDR(p_vaddr)` 的低 27 位，见 §2.2） | 段体按 `p_paddr` 落在物理低半；哪些对象进 `.unpaged_*` 低半段由改名名单决定（§2.2A） |
 | 运行期映射 | `pg_clear`→`pg_identity`→`pg_mapkernel`→`pg_load`→`vm_enable_paging` 五步（§2.3） | 先恒等后内核高半，最后才开分页：`vm_enable_paging` 必须在建表与 `pg_load` 之后，映射建立前开分页会在取指或压栈时触发页错误；`pg_identity` 必须在 `pg_mapkernel` 之前，高半条目才不会被恒等条目覆盖（§2.3） |
 | 成对进入 | x86-32：`head.S` 的四行（设栈、压终止槽、压参数、相对 `call`）；ARM32：`head.S` 的设栈、压终止槽 + `ldr`/`bx` | x86-32 的设栈携带绝对值、跳转携带相对位移；ARM32 两者都是绝对值；i386 侧栈落点按 §2.5 证据落地（J2），J4 见 §2.4 的换栈与跳转段；ARM 对照见 §2.7 |
 
-J1 → §2.1/§2.2；J2 → §2.3/§2.5；J3 → §2.3；J4 → §2.4/§2.7（C 源落点索引）。
+J1 → §2.1/§2.2（[`_kern_offset`](minix3/minix/kernel/arch/i386/kernel.lds)、[`loadfile_elf32`](minix3/sys/lib/libsa/loadfile_elf32.c)）；J2 → §2.3/§2.5（[`pg_mapkernel`](minix3/minix/kernel/arch/i386/pg_utils.c)、[`k_initial_stktop`](minix3/minix/kernel/arch/i386/mpx.S)）；J3 → §2.3（[`pg_identity`](minix3/minix/kernel/arch/i386/pg_utils.c)）；J4 → §2.4/§2.7（[`multiboot_init`](minix3/minix/kernel/arch/i386/head.S)）（C 源落点索引）。
 
 除 §2.7 表列的入口寄存器、调用、返回与换栈/跳转差异外，“进入”这一时刻另有以下两处架构差异：入口段的段名（ARM 多一个 `.startup`）、`k_initial_stack` 的段归属（i386 在 `.bss`，`earm/mpx.S` 在 `.data`）；另有两处差异不影响结论——物理基址取值与改名名单（§2.2A），它们不改变四个时刻的判据。两边的语义相同：先设栈、再跳转；i386 侧换栈与跳转都指向高半，ARM 侧同样先设高半栈再以 `ldr`/`bx` 的绝对值跳到高半 `kmain`（§2.7）。
 
