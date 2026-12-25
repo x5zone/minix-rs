@@ -653,9 +653,7 @@ mod tests {
     // ── malformed program headers surface as Err items ──
 
     /// Two PT_LOADs where the second's file bytes extend past the image
-    /// end. The first segment must still come out as `Ok`, and the
-    /// corruption must be visible as `Some(Err(..))` — not silently
-    /// skipped into a "one-segment image" (the old `continue` behavior).
+    /// end: the first comes out as `Ok`, the corruption as `Some(Err(..))`.
     #[test]
     fn test_segment_iter_truncated_mid_segment_is_err() {
         let mut image = [0u8; 0x2000];
