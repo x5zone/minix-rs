@@ -247,11 +247,16 @@ core::arch::global_asm!(
         # the chain has no losers, so the election is an identity record and
         # the loser arm is defensive only. The election word lives in .data
         # (the loader writes its zero filesz initializer; it is not NOBITS).
-        # amoswap.aq gives the winner acquire ordering.
+        # The lr/sc loop matches the aarch64 ldaxr/stlxr form: a loser sees
+        # the winner's nonzero value (or its store fails and it retries),
+        # and only the winner writes — an unconditional swap would let each
+        # losing hart overwrite the BSP record before parking.
         la t0, BOOT_HART_ELECTED
         addi t5, a0, 1          # store hartid+1: hart 0 stores 1, distinct from "not elected (0)"
-        amoswap.d.aq t2, t5, (t0)
-        bnez t2, park           # t2=old value != 0 => BSP already elected => loser parks
+    4:  lr.d.aq t2, (t0)
+        bnez t2, park           # old value != 0 => BSP already elected => loser parks
+        sc.d.rl t3, t5, (t0)
+        bnez t3, 4b
 
         # ── Elected BSP: zero .bss. OpenSBI hands over bare RAM (NOBITS is
         # not written), and the image's bump cursor / platform-frozen globals

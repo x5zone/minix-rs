@@ -6170,6 +6170,97 @@ mod tests {
         }
     }
 
+    /// v1 resume re-stores slices already landed in the `.bss` stores: the
+    /// same-address fast path must accept every payload unchanged without
+    /// creating an aliasing `&mut`.
+    #[test]
+    fn test_store_kernel_info_accepts_slices_already_in_landing_store() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        // SAFETY: boot-globals lock held; single-threaded test. Every slice
+        // is the live `.bss` landing store itself, matching the v1 resume
+        // leg's re-store path (all skip branches).
+        let (memmap, reserved, modules, platform, param, sources) = unsafe {
+            (
+                core::slice::from_raw_parts(
+                    crate::globals::MEMMAP_REGION_STORE.get() as *const minix_boot::MemoryRegion,
+                    1,
+                ),
+                core::slice::from_raw_parts(
+                    crate::globals::RESERVED_REGION_STORE.get()
+                        as *const minix_boot::MemoryRegion,
+                    1,
+                ),
+                core::slice::from_raw_parts(
+                    crate::globals::BOOT_MODULE_STORE.get() as *const minix_boot::BootModule,
+                    1,
+                ),
+                core::slice::from_raw_parts(
+                    crate::globals::PLATFORM_SOURCE_STORE.get()
+                        as *const minix_boot::PlatformDescSource,
+                    1,
+                ),
+                core::slice::from_raw_parts(crate::globals::PARAM_BUF_STORE.get() as *const u8, 4),
+                core::slice::from_raw_parts(
+                    crate::globals::SOURCE_RECORD_STORE.get()
+                        as *const minix_boot::SourceRecord,
+                    1,
+                ),
+            )
+        };
+        let info = KernelInfo {
+            report: BootReport {
+                memmap,
+                reserved_regions: reserved,
+                source_records: sources,
+                kern_virt_base: VirBytes(0xFFFF_8000_0000_0000),
+                kern_phys_base: PhysBytes(0x20_0000),
+                kern_size: 0x20_0000,
+                boot_modules: modules,
+                platform_sources: platform,
+                param_buf: param,
+            },
+            authority: minix_boot::RamAuthority::DTB,
+        };
+        let stored = store_kernel_info(&info);
+        assert_eq!(stored.report.memmap.as_ptr(), memmap.as_ptr());
+        assert_eq!(
+            stored.report.reserved_regions.as_ptr(),
+            reserved.as_ptr()
+        );
+        assert_eq!(stored.report.boot_modules.as_ptr(), modules.as_ptr());
+        assert_eq!(
+            stored.report.platform_sources.as_ptr(),
+            platform.as_ptr()
+        );
+        assert_eq!(stored.report.param_buf.as_ptr(), param.as_ptr());
+        assert_eq!(
+            stored.report.source_records.as_ptr(),
+            sources.as_ptr()
+        );
+        // SAFETY: boot-globals lock held; release the one-shot slot.
+        unsafe { *crate::globals::KERNEL_INFO.get() = None };
+    }
+
+    /// A caller slice that only partially overlaps a landing pad must fail
+    /// closed instead of writing through a shared slice.
+    #[test]
+    #[should_panic(expected = "memmap partially overlaps the .bss landing pad")]
+    fn test_store_kernel_info_rejects_partial_overlap() {
+        let _boot = crate::test_sync::lock_boot_globals();
+        // SAFETY: boot-globals lock held; `store.add(1)` with length 2 stays
+        // inside the 128-slot landing pad.
+        let overlap = unsafe {
+            core::slice::from_raw_parts(
+                (crate::globals::MEMMAP_REGION_STORE.get() as *const minix_boot::MemoryRegion)
+                    .add(1),
+                2,
+            )
+        };
+        let mut info = minimal_store_info();
+        info.report.memmap = overlap;
+        store_kernel_info(&info);
+    }
+
     /// Fail-fast: `reserved_regions` over the `.bss` landing pad aborts
     /// before any copy — it never truncates.
     #[test]

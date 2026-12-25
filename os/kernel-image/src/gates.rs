@@ -478,6 +478,12 @@ mod tests {
         let out = std::cell::RefCell::new(std::string::String::new());
         write_hex(&|s: &str| out.borrow_mut().push_str(s), 0x1a2b);
         assert_eq!(out.into_inner(), "0000000000001a2b");
+        let high = std::cell::RefCell::new(std::string::String::new());
+        write_hex(
+            &|s: &str| high.borrow_mut().push_str(s),
+            0xFFFF_8000_0000_0000,
+        );
+        assert_eq!(high.into_inner(), "ffff800000000000");
     }
 
     #[test]
