@@ -1,12 +1,12 @@
 {
- "commit": "a2bd76672c462a970828699cb6a0ccc8088666c2",
+ "commit": "61a25006cc069401e4026c27817f133f89fa72a1",
  "unit": "body-ch5",
- "rounds": 6,
+ "rounds": 8,
  "counter": 2,
- "rules": "96a31eba71f10e3f",
+ "rules": "bd09d2a4b7ff84ca",
  "upstream": {
   "outline-ch5": "82011024ab9b78d8d1e7b6b61b4f0923f028c93d1ae6388a9dc20363b13d423a",
-  "code": "9d7f03e968225039f59a4cc0bbaa74f3ae7a39173c7eb86733bc8b605881fffb"
+  "code": "179299e21d51b55fcc1b3949a35f0e1d9b821b4317f22c61040c6c5e9d947afc"
  },
  "gates": {
   "doc-style": 0,
@@ -162,7 +162,39 @@
   "F-73694600e1c6": "waive",
   "F-c635ad6eb6cd": "waive",
   "F-d26a0d85baf9": "waive",
-  "F-c3e1ad688cb5": "waive"
+  "F-c3e1ad688cb5": "waive",
+  "F-97ad943b095e": "waive",
+  "F-d50b74678665": "waive",
+  "F-68396badc5d5": "waive",
+  "F-e2ac69533e8f": "waive",
+  "F-d1a2c3667656": "waive",
+  "F-104162f6afd5": "waive",
+  "F-057ec7cce6e5": "waive",
+  "F-d7f2806f7751": "waive",
+  "F-4819487a3a11": "waive",
+  "F-55ef845eb20c": "waive",
+  "F-b059a31dfd9b": "waive",
+  "F-207154fd2006": "waive",
+  "F-41b89de60d41": "waive",
+  "F-eb64052fef5d": "waive",
+  "F-5189ddc2b96d": "waive",
+  "F-c482158ab19e": "waive",
+  "F-d3c1fa9ff604": "waive",
+  "F-8f0799f38540": "waive",
+  "F-6a4afece4454": "waive",
+  "F-c70e5130d5a3": "waive",
+  "F-7282cc6f1565": "waive",
+  "F-ca4a557e4511": "waive",
+  "F-52c6ce9a4f47": "waive",
+  "F-ba24a8936bc0": "waive",
+  "F-f4562bf73d80": "waive",
+  "F-d98a436c75b7": "waive",
+  "F-7f1eb9362a3a": "waive",
+  "F-43cd162cd0f1": "waive",
+  "F-18d4655b1547": "waive",
+  "F-b61fbc728ae9": "waive",
+  "F-dc11cf7644a8": "waive",
+  "F-536769757d2f": "waive"
  },
- "at": "2026-12-23T14:54:15+0800"
+ "at": "2026-12-26T00:12:39+0800"
 }
