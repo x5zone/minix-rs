@@ -316,7 +316,7 @@ void pg_identity(kinfo_t *cbi)
 - C 行为：每个条目都置 `I386_VM_PRESENT | I386_VM_BIGPAGE | I386_VM_USER | I386_VM_WRITE`——存在、是大页（该条目直接指向 4MB 物理块而不是二级页表）、用户可访问、可写。`I386_VM_USER` 在 Ring 0（x86 最高特权级，即内核运行级）下不参与内核自己的数据访问判定；前提是 `CR4.SMAP = 0` 且 `CR4.SMEP = 0`（SMAP 禁止内核访问用户页数据；SMEP 禁止内核从用户页取指，而 `pg_identity` 把当前低半取指段也标成 USER，开分页后仍从该恒等页取指）。
 - 条件比较的是“内存上界截到 4MB 边界”与“本条目起始地址”：`(mem_high_phys & I386_VM_ADDR_MASK_4MB) <= (phys & I386_VM_ADDR_MASK_4MB)`。注意 `I386_VM_ADDR_MASK_4MB` 的值是 `0xFFC00000`，它是**清掉低 22 位、向下取整到 4MB**（不是向上），且右边的 `phys` 本来就是 4MB 的整数倍、那半边掩码是空操作；真正起作用的是把内存上界抹到边界上。成立时额外加 `I386_VM_PWT | I386_VM_PCD`。源码注释给了理由：“We map memory that does not correspond to physical memory as non-cacheable.”
 - 向下取整在边界上是**保守（多标一段）**而不是漏标：设内存上界是 `0x2001000`（32MB 加一页），抹到边界得 `0x2000000`，于是 8 号条目（起点正好 `0x2000000`）满足 `<=` 而被标成非缓存——**尽管它开头那一页是真内存**。反方向取整就会漏：那一段里真正不存在的地址会被当成普通可缓存内存，才是真危险。所以这个方向的取舍是“宁可把一段真内存当设备慢一点访问（结果仍正确），也不把设备或空洞当内存去缓存”。
-- C 行为：`PWT`/`PCD`（页写穿透 / 页禁缓存）用于地址后面不是 DRAM、而是设备寄存器或空洞的区间；设备读写的语义依赖“每次访问都真的到达设备”，若走缓存则读可能命中旧值、写可能停留在写缓冲区。`pg_identity` 对内存上界抹到 4MB 边界之后的条目（含边界条目）置这两位；上界之下的空洞与保留区不在该条件内。
+- C 行为：`PWT`/`PCD`（写穿透/禁缓存）用于地址后面不是 DRAM、而是设备寄存器或空洞的区间；设备读写的语义依赖“每次访问都真的到达设备”，若走缓存则读可能命中旧值、写可能停留在写缓冲区。`pg_identity` 对内存上界抹到 4MB 边界之后的条目（含边界条目）置这两位；上界之下的空洞与保留区不在该条件内。
 - 这个函数把 4 GiB 全部置为 PRESENT。所以“有没有映射”在这里不构成区分；缓存属性两位只在（4MB 对齐后的）内存上界及以上这一段参与区分“真实内存”与“设备/空洞”，上界之下的空洞与真实内存没有位级区分。
 
 ```c
@@ -439,7 +439,7 @@ CR0/CR4 的位（同文件）：
 | `I386_CR4_PSE` | `0x00000010` | bit 4 | 大页扩展（4MB 页的前提） | `vm_enable_paging` |
 | `I386_CR4_PGE` | `0x00000080` | bit 7 | 全局页（按 CPU 能力置） | `vm_enable_paging` |
 
-`I386_VM_USER` 条目的可用前提为 `CR4.SMAP = 0` 且 `CR4.SMEP = 0`（SMAP/SMEP 语义见 §2.3 正文）。
+`I386_VM_USER` 条目在内核态访问/取指的前提为 `CR4.SMAP = 0` 且 `CR4.SMEP = 0`（SMAP/SMEP 语义见 §2.3 正文）。
 
 `vm.h` 里 `I386_CR0_WP` 那行的注释与 `I386_CR0_PG` 相同（都是 `/* Enable paging */`）；`vm_enable_paging` 在开 `PG` 之后单独置 `WP`。
 
@@ -561,7 +561,7 @@ LABEL(k_boot_stktop)
 | 栈定义在 `mpx.S` 的 `.bss` 段里（i386）；`earm/mpx.S` 的等价物在 `.data`（段伪指令 `.data`/`.bss` 的切换都发生在 `k_initial_stack` 之前，之后保持在 `.data`） | [`k_initial_stack`](minix3/minix/kernel/arch/i386/mpx.S)（栈底标签所在处） | 排除“定义在 `.text`”——栈定义在 `.bss`；`.bss` 是否被低地址输出段收走，留给第 3 行的 `.unpaged_bss` 收段条件判断 |
 | `kernel.lds` 的 `.unpaged_bss` 只收 `unpaged_*.o(.bss COMMON)`，通用 `.bss` 排在 `. += _kern_offset` 之后 | `minix3/minix/kernel/arch/i386/kernel.lds`（三条语句按 `.unpaged_bss` → `. += _kern_offset` → `.bss` 的次序出现） | 落点唯一：`mpx.o` 的 `.bss` 只能进通用 `.bss`，也就是位置计数器加过偏移之后的段 |
 
-i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不缺页。
+i386 侧的结论是落点在高半：`k_initial_stktop` 的值是 0xF04xxxxx 一段的某个地址。`kernel.lds` 的 `.bss` 段在收集 `*(.bss* COMMON)` 之后计算 `__k_unpaged__kern_size = . - _kern_vir_base`（§2.1 的分组平移），`mpx.o` 的 `.bss`（含 `k_initial_stack`）也在这段输入里，因此 `_kern_size` 覆盖到栈及其后的 `_end`。由此 J2 的第二半成立：`k_initial_stack` 在 `.bss` 内、`_end` 之前，`pg_mapkernel` 的镜像跨距映射按 4MB 向上取整并覆盖它，换栈后不触发页错误。
 
 `__k_unpaged_` 前缀字样**不是**判据：这个字样在定义处是手写的，在引用处是 `objcopy` 加的（机制见 §2.2A 的改名规则），两处都不是“它进了 unpaged 段”的证据；把它当线索会得出相反的结论。
 
