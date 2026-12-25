@@ -1,0 +1,17 @@
+<!-- wf5 {"body_sha": "72e6d5e7b64aa921b866c7311cc1769d641d14151f2cc51d48f279b1371d838b", "commit": "85cb5bed88c77de329461b7fce0980f8e64b8110", "dispatch": "ses_wf502highecode72design9186c6068bb4", "reads": {"os/arch/src/arch/paging_ext.rs": 1.0, "os/kernel-image/Cargo.toml": 1.0, "os/kernel-image/aarch64.ld": 1.0, "os/kernel-image/build.rs": 1.0, "os/kernel-image/check-layout.sh": 1.0, "os/kernel-image/riscv64.ld": 1.0, "os/kernel-image/src/bootface.rs": 1.0, "os/kernel-image/src/bootface_a64.rs": 1.0, "os/kernel-image/src/bootface_common.rs": 1.0, "os/kernel-image/src/gates.rs": 1.0, "os/kernel-image/src/main.rs": 1.0, "os/kernel-image/x86_64.ld": 1.0, "os/kernel/src/arch/riscv64/higher_half.rs": 1.0, "os/kernel/src/boot/higher_half.rs": 1.0, "os/kernel/src/boot_alloc.rs": 1.0, "os/kernel/src/lib.rs": 1.0, "os/libs/minix-boot/src/kernel_info.rs": 1.0, "os/libs/minix-elf/src/lib.rs": 1.0, "prompt/briefs/design-subtraction.md": 1.0, "prompt/review-rules/L0.md": 1.0, "prompt/review-rules/code-excellence.md": 1.0, "prompt/review-rules/code-review.md": 1.0, "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0, "rewrite-notes/meta/fact/01-stage-kernel/02-higher-half-kernel.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r72-19311f06/design-subtraction.prompt.md": 1.0, "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/code/r72-19311f06/inputs/body-ch12-077d9adc.md": 1.0}, "role": "design-subtraction", "round": "r72", "rules": "bd09d2a4b7ff84ca", "unit": "code", "upstream": {"body-ch12": "077d9adce7c1aba6efb168d022d9a9c9fc51005a1c43b6c22dffb94e59a5eefb", "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"}} -->
+## Findings
+- [P1] §Ch3. 决策清单 — M-3 把「Rust 的 segment_iter 对所有 PT_LOAD 无条件产出，C loadfile 跳过缺少 PF_W/PF_X 的段」这一与 C 语义的偏离列为「重设计」，设计、正文、代码三处均无 `[ARCH: ...]` 标签（代码只在 minix-elf 模块头写 Deviation），三档分类被绕过 — 把 M-3 档位改为 `[ARCH]`，在设计 Ch2/Ch3、正文 §3.2 与 `os/libs/minix-elf/src/lib.rs` 模块头三处补同一 `[ARCH: ...]` 标签（ELF 段过滤不继承 C 的 PF_W/PF_X 过滤，所有 PT_LOAD 均装载） — 依据: §Ch2. 四条不变量, fact:fact#F4, body-ch12:§2.2
+- [P3] §Ch4. 衔接声明 — `run_self_boot` 与 `place_modules` 的 `bump_alloc_pages` 回调、`bootface_a64.rs` 的 `BUMP_NEXT` 静态游标与本地 `bump_alloc_pages` 是多余的一层：`SelfBootParams` 已携带 `bump_start` 与 `bump_end`，游标可由 `run_self_boot` 内的 `BumpRegion` 自持 — 删除回调参数与两处实参，`run_self_boot` 内建 `BumpRegion::resumed(params.bump_start, params.bump_start, params.bump_end)`，`place_modules` 改收 `&mut BumpRegion`，同时删 `bootface_a64.rs` 的 AtomicU64 游标与本地 `bump_alloc_pages` 及 `bootface.rs` 对 `opensbi_helpers::bump_alloc_pages` 的导入；分配次序、边界检查与零页拒绝仍由 `BumpRegion::alloc_pages` 承担，语义覆盖不变 — 依据: §Ch4. 衔接声明, §Ch2. 四条不变量
+
+## Verdicts
+- §02-design.v4 — 内核镜像：布局、映射与进入高半（2026-11-21 重写轴） OK — §Ch1. 核心抽象, §Ch2. 四条不变量, fact:fact#F4
+- §Ch1. 核心抽象 OK — §Ch2. 四条不变量, body-ch12:§1.1, fact:fact#F3
+- §Ch2. 四条不变量 OK — §Ch3. 决策清单, body-ch12:§1.2, fact:fact#F1, fact:fact#F3
+- §Ch3. 决策清单 OPEN — 依据: §Ch2. 四条不变量, fact:fact#F4, body-ch12:§2.2
+- §Ch4. 衔接声明 OK — §Ch3. 决策清单, body-ch12:§2.5, fact:fact#F4
+
+## Probes
+- 删法: §Ch4. 衔接声明 / os/kernel-image/src/bootface_common.rs:run_self_boot 与 place_modules 可删 bump_alloc_pages 回调层：SelfBootParams 已带 bump_start 与 bump_end，改由 run_self_boot 内 BumpRegion 自持游标，删 bootface_a64 的 BUMP_NEXT 与本地 bump_alloc_pages 及 bootface.rs 的导入，分配次序与零页拒绝不变
+- CE-01: PASS — evidence: 表：code-excellence 机械层 failures=[]，warnings CE-02/CE-05/CE-06/CE-08（无 FAIL）
+- 回读: 必读清单全部文件已读到尾（含 7827 行 lib.rs 分段读完），并核对 design.v4 的 J1–J4、M-1..M-11 与 Ch4 各符号在代码中的落点
+SUBAGENT WORK END
