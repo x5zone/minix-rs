@@ -82,7 +82,7 @@ Minix3 的 C 树直接定义这套镜像语义：链接脚本定符号值，装�
 
 ### 2.0 本章导读
 
-本章按 C 源码的实际小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，运行期映射见 §2.3/§2.5，入口见 §2.4，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
+本章按 C 源码的实际小节顺序展开。§2.1 链接，§2.2/§2.2A 装载，§2.3 建表与运行期映射，§2.4 入口与换栈跳转，§2.5 初始栈落点（属运行期映射），§2.7 ARM32 对照（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -138,7 +138,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 改为 `AT(_kern_phys_base)` 会让多个段共用 0x00400000 的装载地址，现行 GNU ld 在链接期报 LMA 重叠并拒绝产出。装载动作由外部装载器按每段的 `p_paddr` 与 `p_filesz` 逐字节写入（树内自引导路径按 `LOADADDR(p_vaddr)`，见 §2.2）；高半普通段（不在 `.unpaged_*` 之列的段）缺少 `AT()` 时 LMA 退化成高半 VMA，外部装载器按 `p_paddr` 向 0xF04xxxxx 一段写段体。
 
-`.usermapped_glo` 与 `.usermapped` 是映射给用户态共享的区间：前者放 IPC 入口函数，后者放内核信息等共享数据（这里的 `kinfo` 是共享数据对象，与 §2.3 `pre_init` 的局部变量 `kinfo_t kinfo` 同名但不同对象）。`.usermapped_glo` 的输入是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 里的 IPC 入口函数；`.usermapped` 的输入是 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个共享数据对象（kinfo/machine 等，均带 `__section(".usermapped")`）。
+`.usermapped_glo` 与 `.usermapped` 是映射给用户态共享的区间：前者放 IPC 入口函数，后者放内核信息等共享数据（这里的 `kinfo` 是共享数据对象，与 §2.3 `pre_init` 使用的文件级变量 `kinfo_t kinfo`（objcopy 后为 `__k_unpaged_kinfo`）同名但不同对象）。`.usermapped_glo` 的输入是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 里的 IPC 入口函数；`.usermapped` 的输入是 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个共享数据对象（kinfo/machine 等，均带 `__section(".usermapped")`）。
 
 ### 2.2 ELF 程序头与段装载
 
@@ -441,7 +441,7 @@ CR0/CR4 的位（同文件）：
 
 `I386_VM_USER` 条目的可用前提为 `CR4.SMAP = 0` 且 `CR4.SMEP = 0`（SMAP/SMEP 语义见 §2.3 正文）。
 
-CR0/CR4 表里有一处注释与位号不符：`vm.h` 里 `I386_CR0_WP` 那行的注释写的是 `/* Enable paging */`，与下一行 `I386_CR0_PG` 的注释逐字相同——注释是从相邻行复制来的，`WP` 的含义要看 `vm_enable_paging` 里它被置的时机（开 `PG` 之后单独置一次）。
+`vm.h` 里 `I386_CR0_WP` 那行的注释与 `I386_CR0_PG` 相同（都是 `/* Enable paging */`）；`vm_enable_paging` 在开 `PG` 之后单独置 `WP`。
 
 ### 2.4 `head.S`：入口约定、换栈与两种寻址
 
