@@ -82,7 +82,7 @@ Minix3 的 C 树直接定义这套镜像语义：链接脚本定符号值，装�
 
 ### 2.0 本章导读
 
-本章按 C 源码的实际小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，运行期映射见 §2.3/§2.5，入口见 §2.4，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§2.6 无独立内容，编号从 §2.5 直接到 §2.7。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
+本章按 C 源码的实际小节顺序展开。链接见 §2.1，装载见 §2.2/§2.2A，运行期映射见 §2.3/§2.5，入口见 §2.4，ARM32 对照见 §2.7（汇总；§2.2A.3、§2.4、§2.5 与 §2.8 另有 ARM32 说明），小结见 §2.8。§1.1 的四时刻语义次序仍为链接→装载→映射→进入；本章先讲建表与开分页（§2.3）再讲入口换栈跳转（§2.4），使“进入前地址已可访问”的前提先落地。
 
 ### 2.1 kernel.lds：双地址与 `AT()`
 
@@ -119,7 +119,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 每个输出段有两个地址，下文按链接器术语沿用 VMA 和 LMA（`p_filesz` 为段文件字节数，`p_memsz` 为段内存字节数，单位为字节）。`AT()` 的参数是一段表达式，它在链接期求值，结果写进 ELF 程序头表的 `p_paddr` 字段。三种写法得到的两套地址分别为：
 
-| 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 |
+| 写法 | VMA（符号解析用） | LMA（写进 `p_paddr`） | 本脚本里的例子 / 对照 |
 |---|---|---|---|
 | 不给 `AT()` | 位置计数器当前值 | 与 VMA 相同 | `.unpaged_text` |
 | `AT(ADDR(sec) - _kern_offset)` | 位置计数器当前值 | VMA − 0xF0000000 | `.text`（节选）；`.data`/`.bss`/`.usermapped_glo`/`.usermapped` 同形，详见 `kernel.lds` |
@@ -138,7 +138,7 @@ _kern_offset = (_kern_vir_base - _kern_phys_base);
 
 改为 `AT(_kern_phys_base)` 会让多个段共用 0x00400000 的装载地址，现行 GNU ld 在链接期报 LMA 重叠并拒绝产出。装载动作由外部装载器按每段的 `p_paddr` 与 `p_filesz` 逐字节写入（树内自引导路径按 `LOADADDR(p_vaddr)`，见 §2.2）；高半普通段（不在 `.unpaged_*` 之列的段）缺少 `AT()` 时 LMA 退化成高半 VMA，外部装载器按 `p_paddr` 向 0xF04xxxxx 一段写段体。
 
-`.usermapped_glo` 与 `.usermapped` 是映射给用户态共享的区间：前者放 IPC 入口函数，后者放内核信息等共享数据。`.usermapped_glo` 的输入是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 里的 IPC 入口函数；`.usermapped` 的输入是 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个共享数据对象（kinfo/machine 等，均带 `__section(".usermapped")`）。
+`.usermapped_glo` 与 `.usermapped` 是映射给用户态共享的区间：前者放 IPC 入口函数，后者放内核信息等共享数据（这里的 `kinfo` 是共享数据对象，与 §2.3 `pre_init` 的局部变量 `kinfo_t kinfo` 同名但不同对象）。`.usermapped_glo` 的输入是 [`i386/usermapped_glo_ipc.S`](minix3/minix/kernel/arch/i386/usermapped_glo_ipc.S) 里的 IPC 入口函数；`.usermapped` 的输入是 [`i386/usermapped_data_arch.c`](minix3/minix/kernel/arch/i386/usermapped_data_arch.c) 的三个 `minix_ipcvecs_*` 对象与 [`kernel/usermapped_data.c`](minix3/minix/kernel/usermapped_data.c) 的 8 个共享数据对象（kinfo/machine 等，均带 `__section(".usermapped")`）。
 
 ### 2.2 ELF 程序头与段装载
 
@@ -348,7 +348,7 @@ int pg_mapkernel(void)
 - `pg_mapkernel` 的循环条件 `mapped < kern_kernlen` 每次步进 4MB，因此镜像跨距按 4MB 大页向上取整映射。`pg_mapkernel(void)` 的签名不带参数，所以内核位置与大小从文件级静态量 `kern_vir_start`/`kern_phys_start`/`kern_kernlen` 读取（`pg_identity` 则收 `kinfo_t *`）。这也说明：**建表所需的布局信息不属于引导器给的数据**。
 - 两条断言要求两个基址都按 4MB 对齐。索引从 `kern_vir_start / I386_BIG_PAGE_SIZE` 开始：`_kern_vir_base = 0xF0400000`（`minix3/minix/kernel/arch/i386/kernel.lds`），除以 4MB 得下标 `961`（`0xF0400000 / 0x400000 = 961`）。
 - 循环把内核镜像按 4MB 一块地映射进高地址区。条目里**没有** `I386_VM_USER`——内核地址对用户态不可访问，这是与恒等映射故意相反的一处。
-- 返回值是循环结束后的 `pde`，也就是第一个未被内核镜像映射占用的页目录下标（`pg_identity` 已把全部 1024 项填满）。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
+- 返回值是循环结束后的 `pde`（存入 `kinfo.freepde_start`），也就是第一个未被内核镜像映射占用的页目录下标（`pg_identity` 已把全部 1024 项填满）。注释写作 `free pde`。C 侧的下游属 VM 页表初始化，本篇不展开。
 
 两个函数都写同一张 `pagedir[]`：`pg_identity` 写 0..1023 全部 1024 个条目（恒等映射），随后 `pg_mapkernel` 从 961 号起把槽值改写为内核物理地址 `0x00400000 | …`（连标志位），把高半基址 `0xF0400000` 映射到内核物理基址 `0x00400000`；若次序相反，恒等项 `0xF0400000 | …` 会留在这些槽里，高半基址 `0xF0400000` 被解释为物理地址 `0xF0400000`（该物理块不含内核）。`pre_init` 的次序因此固定为先 `pg_identity(&kinfo)` 再 `pg_mapkernel()`。
 
