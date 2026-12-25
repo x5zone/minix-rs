@@ -18,7 +18,7 @@
 
 ### 1.0 问题与范围
 
-- 讲什么：界定问题与 J1–J4 四条对账不变量（四时刻在 §1.1 展开）：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等；高半组与 unpaged 组各自组内一致，分组见 §2.1）、J2 跨距与粒度（镜像跨距按大页向上取整映射；引导栈（`k_initial_stack`）落在被映射的末段，落点见 §2.4）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
+- 讲什么：界定问题与 J1–J4 四条对账不变量（四时刻在 §1.1 展开）：J1 平移一致（同一组可加载段 `vaddr − paddr` 相等，其中 `vaddr`/`paddr` 为虚拟地址与装载地址；高半段组与低半 unpaged 段组各自组内一致，分组见 §2.1）、J2 跨距与粒度（镜像跨距按大页向上取整映射；引导栈（`k_initial_stack`）落在被映射的末段，落点见 §2.4）、J3 映射先于进入（进入高半前取指、栈、数据已映射）、J4 换栈与跳转成对且不返回。范围边界：本篇不重复 01 篇的交接载荷机制；Direct Map 归 07 篇，本篇只在接口处给指针。
 - 学会什么：能复述 J1–J4，并说出本篇不覆盖的 01/07 范围；四时刻在 §1.1 展开。
 - 代码锚点：无（理论章；J1–J4 的 C 落点见 §2.1–§2.4）
 - 教学要点：先界定问题与范围，不先列链接脚本细节；四时刻见 §1.1。
@@ -59,7 +59,7 @@
 
 - 讲什么：三步：① `pg_identity` 对整张页目录（1024×4MB）做恒等映射，`mem_high_phys` 以上的项标 PWT/PCD 非缓存；失败形态是恒等映射缺项时 `vm_enable_paging` 开分页后取指即缺页；② `pg_mapkernel` 用 `_kern_size`（`.bss` 段内 `__k_unpaged__kern_size`/`_kern_size`，段末 `_end`）按 4MB 大页向上取整建立高半映射，覆盖到 `.bss` 尾段的初始栈区（J2 跨距与粒度；栈落点见 §2.4）；③ 映射先于 `pg_load`（装 CR3）与 `vm_enable_paging` 开分页（J3 映射先于进入）。Direct Map 只在接口处给指针，完整机制归 07 篇。
 - 学会什么：能重建建表与开分页次序并指出映射长度来源。
-- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`
+- 代码锚点：`minix3/minix/kernel/arch/i386/pre_init.c:pre_init`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_identity`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_mapkernel`、`minix3/minix/kernel/arch/i386/pg_utils.c:pg_load`、`minix3/minix/kernel/arch/i386/pg_utils.c:vm_enable_paging`、`minix3/minix/kernel/arch/i386/kernel.lds:_kern_size`
 - 教学要点：先讲恒等映射，再讲高半映射与开分页次序；失败形态是映射未先于开分页。
 
 ### 2.4 head.S 入口寄存器与换栈跳转
