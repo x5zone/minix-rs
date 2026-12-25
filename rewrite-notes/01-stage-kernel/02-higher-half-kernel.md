@@ -682,6 +682,7 @@ SECTIONS
 | 方案 | 选/否 | 代价 |
 |---|---|---|
 | 生产镜像：脚本用 `AT()` 给出低地址 LMA，交外部装载器摆放 | 选（`os/kernel-image/*.ld`） | 装载器必须按 `p_paddr` 写（[`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory) 就是这么写的）；脚本要维护"段间平移一致"这条不变量，并靠 `check-layout.sh` L4 兜住 |
+| 合并三份脚本为一份模板 + `build.rs --defsym` | 否 | 新增生成层，须同步 `check-layout.sh` 的 L0 预期表、链接脚本对齐测试与 riscv64 符号解析；保留三份明文脚本 |
 | 载体：脚本只给一套地址，x86_64/aarch64 载体在入口时于低地址执行（riscv64 载体低装高进，见上表第 3 行） | 选（测试载体） | x86_64/aarch64 载体的符号值与运行地址之间没有平移关系，`BootReport<'_>` 的基址必须由载体自己填对；riscv64 载体仍按 direct leg 加 `delta` |
 | 给载体形态的脚本写 `AT()` | 否 | 载体（测试内核）被固件或 `-kernel` 直接放在低地址执行，它自己不用 `p_paddr` 布局；写 `AT()` 只会多一套没有读者的地址。生产镜像（含 riscv64 的自引导形态）则必须有 `AT()`——它的 `p_paddr` 有读者：U-Boot 的 `bootelf` 读 `p_paddr` 摆放段体；`-kernel` 直载由固件/加载器按约定放置；OpenSBI 只负责跳转，不解析 ELF |
 | 用常量表达式而不是逐段表达式（`AT(KERNEL_PHYS_BASE)`） | 否 | 段之间在物理上互相覆盖，见 §2.1 的反向推演 |
@@ -1104,6 +1105,7 @@ $ grep -n 'pub fn segment_iter' os/libs/minix-elf/src/lib.rs
 - 三种链接形态分别对应外部装载、载体自执行与工具链默认布局；选择依据是“谁读 `p_paddr`”。
 - 自建 ELF 解析器把装载语义收进一个 crate，宿主测试与五个调用方共用同一套错误集。
 - 栈顶是派生值，镜像跨距要满足映射粒度，接收侧在活动根（自举根）上追加 Direct Map、不替换根，跳转与换栈成对收进 trait。
+- 映射与跳转契约：riscv64 仅在 direct leg 加条件 `delta`；分配器换手用单一 `resume` 续游标、不重发页；Step 1 只铺登记窗口且 supervisor-only、仅设备窗口置 `DEVICE`。
 - 大页是可选能力，收进 `HugePages` 扩展 trait，`split_huge` 带默认实现；基础 `Paging` 不背块尺寸策略。
 
 ### 术语
@@ -1660,7 +1662,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 自引导路径与 v1 路径的分界写在 `bootface.rs` 的模块文档里：自引导镜像**不重拷自己的段**。v1 的 boot-shim 会把 `kernel.elf` 的段拷进物理内存并清 NOBITS；自引导镜像已经在运行，同样的动作会覆盖正在执行的代码与栈。它只搬**模块**，自己的段不动，`.bss` 清理由入口汇编完成（BSS 清零的分工见 §4.2；三形态登记见 §3.1）。
 
-两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode` → `resume_additive`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step 1 恒等 → Step 2 高半 → Step 2b/2c 设备窗口 → Step 3 开分页 → Step 4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——`reserved_regions`/`memmap`/`boot_modules` 原本指向 boot-shim 堆上的字节，高半切换后那块内存在活动根里没有映射，所以跳转前先落进本镜像 `.bss`（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
+两条生产路径在 `kmain` 处合流，但不在 `arch_boot_impl`：v1 接收走 `arch_boot_resume_v1` → `resume_after_v1_decode` → `resume_additive`（记录活动根、落 `.bss`、建 DM），direct 走 `arch_boot_impl`（Step 1 恒等 → Step 2 高半 → Step 2b/2c 设备窗口 → Step 3 开分页 → Step 4 DM）。两条路径在跳转前都把 `KernelInfo` 落进 `.bss` 副本，跳转时消费的是副本地址。副本落地的原因有两条：**载荷存活**——发送侧存储不保证在交接后继续有效（直接面是启动栈上的 `BootStorage`，v1 面是 boot-shim 侧存储；`arch_boot_resume_v1` 已把六块载荷解码进本镜像 `.bss`），落进 `.bss` 才获得全运行期生命周期（落地区与一次性守卫见 [`fn store_kernel_info`](os/kernel/src/lib.rs:fn store_kernel_info)）；**交接路径**——接收侧先落 `.bss`、再由 `resume_additive`（直核面是 `arch_boot_finish`）把同一副本地址交给 `jump_to_kmain`；生产 `kmain` 用地址别名断言（接受 `.bss` 副本的高半或物理视图别名），字段读取走全局副本（01 篇 §4.5）。
 
 跳转完成时系统处在什么状态、下一件必须做的事是什么，可以用一张状态表收束（下表描述的是当前 Rust 实现的状态，C 时代的对照见 §4.6）：
 
