@@ -1,0 +1,15 @@
+{
+ "gate": "scope-coverage",
+ "commit": "35ce8c053bd78fa99d102a5ee4c6098c307c6bcc",
+ "binding": {
+  "content": "a2d08832605a3fafee56b11c35cbb079483dddd44707c205af9d34d33cc702fd",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:scope": "6b31a2f18214cf7ad786207634bc49ee086bd35c64407b7e8dc4848a9bf37352",
+  "gate:anchor-zero": "a2fe4005980350cf5ad0d361d4b47499a5e625232dfbecc0ae1358213ec40585",
+  "gate:scope-coverage": "internal"
+ },
+ "rc": 1,
+ "at_ns": 1798310423915190334,
+ "at": "2026-12-27T02:40:23+0800",
+ "log": ""
+}
