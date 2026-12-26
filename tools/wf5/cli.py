@@ -839,16 +839,12 @@ _AUTH_LINE_WAIVE = re.compile(r"^(?:批准)?豁免\s*(F-[0-9a-f]{12})$")
 _AUTH_LINE_EDIT = re.compile(r"^登记(?:作者编辑)?\s*([0-9a-f]{7,12})$")
 
 # 作者 2026-12-15 授权：body-ch34 及后续文档单元的纯编辑类 P3 可批量豁免。
+# 作者 2026-12-26 裁决（§15.3）：waive-editorial 只收 P3，不再按词表豁免 P2
+# （P2 词表含「说明/读者/统一/口径」等常见词，曾把页表级数、对齐事实错误等真 P2 一并豁免）。
+# 注意：这只约束新的 `waive-editorial` 命令；状态机重放与 `_check_author_record`
+# 仍原样认可历史 `author.jsonl` 里已登记的 `waive-editorial` 记录（含历史 P2）。
 EDITORIAL_WAIVER_UNITS = ("outline-ch34", "body-ch34", "outline-ch5", "body-ch5",
                           "outline-ch6", "body-ch6", "ch7", "seam")
-_EDITORIAL_WORDS = ("措辞", "重复", "指路", "句号", "锚点", "命名", "格式",
-                    "术语", "冗余", "删去", "补一句", "编号", "空格", "排版",
-                    "密度", "段落", "长句", "生硬", "自辩", "标题", "统一",
-                    "口径", "读者", "说明")
-
-
-def _editorial_claim(text: str) -> bool:
-    return any(w in (text or "") for w in _EDITORIAL_WORDS)
 
 
 def _authorized_target(text: str, target: str, action: str) -> bool:
@@ -937,9 +933,7 @@ def cmd_author(args) -> int:
             if st is None:
                 continue
             for f in st.findings.values():
-                if (f.state in ("open", "fixed")
-                        and (f.level == "P3"
-                             or (f.level == "P2" and _editorial_claim(f.claim + " " + f.fix)))):
+                if f.state in ("open", "fixed") and f.level == "P3":
                     recs.append({"act": "waive-editorial", "finding": f.id,
                                  "mid": args.mid, "digest": args.digest,
                                  "commit": gv.head(),
