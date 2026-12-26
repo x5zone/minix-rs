@@ -1,12 +1,12 @@
 {
- "commit": "61a25006cc069401e4026c27817f133f89fa72a1",
+ "commit": "c85bfba9bca9630abf031a641919ea324127e958",
  "unit": "body-ch5",
- "rounds": 8,
+ "rounds": 10,
  "counter": 2,
  "rules": "bd09d2a4b7ff84ca",
  "upstream": {
   "outline-ch5": "82011024ab9b78d8d1e7b6b61b4f0923f028c93d1ae6388a9dc20363b13d423a",
-  "code": "179299e21d51b55fcc1b3949a35f0e1d9b821b4317f22c61040c6c5e9d947afc"
+  "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
  },
  "gates": {
   "doc-style": 0,
@@ -194,7 +194,13 @@
   "F-18d4655b1547": "waive",
   "F-b61fbc728ae9": "waive",
   "F-dc11cf7644a8": "waive",
-  "F-536769757d2f": "waive"
+  "F-536769757d2f": "waive",
+  "F-5beda65462b2": "waive",
+  "F-1ac56fecfabf": "waive",
+  "F-e817e0f614b8": "waive",
+  "F-345ca7a3ac65": "waive",
+  "F-738a0ab545cc": "waive",
+  "F-97da11e078e2": "waive"
  },
- "at": "2026-12-26T00:12:39+0800"
+ "at": "2026-12-26T17:37:38+0800"
 }
