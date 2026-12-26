@@ -1005,7 +1005,8 @@ def _author_targets(findings: dict[str, FindingState]) -> list[str]:
 
 def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[RoundInfo],
              author: list[dict], rules_now: str, upstream_now: dict[str, str],
-             head: str, units: dict[str, table.Unit]) -> tuple[dict[str, FindingState], int, list[str]]:
+             head: str, units: dict[str, table.Unit],
+             record_meta: bool = True) -> tuple[dict[str, FindingState], int, list[str]]:
     errors: list[str] = []
     findings: dict[str, FindingState] = {}
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
@@ -1039,7 +1040,9 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         return loc[2].id if loc[0] == unit.key else f"{loc[0]}:{loc[2].id}"
 
     counter = 0
+    final_change = False
     for idx, r in enumerate(rounds):
+        line_invalid: list[str] = []
         # 先用「上一轮结束时的状态」判这一轮之前的区间有没有实质改动；
         # 下面的 commit 结清会改状态（P3 变 closed），不能拿改后的状态重判。
         open_p3 = {f.id for f in findings.values()
@@ -1073,7 +1076,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                     continue
                 loc = res_new.resolve(fnd.location)
                 if loc is None:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: finding 的位置 {fnd.location} 不是本单元或上游的真实位置")
                     continue
                 fs = FindingState(fid, fnd.level, canon_of(loc), fnd.claim, fnd.fix,
@@ -1089,19 +1092,19 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
             for v in rep.verdicts:
                 loc = res.resolve(v.location)
                 if loc is None:
-                    r.line_invalid.append(f"{role}: 位置 {v.location} 不是本单元或上游的真实位置")
+                    line_invalid.append(f"{role}: 位置 {v.location} 不是本单元或上游的真实位置")
                     continue
                 loc_art, loc_pos = loc[1], loc[2]
                 canon = canon_of(loc)
                 if v.verdict == "OK":
                     if unit.inputs and not v.cites:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {canon} 的 OK 没有写它对照了哪些上游条目")
                     mine = [f.id for f in findings.values()
                             if f.by == role and f.location == canon and f.blocking
                             and f.state != "closed" and f.first_round <= r.n]
                     if mine:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {canon} 的 OK 不作数（你在该位置有未决的阻断 finding："
                             + ", ".join(mine) + "）")
                     continue
@@ -1124,45 +1127,45 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                             opened_this_round.add(f.id)
                             f.open_rounds += 1
                         continue
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {canon} 的 OPEN 没有对应的 finding（问题必须写成 finding 行，"
                         "或引用唯一一条未结 finding 的 id）")
                     continue
                 fid = v.finding_id
                 f = findings.get(fid)
                 if f is None:
-                    r.line_invalid.append(f"{role}: {v.verdict} 引用的 {fid} 不存在")
+                    line_invalid.append(f"{role}: {v.verdict} 引用的 {fid} 不存在")
                     continue
                 if f.by != role:
-                    r.line_invalid.append(f"{role}: {v.verdict} 只能由提出者（{f.by}）做出")
+                    line_invalid.append(f"{role}: {v.verdict} 只能由提出者（{f.by}）做出")
                     continue
                 retired = _location_retired(
                     gv, doc, unit, f.last_open_commit, r.commit, f.location, units)
                 if canon != f.location and not retired:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {v.verdict} 的位置 {canon} 与 finding 的位置 {f.location} 不一致")
                     continue
                 if retired and loc[0] != unit.key:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {v.verdict} 的位置 {canon} 不在本单元（{unit.key}）内")
                     continue
                 if v.verdict == "RESOLVED":
                     if not f.blocking:
-                        r.line_invalid.append(f"{role}: {fid} 是 P3，由 `P3:` 提交结清，不要写 RESOLVED")
+                        line_invalid.append(f"{role}: {fid} 是 P3，由 `P3:` 提交结清，不要写 RESOLVED")
                         continue
                     if f.first_round >= r.n:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 不能在同一轮里结清自己刚报的 finding")
                         continue
                     fc = _fix_commit(gv, doc, unit, fid, f.location, f.last_open_commit,
                                      r.commit, units, claim=f.claim)
                     if not fc:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 还没有真正改动该位置的 `Refs: {fid}` 提交，"
                             "RESOLVED 不作数")
                         continue
                     if not artifact.quote_ok(loc_art, loc_pos, v.quote):
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 的 RESOLVED 引文不在 {canon} 的当前文本里，"
                             "或不唯一（至少 8 个非空白字符）")
                         continue
@@ -1172,7 +1175,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                         gv, doc, unit, f.location,
                         f.last_open_commit, r.commit, v.quote, units)
                     if not qn:
-                        r.line_invalid.append(f"{role}: {fid} 的 RESOLVED 不算数：{why_q}")
+                        line_invalid.append(f"{role}: {fid} 的 RESOLVED 不算数：{why_q}")
                         continue
                     f.state, f.closed_by, f.closed_round, f.fix_commit = "closed", "resolved", r.n, fc
                     continue
@@ -1180,7 +1183,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 if f.first_round >= r.n:
                     continue          # 同一轮报出的 finding：位置用 OPEN 标出，正常，不重复计数
                 if f.state == "closed":
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {fid} 已经结清，不要再写 OPEN；新问题写一条新 finding")
                     continue
                 f.state = "open"
@@ -1202,8 +1205,8 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         missing_open = sorted({canon for claim, canon in new_block_canon.items()
                                if canon not in opened_locs})
         if missing_open:
-            r.line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
-                                  + ", ".join(missing_open))
+            line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
+                                + ", ".join(missing_open))
         # 位置覆盖（只要求本单元自己的位置）
         for role, rep in r.reports.items():
             res = resolver(r.commit)
@@ -1217,24 +1220,29 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 cov.add(loc[2].id)
             missing = [p.id for p in res.own.positions if p.id not in cov]
             if missing:
-                r.line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
-        r.blocking_count = new_blocking
-        r.p3_count = new_p3
-        r.blocking_after = (any(f.state in ("open", "fixed") and f.blocking
-                                and f.id not in waived_ids
-                                for f in findings.values())
-                            or bool(r.line_invalid))
-        r.rules_ok = all(h.get("rules") == rules_now for h in r.headers.values())
-        r.upstream_ok = all(h.get("upstream") == upstream_now for h in r.headers.values())
+                line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
+        blocking_after = (any(f.state in ("open", "fixed") and f.blocking
+                              and f.id not in waived_ids
+                              for f in findings.values())
+                          or bool(line_invalid))
+        rules_ok = all(h.get("rules") == rules_now for h in r.headers.values())
+        upstream_ok = all(h.get("upstream") == upstream_now for h in r.headers.values())
         if pre_substantive:
             counter = 0
-        if not (r.rules_ok and r.upstream_ok):
+        if not (rules_ok and upstream_ok):
             counter = 0
-        elif r.blocking_after:
+        elif blocking_after:
             counter = 0
         else:
             counter += 1
         r.clean_rounds = counter
+        if record_meta:
+            r.line_invalid = line_invalid
+            r.blocking_count = new_blocking
+            r.p3_count = new_p3
+            r.blocking_after = blocking_after
+            r.rules_ok = rules_ok
+            r.upstream_ok = upstream_ok
     # 以 HEAD 为准更新一次：最后一轮之后的变化。
     # 先算「最后一轮之后有没有实质改动」——这一步要用轮末的状态（P3 还没被下面的
     # commit 结清），否则已闭的 P3 会让合格提交被当成实质改动。
@@ -1563,7 +1571,8 @@ def _unit_state_at_head(doc: str, key: str, root: Path,
             try:
                 _hf, hist_counter, _e, _fc = simulate(
                     gv, doc, unit, rounds, author, str(done_rec.get("rules")),
-                    dict(done_rec.get("upstream") or {}), head, units)
+                    dict(done_rec.get("upstream") or {}), head, units,
+                    record_meta=False)
             except Exception:
                 hist_counter = counter
         if (common_ok and hist_counter >= config.CLEAN_ROUNDS_NEEDED
