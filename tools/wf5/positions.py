@@ -286,23 +286,39 @@ def _split_section_blocks(lines: list[str], start: int, end: int,
                           out: list[Position]) -> None:
     """把 [start, end]（1 起绝对行号，含首尾）切成段落/表格行/代码块位置。
 
-    空白行附给前一个块（或并入块间缝隙，partition_ok 允许空行落在缝上）。
-    块 id 取 `prefix¶k`（段落/列表项/连续列表块），`prefix¶t{k}`（表格单行或表头块），
-    `prefix¶c{k}`（围栏代码块）；连续纯空白行不单独成位置。
+    标题行并入其后的第一个内容块（避免产生只有一行标题的空洞位置）；空白行并入块首。
+    块 id 取 `prefix¶k`（段落块），`prefix¶t{k}`（表格行/表头块），`prefix¶c{k}`（围栏代码块）。
     """
     i = start
     seq = 0
     last_end = start - 1
+    pending_head: int | None = None
+
+    def _bstart(cur_i: int) -> int:
+        nonlocal pending_head
+        base = last_end + 1
+        if pending_head is not None:
+            s = pending_head
+        elif base < cur_i and _only_blank_between(lines, base, cur_i - 1):
+            s = base
+        else:
+            s = cur_i
+        pending_head = None
+        return s
+
     while i <= end:
+        if i not in fenced and _HEADING.match(lines[i - 1]):
+            if pending_head is None:
+                pending_head = i
+            i += 1
+            continue
         if i in fenced:
             j = i
             while j + 1 <= end and (j + 1) in fenced:
                 j += 1
             seq += 1
             pid = f"{prefix}¶c{seq}" if prefix else f"pre¶c{seq}"
-            out.append(Position(pid, f"{base_label} [代码块{seq}]",
-                                last_end + 1 if _only_blank_between(lines, last_end + 1, i - 1) and last_end + 1 < i else i,
-                                j, "code_block"))
+            out.append(Position(pid, f"{base_label} [代码块{seq}]", _bstart(i), j, "code_block"))
             last_end = j
             i = j + 1
             continue
@@ -311,9 +327,7 @@ def _split_section_blocks(lines: list[str], start: int, end: int,
             i += 1
             continue
         if raw.lstrip().startswith("|"):
-            # 表格：表头/分隔行合并成一小块（t1 等），数据行每行一个位置（t2, t3…）
-            block_start = last_end + 1 if (last_end + 1 < i and _only_blank_between(lines, last_end + 1, i - 1)) else i
-            # 分隔行紧跟表头时并成一个表头块；数据行各自成位置
+            bstart = _bstart(i)
             sep_like = bool(re.match(r"^\s*\|?[\s:|-]+\|?\s*$", raw)) and "|" in raw
             if sep_like and out and out[-1].kind == "table_row":
                 prev = out[-1]
@@ -324,11 +338,10 @@ def _split_section_blocks(lines: list[str], start: int, end: int,
             seq += 1
             pid = f"{prefix}¶t{seq}" if prefix else f"pre¶t{seq}"
             out.append(Position(pid, f"{base_label} [表行{seq}] {raw.strip()[:36]}",
-                                block_start, i, "table_row"))
+                                bstart, i, "table_row"))
             last_end = i
             i += 1
             continue
-        # 普通段落：连续非空、非表格、非围栏行
         j = i
         while (j + 1 <= end
                and not _is_blank(lines[j])
@@ -337,13 +350,18 @@ def _split_section_blocks(lines: list[str], start: int, end: int,
                and not _HEADING.match(lines[j])):
             j += 1
         seq += 1
-        bstart = (last_end + 1 if last_end + 1 < i
-                  and _only_blank_between(lines, last_end + 1, i - 1) else i)
-        first_txt = raw.strip()[:40]
         pid = f"{prefix}¶{seq}" if prefix else f"pre¶{seq}"
-        out.append(Position(pid, f"{base_label} {first_txt}", bstart, j, "para"))
+        out.append(Position(pid, f"{base_label} {raw.strip()[:40]}", _bstart(i), j, "para"))
         last_end = j
         i = j + 1
+    # 末尾只剩标题行（空节）：标题行独立成块，保证 partition_ok
+    if pending_head is not None:
+        nb = [k for k in range(pending_head, end + 1) if lines[k - 1].strip()]
+        if nb:
+            seq += 1
+            pid = f"{prefix}¶{seq}" if prefix else f"pre¶{seq}"
+            out.append(Position(pid, f"{base_label} {lines[nb[0] - 1].strip()[:36]}",
+                                nb[0], nb[-1], "heading"))
 
 
 def _only_blank_between(lines: list[str], a: int, b: int) -> bool:
@@ -366,6 +384,10 @@ def markdown_fine_positions(text: str, level: int = 3,
         m = _HEADING.match(raw)
         if m and len(m.group(1)) <= level:
             heads.append((i, len(m.group(1)), _heading_id(m.group(2)), m.group(2).strip()))
+    def _clean_prefix(pid: str) -> str:
+        pid = pid.split(" — ", 1)[0].strip()
+        return re.sub(r"\s+", " ", pid)
+
     want = {str(c).rstrip(".") for c in chapters}
     if want and chapters:
         # 与 doc_chapter_positions 一致：只保留 `## N.` 指定章；章首 H2 前缀用 `§N`

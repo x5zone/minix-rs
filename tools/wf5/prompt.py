@@ -257,8 +257,8 @@ def build(inp: Input) -> str:
             "`- os/kernel/src/lib.rs#fn_a..os/kernel/src/lib.rs#fn_c OK — <上游条目>`，"
             "或多个位置逗号分隔 `- §1.1¶1, §1.1¶3 OK — <上游条目>`。只有 OK 允许合并；"
             "OPEN 与 RESOLVED 必须一个位置一行、并写清 finding id / 引文。",
-            "- 若只漏了少量位置的 verdict，引擎会发「定点补漏」消息只让你补齐那几行，不会整份重跑；"
-            "请直接按补漏清单用 Edit 在 `## Verdicts` 下补行。",
+            "- 若只漏了少量位置的 verdict，引擎会发「定点补漏」消息只让你补齐那几行，不会要求你整份重写；"
+            "请直接按补漏清单用 Edit 在 `## Verdicts` 下补行——全部位置补齐后报告才会被接受。",
         ]
     lines += [
         "",
