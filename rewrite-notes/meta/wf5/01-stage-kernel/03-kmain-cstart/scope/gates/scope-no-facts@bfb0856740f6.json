@@ -1,0 +1,14 @@
+{
+ "gate": "scope-no-facts",
+ "commit": "bfb0856740f688984ba537cef769f8532329229f",
+ "binding": {
+  "content": "0dc554aaed2d923d05247a4caf2113609e1a436a1a4c9fe83d9905fa7881b598",
+  "rules": "bd09d2a4b7ff84ca",
+  "gate:scope-check": "3374b59ba49d255d79e494653adfb0e0729a91cab82ada7b46138451904b6e13",
+  "gate:scope-no-facts": "internal"
+ },
+ "rc": 1,
+ "at_ns": 1798309475148462749,
+ "at": "2026-12-27T02:24:35+0800",
+ "log": ""
+}
