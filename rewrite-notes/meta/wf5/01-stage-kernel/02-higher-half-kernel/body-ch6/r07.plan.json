@@ -1,0 +1,308 @@
+{
+ "round_id": "r07-ca27df5e",
+ "doc": "01-stage-kernel/02-higher-half-kernel",
+ "unit": "body-ch6",
+ "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+ "content": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+ "rules": "bd09d2a4b7ff84ca",
+ "model": "magpie/group/coding-entry#max",
+ "created_ms": 1798280259263,
+ "upstream": {
+  "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+  "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+ },
+ "roles": {
+  "beginner-me": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "beginner-me",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607beginnb8ea42f6c605",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/beginner-me.prompt.md": "0fcbbe6791a6d2261fe70db79b805d6e92cf3c631343eaf274be64fa0d3382b5",
+    "prompt/briefs/beginner-me.md": "142b3aa080718ffb07467315c6b07d4b81672c6458e382d47488f02e0ec0305b",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/beginner-me.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-beginner-me.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 beginner-me，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607beginnb8ea42f6c605。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/beginner-me.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-beginner-me.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- verdict 的引用无法解析（§6）：code:§Ch1. 核心抽象：章首段陈述诊断目标与分诊主线\n- verdict 的引用无法解析（§6.1）：code:§Ch2. 四条不变量：八行分诊覆盖大纲全部症状\n- verdict 的引用无法解析（§6.2）：code:§Ch4. 衔接声明：五组命令给出命令\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/beginner-me.prompt.md": 1.0,
+    "prompt/briefs/beginner-me.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": null
+  },
+  "g18": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "g18",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607g1815e0ae5b9090",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/g18.prompt.md": "077c376be9fc6a2ebabbf93015e5f3b15df0fafc0e2c858a82c627ab70c2ca49",
+    "prompt/briefs/g18.md": "3eb2f4eab87c225e2443b21e67660cfa03f27753ecde8790873d39b64441452d",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/g18.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-g18.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 g18，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607g1815e0ae5b9090。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/g18.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-g18.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [
+    "你的报告还不能作为证据。按下面每一条修改报告（仍然写到同一个路径，不要新建别的文件；改完直接结束）：\n- verdict 的引用无法解析（§6）：code:§Ch1. 核心抽象：章首段与构件声明指定的第一句一致\n- verdict 的引用无法解析（§6.0）：outline-ch6:§02-higher-half-kernel, code:§Ch2. 四条不变量：导读给出两层入口与前置基础\n- verdict 的引用无法解析（§6.1）：code:§Ch3. 决策清单：症状→怀疑对象→确认动作三列覆盖大纲全部症状与故障时刻（既有豁免条目不重报）。\n- verdict 的引用无法解析（§6.2）：code:§Ch3. 决策清单：五组命令\n- verdict 的引用无法解析（§小结）：outline-ch6:§Ch6 大纲（诊断）：现象→小节路由表已出现\n- verdict 的引用无法解析（§术语）：code:§Ch4. 衔接声明：四条术语与构件声明候选对应\n"
+   ],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/g18.prompt.md": 1.0,
+    "prompt/briefs/g18.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": null
+  },
+  "editor": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "editor",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607editor5444bd72421b",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/editor.prompt.md": "0eb00a32a322492b8cd0ca38f9c65600d5367dfb98e1fefda912d36ce0924de4",
+    "prompt/briefs/editor.md": "3996174489c31140fbb0d257035ac6133d32dc13bb3a498589d8f02b0bbf6f5e",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/editor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-editor.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 editor，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607editor5444bd72421b。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/editor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-editor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/editor.prompt.md": 1.0,
+    "prompt/briefs/editor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": 0
+  },
+  "navigator": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "navigator",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607naviga74ef46f00edf",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/navigator.prompt.md": "14aa4b69e5a89507cb154944d9ae0a44412951adff2280d97964c492123206c4",
+    "prompt/briefs/navigator.md": "cc2f1ca9413d559c422a66d03b4a540ac8acbc7282b52dbfa6d74ef21d5737be",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/navigator.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-navigator.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 navigator，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607naviga74ef46f00edf。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/navigator.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-navigator.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/navigator.prompt.md": 1.0,
+    "prompt/briefs/navigator.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": null
+  },
+  "reference": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "reference",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607refereccecd5b7c0d3",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/reference.prompt.md": "9d91c3e78231c57f76a33163a8068ba1146397d0607462b1cca395acb3e93abd",
+    "prompt/briefs/reference.md": "4b8731b2014b45cbcaeb419f81732fd1a4e63f03c2180eab9f1db5a356f768b6",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/reference.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-reference.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 reference，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607refereccecd5b7c0d3。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/reference.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-reference.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/reference.prompt.md": 1.0,
+    "prompt/briefs/reference.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": null
+  },
+  "instructional": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "body-ch6",
+   "role": "instructional",
+   "round_id": "r07-ca27df5e",
+   "dispatch": "ses_wf502highebodych607instrud222446b300f",
+   "head": "52c6298778723b7f5657251b6f7ec4318eb2cbe8",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e",
+   "upstream": {
+    "outline-ch6": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/instructional.prompt.md": "29783239fd9ff2ece76404e1bf54395f9313057bafc0da2a0421b46551f7c2d5",
+    "prompt/briefs/instructional.md": "161489ec1f56b3428199414599e805ff8a64ee79bcc0dbfcfde6862942c90b15",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": "3cae697da05f327e2c0ecdc35b38917dcd8cf19b3b1ef720b6fc1a074194df49",
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": "a41f1da1a2a1fe7356b67da62946410130afe5fc26eb511b49d80a5080d41251"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/instructional.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-instructional.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 instructional，审「body-ch6」。本轮 r07-ca27df5e；派发 ses_wf502highebodych607instrud222446b300f。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/instructional.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-instructional.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/instructional.prompt.md": 1.0,
+    "prompt/briefs/instructional.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/body-ch6/r07-ca27df5e/artifact/body-ch6-7cfa8669.md": 1.0,
+    "rewrite-notes/meta/outline/01-stage-kernel/02-higher-half-kernel-ch6.md": 1.0,
+    "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§6",
+    "§6.0",
+    "§6.1",
+    "§6.2",
+    "§小结",
+    "§术语"
+   ],
+   "last_rc": null
+  }
+ }
+}
