@@ -1,0 +1,18 @@
+{
+ "gate": "notes-link",
+ "commit": "9bdf6c5efc3d869f779d1adf7d5b3e676ec6e992",
+ "binding": {
+  "content": "55c1891b990a0ae6d9c8a7eb8dd64f04fc064c4973d0072ef9ce910b606f7a9f",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:body-ch34": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+  "input:body-ch5": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+  "input:body-ch6": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e",
+  "gate:doc-code-map": "3f60aa0a415b24b713cfd0f0f9a31dc7380c811f250740987abcaf819f4135fa",
+  "gate:notes-link": "9da2686fe02330174a59d034b6a72a4c5e872a505b0d8ee361ba62fb8ba77040",
+  "gate:anchor-resolve": "733a75652232dc1cc2364f7bc2684f6473687021909a28876543ad2576aca929"
+ },
+ "rc": 0,
+ "at_ns": 1798287102328591346,
+ "at": "2026-12-26T20:11:42+0800",
+ "log": "# notes-link-check 报告\n# 扫描 md 文件数：1    断链数：0\n# 格式：相对文件路径:行号<TAB>原始目标<TAB>按文件目录解析<TAB>按仓库根解析\n\n\n扫描 md 文件数：1    断链数：0\n"
+}
