@@ -75,6 +75,16 @@ def read_plan(doc: str, unit: table.Unit, brief: str, gv: GitView,
         iu = units.get(ik)
         if iu is None:
             continue
+        # seam 的被审切片已覆盖 Ch1–Ch7，不再把同文件章子集的上游正文/ch7 单元重复列为必读（§14.4-A4）
+        if (unit.kind == "seam"
+                and iu.kind in ("doc", "seam")
+                and iu.path == unit.path
+                and iu.chapters
+                and set(iu.chapters) <= set(unit.chapters)):
+            continue
+        # ch7 只写参见映射：不再把上游正文整章切片列为 100% 必读（按 brief 在工作区按需定位目标节）
+        if unit.key == "ch7" and iu.kind == "doc":
+            continue
         if iu.kind in ("doc", "seam") and iu.chapters:
             iart = artifact.at(gv, doc, iu, head)
             if iart is not None:
@@ -226,9 +236,8 @@ def build(inp: Input) -> str:
                   "A/B 缺 → P2（A 可 P1）；C 仅当它是某 A/B 的唯一证据才 P2，否则 P3；D → P3。"
                   "不适用必须写理由。"]
     if inp.waived:
-        lines += ["", "作者已豁免的 finding（不要再重报；它们不再是问题）："]
-        for fid, level, claim in inp.waived:
-            lines.append(f"- {fid} [{level}] {claim[:120]}")
+        lines += ["", f"作者已豁免你此前在本单元的 {len(inp.waived)} 条 finding"
+                  "（不要再重报；它们已结清，不再是问题）。"]
     if inp.notes:
         lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", inp.notes]
     tpl = report.template(
@@ -431,7 +440,7 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 ce_lines: list[str] | None = None,
                 scope_lines: list[str] | None = None,
                 head: str | None = None) -> tuple[str, list[tuple[str, str]]]:
-    """一轮里一个角色的完整任务说明与必读集（含任务说明自己）。
+    """一轮里一个角色的完整任务说明与必读集（不含任务说明自身）。
 
     位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
     调用方可传入本轮共享的 `up_states`、`ce_lines`、`scope_lines` 避免逐角色重复计算。
@@ -445,7 +454,6 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
     rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
     prompt_rel = f"{rel_dir}/{role.name}.prompt.md"
     out_rel = out_rel or f"{rel_dir}/reports/{role.name}.md"
-    read = [(prompt_rel, "你的任务说明")] + read
     cite_ids = list(dict.fromkeys(positions + list(art.entries if art else {})))
     if up_states is None:
         memo = {unit.key: st} if st is not None else {}
@@ -457,7 +465,8 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
     waived: list[tuple[str, str, str]] = []
     for f in st.findings.values():
         if f.closed_by == "waive":
-            waived.append((f.id, f.level, f.claim))
+            if f.by == role.name:
+                waived.append((f.id, f.level, f.claim))
             continue
         if f.by != role.name or f.state not in ("open", "fixed"):
             continue

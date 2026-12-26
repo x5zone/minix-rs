@@ -95,7 +95,7 @@ def _expected_reads(plan: dict, unit: table.Unit, role: str,
     brief = role_obj.brief if role_obj is not None else ""
     paths = [p for p, _l, _t in prompt.read_plan(
         plan.get("doc", ""), unit, brief, gv, plan.get("head", ""), rdir, units)]
-    out = [prompt_rel] + [x for x in paths if x]
+    out = [x for x in paths if x]
     if unit.kind == "design":
         out += codeset.code_set(gv, plan.get("doc", ""), unit, plan.get("head", "HEAD"))
     return list(dict.fromkeys(out))
