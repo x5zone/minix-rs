@@ -1785,14 +1785,14 @@ C 侧启动顺序为 [`multiboot_init`](minix3/minix/kernel/arch/i386/head.S) �
 | C 侧的机制 | Rust 侧落点 | 处置 | 差异原因 |
 |---|---|---|---|
 | `AT()` 表达式给出 LMA，装载器按 `p_paddr` 写段体（§2.1） | `os/kernel-image/*.ld` 的 `AT()` + [`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory) | 保留（形态） | 装载者从 GRUB 换成 boot-shim 或引导器（U-Boot；OpenSBI 只提供 SBI，不摆放镜像），表达式与读法不变 |
-| `objcopy --prefix-symbols` + `unpaged_*.o` 两段式布局（§2.2A） | 无对应物：内核镜像只有高半一段，引导侧代码在 boot-shim 或入口汇编里 | 淘汰 | 分页开启前的主体在 boot-shim（v1 建根）或入口汇编（direct 面）；内核镜像没有 C 那种由同一装载器放到低物理地址再执行的 unpaged 段（`01-boot-shim-bootstrap.md` §3.6 的交接形态） |
+| `objcopy --prefix-symbols` + `unpaged_*.o` 两段式布局（§2.2A） | 无对应物：内核镜像只有高半一段，引导侧代码在 boot-shim 或入口汇编里 | 淘汰 | 分页开启前的主体在 boot-shim（v1 建根）或镜像自身的入口链 bootface/arch_boot（direct 面，在物理视图执行）；入口汇编只负责清 `.bss`、立栈、转调 `rust_image_main`；内核镜像没有 C 那种由同一装载器放到低物理地址再执行的 unpaged 段（`01-boot-shim-bootstrap.md` §3.6 的交接形态） |
 | `k_initial_stktop` 链接符号（§2.5） | `KernelInfo::kern_stack_top()`（`kern_virt_base + kern_size` 的派生访问器） | 改型 | 值由接收方现算，内核不声明外部符号，也不在交接载荷里多传一份 |
 | `head.S` 的成对动作：设栈 + 跳转（C 侧四行，§2.4） | [`trait HigherHalf`](os/kernel/src/boot/higher_half.rs:trait HigherHalf) 与三份内联汇编实现 | 改型 | 收进 trait 契约；栈对齐、屏障、执行视图差值三件事各自显式 |
 | —— | `check-layout.sh` 的 L0–L10 宿主断言 | 新增 | C 侧由 Makefile 与链接脚本的常量约束，没有独立断言脚本 |
 
 三行"改型/新增"的共同点：把 C 里靠"位置相邻、文档说明、读者经验"维持的约束，换成一种可以被工具或类型系统检查的形式——脚本不变量进断言脚本，栈顶值进派生访问器，跳转前提进 `unsafe` 契约。
 
-Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由入口汇编在低地址执行并自己建根。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.6 节。
+Rust 侧没有 C 那种两段式形态：v1 由 boot-shim 建根并把镜像按 `p_paddr` 摆放，进入镜像是高半 VMA；direct 面由镜像自身的入口链 bootface/arch_boot 在物理视图执行并自己建根（入口汇编只清 `.bss`、立栈、转调 `rust_image_main`）。C 的两段式与 Rust 的拆法见 §3.1/§3.7 与 01 篇的 3.6 节。
 
 ### 小结
 
@@ -1979,7 +1979,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 
 ### 小结
 
-- J1/J2/J4 有宿主测试或布局断言，J3 的映射步骤有宿主断言、进入次序只有代码审查与链尾证据；其余部分覆盖项（M1/M3/M4/M7/M9/M11/M14）见 §5.4。
+- J1/J2 有宿主测试或布局断言，J4 有真机门链；J3 的映射步骤有宿主断言、进入次序只有代码审查与链尾证据；其余部分覆盖项（M1/M3/M4/M7/M9/M11/M14）见 §5.4。
 - `check-layout.sh` 是生产镜像的静态契约，由 CI 的 `kernel-layout-assertions` 作业执行；`test-higher-half` 是载体行为门，两者回答不同的问题，不能互相顶替。
 - 测试计数要按当前源码复算，不沿用历史读数。
 
