@@ -670,7 +670,7 @@ SECTIONS
 |---|---|---|
 | 生产镜像：脚本用 `AT()` 给出低地址 LMA，交外部装载器摆放 | 选（`os/kernel-image/*.ld`） | 装载器必须按 `p_paddr` 写（[`fn load_segments_into_phys_memory`](os/boot-shim/src/loader.rs:fn load_segments_into_phys_memory) 就是这么写的）；脚本要维护"段间平移一致"这条不变量，并靠 `check-layout.sh` L4 兜住 |
 | 合并三份脚本为一份模板 + `build.rs --defsym` | 否 | 新增生成层，须同步 `check-layout.sh` 的 L0 预期表、链接脚本对齐测试与 riscv64 符号解析；保留三份明文脚本 |
-| 载体：脚本只给一套地址，x86_64/aarch64 载体在入口时于低地址执行（riscv64 载体低装高进，见上表第 3 行） | 选（测试载体） | x86_64/aarch64 载体的符号值与运行地址之间没有平移关系，`BootReport<'_>` 的基址必须由载体自己填对；riscv64 载体仍按 direct leg 加 `delta` |
+| 载体：脚本只给一套地址，x86_64/aarch64 载体在入口时于低地址执行（riscv64 载体见上表第 3–4 行：低装高进或 VMA=LMA 平铺） | 选（测试载体） | x86_64/aarch64 载体的符号值与运行地址之间没有平移关系，`BootReport<'_>` 的基址必须由载体自己填对；riscv64 低装高进载体按 direct leg 加 `delta`，VMA=LMA 平铺载体 `delta` 为零、PC 同址 |
 | 给载体形态的脚本写 `AT()` | 否 | 载体（测试内核）被固件或 `-kernel` 直接放在低地址执行，它自己不用 `p_paddr` 布局；写 `AT()` 只会多一套没有读者的地址。生产镜像（含 riscv64 的自引导形态）则必须有 `AT()`——它的 `p_paddr` 有读者：U-Boot 的 `bootelf` 读 `p_paddr` 摆放段体；`-kernel` 直载由固件/加载器按约定放置；OpenSBI 只负责跳转，不解析 ELF |
 | 用常量表达式而不是逐段表达式（`AT(KERNEL_PHYS_BASE)`） | 否 | 段之间在物理上互相覆盖，见 §2.1 的反向推演 |
 
@@ -1666,7 +1666,7 @@ riscv64 多一件事（`higher_half.rs` 的 [`struct Riscv64HigherHalf`](os/kern
 
 | 项 | 跳转完成时的值 | 依据 |
 |---|---|---|
-| 程序计数器 | v1 send/receive 与 aarch64 跨镜像：`kmain` 的高半 VMA；aarch64 direct-core：高半 VMA（`ldr` 取绝对值跳）；riscv64 自引导 direct leg：加 `delta` 后的高半 VMA；测试载体：x86_64/aarch64 低地址、riscv64 高半 VMA（§4.4/§4.5） | [`trait HigherHalf`](os/kernel/src/boot/higher_half.rs:trait HigherHalf) 的三份实现 |
+| 程序计数器 | v1 send/receive 与 aarch64 跨镜像：`kmain` 的高半 VMA；aarch64 direct-core：高半 VMA（`ldr` 取绝对值跳）；riscv64 自引导 direct leg：加 `delta` 后的高半 VMA；测试载体：x86_64/aarch64 低地址；riscv64 低装高进载体为高半 VMA，VMA=LMA 平铺载体 PC 同址（`delta` 为零）（§4.4/§4.5） | [`trait HigherHalf`](os/kernel/src/boot/higher_half.rs:trait HigherHalf) 的三份实现 |
 | 栈指针 | x86_64：入口 RSP = stack_top − 24（8 mod 16，System V）；aarch64/riscv64：入口 SP = stack_top（16 字节对齐，AAPCS64/RISC-V ABI）；帧指针为 0 | 载体侧行为判据的唯一权威是 [`kmain_verify`](os/kernel/src/lib.rs:fn kmain_verify) 的入口 SP/PC/FP 检查（见 §5.3）；生产路径由 `boot_validate_and_prepare` 预检 |
 | 分页 | 已启用；恒等映射与内核高半映射并存；Direct Map 覆盖已建立；设备窗口（Step 2b aarch64 高半别名、Step 2c 设备窗口）已建立 | v1：shim 的 `build_bootstrap_root_and_enable` + 接收侧 [`fn establish_boot_dm`](os/kernel/src/dm_coverage.rs:fn establish_boot_dm)（在活动根上建 Direct Map 覆盖）；direct：`arch_boot_impl` 的 Step 1–4 与 2b/2c |
 | 保护结构 | **未建立**：`kmain` 的早期阶段（即 03 篇阶段 A／校验与信息收存段）只做校验与信息收存，不安装保护结构；保护结构 `init_protection`（GDT/TSS 或 VBAR_EL1/stvec）是保护结构安装段的第一条动作——在那之前任何异常都无法处理 | [`fn init_protection`](os/kernel/src/lib.rs:fn init_protection) 的文档注释（`without valid GDT/TSS … any exception will cause an unrecoverable triple fault`；同一注释里的 `very first` 指安装动作的次序，不是 `kmain` 的第一条语句） |
