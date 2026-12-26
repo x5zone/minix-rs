@@ -33,11 +33,36 @@ def _print(obj) -> None:
 # ---------------------------------------------------------------------------
 # status / next
 # ---------------------------------------------------------------------------
+def _fmt_round_models(rm: dict) -> str:
+    """单轮模型的可读摘要：全角色一致时只写模型名，混用时标出差异角色。"""
+    top = str(rm.get("model") or "")
+    roles = rm.get("roles") or {}
+    distinct = {str(v) for v in roles.values() if v}
+    if len(distinct) <= 1 and (not distinct or not top or next(iter(distinct)) == top):
+        return top or (next(iter(distinct)) if distinct else "(未记录)")
+    diff = ", ".join(f"{k}={v}" for k, v in sorted(roles.items()) if v and v != top)
+    base = top or next(iter(distinct))
+    return f"{base}（混用：{diff}）" if diff else base
+
+
 def cmd_status(args) -> int:
     units = table.units_for(args.doc)
-    states = status.doc_state(args.doc, config.root(), units)
+    root = config.root()
+    only_unit = getattr(args, "unit", None)
+    if only_unit:
+        if only_unit not in units:
+            print(f"拒绝：没有这个单元：{only_unit}")
+            return 2
+        states = {only_unit: status.unit_state(args.doc, only_unit, root, units=units,
+                                               include_code_delta=False)}
+    else:
+        states = status.doc_state(args.doc, root, units)
     rows = []
     for k, st in states.items():
+        round_models = [
+            {"round": r.n, "model": r.model, "roles": dict(r.role_models)}
+            for r in st.rounds
+        ]
         rows.append({
             "unit": k, "status": st.status, "rounds": len(st.rounds),
             "counter": st.counter,
@@ -48,6 +73,8 @@ def cmd_status(args) -> int:
             "next": st.next.get("action"), "reason": st.next.get("reason", ""),
             "gates_missing": st.missing_gates, "gates_failed": st.failed_gates,
             "errors": st.errors, "code_delta": st.code_delta,
+            "round_models": round_models,
+            "clean_round_models": list(st.clean_round_models),
         })
     if args.json:
         _print(rows)
@@ -59,6 +86,19 @@ def cmd_status(args) -> int:
                     if delta else "")
             print(f"{flag}{r['unit']:<14} {r['status']:<18} 轮 {r['rounds']:>2}  计数 {r['counter']}  "
                   f"下一步 {r['next']:<8} {r['reason'][:70]}{mark}")
+            if r["clean_round_models"]:
+                clean_s = ", ".join(
+                    f"r{x['round']:02d}={_fmt_round_models(x)}"
+                    for x in r["clean_round_models"]
+                )
+                print(f"    干净轮模型：{clean_s}")
+            if r["round_models"]:
+                all_s = ", ".join(
+                    f"r{x['round']:02d}={_fmt_round_models(x)}"
+                    for x in r["round_models"][-6:]
+                )
+                prefix = "…" if len(r["round_models"]) > 6 else ""
+                print(f"    各轮模型：{prefix}{all_s}")
     return 0
 
 
@@ -1124,8 +1164,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="wf5", description="一个计数器，一种轮。")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("status", help="整篇的状态表")
+    p = sub.add_parser("status", help="整篇或单单元的状态表（含每轮与干净轮模型）")
     p.add_argument("--doc", required=True)
+    p.add_argument("--unit")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
 

@@ -91,6 +91,8 @@ class RoundInfo:
     commit: str
     reports: dict[str, report.Report] = field(default_factory=dict)
     headers: dict[str, dict] = field(default_factory=dict)
+    model: str = ""
+    role_models: dict[str, str] = field(default_factory=dict)
     blocking_count: int = 0
     p3_count: int = 0
     blocking_after: bool = False
@@ -144,6 +146,7 @@ class UnitState:
     errors: list[str]
     warnings: list[str] = field(default_factory=list)
     code_delta: dict = field(default_factory=dict)
+    clean_round_models: list[dict] = field(default_factory=list)
 
     def finding_list(self) -> list[FindingState]:
         return sorted(self.findings.values(), key=lambda f: (f.first_round, f.id))
@@ -278,6 +281,7 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
                 if plan is not None and not isinstance(plan, dict):
                     errors.append(f"r{n:02d}: plan 不是 JSON 对象")
                 if isinstance(plan, dict):
+                    ri.model = str(plan.get("model") or "")
                     if plan.get("doc") != doc or plan.get("unit") != unit.key:
                         errors.append(f"r{n:02d}: plan 的 doc/unit 与本单元不符")
                     if not str(plan.get("round_id", "")).startswith(f"r{n:02d}-"):
@@ -288,6 +292,9 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
                     if not isinstance(proles, dict):
                         errors.append(f"r{n:02d}: plan 的 roles 不是对象")
                         proles = {}
+                    for rname, rp in proles.items():
+                        if isinstance(rp, dict) and rp.get("model"):
+                            ri.role_models[str(rname)] = str(rp["model"])
                     for role, h in ri.headers.items():
                         rp = proles.get(role)
                         if not isinstance(rp, dict):
@@ -1567,12 +1574,14 @@ def _unit_state_at_head(doc: str, key: str, root: Path,
         # 完成时的计数器要用「完成记录里的规则与上游」重算：规则在完成之后变了，
         # 不重开已完成的单元（§1.8），但记录的计数必须与当时的证据一致。
         hist_counter = counter
+        hist_clean_nos: list[int] | None = None
         if common_ok and counter < config.CLEAN_ROUNDS_NEEDED:
             try:
                 _hf, hist_counter, _e, _fc = simulate(
                     gv, doc, unit, rounds, author, str(done_rec.get("rules")),
                     dict(done_rec.get("upstream") or {}), head, units,
                     record_meta=False)
+                hist_clean_nos = [r.n for r in rounds if r.clean_rounds > 0]
             except Exception:
                 hist_counter = counter
         if (common_ok and hist_counter >= config.CLEAN_ROUNDS_NEEDED
@@ -1678,12 +1687,19 @@ def _unit_state_at_head(doc: str, key: str, root: Path,
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}
     delta = (_code_delta(gv, doc, unit, rounds, head)
              if include_code_delta and unit.kind == "design" and rounds else {})
+    clean_nos = (hist_clean_nos if (status == "done" and hist_clean_nos is not None)
+                 else [r.n for r in rounds if r.clean_rounds > 0])
+    want_clean = set(clean_nos[-config.CLEAN_ROUNDS_NEEDED:])
+    clean_round_models = [
+        {"round": r.n, "model": r.model, "roles": dict(r.role_models)}
+        for r in rounds if r.n in want_clean
+    ]
     st = UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
                    rounds=rounds, findings=findings, counter=counter, status=status,
                    next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,
                    upstream=upstream_now, upstream_ready=upstream_ready,
                    done_record=done_rec, errors=errors, warnings=warnings,
-                   code_delta=delta)
+                   code_delta=delta, clean_round_models=clean_round_models)
     _memo[key] = st
     return st
 
