@@ -35,6 +35,7 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 ```
 next     --doc <篇> [--unit <单元>]        下一步做什么（唯一入口）
 round    --doc <篇> --unit <单元> [--model <模型>] [--notes <说明>]
+         [--granularity coarse|fine]
                                           跑快门 → 并行派发全部角色 → 接受 → 入库
 done     --doc <篇> --unit <单元>          从 git 读最近两轮 plan 重做出处核验 → 全部门 → 写完成
 gates    --doc <篇> --unit <单元>          只跑全部门并更新门记录（门失败后的恢复入口）
@@ -50,6 +51,13 @@ selftest                                   单元测试 + 各门工具自己的�
 ```
 
 模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `magpie/group/coding-entry`。
+
+## 位置粒度（§15.4）
+
+- 按篇开关 `table.FINE_POSITION_DOCS`：D01/D02 不在集合内，历史轮重放恒为粗粒度（按节 `§N.M`、设计文档 5 节）；D03–D10 默认细粒度。`wf5 round --granularity coarse|fine` 可按轮覆盖，写入 `plan.json` 与报告头的 `position_granularity`。
+- 细粒度切分由工具派生：文档按段落/表格行/代码块（`§1.1¶k` / `¶t…` / `¶c…`），代码集 `.rs` 文件按函数、方法、常量、静态、类型与 `global_asm!` 汇编段（`os/…#符号`、`os/…#Type::method`、`os/…#asm:label`），并保留设计文档段落块。
+- OK 允许连续区间简写（`§1.1¶1..5`、`A~B`、逗号并列、`path#a..b`），OPEN/RESOLVED 仍一个位置一行。
+- 漏位置不整份拒收（§16.5 条件二）：引擎只针对缺失位置发送定点补漏消息（`dispatch.missing_verdicts_followup`），让原会话用 Edit 补齐 `## Verdicts` 下的缺行；补漏预算（3 次）用尽后仍缺的极少位置按宽容规则放行并在状态重放中不阻断洁净轮计数。`waive-editorial` 只豁免 P3，不再按词表豁免 P2。
 思考深度用 `provider/model#variant` 表达：开轮前按 `config.THINKING_VARIANTS` 依次探测，
 不可用（`Variant unavailable`）换下一个；显式 `--variant` 优先。plan 记完整选择器，
 验收核对模型与 variant；不支持变体的模型落到可用档。
