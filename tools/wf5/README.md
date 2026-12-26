@@ -21,7 +21,7 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 | action | code | 做什么 |
 |---|---|---|
 | `fix` | `open_findings` | 按列出的 finding 改文件、提交；阻断项的提交说明写 `Refs: F-…`，P3 写 `P3: F-…` |
-| `round` | `need_round` / `confirm_fixed` / `content_changed` / `rules_changed` / `upstream_changed` / `reopen_after_done` | 跑 `wf5 round --doc <篇> --unit <单元>`（默认 hy4-flash；`--model` 可换） |
+| `round` | `need_round` / `confirm_fixed` / `content_changed` / `rules_changed` / `upstream_changed` / `reopen_after_done` | 跑 `wf5 round --doc <篇> --unit <单元>`（默认 `magpie/group/coding-entry`；`--model` 可换） |
 | `gates` | `gate_missing` / `gate_failed` | 先修因，再跑 `wf5 gates` 重跑门；门全绿后 `next` 会给 `round` 或 `done` |
 | `done` | `done` / `converged` | 跑 `wf5 done --doc <篇> --unit <单元>` |
 | `upstream` | `upstream_unfinished` | 先完成上游单元 |
@@ -38,7 +38,8 @@ round    --doc <篇> --unit <单元> [--model <模型>] [--notes <说明>]
                                           跑快门 → 并行派发全部角色 → 接受 → 入库
 done     --doc <篇> --unit <单元>          从 git 读最近两轮 plan 重做出处核验 → 全部门 → 写完成
 gates    --doc <篇> --unit <单元>          只跑全部门并更新门记录（门失败后的恢复入口）
-status   --doc <篇> [--json]               整篇一张表
+status   --doc <篇> [--unit <单元>] [--json]
+                                          整篇或单单元一张表（含每轮与最近两轮干净轮的模型）
 author   waive --doc <篇> --finding F-… --mid <消息号> --digest <原话片段>
 author   edit  --doc <篇> --commit <sha> --mid <消息号> --digest <原话片段>
          （作者消息里必须点名 finding 编号 / 提交短 sha；否定语境不算授权）
@@ -48,7 +49,7 @@ unhandoff --doc <篇> --unit <单元> --mid <消息号>
 selftest                                   单元测试 + 各门工具自己的坏样本自测
 ```
 
-模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `opencode-go/hy4-flash`。
+模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `magpie/group/coding-entry`。
 思考深度用 `provider/model#variant` 表达：开轮前按 `config.THINKING_VARIANTS` 依次探测，
 不可用（`Variant unavailable`）换下一个；显式 `--variant` 优先。plan 记完整选择器，
 验收核对模型与 variant；不支持变体的模型落到可用档。
