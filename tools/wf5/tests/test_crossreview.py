@@ -929,6 +929,24 @@ class ShellWriteLandability(Base):
             self.assertTrue(
                 any(shellparse.command_writes(c)[0] for c in parsed.commands), cmd)
 
+    def test_case_patterns_function_defs_and_quoted_subs_are_read_only(self):
+        cmds = (
+            # ch7 r12: `case` pattern alternatives (link.ld / kernel.lds) and
+            # quoted `)` inside `$(...)` were parsed as programs; `done` was split.
+            "sed -n '1p' \"$doc\" | while IFS= read -r s; do "
+            "case \"$s\" in *.md|*.rs|*.ld|link.ld|kernel.lds) continue;; esac; done",
+            "for p in $(grep -o '](<\\{0,1\\}os/[^)>:]*' \"$doc\" | sort -u); do "
+            "echo \"$p\"; done",
+            "show_section() { awk -v start=\"$1\" 'NR>=start' \"$doc\" | head -3; }\n"
+            "show_section 1",
+            "for s in x86_64.ld link.ld main.rs; do "
+            "printf '%-8s %s\\n' \"$s\" \"$(grep -cF \"$s\" f)\"; done",
+        )
+        for cmd in cmds:
+            parsed = shellparse.parse(cmd)
+            for c in parsed.commands:
+                self.assertFalse(shellparse.command_writes(c)[0], (cmd, c.program))
+
     def test_fd_search_is_read_only(self):
         # r60 的真实误杀：`fd -t d … | head` 被当成未知程序（写动作）。
         self.assertFalse(accept._shell_write_violation(

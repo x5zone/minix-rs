@@ -89,6 +89,32 @@ def _is_assignment(tok: str) -> bool:
     return bool(re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok))
 
 
+def _scan_paren(text: str, i: int, depth: int = 1) -> int:
+    """从 '(' 之后扫描到匹配的 ')'（含），跳过引号与反斜杠里的括号。"""
+    n = len(text)
+    j = i
+    q = ""
+    while j < n and depth:
+        c = text[j]
+        if q:
+            if c == "\\" and q != "'" and j + 1 < n:
+                j += 2
+                continue
+            if c == q:
+                q = ""
+        elif c in "'\"":
+            q = c
+        elif c == "\\" and j + 1 < n:
+            j += 2
+            continue
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        j += 1
+    return j
+
+
 @dataclass
 class Command:
     """一条简单命令。argv[0] 是程序名（basename），argv[1:] 是它自己的参数。"""
@@ -99,6 +125,7 @@ class Command:
     dynamic: bool = False                                # 出现 `$VAR` / `$(…)` / 反引号
     heredoc: bool = False                                # 命令后带 heredoc 正文
     raw: str = ""
+    shell_function: bool = False                         # 本段脚本内定义的 shell 函数调用
 
     @property
     def program(self) -> str:
@@ -133,8 +160,11 @@ class Parsed:
     reason: str = ""
 
 
-def _split(out: list[Command], text: str, depth: int = 0) -> None:
+def _split(out: list[Command], text: str, depth: int = 0,
+           funcs: set[str] | None = None) -> None:
     """把 text 切成简单命令，就地追加。"""
+    if funcs is None:
+        funcs = set()
     if depth > 8:
         out.append(Command(argv=[], dynamic=True, raw=text))
         return
@@ -146,6 +176,7 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
     words: list[str] = []
     cur: list[str] = []
     cur_open = False
+    case_patterns = False
 
     def flush_word(i: int) -> None:
         nonlocal cur, cur_open
@@ -154,12 +185,19 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             cur, cur_open = [], False
 
     def flush_cmd(i: int) -> None:
-        nonlocal cmd, words
+        nonlocal cmd, words, case_patterns
         flush_word(i)
         if words:
             _apply(cmd, words)
-            out.append(cmd)
-        elif cmd.redirects or cmd.reads:
+            if cmd.argv and cmd.argv[0] in funcs:
+                cmd.shell_function = True
+            ci = next((k for k, w in enumerate(words) if w == "case"), -1)
+            if ci >= 0 and all(w in SHELL_KEYWORDS for w in words[:ci]):
+                # `case` may follow control keywords (`do case … in`) in the same segment.
+                case_patterns = True
+            elif not case_patterns:
+                out.append(cmd)
+        elif not case_patterns and (cmd.redirects or cmd.reads):
             out.append(cmd)
         cmd, words = Command(), []
 
@@ -195,7 +233,7 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             inner = text[i + 1:j]
             cmd.dynamic = True
             inner_out: list[Command] = []
-            _split(inner_out, inner, depth + 1)
+            _split(inner_out, inner, depth + 1, funcs)
             out.extend(inner_out)
             i = j + 1
             continue
@@ -226,18 +264,11 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             i = j
             continue
         if ch == "$" and i + 1 < n and text[i + 1] == "(":
-            depth_p = 1
-            j = i + 2
-            while j < n and depth_p:
-                if text[j] == "(":
-                    depth_p += 1
-                elif text[j] == ")":
-                    depth_p -= 1
-                j += 1
+            j = _scan_paren(text, i + 2, 1)
             inner = text[i + 2:max(i + 2, j - 1)]
             cmd.dynamic = True
             inner_out = []
-            _split(inner_out, inner, depth + 1)
+            _split(inner_out, inner, depth + 1, funcs)
             out.extend(inner_out)
             i = j
             continue
@@ -291,7 +322,7 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             inner = text[i + 2:max(i + 2, j - 1)]
             cmd.dynamic = True
             inner_out: list[Command] = []
-            _split(inner_out, inner, depth + 1)
+            _split(inner_out, inner, depth + 1, funcs)
             out.extend(inner_out)
             cur.append(text[i:j])
             cur_open = True
@@ -359,6 +390,24 @@ def _split(out: list[Command], text: str, depth: int = 0) -> None:
             flush_word(i)
             if words:
                 words.append("+")
+            i += 1
+            continue
+        if ch == "(" and not case_patterns:
+            # 函数定义 `name() { ... }`：函数名不是被执行的程序。
+            name = "".join(cur).strip()
+            if not words and name and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                j = i + 1
+                while j < n and text[j] in " \t":
+                    j += 1
+                if j < n and text[j] == ")":
+                    funcs.add(name)
+                    cur, cur_open = [], False
+                    i = j + 1
+                    continue
+        if ch == ")" and case_patterns:
+            # `case … in pat1|pat2)` 的模式词不是命令；`)` 结束模式列表。
+            flush_cmd(i)
+            case_patterns = False
             i += 1
             continue
         if ch == "{":
@@ -654,6 +703,8 @@ def command_writes(cmd: Command) -> tuple[bool, list[str], str]:
     对 test-audit 这类「允许写但只能在 tmp 下」的角色，目标必须尽量报准：
     报错方向就会把合法命令误杀、把越界写放行。"""
     prog = cmd.program
+    if cmd.shell_function:
+        return False, [], ""
     if prog in SHELL_KEYWORDS:
         # 结构关键字本身不执行；它后面的词由解析器当成别的命令逐个判。
         return (False, [], "") if not cmd.redirects else (True, list(cmd.redirects),
