@@ -33,11 +33,36 @@ def _print(obj) -> None:
 # ---------------------------------------------------------------------------
 # status / next
 # ---------------------------------------------------------------------------
+def _fmt_round_models(rm: dict) -> str:
+    """单轮模型的可读摘要：全角色一致时只写模型名，混用时标出差异角色。"""
+    top = str(rm.get("model") or "")
+    roles = rm.get("roles") or {}
+    distinct = {str(v) for v in roles.values() if v}
+    if len(distinct) <= 1 and (not distinct or not top or next(iter(distinct)) == top):
+        return top or (next(iter(distinct)) if distinct else "(未记录)")
+    diff = ", ".join(f"{k}={v}" for k, v in sorted(roles.items()) if v and v != top)
+    base = top or next(iter(distinct))
+    return f"{base}（混用：{diff}）" if diff else base
+
+
 def cmd_status(args) -> int:
     units = table.units_for(args.doc)
-    states = status.doc_state(args.doc, config.root(), units)
+    root = config.root()
+    only_unit = getattr(args, "unit", None)
+    if only_unit:
+        if only_unit not in units:
+            print(f"拒绝：没有这个单元：{only_unit}")
+            return 2
+        states = {only_unit: status.unit_state(args.doc, only_unit, root, units=units,
+                                               include_code_delta=False)}
+    else:
+        states = status.doc_state(args.doc, root, units)
     rows = []
     for k, st in states.items():
+        round_models = [
+            {"round": r.n, "model": r.model, "roles": dict(r.role_models)}
+            for r in st.rounds
+        ]
         rows.append({
             "unit": k, "status": st.status, "rounds": len(st.rounds),
             "counter": st.counter,
@@ -48,6 +73,8 @@ def cmd_status(args) -> int:
             "next": st.next.get("action"), "reason": st.next.get("reason", ""),
             "gates_missing": st.missing_gates, "gates_failed": st.failed_gates,
             "errors": st.errors, "code_delta": st.code_delta,
+            "round_models": round_models,
+            "clean_round_models": list(st.clean_round_models),
         })
     if args.json:
         _print(rows)
@@ -59,17 +86,35 @@ def cmd_status(args) -> int:
                     if delta else "")
             print(f"{flag}{r['unit']:<14} {r['status']:<18} 轮 {r['rounds']:>2}  计数 {r['counter']}  "
                   f"下一步 {r['next']:<8} {r['reason'][:70]}{mark}")
+            if r["clean_round_models"]:
+                clean_s = ", ".join(
+                    f"r{x['round']:02d}={_fmt_round_models(x)}"
+                    for x in r["clean_round_models"]
+                )
+                print(f"    干净轮模型：{clean_s}")
+            if r["round_models"]:
+                all_s = ", ".join(
+                    f"r{x['round']:02d}={_fmt_round_models(x)}"
+                    for x in r["round_models"][-6:]
+                )
+                prefix = "…" if len(r["round_models"]) > 6 else ""
+                print(f"    各轮模型：{prefix}{all_s}")
     return 0
 
 
 def cmd_next(args) -> int:
     if args.unit:
-        st = status.unit_state(args.doc, args.unit)
+        st = status.unit_state(args.doc, args.unit, include_code_delta=False)
         out = {"unit": st.unit, "status": st.status, **st.next}
     else:
         out = status.doc_next(args.doc)
     _print(out)
     return 0
+
+
+# 细粒度模式漏 verdict 的定点补漏预算（与整份报告纠错预算分开，不挤占普通纠错次数；
+# 只有补齐 100% 覆盖才入库，预算耗尽仍缺行则判本轮失败重派，绝不放行残缺报告）。
+MISSING_VERDICTS_FOLLOWUP_MAX = 8
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +246,11 @@ def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
 
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                     n: int, gv: gitview.GitView, rdir: Path, st, units: dict,
-                    model: str, notes: str, head: str | None = None) -> tuple[dict, dict]:
+                    model: str, notes: str, head: str | None = None,
+                    up_states: dict | None = None,
+                    ce_lines: list[str] | None = None,
+                    scope_lines: list[str] | None = None,
+                    granularity: str = "") -> tuple[dict, dict]:
     """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。
 
     评审者把报告写到**收货目录**（`tmp/.../intake/<篇>/<单元>/rNN-role.md`），不是证据树：
@@ -218,10 +267,14 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         # 引擎自己把可写副本铺好：评审者拿到的就是一份现成的 os/，
         # 不需要也不该执行 `cp -r os`（那条会把 42 GB 的 target 一起复制）。
         _prepare_audit_workspace(gv.root, audit_dir)
+    head = head or gv.head()
+    gran = granularity or ("fine" if unit.fine_positions else "coarse")
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
                                     units=units, notes=notes, out_rel=out_rel,
-                                    audit_dir=audit_dir)
+                                    audit_dir=audit_dir, up_states=up_states,
+                                    ce_lines=ce_lines, scope_lines=scope_lines,
+                                    head=head, granularity=gran)
     prompt_path = rdir / f"{role.name}.prompt.md"
     prompt_path.write_text(text, encoding="utf-8")
     prompt_rel = _rel(prompt_path, gv.root)
@@ -233,15 +286,16 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         fp = gv.root / path
         if fp.is_file():
             read_shas[path] = _sha(fp)
-    head = head or gv.head()
+    art = artifact.at(gv, doc, unit, head, gran)
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
-            "dispatch": disp, "head": head, "rules": status.rules_hash(gv),
+            "dispatch": disp, "head": head, "rules": status.rules_hash(gv, head=head),
             "run_dir": str(rdir),
             "upstream": status.upstream_sigs(gv, doc, unit, head, units),
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
             "bootstrap": boot, "corrections": [], "reads": {},
             "model": model,
-            "positions": [p.id for p in artifact.at(gv, doc, unit, head).positions]}
+            "position_granularity": gran,
+            "positions": [p.id for p in (art.positions if art else [])]}
     job = {"role": role.name, "model": model, "session": disp,
            "message": boot, "log": str(rdir / f"{role.name}.run0.log")}
     return job, plan
@@ -276,15 +330,63 @@ NO_CORRECT_MARKERS = (
 )
 
 
+def _only_missing_verdicts(plan: dict, errs: list[str]) -> bool:
+    """错误集里是否只剩「缺 verdict 的位置」这一类（细粒度模式可定点补漏，不整份重写）。"""
+    return bool(errs) and all(e.startswith(accept.MISSING_VERDICTS_MARK + "：") for e in errs)
+
+
+def _send_followup(plan: dict, gv: gitview.GitView, model: str, corr: str,
+                   tag: str, timeout: float) -> int:
+    """发送一条引擎纠错/补漏消息并记入 plan['corrections']（保持出处核验自洽）。"""
+    plan["corrections"].append(corr)
+    corr_dir = (gv.root / plan["prompt_rel"]).parent
+    corr_dir.joinpath(f"{plan['role']}.{tag}.txt").write_text(corr, encoding="utf-8")
+    res = dispatch.run_one(
+        model, plan["dispatch"], corr, gv.root, timeout=timeout,
+        log_path=Path(plan["run_dir"]) / f"{plan['role']}.{tag}.log",
+        out_dir=Path(plan["run_dir"]), role=plan["role"],
+        run_dir=Path(plan["run_dir"]))
+    plan["last_rc"] = res["rc"]
+    return res["rc"]
+
+
 def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: dict,
                              model: str, timeout: float) -> list[str]:
+    """验收一份报告并做必要纠错。
+
+    硬约束：只有 `errs == []`（含 100% 位置覆盖）才返回成功，绝不把漏 verdict 的报告放行入库。
+    细粒度轮（§16.5 条件二）的容错只体现在**纠错方式**上：当报告唯一的缺陷是部分位置漏 verdict 时，
+    不整份拒收、不消耗普通纠错预算，而是循环发送「定点补漏」消息（只让模型 Edit 补齐缺失行），
+    直到 100% 补齐才通过；专用补漏预算耗尽仍不补齐则返回失败，交外层换会话/换模型重派。
+    """
     errs: list[str] = []
+    fine = plan.get("position_granularity") == "fine"
+    fup_seq = 0
+    corr_seq = 0
+
+    def try_missing_followups(cur_errs: list[str]) -> tuple[list[str], bool]:
+        nonlocal fup_seq
+        for _ in range(MISSING_VERDICTS_FOLLOWUP_MAX):
+            if not (fine and _only_missing_verdicts(plan, cur_errs)):
+                return cur_errs, False
+            missing = list(plan.get("missing_verdicts") or [])
+            fup_seq += 1
+            msg = dispatch.missing_verdicts_followup(missing, plan.get("out_rel", ""))
+            rc = _send_followup(plan, gv, model, msg, f"missing-followup{fup_seq}", timeout)
+            if rc == 124:
+                return cur_errs + [f"缺 verdict 的定点补漏超时（第 {fup_seq} 轮）"], False
+            cur_errs = _check_role(plan, gv, pre_state, units)
+            if not cur_errs:
+                return [], True
+        return cur_errs, False
+
     for attempt in range(config.RETRY_MAX + 1):
         if attempt == 0 and plan.get("last_rc") == 124:
             errs = ["评审进程超时（rc=124）"]
         else:
             errs = _check_role(plan, gv, pre_state, units)
-        if not errs:
+        errs, ok = try_missing_followups(errs)
+        if ok:
             return []
         # 身份/模型/越界一类问题：纠错消息改不了，直接换新会话（计划 §3）
         if any(m in e for e in errs for m in NO_CORRECT_MARKERS):
@@ -292,16 +394,9 @@ def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: 
         if attempt == config.RETRY_MAX:
             break
         corr = dispatch.correction(errs)
-        plan["corrections"].append(corr)
-        (gv.root / plan["prompt_rel"]).parent.joinpath(
-            f"{plan['role']}.correction{attempt + 1}.txt").write_text(corr, encoding="utf-8")
-        res = dispatch.run_one(
-            model, plan["dispatch"], corr, gv.root, timeout=timeout,
-            log_path=Path(plan["run_dir"]) / f"{plan['role']}.correction{attempt + 1}.log",
-            out_dir=Path(plan["run_dir"]), role=plan["role"],
-            run_dir=Path(plan["run_dir"]))
-        plan["last_rc"] = res["rc"]
-        if res["rc"] == 124:
+        corr_seq += 1
+        rc = _send_followup(plan, gv, model, corr, f"correction{corr_seq}", timeout)
+        if rc == 124:
             return errs + ["纠错消息超时"]
     return errs
 
@@ -337,13 +432,28 @@ def _handoff(doc: str, unit: str, reason: str, details, gv: gitview.GitView,
                    cwd=gv.root, check=True)
 
 
+def _round_shared_context(doc: str, key: str, unit: table.Unit, root: Path,
+                          gv: gitview.GitView, st: status.UnitState,
+                          units: dict, head: str) -> dict:
+    """一轮里全部角色共享的上游状态、CE 表与范围行：每轮只算一次。"""
+    memo: dict[str, status.UnitState] = {key: st}
+    up_states = {ik: status.unit_state(doc, ik, root, gv, units, memo,
+                                       include_code_delta=False)
+                 for ik in unit.inputs if ik in units}
+    return {
+        "up_states": up_states,
+        "ce_lines": prompt.ce_result_lines(doc, unit, gv) if unit.kind == "design" else [],
+        "scope_lines": prompt.scope_result_lines(unit, gv) if unit.kind == "design" else [],
+    }
+
+
 def cmd_round(args) -> int:
     doc, key = args.doc, args.unit
     root = config.root()
     gv = _gv(root)
     units = table.units_for(doc)
     unit = units[key]
-    st = status.unit_state(doc, key, root, gv, units)
+    st = status.unit_state(doc, key, root, gv, units, include_code_delta=False)
     if st.errors:
         print("拒绝：证据损坏，先处理：\n  " + "\n  ".join(st.errors[:10]))
         return 2
@@ -381,7 +491,7 @@ def cmd_round(args) -> int:
             print("拒绝派发：沙箱不可用，写边界只剩启发式就不算证据——" + sb_why)
             return 2
     print("跑每轮之前的门……")
-    cres = gates.run(doc, key, only_fast=True, root=root)
+    cres = gates.run(doc, key, only_fast=True, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过，不派发：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
@@ -417,9 +527,12 @@ def cmd_round(args) -> int:
             print("思考深度：该模型不支持变体，用默认档。")
     n = len(st.rounds) + 1
     head = gv.head()
-    rules_now = status.rules_hash(gv)
-    upstream = status.upstream_sigs(gv, doc, unit, "HEAD", units)
-    content = artifact.content_sig(gv, unit, "HEAD")
+    rules_now = status.rules_hash(gv, head=head)
+    upstream = status.upstream_sigs(gv, doc, unit, head, units)
+    content = artifact.content_sig(gv, unit, head)
+    shared = _round_shared_context(doc, key, unit, root, gv, st, units, head)
+    granularity = (getattr(args, "granularity", None)
+                   or ("fine" if unit.fine_positions else "coarse"))
     rdir, reused = _find_reusable_round(root=root, doc=doc, unit=key, n=n,
                                         rules=rules_now, upstream=upstream,
                                         content=content)
@@ -433,11 +546,13 @@ def cmd_round(args) -> int:
         for role in unit.roles:
             job, plan = _make_role_plan(doc=doc, unit=unit, role=role, round_id=round_id,
                                         n=n, gv=gv, rdir=rdir, st=st, units=units,
-                                        model=model, notes=args.notes or "")
+                                        model=model, notes=args.notes or "", head=head,
+                                        granularity=granularity, **shared)
             plans[role.name] = plan
             jobs.append(job)
         plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": head,
                     "content": content, "rules": rules_now, "model": model,
+                    "position_granularity": granularity,
                     "created_ms": int(time.time() * 1000),
                     "upstream": upstream, "roles": plans}
         _save_plan(rdir, plan_obj)
@@ -445,18 +560,21 @@ def cmd_round(args) -> int:
     else:
         round_id = str(reused["round_id"])
         plan_obj = reused
-        plans = dict(reused.get("roles") or {})
+        gran_same = plan_obj.get("position_granularity", "coarse") == granularity
+        plan_obj["position_granularity"] = granularity
+        plans = dict(reused.get("roles") or {}) if gran_same else {}
         jobs = []
         for role in unit.roles:
             plan = plans.get(role.name)
-            if plan is not None and not _check_role(plan, gv, st, units):
+            if gran_same and plan is not None and not _check_role(plan, gv, st, units):
                 reused_ok.add(role.name)
                 continue
             job, plan = _make_role_plan(doc=doc, unit=unit, role=role,
                                         round_id=round_id, n=n, gv=gv, rdir=rdir,
                                         st=st, units=units, model=model,
                                         notes=args.notes or "",
-                                        head=str(plan_obj.get("head") or head))
+                                        head=str(plan_obj.get("head") or head),
+                                        granularity=granularity, **shared)
             log_n = 1 if (rdir / f"{role.name}.run0.log").exists() else 0
             job["log"] = str(rdir / f"{role.name}.run{log_n}.log")
             plans[role.name] = plan
@@ -475,7 +593,8 @@ def cmd_round(args) -> int:
                                             round_id=round_id, n=n, gv=gv, rdir=rdir,
                                             st=st, units=units, model=model,
                                             notes=args.notes or "",
-                                            head=str(plan_obj.get("head") or head))
+                                            head=str(plan_obj.get("head") or head),
+                                            granularity=granularity, **shared)
                 job["log"] = str(rdir / f"{role.name}.run{generation}.log")
                 plans[role_name] = plan
                 jobs.append(job)
@@ -512,7 +631,8 @@ def cmd_round(args) -> int:
                                         round_id=round_id, n=n, gv=gv, rdir=rdir,
                                         st=st, units=units, model=fallback,
                                         notes=args.notes or "",
-                                        head=str(plan_obj.get("head") or head))
+                                        head=str(plan_obj.get("head") or head),
+                                        granularity=granularity, **shared)
             job["log"] = str(rdir / f"{role.name}.run2.log")
             plans[role_name] = plan
             fb_jobs.append(job)
@@ -630,7 +750,7 @@ def cmd_gates(args) -> int:
     root = config.root()
     gv = _gv(root)
     units = table.units_for(doc)
-    st = status.unit_state(doc, key, root, gv, units)
+    st = status.unit_state(doc, key, root, gv, units, include_code_delta=False)
     if st.errors:
         print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
         return 2
@@ -638,12 +758,13 @@ def cmd_gates(args) -> int:
         print("拒绝：工作区不干净。")
         return 2
     print("跑全部门（含慢门）……")
-    cres = gates.run(doc, key, only_fast=False, root=root)
+    cres = gates.run(doc, key, only_fast=False, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
         return 2
-    st2 = status.unit_state(doc, key, root, gv, units)
+    st2 = status.unit_state(doc, key, root, gitview.GitView(root), units,
+                            include_code_delta=False)
     print(f"门已更新；下一步是 {st2.next['action']}：{st2.next.get('reason', '')}")
     return 0
 
@@ -724,12 +845,12 @@ def cmd_done(args) -> int:
         print("拒绝：出处核验不过：\n  " + "\n  ".join(failures[:20]))
         return 2
     print("跑全部门（含慢门）……")
-    cres = gates.run(doc, key, only_fast=False, root=root)
+    cres = gates.run(doc, key, only_fast=False, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过，不宣布完成：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
         return 2
-    st2 = status.unit_state(doc, key, root, gv, units)
+    st2 = status.unit_state(doc, key, root, gitview.GitView(root), units)
     if st2.next["action"] != "done":
         print("拒绝：门跑完之后状态变了：" + st2.next.get("reason", ""))
         return 2
@@ -772,16 +893,12 @@ _AUTH_LINE_WAIVE = re.compile(r"^(?:批准)?豁免\s*(F-[0-9a-f]{12})$")
 _AUTH_LINE_EDIT = re.compile(r"^登记(?:作者编辑)?\s*([0-9a-f]{7,12})$")
 
 # 作者 2026-12-15 授权：body-ch34 及后续文档单元的纯编辑类 P3 可批量豁免。
+# 作者 2026-12-26 裁决（§15.3）：waive-editorial 只收 P3，不再按词表豁免 P2
+# （P2 词表含「说明/读者/统一/口径」等常见词，曾把页表级数、对齐事实错误等真 P2 一并豁免）。
+# 注意：这只约束新的 `waive-editorial` 命令；状态机重放与 `_check_author_record`
+# 仍原样认可历史 `author.jsonl` 里已登记的 `waive-editorial` 记录（含历史 P2）。
 EDITORIAL_WAIVER_UNITS = ("outline-ch34", "body-ch34", "outline-ch5", "body-ch5",
                           "outline-ch6", "body-ch6", "ch7", "seam")
-_EDITORIAL_WORDS = ("措辞", "重复", "指路", "句号", "锚点", "命名", "格式",
-                    "术语", "冗余", "删去", "补一句", "编号", "空格", "排版",
-                    "密度", "段落", "长句", "生硬", "自辩", "标题", "统一",
-                    "口径", "读者", "说明")
-
-
-def _editorial_claim(text: str) -> bool:
-    return any(w in (text or "") for w in _EDITORIAL_WORDS)
 
 
 def _authorized_target(text: str, target: str, action: str) -> bool:
@@ -863,16 +980,14 @@ def cmd_author(args) -> int:
         if why:
             print("拒绝：" + why)
             return 2
-        sts = status.doc_state(args.doc, config.root())
+        sts = status.doc_state(args.doc, config.root(), include_code_delta=False)
         recs = []
         for key in EDITORIAL_WAIVER_UNITS:
             st = sts.get(key)
             if st is None:
                 continue
             for f in st.findings.values():
-                if (f.state in ("open", "fixed")
-                        and (f.level == "P3"
-                             or (f.level == "P2" and _editorial_claim(f.claim + " " + f.fix)))):
+                if f.state in ("open", "fixed") and f.level == "P3":
                     recs.append({"act": "waive-editorial", "finding": f.id,
                                  "mid": args.mid, "digest": args.digest,
                                  "commit": gv.head(),
@@ -890,7 +1005,7 @@ def cmd_author(args) -> int:
         return 2
     if args.action == "waive":
         found = None
-        for st in status.doc_state(args.doc, config.root()).values():
+        for st in status.doc_state(args.doc, config.root(), include_code_delta=False).values():
             if args.finding in st.findings:
                 found = st.findings[args.finding]
                 break
@@ -1097,8 +1212,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="wf5", description="一个计数器，一种轮。")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("status", help="整篇的状态表")
+    p = sub.add_parser("status", help="整篇或单单元的状态表（含每轮与干净轮模型）")
     p.add_argument("--doc", required=True)
+    p.add_argument("--unit")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
 
@@ -1111,6 +1227,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
     p.add_argument("--model")
+    p.add_argument("--granularity", choices=("coarse", "fine"), default=None,
+                   help="位置粒度：fine 按函数/段落/表行切细，coarse 按节；默认按篇级开关")
     p.add_argument("--fallback-model",
                    help="某角色两次纠错仍失败时，只对该角色换此模型重试一次")
     p.add_argument("--variant", help="思考深度（high/max/…）；不填则按 config 依次尝试")

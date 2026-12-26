@@ -20,7 +20,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import artifact, config, gitview, report, table
+from . import artifact, config, gitview, positions, report, table
 
 BLOCKING = report.BLOCKING
 
@@ -53,22 +53,34 @@ def rule_files(root: Path) -> list[str]:
     return rels
 
 
-def rules_hash(gv: gitview.GitView) -> str:
+def rules_hash(gv: gitview.GitView, head: str | None = None) -> str:
     """规则指纹：从 **HEAD 的 blob** 算，不读工作区。
 
     读工作区会让同一 HEAD 在不同克隆/不同时刻给出不同状态（脏工作区翻指纹 ⇒ 计数器归零），
     正是计划 §1.7 承诺「只读 git、任意克隆同结果」被破坏的地方。工作区脏由开轮的
     dirty 检查负责，不进状态判定。
     """
+    cur_head = gv._sha(head) if head else gv.head()
+    head = cur_head
+    cache = getattr(gv, "_rules_hash_cache", None)
+    if cache is None:
+        cache = {}
+        gv._rules_hash_cache = cache                  # type: ignore[attr-defined]
+    if cur_head in cache:
+        return cache[cur_head]
     h = hashlib.sha256()
-    for rel in rule_files(gv.root):
-        blob = gv.blob("HEAD", rel)
+    rfiles = rule_files(gv.root)
+    gv.prefetch_blobs([(cur_head, rel) for rel in rfiles])
+    for rel in rfiles:
+        blob = gv.blob(cur_head, rel)
         h.update(rel.encode("utf-8"))
         if blob is not None:
             h.update(blob.encode("utf-8"))
         else:
             h.update(b"\0missing")
-    return h.hexdigest()[:16]
+    out = h.hexdigest()[:16]
+    cache[cur_head] = out
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +92,9 @@ class RoundInfo:
     commit: str
     reports: dict[str, report.Report] = field(default_factory=dict)
     headers: dict[str, dict] = field(default_factory=dict)
+    model: str = ""
+    role_models: dict[str, str] = field(default_factory=dict)
+    granularity: str = "coarse"
     blocking_count: int = 0
     p3_count: int = 0
     blocking_after: bool = False
@@ -133,6 +148,7 @@ class UnitState:
     errors: list[str]
     warnings: list[str] = field(default_factory=list)
     code_delta: dict = field(default_factory=dict)
+    clean_round_models: list[dict] = field(default_factory=list)
 
     def finding_list(self) -> list[FindingState]:
         return sorted(self.findings.values(), key=lambda f: (f.first_round, f.id))
@@ -171,132 +187,149 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
         m = _REPORT_NAME.match(x.rsplit("/", 1)[-1])
         return not (m and m.group(2) not in roles)
 
-    deleted = [x for x in gv.deleted_paths(base) if _deleted_evidence(x)]
-    if deleted:
-        errors.append("证据目录里有被删除/改名的文件：" + ", ".join(deleted[:5]))
-    files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
-    by_round: dict[int, dict[str, tuple[dict, report.Report]]] = {}
-    for path in files:
-        name = path.rsplit("/", 1)[-1]
-        m = _REPORT_NAME.match(name)
-        if not m:
-            continue
-        n, role = int(m.group(1)), m.group(2)
-        if role not in roles:
-            warnings.append(f"忽略不是本单元角色的报告：{path}")
-            continue
-        text = gv.show(head, path)
-        if text is None:
-            errors.append(f"报告无法读取：{path}")
-            continue
-        header, body = report.split_header(text)
-        if header is None:
-            errors.append(f"报告没有合法头部（不是证据）：{path}")
-            continue
-        if not report.has_end_marker(body):
-            errors.append(f"{path}: 报告最后一行不是 {report.END_MARKER}")
-            continue
-        rep, perrs = report.parse_partial(text)
-        if perrs:
-            errors.extend(f"{path}: {e}" for e in perrs)
-            continue
-        if header.get("unit") != unit.key or header.get("role") != role:
-            errors.append(f"{path}: 头部 unit/role 与文件名不符")
-            continue
-        if header.get("round") != f"r{n:02d}":
-            errors.append(f"{path}: 头部 round 与文件名不符")
-            continue
-        if hashlib.sha256(body.encode("utf-8")).hexdigest() != header.get("body_sha"):
-            errors.append(f"{path}: 正文与头部 body_sha 不符（报告被改过）")
-            continue
-        adds = gv.added_commits(path)
-        if len(adds) != 1:
-            errors.append(f"{path}: 报告必须有且只有一个引入提交（现 {len(adds)} 个）")
-            continue
-        if gv.blob(adds[0], path) != gv.blob(head, path):
-            errors.append(f"{path}: 报告在入库后被改过（证据不再是只读）")
-            continue
-        by_round.setdefault(n, {})[role] = (header, rep)
-    rounds: list[RoundInfo] = []
-    for n in sorted(by_round):
-        reports = by_round[n]
-        if set(reports) != roles:
-            errors.append(f"r{n:02d}: 角色不全（{sorted(reports)}，应为 {sorted(roles)}）")
-            continue
-        commits = {h.get("commit") for h, _ in reports.values()}
-        if len(commits) != 1:
-            errors.append(f"r{n:02d}: 各角色的 commit 不一致")
-            continue
-        commit = str(commits.pop())
-        for role, (h, _rep) in reports.items():
-            adds = gv.added_commits(f"{base}/r{n:02d}-{role}.md")
-            if adds and not gv.is_ancestor(commit, adds[0]):
-                errors.append(f"r{n:02d}/{role}: 报告在轮提交之前就入库了（引入提交不是轮提交的后代）")
-        if not _SHA40.fullmatch(commit):
-            errors.append(f"r{n:02d}: 轮提交不是 40 位 sha（{commit[:20]}）")
-            continue
-        if not gv.is_ancestor(commit, head):
-            errors.append(f"r{n:02d}: 轮提交不是 HEAD 的祖先")
-            continue
-        ri = RoundInfo(n=n, commit=commit)
-        for role, (h, rep) in reports.items():
-            ri.headers[role] = h
-            ri.reports[role] = rep
-        # 每轮 plan：存在、与报告头一致、只读
-        ppath = config.plan_path(doc, unit.key, n)
-        ptext = gv.show(head, ppath)
-        if ptext is None:
-            errors.append(f"r{n:02d}: 缺本轮 plan（{ppath}）")
-        else:
-            try:
-                plan = json.loads(ptext)
-            except json.JSONDecodeError:
-                plan = None
-                errors.append(f"r{n:02d}: plan.json 不是合法 JSON")
-            if plan is not None and not isinstance(plan, dict):
-                errors.append(f"r{n:02d}: plan 不是 JSON 对象")
-            if isinstance(plan, dict):
-                if plan.get("doc") != doc or plan.get("unit") != unit.key:
-                    errors.append(f"r{n:02d}: plan 的 doc/unit 与本单元不符")
-                if not str(plan.get("round_id", "")).startswith(f"r{n:02d}-"):
-                    errors.append(f"r{n:02d}: plan 的 round_id 与轮次号不符")
-                if plan.get("head") != commit:
-                    errors.append(f"r{n:02d}: plan 的 head 与报告头不一致")
-                proles = plan.get("roles")
-                if not isinstance(proles, dict):
-                    errors.append(f"r{n:02d}: plan 的 roles 不是对象")
-                    proles = {}
-                for role, h in ri.headers.items():
-                    rp = proles.get(role)
-                    if not isinstance(rp, dict):
-                        errors.append(f"r{n:02d}/{role}: plan 缺这个角色的条目")
-                        continue
-                    if rp.get("head") != commit:
-                        errors.append(f"r{n:02d}/{role}: plan 的 head 与报告头不一致")
-                    if rp.get("dispatch") != h.get("dispatch"):
-                        errors.append(f"r{n:02d}/{role}: plan 的派发号与报告头不一致")
-                    # plan 的 out_rel 必须指向本轮报告：新记录是收货路径（评审者写的地方，
-                    # 引擎验收后自己写证据），旧记录是证据路径本身（历史证据不追溯）。
-                    allowed_out = {config.intake_path(doc, unit.key, n, role),
-                                   f"{base}/r{n:02d}-{role}.md"}
-                    if rp.get("out_rel") not in allowed_out:
-                        errors.append(f"r{n:02d}/{role}: plan 的 out_rel 不是本轮报告路径")
-                    if rp.get("read_shas") is None:
-                        errors.append(f"r{n:02d}/{role}: plan 缺 read_shas")
-                padds = gv.added_commits(ppath)
-                if len(padds) != 1:
-                    errors.append(f"r{n:02d}: plan 必须有且只有一个引入提交")
-                elif gv.blob(padds[0], ppath) != gv.blob(head, ppath):
-                    errors.append(f"r{n:02d}: plan 在入库后被改过")
-        rounds.append(ri)
-    if rounds and [r.n for r in rounds] != list(range(1, len(rounds) + 1)):
-        errors.append("轮次编号不连续（应是 r01…rNN）")
-    for a, b in zip(rounds, rounds[1:]):
-        if a.commit == b.commit:
-            errors.append(f"r{a.n:02d} 与 r{b.n:02d} 的轮提交相同（复制旧轮）")
-        elif not gv.is_ancestor(a.commit, b.commit):
-            errors.append(f"r{a.n:02d} 的 commit 不是 r{b.n:02d} 的祖先")
-    return rounds, errors, warnings
+    with gv.at_head(head):
+        deleted = [x for x in gv.deleted_paths(base, head=head) if _deleted_evidence(x)]
+        if deleted:
+            errors.append("证据目录里有被删除/改名的文件：" + ", ".join(deleted[:5]))
+        files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
+        report_files: list[tuple[int, str, str]] = []
+        prefetch_pairs: list[tuple[str, str]] = []
+        for path in files:
+            name = path.rsplit("/", 1)[-1]
+            m = _REPORT_NAME.match(name)
+            if not m:
+                continue
+            n, role = int(m.group(1)), m.group(2)
+            if role not in roles:
+                warnings.append(f"忽略不是本单元角色的报告：{path}")
+                continue
+            report_files.append((n, role, path))
+            prefetch_pairs.append((head, path))
+        if report_files:
+            max_n = max(n for n, _, _ in report_files)
+            for n in range(1, max_n + 1):
+                prefetch_pairs.append((head, config.plan_path(doc, unit.key, n)))
+        gv.prefetch_blobs(prefetch_pairs)
+        by_round: dict[int, dict[str, tuple[dict, report.Report]]] = {}
+        for n, role, path in report_files:
+            text = gv.show(head, path)
+            if text is None:
+                errors.append(f"报告无法读取：{path}")
+                continue
+            header, body = report.split_header(text)
+            if header is None:
+                errors.append(f"报告没有合法头部（不是证据）：{path}")
+                continue
+            if not report.has_end_marker(body):
+                errors.append(f"{path}: 报告最后一行不是 {report.END_MARKER}")
+                continue
+            rep, perrs = report.parse_partial(text)
+            if perrs:
+                errors.extend(f"{path}: {e}" for e in perrs)
+                continue
+            if header.get("unit") != unit.key or header.get("role") != role:
+                errors.append(f"{path}: 头部 unit/role 与文件名不符")
+                continue
+            if header.get("round") != f"r{n:02d}":
+                errors.append(f"{path}: 头部 round 与文件名不符")
+                continue
+            if hashlib.sha256(body.encode("utf-8")).hexdigest() != header.get("body_sha"):
+                errors.append(f"{path}: 正文与头部 body_sha 不符（报告被改过）")
+                continue
+            adds = gv.added_commits(path, head=head)
+            if len(adds) != 1:
+                errors.append(f"{path}: 报告必须有且只有一个引入提交（现 {len(adds)} 个）")
+                continue
+            if not gv.blob_matches_add(path, adds[0], head):
+                errors.append(f"{path}: 报告在入库后被改过（证据不再是只读）")
+                continue
+            by_round.setdefault(n, {})[role] = (header, rep)
+        rounds: list[RoundInfo] = []
+        for n in sorted(by_round):
+            reports = by_round[n]
+            if set(reports) != roles:
+                errors.append(f"r{n:02d}: 角色不全（{sorted(reports)}，应为 {sorted(roles)}）")
+                continue
+            commits = {h.get("commit") for h, _ in reports.values()}
+            if len(commits) != 1:
+                errors.append(f"r{n:02d}: 各角色的 commit 不一致")
+                continue
+            commit = str(commits.pop())
+            for role, (h, _rep) in reports.items():
+                adds = gv.added_commits(f"{base}/r{n:02d}-{role}.md", head=head)
+                if adds and not gv.is_ancestor(commit, adds[0], head=head):
+                    errors.append(f"r{n:02d}/{role}: 报告在轮提交之前就入库了（引入提交不是轮提交的后代）")
+            if not _SHA40.fullmatch(commit):
+                errors.append(f"r{n:02d}: 轮提交不是 40 位 sha（{commit[:20]}）")
+                continue
+            if not gv.is_ancestor(commit, head, head=head):
+                errors.append(f"r{n:02d}: 轮提交不是 HEAD 的祖先")
+                continue
+            ri = RoundInfo(n=n, commit=commit)
+            for role, (h, rep) in reports.items():
+                ri.headers[role] = h
+                ri.reports[role] = rep
+                if h.get("position_granularity") == "fine":
+                    ri.granularity = "fine"
+            # 每轮 plan：存在、与报告头一致、只读
+            ppath = config.plan_path(doc, unit.key, n)
+            ptext = gv.show(head, ppath)
+            if ptext is None:
+                errors.append(f"r{n:02d}: 缺本轮 plan（{ppath}）")
+            else:
+                try:
+                    plan = json.loads(ptext)
+                except json.JSONDecodeError:
+                    plan = None
+                    errors.append(f"r{n:02d}: plan.json 不是合法 JSON")
+                if plan is not None and not isinstance(plan, dict):
+                    errors.append(f"r{n:02d}: plan 不是 JSON 对象")
+                if isinstance(plan, dict):
+                    ri.model = str(plan.get("model") or "")
+                    if plan.get("doc") != doc or plan.get("unit") != unit.key:
+                        errors.append(f"r{n:02d}: plan 的 doc/unit 与本单元不符")
+                    if not str(plan.get("round_id", "")).startswith(f"r{n:02d}-"):
+                        errors.append(f"r{n:02d}: plan 的 round_id 与轮次号不符")
+                    if plan.get("head") != commit:
+                        errors.append(f"r{n:02d}: plan 的 head 与报告头不一致")
+                    proles = plan.get("roles")
+                    if not isinstance(proles, dict):
+                        errors.append(f"r{n:02d}: plan 的 roles 不是对象")
+                        proles = {}
+                    for rname, rp in proles.items():
+                        if isinstance(rp, dict) and rp.get("model"):
+                            ri.role_models[str(rname)] = str(rp["model"])
+                    for role, h in ri.headers.items():
+                        rp = proles.get(role)
+                        if not isinstance(rp, dict):
+                            errors.append(f"r{n:02d}/{role}: plan 缺这个角色的条目")
+                            continue
+                        if rp.get("head") != commit:
+                            errors.append(f"r{n:02d}/{role}: plan 的 head 与报告头不一致")
+                        if rp.get("dispatch") != h.get("dispatch"):
+                            errors.append(f"r{n:02d}/{role}: plan 的派发号与报告头不一致")
+                        # plan 的 out_rel 必须指向本轮报告：新记录是收货路径（评审者写的地方，
+                        # 引擎验收后自己写证据），旧记录是证据路径本身（历史证据不追溯）。
+                        allowed_out = {config.intake_path(doc, unit.key, n, role),
+                                       f"{base}/r{n:02d}-{role}.md"}
+                        if rp.get("out_rel") not in allowed_out:
+                            errors.append(f"r{n:02d}/{role}: plan 的 out_rel 不是本轮报告路径")
+                        if rp.get("read_shas") is None:
+                            errors.append(f"r{n:02d}/{role}: plan 缺 read_shas")
+                    padds = gv.added_commits(ppath, head=head)
+                    if len(padds) != 1:
+                        errors.append(f"r{n:02d}: plan 必须有且只有一个引入提交")
+                    elif not gv.blob_matches_add(ppath, padds[0], head):
+                        errors.append(f"r{n:02d}: plan 在入库后被改过")
+            rounds.append(ri)
+        if rounds and [r.n for r in rounds] != list(range(1, len(rounds) + 1)):
+            errors.append("轮次编号不连续（应是 r01…rNN）")
+        for a, b in zip(rounds, rounds[1:]):
+            if a.commit == b.commit:
+                errors.append(f"r{a.n:02d} 与 r{b.n:02d} 的轮提交相同（复制旧轮）")
+            elif not gv.is_ancestor(a.commit, b.commit, head=head):
+                errors.append(f"r{a.n:02d} 的 commit 不是 r{b.n:02d} 的祖先")
+        return rounds, errors, warnings
 
 
 def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], list[str]]:
@@ -305,16 +338,28 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
     作者记录也是证据：被删除/改名即证据损坏。不查这一条，删掉 `author.jsonl` 就能
     静默撤销豁免与作者编辑（实测：finding 从 closed 变回 open、状态回退，无任何报错）。
     """
+    head = gv._sha(head)
+    cache = getattr(gv, "_author_cache", None)
+    if cache is None:
+        cache = {}
+        gv._author_cache = cache                      # type: ignore[attr-defined]
+    ckey = (doc, head)
+    if ckey in cache:
+        cached_out, cached_errs = cache[ckey]
+        return list(cached_out), list(cached_errs)
     rel = config.author_path(doc)
     parent_dir = rel.rsplit("/", 1)[0] if "/" in rel else "."
-    if rel in gv.deleted_paths(parent_dir):
-        return [], [f"作者记录被删除或改名：{rel}"]
+    if rel in gv.deleted_paths(parent_dir, head=head):
+        res_err = ([], [f"作者记录被删除或改名：{rel}"])
+        cache[ckey] = res_err
+        return [], list(res_err[1])
     text = gv.show(head, rel)
     if not text:
+        cache[ckey] = ([], [])
         return [], []
     out: list[dict] = []
     errors: list[str] = []
-    adds = gv.added_commits(rel)
+    adds = gv.added_commits(rel, head=head)
     if len(adds) > 1:
         errors.append(f"作者记录被删除后重建过（引入提交 {len(adds)} 个）：{rel}")
     for i, line in enumerate(text.splitlines(), 1):
@@ -343,29 +388,41 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
         if not rec.get("commit"):
             errors.append(f"author.jsonl 第 {i} 行缺 commit")
             continue
-        if not gv.is_ancestor(str(rec["commit"]), head):
+        if not gv.is_ancestor(str(rec["commit"]), head, head=head):
             errors.append(f"author.jsonl 第 {i} 行的提交不是 HEAD 的祖先")
             continue
         if act == "waive" and not rec.get("finding"):
             errors.append(f"author.jsonl 第 {i} 行 waive 缺 finding")
             continue
         out.append(rec)
-    return out, errors
+    cache[ckey] = (out, errors)
+    return list(out), list(errors)
 
 
 # ---------------------------------------------------------------------------
 # 提交分类
 # ---------------------------------------------------------------------------
 def _resolver(gv: gitview.GitView, doc: str, unit: table.Unit, rev: str,
-              units: dict[str, table.Unit]) -> artifact.Resolver:
+              units: dict[str, table.Unit],
+              granularity: str = "coarse") -> artifact.Resolver:
     cache = getattr(gv, "_wf5_resolvers", None)
     if cache is None:
         cache = {}
         gv._wf5_resolvers = cache                  # type: ignore[attr-defined]
-    key = (doc, unit.key, rev)
+    gran = "fine" if granularity == "fine" else "coarse"
+    key = (doc, unit.key, rev, gran)
     if key not in cache:
-        cache[key] = artifact.Resolver(gv, doc, unit, rev, units)
+        cache[key] = artifact.Resolver(gv, doc, unit, rev, units, gran)
     return cache[key]
+
+
+def _granularity_for_location(location: str) -> str:
+    """根据 finding 的位置字符串推断应查哪套位置（兼容历史轮与新轮混存）。"""
+    if "¶" in location:
+        return "fine"
+    if location.startswith("os/") and "#" in location:
+        return "fine"
+    return "coarse"
 
 
 def _ws_only(old_text: str, new_text: str) -> bool:
@@ -382,7 +439,7 @@ def _ws_only(old_text: str, new_text: str) -> bool:
 
 def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
                       location: str, units: dict[str, table.Unit],
-                      allow_ws: bool = False) -> bool:
+                      allow_ws: bool = False, granularity: str = "") -> bool:
     """这个提交有没有实质改动该 finding 所在位置的文本。
 
     「只差空白」不算改动：给长句加一个空格、把段落重排成同一行集合，都不改变内容。
@@ -392,25 +449,44 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
 
     `allow_ws=True` 只给 P3 用：主张本身是空白/缩进类问题时，纯空白变更就是修复。
     """
-    parent = gv.parent(commit)
+    cache = getattr(gv, "_loc_changed_cache", None)
+    if cache is None:
+        cache = {}
+        gv._loc_changed_cache = cache                 # type: ignore[attr-defined]
+    gran = granularity or _granularity_for_location(location)
+    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, commit, location, allow_ws, gran)
+    if ckey in cache:
+        return cache[ckey]
+    parent = gv.parent(commit, head=commit)
     if not parent:
+        cache[ckey] = False
         return False
+    if gv.parent_count(commit, head=commit) == 1:
+        paths_c = gv.changed_paths(commit)
+        if not (gran == "fine" and unit.kind == "design" and any(p.startswith("os/") for p in paths_c)):
+            rel_paths = {unit.path} | {units[ik].path for ik in unit.inputs if ik in units}
+            if not (rel_paths & set(paths_c)):
+                cache[ckey] = False
+                return False
     try:
-        a = _resolver(gv, doc, unit, commit, units)
-        b = _resolver(gv, doc, unit, parent, units)
+        a = _resolver(gv, doc, unit, commit, units, gran)
+        b = _resolver(gv, doc, unit, parent, units, gran)
         la, lb = a.resolve(location), b.resolve(location)
         if la is None or lb is None:
+            cache[ckey] = False
             return False
         # 同一归属单元、同一位置编号：本地 §1.1 被删后不能拿上游 §1.1 冒充「位置变了」
         if la[0] != lb[0] or la[2].id != lb[2].id:
+            cache[ckey] = False
             return False
         old_text = artifact.position_text(lb[1], lb[2])
         new_text = artifact.position_text(la[1], la[2])
         added, deleted = _text_changes(old_text, new_text)
-        if added or deleted:
-            return True
-        return allow_ws and _ws_only(old_text, new_text)
+        res = True if (added or deleted) else (allow_ws and _ws_only(old_text, new_text))
+        cache[ckey] = res
+        return res
     except Exception:
+        cache[ckey] = False
         return False
 
 
@@ -420,13 +496,16 @@ def _design_code_changed(gv: gitview.GitView, commit: str) -> bool:
     design-review 的 finding 常常是设计文档对代码的偏离；把修复绑死在设计文档文本上
     会让真正的代码修复永远结不清（第 3 轮 P1）。
     """
-    return (gv.parent_count(commit) == 1
+    return (gv.parent_count(commit, head=commit) == 1
             and any(p.startswith("os/") for p in gv.changed_paths(commit)))
 
 
-def _code_changed_between(gv: gitview.GitView, a: str, b: str) -> bool:
+def _code_changed_between(gv: gitview.GitView, a: str, b: str, head: str | None = None) -> bool:
+    commits = gv.commits_between(a, b, head=head)
+    if len(commits) > 1:
+        gv.prefetch_changed_paths(commits)
     return any(p.startswith("os/")
-               for c in gv.commits_between(a, b)
+               for c in commits
                for p in gv.changed_paths(c))
 
 
@@ -459,8 +538,9 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
     只差空白的行不算新增；design 单元允许「只改 os/ 代码」的修复，此时引文只要求在
     当前位置文本里（代码 diff 才是修复证据）。
     """
-    a = _resolver(gv, doc, unit, last_open_commit, units)
-    b = _resolver(gv, doc, unit, new_commit, units)
+    gran = _granularity_for_location(location)
+    a = _resolver(gv, doc, unit, last_open_commit, units, gran)
+    b = _resolver(gv, doc, unit, new_commit, units, gran)
     la, lb = a.resolve(location), b.resolve(location)
     if la is None or lb is None:
         return False, "位置在两次提交之一里解析不到"
@@ -469,7 +549,7 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
     old_text = artifact.position_text(la[1], la[2])
     new_text = artifact.position_text(lb[1], lb[2])
     code_changed = unit.kind == "design" and _code_changed_between(
-        gv, last_open_commit, new_commit)
+        gv, last_open_commit, new_commit, head=new_commit)
     if old_text == new_text and not code_changed:
         return False, "位置在区间内没有净变化（修了又回退？）"
     q = gitview.norm_ws(quote)
@@ -500,22 +580,35 @@ def _p3_commit_ok(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
     单父、无二进制；改动行数不超过 6 × 条数。
 
     用 open_p3 而不是逐条读 state：同一条提交修多条 P3 时，前一条结清不能让后一条失效。"""
-    if not ids or gv.parent_count(commit) != 1:
+    if not ids or gv.parent_count(commit, head=commit) != 1:
         return False
+    cache = getattr(gv, "_p3_ok_cache", None)
+    if cache is None:
+        cache = {}
+        gv._p3_ok_cache = cache                       # type: ignore[attr-defined]
+    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters,
+            commit, tuple(ids), frozenset(open_p3))
+    if ckey in cache:
+        return cache[ckey]
     for x in ids:
         f = findings.get(x)
         if f is None or f.level != "P3" or x not in open_p3:
+            cache[ckey] = False
             return False
         # P3 主张本身就是空格/缩进类时，纯空白变更就是正确修法。主张文本来自只读报告，
         # 主对话伪造不了；阻断项走的 `_fix_commit` 不传 allow_ws，防御原样。
         if not (_location_changed(gv, doc, unit, commit, f.location, units,
                                   allow_ws=bool(_WS_CLAIM.search(f.claim)))
                 or (unit.kind == "design" and _design_code_changed(gv, commit))):
+            cache[ckey] = False
             return False
     add, dele, binary = gv.numstat3(commit, None)
     if binary:
+        cache[ckey] = False
         return False
-    return add + dele <= config.P3_FIX_MAX_LINES * len(ids)
+    ok = add + dele <= config.P3_FIX_MAX_LINES * len(ids)
+    cache[ckey] = ok
+    return ok
 
 
 def _done_at(gv: gitview.GitView, doc: str, key: str, rev: str) -> bool:
@@ -530,7 +623,7 @@ def _done_at(gv: gitview.GitView, doc: str, key: str, rev: str) -> bool:
     if not isinstance(rec, dict) or rec.get("unit") != key:
         return False
     commit = str(rec.get("commit") or "")
-    return bool(_SHA40.fullmatch(commit)) and gv.is_ancestor(commit, rev)
+    return bool(_SHA40.fullmatch(commit)) and gv.is_ancestor(commit, rev, head=rev)
 
 
 def _seam_findings_at(gv: gitview.GitView, doc: str, units: dict[str, table.Unit],
@@ -539,6 +632,13 @@ def _seam_findings_at(gv: gitview.GitView, doc: str, units: dict[str, table.Unit
     seam = units.get("seam")
     if seam is None:
         return None
+    cache = getattr(gv, "_seam_findings_cache", None)
+    if cache is None:
+        cache = {}
+        gv._seam_findings_cache = cache               # type: ignore[attr-defined]
+    ckey = (doc, rev)
+    if ckey in cache:
+        return cache[ckey]
     roles = {r.name for r in seam.roles}
     base = config.evidence_dir(doc, "seam")
     by_round: dict[int, dict[str, report.Report]] = {}
@@ -558,6 +658,7 @@ def _seam_findings_at(gv: gitview.GitView, doc: str, units: dict[str, table.Unit
         by_round.setdefault(n, {})[role] = rep
     complete = [n for n, rs in by_round.items() if set(rs) == roles]
     if not complete:
+        cache[ckey] = None
         return None
     out: dict[str, str] = {}
     for n in complete:
@@ -566,6 +667,7 @@ def _seam_findings_at(gv: gitview.GitView, doc: str, units: dict[str, table.Unit
                 fid = report.finding_id(doc, "seam", n, role, fnd.location,
                                         fnd.claim, fnd.level)
                 out[fid] = fnd.location
+    cache[ckey] = out
     return out
 
 
@@ -667,17 +769,31 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
     """
     if a == b or not b:
         return False
+    commits = gv.commits_between(a, b, head=b)
+    if len(commits) > 1:
+        gv.prefetch_changed_paths(commits)
+    is_design = unit.kind == "design"
     saw_change = False
-    for c in gv.commits_between(a, b):
-        if gv.parent_count(c) > 1:
+    for c in commits:
+        paths = gv.changed_paths(c)
+        if is_design:
+            may_touch = (unit.path in paths
+                         or any(p == "os" or p.startswith("os/") for p in paths))
+        else:
+            may_touch = unit.path in paths
+        if gv.parent_count(c, head=b) > 1:
+            if not may_touch:
+                continue
             # merge：内容由它带进来的提交负责，但 merge 本身可以是 evil merge。
             # 只要这次 merge 与它的第二个父提交内容不同，就按实质改动处理。
-            parents = gv.parents(c)
+            parents = gv.parents(c, head=b)
             base = parents[1] if len(parents) > 1 else (parents[0] if parents else "")
             if base and artifact.content_sig(gv, unit, c) != artifact.content_sig(gv, unit, base):
                 return True
             continue
-        parent = gv.parent(c)
+        if not may_touch:
+            continue
+        parent = gv.parent(c, head=b)
         if artifact.content_sig(gv, unit, c) == artifact.content_sig(gv, unit, parent or ""):
             continue
         saw_change = True
@@ -685,7 +801,7 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
             continue
         if c in author_edits:
             continue
-        tr = gitview.trailers(gv.message(c))
+        tr = gitview.trailers(gv.message(c, head=b))
         if tr.get("P3") and not tr.get("Refs") and _p3_commit_ok(
                 gv, doc, unit, c, tr["P3"], findings, open_p3, units):
             continue
@@ -695,15 +811,6 @@ def substantive(gv: gitview.GitView, doc: str, unit: table.Unit, a: str, b: str,
     return False
 
 
-# reflog 的 %gs 带 "commit: " / "commit (amend): " 前缀；直接 startswith 会永远不命中
-_REVIEW_SUBJECT = re.compile(r"^(?:commit(?: \(amend\))?: )?wf5\(review\):\s*(.*)$")
-
-
-def _review_tail(subject: str) -> str | None:
-    m = _REVIEW_SUBJECT.match((subject or "").strip())
-    return m.group(1).strip() if m else None
-
-
 class _RoundRef:
     """rewritten_rounds 只需要 doc/unit 两个字段；UnitState 构造在它之后。"""
 
@@ -711,6 +818,7 @@ class _RoundRef:
         self.doc, self.unit = doc, unit
 
 
+# reflog 的 %gs 带 "commit: " / "commit (amend): " 前缀；直接 startswith 会永远不命中
 _REVIEW_SUBJECT = re.compile(r"^(?:commit(?: \(amend\))?: )?wf5\(review\):\s*(.*)$")
 
 
@@ -840,13 +948,25 @@ def _location_retired(gv: gitview.GitView, doc: str, unit: table.Unit,
     只看本单元：上游单元的同号位置不算（`test_deleted_local_location_is_not_fixed_by_upstream`
     就是这条边界）。
     """
+    cache = getattr(gv, "_loc_retired_cache", None)
+    if cache is None:
+        cache = {}
+        gv._loc_retired_cache = cache                  # type: ignore[attr-defined]
+    gran = _granularity_for_location(location)
+    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, a, b, location, gran)
+    if ckey in cache:
+        return cache[ckey]
+
     def own_has(rev: str) -> bool:
-        art = artifact.at(gv, doc, unit, rev)
+        art = artifact.at(gv, doc, unit, rev, gran)
         if art is None:
             return False
         return (next((p for p in art.positions if p.id == location), None)
                 is not None) or art.entries.get(location) is not None
-    return own_has(a) and not own_has(b)
+
+    res = own_has(a) and not own_has(b)
+    cache[ckey] = res
+    return res
 
 
 def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
@@ -854,10 +974,10 @@ def _fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
                 units: dict[str, table.Unit], claim: str | None = None) -> str:
     if not after:
         return ""
-    for c in gv.commits_between(after, up_to):
-        if gv.parent_count(c) != 1:
+    for c in gv.commits_between(after, up_to, head=up_to):
+        if gv.parent_count(c, head=up_to) != 1:
             continue
-        if fid not in gitview.trailers(gv.message(c)).get("Refs", []):
+        if fid not in gitview.trailers(gv.message(c, head=up_to)).get("Refs", []):
             continue
         if (_location_changed(gv, doc, unit, c, location, units)
                 or (unit.kind == "design" and _design_code_changed(gv, c))
@@ -872,8 +992,8 @@ def _p3_fix_commit(gv: gitview.GitView, doc: str, unit: table.Unit, fid: str,
                    open_p3: set[str], units: dict[str, table.Unit]) -> str:
     if not after:
         return ""
-    for c in gv.commits_between(after, up_to):
-        tr = gitview.trailers(gv.message(c))
+    for c in gv.commits_between(after, up_to, head=up_to):
+        tr = gitview.trailers(gv.message(c, head=up_to))
         if fid not in tr.get("P3", []):
             continue
         if _p3_commit_ok(gv, doc, unit, c, tr["P3"], findings, open_p3, units):
@@ -913,32 +1033,45 @@ def _author_targets(findings: dict[str, FindingState]) -> list[str]:
 
 def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[RoundInfo],
              author: list[dict], rules_now: str, upstream_now: dict[str, str],
-             head: str, units: dict[str, table.Unit]) -> tuple[dict[str, FindingState], int, list[str]]:
+             head: str, units: dict[str, table.Unit],
+             record_meta: bool = True) -> tuple[dict[str, FindingState], int, list[str]]:
     errors: list[str] = []
     findings: dict[str, FindingState] = {}
     author_edits = {r["commit"] for r in author if r.get("act") == "edit"}
     waives = [r for r in author if r.get("act") in ("waive", "waive-editorial")]
     waived_ids = {str(w.get("finding", "")) for w in waives}
+    waives_by_fid: dict[str, list[dict]] = {}
+    for w in waives:
+        fid = str(w.get("finding", ""))
+        if fid:
+            waives_by_fid.setdefault(fid, []).append(w)
     resolvers: dict[str, artifact.Resolver] = {}
 
-    def resolver(rev: str) -> artifact.Resolver:
-        if rev not in resolvers:
-            resolvers[rev] = _resolver(gv, doc, unit, rev, units)
-        return resolvers[rev]
+    def resolver(rev: str, gran: str = "coarse") -> artifact.Resolver:
+        key = (rev, gran)
+        if key not in resolvers:
+            resolvers[key] = _resolver(gv, doc, unit, rev, units, gran)
+        return resolvers[key]
 
     def apply_waives(rev: str) -> None:
-        for w in waives:
-            if not gv.is_ancestor(w.get("commit", ""), rev):
+        for f in findings.values():
+            if f.state == "closed":
                 continue
-            f = findings.get(w["finding"])
-            if f is not None and f.state != "closed":
-                f.state, f.closed_by = "closed", "waive"
+            ws = waives_by_fid.get(f.id)
+            if not ws:
+                continue
+            for w in ws:
+                if gv.is_ancestor(w.get("commit", ""), rev, head=head):
+                    f.state, f.closed_by = "closed", "waive"
+                    break
 
     def canon_of(loc) -> str:
         return loc[2].id if loc[0] == unit.key else f"{loc[0]}:{loc[2].id}"
 
     counter = 0
+    final_change = False
     for idx, r in enumerate(rounds):
+        line_invalid: list[str] = []
         # 先用「上一轮结束时的状态」判这一轮之前的区间有没有实质改动；
         # 下面的 commit 结清会改状态（P3 变 closed），不能拿改后的状态重判。
         open_p3 = {f.id for f in findings.values()
@@ -962,9 +1095,12 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 if pc:
                     f.state, f.closed_by, f.closed_round = "closed", "p3", r.n
         # 新 finding：位置先归一到真实位置（上游位置保留单元前缀）
+        fine_r = r.granularity == "fine"
+        _res_r = resolver(r.commit, r.granularity)
+        own_ids_r = [p.id for p in _res_r.own.positions] if _res_r.own else []
         new_blocking = new_p3 = 0
         for role, rep in r.reports.items():
-            res_new = resolver(r.commit)
+            res_new = resolver(r.commit, r.granularity)
             for fnd in rep.findings:
                 fid = report.finding_id(doc, unit.key, r.n, role, fnd.location, fnd.claim,
                                         fnd.level)
@@ -972,7 +1108,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                     continue
                 loc = res_new.resolve(fnd.location)
                 if loc is None:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: finding 的位置 {fnd.location} 不是本单元或上游的真实位置")
                     continue
                 fs = FindingState(fid, fnd.level, canon_of(loc), fnd.claim, fnd.fix,
@@ -984,23 +1120,42 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         opened_this_round: set[str] = set()
         opened_locs: set[str] = set()
         for role, rep in r.reports.items():
-            res = resolver(r.commit)
+            res = resolver(r.commit, r.granularity)
             for v in rep.verdicts:
+                if fine_r and v.verdict == "OK":
+                    exp_locs = positions.expand_ok_locations(v.location, own_ids_r)
+                    if exp_locs is not None:
+                        for e_pid in exp_locs:
+                            e_loc = res.resolve(e_pid)
+                            if e_loc is None:
+                                continue
+                            e_canon = canon_of(e_loc)
+                            if unit.inputs and not v.cites:
+                                line_invalid.append(
+                                    f"{role}: {e_canon} 的 OK 没有写它对照了哪些上游条目")
+                            e_mine = [f.id for f in findings.values()
+                                      if f.by == role and f.location == e_canon and f.blocking
+                                      and f.state != "closed" and f.first_round <= r.n]
+                            if e_mine:
+                                line_invalid.append(
+                                    f"{role}: {e_canon} 的 OK 不作数（你在该位置有未决的阻断 finding："
+                                    + ", ".join(e_mine) + "）")
+                        continue
                 loc = res.resolve(v.location)
                 if loc is None:
-                    r.line_invalid.append(f"{role}: 位置 {v.location} 不是本单元或上游的真实位置")
+                    line_invalid.append(f"{role}: 位置 {v.location} 不是本单元或上游的真实位置")
                     continue
                 loc_art, loc_pos = loc[1], loc[2]
                 canon = canon_of(loc)
                 if v.verdict == "OK":
                     if unit.inputs and not v.cites:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {canon} 的 OK 没有写它对照了哪些上游条目")
                     mine = [f.id for f in findings.values()
                             if f.by == role and f.location == canon and f.blocking
                             and f.state != "closed" and f.first_round <= r.n]
                     if mine:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {canon} 的 OK 不作数（你在该位置有未决的阻断 finding："
                             + ", ".join(mine) + "）")
                     continue
@@ -1023,45 +1178,45 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                             opened_this_round.add(f.id)
                             f.open_rounds += 1
                         continue
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {canon} 的 OPEN 没有对应的 finding（问题必须写成 finding 行，"
                         "或引用唯一一条未结 finding 的 id）")
                     continue
                 fid = v.finding_id
                 f = findings.get(fid)
                 if f is None:
-                    r.line_invalid.append(f"{role}: {v.verdict} 引用的 {fid} 不存在")
+                    line_invalid.append(f"{role}: {v.verdict} 引用的 {fid} 不存在")
                     continue
                 if f.by != role:
-                    r.line_invalid.append(f"{role}: {v.verdict} 只能由提出者（{f.by}）做出")
+                    line_invalid.append(f"{role}: {v.verdict} 只能由提出者（{f.by}）做出")
                     continue
                 retired = _location_retired(
                     gv, doc, unit, f.last_open_commit, r.commit, f.location, units)
                 if canon != f.location and not retired:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {v.verdict} 的位置 {canon} 与 finding 的位置 {f.location} 不一致")
                     continue
                 if retired and loc[0] != unit.key:
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {v.verdict} 的位置 {canon} 不在本单元（{unit.key}）内")
                     continue
                 if v.verdict == "RESOLVED":
                     if not f.blocking:
-                        r.line_invalid.append(f"{role}: {fid} 是 P3，由 `P3:` 提交结清，不要写 RESOLVED")
+                        line_invalid.append(f"{role}: {fid} 是 P3，由 `P3:` 提交结清，不要写 RESOLVED")
                         continue
                     if f.first_round >= r.n:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 不能在同一轮里结清自己刚报的 finding")
                         continue
                     fc = _fix_commit(gv, doc, unit, fid, f.location, f.last_open_commit,
                                      r.commit, units, claim=f.claim)
                     if not fc:
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 还没有真正改动该位置的 `Refs: {fid}` 提交，"
                             "RESOLVED 不作数")
                         continue
                     if not artifact.quote_ok(loc_art, loc_pos, v.quote):
-                        r.line_invalid.append(
+                        line_invalid.append(
                             f"{role}: {fid} 的 RESOLVED 引文不在 {canon} 的当前文本里，"
                             "或不唯一（至少 8 个非空白字符）")
                         continue
@@ -1071,7 +1226,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                         gv, doc, unit, f.location,
                         f.last_open_commit, r.commit, v.quote, units)
                     if not qn:
-                        r.line_invalid.append(f"{role}: {fid} 的 RESOLVED 不算数：{why_q}")
+                        line_invalid.append(f"{role}: {fid} 的 RESOLVED 不算数：{why_q}")
                         continue
                     f.state, f.closed_by, f.closed_round, f.fix_commit = "closed", "resolved", r.n, fc
                     continue
@@ -1079,7 +1234,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 if f.first_round >= r.n:
                     continue          # 同一轮报出的 finding：位置用 OPEN 标出，正常，不重复计数
                 if f.state == "closed":
-                    r.line_invalid.append(
+                    line_invalid.append(
                         f"{role}: {fid} 已经结清，不要再写 OPEN；新问题写一条新 finding")
                     continue
                 f.state = "open"
@@ -1091,7 +1246,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         # 新报的阻断项必须有 OPEN 行（旧引擎的质量判据）
         new_block_canon = {}
         for role, rep in r.reports.items():
-            res_new2 = resolver(r.commit)
+            res_new2 = resolver(r.commit, r.granularity)
             for fnd in rep.findings:
                 if fnd.level not in BLOCKING:
                     continue
@@ -1101,39 +1256,50 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         missing_open = sorted({canon for claim, canon in new_block_canon.items()
                                if canon not in opened_locs})
         if missing_open:
-            r.line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
-                                  + ", ".join(missing_open))
-        # 位置覆盖（只要求本单元自己的位置）
+            line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
+                                + ", ".join(missing_open))
+        # 位置覆盖（只要求本单元自己的位置）：入库硬门始终 100% 逐位置给 verdict；
+        # 细粒度轮同样展开 OK 区间写法后核对覆盖，漏位置一律计入 line_invalid。
         for role, rep in r.reports.items():
-            res = resolver(r.commit)
+            res = resolver(r.commit, r.granularity)
             if res.own is None:
                 continue
             cov: set[str] = set()
             for v in rep.verdicts:
+                if fine_r and v.verdict == "OK":
+                    exp_locs = positions.expand_ok_locations(v.location, own_ids_r)
+                    if exp_locs is not None:
+                        cov.update(exp_locs)
+                        continue
                 loc = res.resolve(v.location)
                 if loc is None or loc[0] != unit.key:
                     continue
                 cov.add(loc[2].id)
             missing = [p.id for p in res.own.positions if p.id not in cov]
             if missing:
-                r.line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
-        r.blocking_count = new_blocking
-        r.p3_count = new_p3
-        r.blocking_after = (any(f.state in ("open", "fixed") and f.blocking
-                                and f.id not in waived_ids
-                                for f in findings.values())
-                            or bool(r.line_invalid))
-        r.rules_ok = all(h.get("rules") == rules_now for h in r.headers.values())
-        r.upstream_ok = all(h.get("upstream") == upstream_now for h in r.headers.values())
+                line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
+        blocking_after = (any(f.state in ("open", "fixed") and f.blocking
+                              and f.id not in waived_ids
+                              for f in findings.values())
+                          or bool(line_invalid))
+        rules_ok = all(h.get("rules") == rules_now for h in r.headers.values())
+        upstream_ok = all(h.get("upstream") == upstream_now for h in r.headers.values())
         if pre_substantive:
             counter = 0
-        if not (r.rules_ok and r.upstream_ok):
+        if not (rules_ok and upstream_ok):
             counter = 0
-        elif r.blocking_after:
+        elif blocking_after:
             counter = 0
         else:
             counter += 1
         r.clean_rounds = counter
+        if record_meta:
+            r.line_invalid = line_invalid
+            r.blocking_count = new_blocking
+            r.p3_count = new_p3
+            r.blocking_after = blocking_after
+            r.rules_ok = rules_ok
+            r.upstream_ok = upstream_ok
     # 以 HEAD 为准更新一次：最后一轮之后的变化。
     # 先算「最后一轮之后有没有实质改动」——这一步要用轮末的状态（P3 还没被下面的
     # commit 结清），否则已闭的 P3 会让合格提交被当成实质改动。
@@ -1207,18 +1373,28 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
     门记录和报告一样是证据：必须由单个提交引入且之后没被改过（改 rc=1→0 是最直接的
     假完成路径）。格式不合法（不是对象、类型不对）按「这道门没有合格记录」处理，
     不能让 status 崩。"""
+    head = gv._sha(head)
     wanted = list(names) if names is not None else [g.name for g in unit.gates]
+    cache = getattr(gv, "_gate_state_cache", None)
+    if cache is None:
+        cache = {}
+        gv._gate_state_cache = cache                  # type: ignore[attr-defined]
+    ckey = (doc, unit.key, unit.path, tuple(g.name for g in unit.gates),
+            rules, head, tool_rev, tuple(wanted))
+    if ckey in cache:
+        _ok, _m, _f = cache[ckey]
+        return _ok, list(_m), list(_f)
     wanted_set = set(wanted)
     binding = gate_binding(gv, doc, unit, rules, units, head, tool_rev)
     base = config.gate_dir(doc, unit.key)
     files = [p for p in gv.list_files(head, base) if p.startswith(base + "/")]
+    cand_files = [p for p in files
+                  if not ("@" in p.rsplit("/", 1)[-1]
+                          and p.rsplit("/", 1)[-1].split("@", 1)[0] not in wanted_set)]
+    if cand_files:
+        gv.prefetch_blobs([(head, p) for p in cand_files])
     recs: dict[str, list[dict]] = {}
-    for path in files:
-        bn = path.rsplit("/", 1)[-1]
-        # 文件名形如 `<gate>@<head12>.json`；只读本单元当前要查的门。
-        # 历史门记录有上千份（D02 实测 1063 份），逐份 git 校验把状态算成几十分钟。
-        if "@" in bn and bn.split("@", 1)[0] not in wanted_set:
-            continue
+    for path in cand_files:
         text = gv.show(head, path)
         if not text:
             continue
@@ -1250,7 +1426,9 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
         latest = max(mine, key=lambda r: (int(r.get("at_ns") or 0), str(r.get("at", ""))))
         if latest.get("rc") != 0:
             failed.append(name)
-    return (not missing and not failed), missing, failed
+    res = ((not missing and not failed), missing, failed)
+    cache[ckey] = res
+    return res[0], list(res[1]), list(res[2])
 
 
 def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
@@ -1261,10 +1439,10 @@ def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
     「改 rc=1→0 再 amend」（对抗评审 reproducer）。绑定 `commit` 之后，
     amend 出来的记录与它自报的 commit 对不上，按「没有合格记录」处理。
     """
-    adds = gv.added_commits(path)
+    adds = gv.added_commits(path, head=head)
     if len(adds) != 1:
         return False
-    if gv.blob(adds[0], path) != gv.blob(head, path):
+    if not gv.blob_matches_add(path, adds[0], head):
         return False
     text = gv.show(head, path) or ""
     try:
@@ -1273,7 +1451,7 @@ def _gate_record_immutable(gv: gitview.GitView, path: str, head: str) -> bool:
         return False
     if not isinstance(rec, dict):
         return False
-    added_parent = gv.parent(adds[0]) or ""
+    added_parent = gv.parent(adds[0], head=head) or ""
     recorded = str(rec.get("commit") or "")
     if not _SHA40.fullmatch(recorded):
         return False
@@ -1291,24 +1469,42 @@ def _code_delta(gv: gitview.GitView, doc: str, unit: table.Unit,
                 rounds: list[RoundInfo], head: str) -> dict:
     """code 单元自本篇首轮以来 os/ 的改动量（只读护栏，不进状态机；零改动不等
     于假完成，但要让作者一眼看到）。只看单父提交，跳过 merge。"""
-    os_root = os.path.realpath(gv.root / "os")
     start = rounds[0].commit if rounds else ""
+    if not start:
+        return {"files": 0, "added": 0, "deleted": 0, "since": ""}
+    out = gv.git("log", "--no-merges", "--format=tformat:COMMIT%x09%H",
+                 "--numstat", f"{start}..{head}", "--", "os/", check=False)
     files: set[str] = set()
     added = deleted = 0
-    for c in gv.commits_between(start, head):
-        if gv.parent_count(c) != 1:
+    cur_files: list[str] = []
+    cur_add = cur_del = 0
+    cur_bin = False
+    in_commit = False
+
+    def _flush() -> None:
+        nonlocal added, deleted
+        if in_commit and cur_files and not cur_bin:
+            files.update(cur_files)
+            added += cur_add
+            deleted += cur_del
+
+    for line in out.splitlines():
+        if line.startswith("COMMIT\t"):
+            _flush()
+            cur_files, cur_add, cur_del, cur_bin = [], 0, 0, False
+            in_commit = True
             continue
-        paths = [p for p in gv.changed_paths(c)
-                 if os.path.realpath(gv.root / p) == os_root
-                 or os.path.realpath(gv.root / p).startswith(os_root + os.sep)]
-        if not paths:
+        if not in_commit:
             continue
-        files.update(paths)
-        a, d, binary = gv.numstat3(c, tuple(paths))
-        if binary:
-            continue
-        added += a
-        deleted += d
+        parts = line.split("\t")
+        if len(parts) == 3:
+            cur_files.append(parts[2])
+            if parts[0] == "-" or parts[1] == "-":
+                cur_bin = True
+            else:
+                cur_add += int(parts[0])
+                cur_del += int(parts[1])
+    _flush()
     return {"files": len(files), "added": added, "deleted": deleted,
             "since": start[:12] if start else ""}
 
@@ -1316,7 +1512,8 @@ def _code_delta(gv: gitview.GitView, doc: str, unit: table.Unit,
 def unit_state(doc: str, key: str, root: Path | None = None,
                gv: gitview.GitView | None = None,
                units: dict[str, table.Unit] | None = None,
-               _memo: dict[str, "UnitState"] | None = None) -> UnitState:
+               _memo: dict[str, "UnitState"] | None = None,
+               include_code_delta: bool = True) -> UnitState:
     """一个单元的状态。
 
     `_memo` 是本次计算内的共享缓存：算下游时用它的上游结果，不再沿依赖递归重算。
@@ -1330,9 +1527,20 @@ def unit_state(doc: str, key: str, root: Path | None = None,
     if key in _memo:
         return _memo[key]
     head = gv.head()
+    with gv.at_head(head):
+        return _unit_state_at_head(doc, key, root, gv, units, _memo,
+                                   head, include_code_delta)
+
+
+def _unit_state_at_head(doc: str, key: str, root: Path,
+                        gv: gitview.GitView,
+                        units: dict[str, table.Unit] | None,
+                        _memo: dict[str, "UnitState"],
+                        head: str,
+                        include_code_delta: bool) -> UnitState:
     units = units if units is not None else table.units_for(doc)
     unit = units[key]
-    rules = rules_hash(gv)
+    rules = rules_hash(gv, head=head)
     rounds, errors, warnings = load_rounds(gv, doc, unit, head)
     author, aerrs = load_author(gv, doc, head)
     errors += aerrs
@@ -1341,8 +1549,10 @@ def unit_state(doc: str, key: str, root: Path | None = None,
                                                       upstream_now, head, units)
     errors += serrs
     ok, missing, failed = gate_state(gv, doc, unit, rules, units, head)
-    up_states = {ik: unit_state(doc, ik, root, gv, units, _memo)
+    up_states = {ik: unit_state(doc, ik, root, gv, units, _memo, include_code_delta=False)
                  for ik in unit.inputs if ik in units}
+    for ik, ust in up_states.items():
+        _memo.setdefault(ik, ust)
     upstream_ready = all(s.status == "done" for s in up_states.values())
     done_text = gv.show(head, config.done_path(doc, key))
     done_rec = None
@@ -1415,11 +1625,14 @@ def unit_state(doc: str, key: str, root: Path | None = None,
         # 完成时的计数器要用「完成记录里的规则与上游」重算：规则在完成之后变了，
         # 不重开已完成的单元（§1.8），但记录的计数必须与当时的证据一致。
         hist_counter = counter
+        hist_clean_nos: list[int] | None = None
         if common_ok and counter < config.CLEAN_ROUNDS_NEEDED:
             try:
                 _hf, hist_counter, _e, _fc = simulate(
                     gv, doc, unit, rounds, author, str(done_rec.get("rules")),
-                    dict(done_rec.get("upstream") or {}), head, units)
+                    dict(done_rec.get("upstream") or {}), head, units,
+                    record_meta=False)
+                hist_clean_nos = [r.n for r in rounds if r.clean_rounds > 0]
             except Exception:
                 hist_counter = counter
         if (common_ok and hist_counter >= config.CLEAN_ROUNDS_NEEDED
@@ -1523,23 +1736,34 @@ def unit_state(doc: str, key: str, root: Path | None = None,
             code = "reopen_after_done"
         nxt = {"action": "round", "code": code,
                "reason": "；".join(why) or f"还差 {config.CLEAN_ROUNDS_NEEDED - counter} 轮洁净轮"}
-    delta = _code_delta(gv, doc, unit, rounds, head) if unit.kind == "design" and rounds else {}
+    delta = (_code_delta(gv, doc, unit, rounds, head)
+             if include_code_delta and unit.kind == "design" and rounds else {})
+    clean_nos = (hist_clean_nos if (status == "done" and hist_clean_nos is not None)
+                 else [r.n for r in rounds if r.clean_rounds > 0])
+    want_clean = set(clean_nos[-config.CLEAN_ROUNDS_NEEDED:])
+    clean_round_models = [
+        {"round": r.n, "model": r.model, "roles": dict(r.role_models)}
+        for r in rounds if r.n in want_clean
+    ]
     st = UnitState(doc=doc, unit=key, kind=unit.kind, head=head, rules=rules,
                    rounds=rounds, findings=findings, counter=counter, status=status,
                    next=nxt, gates_green=ok, missing_gates=missing, failed_gates=failed,
                    upstream=upstream_now, upstream_ready=upstream_ready,
                    done_record=done_rec, errors=errors, warnings=warnings,
-                   code_delta=delta)
+                   code_delta=delta, clean_round_models=clean_round_models)
     _memo[key] = st
     return st
 
 
 def doc_state(doc: str, root: Path | None = None,
-              units: dict[str, table.Unit] | None = None) -> dict[str, UnitState]:
+              units: dict[str, table.Unit] | None = None,
+              include_code_delta: bool = True) -> dict[str, UnitState]:
     gv = gitview.GitView(Path(root) if root else config.root())
     units = units if units is not None else table.units_for(doc)
     memo: dict[str, UnitState] = {}
-    return {k: unit_state(doc, k, root, gv, units, memo) for k in units}
+    with gv.at_head(gv.head()):
+        return {k: unit_state(doc, k, root, gv, units, memo, include_code_delta=include_code_delta)
+                for k in units}
 
 
 def doc_next(doc: str, root: Path | None = None,
@@ -1553,12 +1777,13 @@ def doc_next(doc: str, root: Path | None = None,
     root = Path(root) if root else config.root()
     gv = gitview.GitView(root)
     memo: dict[str, UnitState] = {}
-    for k in units:
-        st = unit_state(doc, k, root, gv, units, memo)
-        if st.status != "done":
-            out = {"unit": k, "status": st.status, **st.next}
-            if st.errors:
-                out["errors"] = st.errors[:5]
-            return out
+    with gv.at_head(gv.head()):
+        for k in units:
+            st = unit_state(doc, k, root, gv, units, memo, include_code_delta=False)
+            if st.status != "done":
+                out = {"unit": k, "status": st.status, **st.next}
+                if st.errors:
+                    out["errors"] = st.errors[:5]
+                return out
     return {"unit": "", "status": "done", "action": "done", "code": "all_done",
             "reason": "全部单元完成"}

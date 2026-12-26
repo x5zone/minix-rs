@@ -26,6 +26,13 @@ DOCS = {f"{STAGE}/{d}": (
     "outline-ch6", "body-ch6", "ch7", "seam",
 ) for d in DOC_IDS}
 
+# 细粒度位置开关（§15.4）：D01/D02 不在集合内，历史轮重放恒为粗粒度；
+# D03–D10 默认启用细粒度（可用 `wf5 round --granularity coarse|fine` 按轮覆盖，
+# 写入 plan 与报告头 `position_granularity`）。
+FINE_POSITION_DOCS: frozenset[str] = frozenset(
+    f"{STAGE}/{d}" for d in DOC_IDS if d[:2] not in ("01", "02")
+)
+
 DESIGN = {
     "01": "rewrite-notes/meta/design/01-stage-kernel/01-design.v4.md",
     "02": "rewrite-notes/meta/design/01-stage-kernel/02-design.v4.md",
@@ -76,6 +83,7 @@ class Unit:
     note: str = ""
     chapters: tuple[str, ...] = ()  # doc 单元：只审这些 `## N.` 章
     extra_reads: tuple[str, ...] = ()  # 评审者还必须整份读完的文件（代码等）
+    fine_positions: bool = False       # 该篇默认的细粒度位置开关（可被 --granularity 覆盖）
 
 
 ROLE6 = ("beginner-me", "g18", "editor", "navigator", "reference", "instructional")
@@ -256,6 +264,10 @@ def units_for(doc: str) -> dict[str, Unit]:
                      note="只查衔接；每条 finding 必须给两个真实存在的节坐标（C1.7）",
                      chapters=ALL_CHAPTERS),
     }
+    if doc in FINE_POSITION_DOCS:
+        from dataclasses import replace
+        for k, u in list(units.items()):
+            units[k] = replace(u, fine_positions=True)
     return units
 
 

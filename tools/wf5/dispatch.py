@@ -51,6 +51,22 @@ def correction(errors: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def missing_verdicts_followup(missing: list[str], out_rel: str = "") -> str:
+    """细粒度轮的定点补漏消息：只针对缺失的 verdict 位置，不整份报告拒收重跑（§16.5 条件二）。"""
+    lines = [
+        f"你的报告其余内容已经核对通过，只剩以下 {len(missing)} 个位置还没写 verdict（未给结论），"
+        "**必须把这些位置全部补齐后报告才算完整**。不需要重写整份报告，也不用改动其它已有的 Findings 或 Verdicts："
+        f"请只用 Edit 工具在 {out_rel or '原报告路径'} 的 `## Verdicts` 节末尾逐个补齐下面这些位置的行，"
+        "改完直接结束（最后一行保持 `SUBAGENT WORK END`）：",
+    ]
+    lines += [f"- {m}" for m in missing]
+    lines.append(
+        "写法：`- <位置> OK — <上游条目>`；若某个位置有阻断问题，写 finding 行并把该位置写 "
+        "`OPEN — F-…`；同段连续的 OK 位置允许合并成一行区间（如 `- §1.1¶1..5 OK — <上游条目>`）"
+        "或逗号分隔（如 `- os/kernel/src/lib.rs#foo, os/kernel/src/lib.rs#bar OK — <上游条目>`）。")
+    return "\n".join(lines) + "\n"
+
+
 def with_variant(model: str, variant: str) -> str:
     """把思考深度附加到 opencode 的模型选择器：`provider/model#variant`。"""
     return model if not variant or "#" in model else f"{model}#{variant}"

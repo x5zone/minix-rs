@@ -21,7 +21,7 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 | action | code | 做什么 |
 |---|---|---|
 | `fix` | `open_findings` | 按列出的 finding 改文件、提交；阻断项的提交说明写 `Refs: F-…`，P3 写 `P3: F-…` |
-| `round` | `need_round` / `confirm_fixed` / `content_changed` / `rules_changed` / `upstream_changed` / `reopen_after_done` | 跑 `wf5 round --doc <篇> --unit <单元>`（默认 hy4-flash；`--model` 可换） |
+| `round` | `need_round` / `confirm_fixed` / `content_changed` / `rules_changed` / `upstream_changed` / `reopen_after_done` | 跑 `wf5 round --doc <篇> --unit <单元>`（默认 `magpie/group/coding-entry`；`--model` 可换） |
 | `gates` | `gate_missing` / `gate_failed` | 先修因，再跑 `wf5 gates` 重跑门；门全绿后 `next` 会给 `round` 或 `done` |
 | `done` | `done` / `converged` | 跑 `wf5 done --doc <篇> --unit <单元>` |
 | `upstream` | `upstream_unfinished` | 先完成上游单元 |
@@ -35,10 +35,12 @@ python3 -m tools.wf5 next   --doc 01-stage-kernel/01-boot-shim-bootstrap
 ```
 next     --doc <篇> [--unit <单元>]        下一步做什么（唯一入口）
 round    --doc <篇> --unit <单元> [--model <模型>] [--notes <说明>]
+         [--granularity coarse|fine]
                                           跑快门 → 并行派发全部角色 → 接受 → 入库
 done     --doc <篇> --unit <单元>          从 git 读最近两轮 plan 重做出处核验 → 全部门 → 写完成
 gates    --doc <篇> --unit <单元>          只跑全部门并更新门记录（门失败后的恢复入口）
-status   --doc <篇> [--json]               整篇一张表
+status   --doc <篇> [--unit <单元>] [--json]
+                                          整篇或单单元一张表（含每轮与最近两轮干净轮的模型）
 author   waive --doc <篇> --finding F-… --mid <消息号> --digest <原话片段>
 author   edit  --doc <篇> --commit <sha> --mid <消息号> --digest <原话片段>
          （作者消息里必须点名 finding 编号 / 提交短 sha；否定语境不算授权）
@@ -48,7 +50,14 @@ unhandoff --doc <篇> --unit <单元> --mid <消息号>
 selftest                                   单元测试 + 各门工具自己的坏样本自测
 ```
 
-模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `opencode-go/hy4-flash`。
+模型不设白名单：`--model` 传什么就用什么；每次派发显式传，验收逐条核对每条有实际用量的回复是否就是本轮指定的模型。不传时默认 `magpie/group/coding-entry`。
+
+## 位置粒度（§15.4）
+
+- 按篇开关 `table.FINE_POSITION_DOCS`：D01/D02 不在集合内，历史轮重放恒为粗粒度（按节 `§N.M`、设计文档 5 节）；D03–D10 默认细粒度。`wf5 round --granularity coarse|fine` 可按轮覆盖，写入 `plan.json` 与报告头的 `position_granularity`。
+- 细粒度切分由工具派生：文档按段落/表格行/代码块（`§1.1¶k` / `¶t…` / `¶c…`），代码集 `.rs` 文件按函数、方法、常量、静态、类型与 `global_asm!` 汇编段（`os/…#符号`、`os/…#Type::method`、`os/…#asm:label`），并保留设计文档段落块。
+- OK 允许连续区间简写（`§1.1¶1..5`、`A~B`、逗号并列、`path#a..b`），OPEN/RESOLVED 仍一个位置一行。
+- 漏位置不整份重写、只定点补漏（§16.5 条件二），但**入库硬门始终要求 100% 位置覆盖**：当报告唯一缺陷是部分位置漏 verdict 时，引擎循环发送定点补漏消息（`dispatch.missing_verdicts_followup`），让原会话用 Edit 只补齐缺失行且不消耗普通纠错预算；补齐 100% 覆盖才验收通过入库，专用补漏预算（8 轮）耗尽仍不补齐则判本轮失败重派/换模型，绝不把残缺报告放行成洁净轮。`waive-editorial` 只豁免 P3，不再按词表豁免 P2。
 思考深度用 `provider/model#variant` 表达：开轮前按 `config.THINKING_VARIANTS` 依次探测，
 不可用（`Variant unavailable`）换下一个；显式 `--variant` 优先。plan 记完整选择器，
 验收核对模型与 variant；不支持变体的模型落到可用档。

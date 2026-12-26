@@ -80,8 +80,9 @@ OPEN_MAX = 3
 P3_FIX_MAX_LINES = 6
 
 # 模型不设白名单：`--model` 传什么就用什么；验收逐条核对每条有实际用量的回复
-# 是否就是本轮派发指定的模型。这里只是不传 --model 时的默认值。
-DEFAULT_MODEL = "opencode-go/hy4-flash"
+# 是否就是本轮派发指定的模型。这里只是不传 --model 时的默认值（§15.1 作者决定：
+# 改为实际主跑的 coding-entry，不再默认以弱模型 hy4-flash 起轮）。
+DEFAULT_MODEL = "magpie/group/coding-entry"
 
 # 思考深度：opencode 用 `provider/model#variant` 表达。档位名由模型目录给出，
 # 各家的「最高档」叫法不同（实测会话库里 high / xhigh / max 都在用），所以这里

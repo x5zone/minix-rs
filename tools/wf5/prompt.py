@@ -47,6 +47,7 @@ class Input:
     risk_lines: list[str] = field(default_factory=list)  # test-audit 的有限风险候选清单
     audit_dir: str = ""                                 # test-audit 的实验目录（可写）
     notes: str = ""
+    granularity: str = "coarse"
     root: Path = field(default_factory=lambda: config.ROOT)
 
 
@@ -74,6 +75,16 @@ def read_plan(doc: str, unit: table.Unit, brief: str, gv: GitView,
     for ik in unit.inputs:
         iu = units.get(ik)
         if iu is None:
+            continue
+        # seam 的被审切片已覆盖 Ch1–Ch7，不再把同文件章子集的上游正文/ch7 单元重复列为必读（§14.4-A4）
+        if (unit.kind == "seam"
+                and iu.kind in ("doc", "seam")
+                and iu.path == unit.path
+                and iu.chapters
+                and set(iu.chapters) <= set(unit.chapters)):
+            continue
+        # ch7 只写参见映射：不再把上游正文整章切片列为 100% 必读（按 brief 在工作区按需定位目标节）
+        if unit.key == "ch7" and iu.kind == "doc":
             continue
         if iu.kind in ("doc", "seam") and iu.chapters:
             iart = artifact.at(gv, doc, iu, head)
@@ -226,9 +237,8 @@ def build(inp: Input) -> str:
                   "A/B 缺 → P2（A 可 P1）；C 仅当它是某 A/B 的唯一证据才 P2，否则 P3；D → P3。"
                   "不适用必须写理由。"]
     if inp.waived:
-        lines += ["", "作者已豁免的 finding（不要再重报；它们不再是问题）："]
-        for fid, level, claim in inp.waived:
-            lines.append(f"- {fid} [{level}] {claim[:120]}")
+        lines += ["", f"作者已豁免你此前在本单元的 {len(inp.waived)} 条 finding"
+                  "（不要再重报；它们已结清，不再是问题）。"]
     if inp.notes:
         lines += ["", "主对话给你的补充说明（只是说明，不是证据）：", inp.notes]
     tpl = report.template(
@@ -236,12 +246,27 @@ def build(inp: Input) -> str:
         inp.positions[0] if inp.positions else "位置",
         [(f.id, f.location) for f in inp.pending if f.state == "fixed" and f.level != "P3"],
         no_ok=[f.location for f in inp.pending if f.level != "P3"])
+    fine_extra = []
+    if inp.granularity == "fine":
+        fine_extra = [
+            "- 本轮采用细粒度位置：代码单元每个位置是文件里的一个函数/方法/常量/类型/汇编块"
+            "（id 形如 `os/...#符号名`），文档单元每个位置是一个段落/表格行/代码块（id 形如 `§1.1¶2`）。"
+            "必须逐个位置给结论，不要泛泛给整节一个结论。",
+            "- 连续没有问题的 OK 位置可以合并成一行区间（省 token）："
+            "如 `- §1.1¶1..5 OK — <上游条目>`、`- §1.1¶2..¶8 OK — <上游条目>`、"
+            "`- os/kernel/src/lib.rs#fn_a..os/kernel/src/lib.rs#fn_c OK — <上游条目>`，"
+            "或多个位置逗号分隔 `- §1.1¶1, §1.1¶3 OK — <上游条目>`。只有 OK 允许合并；"
+            "OPEN 与 RESOLVED 必须一个位置一行、并写清 finding id / 引文。",
+            "- 若只漏了少量位置的 verdict，引擎会发「定点补漏」消息只让你补齐那几行，不会要求你整份重写；"
+            "请直接按补漏清单用 Edit 在 `## Verdicts` 下补行——全部位置补齐后报告才会被接受。",
+        ]
     lines += [
         "",
         "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
         tpl.rstrip("\n"),
         "",
         "规则：",
+        *fine_extra,
         "本轮的输出格式以本提示末尾的模板为准；brief 里的「固定输出头」「缺一即无效」是旧格式，"
         "不适用于本轮。",
         "所有 verdict（OK / OPEN / RESOLVED）都必须写在 `## Verdicts` 下；另开「此前 finding 处置」"
@@ -426,29 +451,41 @@ def upstream_lines(doc: str, unit: table.Unit, gv: GitView, states: dict) -> tup
 def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 dispatch: str, gv: GitView, rdir: Path, st, units: dict | None = None,
                 notes: str = "", out_rel: str = "",
-                audit_dir: str = "") -> tuple[str, list[tuple[str, str]]]:
-    """一轮里一个角色的完整任务说明与必读集（含任务说明自己）。
+                audit_dir: str = "",
+                up_states: dict | None = None,
+                ce_lines: list[str] | None = None,
+                scope_lines: list[str] | None = None,
+                head: str | None = None,
+                granularity: str = "") -> tuple[str, list[tuple[str, str]]]:
+    """一轮里一个角色的完整任务说明与必读集（不含任务说明自身）。
 
     位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
+    调用方可传入本轮共享的 `up_states`、`ce_lines`、`scope_lines` 避免逐角色重复计算。
+    `granularity` 为空时取 `unit.fine_positions`（细粒度为 fine，否则 coarse）。
     """
     from . import status as status_mod
     units = units if units is not None else table.units_for(doc)
-    art = artifact.at(gv, doc, unit, "HEAD")
+    head = head or gv.head()
+    gran = granularity or ("fine" if unit.fine_positions else "coarse")
+    art = artifact.at(gv, doc, unit, head, gran)
     positions = [p.id for p in (art.positions if art else [])]
     read = build_read_paths(doc, unit, role, gv, rdir, units)
     rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
     prompt_rel = f"{rel_dir}/{role.name}.prompt.md"
     out_rel = out_rel or f"{rel_dir}/reports/{role.name}.md"
-    read = [(prompt_rel, "你的任务说明")] + read
     cite_ids = list(dict.fromkeys(positions + list(art.entries if art else {})))
-    up_states = {ik: status_mod.unit_state(doc, ik, gv.root, gv, units)
-                 for ik in unit.inputs if ik in units}
+    if up_states is None:
+        memo = {unit.key: st} if st is not None else {}
+        up_states = {ik: status_mod.unit_state(doc, ik, gv.root, gv, units, memo,
+                                               include_code_delta=False)
+                     for ik in unit.inputs if ik in units}
     up_lines, up_pos = upstream_lines(doc, unit, gv, up_states)
     pending: list[Pending] = []
     waived: list[tuple[str, str, str]] = []
     for f in st.findings.values():
         if f.closed_by == "waive":
-            waived.append((f.id, f.level, f.claim))
+            if f.by == role.name:
+                waived.append((f.id, f.level, f.claim))
             continue
         if f.by != role.name or f.state not in ("open", "fixed"):
             continue
@@ -456,15 +493,17 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
         pending.append(Pending(f.id, f.level, f.location, f.claim, f.fix, f.state,
                                f.fix_commit, diff))
     pending.sort(key=lambda x: (x.state != "open", x.id))
-    ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
-    scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
+    if ce_lines is None:
+        ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
+    if scope_lines is None:
+        scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
     risk_lines = (risk_register_lines(doc, unit, gv)
                   if unit.kind == "design" and role.name == "test-audit" else [])
     inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
-                head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
+                head=head, prompt_rel=prompt_rel, out_rel=out_rel,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
                 pending=pending, waived=waived, ce_lines=ce_lines,
                 scope_lines=scope_lines, risk_lines=risk_lines, notes=notes,
-                audit_dir=audit_dir, root=gv.root)
+                granularity=gran, audit_dir=audit_dir, root=gv.root)
     return build(inp), read

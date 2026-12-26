@@ -19,10 +19,11 @@ import os
 import re
 from pathlib import Path
 
-from . import (artifact, codeset, config, gitview, must, prompt, report, sandbox,
-               session, shellparse, table)
+from . import (artifact, codeset, config, gitview, must, positions, prompt,
+               report, sandbox, session, shellparse, table)
 
 _SHA40 = re.compile(r"[0-9a-f]{40}")
+MISSING_VERDICTS_MARK = "缺 verdict 的位置"
 # 事实锚点的可见形式 `[symbol](path)`：范围校验只看链接目标与可见符号名。
 _ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
@@ -95,7 +96,7 @@ def _expected_reads(plan: dict, unit: table.Unit, role: str,
     brief = role_obj.brief if role_obj is not None else ""
     paths = [p for p, _l, _t in prompt.read_plan(
         plan.get("doc", ""), unit, brief, gv, plan.get("head", ""), rdir, units)]
-    out = [prompt_rel] + [x for x in paths if x]
+    out = [x for x in paths if x]
     if unit.kind == "design":
         out += codeset.code_set(gv, plan.get("doc", ""), unit, plan.get("head", "HEAD"))
     return list(dict.fromkeys(out))
@@ -594,7 +595,8 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
     doc, key = plan["doc"], plan["unit"]
     unit = units[key]
     role = plan["role"]
-    res = artifact.Resolver(gv, doc, unit, plan["head"], units)
+    granularity = "fine" if plan.get("position_granularity") == "fine" else "coarse"
+    res = artifact.Resolver(gv, doc, unit, plan["head"], units, granularity)
     errs: list[str] = []
 
     def canon_of(loc) -> str:
@@ -655,7 +657,17 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
         findings_out.append({"level": f.level, "location": canon_of(loc), "claim": f.claim,
                              "fix": f.fix, "basis": f.basis, "check": f.check})
     covered: set[str] = set()
+    verdicts_iter: list[report.VerdictLine] = []
+    own_ids = [p.id for p in res.own.positions] if res.own is not None else []
     for v in rep.verdicts:
+        if granularity == "fine" and v.verdict == "OK":
+            exp = positions.expand_ok_locations(v.location, own_ids)
+            if exp is not None:
+                verdicts_iter.extend(
+                    report.VerdictLine(pid, "OK", list(v.cites)) for pid in exp)
+                continue
+        verdicts_iter.append(v)
+    for v in verdicts_iter:
         loc = res.resolve(v.location)
         if loc is None:
             errs.append(f"verdict 的位置 {v.location} 不是本单元或上游的真实位置")
@@ -746,10 +758,15 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
     missing_open = [canon for canon in new_block_canon if canon not in opened_locs]
     if missing_open:
         errs.append("这些位置有阻断级 finding 却没有 OPEN 行：" + ", ".join(sorted(missing_open)))
+    plan.pop("missing_verdicts", None)
     if res.own is not None:
         missing = [p.id for p in res.own.positions if p.id not in covered]
         if missing:
-            errs.append("缺 verdict 的位置：" + ", ".join(missing))
+            # 入库硬门始终要求 100% 位置覆盖（不放宽）。细粒度轮额外把缺失列表写进
+            # plan["missing_verdicts"]，供 cli 识别后用定点补漏消息只问缺失行（§16.5 条件二），
+            # 而不是把「只缺行、无其它错」的报告当整份废稿重来；补到 100% 覆盖才会通过本检查。
+            plan["missing_verdicts"] = missing
+            errs.append(MISSING_VERDICTS_MARK + "：" + ", ".join(missing))
     mentioned = {v.finding_id for v in rep.verdicts if v.finding_id}
     skipped = [f.id for f in pre_state.findings.values()
                if f.by == role and f.state == "fixed" and f.id not in mentioned]
@@ -823,4 +840,6 @@ def write_header(plan: dict, body: str) -> str:
         "reads": plan.get("reads") or {},
         "body_sha": hashlib.sha256(body.encode("utf-8")).hexdigest(),
     }
+    if plan.get("position_granularity") == "fine":
+        header["position_granularity"] = "fine"
     return report.render_header(header) + body
