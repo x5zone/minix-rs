@@ -124,6 +124,7 @@ def from_text(unit: table.Unit, text: str, granularity: str = "coarse",
 def at(gv: GitView, doc: str, unit: table.Unit, rev: str,
        granularity: str = "coarse") -> Artifact | None:
     """某提交下的被审内容；文件不存在返回 None。"""
+    rev = gv._sha(rev)
     gran = "fine" if granularity == "fine" else "coarse"
     cache = getattr(gv, "_artifact_cache", None)
     if cache is None:
@@ -148,6 +149,7 @@ def at(gv: GitView, doc: str, unit: table.Unit, rev: str,
 
 def content_sig(gv: GitView, unit: table.Unit, rev: str) -> str:
     """单元内容指纹：doc/seam 用章切片，design 用设计文档 + os/ 树，其余用整个文件。"""
+    rev = gv._sha(rev)
     cache = getattr(gv, "_sig_cache", None)
     if cache is None:
         cache = {}

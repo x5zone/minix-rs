@@ -60,7 +60,8 @@ def rules_hash(gv: gitview.GitView, head: str | None = None) -> str:
     正是计划 §1.7 承诺「只读 git、任意克隆同结果」被破坏的地方。工作区脏由开轮的
     dirty 检查负责，不进状态判定。
     """
-    cur_head = head or gv.head()
+    cur_head = gv._sha(head) if head else gv.head()
+    head = cur_head
     cache = getattr(gv, "_rules_hash_cache", None)
     if cache is None:
         cache = {}
@@ -337,6 +338,7 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
     作者记录也是证据：被删除/改名即证据损坏。不查这一条，删掉 `author.jsonl` 就能
     静默撤销豁免与作者编辑（实测：finding 从 closed 变回 open、状态回退，无任何报错）。
     """
+    head = gv._sha(head)
     cache = getattr(gv, "_author_cache", None)
     if cache is None:
         cache = {}
@@ -1371,6 +1373,7 @@ def gate_state(gv: gitview.GitView, doc: str, unit: table.Unit, rules: str,
     门记录和报告一样是证据：必须由单个提交引入且之后没被改过（改 rc=1→0 是最直接的
     假完成路径）。格式不合法（不是对象、类型不对）按「这道门没有合格记录」处理，
     不能让 status 崩。"""
+    head = gv._sha(head)
     wanted = list(names) if names is not None else [g.name for g in unit.gates]
     cache = getattr(gv, "_gate_state_cache", None)
     if cache is None:
