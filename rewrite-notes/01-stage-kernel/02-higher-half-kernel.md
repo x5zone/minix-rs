@@ -2022,7 +2022,7 @@ $ os/qemu-tests/run_all.sh   # 含 test-higher-half / -aarch64 / -riscv64 三条
 
 三个故障时刻按「故障地址 + 日志位置」区分：分页开启后立刻（异常紧跟分页开启、日志尚未到 `kmain`）；恒等映射被移除时（故障地址在低半而 PC 仍停在低半，§4.4 的 riscv64 `delta` 反例即漏加补偿）；首次切地址空间后（日志已过 `kmain` 入口或发生任务切换后取指失败，C 侧对照 §2.4/§2.3）。
 
-**诊断注记**：x86_64 内联 `arch_boot` 入口（测试载体）在 `arch_boot_finish` 之前打印 `kernel: arch_boot entered`，它是入口标记，不属于 §5.3 的三条阶段路标；现行源码没有自标 `temporary` 的启动打印。复现串口日志时按 §5.3 的三条阶段路标读进度（这三条路标只适用于测试载体的 `arch_boot` 链）。
+**诊断注记**：x86_64 内联 `arch_boot` 入口（测试载体）在 `arch_boot_finish` 之前打印 `kernel: arch_boot entered`，它是入口标记，不属于 §5.3 的三条阶段路标；现行源码没有自标 `temporary` 的启动打印。复现串口日志时按 §5.3 的三条阶段路标读进度（`kernel: step0 validate ok` 仅直核面 `arch_boot_impl` 打印；`v0 enter` 在 v1 发送/接收路径也会出现，`step1+2 mappings ok` 在 v1 发送与直核面出现，完整适用表见 01 篇 §6.1）。
 
 ### 6.2 可复制命令
 
@@ -2119,14 +2119,14 @@ $ readelf -lW os/target/x86_64-unknown-none/release/kernel
 | 分页未开就 panic `no kernel page size satisfies the layout` | §6.1 第 6 行 → §6.2 第一组、第三组（L5/L9） |
 | 栈回溯异常、模块字节或名称错位 | §6.1 第 7/8 行 → 对照 §5.3 的 `kmain_verify` 与 01 篇 4.4 节 |
 
-x86_64 的 `kernel: arch_boot entered` 是入口标记，不属于 §5.3 的阶段路标；复现串口日志时按阶段路标读进度（三条阶段路标只适用于测试载体的 `arch_boot` 链）。
+x86_64 的 `kernel: arch_boot entered` 是入口标记，不属于 §5.3 的阶段路标；复现串口日志时按阶段路标读进度（`step0 validate ok` 仅直核面打印，v1 路径没有这条不等于未过校验）。
 
 ### 术语
 
 - **故障地址**：QEMU 异常日志里的 `CR2`/`stval`/`FAR`；它回答“哪个地址不可访问”。
 - **恒等映射移除**：切地址空间后低半映射消失，仍在低半取指的代码会立刻失败。
 - **LMA 重叠**：多个 `PT_LOAD` 的 `p_paddr` 相同；现行 GNU ld 会在链接期拒绝。
-- **阶段路标**：按顺序出现的 `kernel: v0 enter` → `kernel: step0 validate ok` → `kernel: step1+2 mappings ok`，缺哪条即停在哪一步。
+- **阶段路标**：按顺序出现的 `kernel: v0 enter` → `kernel: step0 validate ok` → `kernel: step1+2 mappings ok`；`step0 validate ok` 仅直核面（`arch_boot_impl`）打印（v1 路径没有这条不等于未过校验），缺路标时按所在链路判断停在哪一步。
 ## 7. 参见
 
 - C 真值：`minix3/minix/kernel/arch/i386/kernel.lds`、`minix3/minix/kernel/arch/i386/head.S`、`minix3/minix/kernel/arch/i386/pre_init.c`、`minix3/minix/kernel/arch/i386/pg_utils.c`、`minix3/sys/lib/libsa/loadfile_elf32.c`
