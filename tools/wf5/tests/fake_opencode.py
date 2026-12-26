@@ -235,7 +235,8 @@ def main() -> int:
     if scenario.get("fail_first") and n_user == 0:
         mode = scenario.get("fail_mode", "skeleton")
     # 细粒度定点补漏模拟：漏行模式下，补漏消息到达后只用 Edit 补齐被点名的位置行
-    if mode == "miss_verdicts" and ("还没写 verdict" in message or "未给结论" in message):
+    if (mode == "miss_verdicts" and not scenario.get("ignore_followup")
+            and ("还没写 verdict" in message or "未给结论" in message)):
         cited_list = info["cites"] or ["§1"]
         cited = cited_list[0]
         add_locs = [ln[2:].strip() for ln in message.splitlines()

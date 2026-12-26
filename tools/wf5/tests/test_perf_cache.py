@@ -130,6 +130,54 @@ class GitViewGraphAndBatchTest(unittest.TestCase):
             self.assertEqual(self.gv.deleted_paths(base, head=c_del), [p1])
             self.assertEqual(self.gv.deleted_paths(base, head=c_ren), [p1, p2])
 
+    def test_mutable_ref_keys_and_cross_branch_switch_never_poison_cache(self) -> None:
+        """回归审查发现：'HEAD' 字面量被直接当缓存键导致跨分支污染（误判证据被删）。"""
+        base = "rewrite-notes/meta/wf5/01-stage-kernel/01-test-doc/body"
+        p1 = f"{base}/r01-editor.md"
+        self.repo.write(p1, "evidence\n")
+        self.repo.commit("add evidence")
+        fixture.git(self.repo.root, "commit", "-q", "--amend", "-m", "amend evidence")
+        c_main = self.gv.head()
+        self.assertTrue(self.gv.is_ancestor(c_main, "HEAD"))
+        self.assertEqual(self.gv.deleted_paths(base), [])
+
+        fixture.git(self.repo.root, "checkout", "-q", "-b", "side_del")
+        (self.repo.root / p1).unlink()
+        c_side = self.repo.commit("delete evidence on side")
+        # 在 side 分支缓存 HEAD 相关结论
+        self.assertTrue(self.gv.is_ancestor(c_side, "HEAD"))
+        self.assertEqual(self.gv.deleted_paths(base), [p1])
+        self.assertIsNotNone(self.gv.parent("HEAD"))
+        side_parent = self.gv.parent("HEAD")
+
+        fixture.git(self.repo.root, "checkout", "-q", "master")
+        fresh = gitview.GitView(self.repo.root)
+        # 切回 master 后：'HEAD' 祖先判断、删除记录、父提交必须与全新实例完全一致
+        self.assertFalse(self.gv.is_ancestor(c_side, "HEAD"))
+        self.assertFalse(self.gv.is_ancestor(c_side, "master"))
+        self.assertEqual(self.gv.deleted_paths(base), [])
+        self.assertEqual(self.gv.deleted_paths(base, head="HEAD"), [])
+        self.assertEqual(self.gv.parent("HEAD"), fresh.parent("HEAD"))
+        self.assertNotEqual(side_parent, self.gv.parent("HEAD"))
+        self.assertEqual(self.gv.message("HEAD"), fresh.message("HEAD"))
+        self.assertEqual(self.gv.changed_paths("HEAD"), fresh.changed_paths("HEAD"))
+        self.assertEqual(self.gv.added_commits(p1, head="HEAD"), fresh.added_commits(p1))
+        # 再问历史祖先切片也不串味
+        self.assertEqual(self.gv.deleted_paths(base, head=c_main), [])
+        self.assertEqual(self.gv.deleted_paths(base, head=c_side), [p1])
+
+    def test_gitview_immutable_queries_ignore_arbitrary_head_param_thrashing(self) -> None:
+        c0 = self.gv.head()
+        self.repo.write("x.txt", "1\n")
+        c1 = self.repo.commit("c1")
+        with self.gv.at_head(c1):
+            before_pmap = dict(self.gv._parents_map)
+            self.gv._ensure_graph(c0)
+            # 主图未被历史祖先参数覆写清空（c1 仍在主图里）
+            self.assertIn(c1, self.gv._parents_map)
+        self.assertTrue(self.gv.is_ancestor(c0, c1))
+        self.assertEqual(self.gv.commits_between(c0, c1), [c1])
+
 
 class CodeDeltaAndGatesPerfTest(unittest.TestCase):
     def setUp(self) -> None:

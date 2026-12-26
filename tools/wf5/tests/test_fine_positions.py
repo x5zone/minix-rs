@@ -187,14 +187,29 @@ class FineStateReplayTest(unittest.TestCase):
                                             encoding="utf-8")
         return self.repo.commit(f"fine r{n:02d}")
 
-    def test_fine_rounds_with_range_ok_and_missing_tolerated(self) -> None:
+    def test_fine_rounds_full_coverage_via_range_ok_pass(self) -> None:
+        # 给 §1.1 节增加两个额外段落，使该节有 ¶1/¶2/¶3 三个连续段落块
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲第一版。\n\n补充段甲二。\n\n补充段甲三。"))
+        self.repo.commit("add more paragraphs to §1.1")
+        self.gv = gitview.GitView(self.repo.root)
         art = artifact.at(self.gv, DOC, self.u, "HEAD", "fine")
         self.assertEqual(art.granularity, "fine")
         own_ids = [p.id for p in art.positions]
         self.assertTrue(any("¶" in pid for pid in own_ids))
-        # 只用前几个位置写一个范围 OK + 故意漏掉后面几个位置
-        first_id = own_ids[0]
-        v = [f"- {first_id} OK — §1.1"]
+        # 动态取前两个同小节前缀的连续 ¶ 位置写范围 OK，其余位置逗号列举，覆盖 100% 位置
+        pair = None
+        for i in range(len(own_ids) - 1):
+            a, b = own_ids[i], own_ids[i + 1]
+            if ("¶" in a and "¶" in b and a.rsplit("¶", 1)[0] == b.rsplit("¶", 1)[0]
+                    and not b.rsplit("¶", 1)[1].startswith(("t", "c"))):
+                pair = (a, b.rsplit("¶", 1)[1])
+                break
+        self.assertIsNotNone(pair)
+        range_v = f"- {pair[0]}..{pair[1]} OK — §1.1"
+        covered_pair = {own_ids[own_ids.index(pair[0])], own_ids[own_ids.index(pair[0]) + 1]}
+        rest = [p for p in own_ids if p not in covered_pair]
+        v = [range_v, "- " + ", ".join(rest) + " OK — §1.1"]
         self._write_fine_round(1, v)
         self._write_fine_round(2, v)
         st = status.unit_state(DOC, "body", root=self.repo.root, units=self.units, gv=self.gv)
@@ -202,7 +217,72 @@ class FineStateReplayTest(unittest.TestCase):
         self.assertEqual(st.rounds[0].granularity, "fine")
         self.assertEqual(st.rounds[0].line_invalid, [])
         self.assertEqual(st.counter, 2)
-        self.assertEqual(st.next["action"], "done")
+
+    def test_fine_rounds_missing_verdicts_still_block_clean_round(self) -> None:
+        # 若残缺报告绕过引擎入库（如人工提交），状态机重放必须判缺行、不计洁净轮
+        art = artifact.at(self.gv, DOC, self.u, "HEAD", "fine")
+        own_ids = [p.id for p in art.positions]
+        v = [f"- {own_ids[0]} OK — §1.1"]
+        self._write_fine_round(1, v)
+        st = status.unit_state(DOC, "body", root=self.repo.root, units=self.units, gv=self.gv)
+        self.assertEqual(len(st.rounds), 1)
+        self.assertEqual(st.rounds[0].granularity, "fine")
+        self.assertTrue(any("缺 verdict 的位置" in e for e in st.rounds[0].line_invalid))
+        self.assertEqual(st.counter, 0)
+        self.assertNotEqual(st.next["action"], "done")
+
+    def test_fine_finding_lifecycle_fix_and_resolved(self) -> None:
+        art = artifact.at(self.gv, DOC, self.u, "HEAD", "fine")
+        own_ids = [p.id for p in art.positions]
+        target = next(p.id for p in art.positions
+                      if "正文甲。" in artifact.position_text(art, p))
+        self.assertIn(target, own_ids)
+        claim = "细粒度段落事实有误"
+        fid = report.finding_id(DOC, "body", 1, "editor", target, claim, "P2")
+        v1 = [f"- {target} OPEN — {fid}"] + [
+            f"- {p} OK — §1.1" for p in own_ids if p != target
+        ]
+        self._write_fine_round(1, v1, findings=[("P2", target, claim, "§1.1")])
+        st1 = status.unit_state(DOC, "body", root=self.repo.root, units=self.units,
+                                gv=gitview.GitView(self.repo.root))
+        self.assertEqual(st1.findings[fid].state, "open")
+        self.assertEqual(st1.counter, 0)
+
+        # 修改该细位置所在段落的原文并提交 Refs:
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("正文甲。", "正文甲已按事实修订完毕。"))
+        self.repo.commit(f"Refs: {fid}")
+        tpos = next(p for p in artifact.at(gitview.GitView(self.repo.root), DOC, self.u, "HEAD", "fine").positions
+                    if p.id == target)
+        cur_txt = artifact.position_text(artifact.at(gitview.GitView(self.repo.root), DOC, self.u, "HEAD", "fine"), tpos)
+        self.assertIn("正文甲已按事实修订完毕。", cur_txt)
+        quote = "正文甲已按事实修订完毕"
+        v2 = [f'- {target} RESOLVED — {fid} — "{quote}"'] + [
+            f"- {p} OK — §1.1" for p in own_ids if p != target
+        ]
+        self._write_fine_round(2, v2)
+        self._write_fine_round(3, [f"- {p} OK — §1.1" for p in own_ids])
+        st3 = status.unit_state(DOC, "body", root=self.repo.root, units=self.units,
+                                gv=gitview.GitView(self.repo.root))
+        self.assertEqual(st3.findings[fid].state, "closed",
+                         [r.line_invalid for r in st3.rounds])
+        self.assertEqual(st3.findings[fid].closed_by, "resolved")
+        self.assertEqual(st3.counter, 2)
+
+    def test_fine_location_retired_after_paragraph_removed(self) -> None:
+        # 细粒度位置被删节后：_location_retired 应在对应粒度 artifact 中正确识别原位置消失
+        art1 = artifact.at(self.gv, DOC, self.u, "HEAD", "fine")
+        t_pid = next(p.id for p in art1.positions
+                     if "正文乙。" in artifact.position_text(art1, p))
+        a_commit = self.gv.head()
+        self.repo.write("rewrite-notes/t.md",
+                        fixture.BODY_TEXT.replace("### 2.1 载荷\n\n正文乙。\n", ""))
+        self.repo.commit("remove paragraph")
+        b_commit = self.gv.head()
+        self.assertTrue(status._location_retired(
+            self.gv, DOC, self.u, a_commit, b_commit, t_pid, self.units))
+        self.assertFalse(status._location_retired(
+            self.gv, DOC, self.u, a_commit, b_commit, "§1¶1", self.units))
 
     def test_coarse_round_still_blocks_missing_verdicts(self) -> None:
         self._write_fine_round(1, ["- §1.1 OK — §1"], gran="coarse")
@@ -275,6 +355,25 @@ class FineRoundClosedLoopTest(unittest.TestCase):
         sess = session.load(st.rounds[0].headers["editor"]["dispatch"])
         self.assertTrue(any("Edit" in c.tool.title() or c.tool == "edit" for c in sess.calls),
                         "评审者在补漏时应当使用 Edit 工具补齐缺行")
+
+    def test_never_filled_missing_verdicts_are_rejected_not_landed(self) -> None:
+        # 模型死活不补齐缺失 verdict：引擎必须拒收，绝不把残缺报告入库计为洁净轮
+        self.assertEqual(config.ROUNDS_MAX > 0, True)
+        with mock.patch.object(cli, "MISSING_VERDICTS_FOLLOWUP_MAX", 2):
+            gv = gitview.GitView(self.repo.root)
+            fine_ps = artifact.at(gv, DOC, self.units["body"], gv.head(), "fine").positions
+            omitted = [fine_ps[-1].id]
+            self.scenario({"mode": "miss_verdicts", "omit_verdicts": omitted,
+                           "ignore_followup": True})
+            rc = cli.main(["round", "--doc", DOC, "--unit", "body",
+                           "--granularity", "fine", "--model", "custom/model-fine"])
+        self.assertNotEqual(rc, 0, "一直漏 verdict 的报告不应通过验收返回 0")
+        st = status.unit_state(DOC, "body", root=self.repo.root,
+                               units=self.units, gv=gitview.GitView(self.repo.root))
+        self.assertEqual(len(st.rounds), 0, "未验收合格的报告不得作为证据轮入库")
+        self.assertEqual(st.counter, 0)
+        self.assertFalse(
+            (self.repo.root / config.report_path(DOC, "body", 1, "editor")).is_file())
 
 
 class FineSwitchAndCodeTest(unittest.TestCase):
@@ -349,7 +448,10 @@ class FineSwitchAndCodeTest(unittest.TestCase):
             gv, DOC, du, c_doc_only, f"{rs_rel}#beta", units_map))
 
 
-class FineCompactClosedLoopTest(FineRoundClosedLoopTest):
+class FineCompactClosedLoopTest(unittest.TestCase):
+    setUp = FineRoundClosedLoopTest.setUp
+    scenario = FineRoundClosedLoopTest.scenario
+
     def test_compact_ok_ranges_pass_end_to_end(self) -> None:
         self.scenario({"mode": "ok", "compact_ok": True})
         rc = cli.main(["round", "--doc", DOC, "--unit", "body",
