@@ -125,12 +125,21 @@ def _read_call(path: str) -> str:
     return "\n".join(f"{i}: {ln}" for i, ln in enumerate(lines, 1))
 
 
+def _compact_line(group: list[str], cite: str) -> str:
+    if len(group) == 1:
+        return f"- {group[0]} OK — {cite}"
+    first, last = group[0], group[-1]
+    return f"- {first}..¶{last.rsplit('¶', 1)[-1]} OK — {cite}"
+
+
 def _body(ctx: dict, scenario: dict, doc: str, unit: str, role: str, n: int,
           mode: str) -> str:
     cite = ctx["cites"][0] if ctx["cites"] else "<上游条目>"
     findings = scenario.get("findings") or []
     resolved = scenario.get("resolved") or {}
     pending_open = scenario.get("pending_open") or []
+    omit = set(scenario.get("omit_verdicts") or []) if mode == "miss_verdicts" else set()
+    compact = bool(scenario.get("compact_ok"))
     loc_of = {p["id"]: p["loc"] for p in ctx["pending"]}
     opened: dict[str, str] = {}
     flines: list[str] = []
@@ -140,6 +149,7 @@ def _body(ctx: dict, scenario: dict, doc: str, unit: str, role: str, n: int,
         if f["level"] in BLOCKING:
             opened[f["location"]] = wf5report.finding_id(doc, unit, n, role, f["location"], f["claim"], f["level"])
     vlines: list[str] = []
+    compact_group: list[str] = []
     for p in ctx["positions"]:
         if p in opened:
             vlines.append(f"- {p} OPEN — {opened[p]}")
@@ -150,7 +160,17 @@ def _body(ctx: dict, scenario: dict, doc: str, unit: str, role: str, n: int,
             continue
         if any(loc_of.get(fid) == p for fid in resolved):
             continue
+        if p in omit:
+            continue
+        if compact and "¶" in p and not re.search(r"¶[tc]", p):
+            if compact_group and compact_group[-1].rsplit("¶", 1)[0] != p.rsplit("¶", 1)[0]:
+                vlines.append(_compact_line(compact_group, cite))
+                compact_group = []
+            compact_group.append(p)
+            continue
         vlines.append(f"- {p} OK — {cite}")
+    if compact_group:
+        vlines.append(_compact_line(compact_group, cite))
     for fid, quote in resolved.items():
         vlines.append(f'- {loc_of.get(fid, "")} RESOLVED — {fid} — "{quote}"')
     probes = scenario.get("probes") or ["回读: 已通读一遍，未发现断层。"]
@@ -214,6 +234,35 @@ def main() -> int:
         mode = "ok"
     if scenario.get("fail_first") and n_user == 0:
         mode = scenario.get("fail_mode", "skeleton")
+    # 细粒度定点补漏模拟：漏行模式下，补漏消息到达后只用 Edit 补齐被点名的位置行
+    if mode == "miss_verdicts" and ("还没写 verdict" in message or "未给结论" in message):
+        cited_list = info["cites"] or ["§1"]
+        cited = cited_list[0]
+        add_locs = [ln[2:].strip() for ln in message.splitlines()
+                    if ln.startswith("- ") and not ln.startswith("- 写法")]
+        add_locs = [x for x in add_locs if x in (info["positions"] or [])]
+        cur_text = Path(info["out_rel"]).read_text(encoding="utf-8")
+        marker = "\n## Probes"
+        add_txt = "".join(f"- {loc} OK — {cited}\n" for loc in add_locs)
+        new_text = cur_text.replace(marker, "\n" + add_txt + "## Probes", 1) if marker in cur_text else cur_text
+        Path(info["out_rel"]).write_text(new_text, encoding="utf-8")
+        _insert_part(con, session_id, f"ed{n_user}", 100 + n_user,
+                     {"type": "tool", "state": {"status": "completed",
+                                                "input": {"path": info["out_rel"],
+                                                          "oldString": marker,
+                                                          "newString": "\n" + add_txt + "## Probes"},
+                                                "metadata": {}, "content": [{"text": "Edited"}]}})
+        model_name = model
+        base, _, variant = model_name.partition("#")
+        prov, _, mid = base.partition("/")
+        _insert_msg(con, session_id, "assistant",
+                    {"model": {"providerID": prov or "opencode-go",
+                               "id": mid or base, "variant": variant},
+                     "tokens": {"input": 1000, "output": 50}})
+        con.commit()
+        con.close()
+        print("fake opencode edited missing verdicts")
+        return 0
     for ordinal, path in enumerate(info["must"]):
         if mode == "no_reads" and path == info["must"][-1]:
             continue
