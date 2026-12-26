@@ -23,6 +23,7 @@ from . import (artifact, codeset, config, gitview, must, positions, prompt,
                report, sandbox, session, shellparse, table)
 
 _SHA40 = re.compile(r"[0-9a-f]{40}")
+MISSING_VERDICTS_MARK = "缺 verdict 的位置"
 # 事实锚点的可见形式 `[symbol](path)`：范围校验只看链接目标与可见符号名。
 _ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
 
@@ -761,11 +762,11 @@ def _semantics(plan: dict, rep: report.Report, gv: gitview.GitView,
     if res.own is not None:
         missing = [p.id for p in res.own.positions if p.id not in covered]
         if missing:
-            if granularity == "fine":
-                # §16.5 条件二：漏位置不整份拒收，交给调用方定点补漏
-                plan["missing_verdicts"] = missing
-            else:
-                errs.append("缺 verdict 的位置：" + ", ".join(missing))
+            # 入库硬门始终要求 100% 位置覆盖（不放宽）。细粒度轮额外把缺失列表写进
+            # plan["missing_verdicts"]，供 cli 识别后用定点补漏消息只问缺失行（§16.5 条件二），
+            # 而不是把「只缺行、无其它错」的报告当整份废稿重来；补到 100% 覆盖才会通过本检查。
+            plan["missing_verdicts"] = missing
+            errs.append(MISSING_VERDICTS_MARK + "：" + ", ".join(missing))
     mentioned = {v.finding_id for v in rep.verdicts if v.finding_id}
     skipped = [f.id for f in pre_state.findings.values()
                if f.by == role and f.state == "fixed" and f.id not in mentioned]

@@ -112,8 +112,9 @@ def cmd_next(args) -> int:
     return 0
 
 
-# 细粒度模式漏 verdict 的定点补漏预算（与整份报告纠错预算分开，不挤占普通纠错次数）。
-MISSING_VERDICTS_FOLLOWUP_MAX = 3
+# 细粒度模式漏 verdict 的定点补漏预算（与整份报告纠错预算分开，不挤占普通纠错次数；
+# 只有补齐 100% 覆盖才入库，预算耗尽仍缺行则判本轮失败重派，绝不放行残缺报告）。
+MISSING_VERDICTS_FOLLOWUP_MAX = 8
 
 
 # ---------------------------------------------------------------------------
@@ -329,43 +330,63 @@ NO_CORRECT_MARKERS = (
 )
 
 
+def _only_missing_verdicts(plan: dict, errs: list[str]) -> bool:
+    """错误集里是否只剩「缺 verdict 的位置」这一类（细粒度模式可定点补漏，不整份重写）。"""
+    return bool(errs) and all(e.startswith(accept.MISSING_VERDICTS_MARK + "：") for e in errs)
+
+
+def _send_followup(plan: dict, gv: gitview.GitView, model: str, corr: str,
+                   tag: str, timeout: float) -> int:
+    """发送一条引擎纠错/补漏消息并记入 plan['corrections']（保持出处核验自洽）。"""
+    plan["corrections"].append(corr)
+    corr_dir = (gv.root / plan["prompt_rel"]).parent
+    corr_dir.joinpath(f"{plan['role']}.{tag}.txt").write_text(corr, encoding="utf-8")
+    res = dispatch.run_one(
+        model, plan["dispatch"], corr, gv.root, timeout=timeout,
+        log_path=Path(plan["run_dir"]) / f"{plan['role']}.{tag}.log",
+        out_dir=Path(plan["run_dir"]), role=plan["role"],
+        run_dir=Path(plan["run_dir"]))
+    plan["last_rc"] = res["rc"]
+    return res["rc"]
+
+
 def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: dict,
                              model: str, timeout: float) -> list[str]:
+    """验收一份报告并做必要纠错。
+
+    硬约束：只有 `errs == []`（含 100% 位置覆盖）才返回成功，绝不把漏 verdict 的报告放行入库。
+    细粒度轮（§16.5 条件二）的容错只体现在**纠错方式**上：当报告唯一的缺陷是部分位置漏 verdict 时，
+    不整份拒收、不消耗普通纠错预算，而是循环发送「定点补漏」消息（只让模型 Edit 补齐缺失行），
+    直到 100% 补齐才通过；专用补漏预算耗尽仍不补齐则返回失败，交外层换会话/换模型重派。
+    """
     errs: list[str] = []
     fine = plan.get("position_granularity") == "fine"
+    fup_seq = 0
+    corr_seq = 0
+
+    def try_missing_followups(cur_errs: list[str]) -> tuple[list[str], bool]:
+        nonlocal fup_seq
+        for _ in range(MISSING_VERDICTS_FOLLOWUP_MAX):
+            if not (fine and _only_missing_verdicts(plan, cur_errs)):
+                return cur_errs, False
+            missing = list(plan.get("missing_verdicts") or [])
+            fup_seq += 1
+            msg = dispatch.missing_verdicts_followup(missing, plan.get("out_rel", ""))
+            rc = _send_followup(plan, gv, model, msg, f"missing-followup{fup_seq}", timeout)
+            if rc == 124:
+                return cur_errs + [f"缺 verdict 的定点补漏超时（第 {fup_seq} 轮）"], False
+            cur_errs = _check_role(plan, gv, pre_state, units)
+            if not cur_errs:
+                return [], True
+        return cur_errs, False
+
     for attempt in range(config.RETRY_MAX + 1):
         if attempt == 0 and plan.get("last_rc") == 124:
             errs = ["评审进程超时（rc=124）"]
         else:
             errs = _check_role(plan, gv, pre_state, units)
-        # 细粒度模式：除缺失位置外无其它硬错误时，对缺行做定点补漏而不是整份拒收
-        if fine and not errs and plan.get("missing_verdicts"):
-            for fup in range(MISSING_VERDICTS_FOLLOWUP_MAX):
-                missing = list(plan.get("missing_verdicts") or [])
-                corr = dispatch.missing_verdicts_followup(missing, plan.get("out_rel", ""))
-                plan["corrections"].append(corr)
-                seq = attempt + 1 + fup
-                (gv.root / plan["prompt_rel"]).parent.joinpath(
-                    f"{plan['role']}.missing-followup{seq}.txt").write_text(corr, encoding="utf-8")
-                res = dispatch.run_one(
-                    model, plan["dispatch"], corr, gv.root, timeout=timeout,
-                    log_path=Path(plan["run_dir"]) / f"{plan['role']}.missing-followup{seq}.log",
-                    out_dir=Path(plan["run_dir"]), role=plan["role"],
-                    run_dir=Path(plan["run_dir"]))
-                plan["last_rc"] = res["rc"]
-                if res["rc"] == 124:
-                    return [f"缺 verdict 的定点补漏超时（已补 {fup} 轮）"]
-                errs = _check_role(plan, gv, pre_state, units)
-                if errs:
-                    break
-                if not plan.get("missing_verdicts"):
-                    return []
-            # 补漏预算用尽仍缺几行：不整份拒收（§16.5 条件二），记入 plan 供 status 展示与复核
-            if not errs:
-                print(f"提示：{plan['role']} 补漏后仍有 {len(plan.get('missing_verdicts') or [])} "
-                      "个位置未给结论（按细粒度宽容规则放行，不整份拒收）")
-                return []
-        if not errs and not (fine and plan.get("missing_verdicts")):
+        errs, ok = try_missing_followups(errs)
+        if ok:
             return []
         # 身份/模型/越界一类问题：纠错消息改不了，直接换新会话（计划 §3）
         if any(m in e for e in errs for m in NO_CORRECT_MARKERS):
@@ -373,16 +394,9 @@ def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: 
         if attempt == config.RETRY_MAX:
             break
         corr = dispatch.correction(errs)
-        plan["corrections"].append(corr)
-        (gv.root / plan["prompt_rel"]).parent.joinpath(
-            f"{plan['role']}.correction{attempt + 1}.txt").write_text(corr, encoding="utf-8")
-        res = dispatch.run_one(
-            model, plan["dispatch"], corr, gv.root, timeout=timeout,
-            log_path=Path(plan["run_dir"]) / f"{plan['role']}.correction{attempt + 1}.log",
-            out_dir=Path(plan["run_dir"]), role=plan["role"],
-            run_dir=Path(plan["run_dir"]))
-        plan["last_rc"] = res["rc"]
-        if res["rc"] == 124:
+        corr_seq += 1
+        rc = _send_followup(plan, gv, model, corr, f"correction{corr_seq}", timeout)
+        if rc == 124:
             return errs + ["纠错消息超时"]
     return errs
 

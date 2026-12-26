@@ -949,13 +949,14 @@ def _location_retired(gv: gitview.GitView, doc: str, unit: table.Unit,
     cache = getattr(gv, "_loc_retired_cache", None)
     if cache is None:
         cache = {}
-        gv._loc_retired_cache = cache                 # type: ignore[attr-defined]
-    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, a, b, location)
+        gv._loc_retired_cache = cache                  # type: ignore[attr-defined]
+    gran = _granularity_for_location(location)
+    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, a, b, location, gran)
     if ckey in cache:
         return cache[ckey]
 
     def own_has(rev: str) -> bool:
-        art = artifact.at(gv, doc, unit, rev)
+        art = artifact.at(gv, doc, unit, rev, gran)
         if art is None:
             return False
         return (next((p for p in art.positions if p.id == location), None)
@@ -1255,23 +1256,26 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         if missing_open:
             line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
                                 + ", ".join(missing_open))
-        # 位置覆盖（只要求本单元自己的位置）。
-        # 细粒度轮（§16.5 条件二）：漏行不判整份拒收/阻断 counter——由 cli 侧的定点补漏流程补齐，
-        # 极少数补漏后仍缺的行在此宽容放过。粗粒度轮原样保留。
-        if not fine_r:
-            for role, rep in r.reports.items():
-                res = resolver(r.commit, r.granularity)
-                if res.own is None:
-                    continue
-                cov: set[str] = set()
-                for v in rep.verdicts:
-                    loc = res.resolve(v.location)
-                    if loc is None or loc[0] != unit.key:
+        # 位置覆盖（只要求本单元自己的位置）：入库硬门始终 100% 逐位置给 verdict；
+        # 细粒度轮同样展开 OK 区间写法后核对覆盖，漏位置一律计入 line_invalid。
+        for role, rep in r.reports.items():
+            res = resolver(r.commit, r.granularity)
+            if res.own is None:
+                continue
+            cov: set[str] = set()
+            for v in rep.verdicts:
+                if fine_r and v.verdict == "OK":
+                    exp_locs = positions.expand_ok_locations(v.location, own_ids_r)
+                    if exp_locs is not None:
+                        cov.update(exp_locs)
                         continue
-                    cov.add(loc[2].id)
-                missing = [p.id for p in res.own.positions if p.id not in cov]
-                if missing:
-                    line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
+                loc = res.resolve(v.location)
+                if loc is None or loc[0] != unit.key:
+                    continue
+                cov.add(loc[2].id)
+            missing = [p.id for p in res.own.positions if p.id not in cov]
+            if missing:
+                line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
         blocking_after = (any(f.state in ("open", "fixed") and f.blocking
                               and f.id not in waived_ids
                               for f in findings.values())
