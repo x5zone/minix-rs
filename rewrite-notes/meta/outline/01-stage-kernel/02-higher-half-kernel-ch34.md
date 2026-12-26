@@ -26,7 +26,7 @@ Rust 侧把 C 的镜像布局、映射与进入高半语义重表达为“按装
 
 ### 3.2 ELF 解析器自建
 
-- 讲什么：决策理由只有两条：输入字节无对齐保证；错误变体可测。`PT_LOAD` 遍历与摆放细节归 §4.2。失败形态：把未对齐字节当结构体直接解引用会 UB，解析器必须用字节切片并返回错误。
+- 讲什么：决策理由只有两条：输入字节无对齐保证；错误变体可测。M-3 档位为 `[ARCH: ELF 段过滤不继承 C 的 PF_W/PF_X 过滤，所有 PT_LOAD 均装载]`：C 的 `loadfile` 跳过 `(p_flags & (PF_W|PF_X)) == 0` 的段，三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载；`PT_LOAD` 遍历与摆放细节归 §4.2。失败形态：把未对齐字节当结构体直接解引用会 UB，解析器必须用字节切片并返回错误。
 - 学会什么：能说出自建解析器的边界（无对齐保证、错误变体可测）并指出解析入口归属。
 - 代码锚点：`os/libs/minix-elf/src/lib.rs:segment_iter`、`os/libs/minix-elf/src/lib.rs:parse_ehdr`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`
 - 教学要点：先讲动机再讲边界；解析器本体与消费方分开。
@@ -54,17 +54,17 @@ Rust 侧把 C 的镜像布局、映射与进入高半语义重表达为“按装
 
 ### 3.6/3.7/3.8 映射与跳转契约
 
-- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64（把设备 MMIO 窗口映射到内核高半）、Step2c 把设备窗口装入自举根、Step3 enable；M-10 分配器 `resume` 换手（跨镜像续游标、不重发页，单一 `init` 会断游标）；M-11 Step 1 窗口与 PDE 标志 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选：掩盖野访问且无收益）；跳转按 J4 换栈与跳 kmain 成对。
-- 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半；M-10：说明为何必须用 `resume` 单一入口（单一 `init` 会断跨镜像游标）；M-11：说明 Step 1 只铺登记窗口与 supervisor-only/仅设备窗口 DEVICE 的偏离。
+- 讲什么：自举根与映射按 J3 五步：Step1 恒等窗口、Step2 内核高半、Step2b 仅 aarch64（把设备 MMIO 窗口映射到内核高半）、Step2c 把设备窗口装入自举根、Step3 enable；M-10 分配器 `resume` 换手（跨镜像续游标、不重发页，单一 `init` 会断游标）；M-11 Step 1 窗口与 PDE 标志 [ARCH: boot 最小恒等窗口；跨镜像通路不再铺低 4 GiB] [ARCH: Step 1 supervisor-only、仅设备窗口 DEVICE；不继承 C 的 USER/PWT/PCD]（C 的全铺 + USER/PWT/PCD 为否决备选：掩盖野访问且无收益）；跳转按 J4 换栈与跳 kmain 成对，并收敛到 `HigherHalf` trait 的单一契约落点（`jump_to_kmain -> !`，不返回）。
+- 学会什么：能说明 J3/J4 如何落地，并指出失败形态：J3 开分页后取指 fault，J4 返回地址留旧栈或 SP 落低半；M-10：说明为何必须用 `resume` 单一入口（单一 `init` 会断跨镜像游标）；M-11：说明 Step 1 只铺登记窗口与 supervisor-only/仅设备窗口 DEVICE 的偏离；J4 的不返回由 `HigherHalf` trait 的 `jump_to_kmain -> !` 表达。
 - 代码锚点：`os/kernel/src/lib.rs:build_bootstrap_root_and_enable`、`os/kernel/src/boot_alloc.rs:BootAlloc`、`os/kernel/src/boot/higher_half.rs:HigherHalf`
-- 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点（M-10 检查 `resume` 单一入口与续游标，M-11 检查窗口范围与 PDE 标志）；三架构差异留 §4.3/4.4。
+- 教学要点：按五步讲顺序约束与对应失败；M-5/M-10/M-11 各有落点（M-10 检查 `resume` 单一入口与续游标，M-11 检查窗口范围与 PDE 标志），M-8 检查 `HigherHalf` 单一契约与 `-> !`；三架构差异留 §4.3/4.4。
 
 ## Ch4 大纲（实现详解）
 
 ### 4.1/4.2 脚本落地与 ELF 摆放
 
-- 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界。
-- 学会什么：能把 2–3 个链接符号对应到运行时读值，并写出三份脚本的 `AT()` 算式。
+- 讲什么：三份 `.ld` 的 `AT()` 写法（x86_64 减 `KERNEL_HIGH_BASE`；aarch64/riscv64 减 `KERNEL_VIRT_BASE` 加 `KERNEL_PHYS_BASE`）；ELF 解析与摆放把链接符号对应到运行时读值，例如 `kernel_boot_stack_top == __bss_end`、`KERN_SIZE` 与 `__image_end` 的 ASSERT 上界；段过滤对照：Rust 的 `segment_iter` 对所有 `PT_LOAD` 无条件产出，C 的 `loadfile` 跳过 `(p_flags & (PF_W|PF_X)) == 0` 的段（`[ARCH: ELF 段过滤不继承 C 的 PF_W/PF_X 过滤，所有 PT_LOAD 均装载]`，三份 `.ld` 的 `.rodata` 是独立 PF_R-only 段，必须装载）。
+- 学会什么：能把 2–3 个链接符号对应到运行时读值，写出三份脚本的 `AT()` 算式，并说出段过滤的 C/Rust 偏离。
 - 代码锚点：`os/boot-shim/src/loader.rs:compute_kernel_layout`、`os/boot-shim/src/loader.rs:load_segments_into_phys_memory`、`os/kernel-image/x86_64.ld:KERNEL_HIGH_BASE`、`os/kernel-image/aarch64.ld:KERNEL_VIRT_BASE`、`os/kernel-image/x86_64.ld:kernel_boot_stack_top`
 - 教学要点：按装载路径分记，不堆机制细节；符号对账的判据见本节，失败形态归 §3.5。
 
