@@ -1,0 +1,119 @@
+{
+ "round_id": "r11-5e651c98",
+ "doc": "01-stage-kernel/02-higher-half-kernel",
+ "unit": "ch7",
+ "head": "255152e5eeb7b8dc09aff736be2ccc2dd47856fe",
+ "content": "55c1891b990a0ae6d9c8a7eb8dd64f04fc064c4973d0072ef9ce910b606f7a9f",
+ "rules": "bd09d2a4b7ff84ca",
+ "model": "magpie/group/coding-entry#max",
+ "created_ms": 1798286094693,
+ "upstream": {
+  "body-ch34": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+  "body-ch5": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+  "body-ch6": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e"
+ },
+ "roles": {
+  "mapping-auditor": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "ch7",
+   "role": "mapping-auditor",
+   "round_id": "r11-5e651c98",
+   "dispatch": "ses_wf502highech711mappin1d4bcf790fbf",
+   "head": "255152e5eeb7b8dc09aff736be2ccc2dd47856fe",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98",
+   "upstream": {
+    "body-ch34": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+    "body-ch5": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+    "body-ch6": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/mapping-auditor.prompt.md": "3f75d592f743ed0343c56f8467dbe691b7667600f39bd589e23cbcc205604ce4",
+    "prompt/briefs/mapping-auditor.md": "01cdcb71a104427b5ab9c9a0052d494e45761ea314001eb8e2ad784c08a8c83a",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/artifact/ch7-55c1891b.md": "55c1891b990a0ae6d9c8a7eb8dd64f04fc064c4973d0072ef9ce910b606f7a9f",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch34-bb1cec55.md": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch5-6d72a1c3.md": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/mapping-auditor.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/ch7/r11-mapping-auditor.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 mapping-auditor，审「ch7」。本轮 r11-5e651c98；派发 ses_wf502highech711mappin1d4bcf790fbf。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/mapping-auditor.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/ch7/r11-mapping-auditor.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/mapping-auditor.prompt.md": 1.0,
+    "prompt/briefs/mapping-auditor.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/artifact/ch7-55c1891b.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch34-bb1cec55.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch5-6d72a1c3.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch6-7cfa8669.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§7",
+    "§7.1",
+    "§7.2",
+    "§7.3",
+    "§7.4",
+    "§7.5"
+   ],
+   "last_rc": 0
+  },
+  "content-checker": {
+   "doc": "01-stage-kernel/02-higher-half-kernel",
+   "unit": "ch7",
+   "role": "content-checker",
+   "round_id": "r11-5e651c98",
+   "dispatch": "ses_wf502highech711contenb90cd876ed5d",
+   "head": "255152e5eeb7b8dc09aff736be2ccc2dd47856fe",
+   "rules": "bd09d2a4b7ff84ca",
+   "run_dir": "/home/xzhao/github/minix-rs/tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98",
+   "upstream": {
+    "body-ch34": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+    "body-ch5": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+    "body-ch6": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e"
+   },
+   "read_shas": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/content-checker.prompt.md": "a1821b346e40454ec990c24400089b7648d3d3b7b5cbd0bb71d7c7b0a79f60d6",
+    "prompt/briefs/content-checker.md": "b0cda49593428ca4d8fa9250b90da2a6f31b0fb542ca223334c7fc591263d98b",
+    "prompt/review-rules/L0.md": "9b2a5611fa0df23d515cfd51e611ab941ec9ea9ff0ee2a90d59c879066977afb",
+    "prompt/review-rules/doc-review.md": "59307a19e51e03b37b82d3b94978966763793e56777f616597e72b448dae7b15",
+    "prompt/review-rules/style.md": "4d110f754082bf3f5e256d2fe4cdf3aa83b28a5739855535c72d4f81daad71d8",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/artifact/ch7-55c1891b.md": "55c1891b990a0ae6d9c8a7eb8dd64f04fc064c4973d0072ef9ce910b606f7a9f",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch34-bb1cec55.md": "bb1cec5552e09850362f6e7e254351fa177323c51067f0db9f2d230cf49f201e",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch5-6d72a1c3.md": "6d72a1c3d6621d2070f3eba5fcfa9dda793d6049909503accd2e32930fe82d5a",
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch6-7cfa8669.md": "7cfa8669b67fb593b905fd549f75fbb2a36ad49643f6aaec05a45cf65d91c98e"
+   },
+   "prompt_rel": "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/content-checker.prompt.md",
+   "out_rel": "tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/ch7/r11-content-checker.md",
+   "bootstrap": "你是 01-stage-kernel/02-higher-half-kernel 的评审角色 content-checker，审「ch7」。本轮 r11-5e651c98；派发 ses_wf502highech711contenb90cd876ed5d。\n第一步：用 Read 工具把下面这份任务说明从头读到尾（不要用 offset/limit 截断），然后严格按它执行；它就是你这一轮的全部指令：\ntmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/content-checker.prompt.md\n报告用 Write 工具写到：tmp/workflow-v5/intake/01-stage-kernel/02-higher-half-kernel/ch7/r11-content-checker.md\n不要向任何人提问，也不要等待后续消息。\n",
+   "corrections": [],
+   "reads": {
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/content-checker.prompt.md": 1.0,
+    "prompt/briefs/content-checker.md": 1.0,
+    "prompt/review-rules/L0.md": 1.0,
+    "prompt/review-rules/doc-review.md": 1.0,
+    "prompt/review-rules/style.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/artifact/ch7-55c1891b.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch34-bb1cec55.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch5-6d72a1c3.md": 1.0,
+    "tmp/workflow-v5/runs/01-stage-kernel/02-higher-half-kernel/ch7/r11-5e651c98/inputs/body-ch6-7cfa8669.md": 1.0
+   },
+   "model": "magpie/group/coding-entry#max",
+   "positions": [
+    "§7",
+    "§7.1",
+    "§7.2",
+    "§7.3",
+    "§7.4",
+    "§7.5"
+   ],
+   "last_rc": 0
+  }
+ }
+}
