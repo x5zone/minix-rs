@@ -271,36 +271,103 @@ def position_text(art: Artifact, pos: positions.Position) -> str:
     return pos.text(art.lines)
 
 
+_CITE_TAIL_BOUNDARY = re.compile(r"[\w#§]|\.\d|-\w")
+# 缩写长标题时，后续正文中允许紧接中文字符（如 `§构件声明：章首段承接` → `…定位`），
+# 但仍禁止 ASCII 标识符/编号延续（如 `§1` 不得匹配 `§10` 或 `§1.1`，`fact#F1` 不得匹配 `fact#F10`）。
+_CITE_PREFIX_BOUNDARY = re.compile(r"[A-Za-z0-9_#§]|\.\d|-[A-Za-z0-9_]")
+
+
+def _cite_matches_scope(target: str, ids: list[str], id_set: set[str]) -> bool:
+    """在限定单元的已知位置 ID 列表（已按长度降序）中解析一条引用文本。
+
+    匹配顺序：
+    1. 精确命中（含去首尾标点后精确命中）；
+    2. `positions.normalize_citations` 归一（`F1`→`fact#F1`、`ML-1`→`scope#ML-1`、`Ch1.`→`§1`）；
+    3. 已知位置 ID 的最长前缀匹配（允许后随 `：`、`（`、` — `、`。` 等尾部说明，禁止吞并
+       `§1.9` / `§10` / `fact#F10` 等标识符延续）；
+    4. 已知位置 ID 的唯一合法前缀补全（处理省略长副标题/括注，如
+       `outline-ch12:§02-higher-half-kernel` → `§02-higher-half-kernel — Ch1&&Ch2 大纲`；
+       多前缀歧义一律拒收）。
+    """
+    if not target:
+        return False
+    if target in id_set:
+        return True
+    trimmed = re.sub(r"[\s.,，。;；:：—–\-]+$", "", target)
+    if trimmed and trimmed in id_set:
+        return True
+    # `§N.M <说明>` / `ChN.` 归一；`§Ch2.四条` 补回点后空格成 `§Ch2. 四条`（不碰 `§1.2`）
+    spaced = re.sub(r"^(§(?:Ch\d+|\d+(?:\.\d+)*)\.)(?=[^\s\d])", r"\1 ", target)
+    for cand_t in (target, spaced) if spaced != target else (target,):
+        trimmed_s = re.sub(r"[\s.,，。;；:：—–\-]+$", "", cand_t)
+        if trimmed_s and trimmed_s in id_set:
+            return True
+        m_sec = re.match(r"^(§\d+(?:\.\d+)*)\s+\S", cand_t)
+        if m_sec and m_sec.group(1) in id_set:
+            return True
+        m_ch = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", trimmed_s)
+        if m_ch and f"§{m_ch.group(1)}" in id_set:
+            return True
+        # 仅对非 `§` 引用走 fact/scope 归一，避免无锚正则从 `§1.1a` 中截出 `§1.1`
+        if not cand_t.startswith("§"):
+            for probe in (cand_t, trimmed_s):
+                if not probe:
+                    continue
+                facts, scopes, _secs = positions.normalize_citations(probe)
+                for x in facts | scopes:
+                    if x in id_set:
+                        return True
+                    xt = re.sub(r"[\s.,，。;；:：—–\-]+$", "", x)
+                    if xt and xt in id_set:
+                        return True
+        # 最长前缀匹配：忽略尾部说明文字，但拒绝标识符边界延续（如 §1 vs §1.9 / §10）
+        for pid in ids:
+            if cand_t.startswith(pid):
+                tail = cand_t[len(pid):]
+                if not _CITE_TAIL_BOUNDARY.match(tail):
+                    return True
+        # 唯一前缀补全：处理长标题缩写（含截去尾随括注 `（…）` 或省略号 `…` 截断）
+        abbrev_probes = [trimmed_s]
+        head_paren = re.split(r"[（(]", trimmed_s, maxsplit=1)[0].strip()
+        if head_paren and head_paren != trimmed_s:
+            abbrev_probes.append(head_paren)
+        if "…" in trimmed_s or "..." in trimmed_s:
+            head_ellip = re.split(r"…|\.\.\.", trimmed_s, maxsplit=1)[0].strip()
+            if head_ellip and head_ellip not in abbrev_probes:
+                abbrev_probes.append(head_ellip)
+        for ap in abbrev_probes:
+            pref = [pid for pid in ids
+                    if pid.startswith(ap)
+                    and not _CITE_PREFIX_BOUNDARY.match(pid[len(ap):])]
+            if len(pref) == 1:
+                return True
+    return False
+
+
 def resolve_cite(res: Resolver, cite: str) -> bool:
-    """一个「依据」引用能不能落到真实条目上（本单元或上游的位置/条目）。"""
+    """一个「依据」引用能不能落到真实条目上（本单元或上游的位置/条目）。
+
+    只在验收期调用，不影响历史轮状态重放。对 `<单元>:<引用>` 形式严格限定在该单元的
+    已知位置集合内匹配，防止跨单元串台，同时支持尾部说明与唯一长标题缩写。"""
     c = (cite or "").strip().strip("`'\"“”")
     if not c:
         return False
-    # 先走位置解析（它已处理尾缀标点、唯一前缀与 `F2`→`fact#F2` 一类归一）：
-    # 评审者常把引用写成 `§Ch1.`、`§1.2,` 这种句子片段。
-    if res.resolve(c) is not None:
-        return True
-    known = res.candidates()
-    ids = {(uk, pid) for uk, _, pid in known}
-    plain = {pid for _, pid in ids}
-    if c in plain:
-        return True
-    if ":" in c:
-        uk, rest = c.split(":", 1)
-        if (uk, rest) in ids:
-            return True
-        if uk in {u for u, _ in ids}:
-            return False          # 限定了单元：该单元里没有这个位置就是解析不了
-    facts, scopes, secs = positions.normalize_citations(c)
-    for x in facts | scopes | secs:
-        if x in plain:
-            return True
-        if ":" in x and tuple(x.split(":", 1)) in ids:
-            return True
-    pref = [pid for _, pid in ids if pid.startswith(c + " — ")]
-    if len(pref) == 1:
-        return True
-    for _, pid in ids:
-        if c.startswith(pid) and (len(c) == len(pid) or c[len(pid)] in "（(，,、;； "):
-            return True
-    return False
+    c = re.sub(r"^(?:对照|参见|参考|见)\s*[:：]?\s*", "", c).strip()
+    if not c:
+        return False
+    squeezed = re.sub(r"\s+", " ", c)
+    all_units = getattr(res, "_all_units", None)
+    if all_units is None:
+        all_units = {uk for uk, _, _ in res.candidates()}
+        res._all_units = all_units
+    pref_unit = None
+    target = squeezed
+    munit = re.match(r"^([A-Za-z0-9_-]+):(\S.*)$", squeezed)
+    if munit:
+        uk = munit.group(1)
+        if uk not in all_units:
+            return False
+        pref_unit = uk
+        target = munit.group(2).strip().strip("`'\"“”")
+    _known, ids, id_set, _pos_map = res._scoped(pref_unit)
+    return _cite_matches_scope(target, ids, id_set)
