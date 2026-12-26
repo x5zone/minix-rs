@@ -104,22 +104,19 @@ class GitView:
             pass
 
     def _ensure_graph(self, cur_head: str | None = None) -> None:
-        """一次 `rev-list --parents --topo-order HEAD` 拉全量祖先图，按 HEAD 校验。
+        """加载当前 HEAD（或 `at_head` 快照 HEAD）的完整祖先图并常驻缓存。
 
-        `--topo-order` 保证每个子提交严格出现在其全部父提交之前，从而
-        `topo_idx[parent] > topo_idx[child]` 恒成立，可在内存直接剪枝 BFS。
-        提交的父指针在内容寻址下不可变：已在 `_parents_map` 中的提交直接命中，
-        不再重复拉图；固定 `at_head` 期间遇到非 HEAD 祖先（如 amend 旧 sha）也不覆写图。"""
-        target = self._snapshot_head or (self.head() if cur_head in (None, "", "HEAD") else cur_head)
-        if not target:
+        只维护这一份主图：调用方传入的历史祖先 SHA 本来就在主图内（`in _parents_map` 直接命中），
+        不在主图内的 SHA（如其他分支提交、amend 前的孤立提交）不触发重拉图，由调用方回退到
+        精确的 `git merge-base` / `rev-list` 子进程并缓存 SHA 对结果（内容寻址不可变）。
+        `--topo-order` 保证 `topo_idx[parent] > topo_idx[child]` 恒成立，BFS 可按序号剪枝。
+        """
+        base = self._snapshot_head or self.head()
+        if not base:
             return
-        if self._graph_head == target:
+        if self._graph_head == base or (self._graph_head and base in self._parents_map):
             return
-        if self._graph_head and target in self._parents_map:
-            return
-        if self._snapshot_head and target != self._snapshot_head:
-            return
-        out = self.git("rev-list", "--parents", "--topo-order", target, check=False)
+        out = self.git("rev-list", "--parents", "--topo-order", base, check=False)
         pmap: dict[str, tuple[str, ...]] = {}
         tidx: dict[str, int] = {}
         for idx, line in enumerate(out.splitlines()):
@@ -132,7 +129,7 @@ class GitView:
         self._parents_map = pmap
         self._topo_idx = tidx
         self._anc_set.clear()
-        self._graph_head = target
+        self._graph_head = base
 
     def _ancestors_of(self, sha: str) -> set[str]:
         """sha 及其全部祖先集合（在内存祖先图上缓存，供 `commits_between` 精确剪枝）。"""
@@ -179,8 +176,32 @@ class GitView:
             return self._snapshot_head
         return self.git("rev-parse", "HEAD").strip()
 
+    def _sha(self, rev: str) -> str:
+        """把 HEAD / 分支名 / 短 SHA 规范成 40 位 commit SHA，保证缓存键不可变。
+
+        40 位 SHA 零子进程；`at_head` 内的 `HEAD` 也零子进程；其它 ref（分支名/标签/短 SHA）
+        每次用 `git rev-parse` 现查（分支名可移动，绝不把 ref 字符串本身写进缓存键）。
+        """
+        if not rev or rev in ("HEAD", "head"):
+            return self.head() if rev else rev
+        if _SHA40.match(rev):
+            return rev
+        if len(rev) == 40 and rev.lower() in self._parents_map:
+            return rev.lower()
+        r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
+                           cwd=self.root, capture_output=True, text=True)
+        out = r.stdout.strip()
+        if r.returncode == 0 and _SHA40.match(out):
+            return out
+        # 非 commit 对象（如 tree/blob sha）也尽量解析成 40 位对象名，保持不可变键
+        r2 = subprocess.run(["git", "rev-parse", "--verify", "--quiet", rev],
+                            cwd=self.root, capture_output=True, text=True)
+        out2 = r2.stdout.strip()
+        return out2 if r2.returncode == 0 and _SHA40.match(out2) else rev
+
     def prefetch_blobs(self, pairs: list[tuple[str, str]]) -> None:
         """用单次 `git cat-file --batch` 批量预取多个 `(rev, path)` 的内容与 blob sha。"""
+        pairs = [(self._sha(r), p) for r, p in pairs]
         need = [k for k in dict.fromkeys(pairs) if k not in self._show or k not in self._blob]
         if not need:
             return
@@ -219,6 +240,7 @@ class GitView:
                 break
 
     def show(self, rev: str, path: str) -> str | None:
+        rev = self._sha(rev)
         key = (rev, path)
         if key not in self._show:
             r = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=self.root,
@@ -227,6 +249,7 @@ class GitView:
         return self._show[key]
 
     def blob(self, rev: str, path: str) -> str | None:
+        rev = self._sha(rev)
         key = (rev, path)
         if key not in self._blob:
             r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}:{path}"],
@@ -246,6 +269,7 @@ class GitView:
         return self.blob(add_commit, path) == self.blob(head, path)
 
     def tree_id(self, rev: str, rel: str) -> str:
+        rev = self._sha(rev)
         key = (rev, rel)
         if key not in self._tree:
             self._tree[key] = self.git("rev-parse", f"{rev}:{rel}").strip()
@@ -253,12 +277,14 @@ class GitView:
 
     def root_tree(self, rev: str) -> str:
         """提交的根树对象（`.:` 对根提交不可用，用 ^{tree}）。"""
+        rev = self._sha(rev)
         key = (rev, "^{tree}")
         if key not in self._tree:
             self._tree[key] = self.git("rev-parse", f"{rev}^{{tree}}").strip()
         return self._tree[key]
 
     def message(self, rev: str, head: str | None = None) -> str:
+        rev = self._sha(rev)
         if rev not in self._msg:
             self._ensure_messages(head)
         if rev not in self._msg:
@@ -270,6 +296,7 @@ class GitView:
 
     def parent(self, rev: str, head: str | None = None) -> str | None:
         """第一个父提交；根提交返回 None。"""
+        rev = self._sha(rev)
         if rev in self._parents_map:
             ps = self._parents_map[rev]
             return ps[0] if ps else None
@@ -281,6 +308,7 @@ class GitView:
         return out[1] if len(out) > 1 else None
 
     def parent_count(self, rev: str, head: str | None = None) -> int:
+        rev = self._sha(rev)
         if rev in self._parents_map:
             return len(self._parents_map[rev])
         self._ensure_graph(head)
@@ -290,6 +318,7 @@ class GitView:
 
     def parents(self, rev: str, head: str | None = None) -> list[str]:
         """全部父提交（第一个是主线父）。"""
+        rev = self._sha(rev)
         if rev in self._parents_map:
             return list(self._parents_map[rev])
         self._ensure_graph(head)
@@ -311,6 +340,7 @@ class GitView:
         return self._amended
 
     def _parents(self, rev: str) -> list[str]:
+        rev = self._sha(rev)
         if rev not in self._parents_cache:
             out = self.git("rev-list", "--parents", "-n", "1", rev, check=False).split()
             self._parents_cache[rev] = out
@@ -324,7 +354,7 @@ class GitView:
         缓存按 HEAD 校验：长生命周期进程与测试共用 GitView 时，新提交必须让它失效。"""
         prefix = "rewrite-notes/meta/wf5"
         if path.startswith(prefix + "/"):
-            cur_head = head or self.head()
+            cur_head = self._sha(head) if head else self.head()
             if self._adds_head != cur_head:
                 if self._adds_head and self.is_ancestor(cur_head, self._adds_head):
                     return [c for c in self._adds.get(path, [])
@@ -351,7 +381,7 @@ class GitView:
                     if k in self._add_blobs:
                         self._add_blobs[k].reverse()
             return list(self._adds.get(path, []))
-        target = head or "HEAD"
+        target = self._sha(head) if head else self.head()
         pkey = (target, path)
         if pkey not in self._path_adds:
             one = self.git("log", "--diff-filter=A", "--format=%H", target, "--", path, check=False)
@@ -360,6 +390,7 @@ class GitView:
 
     # -- 历史 ---------------------------------------------------------------
     def list_files(self, rev: str, rel_dir: str) -> list[str]:
+        rev = self._sha(rev)
         key = (rev, rel_dir)
         if key not in self._files:
             out = self.git("ls-tree", "-r", rev, "--", rel_dir + "/", check=False)
@@ -379,6 +410,8 @@ class GitView:
 
     def commits_between(self, a: str, b: str, head: str | None = None) -> list[str]:
         """(a, b] 之间的提交，由旧到新。a 为空时取 b 之前的全部提交（首次）。"""
+        a = self._sha(a) if a else ""
+        b = self._sha(b)
         key = (a, b)
         if key not in self._commits:
             if a and b:
@@ -405,6 +438,7 @@ class GitView:
 
     def path_commits(self, rev: str, path: str) -> list[str]:
         """改过 path 的提交，由新到旧（只含 rev 的祖先）。"""
+        rev = self._sha(rev)
         key = (rev, path)
         if key not in self._path_commits:
             out = self.git("log", "--format=%H", rev, "--", path, check=False)
@@ -415,6 +449,8 @@ class GitView:
         """a 是 b 的祖先（a == b 也算）。"""
         if not a or not b:
             return False
+        a = self._sha(a)
+        b = self._sha(b)
         if a == b:
             return True
         key = (a, b)
@@ -465,6 +501,7 @@ class GitView:
 
     def numstat(self, rev: str, paths: tuple[str, ...] | None = None) -> tuple[int, int]:
         """某个提交的增删行数；paths 为空时统计整个提交。"""
+        rev = self._sha(rev)
         key = (rev, paths)
         if key not in self._numstat:
             args = ["show", "--format=", "--numstat", rev]
@@ -482,6 +519,7 @@ class GitView:
 
     def numstat3(self, rev: str, paths: tuple[str, ...] | None = None) -> tuple[int, int, bool]:
         """(新增, 删除, 是否含二进制)。merge 提交与二进制改动由调用方按「不合格」处理。"""
+        rev = self._sha(rev)
         key = (rev, paths)
         if key in self._numstat3:
             return self._numstat3[key]
@@ -509,20 +547,17 @@ class GitView:
         纯改名是 `R100`，`--diff-filter=D` 抓不到；必须把 rename 的源路径也算进来，
         否则把报告 `git mv` 成同目录的 `x.md` 就能让一轮证据消失（第 3 轮 P0）。
         """
-        cur_head = head or "HEAD"
+        cur_head = self._sha(head) if head else self.head()
         wf5_prefix = "rewrite-notes/meta/wf5"
         if rel_dir == wf5_prefix or rel_dir.startswith(wf5_prefix + "/"):
-            root_head = self._snapshot_head or (self.head() if cur_head == "HEAD" else cur_head)
+            root_head = self._snapshot_head or self.head()
             if self._deleted_wf5_head != root_head:
                 if self._deleted_wf5_head and self.is_ancestor(root_head, self._deleted_wf5_head):
-                    if cur_head == root_head:
-                        return sorted(p for p in self._deleted_wf5_pairs
-                                      if p.startswith(rel_dir + "/"))
                     return sorted(
                         p for p, cs in self._deleted_wf5_pairs.items()
                         if p.startswith(rel_dir + "/")
-                        and any(self.is_ancestor(c, cur_head, head=self._deleted_wf5_head)
-                                for c in cs)
+                        and (cur_head == self._deleted_wf5_head
+                             or any(self.is_ancestor(c, cur_head) for c in cs))
                     )
                 self._deleted_wf5_pairs = {}
                 self._deleted_wf5_head = root_head
@@ -547,7 +582,7 @@ class GitView:
                 return sorted(
                     p for p, cs in self._deleted_wf5_pairs.items()
                     if p.startswith(rel_dir + "/")
-                    and any(self.is_ancestor(c, cur_head, head=root_head) for c in cs)
+                    and any(self.is_ancestor(c, cur_head) for c in cs)
                 )
         key = (cur_head, rel_dir)
         if key not in self._deleted_cache:
@@ -563,6 +598,7 @@ class GitView:
 
     def diff_lines(self, a: str, b: str, path: str) -> tuple[list[str], list[str]]:
         """a..b 在这个文件上的新增行与删除行（不含 diff 头）。"""
+        a, b = self._sha(a), self._sha(b)
         out = self.git("diff", "--unified=0", a, b, "--", path, check=False)
         added: list[str] = []
         deleted: list[str] = []
@@ -577,6 +613,7 @@ class GitView:
 
     def prefetch_changed_paths(self, revs: list[str]) -> None:
         """用单次 `git log --no-walk=unsorted --stdin` 批量预取多个提交的改动路径。"""
+        revs = [self._sha(r) for r in revs if r]
         need = [r for r in dict.fromkeys(revs) if r and r not in self._changed_paths]
         if len(need) <= 1:
             return
@@ -603,6 +640,7 @@ class GitView:
     def changed_paths(self, rev: str, merge_diff: bool = False) -> list[str]:
         """一个提交改了哪些路径。merge 提交默认不列（`-m` 会把两边都列一遍）；
         `merge_diff=True` 时按第一个父提交比（bin/feat 分支的 merge 用）。"""
+        rev = self._sha(rev)
         if not merge_diff and rev in self._changed_paths:
             return self._changed_paths[rev]
         args = ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root"]
