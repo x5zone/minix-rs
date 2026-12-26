@@ -1,0 +1,22 @@
+{
+ "commit": "b9166ceb11e204750eacc38edaed63af43378c4b",
+ "unit": "scope",
+ "rounds": 4,
+ "counter": 2,
+ "rules": "bd09d2a4b7ff84ca",
+ "upstream": {},
+ "gates": {
+  "scope-check": 0,
+  "scope-no-facts": 0
+ },
+ "findings": {
+  "F-7517ac8f9806": "resolved",
+  "F-e8e9db06863d": "resolved",
+  "F-db10c88fe64f": "resolved",
+  "F-ea821ad8e83c": "p3",
+  "F-a47ddbdbb374": "p3",
+  "F-8bc2c55a3f96": "resolved",
+  "F-902db09d9adb": "resolved"
+ },
+ "at": "2026-12-27T02:40:08+0800"
+}
