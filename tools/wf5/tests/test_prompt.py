@@ -53,7 +53,7 @@ class PromptTest(unittest.TestCase):
         return unit, text, read
 
     def test_expected_reads_matches_prompt_read_paths(self):
-        # accept 的必读集派生与 prompt 的必读集必须同构，防止日后漂移造成误拒/误收。
+        # accept 的必读集派生与 prompt 的必读集必须同构，且任务说明自身不再列入必读（§14.4-A4）。
         from tools.wf5 import accept
         unit = self.units["seam"]
         role = next(r for r in unit.roles if r.name == "editor")
@@ -64,7 +64,63 @@ class PromptTest(unittest.TestCase):
         plan = {"doc": DOC, "unit": "seam", "role": role.name, "head": self.gv.head(),
                 "prompt_rel": f"{rel}/{role.name}.prompt.md"}
         expected = accept._expected_reads(plan, unit, role.name, self.units, self.gv)
-        self.assertEqual(set(expected), {p for p, _ in built} | {plan["prompt_rel"]})
+        self.assertEqual(set(expected), {p for p, _ in built})
+        self.assertNotIn(plan["prompt_rel"], expected)
+
+    def test_seam_and_ch7_skip_redundant_upstream_body_slices(self):
+        from tools.wf5 import accept
+        for key, role_name in (("seam", "editor"), ("ch7", "mapping-auditor")):
+            unit = self.units[key]
+            role = next(r for r in unit.roles if r.name == role_name)
+            rdir = self.tmp / f"dedup-{key}"
+            rdir.mkdir(parents=True, exist_ok=True)
+            st = status.unit_state(DOC, key, root=config.ROOT, gv=self.gv, units=self.units)
+            text, read = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                            dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                            st=st, units=self.units)
+            paths = [p for p, _ in read]
+            self.assertFalse(any("/inputs/body-" in p or "/inputs/ch7-" in p for p in paths),
+                             f"{key} 不应重复列出上游正文切片：{paths}")
+            if key == "ch7":
+                # ch7 不再把上游正文整章切片列为必读，仅保留职责 brief、质量规则与本章切片
+                self.assertTrue(any("artifact/ch7-" in p for p in paths), paths)
+                self.assertIn("prompt/briefs/mapping-auditor.md", paths)
+            plan = {"doc": DOC, "unit": key, "role": role_name, "head": self.gv.head(),
+                    "prompt_rel": f"{rdir.relative_to(config.ROOT)}/{role_name}.prompt.md"}
+            expected = accept._expected_reads(plan, unit, role_name, self.units, self.gv)
+            self.assertEqual(set(expected), set(paths))
+            self.assertNotIn(plan["prompt_rel"], paths)
+            self.assertNotIn("你的任务说明", text)
+
+    def test_waived_findings_not_dumped_into_prompt(self):
+        unit = self.units["body-ch12"]
+        role = next(r for r in unit.roles if r.name == "editor")
+        rdir = self.tmp / "summary-case"
+        rdir.mkdir(parents=True, exist_ok=True)
+        st = status.unit_state(DOC, "body-ch12", root=config.ROOT, gv=self.gv, units=self.units)
+        fake_waived = [
+            status.FindingState(
+                id=f"F-0000000000{i:02x}", level="P3", location="§1.1",
+                claim=f"其他角色已豁免的唯一主张_{i}", fix="改", basis=[], by="g18",
+                first_round=1, state="closed", closed_by="waive",
+            )
+            for i in range(50)
+        ]
+        fake_waived.append(
+            status.FindingState(
+                id="F-aaaaaaaaaaaa", level="P3", location="§1.1",
+                claim="本角色已豁免主张", fix="改", basis=[], by="editor",
+                first_round=1, state="closed", closed_by="waive",
+            )
+        )
+        st.findings = {f.id: f for f in fake_waived}
+        text, read = prompt.build_round(doc=DOC, unit=unit, role=role, round_id="r01-test",
+                                        dispatch="ses_test", gv=self.gv, rdir=rdir,
+                                        st=st, units=self.units)
+        self.assertIn("作者已豁免你此前在本单元的 1 条 finding", text)
+        self.assertNotIn("其他角色已豁免的唯一主张_0", text)
+        self.assertNotIn("本角色已豁免主张", text)
+        self.assertFalse(any("waive" in p or "author.jsonl" in p for p, _ in read))
 
     def test_design_roles_all_read_the_code_set(self):
         from tools.wf5 import codeset

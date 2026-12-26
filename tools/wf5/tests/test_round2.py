@@ -496,15 +496,26 @@ class AcceptHardening(Base):
         reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root), self.units, True)
         self.assertTrue(any("禁读" in r for r in reasons), reasons)
 
-    def test_missing_brief_or_prompt_is_rejected(self):
-        for path in ("prompt/briefs/editor.md", "tmp/workflow-v5/runs/x/body.prompt.md"):
-            reads = self._full_reads()
-            reads.pop(path)
-            plan = self._plan(reads)
-            sess = self._sess(plan)
-            reasons, _reads = accept._basic(plan, sess, GitView(self.repo.root),
-                                            self.units, True)
-            self.assertTrue(any("必读集缺了引擎要求的文件" in r for r in reasons), (path, reasons))
+    def test_missing_brief_is_rejected_but_prompt_rel_not_required(self):
+        import hashlib
+        from tools.wf5 import accept as accept_mod
+        gv = GitView(self.repo.root)
+        plan = self._plan(self._full_reads())
+        expected = accept_mod._expected_reads(plan, self.u, "editor", self.units, gv)
+        self.assertNotIn(plan["prompt_rel"], expected)
+        full = {p: (hashlib.sha256((self.repo.root / p).read_bytes()).hexdigest()
+                    if (self.repo.root / p).is_file() else "0" * 64)
+                for p in expected}
+        # 完整覆盖 _expected_reads（不含 prompt_rel）时不应报缺必读文件
+        p_ok = self._plan(full)
+        reasons_ok, _ = accept_mod._basic(p_ok, self._sess(p_ok), gv, self.units, True)
+        self.assertFalse(any("必读集缺了引擎要求的文件" in r for r in reasons_ok), reasons_ok)
+        # 缺职责 brief 仍必须拒收
+        no_brief = dict(full)
+        no_brief.pop("prompt/briefs/editor.md")
+        p_bad = self._plan(no_brief)
+        reasons_bad, _ = accept_mod._basic(p_bad, self._sess(p_bad), gv, self.units, True)
+        self.assertTrue(any("必读集缺了引擎要求的文件" in r for r in reasons_bad), reasons_bad)
 
     def test_test_audit_mutation_only_under_tmp(self):
         plan = self._plan(self._full_reads())

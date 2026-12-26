@@ -185,20 +185,23 @@ def main() -> int:
                      json.dumps({"id": model.rsplit("/", 1)[-1]}), 100, 50))
     _insert_msg(con, session_id, "user", {"text": message, "synthetic": False})
     ctx = side.get(session_id)
+    prompt_path = ""
     if ctx is None:
         if "这一轮是全量轮" in message:
             info = _parse_prompt(message)
             role = ""
+            prompt_path = info["must"][0] if info.get("must") else ""
         else:
             lines = [x for x in message.splitlines() if x.strip()]
-            info = _parse_prompt(Path(lines[2].strip()).read_text(encoding="utf-8"))
+            prompt_path = lines[2].strip()
+            info = _parse_prompt(Path(prompt_path).read_text(encoding="utf-8"))
             m = re.search(r"你是 \S+ 的评审角色 (\S+)，", message)
             role = m.group(1).rstrip("，") if m else ""
-        ctx = {"info": info, "role": role}
+        ctx = {"info": info, "role": role, "prompt_path": prompt_path}
         side[session_id] = ctx
         side_path.write_text(json.dumps(side, ensure_ascii=False), encoding="utf-8")
     info = ctx["info"]
-    prompt_path = info["must"][0] if info.get("must") else ""
+    prompt_path = ctx.get("prompt_path") or (info["must"][0] if info.get("must") else "")
     rdir = Path(prompt_path).parent
     plan_obj = json.loads((rdir / "plan.json").read_text(encoding="utf-8"))
     role = ctx.get("role") or next(k for k, v in plan_obj["roles"].items()
