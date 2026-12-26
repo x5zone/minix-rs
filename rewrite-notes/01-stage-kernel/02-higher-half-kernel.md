@@ -1437,10 +1437,17 @@ aarch64 上还有一段 Step 2b：把设备 MMIO 窗口按 2 MiB 映射到内核
 
 之后还有一段 Step 2c：把 `device_window_regions()` 里 `bootstrap = true` 的设备窗口装进自举根（x86 的 LAPIC/IO-APIC、riscv 的 PLIC/UART；另有 ACLINT SSWI（软件中断设备）运行期窗口，`bootstrap = false`，DTB 门控，不在 Step 2c 安装）。这些窗口的槽位按 2 MiB 对齐，逐段用 `map_huge` 装成 2 MiB 叶；aarch64 的设备表为空，Step 2c 直接跳过（它不是错误，控制器走系统寄存器、设备走高半别名）。注意 Step 1 用的是上文「设备窗口」条的 `identity_device_windows()`，而 Step 2c 用的 `device_window_regions()` 是另一张表，riscv64 上另含 ACLINT SSWI（`bootstrap = false`），`kernel_identity_mmio_regions()` 不含它，所以不能把两张表当成同一张的两个切片。x86_64 的 `kernel_identity_mmio_regions()` 返回空表（函数文档写明低 VA 表没有生产读者）；LAPIC/IO-APIC 只在 `device_window_regions()` 里，由 Step 2c 安装。
 
-Step 3 的 `enable()` 在 x86-64 上做四件事：
+Step 3 的 `enable()` 在 x86-64 上做五件事：
 
 ```rust
 // 节选（保留与硬件状态顺序相关的行；注释有删节，`asm!` 块按等价的单行写法重排；source-symbol: X86_64Paging::enable），os/arch/src/x86_64/paging.rs:fn enable。
+            const MSR_IA32_PAT: u32 = 0x277;
+            const PAT0_WB: u64 = 0x6;
+            let mut lo: u32;
+            let mut hi: u32;
+            asm!("rdmsr", in("ecx") MSR_IA32_PAT, out("rax") lo, out("rdx") hi, options(nomem, nostack));
+            let pat0: u64 = ((hi as u64) << 32 | lo as u64) & 0xFF;
+            assert!(pat0 == PAT0_WB, "IA32_PAT PA0 is not Write-Back (0x6)");
             const MSR_EFER: u32 = 0xC000_0080;
             const EFER_NXE: u64 = 1 << 11;
             let mut efer: u64;
@@ -1464,7 +1471,9 @@ Step 3 的 `enable()` 在 x86-64 上做四件事：
             }
 ```
 
-顺序是：置 `EFER.NXE` → 写 `CR3` → 置 `CR0.PG` 与 `CR0.WP` → 按能力置 `CR4.PGE`。（注意 x86_64 的 UEFI 链进来时固件分页已在运行：这一步实际生效的动作是"换 `CR3` 根"；`CR0.PG` 的置位沿 C 的写法，本仓生产链不会遇到固件未开分页的情形；`NXE` 必须最先的理由见下一条。）
+顺序是：先断言 `IA32_PAT` 的 PA0=0x6（Write-Back）→ 置 `EFER.NXE` → 写 `CR3` → 置 `CR0.PG` 与 `CR0.WP` → 按能力置 `CR4.PGE`。（注意 x86_64 的 UEFI 链进来时固件分页已在运行：这一步实际生效的动作是"换 `CR3` 根"；`CR0.PG` 的置位沿 C 的写法，本仓生产链不会遇到固件未开分页的情形；`NXE` 必须先于任何带 NX 的条目被使用，理由见下一条。）
+
+- `IA32_PAT` 的 PA0 必须在 `enable` 时断言为 Write-Back（`0x6`）：内核不编程 PAT，所有 RAM 叶依赖默认 PA0 编码；固件改写 PAT0 会让普通 WB 映射静默降级。MTRR 变体不在这里检查（QEMU virt 无 MTRR 变体条目，真实硬件按三架构 WB 契约另行核对）。
 
 - `EFER.NXE` 必须最先：`NX` 是页表条目里的最高位（bit 63），它的使能开关在 `EFER` 这个 MSR 的 `NXE` 位（bit 11）上；`EFER.NXE = 0` 时任何带 NX 的页表条目在走表时被视为保留位，触发页错误且错误码 bit3（保留位）为 1。内核的 Direct Map 叶与用户数据/栈叶都带 NX，所以准确的要求是"第一条带 NX 的条目被使用之前必须先置 NXE"（放进 `enable` 即可满足）。注释指出 UEFI 交接时恰好置了它，但这条不变量被当作"我们自己的"，不依赖固件。
 - `CR3` 写的是内核自己的根：`build_bootstrap_root_and_enable` 返回前会把根页表物理地址记进内核全局（`set_current_root_phys(root_page)`），后续阶段（如装载 VM 的 ELF 时给同一张表加映射）通过 `Paging::from_active_root` 取回一个句柄。`from_active_root` 与 `new_from_page` 的区别是后者会清零根（`write_bytes(ptr, 0, 512)`），前者不会；两者都带 [`PteChannel`](os/arch/src/arch/paging.rs:enum PteChannel) 参数，声明这次 PTE 访问走哪个写视图（`Identity` 建表早期、`KernelDm`/`VmDm` 分别用于内核与 VM 上下文）。
