@@ -64,7 +64,7 @@ def cmd_status(args) -> int:
 
 def cmd_next(args) -> int:
     if args.unit:
-        st = status.unit_state(args.doc, args.unit)
+        st = status.unit_state(args.doc, args.unit, include_code_delta=False)
         out = {"unit": st.unit, "status": st.status, **st.next}
     else:
         out = status.doc_next(args.doc)
@@ -201,7 +201,10 @@ def _prepare_audit_workspace(root: Path, audit_rel: str) -> None:
 
 def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                     n: int, gv: gitview.GitView, rdir: Path, st, units: dict,
-                    model: str, notes: str, head: str | None = None) -> tuple[dict, dict]:
+                    model: str, notes: str, head: str | None = None,
+                    up_states: dict | None = None,
+                    ce_lines: list[str] | None = None,
+                    scope_lines: list[str] | None = None) -> tuple[dict, dict]:
     """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。
 
     评审者把报告写到**收货目录**（`tmp/.../intake/<篇>/<单元>/rNN-role.md`），不是证据树：
@@ -218,10 +221,13 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         # 引擎自己把可写副本铺好：评审者拿到的就是一份现成的 os/，
         # 不需要也不该执行 `cp -r os`（那条会把 42 GB 的 target 一起复制）。
         _prepare_audit_workspace(gv.root, audit_dir)
+    head = head or gv.head()
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
                                     units=units, notes=notes, out_rel=out_rel,
-                                    audit_dir=audit_dir)
+                                    audit_dir=audit_dir, up_states=up_states,
+                                    ce_lines=ce_lines, scope_lines=scope_lines,
+                                    head=head)
     prompt_path = rdir / f"{role.name}.prompt.md"
     prompt_path.write_text(text, encoding="utf-8")
     prompt_rel = _rel(prompt_path, gv.root)
@@ -233,15 +239,15 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         fp = gv.root / path
         if fp.is_file():
             read_shas[path] = _sha(fp)
-    head = head or gv.head()
+    art = artifact.at(gv, doc, unit, head)
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
-            "dispatch": disp, "head": head, "rules": status.rules_hash(gv),
+            "dispatch": disp, "head": head, "rules": status.rules_hash(gv, head=head),
             "run_dir": str(rdir),
             "upstream": status.upstream_sigs(gv, doc, unit, head, units),
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
             "bootstrap": boot, "corrections": [], "reads": {},
             "model": model,
-            "positions": [p.id for p in artifact.at(gv, doc, unit, head).positions]}
+            "positions": [p.id for p in (art.positions if art else [])]}
     job = {"role": role.name, "model": model, "session": disp,
            "message": boot, "log": str(rdir / f"{role.name}.run0.log")}
     return job, plan
@@ -337,13 +343,28 @@ def _handoff(doc: str, unit: str, reason: str, details, gv: gitview.GitView,
                    cwd=gv.root, check=True)
 
 
+def _round_shared_context(doc: str, key: str, unit: table.Unit, root: Path,
+                          gv: gitview.GitView, st: status.UnitState,
+                          units: dict, head: str) -> dict:
+    """一轮里全部角色共享的上游状态、CE 表与范围行：每轮只算一次。"""
+    memo: dict[str, status.UnitState] = {key: st}
+    up_states = {ik: status.unit_state(doc, ik, root, gv, units, memo,
+                                       include_code_delta=False)
+                 for ik in unit.inputs if ik in units}
+    return {
+        "up_states": up_states,
+        "ce_lines": prompt.ce_result_lines(doc, unit, gv) if unit.kind == "design" else [],
+        "scope_lines": prompt.scope_result_lines(unit, gv) if unit.kind == "design" else [],
+    }
+
+
 def cmd_round(args) -> int:
     doc, key = args.doc, args.unit
     root = config.root()
     gv = _gv(root)
     units = table.units_for(doc)
     unit = units[key]
-    st = status.unit_state(doc, key, root, gv, units)
+    st = status.unit_state(doc, key, root, gv, units, include_code_delta=False)
     if st.errors:
         print("拒绝：证据损坏，先处理：\n  " + "\n  ".join(st.errors[:10]))
         return 2
@@ -381,7 +402,7 @@ def cmd_round(args) -> int:
             print("拒绝派发：沙箱不可用，写边界只剩启发式就不算证据——" + sb_why)
             return 2
     print("跑每轮之前的门……")
-    cres = gates.run(doc, key, only_fast=True, root=root)
+    cres = gates.run(doc, key, only_fast=True, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过，不派发：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
@@ -417,9 +438,10 @@ def cmd_round(args) -> int:
             print("思考深度：该模型不支持变体，用默认档。")
     n = len(st.rounds) + 1
     head = gv.head()
-    rules_now = status.rules_hash(gv)
-    upstream = status.upstream_sigs(gv, doc, unit, "HEAD", units)
-    content = artifact.content_sig(gv, unit, "HEAD")
+    rules_now = status.rules_hash(gv, head=head)
+    upstream = status.upstream_sigs(gv, doc, unit, head, units)
+    content = artifact.content_sig(gv, unit, head)
+    shared = _round_shared_context(doc, key, unit, root, gv, st, units, head)
     rdir, reused = _find_reusable_round(root=root, doc=doc, unit=key, n=n,
                                         rules=rules_now, upstream=upstream,
                                         content=content)
@@ -433,7 +455,8 @@ def cmd_round(args) -> int:
         for role in unit.roles:
             job, plan = _make_role_plan(doc=doc, unit=unit, role=role, round_id=round_id,
                                         n=n, gv=gv, rdir=rdir, st=st, units=units,
-                                        model=model, notes=args.notes or "")
+                                        model=model, notes=args.notes or "", head=head,
+                                        **shared)
             plans[role.name] = plan
             jobs.append(job)
         plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": head,
@@ -456,7 +479,8 @@ def cmd_round(args) -> int:
                                         round_id=round_id, n=n, gv=gv, rdir=rdir,
                                         st=st, units=units, model=model,
                                         notes=args.notes or "",
-                                        head=str(plan_obj.get("head") or head))
+                                        head=str(plan_obj.get("head") or head),
+                                        **shared)
             log_n = 1 if (rdir / f"{role.name}.run0.log").exists() else 0
             job["log"] = str(rdir / f"{role.name}.run{log_n}.log")
             plans[role.name] = plan
@@ -475,7 +499,8 @@ def cmd_round(args) -> int:
                                             round_id=round_id, n=n, gv=gv, rdir=rdir,
                                             st=st, units=units, model=model,
                                             notes=args.notes or "",
-                                            head=str(plan_obj.get("head") or head))
+                                            head=str(plan_obj.get("head") or head),
+                                            **shared)
                 job["log"] = str(rdir / f"{role.name}.run{generation}.log")
                 plans[role_name] = plan
                 jobs.append(job)
@@ -512,7 +537,8 @@ def cmd_round(args) -> int:
                                         round_id=round_id, n=n, gv=gv, rdir=rdir,
                                         st=st, units=units, model=fallback,
                                         notes=args.notes or "",
-                                        head=str(plan_obj.get("head") or head))
+                                        head=str(plan_obj.get("head") or head),
+                                        **shared)
             job["log"] = str(rdir / f"{role.name}.run2.log")
             plans[role_name] = plan
             fb_jobs.append(job)
@@ -630,7 +656,7 @@ def cmd_gates(args) -> int:
     root = config.root()
     gv = _gv(root)
     units = table.units_for(doc)
-    st = status.unit_state(doc, key, root, gv, units)
+    st = status.unit_state(doc, key, root, gv, units, include_code_delta=False)
     if st.errors:
         print("拒绝：证据损坏：" + "；".join(st.errors[:5]))
         return 2
@@ -638,12 +664,13 @@ def cmd_gates(args) -> int:
         print("拒绝：工作区不干净。")
         return 2
     print("跑全部门（含慢门）……")
-    cres = gates.run(doc, key, only_fast=False, root=root)
+    cres = gates.run(doc, key, only_fast=False, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
         return 2
-    st2 = status.unit_state(doc, key, root, gv, units)
+    st2 = status.unit_state(doc, key, root, gitview.GitView(root), units,
+                            include_code_delta=False)
     print(f"门已更新；下一步是 {st2.next['action']}：{st2.next.get('reason', '')}")
     return 0
 
@@ -724,12 +751,12 @@ def cmd_done(args) -> int:
         print("拒绝：出处核验不过：\n  " + "\n  ".join(failures[:20]))
         return 2
     print("跑全部门（含慢门）……")
-    cres = gates.run(doc, key, only_fast=False, root=root)
+    cres = gates.run(doc, key, only_fast=False, root=root, gv=gv, st=st)
     bad = {k: v for k, v in cres.items() if v != 0}
     if bad:
         print("门没过，不宣布完成：" + ", ".join(f"{k}(rc={v})" for k, v in bad.items()))
         return 2
-    st2 = status.unit_state(doc, key, root, gv, units)
+    st2 = status.unit_state(doc, key, root, gitview.GitView(root), units)
     if st2.next["action"] != "done":
         print("拒绝：门跑完之后状态变了：" + st2.next.get("reason", ""))
         return 2
@@ -863,7 +890,7 @@ def cmd_author(args) -> int:
         if why:
             print("拒绝：" + why)
             return 2
-        sts = status.doc_state(args.doc, config.root())
+        sts = status.doc_state(args.doc, config.root(), include_code_delta=False)
         recs = []
         for key in EDITORIAL_WAIVER_UNITS:
             st = sts.get(key)
@@ -890,7 +917,7 @@ def cmd_author(args) -> int:
         return 2
     if args.action == "waive":
         found = None
-        for st in status.doc_state(args.doc, config.root()).values():
+        for st in status.doc_state(args.doc, config.root(), include_code_delta=False).values():
             if args.finding in st.findings:
                 found = st.findings[args.finding]
                 break

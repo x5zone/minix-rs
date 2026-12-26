@@ -163,17 +163,23 @@ def _added_cjk_comment_hits(gv: gitview.GitView, base: str, files: list[str]) ->
     return hits
 
 
-def _code_comment_ascii(gv: gitview.GitView, doc: str, unit: table.Unit) -> int:
+def _code_comment_ascii(gv: gitview.GitView, doc: str, unit: table.Unit,
+                        st: status.UnitState | None = None) -> int:
     """E17-min：上一轮之后新增的代码注释必须是英文。
 
     只看新增行：预存注释由评审者按 finding 处理，不能让未开工的单元在门口就被挡住
     （D02 的 code_set 里已有一条预存中文 `[ARCH]`）。r55 的中文标签就是修法新增的。
     """
     from . import codeset
-    st = status.unit_state(doc, unit.key, gv.root, gv, table.units_for(doc))
-    if not st.rounds:
+    if st is not None:
+        rounds = st.rounds
+    else:
+        rounds, errs, _w = status.load_rounds(gv, doc, unit, gv.head())
+        if errs:
+            rounds = []
+    if not rounds:
         return 0
-    hits = _added_cjk_comment_hits(gv, st.rounds[-1].commit,
+    hits = _added_cjk_comment_hits(gv, rounds[-1].commit,
                                    codeset.ce_files(gv, doc, unit))
     if hits:
         print("code-comment-ascii: 上一轮之后新增的代码注释里出现 CJK，改成英文："
@@ -189,26 +195,28 @@ def _slice_for_gate(unit: table.Unit, art: artifact.Artifact) -> str:
 
 
 def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
-        write_records: bool = True, commit: bool = True) -> dict:
+        write_records: bool = True, commit: bool = True,
+        gv: gitview.GitView | None = None,
+        st: status.UnitState | None = None) -> dict:
     """跑门并把记录写进证据目录。返回 {name: rc}。
 
     只跑 `fast` 门（默认）或全部门；工作区必须干净，否则拒绝。
-    """
+    传入调用方共享的 `gv` 与 `st` 时，门内不再重算单元状态。"""
     root = Path(root) if root else config.root()
-    gv = gitview.GitView(root)
+    gv = gv or gitview.GitView(root)
     units = table.units_for(doc)
     unit = units[key]
     if gv.dirty():
         raise RuntimeError("工作区不干净：先提交再跑门")
-    rules = status.rules_hash(gv)
-    binding = status.gate_binding(gv, doc, unit, rules, units, gv.head())
-    art = artifact.at(gv, doc, unit, "HEAD")
+    head = gv.head()
+    rules = status.rules_hash(gv, head=head)
+    binding = status.gate_binding(gv, doc, unit, rules, units, head)
+    art = artifact.at(gv, doc, unit, head)
     if art is None:
         raise RuntimeError(f"被审对象不存在：{unit.path}")
     slice_text = _slice_for_gate(unit, art)
     out_dir = root / config.gate_dir(doc, key)
     out_dir.mkdir(parents=True, exist_ok=True)
-    head = gv.head()
     codeset_path = ""
     if any("{codeset}" in a for g in unit.gates for a in g.argv):
         from . import codeset
@@ -228,7 +236,7 @@ def run(doc: str, key: str, only_fast: bool = True, root: Path | None = None,
             continue
         tail = ""
         if g.internal == "code_comment_ascii":
-            rc = _code_comment_ascii(gv, doc, unit)
+            rc = _code_comment_ascii(gv, doc, unit, st=st)
         elif g.internal:
             rc = _run_internal(g.internal, doc, unit, gv)
         else:

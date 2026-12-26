@@ -426,14 +426,20 @@ def upstream_lines(doc: str, unit: table.Unit, gv: GitView, states: dict) -> tup
 def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 dispatch: str, gv: GitView, rdir: Path, st, units: dict | None = None,
                 notes: str = "", out_rel: str = "",
-                audit_dir: str = "") -> tuple[str, list[tuple[str, str]]]:
+                audit_dir: str = "",
+                up_states: dict | None = None,
+                ce_lines: list[str] | None = None,
+                scope_lines: list[str] | None = None,
+                head: str | None = None) -> tuple[str, list[tuple[str, str]]]:
     """一轮里一个角色的完整任务说明与必读集（含任务说明自己）。
 
     位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
+    调用方可传入本轮共享的 `up_states`、`ce_lines`、`scope_lines` 避免逐角色重复计算。
     """
     from . import status as status_mod
     units = units if units is not None else table.units_for(doc)
-    art = artifact.at(gv, doc, unit, "HEAD")
+    head = head or gv.head()
+    art = artifact.at(gv, doc, unit, head)
     positions = [p.id for p in (art.positions if art else [])]
     read = build_read_paths(doc, unit, role, gv, rdir, units)
     rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
@@ -441,8 +447,11 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
     out_rel = out_rel or f"{rel_dir}/reports/{role.name}.md"
     read = [(prompt_rel, "你的任务说明")] + read
     cite_ids = list(dict.fromkeys(positions + list(art.entries if art else {})))
-    up_states = {ik: status_mod.unit_state(doc, ik, gv.root, gv, units)
-                 for ik in unit.inputs if ik in units}
+    if up_states is None:
+        memo = {unit.key: st} if st is not None else {}
+        up_states = {ik: status_mod.unit_state(doc, ik, gv.root, gv, units, memo,
+                                               include_code_delta=False)
+                     for ik in unit.inputs if ik in units}
     up_lines, up_pos = upstream_lines(doc, unit, gv, up_states)
     pending: list[Pending] = []
     waived: list[tuple[str, str, str]] = []
@@ -456,12 +465,14 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
         pending.append(Pending(f.id, f.level, f.location, f.claim, f.fix, f.state,
                                f.fix_commit, diff))
     pending.sort(key=lambda x: (x.state != "open", x.id))
-    ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
-    scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
+    if ce_lines is None:
+        ce_lines = ce_result_lines(doc, unit, gv) if unit.kind == "design" else []
+    if scope_lines is None:
+        scope_lines = scope_result_lines(unit, gv) if unit.kind == "design" else []
     risk_lines = (risk_register_lines(doc, unit, gv)
                   if unit.kind == "design" and role.name == "test-audit" else [])
     inp = Input(doc=doc, unit=unit, role=role, round_id=round_id, dispatch=dispatch,
-                head=gv.head(), prompt_rel=prompt_rel, out_rel=out_rel,
+                head=head, prompt_rel=prompt_rel, out_rel=out_rel,
                 read_paths=read, positions=positions, cite_ids=cite_ids,
                 upstream_lines=up_lines, upstream_positions=up_pos,
                 pending=pending, waived=waived, ce_lines=ce_lines,

@@ -80,10 +80,17 @@ def from_text(unit: table.Unit, text: str) -> Artifact:
 
 def at(gv: GitView, doc: str, unit: table.Unit, rev: str) -> Artifact | None:
     """某提交下的被审内容；文件不存在返回 None。"""
+    cache = getattr(gv, "_artifact_cache", None)
+    if cache is None:
+        cache = {}
+        gv._artifact_cache = cache                  # type: ignore[attr-defined]
+    key = (doc, unit.key, unit.path, unit.kind, unit.chapters, rev)
+    if key in cache:
+        return cache[key]
     text = gv.show(rev, unit.path)
-    if text is None:
-        return None
-    return from_text(unit, text)
+    art = None if text is None else from_text(unit, text)
+    cache[key] = art
+    return art
 
 
 def content_sig(gv: GitView, unit: table.Unit, rev: str) -> str:
@@ -124,23 +131,58 @@ class Resolver:
         self.own = at(gv, doc, unit, rev)
         self.up: dict[str, Artifact | None] = {
             k: at(gv, doc, units[k], rev) for k in unit.inputs if k in units}
+        self._cands_cache: list[tuple[str, Artifact, str]] | None = None
+        self._by_unit_cache: dict[str | None, tuple[list[tuple[str, Artifact, str]], list[str], set[str], dict[str, positions.Position]]] = {}
 
     def candidates(self) -> list[tuple[str, Artifact, str]]:
         """(归属单元 key, artifact, 位置 id)。"""
-        out: list[tuple[str, Artifact, str]] = []
-        if self.own:
-            for p in self.own.positions:
-                out.append((self.unit.key, self.own, p.id))
-            for eid in self.own.entries:
-                out.append((self.unit.key, self.own, eid))
-        for ik, art in self.up.items():
-            if art is None:
-                continue
-            for p in art.positions:
-                out.append((ik, art, p.id))
-            for eid in art.entries:
-                out.append((ik, art, eid))
-        return out
+        cached = getattr(self, "_cands_cache", None)
+        if cached is None:
+            out: list[tuple[str, Artifact, str]] = []
+            seen: set[tuple[str, str]] = set()
+            if self.own:
+                for p in self.own.positions:
+                    if (self.unit.key, p.id) not in seen:
+                        seen.add((self.unit.key, p.id))
+                        out.append((self.unit.key, self.own, p.id))
+                for eid in self.own.entries:
+                    if (self.unit.key, eid) not in seen:
+                        seen.add((self.unit.key, eid))
+                        out.append((self.unit.key, self.own, eid))
+            for ik, art in self.up.items():
+                if art is None:
+                    continue
+                for p in art.positions:
+                    if (ik, p.id) not in seen:
+                        seen.add((ik, p.id))
+                        out.append((ik, art, p.id))
+                for eid in art.entries:
+                    if (ik, eid) not in seen:
+                        seen.add((ik, eid))
+                        out.append((ik, art, eid))
+            self._cands_cache = out
+            cached = out
+        return cached
+
+    def _scoped(self, pref_unit: str | None):
+        by_unit = getattr(self, "_by_unit_cache", None)
+        if by_unit is None:
+            by_unit = {}
+            self._by_unit_cache = by_unit
+        if pref_unit not in by_unit:
+            known_all = self.candidates()
+            known = [x for x in known_all if pref_unit is None or x[0] == pref_unit]
+            ids = sorted({pid for _, _, pid in known}, key=len, reverse=True)
+            id_set = set(ids)
+            pos_map: dict[str, positions.Position] = {}
+            for _uk, art, pid in known:
+                if pid not in pos_map:
+                    pos = next((p for p in art.positions if p.id == pid), None) \
+                        or art.entries.get(pid)
+                    if pos is not None:
+                        pos_map[pid] = pos
+            self._by_unit_cache[pref_unit] = (known, ids, id_set, pos_map)
+        return self._by_unit_cache[pref_unit]
 
     def resolve(self, location: str) -> tuple[str, Artifact, positions.Position] | None:
         """返回 (归属单元 key, artifact, position)。容错规则沿用旧引擎。"""
@@ -162,15 +204,17 @@ class Resolver:
         mc = re.match(r"^[Cc]h(\d+(?:\.\d+)*)\.?\s*$", squeezed)
         if mc and f"§{mc.group(1)}" not in cands:
             cands.append(f"§{mc.group(1)}")
-        known_all = self.candidates()
         # 带单元前缀的位置（`outline:§1.1`）只在该单元里解析：body 与 outline 共用 §1.1
         # 时不能把上游问题记到本地位置上（第 1 轮对抗评审 A7）。
+        all_units = getattr(self, "_all_units", None)
+        if all_units is None:
+            all_units = {uk for uk, _, _ in self.candidates()}
+            self._all_units = all_units
         pref_unit = None
         munit = re.match(r"^([A-Za-z0-9_-]+):(\S.*)$", squeezed)
-        if munit and munit.group(1) in {uk for uk, _, _ in known_all}:
+        if munit and munit.group(1) in all_units:
             pref_unit = munit.group(1)
-        known = [x for x in known_all if pref_unit is None or x[0] == pref_unit]
-        ids = sorted({pid for _, _, pid in known}, key=len, reverse=True)
+        known, ids, _id_set, pos_map = self._scoped(pref_unit)
         for kid in ids:
             if (squeezed.startswith(kid) and kid not in cands
                     and (len(squeezed) == len(kid) or not re.match(r"[\w#§.-]", squeezed[len(kid)]))):
@@ -185,7 +229,7 @@ class Resolver:
         # （`fact#非主线`）。只有唯一前缀时按它解析：多个位置同前缀仍然拒收，
         # 不能把 A 位置的问题记到 B 上。
         if "#" in squeezed:
-            same_prefix = {pid for _, _, pid in known if pid.startswith(squeezed)}
+            same_prefix = {pid for pid in ids if pid.startswith(squeezed)}
             if len(same_prefix) == 1:
                 only2 = same_prefix.pop()
                 if only2 not in cands:
@@ -195,7 +239,7 @@ class Resolver:
         for probe in (trimmed, squeezed):
             if not probe.startswith("§"):
                 continue
-            same = {pid for _, _, pid in known
+            same = {pid for pid in ids
                     if pid.startswith(probe) and pid != probe}
             if len(same) == 1:
                 only3 = same.pop()
@@ -207,12 +251,10 @@ class Resolver:
             if x not in cands:
                 cands.append(x)
         for c in cands:
-            for uk, art, pid in known:
-                if pid == c:
-                    pos = next((p for p in art.positions if p.id == pid), None) \
-                        or art.entries.get(pid)
-                    if pos is not None:
-                        return uk, art, pos
+            if c in pos_map:
+                for uk, art, pid in known:
+                    if pid == c:
+                        return uk, art, pos_map[c]
         return None
 
 
