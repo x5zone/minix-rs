@@ -20,7 +20,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import artifact, config, gitview, report, table
+from . import artifact, config, gitview, positions, report, table
 
 BLOCKING = report.BLOCKING
 
@@ -93,6 +93,7 @@ class RoundInfo:
     headers: dict[str, dict] = field(default_factory=dict)
     model: str = ""
     role_models: dict[str, str] = field(default_factory=dict)
+    granularity: str = "coarse"
     blocking_count: int = 0
     p3_count: int = 0
     blocking_after: bool = False
@@ -267,6 +268,8 @@ def load_rounds(gv: gitview.GitView, doc: str, unit: table.Unit,
             for role, (h, rep) in reports.items():
                 ri.headers[role] = h
                 ri.reports[role] = rep
+                if h.get("position_granularity") == "fine":
+                    ri.granularity = "fine"
             # 每轮 plan：存在、与报告头一致、只读
             ppath = config.plan_path(doc, unit.key, n)
             ptext = gv.show(head, ppath)
@@ -398,15 +401,26 @@ def load_author(gv: gitview.GitView, doc: str, head: str) -> tuple[list[dict], l
 # 提交分类
 # ---------------------------------------------------------------------------
 def _resolver(gv: gitview.GitView, doc: str, unit: table.Unit, rev: str,
-              units: dict[str, table.Unit]) -> artifact.Resolver:
+              units: dict[str, table.Unit],
+              granularity: str = "coarse") -> artifact.Resolver:
     cache = getattr(gv, "_wf5_resolvers", None)
     if cache is None:
         cache = {}
         gv._wf5_resolvers = cache                  # type: ignore[attr-defined]
-    key = (doc, unit.key, rev)
+    gran = "fine" if granularity == "fine" else "coarse"
+    key = (doc, unit.key, rev, gran)
     if key not in cache:
-        cache[key] = artifact.Resolver(gv, doc, unit, rev, units)
+        cache[key] = artifact.Resolver(gv, doc, unit, rev, units, gran)
     return cache[key]
+
+
+def _granularity_for_location(location: str) -> str:
+    """根据 finding 的位置字符串推断应查哪套位置（兼容历史轮与新轮混存）。"""
+    if "¶" in location:
+        return "fine"
+    if location.startswith("os/") and "#" in location:
+        return "fine"
+    return "coarse"
 
 
 def _ws_only(old_text: str, new_text: str) -> bool:
@@ -423,7 +437,7 @@ def _ws_only(old_text: str, new_text: str) -> bool:
 
 def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: str,
                       location: str, units: dict[str, table.Unit],
-                      allow_ws: bool = False) -> bool:
+                      allow_ws: bool = False, granularity: str = "") -> bool:
     """这个提交有没有实质改动该 finding 所在位置的文本。
 
     「只差空白」不算改动：给长句加一个空格、把段落重排成同一行集合，都不改变内容。
@@ -437,7 +451,8 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
     if cache is None:
         cache = {}
         gv._loc_changed_cache = cache                 # type: ignore[attr-defined]
-    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, commit, location, allow_ws)
+    gran = granularity or _granularity_for_location(location)
+    ckey = (doc, unit.key, unit.path, unit.kind, unit.chapters, commit, location, allow_ws, gran)
     if ckey in cache:
         return cache[ckey]
     parent = gv.parent(commit, head=commit)
@@ -445,13 +460,15 @@ def _location_changed(gv: gitview.GitView, doc: str, unit: table.Unit, commit: s
         cache[ckey] = False
         return False
     if gv.parent_count(commit, head=commit) == 1:
-        rel_paths = {unit.path} | {units[ik].path for ik in unit.inputs if ik in units}
-        if not (rel_paths & set(gv.changed_paths(commit))):
-            cache[ckey] = False
-            return False
+        paths_c = gv.changed_paths(commit)
+        if not (gran == "fine" and unit.kind == "design" and any(p.startswith("os/") for p in paths_c)):
+            rel_paths = {unit.path} | {units[ik].path for ik in unit.inputs if ik in units}
+            if not (rel_paths & set(paths_c)):
+                cache[ckey] = False
+                return False
     try:
-        a = _resolver(gv, doc, unit, commit, units)
-        b = _resolver(gv, doc, unit, parent, units)
+        a = _resolver(gv, doc, unit, commit, units, gran)
+        b = _resolver(gv, doc, unit, parent, units, gran)
         la, lb = a.resolve(location), b.resolve(location)
         if la is None or lb is None:
             cache[ckey] = False
@@ -519,8 +536,9 @@ def quote_new(gv: gitview.GitView, doc: str, unit: table.Unit,
     只差空白的行不算新增；design 单元允许「只改 os/ 代码」的修复，此时引文只要求在
     当前位置文本里（代码 diff 才是修复证据）。
     """
-    a = _resolver(gv, doc, unit, last_open_commit, units)
-    b = _resolver(gv, doc, unit, new_commit, units)
+    gran = _granularity_for_location(location)
+    a = _resolver(gv, doc, unit, last_open_commit, units, gran)
+    b = _resolver(gv, doc, unit, new_commit, units, gran)
     la, lb = a.resolve(location), b.resolve(location)
     if la is None or lb is None:
         return False, "位置在两次提交之一里解析不到"
@@ -1026,10 +1044,11 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
             waives_by_fid.setdefault(fid, []).append(w)
     resolvers: dict[str, artifact.Resolver] = {}
 
-    def resolver(rev: str) -> artifact.Resolver:
-        if rev not in resolvers:
-            resolvers[rev] = _resolver(gv, doc, unit, rev, units)
-        return resolvers[rev]
+    def resolver(rev: str, gran: str = "coarse") -> artifact.Resolver:
+        key = (rev, gran)
+        if key not in resolvers:
+            resolvers[key] = _resolver(gv, doc, unit, rev, units, gran)
+        return resolvers[key]
 
     def apply_waives(rev: str) -> None:
         for f in findings.values():
@@ -1073,9 +1092,12 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
                 if pc:
                     f.state, f.closed_by, f.closed_round = "closed", "p3", r.n
         # 新 finding：位置先归一到真实位置（上游位置保留单元前缀）
+        fine_r = r.granularity == "fine"
+        _res_r = resolver(r.commit, r.granularity)
+        own_ids_r = [p.id for p in _res_r.own.positions] if _res_r.own else []
         new_blocking = new_p3 = 0
         for role, rep in r.reports.items():
-            res_new = resolver(r.commit)
+            res_new = resolver(r.commit, r.granularity)
             for fnd in rep.findings:
                 fid = report.finding_id(doc, unit.key, r.n, role, fnd.location, fnd.claim,
                                         fnd.level)
@@ -1095,8 +1117,27 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         opened_this_round: set[str] = set()
         opened_locs: set[str] = set()
         for role, rep in r.reports.items():
-            res = resolver(r.commit)
+            res = resolver(r.commit, r.granularity)
             for v in rep.verdicts:
+                if fine_r and v.verdict == "OK":
+                    exp_locs = positions.expand_ok_locations(v.location, own_ids_r)
+                    if exp_locs is not None:
+                        for e_pid in exp_locs:
+                            e_loc = res.resolve(e_pid)
+                            if e_loc is None:
+                                continue
+                            e_canon = canon_of(e_loc)
+                            if unit.inputs and not v.cites:
+                                line_invalid.append(
+                                    f"{role}: {e_canon} 的 OK 没有写它对照了哪些上游条目")
+                            e_mine = [f.id for f in findings.values()
+                                      if f.by == role and f.location == e_canon and f.blocking
+                                      and f.state != "closed" and f.first_round <= r.n]
+                            if e_mine:
+                                line_invalid.append(
+                                    f"{role}: {e_canon} 的 OK 不作数（你在该位置有未决的阻断 finding："
+                                    + ", ".join(e_mine) + "）")
+                        continue
                 loc = res.resolve(v.location)
                 if loc is None:
                     line_invalid.append(f"{role}: 位置 {v.location} 不是本单元或上游的真实位置")
@@ -1202,7 +1243,7 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         # 新报的阻断项必须有 OPEN 行（旧引擎的质量判据）
         new_block_canon = {}
         for role, rep in r.reports.items():
-            res_new2 = resolver(r.commit)
+            res_new2 = resolver(r.commit, r.granularity)
             for fnd in rep.findings:
                 if fnd.level not in BLOCKING:
                     continue
@@ -1214,20 +1255,23 @@ def simulate(gv: gitview.GitView, doc: str, unit: table.Unit, rounds: list[Round
         if missing_open:
             line_invalid.append("有阻断级 finding 却没有 OPEN 行的位置："
                                 + ", ".join(missing_open))
-        # 位置覆盖（只要求本单元自己的位置）
-        for role, rep in r.reports.items():
-            res = resolver(r.commit)
-            if res.own is None:
-                continue
-            cov: set[str] = set()
-            for v in rep.verdicts:
-                loc = res.resolve(v.location)
-                if loc is None or loc[0] != unit.key:
+        # 位置覆盖（只要求本单元自己的位置）。
+        # 细粒度轮（§16.5 条件二）：漏行不判整份拒收/阻断 counter——由 cli 侧的定点补漏流程补齐，
+        # 极少数补漏后仍缺的行在此宽容放过。粗粒度轮原样保留。
+        if not fine_r:
+            for role, rep in r.reports.items():
+                res = resolver(r.commit, r.granularity)
+                if res.own is None:
                     continue
-                cov.add(loc[2].id)
-            missing = [p.id for p in res.own.positions if p.id not in cov]
-            if missing:
-                line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
+                cov: set[str] = set()
+                for v in rep.verdicts:
+                    loc = res.resolve(v.location)
+                    if loc is None or loc[0] != unit.key:
+                        continue
+                    cov.add(loc[2].id)
+                missing = [p.id for p in res.own.positions if p.id not in cov]
+                if missing:
+                    line_invalid.append(f"{role}: 缺 verdict 的位置：" + ", ".join(missing))
         blocking_after = (any(f.state in ("open", "fixed") and f.blocking
                               and f.id not in waived_ids
                               for f in findings.values())

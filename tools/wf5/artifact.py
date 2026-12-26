@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import positions, table
 from .gitview import GitView, norm_ws
@@ -21,6 +21,8 @@ class Artifact:
     lines: list[str]
     positions: list[positions.Position]
     entries: dict[str, positions.Position]
+    granularity: str = "coarse"
+    file_lines: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def ids(self) -> list[str]:
@@ -73,22 +75,73 @@ def own_entries(text: str, unit: table.Unit) -> dict[str, positions.Position]:
     return positions.outline_entries(text)
 
 
-def from_text(unit: table.Unit, text: str) -> Artifact:
+def fine_split_positions(text: str, unit: table.Unit,
+                         code_files: dict[str, str] | None = None
+                         ) -> tuple[list[positions.Position], dict[str, list[str]]]:
+    """细粒度被审位置（§15.4）。返回 (positions, code_file_lines)。"""
+    file_lines: dict[str, list[str]] = {}
+    if unit.kind == "design" and code_files:
+        # code 单元：被审位置 = 代码集 .rs 文件的函数/方法/常量/类型/汇编块 + 设计文档段落块
+        cps: list[positions.Position] = []
+        for rel in sorted(code_files):
+            src = code_files[rel]
+            file_lines[rel] = src.split("\n")
+            cps.extend(positions.rust_code_positions(rel, src))
+        doc_ps = positions.markdown_fine_positions(text, 3, ())
+        # 设计文档段落带 path=unit.path，行号统一按文档行号，避免与代码行号混淆
+        doc_ps = [positions.Position(p.id, p.label, p.start, p.end, p.kind, unit.path)
+                  for p in doc_ps]
+        return cps + doc_ps, file_lines
+    if unit.kind in ("doc", "seam"):
+        level = 2 if unit.kind == "seam" else 3
+        return positions.markdown_fine_positions(text, level, unit.chapters), file_lines
+    if unit.kind == "fact":
+        # fact 保持条目级（fact#F1…），其余前缀/附注按粗粒度保持兼容
+        return positions.fact_entries(text), file_lines
+    if unit.kind == "scope":
+        return positions.scope_items(text), file_lines
+    return positions.markdown_fine_positions(text, 3, ()), file_lines
+
+
+def from_text(unit: table.Unit, text: str, granularity: str = "coarse",
+              code_files: dict[str, str] | None = None) -> Artifact:
+    gran = "fine" if granularity == "fine" else "coarse"
+    if gran == "coarse":
+        return Artifact(unit.key, unit.kind, text, text.split("\n"),
+                        split_positions(text, unit), own_entries(text, unit),
+                        granularity=gran)
+    ps, file_lines = fine_split_positions(text, unit, code_files)
+    # file_lines 也登记主文档行，统一按 Position.path 取行
+    fl = {unit.path: text.split("\n"), **file_lines}
+    entries = own_entries(text, unit)
+    # 细位置也加入可引用条目（上游引用细位置时按 `path#fn` / `§1.1¶2` 原样引用）
+    for p in ps:
+        entries.setdefault(p.id, p)
     return Artifact(unit.key, unit.kind, text, text.split("\n"),
-                    split_positions(text, unit), own_entries(text, unit))
+                    ps, entries, granularity=gran, file_lines=fl)
 
 
-def at(gv: GitView, doc: str, unit: table.Unit, rev: str) -> Artifact | None:
+def at(gv: GitView, doc: str, unit: table.Unit, rev: str,
+       granularity: str = "coarse") -> Artifact | None:
     """某提交下的被审内容；文件不存在返回 None。"""
+    gran = "fine" if granularity == "fine" else "coarse"
     cache = getattr(gv, "_artifact_cache", None)
     if cache is None:
         cache = {}
         gv._artifact_cache = cache                  # type: ignore[attr-defined]
-    key = (doc, unit.key, unit.path, unit.kind, unit.chapters, rev)
+    key = (doc, unit.key, unit.path, unit.kind, unit.chapters, rev, gran)
     if key in cache:
         return cache[key]
     text = gv.show(rev, unit.path)
-    art = None if text is None else from_text(unit, text)
+    code_files: dict[str, str] | None = None
+    if text is not None and gran == "fine" and unit.kind == "design":
+        from . import codeset
+        code_files = {}
+        for rel in codeset.ce_files(gv, doc, unit, rev):
+            src = gv.show(rev, rel)
+            if src is not None:
+                code_files[rel] = src
+    art = None if text is None else from_text(unit, text, gran, code_files)
     cache[key] = art
     return art
 
@@ -126,9 +179,10 @@ class Resolver:
     """把评审者写的位置归一成真实位置；本单元优先，其次上游单元。"""
 
     def __init__(self, gv: GitView, doc: str, unit: table.Unit, rev: str,
-                 units: dict[str, table.Unit]):
+                 units: dict[str, table.Unit], granularity: str = "coarse"):
         self.gv, self.doc, self.unit, self.rev, self.units = gv, doc, unit, rev, units
-        self.own = at(gv, doc, unit, rev)
+        self.granularity = "fine" if granularity == "fine" else "coarse"
+        self.own = at(gv, doc, unit, rev, self.granularity)
         self.up: dict[str, Artifact | None] = {
             k: at(gv, doc, units[k], rev) for k in unit.inputs if k in units}
         self._cands_cache: list[tuple[str, Artifact, str]] | None = None
@@ -263,12 +317,13 @@ def quote_ok(art: Artifact, pos: positions.Position, quote: str) -> bool:
     q = norm_ws(quote)
     if len(q) < 8:
         return False
-    text = norm_ws(pos.text(art.lines))
+    text = norm_ws(position_text(art, pos))
     return text.count(q) == 1
 
 
 def position_text(art: Artifact, pos: positions.Position) -> str:
-    return pos.text(art.lines)
+    lines = art.file_lines.get(pos.path, art.lines) if pos.path else art.lines
+    return pos.text(lines)
 
 
 _CITE_TAIL_BOUNDARY = re.compile(r"[\w#§]|\.\d|-\w")

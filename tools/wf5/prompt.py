@@ -47,6 +47,7 @@ class Input:
     risk_lines: list[str] = field(default_factory=list)  # test-audit 的有限风险候选清单
     audit_dir: str = ""                                 # test-audit 的实验目录（可写）
     notes: str = ""
+    granularity: str = "coarse"
     root: Path = field(default_factory=lambda: config.ROOT)
 
 
@@ -245,12 +246,27 @@ def build(inp: Input) -> str:
         inp.positions[0] if inp.positions else "位置",
         [(f.id, f.location) for f in inp.pending if f.state == "fixed" and f.level != "P3"],
         no_ok=[f.location for f in inp.pending if f.level != "P3"])
+    fine_extra = []
+    if inp.granularity == "fine":
+        fine_extra = [
+            "- 本轮采用细粒度位置：代码单元每个位置是文件里的一个函数/方法/常量/类型/汇编块"
+            "（id 形如 `os/...#符号名`），文档单元每个位置是一个段落/表格行/代码块（id 形如 `§1.1¶2`）。"
+            "必须逐个位置给结论，不要泛泛给整节一个结论。",
+            "- 连续没有问题的 OK 位置可以合并成一行区间（省 token）："
+            "如 `- §1.1¶1..5 OK — <上游条目>`、`- §1.1¶2..¶8 OK — <上游条目>`、"
+            "`- os/kernel/src/lib.rs#fn_a..os/kernel/src/lib.rs#fn_c OK — <上游条目>`，"
+            "或多个位置逗号分隔 `- §1.1¶1, §1.1¶3 OK — <上游条目>`。只有 OK 允许合并；"
+            "OPEN 与 RESOLVED 必须一个位置一行、并写清 finding id / 引文。",
+            "- 若只漏了少量位置的 verdict，引擎会发「定点补漏」消息只让你补齐那几行，不会整份重跑；"
+            "请直接按补漏清单用 Edit 在 `## Verdicts` 下补行。",
+        ]
     lines += [
         "",
         "报告格式（照这个结构写，把每个尖括号换成实际内容；没有发现就在 Findings 下写一行「（无）」）：",
         tpl.rstrip("\n"),
         "",
         "规则：",
+        *fine_extra,
         "本轮的输出格式以本提示末尾的模板为准；brief 里的「固定输出头」「缺一即无效」是旧格式，"
         "不适用于本轮。",
         "所有 verdict（OK / OPEN / RESOLVED）都必须写在 `## Verdicts` 下；另开「此前 finding 处置」"
@@ -439,16 +455,19 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 up_states: dict | None = None,
                 ce_lines: list[str] | None = None,
                 scope_lines: list[str] | None = None,
-                head: str | None = None) -> tuple[str, list[tuple[str, str]]]:
+                head: str | None = None,
+                granularity: str = "") -> tuple[str, list[tuple[str, str]]]:
     """一轮里一个角色的完整任务说明与必读集（不含任务说明自身）。
 
     位置清单就是被审内容的全部位置：全量轮不存在「只判几个位置」。
     调用方可传入本轮共享的 `up_states`、`ce_lines`、`scope_lines` 避免逐角色重复计算。
+    `granularity` 为空时取 `unit.fine_positions`（细粒度为 fine，否则 coarse）。
     """
     from . import status as status_mod
     units = units if units is not None else table.units_for(doc)
     head = head or gv.head()
-    art = artifact.at(gv, doc, unit, head)
+    gran = granularity or ("fine" if unit.fine_positions else "coarse")
+    art = artifact.at(gv, doc, unit, head, gran)
     positions = [p.id for p in (art.positions if art else [])]
     read = build_read_paths(doc, unit, role, gv, rdir, units)
     rel_dir = str(rdir.relative_to(gv.root)).replace("\\", "/")
@@ -486,5 +505,5 @@ def build_round(*, doc: str, unit: table.Unit, role: table.Role, round_id: str,
                 upstream_lines=up_lines, upstream_positions=up_pos,
                 pending=pending, waived=waived, ce_lines=ce_lines,
                 scope_lines=scope_lines, risk_lines=risk_lines, notes=notes,
-                audit_dir=audit_dir, root=gv.root)
+                granularity=gran, audit_dir=audit_dir, root=gv.root)
     return build(inp), read

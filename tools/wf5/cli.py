@@ -112,6 +112,10 @@ def cmd_next(args) -> int:
     return 0
 
 
+# 细粒度模式漏 verdict 的定点补漏预算（与整份报告纠错预算分开，不挤占普通纠错次数）。
+MISSING_VERDICTS_FOLLOWUP_MAX = 3
+
+
 # ---------------------------------------------------------------------------
 # round
 # ---------------------------------------------------------------------------
@@ -244,7 +248,8 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
                     model: str, notes: str, head: str | None = None,
                     up_states: dict | None = None,
                     ce_lines: list[str] | None = None,
-                    scope_lines: list[str] | None = None) -> tuple[dict, dict]:
+                    scope_lines: list[str] | None = None,
+                    granularity: str = "") -> tuple[dict, dict]:
     """生成一个角色的派发号、任务说明、引子与 read_shas。返回 (job, plan)。
 
     评审者把报告写到**收货目录**（`tmp/.../intake/<篇>/<单元>/rNN-role.md`），不是证据树：
@@ -262,12 +267,13 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         # 不需要也不该执行 `cp -r os`（那条会把 42 GB 的 target 一起复制）。
         _prepare_audit_workspace(gv.root, audit_dir)
     head = head or gv.head()
+    gran = granularity or ("fine" if unit.fine_positions else "coarse")
     text, read = prompt.build_round(doc=doc, unit=unit, role=role, round_id=round_id,
                                     dispatch=disp, gv=gv, rdir=rdir, st=st,
                                     units=units, notes=notes, out_rel=out_rel,
                                     audit_dir=audit_dir, up_states=up_states,
                                     ce_lines=ce_lines, scope_lines=scope_lines,
-                                    head=head)
+                                    head=head, granularity=gran)
     prompt_path = rdir / f"{role.name}.prompt.md"
     prompt_path.write_text(text, encoding="utf-8")
     prompt_rel = _rel(prompt_path, gv.root)
@@ -279,7 +285,7 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
         fp = gv.root / path
         if fp.is_file():
             read_shas[path] = _sha(fp)
-    art = artifact.at(gv, doc, unit, head)
+    art = artifact.at(gv, doc, unit, head, gran)
     plan = {"doc": doc, "unit": unit.key, "role": role.name, "round_id": round_id,
             "dispatch": disp, "head": head, "rules": status.rules_hash(gv, head=head),
             "run_dir": str(rdir),
@@ -287,6 +293,7 @@ def _make_role_plan(*, doc: str, unit: table.Unit, role: table.Role, round_id: s
             "read_shas": read_shas, "prompt_rel": prompt_rel, "out_rel": out_rel,
             "bootstrap": boot, "corrections": [], "reads": {},
             "model": model,
+            "position_granularity": gran,
             "positions": [p.id for p in (art.positions if art else [])]}
     job = {"role": role.name, "model": model, "session": disp,
            "message": boot, "log": str(rdir / f"{role.name}.run0.log")}
@@ -325,12 +332,40 @@ NO_CORRECT_MARKERS = (
 def _accept_with_corrections(plan: dict, gv: gitview.GitView, pre_state, units: dict,
                              model: str, timeout: float) -> list[str]:
     errs: list[str] = []
+    fine = plan.get("position_granularity") == "fine"
     for attempt in range(config.RETRY_MAX + 1):
         if attempt == 0 and plan.get("last_rc") == 124:
             errs = ["评审进程超时（rc=124）"]
         else:
             errs = _check_role(plan, gv, pre_state, units)
-        if not errs:
+        # 细粒度模式：除缺失位置外无其它硬错误时，对缺行做定点补漏而不是整份拒收
+        if fine and not errs and plan.get("missing_verdicts"):
+            for fup in range(MISSING_VERDICTS_FOLLOWUP_MAX):
+                missing = list(plan.get("missing_verdicts") or [])
+                corr = dispatch.missing_verdicts_followup(missing, plan.get("out_rel", ""))
+                plan["corrections"].append(corr)
+                seq = attempt + 1 + fup
+                (gv.root / plan["prompt_rel"]).parent.joinpath(
+                    f"{plan['role']}.missing-followup{seq}.txt").write_text(corr, encoding="utf-8")
+                res = dispatch.run_one(
+                    model, plan["dispatch"], corr, gv.root, timeout=timeout,
+                    log_path=Path(plan["run_dir"]) / f"{plan['role']}.missing-followup{seq}.log",
+                    out_dir=Path(plan["run_dir"]), role=plan["role"],
+                    run_dir=Path(plan["run_dir"]))
+                plan["last_rc"] = res["rc"]
+                if res["rc"] == 124:
+                    return [f"缺 verdict 的定点补漏超时（已补 {fup} 轮）"]
+                errs = _check_role(plan, gv, pre_state, units)
+                if errs:
+                    break
+                if not plan.get("missing_verdicts"):
+                    return []
+            # 补漏预算用尽仍缺几行：不整份拒收（§16.5 条件二），记入 plan 供 status 展示与复核
+            if not errs:
+                print(f"提示：{plan['role']} 补漏后仍有 {len(plan.get('missing_verdicts') or [])} "
+                      "个位置未给结论（按细粒度宽容规则放行，不整份拒收）")
+                return []
+        if not errs and not (fine and plan.get("missing_verdicts")):
             return []
         # 身份/模型/越界一类问题：纠错消息改不了，直接换新会话（计划 §3）
         if any(m in e for e in errs for m in NO_CORRECT_MARKERS):
@@ -482,6 +517,8 @@ def cmd_round(args) -> int:
     upstream = status.upstream_sigs(gv, doc, unit, head, units)
     content = artifact.content_sig(gv, unit, head)
     shared = _round_shared_context(doc, key, unit, root, gv, st, units, head)
+    granularity = (getattr(args, "granularity", None)
+                   or ("fine" if unit.fine_positions else "coarse"))
     rdir, reused = _find_reusable_round(root=root, doc=doc, unit=key, n=n,
                                         rules=rules_now, upstream=upstream,
                                         content=content)
@@ -496,11 +533,12 @@ def cmd_round(args) -> int:
             job, plan = _make_role_plan(doc=doc, unit=unit, role=role, round_id=round_id,
                                         n=n, gv=gv, rdir=rdir, st=st, units=units,
                                         model=model, notes=args.notes or "", head=head,
-                                        **shared)
+                                        granularity=granularity, **shared)
             plans[role.name] = plan
             jobs.append(job)
         plan_obj = {"round_id": round_id, "doc": doc, "unit": key, "head": head,
                     "content": content, "rules": rules_now, "model": model,
+                    "position_granularity": granularity,
                     "created_ms": int(time.time() * 1000),
                     "upstream": upstream, "roles": plans}
         _save_plan(rdir, plan_obj)
@@ -508,11 +546,13 @@ def cmd_round(args) -> int:
     else:
         round_id = str(reused["round_id"])
         plan_obj = reused
-        plans = dict(reused.get("roles") or {})
+        gran_same = plan_obj.get("position_granularity", "coarse") == granularity
+        plan_obj["position_granularity"] = granularity
+        plans = dict(reused.get("roles") or {}) if gran_same else {}
         jobs = []
         for role in unit.roles:
             plan = plans.get(role.name)
-            if plan is not None and not _check_role(plan, gv, st, units):
+            if gran_same and plan is not None and not _check_role(plan, gv, st, units):
                 reused_ok.add(role.name)
                 continue
             job, plan = _make_role_plan(doc=doc, unit=unit, role=role,
@@ -520,7 +560,7 @@ def cmd_round(args) -> int:
                                         st=st, units=units, model=model,
                                         notes=args.notes or "",
                                         head=str(plan_obj.get("head") or head),
-                                        **shared)
+                                        granularity=granularity, **shared)
             log_n = 1 if (rdir / f"{role.name}.run0.log").exists() else 0
             job["log"] = str(rdir / f"{role.name}.run{log_n}.log")
             plans[role.name] = plan
@@ -540,7 +580,7 @@ def cmd_round(args) -> int:
                                             st=st, units=units, model=model,
                                             notes=args.notes or "",
                                             head=str(plan_obj.get("head") or head),
-                                            **shared)
+                                            granularity=granularity, **shared)
                 job["log"] = str(rdir / f"{role.name}.run{generation}.log")
                 plans[role_name] = plan
                 jobs.append(job)
@@ -578,7 +618,7 @@ def cmd_round(args) -> int:
                                         st=st, units=units, model=fallback,
                                         notes=args.notes or "",
                                         head=str(plan_obj.get("head") or head),
-                                        **shared)
+                                        granularity=granularity, **shared)
             job["log"] = str(rdir / f"{role.name}.run2.log")
             plans[role_name] = plan
             fb_jobs.append(job)
@@ -1173,6 +1213,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", required=True)
     p.add_argument("--unit", required=True)
     p.add_argument("--model")
+    p.add_argument("--granularity", choices=("coarse", "fine"), default=None,
+                   help="位置粒度：fine 按函数/段落/表行切细，coarse 按节；默认按篇级开关")
     p.add_argument("--fallback-model",
                    help="某角色两次纠错仍失败时，只对该角色换此模型重试一次")
     p.add_argument("--variant", help="思考深度（high/max/…）；不填则按 config 依次尝试")
