@@ -1,11 +1,11 @@
 {
- "commit": "06d8bebcadb5e8eb35b9d1976f0085b334bee608",
+ "commit": "f6f35811b668a49e46bd23bab212653f8813aa7a",
  "unit": "outline-ch34",
- "rounds": 19,
+ "rounds": 22,
  "counter": 2,
  "rules": "bd09d2a4b7ff84ca",
  "upstream": {
-  "code": "179299e21d51b55fcc1b3949a35f0e1d9b821b4317f22c61040c6c5e9d947afc",
+  "code": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a",
   "fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4"
  },
  "gates": {
@@ -88,7 +88,11 @@
   "F-fc5a3f3b1741": "waive",
   "F-88bbfec6408d": "waive",
   "F-6fb323b26501": "waive",
-  "F-8cfe39f974ad": "waive"
+  "F-8cfe39f974ad": "waive",
+  "F-9ef0698dd7c8": "resolved",
+  "F-691a9d177d68": "resolved",
+  "F-edeca33cadef": "resolved",
+  "F-bad7482003ae": "waive"
  },
- "at": "2026-12-25T19:40:51+0800"
+ "at": "2026-12-26T13:06:25+0800"
 }
