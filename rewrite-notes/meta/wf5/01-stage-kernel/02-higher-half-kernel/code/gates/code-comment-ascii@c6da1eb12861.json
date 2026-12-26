@@ -1,0 +1,22 @@
+{
+ "gate": "code-comment-ascii",
+ "commit": "c6da1eb12861f37f6ad0589cfb9cc9a5e9e9274a",
+ "binding": {
+  "content": "5680681a282b687c08fdb2a3fa3895c13a939b68661701e674b6e778bf74e70a",
+  "rules": "bd09d2a4b7ff84ca",
+  "input:fact": "42489747daf5b6899997e10e3a05acdb016fb66b1fd5d026e3bcefdddd0c5dd4",
+  "input:body-ch12": "077d9adce7c1aba6efb168d022d9a9c9fc51005a1c43b6c22dffb94e59a5eefb",
+  "os@HEAD": "4c9761174230dd50fbeba61bb06b1d30e2327163",
+  "doc_code_ref": "2d672fe5e4a5e3015c1607b8775ec97f10a147bb",
+  "rewrite-notes/meta/design/01-stage-kernel/02-test-scope.txt": "5946760292eb63cabc989eccb11e392b927272c2",
+  "rewrite-notes/meta/design/01-stage-kernel/02-qemu-scope.txt": "fe12e2deb25f9ea2d4d46adcfecd54de026771d3",
+  "gate:cargo-test": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:qemu-tests": "972fd3bff38c41336de3446907f22aa7f4cda0d469f4af717cab3d65f5c1d4ac",
+  "gate:code-excellence": "892cf546037d42cb6da0266b6e5617af4e9adbe79aaa1b737b942df72175b06f",
+  "gate:code-comment-ascii": "internal"
+ },
+ "rc": 0,
+ "at_ns": 1798246270764787430,
+ "at": "2026-12-26T08:51:10+0800",
+ "log": ""
+}
