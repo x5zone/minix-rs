@@ -57,7 +57,7 @@ selftest                                   单元测试 + 各门工具自己的�
 - 按篇开关 `table.FINE_POSITION_DOCS`：D01/D02 不在集合内，历史轮重放恒为粗粒度（按节 `§N.M`、设计文档 5 节）；D03–D10 默认细粒度。`wf5 round --granularity coarse|fine` 可按轮覆盖，写入 `plan.json` 与报告头的 `position_granularity`。
 - 细粒度切分由工具派生：文档按段落/表格行/代码块（`§1.1¶k` / `¶t…` / `¶c…`），代码集 `.rs` 文件按函数、方法、常量、静态、类型与 `global_asm!` 汇编段（`os/…#符号`、`os/…#Type::method`、`os/…#asm:label`），并保留设计文档段落块。
 - OK 允许连续区间简写（`§1.1¶1..5`、`A~B`、逗号并列、`path#a..b`），OPEN/RESOLVED 仍一个位置一行。
-- 漏位置不整份拒收（§16.5 条件二）：引擎只针对缺失位置发送定点补漏消息（`dispatch.missing_verdicts_followup`），让原会话用 Edit 补齐 `## Verdicts` 下的缺行；补漏预算（3 次）用尽后仍缺的极少位置按宽容规则放行并在状态重放中不阻断洁净轮计数。`waive-editorial` 只豁免 P3，不再按词表豁免 P2。
+- 漏位置不整份重写、只定点补漏（§16.5 条件二），但**入库硬门始终要求 100% 位置覆盖**：当报告唯一缺陷是部分位置漏 verdict 时，引擎循环发送定点补漏消息（`dispatch.missing_verdicts_followup`），让原会话用 Edit 只补齐缺失行且不消耗普通纠错预算；补齐 100% 覆盖才验收通过入库，专用补漏预算（8 轮）耗尽仍不补齐则判本轮失败重派/换模型，绝不把残缺报告放行成洁净轮。`waive-editorial` 只豁免 P3，不再按词表豁免 P2。
 思考深度用 `provider/model#variant` 表达：开轮前按 `config.THINKING_VARIANTS` 依次探测，
 不可用（`Variant unavailable`）换下一个；显式 `--variant` 优先。plan 记完整选择器，
 验收核对模型与 variant；不支持变体的模型落到可用档。
